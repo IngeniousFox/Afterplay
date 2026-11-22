@@ -10,7 +10,13 @@ import {
   OVERLAY_WIDTH,
 } from '../../src/main/steam/notifications/overlayHtml';
 import { createQueryContext } from '../../src/main/db/v2/queries/common/context';
-import { seedEmulator, seedSession } from '../../src/main/db/v2/queries/common/__tests__/fixtures';
+import {
+  seedCuriosities,
+  seedEmulator,
+  seedRadarGame,
+  seedSession,
+  seedUnlock,
+} from '../../src/main/db/v2/queries/common/__tests__/fixtures';
 import { gameIdOf, goTo, launchAfterplay, type Route } from '../fixtures';
 import { createSandbox, type SeedGame } from '../sandbox';
 
@@ -135,6 +141,19 @@ test('capturas de escritorio', async () => {
       await cover.click();
       await shot('dialog-modal');
       await window.keyboard.press('Escape');
+    }
+
+    // El estado vacío de Memories: sin clave de Anthropic y sin nada generado.
+    await goTo(window, '/home');
+    const memoriesEmpty = window.getByRole('region', { name: 'Memories' });
+    if (await memoriesEmpty.isVisible().catch(() => false)) {
+      await memoriesEmpty.scrollIntoViewIfNeeded();
+      await window.waitForTimeout(500);
+      await window.screenshot({ path: join(OUT, 'home-bottom.png') });
+      await window.evaluate(() => {
+        const scroller = document.querySelector('main .overflow-y-auto');
+        if (scroller) scroller.scrollTop = 0;
+      });
     }
 
     // La paleta de Ctrl K, con resultados y sin ellos.
@@ -1964,6 +1983,313 @@ test('capturas de movimiento de Stats', async () => {
     // 3. El heatmap encendiéndose en diagonal con su barrido.
     const heatCard = '.afterplay-stat-card:has(.afterplay-heat-cell)';
     await chartFrames('stats-heatmap-on', heatCard, [60, 200, 340, 480, 640, 900]);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
+// Home llena (la queja «queda vacío y triste»): la biblioteca de prueba más lo
+// que llena la mitad de abajo, sembrado en la base desechable ANTES de
+// arrancar: sesiones de los últimos días (racha y semana), sesiones del mismo
+// mes del año pasado (la tarjeta «A year ago»), dos recaps, curiosidades del
+// juego del héroe, cuatro entregas del radar con fechas cercanas y logros
+// recientes con icono (uno ultra raro). El arte son SVG escritos en la caché
+// de imágenes del sandbox con el nombre que el main espera para su URL (de un
+// dominio .invalid): nada sale a la red. Tres ventanas: 1600 x 1000,
+// 2000 x 1100 y la mínima de 1000 x 700, arriba y bajando el scroll.
+test('capturas de Home llena', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+  const sandbox = await createSandbox();
+  const { machineId } = JSON.parse(
+    readFileSync(join(sandbox.userDataDir, 'machine-saves.json'), 'utf-8'),
+  ) as { machineId: string };
+
+  const svgArt = (title: string, width: number, height: number, colors: [string, string]): string =>
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs>`,
+      `<rect width="${width}" height="${height}" fill="url(#g)"/>`,
+      ...Array.from(
+        { length: 9 },
+        (_, ring) =>
+          `<circle cx="${width * 0.62}" cy="${height * 0.42}" r="${18 + ring * Math.min(width, height) * 0.07}" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="2"/>`,
+      ),
+      `<path d="M${width * 0.18} ${height} L${width * 0.48} 0 L${width * 0.53} 0 L${width * 0.23} ${height} Z" fill="rgba(255,240,220,.55)"/>`,
+      title
+        ? `<text x="${width * 0.08}" y="${height * 0.9}" font-family="Impact, 'Arial Narrow', sans-serif" font-size="${Math.round(Math.min(width / 7, height / 4))}" fill="rgba(255,240,220,.94)">${title}</text>`
+        : '',
+      '</svg>',
+    ].join('');
+  const seedArt = (
+    kind: 'covers' | 'heroes' | 'achievements',
+    slug: string,
+    svg: string,
+  ): string => {
+    const url = `https://images.example.invalid/shots/${kind}/${slug}.svg`;
+    const dir = join(sandbox.userDataDir, kind);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${createHash('sha256').update(url).digest('hex')}.svg`), svg);
+    return url;
+  };
+  const slugOf = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+  const now = new Date();
+  const daysAgo = (days: number, hour = 20): Date =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, 0, 0);
+  const inDays = (days: number): Date =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12, 0, 0);
+
+  const local = openLocalDatabase({
+    path: sandbox.dbPath,
+    deviceId: machineId,
+    migrationsFolder: join(process.cwd(), 'drizzle-v2'),
+  });
+  try {
+    const ctx = createQueryContext(local);
+    const sqlite = ctx.db.$client;
+    const playthroughOf = (title: string): string =>
+      (
+        sqlite
+          .prepare('SELECT id FROM playthroughs WHERE gameId = ? LIMIT 1')
+          .get(gameIdOf(sandbox, title)) as { id: string }
+      ).id;
+
+    // La racha: cuatro días seguidos hasta hoy (hoy, unas horas antes).
+    const startToday = new Date(Math.min(now.getTime() - 3 * 3_600_000, daysAgo(0, 18).getTime()));
+    seedSession(ctx, {
+      playthroughId: playthroughOf('007 First Light'),
+      startedAt: startToday,
+      endedAt: new Date(startToday.getTime() + 90 * 60_000),
+    });
+    for (const [days, title, minutes] of [
+      [1, '007 First Light', 120],
+      [2, 'Halls of Torment', 75],
+      [3, 'Terraria', 50],
+      [5, 'Halls of Torment', 40],
+    ] as [number, string, number][]) {
+      const startedAt = daysAgo(days);
+      seedSession(ctx, {
+        playthroughId: playthroughOf(title),
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + minutes * 60_000),
+      });
+    }
+
+    // Hace un año, el mismo mes: Halls of Torment manda.
+    const lastYear = (day: number): Date =>
+      new Date(now.getFullYear() - 1, now.getMonth(), day, 21);
+    for (const [day, title, minutes] of [
+      [3, 'Halls of Torment', 150],
+      [9, 'Halls of Torment', 200],
+      [14, 'Terraria', 90],
+      [21, 'Halls of Torment', 120],
+    ] as [number, string, number][]) {
+      seedSession(ctx, {
+        playthroughId: playthroughOf(title),
+        startedAt: lastYear(day),
+        endedAt: new Date(lastYear(day).getTime() + minutes * 60_000),
+      });
+    }
+
+    const monthKey = (date: Date): string =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const recap = (scopeKey: string, headline: string, closingLine: string): void => {
+      ctx.store.create('generated_memories', {
+        id: `month:${scopeKey}`,
+        scopeType: 'month',
+        scopeKey,
+        payload: {
+          headline,
+          narrative: 'Sample recap for the screenshots.',
+          highlights: [],
+          closingLine,
+        },
+        sourceHash: 'shots',
+        model: 'shots',
+        promptVersion: 1,
+        createdAt: now,
+      });
+    };
+    recap(
+      monthKey(lastYear(1)),
+      'The month the horde never stopped coming',
+      'Short nights, long runs.',
+    );
+    recap(
+      monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+      'A month of quick sessions and one long goodbye',
+      'Sample recap: steady evenings, nothing rushed, and a backlog that finally moved.',
+    );
+
+    seedCuriosities(ctx, {
+      gameId: gameIdOf(sandbox, '007 First Light'),
+      items: [
+        'Sample trivia for the screenshots: this line stands in for a generated fact about the game you are playing.',
+        'Sample trivia: a second fact, so the card can change from one day to the next.',
+      ],
+    });
+
+    // El radar: entregas inventadas de sagas inventadas.
+    const radar: [string, string, Date, 'day' | 'month', [string, string]][] = [
+      ['Lantern Road II', 'Lantern Road', inDays(1), 'day', ['#3b2a12', '#120c05']],
+      ['Iron Nest', 'Iron Nest', inDays(5), 'day', ['#14303a', '#061015']],
+      ['Cinder Vale: Embers', 'Cinder Vale', inDays(38), 'day', ['#3a1620', '#12060a']],
+      ['Echo Harbor 3', 'Echo Harbor', inDays(95), 'month', ['#22213a', '#0a0a14']],
+    ];
+    for (const [
+      index,
+      [title, collectionName, releaseDate, precision, colors],
+    ] of radar.entries()) {
+      seedRadarGame(ctx, {
+        igdbId: 990_000 + index,
+        title,
+        collectionName,
+        coverUrl: seedArt(
+          'covers',
+          `radar-${slugOf(title)}`,
+          svgArt(title.split(':')[0], 264, 374, colors),
+        ),
+        releaseDate,
+        releaseDatePrecision: precision,
+        releaseYear: releaseDate.getFullYear(),
+        discoveredAt: daysAgo(4),
+      });
+    }
+
+    // Logros recientes: los siguientes del catálogo sembrado, con icono y
+    // fecha cercana. Uno ultra raro (1.4 %) para el destello.
+    const recentUnlocks: [string, string, number, number, [string, string]][] = [
+      ['007 First Light', 'E2E_ACH_7', 0, 23, ['#2b4a6a', '#0d1a26']],
+      ['Halls of Torment', 'E2E_ACH_11', 1, 1.4, ['#6a2b6a', '#200d26']],
+      ['Terraria', 'E2E_ACH_12', 2, 7.5, ['#6a4a2b', '#26190d']],
+      ['007 First Light', 'E2E_ACH_8', 1, 31, ['#2b6a5a', '#0d2620']],
+      ['Halls of Torment', 'E2E_ACH_12', 5, 44, ['#4a4a4a', '#141414']],
+    ];
+    for (const [title, apiName, days, percent, colors] of recentUnlocks) {
+      const gameId = gameIdOf(sandbox, title);
+      const catalog = sqlite
+        .prepare("SELECT id, items FROM achievement_catalogs WHERE gameId = ? AND source = 'steam'")
+        .get(gameId) as { id: string; items: string };
+      const items = (JSON.parse(catalog.items) as { apiName: string }[]).map((item) =>
+        item.apiName === apiName
+          ? {
+              ...item,
+              displayName: `Sample feat ${apiName.slice(-2).replace('_', '')}`,
+              globalPercent: percent,
+              iconUrl: seedArt(
+                'achievements',
+                `${slugOf(title)}-${slugOf(apiName)}`,
+                svgArt('', 64, 64, colors),
+              ),
+            }
+          : item,
+      );
+      sqlite
+        .prepare('UPDATE achievement_catalogs SET items = ? WHERE id = ?')
+        .run(JSON.stringify(items), catalog.id);
+      seedUnlock(ctx, { gameId, apiName, unlockedAt: daysAgo(days, 19) });
+    }
+  } finally {
+    local.close();
+  }
+
+  // El arte de los juegos que se ven: carátula y banner.
+  const gameArt: [string, [string, string]][] = [
+    ['007 First Light', ['#1d2a3a', '#0b0f16']],
+    ['Halls of Torment', ['#3a1a1a', '#120708']],
+    ['Terraria', ['#1f3a22', '#0a140c']],
+    ['Alan Wake', ['#2a2f3a', '#090b10']],
+    ['Strange Horticulture', ['#2d3a1d', '#0e140a']],
+    ["The Legend of Zelda: Link's Awakening", ['#1d3a35', '#0a1412']],
+    ['Octopath Traveler', ['#3a2f1d', '#14100a']],
+    ['Chrono Trigger', ['#1d243a', '#0a0c14']],
+    ['Behind the Frame: The Finest Scenery', ['#3a1d33', '#140a12']],
+  ];
+  const artUrls = gameArt.map(([title, colors]) => {
+    const slug = slugOf(title);
+    const short = title.split(':')[0].split(' ').slice(0, 2).join(' ').toUpperCase();
+    return {
+      title,
+      coverUrl: seedArt('covers', slug, svgArt(short, 264, 374, colors)),
+      heroUrl: seedArt('heroes', slug, svgArt('', 960, 310, colors)),
+    };
+  });
+
+  const app = await _electron.launch({
+    args: [join(process.cwd(), 'out', 'main', 'index.js')],
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      AFTERPLAY_E2E_USER_DATA: sandbox.userDataDir,
+      DATABASE_URL: '',
+      DATABASE_AUTH_TOKEN: '',
+    },
+  });
+  try {
+    let window = app.windows().find((page) => page.url().includes('index.html'));
+    while (!window) {
+      const page = await app.waitForEvent('window', { timeout: 60_000 });
+      if (page.url().includes('index.html')) window = page;
+    }
+    await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    for (const { title, coverUrl, heroUrl } of artUrls) {
+      await window.evaluate(({ id, patch }) => globalThis.api.games.update(id as never, patch), {
+        id: gameIdOf(sandbox, title),
+        patch: { coverUrl, heroUrl },
+      });
+    }
+    await window.reload();
+    await window.waitForLoadState('domcontentloaded');
+    await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+
+    for (const [name, width, height] of [
+      ['home-full-1600', 1600, 1000],
+      ['home-full-2000', 2000, 1100],
+      ['home-full-1000', 1000, 700],
+    ] as [string, number, number][]) {
+      await app.evaluate(
+        ({ BrowserWindow }, size) => {
+          for (const w of BrowserWindow.getAllWindows()) {
+            if (w.isVisible()) w.setContentSize(size.width, size.height);
+          }
+        },
+        { width, height },
+      );
+      await goTo(window, '/games');
+      await goTo(window, '/home');
+      await window.waitForTimeout(600);
+      // Home recuerda su scroll: cada tamaño empieza arriba.
+      await window.evaluate(() => {
+        const scroller = document.querySelector('main .overflow-y-auto');
+        if (scroller) scroller.scrollTop = 0;
+      });
+      await window.waitForTimeout(1400);
+      await window.screenshot({ path: join(OUT, `${name}.png`) });
+      // Bajando el scroll de Home, una pantalla cada vez.
+      const pages = await window.evaluate(() => {
+        const scroller = document.querySelector('main .overflow-y-auto');
+        return scroller ? Math.ceil(scroller.scrollHeight / scroller.clientHeight) : 1;
+      });
+      for (let pageIndex = 1; pageIndex < pages; pageIndex++) {
+        await window.evaluate((index) => {
+          const scroller = document.querySelector('main .overflow-y-auto');
+          if (scroller) scroller.scrollTop = index * (scroller.clientHeight - 80);
+        }, pageIndex);
+        await window.waitForTimeout(900);
+        await window.screenshot({ path: join(OUT, `${name}-${pageIndex + 1}.png`) });
+      }
+    }
+
+    // Las otras tarjetas de Memories (curiosidad y recap), pasándolas a mano.
+    const memories = window.getByRole('region', { name: 'Memories' });
+    await memories.scrollIntoViewIfNeeded();
+    for (const step of [2, 3]) {
+      await memories.getByRole('button', { name: 'Next memory' }).click();
+      await window.waitForTimeout(700);
+      await memories.screenshot({ path: join(OUT, `home-full-memories-${step}.png`) });
+    }
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

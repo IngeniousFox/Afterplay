@@ -2,9 +2,12 @@ import { useNavigate } from 'react-router-dom';
 import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { isLiveElsewhere } from '../../../shared/liveSession';
 import { sortUpNext, type PlanShelfReaders } from '../../../shared/planShelves';
+import { ComingSoonStrip } from '../components/home/ComingSoonStrip';
 import { ContinueCard } from '../components/home/ContinueCard';
 import { HomeNotices } from '../components/home/HomeNotices';
+import { MemoriesPanel } from '../components/home/MemoriesPanel';
 import { Shelf, type ShelfItem } from '../components/home/Shelf';
+import { TrophyPanel } from '../components/home/TrophyPanel';
 import { WeekPanel } from '../components/home/WeekPanel';
 import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
 import { statusKeyOf as gameStatusKey } from '../lib/gameFilters';
@@ -23,11 +26,16 @@ import type { StatusKey } from '../lib/gameStatus';
 //   · El juego en marcha o, sin sesión, el último jugado, con Play.
 //   · La semana: horas, sesiones y juegos, con una barra por día.
 //   · Los avisos que vivían en el rail (sesiones pendientes, claves).
-//   · Tres estanterías: lo que estás jugando, el Up next del Plan y lo último
-//     que terminaste.
+//   · Dos estanterías: lo que estás jugando y el Up next del Plan.
+//   · Coming soon: lo que el radar encontró de tus sagas, con cuenta atrás.
+//   · Memories (hace un año, una curiosidad, el último recap) junto a la
+//     racha y los últimos logros.
+//   · Lo último que terminaste.
 //
+// Lo vivo y lo que invita a jugar va arriba; lo que se recuerda, abajo.
 // Todo sale de datos que la app ya tenía (useGames, usePlannedGames, las
-// sesiones de la semana); no hay cifras nuevas.
+// sesiones, el radar, los recaps, las curiosidades, los logros); no hay
+// cifras nuevas.
 
 const byLastPlayed = (a: GameListItem, b: GameListItem): number =>
   (b.lastPlayedAt?.getTime() ?? -Infinity) - (a.lastPlayedAt?.getTime() ?? -Infinity);
@@ -41,9 +49,9 @@ const UP_NEXT_READERS: PlanShelfReaders<PlannedGameListItem> = {
   releaseSortKey: () => 0,
 };
 
-// Entrada de pantalla: bloques con 40 ms de desfase, máximo seis.
+// Entrada de pantalla: bloques con 40 ms de desfase, máximo ocho.
 const enter = (index: number): React.CSSProperties => ({
-  animationDelay: `${Math.min(index, 5) * 40}ms`,
+  animationDelay: `${Math.min(index, 7) * 40}ms`,
 });
 
 const todayLabel = (now: number, timeFormat: '12h' | '24h'): string => {
@@ -173,8 +181,23 @@ export const Home = (): React.JSX.Element => {
               />
             </div>
 
+            <div className="animate-screen-in empty:hidden" style={enter(4)}>
+              <ComingSoonStrip />
+            </div>
+
+            {/* Flex y no rejilla: sin tarjetas de recuerdos (MemoriesPanel
+                devuelve null) la racha se queda con todo el ancho. */}
+            <div className="flex animate-screen-in flex-wrap gap-5" style={enter(5)}>
+              <div className="flex min-w-0 flex-[3_1_480px] flex-col empty:hidden">
+                <MemoriesPanel games={games} hero={hero} />
+              </div>
+              <div className="flex min-w-0 flex-[2_1_340px] flex-col">
+                <TrophyPanel games={games} />
+              </div>
+            </div>
+
             {beaten.length > 0 && (
-              <div className="animate-screen-in" style={enter(4)}>
+              <div className="animate-screen-in" style={enter(6)}>
                 <Shelf
                   title="Recently beaten"
                   sub={`${beaten.length} in total`}
