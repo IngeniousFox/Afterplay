@@ -4,6 +4,7 @@ import type { JourneyEntrySummary } from '../domain/journeyEntries';
 import type { SessionStats } from '../domain/sessionStats';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
+import type { PlayerDnaState } from '../playerDna';
 import type { SyncStatus } from '../sync/status';
 import type { DataChanged } from './dataChanged';
 import type {
@@ -343,6 +344,8 @@ export const contract = {
   'memories:regenerateStale': invoke(none, type<void>()),
   'memories:stop': invoke(none, type<void>()),
   'memories:activity': event(type<MemoryActivityEvent>()),
+  'playerDna:get': invoke(none, type<PlayerDnaState>()),
+  'playerDna:generate': invoke(none, type<PlayerDnaState>()),
   'achievements:getForGame': invoke(z.tuple([id]), type<GameAchievements>()),
   'achievements:getStatus': invoke(none, type<AchievementsStatus>()),
   'achievements:getOverview': invoke(

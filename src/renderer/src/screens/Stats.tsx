@@ -13,6 +13,7 @@ import { GenreRadar } from '../components/stats/GenreRadar';
 import { HltbCompareList } from '../components/stats/HltbCompareList';
 import { HoursByMonthChart } from '../components/stats/HoursByMonthChart';
 import { MostPlayedList } from '../components/stats/MostPlayedList';
+import { PlayerDnaSection } from '../components/stats/PlayerDnaSection';
 import { SessionLengthHistogram } from '../components/stats/SessionLengthHistogram';
 import { SpendByMonthChart } from '../components/stats/SpendByMonthChart';
 import { StatusBreakdown } from '../components/stats/StatusBreakdown';
@@ -916,6 +917,7 @@ export const Stats = (): React.JSX.Element => {
             <div className={revealClass} style={revealStyle(9)}>
               <AchievementsShowcase year={selectedYear} onOpenGame={openGame} />
             </div>
+            <PlayerDnaSection />
           </>
         )}
       </div>
