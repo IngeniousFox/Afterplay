@@ -145,6 +145,71 @@ export const LIBRARY_QUERY_JSON_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
 };
 
+// Before validating, pull a slightly-off model answer back inside the schema
+// instead of throwing the whole filter away: unknown keys go, missing keys take
+// their "no condition" value, out-of-range numbers are clamped or dropped, long
+// strings are cut, and unknown enum values become null (or "all" for scope).
+// Only an answer that is not an object at all is rejected.
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const numberOrNull = (value: unknown, min: number, max: number, int = false): number | null => {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+  const v = int ? Math.round(n) : n;
+  return v < min || v > max ? null : v;
+};
+const stringOrNull = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
+const boolOrNull = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
+const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
+  typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+const rangeOf = (
+  value: unknown,
+  low: string,
+  high: string,
+  min: number,
+  max: number,
+  int = false,
+): Record<string, number | null> | null => {
+  if (!isRecord(value)) return null;
+  return {
+    [low]: numberOrNull(value[low], min, max, int),
+    [high]: numberOrNull(value[high], min, max, int),
+  };
+};
+
+export const coerceLibraryQuery = (raw: unknown): unknown => {
+  if (!isRecord(raw)) return raw;
+  const statuses = Array.isArray(raw.statuses)
+    ? [...new Set(raw.statuses.map((v) => pick(v, ASK_LIBRARY_STATUSES)).filter((v) => v !== null))]
+    : [];
+  const genres = Array.isArray(raw.genres)
+    ? raw.genres
+        .map((v) => stringOrNull(v, 80))
+        .filter((v): v is string => v !== null)
+        .slice(0, 10)
+    : [];
+  const limit = numberOrNull(raw.limit, -Infinity, Infinity, true);
+  return {
+    scope: pick(raw.scope, ASK_LIBRARY_SCOPES) ?? 'all',
+    statuses,
+    genres,
+    titleContains: stringOrNull(raw.titleContains, 80),
+    hoursPlayed: rangeOf(raw.hoursPlayed, 'atLeast', 'under', 0, 100_000),
+    started: boolOrNull(raw.started),
+    hltbMain: rangeOf(raw.hltbMain, 'atLeast', 'under', 0, 100_000),
+    releaseYear: rangeOf(raw.releaseYear, 'from', 'to', 1950, 2100, true),
+    released: boolOrNull(raw.released),
+    upNext: boolOrNull(raw.upNext),
+    emulated: boolOrNull(raw.emulated),
+    endless: boolOrNull(raw.endless),
+    minRating: numberOrNull(raw.minRating, 0, 100),
+    sort: pick(raw.sort, ASK_LIBRARY_SORTS),
+    limit: limit === null || limit < 1 ? null : Math.min(limit, ASK_LIBRARY_MAX_LIMIT),
+    unsupported: stringOrNull(raw.unsupported, 200),
+  };
+};
+
 // Valida y normaliza lo que devolvió el modelo. null = no se puede usar.
 //
 // Además del esquema, tres limpiezas que el esquema no puede hacer:
@@ -158,7 +223,7 @@ export const parseLibraryQuery = (
   raw: unknown,
   knownGenres: readonly string[],
 ): LibraryQuery | null => {
-  const parsed = libraryQuerySchema.safeParse(raw);
+  const parsed = libraryQuerySchema.safeParse(coerceLibraryQuery(raw));
   if (!parsed.success) return null;
   const query = parsed.data;
 

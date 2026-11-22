@@ -65,24 +65,43 @@ describe('parseLibraryQuery', () => {
     assert.deepEqual(query.releaseYear, { from: 2000, to: 2009 });
   });
 
-  it('rechaza campos de más, estados inventados, números absurdos y la forma equivocada', () => {
-    assert.equal(parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, platform: 'PC' }, GENRES), null);
+  it('recoloca una respuesta algo torcida en vez de tirar el filtro entero', () => {
+    const extra = parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, platform: 'PC' }, GENRES);
+    assert.ok(extra);
+    assert.equal('platform' in extra, false);
+    assert.deepEqual(
+      parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, statuses: ['wishlist', 'beaten'] }, GENRES)
+        ?.statuses,
+      ['beaten'],
+    );
+    assert.equal(parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, limit: 5000 }, GENRES)?.limit, 50);
+    assert.equal(parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, limit: 0 }, GENRES)?.limit, null);
     assert.equal(
-      parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, statuses: ['wishlist'] }, GENRES),
+      parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, minRating: 140 }, GENRES)?.minRating,
       null,
     );
-    assert.equal(parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, limit: 5000 }, GENRES), null);
-    assert.equal(parseLibraryQuery({ ...EMPTY_LIBRARY_QUERY, minRating: 140 }, GENRES), null);
     assert.equal(
       parseLibraryQuery(
         { ...EMPTY_LIBRARY_QUERY, hoursPlayed: { atLeast: -1, under: null } },
         GENRES,
-      ),
+      )?.hoursPlayed,
       null,
     );
-    assert.equal(parseLibraryQuery({ scope: 'all' }, GENRES), null);
+    assert.deepEqual(
+      parseLibraryQuery({ scope: 'library', sort: 'hours-desc', limit: 1 }, GENRES),
+      {
+        ...EMPTY_LIBRARY_QUERY,
+        scope: 'library',
+        sort: 'hours-desc',
+        limit: 1,
+      },
+    );
+  });
+
+  it('rechaza lo que no es un objeto', () => {
     assert.equal(parseLibraryQuery('cosy games', GENRES), null);
     assert.equal(parseLibraryQuery(null, GENRES), null);
+    assert.equal(parseLibraryQuery([], GENRES), null);
   });
 });
 

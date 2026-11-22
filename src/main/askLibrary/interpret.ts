@@ -32,7 +32,8 @@ import {
 //   · 8 s de tope y sin reintentos: es una interacción en vivo, y un
 //     reintento silencioso dejaría la paleta esperando 24 s.
 const MODEL = 'claude-haiku-5-5';
-const MAX_TOKENS = 2_048;
+// Thinking counts against max_tokens on this model; 2048 could cut the JSON.
+const MAX_TOKENS = 8_000;
 export const ASK_TIMEOUT_MS = 8_000;
 const CACHE_LIMIT = 64;
 
@@ -96,6 +97,39 @@ const errorKindOf = (error: unknown): AskLibraryErrorKind => {
   return 'network';
 };
 
+const PLAIN_JSON_INSTRUCTION =
+  'Answer with only the JSON object for the filter, with every field present, and nothing else: no prose, no code fences.';
+
+// The text of the answer as JSON: tolerates code fences or a stray sentence
+// around the object. undefined when there is no object to read.
+export const extractJson = (text: string): unknown => {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start === -1 || end <= start) return undefined;
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      return undefined;
+    }
+  }
+};
+
+// Why a question failed, in the main-process log. Only the reason and the API
+// status/message: never the question text, the key or the answer.
+const logFailure = (reason: string, error?: unknown): void => {
+  const detail =
+    error instanceof Anthropic.APIError
+      ? ` (${error.status ?? 'no status'}: ${error.message.slice(0, 300)})`
+      : error instanceof Error
+        ? ` (${error.message.slice(0, 300)})`
+        : '';
+  console.warn(`[askLibrary] ${reason}${detail}`);
+};
+
 const cacheKey = (request: AskLibraryRequest): string =>
   `${request.text.trim().toLowerCase().replace(/\s+/g, ' ')}\u0000${[...request.genres].sort().join('\u0001')}`;
 
@@ -118,41 +152,68 @@ export const createInterpreter = ({
   // Dos Enter seguidos con la misma frase comparten la misma llamada.
   const inFlight = new Map<string, Promise<AskLibraryResult>>();
 
+  const send = (
+    apiKey: string,
+    request: AskLibraryRequest,
+    structured: boolean,
+  ): Promise<Anthropic.Message> =>
+    createFor(apiKey)(
+      {
+        model: MODEL,
+        max_tokens: MAX_TOKENS,
+        output_config: structured
+          ? { effort: 'low', format: { type: 'json_schema', schema: LIBRARY_QUERY_JSON_SCHEMA } }
+          : { effort: 'low' },
+        system: structured
+          ? SYSTEM_PROMPT
+          : `${SYSTEM_PROMPT}
+
+${PLAIN_JSON_INSTRUCTION}`,
+        messages: [{ role: 'user', content: buildUserPrompt(request, now().getFullYear()) }],
+      },
+      { timeout: ASK_TIMEOUT_MS, maxRetries: 0 },
+    );
+
   const call = async (apiKey: string, request: AskLibraryRequest): Promise<AskLibraryResult> => {
     let response: Anthropic.Message;
     try {
-      response = await createFor(apiKey)(
-        {
-          model: MODEL,
-          max_tokens: MAX_TOKENS,
-          output_config: {
-            effort: 'low',
-            format: { type: 'json_schema', schema: LIBRARY_QUERY_JSON_SCHEMA },
-          },
-          system: SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: buildUserPrompt(request, now().getFullYear()) }],
-        },
-        { timeout: ASK_TIMEOUT_MS, maxRetries: 0 },
-      );
+      response = await send(apiKey, request, true);
     } catch (error) {
-      return { ok: false, error: errorKindOf(error) };
+      // A 400 here most likely means the account or model refused the
+      // structured-output format; ask once more for plain JSON before giving up.
+      if (!(error instanceof Anthropic.BadRequestError)) {
+        logFailure('request failed', error);
+        return { ok: false, error: errorKindOf(error) };
+      }
+      logFailure('structured output rejected, retrying as plain JSON', error);
+      try {
+        response = await send(apiKey, request, false);
+      } catch (retryError) {
+        logFailure('plain JSON request failed', retryError);
+        return { ok: false, error: errorKindOf(retryError) };
+      }
     }
 
     if (response.stop_reason === 'refusal') return { ok: false, error: 'refused' };
-    if (response.stop_reason === 'max_tokens') return { ok: false, error: 'invalid' };
+    if (response.stop_reason === 'max_tokens') {
+      logFailure('answer cut at max_tokens');
+      return { ok: false, error: 'invalid' };
+    }
 
     const text = response.content
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
       .join('');
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
+    const raw = extractJson(text);
+    if (raw === undefined) {
+      logFailure(`answer was not JSON (${text.length} chars)`);
       return { ok: false, error: 'invalid' };
     }
     const query = parseLibraryQuery(raw, request.genres);
-    if (query === null) return { ok: false, error: 'invalid' };
+    if (query === null) {
+      logFailure('answer did not match the filter schema');
+      return { ok: false, error: 'invalid' };
+    }
     return { ok: true, query, cached: false };
   };
 

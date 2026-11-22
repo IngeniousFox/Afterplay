@@ -119,10 +119,32 @@ describe('createInterpreter', () => {
     assert.equal(client.calls.length, 2);
   });
 
+  it('si la API rechaza el formato estructurado, repite una vez pidiendo JSON a secas', async () => {
+    let first = true;
+    const client = fakeClient(async () => {
+      if (first) {
+        first = false;
+        throw new Anthropic.BadRequestError(
+          400,
+          undefined,
+          'output_config.format not supported',
+          new Headers(),
+        );
+      }
+      return message('```json\n' + GOOD + '\n```');
+    });
+    const interpreter = createInterpreter({ getApiKey: () => 'k', createFor: client.createFor });
+    const result = await interpreter.interpret(REQUEST);
+    assert.equal(result.ok, true);
+    assert.equal(client.calls.length, 2);
+    assert.ok(client.calls[0].params.output_config?.format);
+    assert.equal(client.calls[1].params.output_config?.format, undefined);
+  });
+
   it('cada fallo vuelve con su nombre', async () => {
     const cases: [() => Promise<Anthropic.Message>, string][] = [
-      [async () => message('{"scope":"all"}'), 'invalid'],
-      [async () => message(JSON.stringify({ ...EMPTY_LIBRARY_QUERY, extra: 1 })), 'invalid'],
+      [async () => message('cosy games under five hours'), 'invalid'],
+      [async () => message('[1, 2]'), 'invalid'],
       [async () => message('', 'refusal'), 'refused'],
       [async () => message('{"scope":', 'max_tokens'), 'invalid'],
       [
