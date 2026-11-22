@@ -82,17 +82,42 @@ const TEXTS: Record<string, { title: string; body: string; icon: string }> = {
 };
 
 // El perfil de prueba a partir de las líneas "[id] cifra etiqueta" del prompt.
+// La ficha de personaje (prompt v2): flavor por atributo, rótulos del top 3,
+// némesis, alma gemela y la siguiente misión (la primera clave del Plan).
+const FLAVOR: Record<string, string> = {
+  focus: 'A few games get all of your attention, and they earn it.',
+  finisher: 'Credits are a habit, not an accident.',
+  night_owl: 'The cabinet hums loudest after dark.',
+  explorer: 'Your map has a few unexplored corners left.',
+  patience: 'You walk the main road at an honest pace.',
+  loyalty: 'When a game clicks, you keep coming back.',
+};
+
+let calls = 0;
+
+// El perfil de prueba a partir de las líneas "[id] cifra etiqueta" del prompt.
 const fakeProfile = (prompt: string): string => {
-  const ids = [...prompt.matchAll(/^\[([^\]]+)\]/gm)].map((match) => match[1]);
+  calls += 1;
+  const ids = [...prompt.matchAll(/^\[([^\]]+)\]/gm)]
+    .map((match) => match[1])
+    .filter((id) => !id.startsWith('attr.') && !id.startsWith('plan.'));
+  const planIds = [...prompt.matchAll(/^\[(plan\.\d+)\]/gm)].map((match) => match[1]);
   const picked: string[] = [];
   for (const prefix of PREFERRED) {
-    const id = ids.find((candidate) => candidate.startsWith(prefix) && !picked.includes(candidate));
+    const id = ids.find(
+      (candidate) =>
+        candidate.startsWith(prefix) &&
+        // De los géneros, la cuota de horas (genre.distinct también empieza así).
+        (prefix !== 'genre.' || candidate.endsWith('.share')) &&
+        !picked.includes(candidate),
+    );
     if (id) picked.push(id);
     if (picked.length === 6) break;
   }
   const extra = ids.find((id) => id.startsWith('top.1')) ?? ids.find((id) => !picked.includes(id));
   return JSON.stringify({
-    archetype: 'The Midnight Completionist',
+    // La segunda lectura cambia de clase, para ver el «since last reading».
+    archetype: calls % 2 === 1 ? 'The Midnight Completionist' : 'The Sunday Systems Tinkerer',
     tagline: 'You start late, you go deep, and you rarely leave a story unfinished.',
     traits: picked.map((factId) => ({ ...TEXTS[factId.split('.')[0]], factId })),
     closingLine: 'Insert coin to continue.',
@@ -100,6 +125,26 @@ const fakeProfile = (prompt: string): string => {
       ? {
           text: 'Your favourite game holds more of your time than you probably think.',
           factId: extra,
+        }
+      : null,
+    attributes: FLAVOR,
+    signatureGames: [
+      { factId: 'top.1', caption: 'The one you always come back to.' },
+      { factId: 'top.2', caption: 'Your second home on the shelf.' },
+      { factId: 'top.3', caption: 'Third on the podium, first in your heart.' },
+    ],
+    nemesis: {
+      title: 'The one that got away',
+      text: 'You keep circling back to it, and it keeps winning.',
+    },
+    soulmate: {
+      title: 'Party for life',
+      text: 'This is where your evenings go, and where your stories end well.',
+    },
+    nextQuest: planIds[0]
+      ? {
+          planId: planIds[0],
+          text: 'It sits right in your favourite lane, and it fits a long weekend.',
         }
       : null,
   });
@@ -174,6 +219,30 @@ const shotSection = async (page: Page, name: string, state: string): Promise<voi
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 };
 
+// La ficha entera, por tramos: Electron solo pinta lo que cabe en la
+// ventana, así que se baja por la sección y se captura cada tramo
+// (<name>-1.png, <name>-2.png…).
+const shotPanel = async (page: Page, name: string): Promise<void> => {
+  const box = await page.locator('section.afterplay-player-dna').evaluate((element) => {
+    element.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return element.getBoundingClientRect().height;
+  });
+  const viewport = await page.evaluate(() => window.innerHeight);
+  const step = Math.max(300, viewport - 120);
+  for (let offset = 0, part = 1; offset < box; offset += step, part += 1) {
+    await page.locator('section.afterplay-player-dna').evaluate((element, y) => {
+      element.scrollIntoView({ block: 'start', behavior: 'instant' });
+      let scroller: HTMLElement | null = element.parentElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
+        scroller = scroller.parentElement;
+      }
+      (scroller ?? document.scrollingElement)?.scrollBy({ top: y, behavior: 'instant' });
+    }, offset);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(OUT, `${name}-${part}.png`) });
+  }
+};
+
 test('capturas del ADN de jugador', async () => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
@@ -215,8 +284,7 @@ test('capturas del ADN de jugador', async () => {
     await window.reload();
     await goTo(window, '/stats');
     await shotSection(window, 'stats-dna-ready-settled', 'ready');
-    const section = window.locator('section.afterplay-player-dna');
-    await section.screenshot({ path: join(OUT, 'stats-dna-ready-panel.png') });
+    await shotPanel(window, 'stats-dna-ready-panel');
 
     // Desactualizado: el perfil guardado "ve" 20 sesiones menos de las que hay.
     const saved = JSON.parse(readFileSync(cacheFile, 'utf-8')) as {
@@ -227,6 +295,31 @@ test('capturas del ADN de jugador', async () => {
     await window.reload();
     await goTo(window, '/stats');
     await shotSection(window, 'stats-dna-stale', 'stale');
+
+    // Regenerar: la lectura anterior pasa a «since last reading». La API
+    // falsa cambia de clase; las puntuaciones anteriores se tocan a mano para
+    // ver flechas hacia arriba y hacia abajo.
+    mode.delayMs = 300;
+    await window.getByRole('button', { name: 'Regenerate' }).first().click();
+    await shotSection(window, 'stats-dna-regenerated', 'ready');
+    const regenerated = JSON.parse(readFileSync(cacheFile, 'utf-8')) as {
+      previous: { attributes: { id: string; score: number | null }[] | null; level: number | null };
+    };
+    regenerated.previous.attributes = (regenerated.previous.attributes ?? []).map(
+      (attribute, index) => ({
+        ...attribute,
+        score:
+          attribute.score === null
+            ? null
+            : Math.max(0, Math.min(100, attribute.score + (index % 2 === 0 ? -7 : 5))),
+      }),
+    );
+    if (regenerated.previous.level !== null) regenerated.previous.level -= 2;
+    writeFileSync(cacheFile, JSON.stringify(regenerated));
+    await window.reload();
+    await goTo(window, '/stats');
+    await shotSection(window, 'stats-dna-evolution', 'ready');
+    await shotPanel(window, 'stats-dna-evolution-panel');
 
     // Error sin perfil: se borra la caché y la API falla.
     if (existsSync(cacheFile)) rmSync(cacheFile);
@@ -244,10 +337,11 @@ test('capturas del ADN de jugador', async () => {
     await shotSection(window, 'stats-dna-ready-again', 'ready');
     await app.evaluate(({ BrowserWindow }) => {
       for (const w of BrowserWindow.getAllWindows()) {
-        if (w.isVisible()) w.setContentSize(1100, 900);
+        if (w.isVisible()) w.setContentSize(1000, 900);
       }
     });
     await shotSection(window, 'stats-dna-ready-narrow', 'ready');
+    await shotPanel(window, 'stats-dna-ready-narrow-panel');
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

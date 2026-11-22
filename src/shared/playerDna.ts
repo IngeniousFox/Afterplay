@@ -53,6 +53,125 @@ export type PlayerDnaTrait = {
   fact: PlayerDnaFact;
 };
 
+// ── La ficha de personaje (versión 2 del prompt) ─────────────────────────
+//
+// Todo lo de abajo es DETERMINISTA (sale del resumen, en el main, sin IA)
+// salvo los textos marcados como «IA». La IA nunca pone una cifra: los
+// números que se pintan salen de aquí o del hecho citado.
+
+/** Los seis atributos de la ficha, en el orden del hexágono. */
+export const PLAYER_DNA_ATTRIBUTES = [
+  'focus',
+  'finisher',
+  'night_owl',
+  'explorer',
+  'patience',
+  'loyalty',
+] as const;
+
+export type PlayerDnaAttributeId = (typeof PLAYER_DNA_ATTRIBUTES)[number];
+
+export const PLAYER_DNA_ATTRIBUTE_NAMES: Record<PlayerDnaAttributeId, string> = {
+  focus: 'Focus',
+  finisher: 'Finisher',
+  night_owl: 'Night owl',
+  explorer: 'Explorer',
+  patience: 'Patience',
+  loyalty: 'Loyalty',
+};
+
+export type PlayerDnaAttribute = {
+  id: PlayerDnaAttributeId;
+  /** 0-100, entero; null si no hay base para calcularlo. */
+  score: number | null;
+  /** El hecho del que sale: la cifra real que se enseña al lado (null sin base). */
+  fact: PlayerDnaFact | null;
+  /** IA: una línea de «flavor text»; vacía si no la hubo o no cuadraba. */
+  flavor: string;
+};
+
+/** El nivel: una curva logarítmica de las horas totales (ver attributes.ts). */
+export type PlayerDnaLevel = {
+  level: number;
+  totalHours: number;
+  /** Horas en las que empezó este nivel y en las que empieza el siguiente. */
+  levelStartHours: number;
+  nextLevelHours: number;
+};
+
+/** Un juego firma (top 3 por horas). La cifra es la del hecho `top.N`. */
+export type PlayerDnaSignatureGame = {
+  gameId: string;
+  title: string;
+  coverUrl: string | null;
+  fact: PlayerDnaFact;
+  /** IA: por qué te define. Vacío si no lo hubo o no cuadraba. */
+  caption: string;
+};
+
+/** Némesis o género alma gemela: el sujeto es determinista, el texto de la IA. */
+export type PlayerDnaRival = {
+  kind: 'genre' | 'game';
+  name: string;
+  /** Portada, si es un juego. */
+  coverUrl: string | null;
+  fact: PlayerDnaFact;
+  /** Una segunda cifra de apoyo (tasa de abandono, de terminados…). */
+  secondary: PlayerDnaFact | null;
+  /** IA: un título corto ("Shooters, the one that got away"). */
+  title: string;
+  /** IA: una o dos frases. */
+  text: string;
+};
+
+/** La siguiente misión: un juego del Plan que eligió la IA, validado contra la lista. */
+export type PlayerDnaNextQuest = {
+  gameId: string;
+  title: string;
+  coverUrl: string | null;
+  genres: string[];
+  hltbMain: number | null;
+  /** IA: por qué encaja con tu ADN. */
+  text: string;
+};
+
+/** Datos de detalle para las mini visualizaciones de cada rasgo (deterministas). */
+export type PlayerDnaDetails = {
+  /** Horas medidas por hora de inicio (0-23). Vacío si no hay base. */
+  byHour: number[];
+  /** Horas medidas por día de la semana, lunes = 0. Vacío si no hay base. */
+  byWeekday: number[];
+  /** Sesiones por duración: <30 min, 30-60, 1-2 h, 2-3 h, 3 h+. */
+  sessionBuckets: number[];
+  /** Tasas de la biblioteca entera (la media con la que se comparan las de género). */
+  libraryFinishRate: number | null;
+  libraryDropRate: number | null;
+  /** Los géneros principales por horas, con sus tasas. */
+  genres: {
+    slug: string;
+    name: string;
+    hours: number;
+    share: number;
+    games: number;
+    finishRate: number | null;
+    dropRate: number | null;
+  }[];
+  /** Cuota de horas de cada juego del top 10 (para el foco). */
+  topShares: number[];
+  /** La racha más larga, en días. */
+  longestStreak: number | null;
+};
+
+export type PlayerDnaSheetData = {
+  attributes: PlayerDnaAttribute[];
+  level: PlayerDnaLevel;
+  details: PlayerDnaDetails;
+  signatureGames: PlayerDnaSignatureGame[];
+  nemesis: PlayerDnaRival | null;
+  soulmate: PlayerDnaRival | null;
+  nextQuest: PlayerDnaNextQuest | null;
+};
+
 export type PlayerDnaProfile = {
   /** El arquetipo con nombre propio ("The Midnight Completionist"). */
   archetype: string;
@@ -63,12 +182,29 @@ export type PlayerDnaProfile = {
   closingLine: string;
   /** El «dato que no sabías»; null si el que propuso el modelo no cuadraba. */
   didYouKnow: { text: string; fact: PlayerDnaFact } | null;
+  /**
+   * La ficha de personaje (prompt v2+). Ausente en perfiles escritos con el
+   * prompt v1: la UI pinta entonces solo los rasgos, y el perfil sale como
+   * desactualizado.
+   */
+  sheet?: PlayerDnaSheetData;
+};
+
+/** La lectura anterior, para «since last reading». */
+export type PlayerDnaPreviousReading = {
+  generatedAt: Date;
+  archetype: string;
+  /** Null si la lectura anterior era del prompt v1 (sin atributos). */
+  attributes: { id: PlayerDnaAttributeId; score: number | null }[] | null;
+  level: number | null;
 };
 
 /** Lo que el renderer lee para pintar la sección. */
 export type PlayerDnaState = {
   profile: PlayerDnaProfile | null;
   generatedAt: Date | null;
+  /** La lectura anterior a la actual, si se regeneró alguna vez. */
+  previous: PlayerDnaPreviousReading | null;
   /** El historial cambió bastante desde que se escribió (o cambió el prompt). */
   stale: boolean;
   /** Por qué está desactualizado, en una frase corta para la UI. */

@@ -1,16 +1,19 @@
 import type { PlayerDnaState } from '../../shared/playerDna';
 import { appCtx } from '../db/v2/appDb';
-import { getGames } from '../db/v2/queries/library';
+import { getGames, getPlannedGames } from '../db/v2/queries/library';
 import { getAllSpendEvents, getAllStateEvents } from '../db/v2/queries/playthroughs';
 import { readStatsSessionRows } from '../db/v2/queries/stats';
+import { computeAttributes, computeLevel } from './attributes';
 import { readPlayerDnaCache, writePlayerDnaCache } from './cache';
+import { toPreviousReading } from './cacheFormat';
 import { MODEL, PROMPT_VERSION, generatePlayerDnaProfile } from './generate';
 import { stalenessOf } from './staleness';
 import { MIN_PLAYED_GAMES, buildPlayerDnaSummary, type PlayerDnaSummary } from './summary';
 
 // El estado de la sección y la generación bajo demanda. Las lecturas son las
 // consultas de Stats que ya existen (solo lectura): la biblioteca, las
-// sesiones mínimas, los eventos de estado y el gasto.
+// sesiones mínimas, los eventos de estado, el gasto y el Plan (de este, solo
+// título, géneros, HLTB, portada y si está fijado: nunca sus notas).
 
 let running: Promise<PlayerDnaState> | null = null;
 let lastError: string | null = null;
@@ -22,6 +25,7 @@ const currentSummary = (): PlayerDnaSummary => {
     sessions: readStatsSessionRows(ctx),
     stateEvents: getAllStateEvents(ctx),
     spend: getAllSpendEvents(ctx),
+    planned: getPlannedGames(ctx),
   });
 };
 
@@ -32,6 +36,7 @@ export const getPlayerDnaState = (): PlayerDnaState => {
   return {
     profile: cached?.profile ?? null,
     generatedAt: cached?.generatedAt ?? null,
+    previous: cached?.previous ?? null,
     stale: staleReason !== null,
     staleReason,
     enoughData: summary.playedGames >= MIN_PLAYED_GAMES,
@@ -51,13 +56,24 @@ export const generatePlayerDna = (): Promise<PlayerDnaState> => {
       if (summary.playedGames < MIN_PLAYED_GAMES) {
         throw new Error('Play a few more games before reading your DNA.');
       }
-      const profile = await generatePlayerDnaProfile(summary.facts);
+      const profile = await generatePlayerDnaProfile(summary.facts, {
+        details: summary.details,
+        signature: summary.signature,
+        nemesis: summary.nemesis,
+        soulmate: summary.soulmate,
+        planCandidates: summary.planCandidates,
+        attributes: computeAttributes(summary.metrics, summary.facts),
+        level: computeLevel(summary.metrics.totalHours),
+      });
+      // La lectura que se sustituye pasa a ser la «anterior» (since last reading).
+      const replaced = readPlayerDnaCache();
       writePlayerDnaCache({
         generatedAt: new Date(),
         model: MODEL,
         promptVersion: PROMPT_VERSION,
         fingerprint: summary.fingerprint,
         profile,
+        previous: replaced ? toPreviousReading(replaced) : null,
       });
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
