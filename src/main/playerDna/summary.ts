@@ -5,6 +5,7 @@ import { longestStreak } from '../../shared/domain/streaks';
 import {
   formatPlayerDnaValue,
   weekdayName,
+  type PlayerDnaDetails,
   type PlayerDnaFact,
   type PlayerDnaUnit,
 } from '../../shared/playerDna';
@@ -33,7 +34,16 @@ export type PlayerDnaGame = Pick<
   | 'hltbMain'
   | 'currentState'
   | 'manualIterations'
->;
+> & {
+  /** Solo para la UI (portada de los juegos firma y la némesis); el modelo no la ve. */
+  coverUrl?: string | null;
+};
+
+/** Un juego del Plan: el modelo ve SOLO título, géneros y HLTB (nunca notas). */
+export type PlayerDnaPlannedGame = Pick<
+  GameListItem<string>,
+  'id' | 'title' | 'genres' | 'hltbMain' | 'coverUrl'
+> & { planPinnedAt: Date | null };
 
 export type PlayerDnaInput = {
   games: readonly PlayerDnaGame[];
@@ -43,6 +53,49 @@ export type PlayerDnaInput = {
     'gameId' | 'iterationId' | 'type' | 'occurredAt'
   >[];
   spend: readonly Pick<SpendEventSummary<string>, 'amount'>[];
+  /** Los juegos del Plan, para la «siguiente misión». Opcional. */
+  planned?: readonly PlayerDnaPlannedGame[];
+};
+
+/**
+ * Las cifras crudas de las que salen los atributos (attributes.ts). Cada una
+ * es null cuando no hay base, igual que su hecho.
+ */
+export type PlayerDnaMetrics = {
+  totalHours: number;
+  /** % de horas en el top 3 (hecho focus.top3_share). */
+  top3Share: number | null;
+  /** % de jugados terminados (hecho library.finish_rate). */
+  finishRate: number | null;
+  /** % de horas medidas que empiezan entre las 22:00 y las 6:00 (time.late_share). */
+  lateShare: number | null;
+  /** Horas por género principal (para la variedad). */
+  genreHours: number[];
+  /** Mediana de tus horas frente a HLTB, redondeada a 1 decimal (finish.hltb_ratio). */
+  hltbRatio: number | null;
+  /** Racha más larga en días (streak.longest). */
+  longestStreak: number | null;
+  /** Juegos terminados más de una vez (library.replayed). */
+  replayed: number;
+};
+
+/** Sujeto determinista de la némesis o del género alma gemela. */
+export type PlayerDnaRivalSubject = {
+  kind: 'genre' | 'game';
+  name: string;
+  coverUrl: string | null;
+  factId: string;
+  secondaryFactId: string | null;
+};
+
+/** Un candidato del Plan para la siguiente misión, con su clave en el prompt. */
+export type PlayerDnaPlanCandidate = {
+  key: string;
+  gameId: string;
+  title: string;
+  genres: string[];
+  hltbMain: number | null;
+  coverUrl: string | null;
 };
 
 /** Lo que se compara para saber si el perfil guardado se ha quedado viejo. */
@@ -57,6 +110,13 @@ export type PlayerDnaSummary = {
   fingerprint: PlayerDnaFingerprint;
   /** Juegos con horas: por debajo de MIN_PLAYED_GAMES no hay perfil que escribir. */
   playedGames: number;
+  metrics: PlayerDnaMetrics;
+  details: PlayerDnaDetails;
+  /** El top 3 por horas: id del hecho `top.N` y lo que la UI necesita. */
+  signature: { gameId: string; title: string; coverUrl: string | null; factId: string }[];
+  nemesis: PlayerDnaRivalSubject | null;
+  soulmate: PlayerDnaRivalSubject | null;
+  planCandidates: PlayerDnaPlanCandidate[];
 };
 
 /** Con menos juegos jugados, el «ADN» sería una anécdota. */
@@ -69,6 +129,13 @@ const MIN_HLTB_SAMPLES = 2;
 const MIN_TIMED_SESSIONS = 5;
 const TOP_GENRES = 5;
 const TOP_GAMES = 10;
+/**
+ * Cuántos juegos del Plan ve el modelo. Un Plan real puede tener cientos;
+ * mandarlos todos multiplicaría el coste. Se eligen de forma determinista:
+ * primero los fijados en Up next, luego los que comparten género con lo que
+ * más juegas, y luego por título.
+ */
+export const MAX_PLAN_CANDIDATES = 24;
 
 const STATUS_LABEL: Record<string, string> = {
   started: 'playing',
@@ -120,12 +187,36 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
     droppedCount: dropped.length,
   };
 
+  const metrics: PlayerDnaMetrics = {
+    totalHours,
+    top3Share: null,
+    finishRate: null,
+    lateShare: null,
+    genreHours: [],
+    hltbRatio: null,
+    longestStreak: null,
+    replayed: 0,
+  };
+  const details: PlayerDnaDetails = {
+    byHour: [],
+    byWeekday: [],
+    sessionBuckets: [],
+    libraryFinishRate: null,
+    libraryDropRate: null,
+    genres: [],
+    topShares: [],
+    longestStreak: null,
+  };
+
   // ── La biblioteca en grande ────────────────────────────────────────────
   add('library.games', 'games in your library', input.games.length, 'count');
   add('library.played', 'games with play time', played.length, 'count');
   add('library.hours', 'played in total', totalHours, 'hours');
   add('library.finished', 'games finished', finished.length, 'count');
   if (played.length >= MIN_RATE_GAMES) {
+    metrics.finishRate = percent(finished.length, played.length);
+    details.libraryFinishRate = metrics.finishRate;
+    details.libraryDropRate = percent(dropped.length, played.length);
     add(
       'library.finish_rate',
       'of the games you played are finished',
@@ -144,6 +235,7 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
     if (event.type === 'completed') replays.set(event.gameId, (replays.get(event.gameId) ?? 0) + 1);
   }
   const replayed = [...replays.values()].filter((count) => count > 1).length;
+  metrics.replayed = replayed;
   if (replayed > 0) add('library.replayed', 'games you finished more than once', replayed, 'count');
 
   // ── Foco: cuánto se lleva el líder ────────────────────────────────────
@@ -158,6 +250,7 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
       'percent',
     );
     const top3 = byHours.slice(0, 3).reduce((sum, game) => sum + game.totalHours, 0);
+    metrics.top3Share = percent(top3, totalHours);
     add(
       'focus.top3_share',
       'of all your hours went to your top 3 games',
@@ -182,6 +275,19 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   const topGenres = [...genres.values()]
     .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name))
     .slice(0, TOP_GENRES);
+  metrics.genreHours = [...genres.values()].map((row) => row.hours);
+  if (played.length >= MIN_RATE_GAMES && genres.size > 0) {
+    add('genre.distinct', 'different main genres among the games you played', genres.size, 'count');
+  }
+  details.genres = topGenres.map((row) => ({
+    slug: genreSlug(row.name),
+    name: genreName(row.name),
+    hours: round1(row.hours),
+    share: totalHours > 0 ? percent(row.hours, totalHours) : 0,
+    games: row.games,
+    finishRate: row.games >= MIN_GENRE_GAMES ? percent(row.finished, row.games) : null,
+    dropRate: row.games >= MIN_GENRE_GAMES ? percent(row.dropped, row.games) : null,
+  }));
   for (const row of topGenres) {
     const slug = genreSlug(row.name);
     const name = genreName(row.name);
@@ -294,6 +400,7 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   }
   const ratioMedian = median(ratios);
   if (ratioMedian !== null && ratios.length >= MIN_HLTB_SAMPLES) {
+    metrics.hltbRatio = round1(ratioMedian);
     add(
       'finish.hltb_ratio',
       'your typical finish time against the HowLongToBeat main story',
@@ -356,6 +463,20 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
       band(18, 24),
       'percent',
     );
+    // Para el atributo NIGHT OWL: de 22:00 a 6:00.
+    metrics.lateShare = percent(
+      byHour.slice(22).reduce((sum, hours) => sum + hours, 0) +
+        byHour.slice(0, 6).reduce((sum, hours) => sum + hours, 0),
+      timedHours,
+    );
+    add(
+      'time.late_share',
+      'of your hours start between 22:00 and 6:00',
+      metrics.lateShare,
+      'percent',
+    );
+    details.byHour = byHour.map(round1);
+    details.byWeekday = byWeekday.map(round1);
     const peakHour = byHour.indexOf(Math.max(...byHour));
     add(
       'time.peak_hour',
@@ -393,6 +514,12 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
 
     // Duración de las sesiones.
     const durations = timed.map((session) => (session.durationSec ?? 0) / 60);
+    details.sessionBuckets = [0, 0, 0, 0, 0];
+    for (const minutes of durations) {
+      const bucket =
+        minutes < 30 ? 0 : minutes < 60 ? 1 : minutes < 120 ? 2 : minutes < 180 ? 3 : 4;
+      details.sessionBuckets[bucket] += 1;
+    }
     add(
       'sessions.median_minutes',
       'is your typical session length',
@@ -424,7 +551,9 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   );
   if (dayKeys.size >= MIN_TIMED_SESSIONS) {
     add('days.active', 'days with at least one session', dayKeys.size, 'days');
-    add('streak.longest', 'in a row, your longest playing streak', longestStreak(dayKeys), 'days');
+    metrics.longestStreak = longestStreak(dayKeys);
+    details.longestStreak = metrics.longestStreak;
+    add('streak.longest', 'in a row, your longest playing streak', metrics.longestStreak, 'days');
     const first = Math.min(...dayKeys);
     const last = Math.max(...dayKeys);
     const span = Math.round((last - first) / DAY_MS) + 1;
@@ -501,8 +630,123 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
     );
   });
 
-  return { facts, fingerprint, playedGames: played.length };
+  if (totalHours > 0) {
+    details.topShares = byHours
+      .slice(0, TOP_GAMES)
+      .map((game) => percent(game.totalHours, totalHours));
+  }
+  const signature = byHours.slice(0, 3).map((game, index) => ({
+    gameId: game.id,
+    title: game.title,
+    coverUrl: game.coverUrl ?? null,
+    factId: `top.${index + 1}`,
+  }));
+
+  // ── Némesis: el género que más abandonas o, si no, el abandonado con más horas ──
+  let nemesis: PlayerDnaRivalSubject | null = null;
+  if (dropProne) {
+    nemesis = {
+      kind: 'genre',
+      name: genreName(dropProne.name),
+      coverUrl: null,
+      factId: 'genre.most_dropped',
+      secondaryFactId: facts.some((fact) => fact.id === 'library.drop_rate')
+        ? 'library.drop_rate'
+        : null,
+    };
+  } else {
+    const deepestDrop = [...dropped]
+      .filter((game) => game.totalHours > 0)
+      .sort((a, b) => b.totalHours - a.totalHours || a.title.localeCompare(b.title))[0];
+    if (deepestDrop) {
+      add(
+        'drop.nemesis_hours',
+        `on ${deepestDrop.title} before you dropped it`,
+        deepestDrop.totalHours,
+        'hours',
+      );
+      nemesis = {
+        kind: 'game',
+        name: deepestDrop.title,
+        coverUrl: deepestDrop.coverUrl ?? null,
+        factId: 'drop.nemesis_hours',
+        secondaryFactId: null,
+      };
+    }
+  }
+
+  // ── Género alma gemela: el que más horas se lleva (que no sea la némesis) ──
+  const soulRow = topGenres.find(
+    (row) => !(nemesis?.kind === 'genre' && genreName(row.name) === nemesis.name),
+  );
+  const soulmate: PlayerDnaRivalSubject | null =
+    soulRow && totalHours > 0
+      ? {
+          kind: 'genre',
+          name: genreName(soulRow.name),
+          coverUrl: null,
+          factId: `genre.${genreSlug(soulRow.name)}.share`,
+          secondaryFactId:
+            soulRow.games >= MIN_GENRE_GAMES
+              ? `genre.${genreSlug(soulRow.name)}.finish_rate`
+              : null,
+        }
+      : null;
+
+  return {
+    facts,
+    fingerprint,
+    playedGames: played.length,
+    metrics,
+    details,
+    signature,
+    nemesis,
+    soulmate,
+    planCandidates: pickPlanCandidates(input.planned ?? [], genres),
+  };
 };
+
+// Los candidatos del Plan, deterministas: fijados primero, luego los que
+// comparten género (cualquiera de los suyos) con tus horas, luego por título.
+const pickPlanCandidates = (
+  planned: readonly PlayerDnaPlannedGame[],
+  genres: ReadonlyMap<string, { hours: number }>,
+): PlayerDnaPlanCandidate[] => {
+  const affinity = (game: PlayerDnaPlannedGame): number =>
+    Math.max(0, ...(game.genres ?? []).map((genre) => genres.get(genre)?.hours ?? 0));
+  return [...planned]
+    .filter((game) => game.title.trim().length > 0)
+    .sort(
+      (a, b) =>
+        Number(b.planPinnedAt !== null) - Number(a.planPinnedAt !== null) ||
+        affinity(b) - affinity(a) ||
+        a.title.localeCompare(b.title),
+    )
+    .slice(0, MAX_PLAN_CANDIDATES)
+    .map((game, index) => ({
+      key: `plan.${index + 1}`,
+      gameId: game.id,
+      title: game.title,
+      genres: (game.genres ?? []).slice(0, 3).map(genreName),
+      hltbMain: game.hltbMain && game.hltbMain > 0 ? round1(game.hltbMain) : null,
+      coverUrl: game.coverUrl ?? null,
+    }));
+};
+
+/** El Plan en líneas para el modelo: `[plan.N] Título | géneros | HLTB`. Sin notas. */
+export const renderPlanForPrompt = (candidates: readonly PlayerDnaPlanCandidate[]): string =>
+  candidates
+    .map(
+      (candidate) =>
+        `[${candidate.key}] ${candidate.title} | ${
+          candidate.genres.length > 0 ? candidate.genres.join(', ') : 'no genre'
+        } | ${
+          candidate.hltbMain !== null
+            ? `HowLongToBeat main story ${formatPlayerDnaValue('hours', candidate.hltbMain)}`
+            : 'no HowLongToBeat estimate'
+        }`,
+    )
+    .join('\n');
 
 /** El resumen en líneas para el modelo: `[id] cifra: significado`. */
 export const renderFactsForPrompt = (facts: readonly PlayerDnaFact[]): string =>

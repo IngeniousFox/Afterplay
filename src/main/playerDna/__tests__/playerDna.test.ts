@@ -2,16 +2,26 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { StatsSessionRow } from '../../../shared/domain/sessionStats';
 import { formatPlayerDnaValue } from '../../../shared/playerDna';
-import { parsePlayerDnaCache, serializePlayerDnaCache } from '../cacheFormat';
+import {
+  computeAttributes,
+  computeLevel,
+  effectiveGenres,
+  hoursForLevel,
+  levelForHours,
+} from '../attributes';
+import { parsePlayerDnaCache, serializePlayerDnaCache, toPreviousReading } from '../cacheFormat';
 import { stalenessOf } from '../staleness';
 import {
+  MAX_PLAN_CANDIDATES,
   MIN_PLAYED_GAMES,
   buildPlayerDnaSummary,
   renderFactsForPrompt,
+  renderPlanForPrompt,
   type PlayerDnaGame,
   type PlayerDnaInput,
+  type PlayerDnaPlannedGame,
 } from '../summary';
-import { MIN_TRAITS, parsePlayerDnaResponse } from '../validate';
+import { MIN_TRAITS, parsePlayerDnaResponse, type PlayerDnaSheetContext } from '../validate';
 
 // «Tu ADN de jugador», sin red y sin base: el resumen que lee el modelo, la
 // validación de lo que contesta (forma y fidelidad a los hechos) y el aviso de
@@ -391,12 +401,343 @@ describe('caché del perfil', () => {
       promptVersion: 1,
       fingerprint: { sessionCount: 19, finishedCount: 2, droppedCount: 2 },
       profile,
+      previous: null,
     };
     assert.deepEqual(parsePlayerDnaCache(serializePlayerDnaCache(entry)), entry);
     assert.equal(parsePlayerDnaCache('{broken'), null);
     assert.equal(
-      parsePlayerDnaCache(serializePlayerDnaCache(entry).replace('"version": 1', '"version": 9')),
+      parsePlayerDnaCache(serializePlayerDnaCache(entry).replace('"version": 2', '"version": 9')),
       null,
     );
+    // Un fichero v1 (sin ficha ni lectura anterior) se sigue leyendo.
+    const v1 = JSON.parse(serializePlayerDnaCache(entry)) as Record<string, unknown>;
+    v1.version = 1;
+    delete v1.previous;
+    assert.deepEqual(parsePlayerDnaCache(JSON.stringify(v1)), entry);
+  });
+
+  it('guarda la ficha y la lectura anterior, con sus fechas', () => {
+    const summary = buildPlayerDnaSummary(library());
+    const profile = parsePlayerDnaResponse(
+      JSON.stringify({
+        archetype: 'The Weekend Wanderer',
+        tagline: 'Saturdays are sacred.',
+        traits: ['time.peak_hour', 'drop.median_hours', 'finish.hltb_ratio'].map((factId) => ({
+          title: 'Trait',
+          body: 'Body.',
+          factId,
+          icon: 'clock',
+        })),
+        closingLine: 'Bye.',
+        didYouKnow: null,
+        attributes: { focus: 'All in.' },
+      }),
+      summary.facts,
+      sheetContext(summary),
+    );
+    assert.ok(profile?.sheet);
+    const older = {
+      generatedAt: new Date('2026-10-01T10:00:00Z'),
+      model: 'claude-sonnet-5-5',
+      promptVersion: 2,
+      fingerprint: { sessionCount: 10, finishedCount: 1, droppedCount: 1 },
+      profile: { ...profile, archetype: 'The Old Guard' },
+      previous: null,
+    };
+    const entry = {
+      ...older,
+      generatedAt: new Date('2026-11-20T10:00:00Z'),
+      profile,
+      previous: toPreviousReading(older),
+    };
+    const roundTrip = parsePlayerDnaCache(serializePlayerDnaCache(entry));
+    assert.deepEqual(roundTrip, entry);
+    assert.equal(roundTrip?.previous?.archetype, 'The Old Guard');
+    assert.equal(roundTrip?.previous?.level, 26);
+    assert.equal(roundTrip?.previous?.attributes?.find((a) => a.id === 'focus')?.score, 93);
+  });
+});
+
+// El contexto de la ficha tal y como lo monta service.ts.
+const sheetContext = (
+  summary: ReturnType<typeof buildPlayerDnaSummary>,
+): PlayerDnaSheetContext => ({
+  details: summary.details,
+  signature: summary.signature,
+  nemesis: summary.nemesis,
+  soulmate: summary.soulmate,
+  planCandidates: summary.planCandidates,
+  attributes: computeAttributes(summary.metrics, summary.facts),
+  level: computeLevel(summary.metrics.totalHours),
+});
+
+const planned = (
+  id: string,
+  title: string,
+  overrides: Partial<PlayerDnaPlannedGame> = {},
+): PlayerDnaPlannedGame => ({
+  id,
+  title,
+  genres: ['Puzzle'],
+  hltbMain: 12,
+  coverUrl: null,
+  planPinnedAt: null,
+  ...overrides,
+});
+
+describe('atributos de la ficha', () => {
+  it('salen del resumen con sus fórmulas y citan su hecho', () => {
+    const summary = buildPlayerDnaSummary(library());
+    const attributes = new Map(
+      computeAttributes(summary.metrics, summary.facts).map((attribute) => [
+        attribute.id,
+        attribute,
+      ]),
+    );
+    // Top 3: (60 + 20 + 6) / 92 = 93 %.
+    assert.equal(attributes.get('focus')?.score, 93);
+    assert.equal(attributes.get('focus')?.fact?.id, 'focus.top3_share');
+    // 2 terminados de 5 jugados.
+    assert.equal(attributes.get('finisher')?.score, 40);
+    // 62 de 92 h medidas empiezan de 22:00 a 6:00 (67 %) × 2 → tope 100.
+    assert.equal(attributes.get('night_owl')?.score, 100);
+    assert.equal(attributes.get('night_owl')?.fact?.id, 'time.late_share');
+    // RPG 80 h, Shooter 8 h, Puzzle 4 h: e^H ≈ 1,6 géneros efectivos → 9.
+    assert.equal(attributes.get('explorer')?.score, 9);
+    assert.equal(attributes.get('explorer')?.fact?.value, 3);
+    // Mediana 1,0 frente a HLTB → justo en medio.
+    assert.equal(attributes.get('patience')?.score, 50);
+    // Racha de 4 días de 30 → 13; sin rejugados.
+    assert.equal(attributes.get('loyalty')?.score, 13);
+    assert.equal(attributes.get('loyalty')?.fact?.id, 'streak.longest');
+  });
+
+  it('los rejugados mandan en LOYALTY cuando pesan más que la racha', () => {
+    const input = library();
+    const stateEvents = [
+      ...input.stateEvents,
+      { gameId: 'g1', iterationId: 'it-g1b', type: 'completed', occurredAt: new Date(2024, 6, 1) },
+      { gameId: 'g2', iterationId: 'it-g2b', type: 'completed', occurredAt: new Date(2024, 6, 2) },
+    ] as PlayerDnaInput['stateEvents'];
+    const summary = buildPlayerDnaSummary({ ...input, stateEvents });
+    const loyalty = computeAttributes(summary.metrics, summary.facts).find(
+      (attribute) => attribute.id === 'loyalty',
+    );
+    assert.equal(loyalty?.score, 50);
+    assert.equal(loyalty?.fact?.id, 'library.replayed');
+  });
+
+  it('sin base, cada atributo es null (nunca cero inventado)', () => {
+    const summary = buildPlayerDnaSummary({ games: [], sessions: [], stateEvents: [], spend: [] });
+    const attributes = computeAttributes(summary.metrics, summary.facts);
+    assert.equal(attributes.length, 6);
+    for (const attribute of attributes) {
+      assert.equal(attribute.score, null);
+      assert.equal(attribute.fact, null);
+    }
+  });
+
+  it('PATIENCE sube con el ritmo lento y baja con el rápido, entre 0 y 100', () => {
+    const summary = buildPlayerDnaSummary(library());
+    const patience = (hltbRatio: number): number | null | undefined =>
+      computeAttributes({ ...summary.metrics, hltbRatio }, summary.facts).find(
+        (attribute) => attribute.id === 'patience',
+      )?.score;
+    assert.equal(patience(2), 100);
+    assert.equal(patience(4), 100);
+    assert.equal(patience(0.5), 0);
+    assert.equal(patience(1.5), 79);
+  });
+
+  it('el número efectivo de géneros: uno solo → 1, ocho iguales → 8', () => {
+    assert.equal(effectiveGenres([]), 0);
+    assert.equal(effectiveGenres([40]), 1);
+    assert.ok(Math.abs(effectiveGenres(Array.from({ length: 8 }, () => 5)) - 8) < 1e-9);
+  });
+});
+
+describe('nivel de la ficha', () => {
+  it('sigue la curva logarítmica documentada', () => {
+    assert.equal(levelForHours(0), 1);
+    assert.equal(levelForHours(10), 8);
+    assert.equal(levelForHours(100), 27);
+    assert.equal(levelForHours(1000), 51);
+    assert.equal(levelForHours(10_000), 76);
+    assert.equal(levelForHours(10 ** 9), 99);
+    assert.equal(levelForHours(Number.NaN), 1);
+  });
+
+  it('la barra de XP va del inicio de tu nivel al del siguiente', () => {
+    for (const hours of [0, 0.5, 3, 9.05, 42, 92, 777, 2500, 12_345]) {
+      const level = computeLevel(hours);
+      assert.ok(hoursForLevel(level.level) <= hours + 1e-9, `inicio ≤ ${hours}`);
+      assert.ok(hoursForLevel(level.level + 1) > hours, `siguiente > ${hours}`);
+      assert.ok(level.nextLevelHours > level.levelStartHours);
+    }
+    assert.deepEqual(computeLevel(92), {
+      level: 26,
+      totalHours: 92,
+      levelStartHours: Math.round(hoursForLevel(26) * 10) / 10,
+      nextLevelHours: Math.round(hoursForLevel(27) * 10) / 10,
+    });
+  });
+});
+
+describe('ficha de personaje: resumen y validación', () => {
+  const plan = [
+    planned('p1', 'Baba Is You', { genres: ['Puzzle'], hltbMain: 12 }),
+    planned('p2', 'Persona 5 Royal', { genres: ['Role-playing (RPG)'], hltbMain: 103.5 }),
+    planned('p3', 'Celeste', { genres: ['Platform'], hltbMain: 8, planPinnedAt: new Date() }),
+  ];
+  const summary = buildPlayerDnaSummary({ ...library(), planned: plan });
+  const context = sheetContext(summary);
+
+  it('elige los candidatos del Plan: fijados, luego afinidad de género, sin notas', () => {
+    assert.deepEqual(
+      summary.planCandidates.map((candidate) => [candidate.key, candidate.title]),
+      [
+        ['plan.1', 'Celeste'],
+        ['plan.2', 'Persona 5 Royal'],
+        ['plan.3', 'Baba Is You'],
+      ],
+    );
+    const prompt = renderPlanForPrompt(summary.planCandidates);
+    assert.match(prompt, /^\[plan\.2\] Persona 5 Royal \| RPG \| HowLongToBeat main story 104h$/m);
+    // Con un Plan enorme, el modelo ve una lista corta.
+    const huge = Array.from({ length: 300 }, (_, index) => planned(`x${index}`, `Game ${index}`));
+    assert.equal(
+      buildPlayerDnaSummary({ ...library(), planned: huge }).planCandidates.length,
+      MAX_PLAN_CANDIDATES,
+    );
+  });
+
+  it('juegos firma, némesis y alma gemela salen del resumen, no del modelo', () => {
+    assert.deepEqual(
+      summary.signature.map((game) => [game.title, game.factId]),
+      [
+        ['Elden Ring', 'top.1'],
+        ['Hades', 'top.2'],
+        ['Halo', 'top.3'],
+      ],
+    );
+    // Ningún género tiene tres juegos: la némesis es el abandonado con más horas.
+    assert.equal(summary.nemesis?.kind, 'game');
+    assert.equal(summary.nemesis?.name, 'Halo');
+    assert.equal(summary.nemesis?.factId, 'drop.nemesis_hours');
+    assert.equal(summary.facts.find((fact) => fact.id === 'drop.nemesis_hours')?.value, 6);
+    assert.equal(summary.soulmate?.name, 'RPG');
+    assert.equal(summary.soulmate?.factId, 'genre.role_playing_rpg.share');
+    // Detalle para las mini gráficas: 24 horas, 7 días, cinco tramos de sesión.
+    assert.equal(summary.details.byHour.length, 24);
+    assert.equal(summary.details.byHour[23], 60);
+    assert.equal(summary.details.byWeekday[5], 60);
+    assert.deepEqual(summary.details.sessionBuckets, [0, 0, 0, 1, 18]);
+    assert.equal(summary.details.libraryFinishRate, 40);
+  });
+
+  const fullResponse = (overrides: Record<string, unknown> = {}): string =>
+    JSON.stringify({
+      archetype: 'The Midnight Completionist',
+      tagline: 'You start late and you see things through.',
+      traits: ['time.peak_hour', 'drop.median_hours', 'finish.hltb_ratio'].map((factId) => ({
+        title: 'Trait',
+        body: 'Body.',
+        factId,
+        icon: 'moon',
+      })),
+      closingLine: 'Insert coin to continue.',
+      didYouKnow: null,
+      attributes: {
+        focus: 'Three games, one obsession.',
+        night_owl: 'The cabinet glows brightest after 22:00.',
+        explorer: 'You have tried 999 genres.',
+        made_up: 'Ignored.',
+      },
+      signatureGames: [
+        { factId: 'top.1', caption: 'The Lands Between are your second home.' },
+        { factId: 'top.3', caption: 'You played it 400 times.' },
+        { factId: 'top.9', caption: 'Not in the list.' },
+      ],
+      nemesis: { title: 'The one that got away', text: 'Halo keeps calling you back.' },
+      soulmate: { title: 'Party for life', text: 'RPGs hold most of your hours.' },
+      nextQuest: { planId: 'plan.2', text: 'A long RPG at 104h is exactly your kind of night.' },
+      ...overrides,
+    });
+
+  it('monta la ficha: atributos con flavor, firma, rivales y misión validados', () => {
+    const profile = parsePlayerDnaResponse(fullResponse(), summary.facts, context);
+    const sheet = profile?.sheet;
+    assert.ok(sheet);
+    const flavor = new Map(sheet.attributes.map((attribute) => [attribute.id, attribute.flavor]));
+    assert.equal(flavor.get('focus'), 'Three games, one obsession.');
+    // 22:00 está en el resumen (la etiqueta de time.late_share).
+    assert.equal(flavor.get('night_owl'), 'The cabinet glows brightest after 22:00.');
+    // 999 no está en ningún sitio: el flavor se pierde, el atributo se queda.
+    assert.equal(flavor.get('explorer'), '');
+    assert.equal(sheet.attributes.find((a) => a.id === 'explorer')?.score, 9);
+    assert.equal(sheet.level.level, 26);
+
+    // Firma: siempre los tres del resumen; el rótulo solo si cuadra.
+    assert.deepEqual(
+      sheet.signatureGames.map((game) => [game.title, game.fact.value, game.caption]),
+      [
+        ['Elden Ring', 60, 'The Lands Between are your second home.'],
+        ['Hades', 20, ''],
+        ['Halo', 6, ''],
+      ],
+    );
+
+    assert.equal(sheet.nemesis?.name, 'Halo');
+    assert.equal(sheet.nemesis?.fact.value, 6);
+    assert.equal(sheet.nemesis?.title, 'The one that got away');
+    assert.equal(sheet.soulmate?.secondary?.id, 'genre.role_playing_rpg.finish_rate');
+
+    // La misión: plan.2 está en la lista; 104h es su HLTB (lo vio el modelo).
+    assert.equal(sheet.nextQuest?.title, 'Persona 5 Royal');
+    assert.equal(sheet.nextQuest?.gameId, 'p2');
+    assert.equal(sheet.nextQuest?.hltbMain, 103.5);
+  });
+
+  it('la siguiente misión se cae si no está en la lista o inventa una cifra', () => {
+    const outside = parsePlayerDnaResponse(
+      fullResponse({ nextQuest: { planId: 'plan.99', text: 'Play it.' } }),
+      summary.facts,
+      context,
+    );
+    assert.equal(outside?.sheet?.nextQuest, null);
+    const byTitle = parsePlayerDnaResponse(
+      fullResponse({ nextQuest: { planId: 'Celeste', text: 'Play it.' } }),
+      summary.facts,
+      context,
+    );
+    assert.equal(byTitle?.sheet?.nextQuest, null);
+    const invented = parsePlayerDnaResponse(
+      fullResponse({ nextQuest: { planId: 'plan.1', text: 'Only 77h to the summit.' } }),
+      summary.facts,
+      context,
+    );
+    assert.equal(invented?.sheet?.nextQuest, null);
+    // Sin Plan no hay nada que elegir.
+    const noPlan = buildPlayerDnaSummary(library());
+    const withoutPlan = parsePlayerDnaResponse(fullResponse(), noPlan.facts, sheetContext(noPlan));
+    assert.equal(withoutPlan?.sheet?.nextQuest, null);
+  });
+
+  it('una pieza mal formada no tumba el perfil; sin contexto no hay ficha (prompt v1)', () => {
+    const broken = parsePlayerDnaResponse(
+      fullResponse({ attributes: 'nope', signatureGames: 7, nemesis: [], nextQuest: 'x' }),
+      summary.facts,
+      context,
+    );
+    assert.ok(broken?.sheet);
+    assert.ok(broken.sheet.attributes.every((attribute) => attribute.flavor === ''));
+    assert.equal(broken.sheet.signatureGames.length, 3);
+    assert.equal(broken.sheet.nemesis?.title, '');
+    assert.equal(broken.sheet.nemesis?.fact.id, 'drop.nemesis_hours');
+    assert.equal(broken.sheet.nextQuest, null);
+
+    const legacy = parsePlayerDnaResponse(fullResponse(), summary.facts);
+    assert.ok(legacy);
+    assert.equal('sheet' in legacy, false);
   });
 });

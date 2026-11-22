@@ -10,6 +10,7 @@ import {
   CrtReveal,
   Glitch,
   GlowText,
+  Grain,
   pressClass,
   PressButton,
   ScanBeam,
@@ -58,6 +59,7 @@ const Backdrop = (): React.JSX.Element => (
       aria-hidden
       className="pointer-events-none absolute inset-0 -z-1 bg-[radial-gradient(55%_75%_at_8%_0%,rgb(255_179_71/0.13),transparent_70%)]"
     />
+    <Grain className="-z-1" />
     <Vignette className="-z-1" />
   </>
 );
@@ -352,6 +354,7 @@ export const PlayerDnaSection = (): React.JSX.Element => {
               <PlayerDnaSheet
                 profile={state.profile}
                 generatedAt={state.generatedAt}
+                previous={state.previous}
                 actions={viewState === 'ready' && !errorMessage ? regenerateButton(false) : null}
               />
             </CrtReveal>
