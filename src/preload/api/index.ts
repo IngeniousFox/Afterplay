@@ -1,4 +1,5 @@
 import { achievementsApi } from './achievements';
+import { askLibraryApi } from './askLibrary';
 import { backupApi } from './backup';
 import { curiositiesApi } from './curiosities';
 import { cutoverApi } from './cutover';
@@ -54,6 +55,7 @@ export const api = {
   overlay: overlayApi,
   sync: syncApi,
   cutover: cutoverApi,
+  askLibrary: askLibraryApi,
 };
 
 export type Api = typeof api;

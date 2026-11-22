@@ -1,4 +1,5 @@
 import { registerAchievementsHandlers } from './achievements';
+import { registerAskLibraryHandlers } from './askLibrary';
 import { registerBackupHandlers } from './backup';
 import { registerCuriositiesHandlers } from './curiosities';
 import { registerCutoverHandlers } from './cutover';
@@ -53,4 +54,5 @@ export const registerIpcHandlers = (): void => {
   registerRadarHandlers();
   registerSyncHandlers();
   registerCutoverHandlers();
+  registerAskLibraryHandlers();
 };

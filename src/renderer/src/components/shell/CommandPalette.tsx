@@ -1,18 +1,32 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { useQuery } from '@tanstack/react-query';
 import { CornerDownLeft, LayoutGrid, Plus, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import type { AskLibraryErrorKind, LibraryQuery } from '../../../../shared/askLibrary';
 import type { GameListItem } from '../../../../shared/types';
+import { useAskLibraryStatus } from '../../hooks/askLibrary';
 import { useGames, usePlannedGames } from '../../hooks/games';
+import { queryKeys } from '../../hooks/queryKeys';
+import {
+  applyLibraryQuery,
+  describeQuery,
+  looksLikePhrase,
+  needsPlanExtras,
+  toLibraryView,
+  toPlanLens,
+} from '../../lib/askLibrary';
 import { formatHours } from '../../lib/format';
 import { filterByTitle } from '../../lib/search';
 import { GameCover } from '../GameCover';
-import { statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
+import { availableGenres, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
 import { STATUS_META } from '../../lib/gameStatus';
 import { StatusLed } from '../library/statusLed';
 import { useStagger } from '../fx/useStagger';
+import { AskError, AskKeyHint, AskLoading, AskResultsHeader, AskRow } from './AskLibraryParts';
 import { buttonSize, kbdClass, secondaryButtonClass } from './controls';
+import { useShell } from './shellContext';
 
 // LA PALETA DE CTRL K (concepto: sistema-controles-botones.png y
 // estados-vacios.png, "Search with no results").
@@ -25,6 +39,13 @@ import { buttonSize, kbdClass, secondaryButtonClass } from './controls';
 // FILTRA esa pantalla (?game=), con una fila "All games" para volver al
 // conjunto. Ctrl+Enter abre la ficha también ahí.
 //
+// «Ask your library» (lib/askLibrary.ts, main/askLibrary): si el texto parece
+// una frase y hay clave de Anthropic, aparece una fila más que lo pregunta con
+// Enter o Tab (nunca por tecla). El modelo traduce la frase a un filtro, la
+// paleta lo aplica en local y enseña los chips del filtro (quitables uno a
+// uno) y los resultados agrupados en Library y Plan. La búsqueda por título
+// sigue igual de instantánea: escribir otra cosa vuelve a ella.
+//
 // Entrada: el encendido de tubo en su versión rápida (150 ms) y los
 // resultados escalonados SOLO al abrir; escribir no vuelve a animarlos. Es
 // algo que el teclado abre una y otra vez (README-sistema, principio 8), así
@@ -32,13 +53,25 @@ import { buttonSize, kbdClass, secondaryButtonClass } from './controls';
 
 const RECENT_COUNT = 8;
 const RESULT_LIMIT = 40;
+// En los resultados de una pregunta, cada grupo enseña hasta esto (el
+// recuento de la cabecera dice el total).
+const ASK_GROUP_LIMIT = 30;
 
 type Scope = 'stats' | 'sessions' | null;
+
+type PlanGame = GameListItem & { planPinnedAt?: Date | null };
 
 type Item =
   | { kind: 'all'; key: string }
   | { kind: 'game'; key: string; game: GameListItem }
-  | { kind: 'plan'; key: string; game: GameListItem };
+  | { kind: 'plan'; key: string; game: PlanGame }
+  | { kind: 'ask'; key: string };
+
+type AskState =
+  | { phase: 'idle' }
+  | { phase: 'loading'; text: string }
+  | { phase: 'done'; text: string; query: LibraryQuery }
+  | { phase: 'error'; text: string; error: AskLibraryErrorKind };
 
 const SCOPE_LABEL: Record<Exclude<Scope, null>, string> = {
   stats: 'Stats',
@@ -92,38 +125,117 @@ const PaletteBody = ({
 }): React.JSX.Element => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const shell = useShell();
   const scope: Scope =
     pathname === '/stats' ? 'stats' : pathname === '/sessions' ? 'sessions' : null;
   const { data: games = [] } = useGames();
   const { data: planned = [] } = usePlannedGames();
+  const { data: askStatus } = useAskLibraryStatus();
+  const canAsk = askStatus?.available === true;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [ask, setAsk] = useState<AskState>({ phase: 'idle' });
+  // Cada pregunta lleva su número: una respuesta que llega cuando el texto ya
+  // ha cambiado (u otra pregunta la ha adelantado) se descarta.
+  const askSeq = useRef(0);
   // Los resultados entran escalonados una vez, al abrir (la clave no cambia).
   const listRef = useStagger<HTMLDivElement>({ step: 28, max: 8, duration: 200 });
 
+  const askQuery = ask.phase === 'done' ? ask.query : null;
+  // La fecha de salida exacta y las notas del Plan viajan en el canal pesado
+  // (hooks/games.ts): solo se piden si el filtro las usa.
+  const { data: planExtras } = useQuery({
+    queryKey: queryKeys.games.plannedExtras,
+    queryFn: () => window.api.games.getPlannedExtras(),
+    staleTime: Infinity,
+    enabled: askQuery !== null && needsPlanExtras(askQuery),
+  });
+  const extrasById = useMemo(
+    () => (planExtras ? new Map(planExtras.map((extra) => [extra.id as string, extra])) : null),
+    [planExtras],
+  );
+  // En Stats y Sessions la paleta no ofrece el Plan, tampoco al preguntar.
+  const askResults = useMemo(
+    () =>
+      askQuery === null
+        ? null
+        : applyLibraryQuery(askQuery, {
+            games,
+            planned: scope ? [] : planned,
+            planExtras: extrasById,
+          }),
+    [askQuery, scope, games, planned, extrasById],
+  );
+
   const trimmed = query.trim();
   const items: Item[] = [];
-  if (scope && trimmed === '') items.push({ kind: 'all', key: 'all' });
-  if (trimmed === '') {
-    for (const game of [...games].sort(byLastPlayed).slice(0, RECENT_COUNT)) {
+  let showAsk = false;
+  if (askResults) {
+    for (const game of askResults.library.slice(0, ASK_GROUP_LIMIT)) {
       items.push({ kind: 'game', key: `g${game.id}`, game });
     }
-  } else {
-    for (const game of filterByTitle(games, trimmed)) {
-      items.push({ kind: 'game', key: `g${game.id}`, game });
+    for (const game of askResults.plan.slice(0, ASK_GROUP_LIMIT)) {
+      items.push({ kind: 'plan', key: `p${game.id}`, game });
     }
-    // Los planeados no tienen sesiones ni estadísticas: en Stats y Sessions
-    // la paleta no los ofrece, igual que no los ofrecía su columna.
-    if (!scope) {
-      for (const game of filterByTitle(planned, trimmed)) {
-        items.push({ kind: 'plan', key: `p${game.id}`, game });
+  } else if (ask.phase === 'idle') {
+    if (scope && trimmed === '') items.push({ kind: 'all', key: 'all' });
+    if (trimmed === '') {
+      for (const game of [...games].sort(byLastPlayed).slice(0, RECENT_COUNT)) {
+        items.push({ kind: 'game', key: `g${game.id}`, game });
       }
+    } else {
+      for (const game of filterByTitle(games, trimmed)) {
+        items.push({ kind: 'game', key: `g${game.id}`, game });
+      }
+      // Los planeados no tienen sesiones ni estadísticas: en Stats y Sessions
+      // la paleta no los ofrece, igual que no los ofrecía su columna.
+      if (!scope) {
+        for (const game of filterByTitle(planned, trimmed)) {
+          items.push({ kind: 'plan', key: `p${game.id}`, game });
+        }
+      }
+      showAsk = canAsk && looksLikePhrase(trimmed, items.length);
     }
   }
-  const shown = items.slice(0, RESULT_LIMIT);
+  const shown = askResults ? items : items.slice(0, RESULT_LIMIT);
+  // La fila de preguntar va la última: Enter sigue abriendo el primer título
+  // que casa, y Tab pregunta desde cualquier sitio. Sin títulos, es la única.
+  if (showAsk) shown.push({ kind: 'ask', key: 'ask' });
   const activeIndex = Math.min(active, Math.max(0, shown.length - 1));
+  const libraryShown = askResults ? Math.min(askResults.library.length, ASK_GROUP_LIMIT) : 0;
+
+  const runAsk = (text: string): void => {
+    const seq = ++askSeq.current;
+    setAsk({ phase: 'loading', text });
+    setActive(0);
+    const request = { text, genres: availableGenres([...games, ...planned]) };
+    window.api.askLibrary.interpret(request).then(
+      (result) => {
+        if (askSeq.current !== seq) return;
+        setAsk(
+          result.ok
+            ? { phase: 'done', text, query: result.query }
+            : { phase: 'error', text, error: result.error },
+        );
+        setActive(0);
+      },
+      () => {
+        if (askSeq.current !== seq) return;
+        setAsk({ phase: 'error', text, error: 'network' });
+      },
+    );
+  };
+
+  const openSettings = (): void => {
+    onClose();
+    shell.openSettings({ section: 'integrations' });
+  };
 
   const choose = (item: Item, openPage: boolean): void => {
+    if (item.kind === 'ask') {
+      runAsk(trimmed);
+      return;
+    }
     onClose();
     if (item.kind === 'plan') {
       navigate(`/plan/${item.game.id}`);
@@ -147,6 +259,31 @@ const PaletteBody = ({
 
   const optionId = (index: number): string => `palette-option-${index}`;
 
+  // «Open in…»: solo cuando la pantalla de destino puede enseñar lo mismo.
+  const libraryView = askQuery && !scope ? toLibraryView(askQuery) : null;
+  const planLens = askQuery && !scope ? toPlanLens(askQuery) : null;
+  const openLibrary =
+    libraryView && askResults && askResults.library.length > 0
+      ? () => {
+          shell.updateLibrary({ search: libraryView.search, filters: libraryView.filters });
+          onClose();
+          navigate('/games');
+        }
+      : null;
+  const openPlan =
+    planLens && askResults && askResults.plan.length > 0
+      ? () => {
+          onClose();
+          navigate('/plan', { state: { lens: planLens } });
+        }
+      : null;
+
+  const listLabel = askResults
+    ? 'Games matching your request'
+    : trimmed === ''
+      ? 'Recently played'
+      : 'Matching games';
+
   return (
     <>
       <div className="flex flex-none items-center gap-3 border-b border-line px-4.5">
@@ -160,13 +297,27 @@ const PaletteBody = ({
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);
+            // Escribir otra cosa vuelve a la búsqueda por título (y descarta
+            // la respuesta que esté en camino).
+            if (ask.phase !== 'idle') {
+              askSeq.current += 1;
+              setAsk({ phase: 'idle' });
+            }
           }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
               move(event.key === 'ArrowDown' ? 1 : -1);
+            } else if (event.key === 'Tab' && !event.shiftKey && showAsk) {
+              event.preventDefault();
+              runAsk(trimmed);
             } else if (event.key === 'Enter') {
               event.preventDefault();
+              if (ask.phase === 'loading') return;
+              if (ask.phase === 'error') {
+                if (ask.error !== 'no-key' && ask.error !== 'auth') runAsk(ask.text);
+                return;
+              }
               const item = shown[activeIndex];
               if (item) choose(item, event.ctrlKey || event.metaKey);
             }
@@ -177,55 +328,113 @@ const PaletteBody = ({
           aria-activedescendant={shown.length > 0 ? optionId(activeIndex) : undefined}
           aria-autocomplete="list"
           aria-label="Search"
-          placeholder={scope ? `Filter ${SCOPE_LABEL[scope]} by game…` : 'Jump to a game…'}
+          placeholder={
+            scope
+              ? `Filter ${SCOPE_LABEL[scope]} by game…`
+              : canAsk
+                ? 'Jump to a game, or ask your library…'
+                : 'Jump to a game…'
+          }
           className="h-14 min-w-0 flex-1 bg-transparent text-lead text-bone outline-hidden placeholder:text-dust"
         />
         <kbd className={kbdClass}>Esc</kbd>
       </div>
 
-      {shown.length === 0 ? (
-        <div className="px-5.5 py-5">
-          <p className="text-body font-semibold text-bone">
-            {games.length === 0 && planned.length === 0
-              ? 'Your library is empty.'
-              : `No games match “${trimmed}”.`}
-          </p>
-          <p className="mt-1 text-small text-dust">
-            Check the spelling, or add the game to your library.
-          </p>
-          <button
-            type="button"
-            onClick={onAddGame}
-            className={cn(secondaryButtonClass, buttonSize.md, 'mt-4')}
-          >
-            <Plus aria-hidden size={15} />
-            Add a game…
-          </button>
-        </div>
+      {ask.phase === 'done' && askResults && (
+        <AskResultsHeader
+          text={ask.text}
+          chips={describeQuery(ask.query)}
+          note={ask.query.unsupported}
+          libraryCount={askResults.library.length}
+          planCount={askResults.plan.length}
+          onRemoveChip={(chip) => {
+            setAsk({ ...ask, query: chip.remove(ask.query) });
+            setActive(0);
+          }}
+          onOpenLibrary={openLibrary}
+          onOpenPlan={openPlan}
+        />
+      )}
+
+      {ask.phase === 'loading' ? (
+        <AskLoading text={ask.text} />
+      ) : ask.phase === 'error' ? (
+        <AskError error={ask.error} onOpenSettings={openSettings} />
+      ) : shown.length === 0 ? (
+        askResults ? (
+          <div className="px-5.5 py-5">
+            <p className="text-body font-semibold text-bone">No games match these filters.</p>
+            <p className="mt-1 text-small text-dust">
+              Remove a filter above, or ask in other words.
+            </p>
+          </div>
+        ) : (
+          <div className="px-5.5 py-5">
+            <p className="text-body font-semibold text-bone">
+              {games.length === 0 && planned.length === 0
+                ? 'Your library is empty.'
+                : `No games match “${trimmed}”.`}
+            </p>
+            <p className="mt-1 text-small text-dust">
+              Check the spelling, or add the game to your library.
+            </p>
+            {askStatus?.available === false && !scope && looksLikePhrase(trimmed, 0) && (
+              <AskKeyHint onOpenSettings={openSettings} />
+            )}
+            <button
+              type="button"
+              onClick={onAddGame}
+              className={cn(secondaryButtonClass, buttonSize.md, 'mt-4')}
+            >
+              <Plus aria-hidden size={15} />
+              Add a game…
+            </button>
+          </div>
+        )
       ) : (
         <div
           ref={listRef}
           id="palette-results"
           role="listbox"
-          aria-label={trimmed === '' ? 'Recently played' : 'Matching games'}
+          aria-label={listLabel}
           className="min-h-0 flex-1 overflow-y-auto p-1.5"
         >
-          {trimmed === '' && (
-            <div className="px-3 pt-1.5 pb-1 text-micro font-semibold text-dust">
-              Recently played
-            </div>
-          )}
+          {!askResults && trimmed === '' && <GroupLabel>Recently played</GroupLabel>}
           {shown.map((item, index) => (
-            <PaletteRow
-              key={item.key}
-              id={optionId(index)}
-              index={index}
-              item={item}
-              active={index === activeIndex}
-              scope={scope}
-              onHover={() => setActive(index)}
-              onChoose={(openPage) => choose(item, openPage)}
-            />
+            <div key={item.key} role="presentation">
+              {askResults && index === 0 && libraryShown > 0 && (
+                <GroupLabel>
+                  Library · {askResults.library.length}
+                  {askResults.library.length > ASK_GROUP_LIMIT && `, first ${ASK_GROUP_LIMIT}`}
+                </GroupLabel>
+              )}
+              {askResults && index === libraryShown && askResults.plan.length > 0 && (
+                <GroupLabel>
+                  Plan · {askResults.plan.length}
+                  {askResults.plan.length > ASK_GROUP_LIMIT && `, first ${ASK_GROUP_LIMIT}`}
+                </GroupLabel>
+              )}
+              {item.kind === 'ask' ? (
+                <AskRow
+                  id={optionId(index)}
+                  index={index}
+                  text={trimmed}
+                  active={index === activeIndex}
+                  onHover={() => setActive(index)}
+                  onChoose={() => choose(item, false)}
+                />
+              ) : (
+                <PaletteRow
+                  id={optionId(index)}
+                  index={index}
+                  item={item}
+                  active={index === activeIndex}
+                  scope={scope}
+                  onHover={() => setActive(index)}
+                  onChoose={(openPage) => choose(item, openPage)}
+                />
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -237,11 +446,20 @@ const PaletteBody = ({
           </span>
           <span>
             <kbd className={kbdClass}>Enter</kbd>{' '}
-            {scope ? `to show in ${SCOPE_LABEL[scope]}` : 'to open'}
+            {shown[activeIndex]?.kind === 'ask'
+              ? 'to ask'
+              : scope
+                ? `to show in ${SCOPE_LABEL[scope]}`
+                : 'to open'}
           </span>
           {scope && (
             <span>
               <kbd className={kbdClass}>Ctrl Enter</kbd> to open the game page
+            </span>
+          )}
+          {showAsk && (
+            <span>
+              <kbd className={kbdClass}>Tab</kbd> to ask your library
             </span>
           )}
         </div>
@@ -249,6 +467,10 @@ const PaletteBody = ({
     </>
   );
 };
+
+const GroupLabel = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
+  <div className="px-3 pt-1.5 pb-1 text-micro font-semibold text-dust">{children}</div>
+);
 
 const PaletteRow = ({
   id,
@@ -261,7 +483,7 @@ const PaletteRow = ({
 }: {
   id: string;
   index: number;
-  item: Item;
+  item: Exclude<Item, { kind: 'ask' }>;
   active: boolean;
   scope: Scope;
   onHover: () => void;
@@ -305,7 +527,10 @@ const PaletteRow = ({
             {item.kind === 'plan' ? (
               <>
                 <StatusLed status="plan" />
-                Plan to play
+                {item.game.planPinnedAt ? 'Up next' : 'Plan to play'}
+                {item.game.hltbMain !== null && item.game.hltbMain > 0 && (
+                  <span>· {formatHours(item.game.hltbMain)} to beat</span>
+                )}
               </>
             ) : (
               <>

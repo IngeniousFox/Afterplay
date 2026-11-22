@@ -75,6 +75,8 @@ import type {
   SavesStatus,
 } from '../../main/saves/contracts';
 import type { ScanReport, ScannedFolder } from '../../main/scan/contracts';
+import type { AskLibraryAvailability, AskLibraryResult } from '../askLibrary';
+import { askLibraryRequestSchema } from '../askLibrary';
 import { event, invoke, send, type } from './define';
 import {
   addSpendEventInput,
@@ -359,6 +361,10 @@ export const contract = {
   'radar:list': invoke(none, type<RadarGame[]>()),
   'radar:dismiss': invoke(z.tuple([z.number()]), type<boolean>()),
   'radar:activity': event(type<RadarActivityEvent>()),
+
+  // ── ask your library (paleta de Ctrl K) ──────────────────────────────────
+  'askLibrary:status': invoke(none, type<AskLibraryAvailability>()),
+  'askLibrary:interpret': invoke(z.tuple([askLibraryRequestSchema]), type<AskLibraryResult>()),
 } as const;
 
 export type Contract = typeof contract;
