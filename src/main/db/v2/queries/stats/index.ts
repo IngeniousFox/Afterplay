@@ -7,3 +7,4 @@
 export { getJourneyEntries } from './journey';
 export { getSessionStats, readStatsSessionRows } from './sessionStats';
 export { getSessionsPage } from './sessionsPage';
+export { getSessionsJournal, getSessionsSummary } from './sessionsJournal';

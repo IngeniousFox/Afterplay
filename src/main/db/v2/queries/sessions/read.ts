@@ -28,13 +28,22 @@ export interface GetAllSessionsOptions {
   readonly open?: boolean;
   /** Solo las que ARRANCARON en `[from, to)`. */
   readonly startedBetween?: { readonly from: Date; readonly to: Date };
+  /** Solo las jugadas en este dispositivo (el diario de Sesiones). */
+  readonly deviceId?: string;
+  /** Solo las que arrancaron desde este instante (incluido). */
+  readonly startedFrom?: Date;
+  /** Solo las que arrancaron ANTES de este instante: el cursor del diario por días. */
+  readonly startedBefore?: Date;
   /** Una página: cuántas. Sin él, todas. El orden es el de siempre, así que las páginas encajan. */
   readonly limit?: number;
   /** Cuántas saltarse (solo con `limit`). */
   readonly offset?: number;
 }
 
-type SessionFilters = Pick<GetAllSessionsOptions, 'gameId' | 'open' | 'startedBetween'>;
+type SessionFilters = Pick<
+  GetAllSessionsOptions,
+  'gameId' | 'open' | 'startedBetween' | 'deviceId' | 'startedFrom' | 'startedBefore'
+>;
 
 /** Las condiciones de las opciones que filtran (no las de paginar). */
 function sessionFilters(options: SessionFilters): (SQL | undefined)[] {
@@ -47,6 +56,9 @@ function sessionFilters(options: SessionFilters): (SQL | undefined)[] {
           lt(sessions.startedAt, options.startedBetween.to),
         )
       : undefined,
+    options.deviceId === undefined ? undefined : eq(sessions.deviceId, options.deviceId),
+    options.startedFrom === undefined ? undefined : gte(sessions.startedAt, options.startedFrom),
+    options.startedBefore === undefined ? undefined : lt(sessions.startedAt, options.startedBefore),
   ];
 }
 

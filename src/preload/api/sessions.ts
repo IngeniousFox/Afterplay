@@ -4,11 +4,15 @@ import type {
   Session,
   SessionClosedEvent,
   SessionWithGame,
+  SessionsFilter,
+  SessionsJournalPage,
+  SessionsJournalRequest,
   SessionsPage,
   SessionsPageRequest,
   SessionsRangeRequest,
 } from '../../shared/types';
 import type { GameId, SessionId } from '../../shared/entityIds';
+import type { SessionsSummary } from '../../shared/domain/sessionsSummary';
 
 export const sessionsApi = {
   // Lecturas acotadas (F-41): no hay un `getAll`; cada pantalla pide lo que pinta.
@@ -18,6 +22,10 @@ export const sessionsApi = {
     invoke('sessions:getRange', range),
   getPage: (request: SessionsPageRequest): Promise<SessionsPage> =>
     invoke('sessions:getPage', request),
+  getJournal: (request: SessionsJournalRequest): Promise<SessionsJournalPage> =>
+    invoke('sessions:getJournal', request),
+  getSummary: (filter: SessionsFilter): Promise<SessionsSummary> =>
+    invoke('sessions:getSummary', filter),
   close: (id: SessionId, endedAt: Date): Promise<Session | null> =>
     invoke('sessions:close', id, endedAt),
   delete: (id: SessionId): Promise<boolean> => invoke('sessions:delete', id),

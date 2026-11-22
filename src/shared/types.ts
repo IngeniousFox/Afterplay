@@ -954,6 +954,32 @@ export type SessionsPage<Id extends EntityIdLike = EntityId> = {
 // año o el mes en curso del salón del modo TV.
 export type SessionsRangeRequest = { from: Date; to: Date };
 
+// Los filtros del diario de Sesiones: juego, dispositivo y una ventana de
+// inicio `[from, to)`. Cualquiera a null = sin ese filtro.
+export type SessionsFilter<Id extends EntityIdLike = EntityId> = {
+  gameId: GameId<Id> | null;
+  deviceId: string | null;
+  from: Date | null;
+  to: Date | null;
+};
+
+// Un tramo del diario por días: las sesiones que arrancaron antes de `before`
+// (null = desde la más reciente), al menos `minSessions` y SIEMPRE con todas
+// las del último día que toca, para que ningún día quede partido entre dos
+// tramos. `nextBefore` es la medianoche de ese último día: el cursor del tramo
+// siguiente (null = no hay más).
+export type SessionsJournalRequest<Id extends EntityIdLike = EntityId> = SessionsFilter<Id> & {
+  before: Date | null;
+  minSessions: number;
+};
+export type SessionsJournalPage<Id extends EntityIdLike = EntityId> = {
+  items: SessionWithGame<Id>[];
+  moments: Moment<Id>[];
+  nextBefore: Date | null;
+  /** Cuántas sesiones tiene el filtro entero (no el tramo). */
+  total: number;
+};
+
 // Un juego se acaba de cerrar y el watcher ha cerrado su sesión. Viaja del
 // main al renderer para levantar el aviso con la duración y el atajo de
 // escribir la nota — el renderer no puede saberlo por su cuenta: quien

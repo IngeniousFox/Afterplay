@@ -11,14 +11,19 @@ import {
   startGameSession,
   updateSessionNote,
 } from '../db/v2/queries/sessions';
-import { getSessionsPage } from '../db/v2/queries/stats';
+import { getSessionsJournal, getSessionsPage, getSessionsSummary } from '../db/v2/queries/stats';
 import { notifyOverlaySessionStarted } from '../windows/overlay';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { getSyncRuntime } from '../sync/instance';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import type { GameId, SessionId } from '../../shared/entityIds';
-import type { SessionsPageRequest, SessionsRangeRequest } from '../../shared/types';
+import type {
+  SessionsFilter,
+  SessionsJournalRequest,
+  SessionsPageRequest,
+  SessionsRangeRequest,
+} from '../../shared/types';
 
 // ¿Se juega con emulador? Lo pregunta el Play antes de armar el overlay —
 // ver el porqué en su handler.
@@ -85,6 +90,16 @@ export const registerSessionsHandlers = (): void => {
 
   handle('sessions:getPage', async (_event, request: SessionsPageRequest) => {
     return getSessionsPage(appCtx(), request);
+  });
+
+  // El diario de Sesiones: un tramo de días con sus filtros, y el resumen
+  // (cifras, insights y calendario) de un filtro.
+  handle('sessions:getJournal', async (_event, request: SessionsJournalRequest) => {
+    return getSessionsJournal(appCtx(), request);
+  });
+
+  handle('sessions:getSummary', async (_event, filter: SessionsFilter) => {
+    return getSessionsSummary(appCtx(), filter);
   });
 
   handle('sessions:close', async (_event, id: SessionId, endedAt: Date) => {

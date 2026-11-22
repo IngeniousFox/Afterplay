@@ -121,7 +121,7 @@ export const PendingSessionsSection = (): React.JSX.Element | null => {
   return (
     <section aria-label="Pending sessions">
       {pending.length > 0 && (
-        <div className="relative isolate mb-7 overflow-hidden rounded-md border border-l-2 border-line border-l-phosphor bg-panel">
+        <div className="relative isolate overflow-hidden rounded-md border border-l-2 border-line border-l-phosphor bg-panel">
           <span
             ref={observePulse}
             aria-hidden

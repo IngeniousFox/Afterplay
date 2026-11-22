@@ -1,27 +1,49 @@
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, CalendarSearch, Gamepad2, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { startOfDayMs } from '../../../shared/dateMath';
+import { EMPTY_SESSIONS_SUMMARY } from '../../../shared/domain/sessionsSummary';
 import { momentsBySession } from '../../../shared/memory/moments';
 import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
+import type { SessionId } from '../../../shared/entityIds';
+import { ActivityCalendar } from '../components/sessions/ActivityCalendar';
 import { DeleteSessionDialog } from '../components/sessions/DeleteSessionDialog';
-import { Figure } from '../components/sessions/Figure';
+import { JournalDay, type DayBeaten, type JournalDayData } from '../components/sessions/JournalDay';
+import { JournalFilterBar } from '../components/sessions/JournalFilterBar';
+import {
+  journalFilter,
+  periodLabel,
+  periodRange,
+  periodTitle,
+  startOfMonth,
+  useJournalParams,
+} from '../components/sessions/journalFilters';
 import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
-import { Pager } from '../components/sessions/Pager';
 import { PendingSessionsSection } from '../components/sessions/PendingSessionsSection';
-import { SessionRow } from '../components/sessions/SessionRow';
-import { Stagger, Ticker } from '../components/fx';
+import { PeriodInsights } from '../components/sessions/PeriodInsights';
+import { PeriodSummary } from '../components/sessions/PeriodSummary';
+import { SessionsHero } from '../components/sessions/SessionsHero';
+import { GlowText, ScanLines, Stagger } from '../components/fx';
 import { buttonSize, secondaryButtonClass } from '../components/shell/controls';
 import { useSessionUnlocks } from '../hooks/achievements';
+import { useDeviceContext } from '../hooks/devices';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
-import { useSessionsPage } from '../hooks/sessions';
+import {
+  useOpenSessions,
+  usePendingSessions,
+  useSessionsJournal,
+  useSessionsSummary,
+} from '../hooks/sessions';
+import { useStateEvents } from '../hooks/stateEvents';
+import { useNearViewport } from '../hooks/useNearViewport';
 import { requestAchievementFlash } from '../lib/achievementFlash';
 import { formatDateOnly, formatHours, pluralize } from '../lib/format';
-import { groupPageByDate } from '../lib/sessionGroups';
-import { parseEntityId, type SessionId } from '../../../shared/entityIds';
+import { getSessionGroup } from '../lib/sessionGroups';
 
-const PAGE_SIZE = 20;
+// Sesiones por tramo del diario: al menos estas y siempre el día entero.
+const JOURNAL_CHUNK = 40;
 const NO_SESSIONS: SessionWithGame[] = [];
 
 // Entrada escalonada de los bloques de la pantalla, la misma de Home.
@@ -29,50 +51,115 @@ const enter = (index: number): React.CSSProperties => ({
   animationDelay: `${Math.min(index, 5) * 40}ms`,
 });
 
-type DayLabel = { weekday: string | null; date: string };
-
-// El día de una sesión para la columna de la izquierda, y la clave con la que
-// se agrupan las filas del mismo día. Con hora o con día, "Sun" / "Nov 22" (el
-// año solo si no es el corriente); con precisión de mes o de año no hay día
-// que contar, y se dice lo que se sabe.
-const dayOf = (session: SessionWithGame, currentYear: number): { key: string } & DayLabel => {
-  const date = session.startedAt;
-  if (session.datePrecision === 'datetime' || session.datePrecision === 'day') {
-    return {
-      key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
-      weekday: date.toLocaleDateString('en-US', { weekday: 'short' }),
-      date: date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        ...(date.getFullYear() === currentYear ? {} : { year: 'numeric' }),
-      }),
-    };
+// Las sesiones (más reciente primero) en días. Con hora o con día, por día
+// local; una manual con precisión de mes o año forma su propio "día" con la
+// fecha que se sabe, sin inventar un número de día.
+const groupDays = (sessions: readonly SessionWithGame[], currentYear: number): JournalDayData[] => {
+  const days: JournalDayData[] = [];
+  for (const session of sessions) {
+    const date = session.startedAt;
+    const precision = session.datePrecision;
+    const coarse = precision === 'datetime' || precision === 'day' ? null : precision;
+    const key =
+      coarse === null
+        ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+        : `${coarse}-${formatDateOnly(date, coarse)}`;
+    const last = days.at(-1);
+    if (last && last.key === key) {
+      last.sessions.push(session);
+      continue;
+    }
+    days.push(
+      coarse === null
+        ? {
+            key,
+            dayStart: new Date(date.getFullYear(), date.getMonth(), date.getDate()),
+            weekday: date.toLocaleDateString('en-US', { weekday: 'long' }),
+            dayNumber: String(date.getDate()),
+            caption: date.toLocaleDateString('en-US', {
+              month: 'long',
+              ...(date.getFullYear() === currentYear ? {} : { year: 'numeric' }),
+            }),
+            sessions: [session],
+          }
+        : {
+            key,
+            dayStart: null,
+            weekday: null,
+            dayNumber: null,
+            caption: formatDateOnly(date, coarse),
+            sessions: [session],
+          },
+    );
   }
-  const label = formatDateOnly(date, session.datePrecision);
-  return { key: `${session.datePrecision}-${label}`, weekday: null, date: label };
+  return days;
 };
 
-// Bloque 5A — todas las sesiones, o filtradas a un juego vía el ?game= que
-// pone la paleta de Ctrl K (o el enlace de la ficha). Misma URL para todos:
-// los componentes leen el search param en vez de compartir estado.
+// LA PESTAÑA SESSIONS: el diario de juego de la app.
 //
-// Fósforo (sessions.png): cabecera con el recuento, la bandeja de pendientes,
-// una tira de cifras sin cajas y el historial como tabla compacta por tramos
-// (Today, This Week, October…), con las sesiones de cada día colgando de su
-// fecha en la columna de la izquierda.
+// · Cabecera viva: la sesión en marcha (o la última) y, al lado, el marcador
+//   del periodo elegido.
+// · Filtros en la URL (journalFilters.ts): periodo, juego, dispositivo y día.
+// · El diario por días (JournalDay), a tramos que se cargan al acercarse al
+//   final; cada tramo trae días enteros (sessions:getJournal).
+// · Al lado, el calendario del mes (con su propio rango: nunca la historia
+//   entera) y los insights del periodo.
+// · Se mantiene todo lo de antes: la bandeja de pendientes con Assign, borrar,
+//   las notas, las sesiones en directo de otros PCs y la tarjeta del mes.
 export const Sessions = (): React.JSX.Element => {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const gameParam = searchParams.get('game');
-  const gameId = gameParam ? parseEntityId(gameParam) : null;
+  const params = useJournalParams();
+  const { gameId, deviceId, period, day, update } = params;
 
-  // Una página de las sesiones, con el filtro, el total y las cifras de cabecera
-  // calculados en el main (F-41): la pantalla no recorre la historia entera.
-  const [page, setPage] = useState(1);
-  const { data: pageData, isLoading, isError, refetch } = useSessionsPage(gameId, page, PAGE_SIZE);
+  // "Hoy" estable durante el día: los rangos (y con ellos las claves de las
+  // consultas) no cambian en cada render.
+  const todayMs = startOfDayMs(new Date());
+  const journal = useMemo(
+    () => journalFilter({ gameId, deviceId, period, day }, new Date(todayMs)),
+    [gameId, deviceId, period, day, todayMs],
+  );
+  const periodFilter = useMemo(
+    () => ({ gameId, deviceId, ...periodRange(period, new Date(todayMs)) }),
+    [gameId, deviceId, period, todayMs],
+  );
+
+  // El mes del calendario: el del día elegido o el actual. Si el día de la URL
+  // cambia a otro mes, el calendario lo sigue ("estado ajustado en render").
+  const [month, setMonth] = useState(() => startOfMonth(day ?? new Date(todayMs)));
+  const [seenDay, setSeenDay] = useState(day);
+  if (day !== seenDay) {
+    setSeenDay(day);
+    if (day && startOfMonth(day).getTime() !== month.getTime()) setMonth(startOfMonth(day));
+  }
+  const calendarFilter = useMemo(
+    () => ({
+      gameId,
+      deviceId,
+      from: month,
+      to: new Date(month.getFullYear(), month.getMonth() + 1, 1),
+    }),
+    [gameId, deviceId, month],
+  );
+
+  const journalQuery = useSessionsJournal(journal, JOURNAL_CHUNK);
+  const { data: summary = EMPTY_SESSIONS_SUMMARY } = useSessionsSummary(periodFilter);
+  const calendarQuery = useSessionsSummary(calendarFilter);
+  const { data: openSessions = NO_SESSIONS } = useOpenSessions();
+  const { data: pending = [] } = usePendingSessions();
   const { data: games = [] } = useGames();
-  // Recaps de mes para las tarjetas del diario (§5), indexados por scopeKey.
+  const { devices, hasSeveral, thisDeviceId } = useDeviceContext();
   const { data: memories = [] } = useMemories();
+  const { data: stateEvents = [] } = useStateEvents();
+  const { data: sessionUnlocks = [] } = useSessionUnlocks();
+
+  const pages = journalQuery.data?.pages;
+  const items = useMemo(() => pages?.flatMap((page) => page.items) ?? NO_SESSIONS, [pages]);
+  const momentsIndex = useMemo(
+    () => momentsBySession(pages?.flatMap((page) => page.moments) ?? []),
+    [pages],
+  );
+  const total = pages?.[0]?.total ?? 0;
+
   const recapByMonth = useMemo(
     () =>
       new Map(
@@ -83,17 +170,7 @@ export const Sessions = (): React.JSX.Element => {
     [memories],
   );
 
-  // Los momentos señalados (§2.1): el main los deriva sobre la historia
-  // COMPLETA —un récord no se puede saber mirando la página visible— y manda
-  // solo los de las sesiones de la página, que aquí se indexan por sesión.
-  const momentsIndex = useMemo(
-    () => momentsBySession(pageData?.moments ?? []),
-    [pageData?.moments],
-  );
-
-  // Los trofeos de cada sesión (LOGROS-IDEAS.md §2.1), de UNA consulta
-  // global — indexados aquí por sesión para vestir las filas.
-  const { data: sessionUnlocks = [] } = useSessionUnlocks();
+  // Los trofeos de cada sesión, de UNA consulta global, indexados por sesión.
   const unlocksBySession = useMemo(() => {
     const map = new Map<SessionId, SessionUnlock[]>();
     for (const unlock of sessionUnlocks) {
@@ -104,53 +181,231 @@ export const Sessions = (): React.JSX.Element => {
     return map;
   }, [sessionUnlocks]);
 
-  // Sesión pendiente de confirmación de borrado (null = diálogo cerrado).
-  const [pendingDelete, setPendingDelete] = useState<SessionWithGame | null>(null);
-  // Cambiar de filtro vuelve a la página 1 — "ajustar estado durante el
-  // render" (compatible con React Compiler, sin useEffect).
-  const [seenGameId, setSeenGameId] = useState(gameId);
-  if (gameId !== seenGameId) {
-    setSeenGameId(gameId);
-    setPage(1);
-  }
+  const gamesById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
+  const selectedGame = gameId === null ? null : (gamesById.get(gameId) ?? null);
 
-  const selectedGame = gameId === null ? null : (games.find((g) => g.id === gameId) ?? null);
-  const total = pageData?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  // Por si la página quedó fuera de rango (p.ej. el total bajó tras borrar la
-  // última sesión de la última página) — nunca una página en blanco.
-  const safePage = Math.min(page, totalPages);
-  if (pageData && page > totalPages) setPage(totalPages);
-  const pageItems = pageData?.items ?? NO_SESSIONS;
-  const groups = useMemo(() => groupPageByDate(pageItems, new Date()), [pageItems]);
+  // Juegos terminados por día (eventos «completed» con día de verdad), para
+  // los momentos del diario. Con filtro de juego, solo los de ese juego.
+  const beatenByDay = useMemo(() => {
+    const map = new Map<number, DayBeaten[]>();
+    for (const event of stateEvents) {
+      if (event.type !== 'completed') continue;
+      if (event.datePrecision !== 'day' && event.datePrecision !== 'datetime') continue;
+      if (gameId !== null && event.gameId !== gameId) continue;
+      const key = startOfDayMs(event.occurredAt);
+      const list = map.get(key) ?? [];
+      if (list.some((entry) => entry.gameId === event.gameId)) continue;
+      list.push({
+        gameId: event.gameId,
+        gameTitle: gamesById.get(event.gameId)?.title ?? 'a game',
+      });
+      map.set(key, list);
+    }
+    return map;
+  }, [stateEvents, gameId, gamesById]);
 
-  // Cambiar de página con el scroll a mitad de la lista dejaría la vista
-  // "flotando" sobre filas de la página nueva sin su cabecera a la vista.
+  const currentYear = new Date(todayMs).getFullYear();
+  // Los días agrupados por tramo (Today, This Week, Last Month, October…),
+  // con la tarjeta del recap en los meses cerrados.
+  const sections = useMemo(() => {
+    const now = new Date();
+    const result: { label: string; monthScopeKey: string | null; days: JournalDayData[] }[] = [];
+    for (const journalDay of groupDays(items, currentYear)) {
+      const bucket = getSessionGroup(journalDay.sessions[0].startedAt, now);
+      const last = result.at(-1);
+      if (last && last.label === bucket.label) last.days.push(journalDay);
+      else result.push({ ...bucket, days: [journalDay] });
+    }
+    return result;
+  }, [items, currentYear]);
+
+  // La cabecera viva: una sesión en marcha que encaje con los filtros (la de
+  // este PC antes que la de otro) o, si no, la más reciente del diario.
+  const liveSession =
+    openSessions
+      .filter((session) => gameId === null || session.gameId === gameId)
+      .filter((session) => deviceId === null || session.deviceId === deviceId)
+      .sort(
+        (a, b) => Number(b.deviceId === thisDeviceId) - Number(a.deviceId === thisDeviceId),
+      )[0] ?? null;
+  const heroSession = liveSession ?? items[0] ?? null;
+
+  // Carga progresiva: el siguiente tramo se pide al acercarse al final.
+  const { observe: observeEnd, near: nearEnd } = useNearViewport();
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = journalQuery;
+  useEffect(() => {
+    if (nearEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [nearEnd, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  // Cambiar de filtro lleva arriba: el diario nuevo empieza por su principio.
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [safePage]);
+  }, [gameId, deviceId, period]);
 
-  const totalHours = selectedGame
-    ? selectedGame.totalHours
-    : games.reduce((sum, game) => sum + game.totalHours, 0);
+  const [pendingDelete, setPendingDelete] = useState<SessionWithGame | null>(null);
 
-  // La más larga y la media de las cerradas del filtro, que ya vienen del
-  // main junto con la página.
-  const longestSessionSec = pageData?.longestSec ?? 0;
-  const avgSessionSec = pageData?.avgSec ?? 0;
+  const hasFilters = gameId !== null || deviceId !== null || period !== 'all' || day !== null;
+  const longestSessionId = summary.longest?.sessionId ?? null;
+  const maxDurationSec = summary.longest?.durationSec ?? 0;
 
-  const subtitle = selectedGame
-    ? `${formatHours(selectedGame.totalHours)} played in total`
-    : 'Across your library';
+  const caption = periodLabel(period, new Date(todayMs));
+  // Ni una sesión en toda la historia: en vez de un tablero a ceros, una sola
+  // bienvenida (los filtros no aplican; todavía no hay nada que filtrar).
+  const noHistory = !journalQuery.isLoading && !journalQuery.isError && !hasFilters && total === 0;
 
-  const currentYear = new Date().getFullYear();
+  // Elegir un día en el calendario lleva al diario, que ya es solo ese día.
+  const diaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (day === null) return;
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    diaryRef.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+  }, [day]);
+
+  const calendar = (
+    <ActivityCalendar
+      month={month}
+      days={calendarQuery.data?.days ?? []}
+      loading={calendarQuery.isLoading}
+      selectedDay={day}
+      onSelectDay={(next) => update({ day: next })}
+      onMonthChange={setMonth}
+    />
+  );
+
+  const diary = journalQuery.isLoading ? (
+    <p className="text-body text-dust">Loading sessions…</p>
+  ) : journalQuery.isError ? (
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-body text-live">
+        Something went wrong loading your sessions. Try again in a moment.
+      </p>
+      <button
+        type="button"
+        onClick={() => void journalQuery.refetch()}
+        className={cn(secondaryButtonClass, buttonSize.md)}
+      >
+        <RefreshCw aria-hidden size={14} />
+        Try again
+      </button>
+    </div>
+  ) : total === 0 ? (
+    <div className="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-line-strong px-6 py-16 text-center">
+      <CalendarSearch aria-hidden size={28} strokeWidth={1.5} className="text-dust/70" />
+      <p className="text-lead font-semibold text-bone">
+        {hasFilters ? 'Nothing here for these filters' : 'No sessions yet'}
+      </p>
+      <p className="max-w-md text-small text-dust">
+        {hasFilters
+          ? 'Try another period, game or device, or clear the filters to see your whole diary.'
+          : selectedGame
+            ? 'Sessions you play (or log manually) for this game will show up here.'
+            : 'Play a game with the watcher running, or log one manually, to see it here.'}
+      </p>
+      {hasFilters && (
+        <button
+          type="button"
+          onClick={() => update({ game: null, device: null, period: 'all', day: null })}
+          className={cn(secondaryButtonClass, buttonSize.md, 'mt-1')}
+        >
+          Clear filters
+        </button>
+      )}
+    </div>
+  ) : (
+    <div className="flex flex-col gap-9">
+      {sections.map((section, sectionIndex) => {
+        const sectionSeconds = section.days.reduce(
+          (sum, journalDay) =>
+            sum +
+            journalDay.sessions.reduce(
+              (daySum, session) =>
+                session.endedAt !== null ? daySum + (session.durationSec ?? 0) : daySum,
+              0,
+            ),
+          0,
+        );
+        const sessionsInSection = section.days.reduce(
+          (sum, journalDay) => sum + journalDay.sessions.length,
+          0,
+        );
+        // La tarjeta del recap, solo en el diario global y en meses cerrados.
+        const recap =
+          gameId === null && deviceId === null && section.monthScopeKey !== null
+            ? recapByMonth.get(section.monthScopeKey)
+            : undefined;
+        return (
+          <section
+            key={`${section.label}-${sectionIndex}`}
+            aria-label={section.label}
+            className="flex flex-col gap-5"
+          >
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line pb-2">
+              <h2 className="font-display text-title font-bold text-bone">{section.label}</h2>
+              <span className="text-small text-dust tabular-nums">
+                {pluralize(sessionsInSection, 'session')}
+                {sectionSeconds > 0 && ` · ${formatHours(sectionSeconds / 3600)}`}
+              </span>
+            </div>
+            {recap && (
+              <MonthStoryCard
+                recap={recap}
+                onOpen={() => navigate(`/stats?view=journey&month=${section.monthScopeKey}`)}
+              />
+            )}
+            <Stagger step={50} max={6} className="flex flex-col gap-8">
+              {section.days.map((journalDay) => (
+                <JournalDay
+                  key={journalDay.key}
+                  day={journalDay}
+                  moments={momentsIndex}
+                  unlocks={unlocksBySession}
+                  beaten={
+                    journalDay.dayStart
+                      ? (beatenByDay.get(journalDay.dayStart.getTime()) ?? [])
+                      : []
+                  }
+                  maxDurationSec={maxDurationSec}
+                  longestSessionId={longestSessionId}
+                  // Cada trofeo es un enlace: se pide el parpadeo ANTES de
+                  // navegar; la ficha lee el pendiente al montar.
+                  onOpenAchievement={(session, achievementId) => {
+                    requestAchievementFlash(achievementId);
+                    navigate(`/games/${session.gameId}`);
+                  }}
+                  onDelete={setPendingDelete}
+                />
+              ))}
+            </Stagger>
+          </section>
+        );
+      })}
+
+      <div ref={observeEnd} className="flex min-h-10 items-center justify-center">
+        {hasNextPage ? (
+          <button
+            type="button"
+            disabled={isFetchingNextPage}
+            onClick={() => void fetchNextPage()}
+            className={cn(secondaryButtonClass, buttonSize.md)}
+          >
+            {isFetchingNextPage && <Loader2 aria-hidden size={14} className="animate-spin" />}
+            {isFetchingNextPage ? 'Loading older days…' : 'Show older days'}
+          </button>
+        ) : (
+          <span className="text-small text-dust">
+            {total > 0 && `That's all · ${pluralize(total, 'session')}`}
+          </span>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div ref={scrollRef} className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1600px] flex-col px-7 pt-5 pb-12">
+      <div className="mx-auto flex max-w-[2400px] flex-col gap-6 px-7 pt-5 pb-12">
         <header
-          className="mb-5 flex animate-screen-in flex-wrap items-end justify-between gap-x-6 gap-y-3"
+          className="flex animate-screen-in flex-wrap items-end justify-between gap-x-6 gap-y-3"
           style={enter(0)}
         >
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -158,15 +413,11 @@ export const Sessions = (): React.JSX.Element => {
               {selectedGame ? selectedGame.title : 'Sessions'}
             </h1>
             <span className="text-small text-dust">
-              {/* Cuenta lo que se está viendo ahora mismo (con filtro, las de
-                  ese juego), no siempre el total de la biblioteca. */}
-              {!isLoading && !isError && total > 0 && (
-                <span className="tabular-nums">{pluralize(total, 'session')} · </span>
-              )}
-              {subtitle}
+              {selectedGame
+                ? `${formatHours(selectedGame.totalHours)} played in total`
+                : 'Your play diary'}
             </span>
           </div>
-
           {selectedGame && (
             <div className="flex flex-none flex-wrap gap-2.5">
               <button
@@ -179,7 +430,7 @@ export const Sessions = (): React.JSX.Element => {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/sessions')}
+                onClick={() => update({ game: null })}
                 className={cn(secondaryButtonClass, buttonSize.md)}
               >
                 All sessions
@@ -188,158 +439,101 @@ export const Sessions = (): React.JSX.Element => {
           )}
         </header>
 
+        <div className="animate-screen-in" style={enter(1)}>
+          <JournalFilterBar
+            period={period}
+            onPeriodChange={(next) => update({ period: next, day: null })}
+            games={games}
+            selectedGame={selectedGame}
+            onGameChange={(next) => update({ game: next })}
+            devices={hasSeveral ? devices : []}
+            deviceId={deviceId}
+            onDeviceChange={(next) => update({ device: next })}
+            day={day}
+            onClearDay={() => update({ day: null })}
+          />
+        </div>
+
         {/* Bandeja de sesiones de emulador sin asignar (EMULADORES.md §6) —
             solo en la vista global: una pendiente no pertenece a ningún juego
-            todavía, no pinta nada bajo un filtro de juego. */}
+            todavía. */}
         {gameId === null && (
-          <div className="animate-screen-in" style={enter(1)}>
+          <div
+            className={cn('animate-screen-in', pending.length === 0 && 'hidden')}
+            style={enter(2)}
+          >
             <PendingSessionsSection />
           </div>
         )}
 
-        {isLoading ? (
-          <p className="text-body text-dust">Loading sessions…</p>
-        ) : isError ? (
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-body text-live">
-              Something went wrong loading your sessions. Try again in a moment.
-            </p>
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className={cn(secondaryButtonClass, buttonSize.md)}
-            >
-              <RefreshCw aria-hidden size={14} />
-              Try again
-            </button>
-          </div>
-        ) : total === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-strong px-6 py-20 text-center">
-            <p className="text-lead font-semibold text-bone">No sessions yet</p>
-            <p className="text-small text-dust">
+        {noHistory ? (
+          <div className="relative isolate flex min-h-96 animate-screen-in flex-col items-center justify-center gap-3 overflow-hidden rounded-md border border-dashed border-line-strong bg-panel/60 px-8 py-16 text-center">
+            <ScanLines className="-z-10 opacity-70" />
+            <span
+              aria-hidden
+              className="absolute top-1/2 left-1/2 -z-10 size-96 -translate-1/2 rounded-full bg-phosphor/6 blur-3xl"
+            />
+            <Gamepad2 aria-hidden size={40} strokeWidth={1.3} className="text-phosphor" />
+            <GlowText as="h2" tone="bone" className="font-display text-page font-bold text-bone">
+              Your diary starts with your first session
+            </GlowText>
+            <p className="max-w-lg text-body text-dust">
               {selectedGame
                 ? 'Sessions you play (or log manually) for this game will show up here.'
-                : 'Play a game with the watcher running, or log one manually, to see it here.'}
+                : 'Play a game with the watcher running, or log one manually. Afterplay writes each session here: when, for how long, on which PC and what happened.'}
             </p>
           </div>
         ) : (
           <>
-            {/* Las cuatro cifras, sin cajas: la clave (las horas) en Phosphor. */}
-            <dl
-              aria-label="Session totals"
-              className="mb-7 grid animate-screen-in grid-cols-2 gap-x-8 gap-y-5 rounded-md border border-line bg-panel px-6 py-5 sm:grid-cols-4"
-              style={enter(2)}
-            >
-              {/* Las cuatro entran contando como un marcador (Ticker); al
-                  cambiar de filtro los valores cambian y vuelven a subir. */}
-              <SessionFigure
-                label="Total hours"
-                value={totalHours}
-                format={formatHours}
-                className="text-phosphor"
-              />
-              <SessionFigure
-                label="Sessions"
-                value={total}
-                format={(count) => String(Math.round(count))}
-                className="text-bone"
-              />
-              <SessionFigure
-                label="Longest session"
-                value={longestSessionSec / 3600}
-                format={formatHours}
-                className="text-bone"
-              />
-              <SessionFigure
-                label="Avg session"
-                value={avgSessionSec / 3600}
-                format={formatHours}
-                className="text-bone"
-              />
-            </dl>
-
-            {/* key por filtro+página: cambiar cualquiera de los dos relanza la
-                cascada de los tramos con los datos nuevos (y, dentro de cada
-                tramo, la de sus filas: Stagger se reparte al montar). */}
             <div
-              key={`${gameId ?? 'all'}-${pageData?.page ?? safePage}`}
-              className="flex flex-col gap-7"
+              className="grid animate-screen-in gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
+              style={enter(3)}
             >
-              {groups.map((group, index) => {
-                const groupSeconds = group.sessions.reduce(
-                  (sum, session) =>
-                    session.endedAt !== null ? sum + (session.durationSec ?? 0) : sum,
-                  0,
-                );
-                // La tarjeta del recap (§5), solo en el diario global: bajo
-                // un filtro de juego el mes entero no es el tema. Y solo en
-                // tramos que son un mes cerrado — getSessionGroup ya decide.
-                const groupRecap =
-                  gameId === null && group.monthScopeKey !== null
-                    ? recapByMonth.get(group.monthScopeKey)
-                    : undefined;
-                return (
-                  <section
-                    key={`${group.label}-${index}`}
-                    aria-label={group.label}
-                    className="animate-screen-in"
-                    // Escalonado acotado: a partir del sexto entran todos a la
-                    // vez — una cola de retrasos ya no aporta nada.
-                    style={enter(index + 3)}
-                  >
-                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <h2 className="text-lead font-semibold text-bone">{group.label}</h2>
-                      <span className="text-small text-dust tabular-nums">
-                        {pluralize(group.sessions.length, 'session')}
-                        {groupSeconds > 0 && ` · ${formatHours(groupSeconds / 3600)}`}
-                      </span>
-                    </div>
-                    {groupRecap && (
-                      <MonthStoryCard
-                        recap={groupRecap}
-                        onOpen={() => navigate(`/stats?view=journey&month=${group.monthScopeKey}`)}
-                      />
-                    )}
-                    <Stagger
-                      step={35}
-                      className="overflow-hidden rounded-md border border-line bg-panel"
-                    >
-                      {group.sessions.map((session, rowIndex) => {
-                        const day = dayOf(session, currentYear);
-                        const firstOfDay =
-                          rowIndex === 0 ||
-                          dayOf(group.sessions[rowIndex - 1], currentYear).key !== day.key;
-                        return (
-                          <SessionRow
-                            key={session.id}
-                            session={session}
-                            day={firstOfDay ? { weekday: day.weekday, date: day.date } : null}
-                            maxDurationSec={longestSessionSec}
-                            isRecord={
-                              session.endedAt !== null &&
-                              longestSessionSec > 0 &&
-                              (session.durationSec ?? 0) === longestSessionSec
-                            }
-                            moments={momentsIndex.get(session.id)}
-                            achievements={unlocksBySession.get(session.id)}
-                            // Cada trofeo es un enlace (LOGROS-REDISENO §1): se
-                            // pide el parpadeo ANTES de navegar — la ficha lee
-                            // el pendiente al montar y hace el resto.
-                            onOpenAchievement={(achievementId) => {
-                              requestAchievementFlash(achievementId);
-                              navigate(`/games/${session.gameId}`);
-                            }}
-                            onDelete={() => setPendingDelete(session)}
-                          />
-                        );
-                      })}
-                    </Stagger>
-                  </section>
-                );
-              })}
+              {heroSession ? (
+                <SessionsHero
+                  session={heroSession}
+                  heroUrl={gamesById.get(heroSession.gameId)?.heroUrl ?? null}
+                />
+              ) : (
+                <div className="flex min-h-64 flex-col items-start justify-center gap-2 rounded-md border border-dashed border-line-strong bg-panel/50 px-8 py-8">
+                  <CalendarSearch
+                    aria-hidden
+                    size={30}
+                    strokeWidth={1.4}
+                    className="text-phosphor/70"
+                  />
+                  <p className="font-display text-title font-bold text-bone">
+                    No session in this view
+                  </p>
+                  <p className="max-w-md text-small text-dust">
+                    Try another period, game or device to bring your sessions back.
+                  </p>
+                </div>
+              )}
+              <PeriodSummary title={periodTitle[period]} caption={caption} summary={summary} />
             </div>
 
-            <Pager page={safePage} totalPages={totalPages} onChange={setPage} />
+            {/* Los insights del periodo y, hasta xl, el calendario a su lado. */}
+            <div className="animate-screen-in" style={enter(4)}>
+              <PeriodInsights
+                summary={summary}
+                leading={<div className="xl:hidden">{calendar}</div>}
+              />
+            </div>
+
+            {/* El diario y, desde xl, el calendario pegado a su lado mientras
+                se baja: siempre a mano para saltar a un día. */}
+            <div
+              className="grid animate-screen-in gap-x-8 gap-y-6 xl:grid-cols-[minmax(0,1fr)_23rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]"
+              style={enter(5)}
+            >
+              <div ref={diaryRef} className="min-w-0 scroll-mt-5">
+                {diary}
+              </div>
+              <aside aria-label="Calendar" className="hidden xl:block">
+                <div className="sticky top-5">{calendar}</div>
+              </aside>
+            </div>
           </>
         )}
       </div>
@@ -361,28 +555,3 @@ export const Sessions = (): React.JSX.Element => {
     </div>
   );
 };
-
-const SessionFigure = ({
-  label,
-  value,
-  format,
-  className,
-}: {
-  label: string;
-  value: number;
-  format: (value: number) => string;
-  className: string;
-}): React.JSX.Element => (
-  <div className="flex min-w-0 flex-col-reverse">
-    <dt className="mt-1.5 text-small text-dust">{label}</dt>
-    <dd>
-      <Ticker
-        value={value}
-        format={format}
-        render={(shown) => (
-          <Figure value={format(shown)} className={cn('text-[40px]', className)} />
-        )}
-      />
-    </dd>
-  </div>
-);
