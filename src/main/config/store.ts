@@ -2,6 +2,7 @@ import { app } from 'electron';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { SaveStorageProvider, TimeFormat } from '../../shared/types';
+import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
@@ -19,6 +20,8 @@ type AppConfig = {
   // siguen en Cloudflare R2 exactamente como antes.
   saveStorageProvider: SaveStorageProvider;
   timeFormat: TimeFormat;
+  // Ancho mínimo (px) de las portadas de Library, del slider de su cabecera.
+  libraryCoverSize: number;
   windowBounds: WindowBounds | null;
   windowMaximized: boolean;
   // Carpetas de juegos del modo "Scan your folders" (Add Game). Van aquí y
@@ -69,6 +72,7 @@ type AppConfig = {
 const DEFAULT_CONFIG: AppConfig = {
   saveStorageProvider: 'cloudflare',
   timeFormat: '24h',
+  libraryCoverSize: LIBRARY_COVER_SIZE_DEFAULT,
   windowBounds: null,
   windowMaximized: false,
   scanFolders: [],

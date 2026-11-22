@@ -9,6 +9,7 @@ import {
   takeStartupKeysImport,
 } from '../config/credentials';
 import { getConfigValue, setConfigValue } from '../config/store';
+import { clampLibraryCoverSize } from '../../shared/libraryCoverSize';
 import { invalidateCredentialClients } from '../config/credentialsInvalidate';
 import { appCtx } from '../db/v2/appDb';
 import { hasIndexedSaveBackups } from '../db/v2/queries/saves';
@@ -76,6 +77,15 @@ export const registerSettingsHandlers = (): void => {
 
   handle('settings:setTimeFormat', (_event, format: TimeFormat) => {
     setConfigValue('timeFormat', format);
+  });
+
+  // Tamaño de las portadas de Library (slider de su cabecera).
+  handle('settings:getLibraryCoverSize', () =>
+    clampLibraryCoverSize(getConfigValue('libraryCoverSize')),
+  );
+
+  handle('settings:setLibraryCoverSize', (_event, size: number) => {
+    setConfigValue('libraryCoverSize', clampLibraryCoverSize(size));
   });
 
   // Modo ambiente: minutos sin tocar la app antes de que entre, 0 = apagado.

@@ -2,6 +2,8 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameId } from '../../../shared/entityIds';
+import { CoverSizeSlider } from '../components/library/CoverSizeSlider';
+import { useCoverSize } from '../components/library/useCoverSize';
 import { GameGrid } from '../components/library/GameGrid';
 import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
 import { GameFilterPanel } from '../components/layout/GameFilterPanel';
@@ -67,6 +69,7 @@ export const Library = (): React.JSX.Element => {
   const navigate = useNavigate();
   const { library, updateLibrary } = useShell();
   const { data: games = [], isLoading, isError, refetch } = useGames();
+  const [coverSize, setCoverSize] = useCoverSize();
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>('library');
   const { search, filters } = library;
 
@@ -134,37 +137,40 @@ export const Library = (): React.JSX.Element => {
             </p>
 
             {!empty && (
-              <div className="relative w-72 max-w-full">
-                <Search
-                  aria-hidden
-                  size={15}
-                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-dust"
-                />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => updateLibrary({ search: event.target.value })}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape' && search !== '') {
-                      event.preventDefault();
-                      updateLibrary({ search: '' });
-                    }
-                  }}
-                  aria-label="Filter the library by title"
-                  placeholder="Filter by title…"
-                  className="h-8.5 w-full rounded-sm border border-edge bg-inset pr-9 pl-9 text-body text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field [&::-webkit-search-cancel-button]:hidden"
-                />
-                {search !== '' && (
-                  <button
-                    type="button"
-                    onClick={() => updateLibrary({ search: '' })}
-                    aria-label="Clear search"
-                    title="Clear search"
-                    className={cn(iconButtonClass, 'absolute top-0 right-0 size-8.5')}
-                  >
-                    <X aria-hidden size={14} />
-                  </button>
-                )}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <CoverSizeSlider value={coverSize} onChange={setCoverSize} />
+                <div className="relative w-72 max-w-full">
+                  <Search
+                    aria-hidden
+                    size={15}
+                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-dust"
+                  />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => updateLibrary({ search: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && search !== '') {
+                        event.preventDefault();
+                        updateLibrary({ search: '' });
+                      }
+                    }}
+                    aria-label="Filter the library by title"
+                    placeholder="Filter by title…"
+                    className="h-8.5 w-full rounded-sm border border-edge bg-inset pr-9 pl-9 text-body text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {search !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => updateLibrary({ search: '' })}
+                      aria-label="Clear search"
+                      title="Clear search"
+                      className={cn(iconButtonClass, 'absolute top-0 right-0 size-8.5')}
+                    >
+                      <X aria-hidden size={14} />
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </header>
@@ -210,6 +216,7 @@ export const Library = (): React.JSX.Element => {
               // Un filtro u orden nuevo reparte la entrada otra vez; escribir
               // en el buscador, no.
               dealKey={JSON.stringify(filters)}
+              coverSize={coverSize}
             />
           )}
         </div>

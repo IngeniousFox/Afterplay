@@ -71,6 +71,20 @@ export const useSetTimeFormat = (): UseMutationResult<void, Error, TimeFormat, u
     queryKeys.settings.timeFormat,
   );
 
+// Ancho mínimo de las portadas de Library (slider de su cabecera).
+export const useLibraryCoverSize = (): UseQueryResult<number, Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.libraryCoverSize,
+    queryFn: () => window.api.settings.getLibraryCoverSize(),
+    staleTime: Infinity,
+  });
+
+export const useSetLibraryCoverSize = (): UseMutationResult<void, Error, number, unknown> =>
+  useSettingMutation(
+    (size: number) => window.api.settings.setLibraryCoverSize(size),
+    queryKeys.settings.libraryCoverSize,
+  );
+
 // Minutos sin tocar la app antes de que entre el modo ambiente. 0 = apagado
 // del todo, y ese caso lo trata AmbientMode (no monta ni el temporizador).
 export const useAmbientIdleMinutes = (): UseQueryResult<number, Error> =>

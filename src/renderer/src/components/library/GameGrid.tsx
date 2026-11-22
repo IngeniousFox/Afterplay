@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { LIBRARY_COVER_SIZE_DEFAULT } from '../../../../shared/libraryCoverSize';
 import type { GameListItem } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
 import { useStagger } from '../fx/useStagger';
@@ -30,6 +31,8 @@ type GameGridProps = {
   selectedId?: GameId | null;
   // Cambia → la entrada escalonada se repite (un filtro nuevo).
   dealKey?: string;
+  // Ancho mínimo de cada portada (px), del slider de la cabecera de Library.
+  coverSize?: number;
 };
 
 const columnsOf = (grid: HTMLElement): number =>
@@ -40,6 +43,7 @@ export const GameGrid = ({
   onSelectGame,
   selectedId = null,
   dealKey = '',
+  coverSize = LIBRARY_COVER_SIZE_DEFAULT,
 }: GameGridProps): React.JSX.Element => {
   const gridRef = useStagger<HTMLUListElement>({
     variant: 'pop',
@@ -93,7 +97,8 @@ export const GameGrid = ({
       aria-label="Games"
       data-testid="library-grid"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6"
+      style={{ '--cover-min': `${coverSize}px` } as React.CSSProperties}
+      className="grid grid-cols-[repeat(auto-fill,minmax(var(--cover-min),1fr))] gap-x-4 gap-y-6"
     >
       {games.map((game) => (
         <li key={game.id}>
