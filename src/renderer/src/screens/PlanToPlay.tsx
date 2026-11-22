@@ -1,6 +1,6 @@
 import { Bookmark, CalendarClock, Gamepad2, ListOrdered, Pin, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AddGameModal } from '../components/library/AddGameModal';
@@ -27,7 +27,7 @@ import { useDismissRadarGame, useRadarGames } from '../hooks/radar';
 import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { pluralize } from '../lib/format';
 import type { PlanLens } from '../lib/plan';
-import { splitPlanSections } from '../lib/plan';
+import { lensFromNavigationState, splitPlanSections } from '../lib/plan';
 import { countdownLabel, releaseCountdown, releaseSortKey } from '../lib/releaseDate';
 import { expandClass } from '../lib/styles';
 import type { GameId } from '../../../shared/entityIds';
@@ -142,7 +142,17 @@ export const PlanToPlay = (): React.JSX.Element => {
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>(PLAN_SCROLL_KEY);
   const [queueLimit, setQueueLimit] = useState(initialQueueRows);
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [lens, setLens] = useState<PlanLens>('oldest');
+  // La paleta de Ctrl K («Open in Plan») puede llegar con una lente pedida en
+  // el estado de la navegación; si el Plan ya estaba montado, se aplica igual
+  // al cambiar de entrada del historial.
+  const location = useLocation();
+  const requestedLens = lensFromNavigationState(location.state);
+  const [lens, setLens] = useState<PlanLens>(requestedLens ?? 'oldest');
+  const [lensEntry, setLensEntry] = useState(location.key);
+  if (lensEntry !== location.key) {
+    setLensEntry(location.key);
+    if (requestedLens) setLens(requestedLens);
+  }
   // Plegado por defecto: lo que aún no ha salido no compite con lo jugable.
   const [horizonOpen, setHorizonOpen] = useState(false);
   // Up next arranca ABIERTA, al revés que el horizonte: es la sección

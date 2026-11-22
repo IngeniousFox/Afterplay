@@ -106,3 +106,11 @@ export const splitPlanSections = (games: PlannedGameItem[], lens: PlanLens): Pla
   queue: sortByLens(filterQueue(games, PLAN_SHELF_READERS), lens),
   horizon: sortHorizon(games, PLAN_SHELF_READERS),
 });
+
+// La lente que pide quien navega hasta /plan con `state: { lens }` (el «Open in
+// Plan» de la paleta de Ctrl K). Cualquier otra cosa en el estado se ignora.
+export const lensFromNavigationState = (state: unknown): PlanLens | null => {
+  if (typeof state !== 'object' || state === null || !('lens' in state)) return null;
+  const { lens } = state;
+  return PLAN_LENSES.some((entry) => entry.id === lens) ? (lens as PlanLens) : null;
+};

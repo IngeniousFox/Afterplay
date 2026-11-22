@@ -220,4 +220,9 @@ export const queryKeys = {
   window: {
     version: ['window', 'version'] as const,
   },
+  // «Ask your library» de la paleta: solo si hay clave. Se vuelve a preguntar
+  // cada vez que se abre la paleta (staleTime 0), por si se acaba de poner.
+  askLibrary: {
+    status: ['askLibrary', 'status'] as const,
+  },
 };
