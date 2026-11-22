@@ -75,6 +75,9 @@ export const queryKeys = {
     all: ['stats'] as const,
     sessions: ['stats', 'sessions'] as const,
     journey: ['stats', 'journey'] as const,
+    // «Tu ADN de jugador»: el perfil guardado y si se ha quedado viejo. Bajo
+    // ['stats'] para que el aviso de cambios recalcule el «desactualizado».
+    playerDna: ['stats', 'playerDna'] as const,
   },
   emulators: {
     all: ['emulators'] as const,

@@ -12,6 +12,7 @@ import { registerIgdbHandlers } from './igdb';
 import { registerImagesHandlers } from './images';
 import { registerIterationsHandlers } from './iterations';
 import { registerMemoriesHandlers } from './memories';
+import { registerPlayerDnaHandlers } from './playerDna';
 import { registerRadarHandlers } from './radar';
 import { registerSavesHandlers } from './saves';
 import { registerScanHandlers } from './scan';
@@ -49,6 +50,7 @@ export const registerIpcHandlers = (): void => {
   registerSettingsHandlers();
   registerCuriositiesHandlers();
   registerMemoriesHandlers();
+  registerPlayerDnaHandlers();
   registerAchievementsHandlers();
   registerRadarHandlers();
   registerSyncHandlers();
