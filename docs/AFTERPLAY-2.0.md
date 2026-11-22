@@ -2427,6 +2427,7 @@ Sobre una **copia** completa de los datos reales: importar, validar, sembrar un 
 
 - **Comprobado:** tipos, tests y lint; en el hub de desarrollo, la pantalla carga, genera un código y enseña los dos PCs, y a 390 px no se desborda ni queda tapada por la barra inferior.
 - **Desplegado (2026-11-22):** el hub de producción ya sirve la PWA con Ajustes.
+- **Rediseño Fósforo desplegado (2026-11-22):** la PWA de `v2` (2b9f6a4), con el rediseño y sus animaciones, en el hub de desarrollo y en el de producción. El código del hub no cambió desde el despliegue anterior; solo cambian los ficheros de la PWA. Comprobado: `/` sigue pasando por Access y `/sync/*` llega al Worker.
 
 **Corte del anfitrión (2026-11-22).** El anfitrión migra antes que nadie con un instalador `2.0.0-rc.1` compilado en local y sin publicar (`electron-builder --publish never -c.extraMetadata.version=2.0.0-rc.1`). Así la 1.8 de la segunda persona no recibe la 2.0, y la 2.0.0 oficial le llegará como actualización. El Worker antiguo no se ha puesto en mantenimiento: el anfitrión no usa la PWA antigua. **Hecho:** el PC principal migró ese mismo día; la PWA de producción lo enseña emparejado y con la biblioteca entera (348 juegos). Su otro PC instaló el mismo `rc.1` y se emparejó solo con el secreto de alta, sin código.
 
