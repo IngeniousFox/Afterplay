@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { DeviceInfo, GameInstallInfo } from '../devices';
 import type { JourneyEntrySummary } from '../domain/journeyEntries';
 import type { SessionStats } from '../domain/sessionStats';
+import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
 import type { PlayerDnaState } from '../playerDna';
@@ -48,6 +49,7 @@ import type {
   SessionClosedEvent,
   SessionUnlock,
   SessionWithGame,
+  SessionsJournalPage,
   SessionsPage,
   SgdbImages,
   SpendEvent,
@@ -97,6 +99,8 @@ import {
   promotePlannedGameInput,
   restoreRequestInput,
   saveStorageProvider,
+  sessionsFilterInput,
+  sessionsJournalInput,
   sessionsPageInput,
   sessionsRangeInput,
   timeFormat,
@@ -213,6 +217,9 @@ export const contract = {
   'sessions:getForGame': invoke(z.tuple([id]), type<SessionWithGame[]>()),
   'sessions:getRange': invoke(z.tuple([sessionsRangeInput]), type<SessionWithGame[]>()),
   'sessions:getPage': invoke(z.tuple([sessionsPageInput]), type<SessionsPage>()),
+  // El diario de la pestaña Sessions: por días y con sus filtros, y su resumen.
+  'sessions:getJournal': invoke(z.tuple([sessionsJournalInput]), type<SessionsJournalPage>()),
+  'sessions:getSummary': invoke(z.tuple([sessionsFilterInput]), type<SessionsSummary>()),
   'sessions:close': invoke(z.tuple([id, z.date()]), type<Session | null>()),
   'sessions:delete': invoke(z.tuple([id]), type<boolean>()),
   'sessions:startForGame': invoke(z.tuple([id]), type<Session | null>()),

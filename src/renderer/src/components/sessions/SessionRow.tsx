@@ -16,7 +16,16 @@ import { useTimeFormat } from '../../hooks/settings';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
 import { humanizeSpan } from '../../lib/dateMath';
 import { formatElapsed, formatHours, formatTime } from '../../lib/format';
-import { chartGroup, GlowText, growX, Odometer, useInView, VuMeter } from '../fx';
+import {
+  chartGroup,
+  GlowText,
+  growX,
+  Odometer,
+  TiltCover,
+  TiltGlare,
+  useInView,
+  VuMeter,
+} from '../fx';
 import { GameCover } from '../GameCover';
 import { iconButtonClass } from '../shell/controls';
 import { Figure } from './Figure';
@@ -27,11 +36,6 @@ import type { AchievementId } from '../../../../shared/entityIds';
 
 type SessionRowProps = {
   session: SessionWithGame;
-  // La etiqueta del DÍA en la columna de la izquierda ("Sun" / "Nov 22"), solo
-  // en la primera fila de cada día: el resto del día cuelga de ella, que es lo
-  // que agrupa el historial por días dentro de cada tramo. null = misma fecha
-  // que la fila de arriba.
-  day: { weekday: string | null; date: string } | null;
   // Abrir UN logro concreto en la ficha (LOGROS-REDISENO §1): la pantalla
   // pone la navegación; la fila solo dice cuál se pulsó.
   onOpenAchievement?: (achievementId: AchievementId) => void;
@@ -89,13 +93,12 @@ const momentBadge = (moment: Moment): { Icon: LucideIcon; className: string; lab
   }
 };
 
-// Una fila del historial de Sessions (concepto Fósforo, sessions.png): día,
-// juego, de qué hora a qué hora y en qué PC, duración en cifra grande y la nota
-// de la sesión. Los momentos y los trofeos cuelgan bajo el juego. Se pinta
-// dentro del panel de su tramo; las filas se separan con una línea.
+// Una fila del diario de Sessions: portada (con tilt), juego, de qué hora a
+// qué hora y en qué PC, duración en cifra grande y la nota de la sesión. Los
+// momentos y los trofeos cuelgan bajo el juego. Se pinta dentro del panel de
+// su día (JournalDay), que ya dice la fecha; las filas se separan con una línea.
 export const SessionRow = ({
   session,
-  day,
   onOpenAchievement,
   maxDurationSec = 0,
   isRecord = false,
@@ -130,25 +133,16 @@ export const SessionRow = ({
     <div
       className={cn(
         'group/session relative flex items-start gap-4 border-t border-line px-4 py-3.5 first:border-t-0',
-        ownLive && 'bg-live/6',
-        day !== null && 'border-line-strong first:border-line',
+        'transition-colors duration-150 ease-out hover:bg-bone/2',
+        ownLive && 'bg-live/6 hover:bg-live/8',
       )}
     >
-      {/* El día. Vacío en las filas que comparten fecha con la de arriba. */}
-      <div className="w-14 flex-none pt-0.5">
-        {day && (
-          <>
-            {day.weekday && <div className="text-micro text-dust">{day.weekday}</div>}
-            <div className="text-small font-semibold text-bone tabular-nums">{day.date}</div>
-          </>
-        )}
-      </div>
-
-      <GameCover
-        url={session.coverUrl}
-        className="h-14 w-10.5 flex-none overflow-hidden rounded-sm border border-line bg-raised"
-        iconSize={15}
-      />
+      <TiltCover className="flex-none rounded-sm">
+        <span className="relative block h-16 w-12 overflow-hidden rounded-sm border border-line bg-raised">
+          <GameCover url={session.coverUrl} className="h-full w-full" iconSize={15} />
+          <TiltGlare />
+        </span>
+      </TiltCover>
 
       <div className="grid min-w-0 flex-1 gap-x-8 gap-y-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="min-w-0">

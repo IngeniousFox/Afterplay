@@ -36,8 +36,14 @@ const SESSION_READS = {
   open: queryKeys.sessions.open,
   game: queryKeys.sessions.game('g1'),
   range: queryKeys.sessions.range(new Date(2026, 0, 1), new Date(2026, 1, 1)),
-  page: queryKeys.sessions.page(null, 2, 20),
-  pageOfGame: queryKeys.sessions.page('g1', 1, 20),
+  journal: queryKeys.sessions.journal({ gameId: null, deviceId: null, from: null, to: null }),
+  journalOfGame: queryKeys.sessions.journal({
+    gameId: 'g1',
+    deviceId: 'd1',
+    from: new Date(2026, 0, 1),
+    to: new Date(2026, 1, 1),
+  }),
+  summary: queryKeys.sessions.summary({ gameId: null, deviceId: null, from: null, to: null }),
   pending: queryKeys.sessions.pending,
 } as const;
 

@@ -22,7 +22,7 @@ import { readStatsSessionRows } from './sessionStats';
  * manuales de los playthroughs de la biblioteca como línea base de los hitos
  * de horas.
  */
-function momentsOfPage(
+export function momentsOfPage(
   ctx: QueryContext,
   pageIds: ReadonlySet<string>,
 ): SessionsPage<string>['moments'] {

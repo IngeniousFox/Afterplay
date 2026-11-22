@@ -1,5 +1,14 @@
-import type { GetSgdbImagesInput } from '../../../shared/types';
+import type { GetSgdbImagesInput, SessionsFilter } from '../../../shared/types';
 import type { GameId } from '../../../shared/entityIds';
+
+// Un filtro del diario como trozo de clave serializable (fechas en ms).
+const sessionsFilterKey = (filter: SessionsFilter) =>
+  [
+    filter.gameId,
+    filter.deviceId,
+    filter.from?.getTime() ?? null,
+    filter.to?.getTime() ?? null,
+  ] as const;
 
 // TanStack Query invalida por PREFIJO: invalidar ['games'] invalida también
 // ['games', 'detail', 5], ['games', 'planned']... cualquier key que empiece igual.
@@ -64,8 +73,11 @@ export const queryKeys = {
     // Un rango por sus extremos en ms: la clave tiene que ser serializable y
     // dos Date iguales no son el mismo objeto.
     range: (from: Date, to: Date) => ['sessions', 'range', from.getTime(), to.getTime()] as const,
-    page: (gameId: GameId | null, page: number, pageSize: number) =>
-      ['sessions', 'page', gameId, page, pageSize] as const,
+    // El diario de la pestaña Sessions y su resumen, por filtro (fechas en ms).
+    journal: (filter: SessionsFilter) =>
+      ['sessions', 'journal', ...sessionsFilterKey(filter)] as const,
+    summary: (filter: SessionsFilter) =>
+      ['sessions', 'summary', ...sessionsFilterKey(filter)] as const,
   },
   // Lo que el main calcula agregando sesiones, eventos de estado y juegos
   // (§15.6, F-41): el resumen de las gráficas y las carátulas del Journey. Raíz

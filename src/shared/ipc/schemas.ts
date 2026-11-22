@@ -223,6 +223,20 @@ export const sessionsPageInput = z.object({
   pageSize: z.number().int().min(1).max(200),
 });
 
+// El diario de Sesiones: los filtros (juego, dispositivo, ventana de inicio) y
+// el cursor por días. `minSessions` con tope, como el tamaño de página.
+export const sessionsFilterInput = z.object({
+  gameId: entityId.nullable(),
+  deviceId: z.string().min(1).nullable(),
+  from: z.date().nullable(),
+  to: z.date().nullable(),
+});
+
+export const sessionsJournalInput = sessionsFilterInput.extend({
+  before: z.date().nullable(),
+  minSessions: z.number().int().min(1).max(200),
+});
+
 export const imageCacheType = z.enum(['covers', 'heroes', 'screenshots', 'achievements']);
 
 export const restoreRequestInput: z.ZodType<RestoreRequestInput, RestoreRequestInput> = z.object({

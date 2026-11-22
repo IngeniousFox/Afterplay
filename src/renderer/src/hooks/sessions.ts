@@ -1,9 +1,12 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
+import type { SessionsSummary } from '../../../shared/domain/sessionsSummary';
 import type {
   PendingSession,
   Session,
-  SessionsPage,
+  SessionsFilter,
+  SessionsJournalPage,
   SessionsRangeRequest,
   SessionWithGame,
 } from '../../../shared/types';
@@ -72,22 +75,37 @@ export const heatmapRange = (
 export const useHeatmapSessions = (year: 'all' | number): SessionWithGame[] =>
   useSessionsInRange(heatmapRange(year)).data ?? EMPTY_SESSIONS;
 
-// Una página de la vista de Sesiones, con el filtro de juego aplicado en el
-// main. La página anterior se conserva mientras llega la nueva (mismo filtro):
-// cambiar de página no vacía la lista.
-export const useSessionsPage = (
-  gameId: GameId | null,
-  page: number,
-  pageSize: number,
-): UseQueryResult<SessionsPage, Error> =>
-  useQuery({
-    queryKey: queryKeys.sessions.page(gameId, page, pageSize),
-    queryFn: () => window.api.sessions.getPage({ gameId, page, pageSize }),
+// El diario de la pestaña Sessions, por días y a tramos (carga progresiva): cada
+// tramo trae el día entero de su última sesión y el cursor del siguiente. Al
+// cambiar de filtro se conserva lo pintado hasta que llega lo nuevo solo si
+// es el mismo filtro.
+export const useSessionsJournal = (
+  filter: SessionsFilter,
+  minSessions: number,
+): UseInfiniteQueryResult<InfiniteData<SessionsJournalPage, Date | null>, Error> =>
+  useInfiniteQuery({
+    queryKey: queryKeys.sessions.journal(filter),
+    queryFn: ({ pageParam }) =>
+      window.api.sessions.getJournal({ ...filter, before: pageParam, minSessions }),
+    initialPageParam: null as Date | null,
+    getNextPageParam: (last) => last.nextBefore ?? undefined,
     staleTime: Infinity,
-    // Solo entre páginas del MISMO filtro: al cambiar de juego, la lista del
-    // anterior no se queda de relleno bajo un título que ya es otro.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === gameId ? previous : undefined,
+  });
+
+// Las cifras, los insights y los días (calendario) de un filtro del diario.
+// Con `null` no pide nada. La anterior se queda mientras llega la nueva: el
+// calendario no parpadea al pasar de mes.
+export const useSessionsSummary = (
+  filter: SessionsFilter | null,
+): UseQueryResult<SessionsSummary, Error> =>
+  useQuery({
+    queryKey: filter
+      ? queryKeys.sessions.summary(filter)
+      : ([...queryKeys.sessions.all, 'summary', 'none'] as const),
+    queryFn: () => window.api.sessions.getSummary(filter as SessionsFilter),
+    enabled: filter !== null,
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
   });
 
 // EMULADORES.md §6 — la bandeja "Pending": sesiones de emulador sin asignar.
