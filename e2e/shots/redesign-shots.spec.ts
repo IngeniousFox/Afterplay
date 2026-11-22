@@ -84,6 +84,60 @@ const motionTools = (
   return { holdNew, release, frames };
 };
 
+// Arte de prueba: la biblioteca desechable no trae imágenes. Se pinta en un
+// canvas del renderer (un degradado con anillos y, si se pide, un rótulo) y
+// se deja en la caché de imágenes del sandbox con el nombre que el main
+// espera para su URL (sha256 de la URL), así que nunca se descarga nada: la
+// URL es de un dominio .invalid.
+const paintArt = async (
+  page: Page,
+  title: string,
+  width: number,
+  height: number,
+  colors: [string, string],
+): Promise<Buffer> => {
+  const base64 = await page.evaluate(
+    async ({ title, width, height, colors }) => {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d')!;
+      const gradient = ctx.createLinearGradient(0, 0, width, height);
+      gradient.addColorStop(0, colors[0]);
+      gradient.addColorStop(1, colors[1]);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(255,255,255,.12)';
+      for (let r = 20; r < width; r += 18) {
+        ctx.beginPath();
+        ctx.arc(width / 2, height * 0.4, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,240,220,.92)';
+      ctx.font = `bold ${Math.round(width / 9)}px Georgia, serif`;
+      ctx.fillText(title, Math.round(width * 0.08), Math.round(height * 0.88));
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary);
+    },
+    { title, width, height, colors },
+  );
+  return Buffer.from(base64, 'base64');
+};
+
+const seedArtFile = (
+  userDataDir: string,
+  kind: 'covers' | 'heroes',
+  slug: string,
+  image: Buffer,
+): string => {
+  const url = `https://images.example.invalid/shots/${kind}/${slug}.png`;
+  const dir = join(userDataDir, kind);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${createHash('sha256').update(url).digest('hex')}.png`), image);
+  return url;
+};
+
 test('capturas de escritorio', async () => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
@@ -802,6 +856,135 @@ test('capturas de Stats', async () => {
   }
 });
 
+// La tarjeta Completed de Stats con una biblioteca de muchos juegos acabados
+// (24 Beaten, con carátula y uno con banner): tiene que llenar el alto de su
+// fila, la de la donut de edades, sin hueco debajo. A 1600 y a 1000 de ancho
+// (la ventana mínima), más la segunda página y la fila de You vs HLTB, que
+// con tantos juegos también se empareja con una vecina de otro alto.
+test('capturas de Completed con muchos juegos', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+  const titles = [
+    'Ember Tide',
+    'The Long Quiet Between Stars and Other Stories',
+    'Ashfall',
+    'Lanternfish',
+    'Kingdom of the Hollow Crown: Definitive Edition',
+    'Rust Belt Racer',
+    'Moonwell',
+    'Paper Lighthouse',
+    'Signal Lost',
+    'A Short Walk Through the Neon Archive',
+    'Glasswing',
+    'Tidebreaker',
+    'Copper Saints',
+    'Northbound',
+    'Velvet Engine',
+    'Orchard of Clocks',
+    'Saltmarsh',
+    'Dust Choir Remastered',
+    'Starling',
+    'Vault Seven',
+    'Hollow Harbor',
+    'Cinder Path',
+    'The Quiet Mechanic',
+    'Brightwater',
+  ];
+  const day = 24 * 60 * 60 * 1000;
+  const games: SeedGame[] = titles.map((title, index) => {
+    const completedAt = new Date(Date.UTC(2026, 9, 28) - index * 23 * day);
+    const startedAt = new Date(completedAt.getTime() - 12 * day);
+    return {
+      title,
+      releaseYear: 1996 + ((index * 7) % 30),
+      genres: [['Action', 'RPG', 'Adventure', 'Puzzle'][index % 4]],
+      hltb: { main: 6 + ((index * 5) % 30) },
+      playthroughs: [
+        {
+          events: [
+            { type: 'started', at: startedAt, precision: 'day' },
+            { type: 'completed', at: completedAt, precision: 'day' },
+          ],
+          sessions: [
+            { at: new Date(startedAt.getTime() + day), hours: 3 + (index % 5) },
+            { at: new Date(completedAt.getTime() - day), hours: 2 + ((index * 3) % 7) },
+          ],
+        },
+      ],
+    };
+  });
+  const { app, window, sandbox } = await launchAfterplay({ games });
+  try {
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    const palette: [string, string][] = [
+      ['#1d2a3a', '#0b0f16'],
+      ['#3a1a1a', '#120708'],
+      ['#1f3a22', '#0a140c'],
+      ['#2a2f3a', '#090b10'],
+      ['#3a2f1a', '#141008'],
+      ['#2a1a3a', '#0d0714'],
+    ];
+    for (const [index, title] of titles.entries()) {
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const colors = palette[index % palette.length];
+      const label = title.split(/[\s:]+/)[0];
+      const patch: { coverUrl: string; heroUrl?: string } = {
+        coverUrl: seedArtFile(
+          sandbox.userDataDir,
+          'covers',
+          slug,
+          await paintArt(window, label, 264, 374, colors),
+        ),
+      };
+      if (index === 0) {
+        patch.heroUrl = seedArtFile(
+          sandbox.userDataDir,
+          'heroes',
+          slug,
+          await paintArt(window, '', 960, 310, colors),
+        );
+      }
+      await window.evaluate(({ id, patch }) => globalThis.api.games.update(id as never, patch), {
+        id: gameIdOf(sandbox, title),
+        patch,
+      });
+    }
+
+    const shoot = async (width: number, height: number): Promise<void> => {
+      await app.evaluate(
+        ({ BrowserWindow }, size) => {
+          for (const w of BrowserWindow.getAllWindows()) {
+            if (w.isVisible()) w.setContentSize(size.width, size.height);
+          }
+        },
+        { width, height },
+      );
+      await goTo(window, '/stats');
+      const card = window.locator('.afterplay-completed-card');
+      await card.waitFor();
+      await window.waitForTimeout(800);
+      await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await window.waitForTimeout(600);
+      await window.screenshot({ path: join(OUT, `stats-completed-many-${width}.png`) });
+      await window.getByRole('button', { name: 'Older completions' }).click();
+      await window.mouse.move(4, 4);
+      await window.waitForTimeout(600);
+      await window.screenshot({ path: join(OUT, `stats-completed-many-${width}-page2.png`) });
+      await window.getByRole('button', { name: 'Newer completions' }).click();
+      await window.mouse.move(4, 4);
+      const pace = window.locator('.afterplay-hltb-card');
+      await pace.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await window.waitForTimeout(600);
+      await window.screenshot({ path: join(OUT, `stats-pace-many-${width}.png`) });
+    };
+    await shoot(1600, 1000);
+    await shoot(1000, 700);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
 // Tanda 9: el overlay in-game, el modo ambiente y la pantalla de migración
 // (estados-overlay, estados-ambient y estados-migracion-*).
 //   · Overlay: su ventana real solo existe con un juego vivo detectado por el
@@ -827,51 +1010,17 @@ test('capturas de overlay, ambiente y migración', async () => {
     // canvas del renderer y se dejan en la caché de imágenes del sandbox con
     // el nombre que el main espera para su URL (sha256 de la URL), así que
     // nunca se descarga nada: la URL es de un dominio .invalid.
-    const art = async (
+    const art = (
       title: string,
       width: number,
       height: number,
       colors: [string, string],
-    ): Promise<Buffer> => {
-      const base64 = await window.evaluate(
-        async ({ title, width, height, colors }) => {
-          const canvas = new OffscreenCanvas(width, height);
-          const ctx = canvas.getContext('2d')!;
-          const gradient = ctx.createLinearGradient(0, 0, width, height);
-          gradient.addColorStop(0, colors[0]);
-          gradient.addColorStop(1, colors[1]);
-          ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, width, height);
-          ctx.strokeStyle = 'rgba(255,255,255,.12)';
-          for (let r = 20; r < width; r += 18) {
-            ctx.beginPath();
-            ctx.arc(width / 2, height * 0.4, r, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.fillStyle = 'rgba(255,240,220,.92)';
-          ctx.font = `bold ${Math.round(width / 9)}px Georgia, serif`;
-          ctx.fillText(title, Math.round(width * 0.08), Math.round(height * 0.88));
-          const blob = await canvas.convertToBlob({ type: 'image/png' });
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          let binary = '';
-          for (const byte of bytes) binary += String.fromCharCode(byte);
-          return btoa(binary);
-        },
-        { title, width, height, colors },
-      );
-      return Buffer.from(base64, 'base64');
-    };
+    ): Promise<Buffer> => paintArt(window, title, width, height, colors);
     const seedArt = async (
       kind: 'covers' | 'heroes',
       slug: string,
       image: Buffer,
-    ): Promise<string> => {
-      const url = `https://images.example.invalid/shots/${kind}/${slug}.png`;
-      const dir = join(sandbox.userDataDir, kind);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `${createHash('sha256').update(url).digest('hex')}.png`), image);
-      return url;
-    };
+    ): Promise<string> => seedArtFile(sandbox.userDataDir, kind, slug, image);
     for (const [title, colors] of [
       ['007 First Light', ['#1d2a3a', '#0b0f16']],
       ['Halls of Torment', ['#3a1a1a', '#120708']],
