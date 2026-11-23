@@ -33,18 +33,21 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 // CAPÍTULO 2 DE OVERVIEW: «WHAT YOU PLAYED». Los juegos del periodo. Responde
 // a Year (y a Device en lo que sale de horas: más jugados, géneros, edad).
 //
-// SLOTS, en este orden (ver kit/README.md):
-//   1. Más jugados (top 6) · estados                   [hecho]
-//   2. B1 «Tu huella de etiquetas»                     [hecho: sustituye al radar de géneros]
-//   3. Terminados del año (tira → Journey) · edad      [hecho]
-//   4. Movimiento del backlog del año                  [hecho; solo con un año elegido]
-//   5. Gasto del periodo                               [hecho; sin gasto, una línea]
-//   6. Logros del año (la vitrina filtrada por año)    [hecho; solo con un año elegido:
+// SLOTS, en este orden (ver kit/README.md). Jerarquía: manda la tira de
+// terminados (de lado a lado, portadas grandes); los más jugados y tus
+// máquinas van sin caja; el resto, tarjetas de anchos distintos.
+//   1. Más jugados (top 6, sin caja, portadas)         [hecho]
+//   2. Estados · edad                                  [hecho]
+//   3. Terminados del periodo (destacado + tira)      [hecho; la pieza principal]
+//   4. B1 «Tu huella de etiquetas»                     [hecho: sustituye al radar de géneros]
+//   5. Movimiento del backlog del año                  [hecho; solo con un año elegido]
+//   6. Gasto del periodo                               [hecho; sin gasto, una línea]
+//   7. Logros del año (la vitrina filtrada por año)    [hecho; solo con un año elegido:
 //      con «All time» la vitrina vive en You › The cabinet]
 //   Al final, las ideas `x` de este capítulo (WF), cada una con su cálculo:
-//   7. F2 «Dónde juegas»: plataformas, origen y emulación   [hecho]
-//   8. D3 «Compras frente a gasto dentro del juego»          [hecho; sin gasto, nada]
-//   9. G1 «Tus máquinas, tus costumbres»                     [hecho; aparece cuando un PC
+//   8. F2 «Dónde juegas»: plataformas, origen y emulación   [hecho]
+//   9. D3 «Compras frente a gasto dentro del juego»          [hecho; sin gasto, nada]
+//  10. G1 «Tus máquinas, tus costumbres» (sin caja)    [hecho; aparece cuando un PC
 //      de la 2.0 tiene sesiones en el periodo]
 
 // La vitrina filtrada por un año, con su rótulo. Misma regla de silencio que
@@ -152,28 +155,27 @@ export const WhatYouPlayedChapter = ({
       description="Leaders, finishes and the shape of the library behind the hours."
       order={2}
     >
-      {/* 1. Más jugados · estados */}
+      {/* 1. Más jugados: sin caja, portadas */}
+      <MostPlayedList entries={playedEntries} year={year} onOpenGame={onOpenGame} />
+      {/* 2. Estados · edad */}
       <ChapterRow>
-        <MostPlayedList entries={playedEntries} onOpenGame={onOpenGame} />
         {year === 'all' ? (
           <StatusBreakdown mode="all-time" games={games} />
         ) : (
           <StatusBreakdown mode="year" stateEvents={stateEvents} year={year} />
         )}
-      </ChapterRow>
-      {/* 2. B1 Tu huella de etiquetas */}
-      <B1TagFingerprint year={year} deviceId={deviceId} />
-      {/* 3. Terminados · edad */}
-      <ChapterRow>
-        <CompletedGallery
-          stateEvents={stateEvents}
-          games={games}
-          year={year}
-          onOpenGame={onOpenGame}
-        />
         <GameAgeDonut entries={ageEntries} year={year} />
       </ChapterRow>
-      {/* 4. Movimiento del backlog del año (con «All time», la previsión vive en You) */}
+      {/* 3. Terminados: la pieza que manda, de lado a lado */}
+      <CompletedGallery
+        stateEvents={stateEvents}
+        games={games}
+        year={year}
+        onOpenGame={onOpenGame}
+      />
+      {/* 4. B1 Tu huella de etiquetas */}
+      <B1TagFingerprint year={year} deviceId={deviceId} />
+      {/* 5. Movimiento del backlog del año (con «All time», la previsión vive en You) */}
       {year !== 'all' && (
         <BacklogDebtCard
           games={games}
@@ -182,7 +184,7 @@ export const WhatYouPlayedChapter = ({
           year={year}
         />
       )}
-      {/* 5. Gasto del periodo */}
+      {/* 6. Gasto del periodo */}
       {hasSpend ? (
         <SpendByMonthChart spendEvents={spendEvents} year={year} />
       ) : (
@@ -196,9 +198,9 @@ export const WhatYouPlayedChapter = ({
           }
         />
       )}
-      {/* 6. Logros del año (con «All time», en You › The cabinet) */}
+      {/* 7. Logros del año (con «All time», en You › The cabinet) */}
       {year !== 'all' && <YearAchievements year={year} onOpenGame={onOpenGame} />}
-      {/* 7-9. Las ideas `x`: plataformas, gasto dentro del juego, tus máquinas */}
+      {/* 8-10. Las ideas `x`: plataformas, gasto dentro del juego, tus máquinas */}
       <F2Platforms year={year} deviceId={deviceId} />
       <D3InGameSpend year={year} deviceId={deviceId} />
       <G1Devices year={year} deviceId={deviceId} />

@@ -3,90 +3,124 @@ import { formatHours } from '../../lib/format';
 import type { PlayedEntry } from '../../lib/playedEntries';
 import { topPlayedEntries } from '../../lib/playedEntries';
 import { GameCover } from '../GameCover';
-import { chartGroup, growX, useInView } from '../fx/chart';
-import { ChartHeading, StatCard } from './StatCard';
+import { focusRing } from '../shell/controls';
+import { ChartHeading } from './StatCard';
 import { StatCardEmpty } from './StatCardEmpty';
+import type { Year } from './YearPicker';
 import type { GameId } from '../../../../shared/entityIds';
 
 type MostPlayedListProps = {
   entries: PlayedEntry[];
+  /** Para decir de qué horas es la cuota del líder. */
+  year: Year;
   onOpenGame: (gameId: GameId) => void;
 };
 
 const MAX_ENTRIES = 6;
 
-// SPEC 10.7 — top 6 por horas, barra proporcional al más jugado de la lista
-// (no al total de la biblioteca). Fuera los juegos con 0h en la ventana
-// activa: con un año concreto, `entries` trae TODOS los juegos de la
-// biblioteca (Genre Radar suma sobre el mismo conjunto).
+const formatShare = (share: number): string =>
+  share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
+
+// SPEC 10.7 — top 6 por horas. Fuera los juegos con 0h en la ventana activa:
+// con un año concreto, `entries` trae TODOS los juegos de la biblioteca.
 //
-// Fósforo: lista con el puesto real (aquí sí hay orden), carátula, barra
-// ámbar en pista Inset y horas en Big Shoulders. Clic en la fila abre la ficha.
-export const MostPlayedList = ({ entries, onOpenGame }: MostPlayedListProps): React.JSX.Element => {
+// Sin caja y con portadas (las carátulas son el material propio de la
+// biblioteca): el líder en grande, con sus horas y su cuota del periodo al
+// lado, y los cinco siguientes como una fila de portadas con su título entero
+// y sus horas debajo. Clic en cualquiera abre la ficha.
+export const MostPlayedList = ({
+  entries,
+  year,
+  onOpenGame,
+}: MostPlayedListProps): React.JSX.Element => {
   const top = topPlayedEntries(entries, MAX_ENTRIES);
-  const maxHours = Math.max(1, ...top.map((entry) => entry.hours));
-  const playedCount = entries.filter((entry) => entry.hours > 0).length;
-  // Las barras crecen escalonadas la primera vez que la lista entra en vista.
-  const { observe, inView } = useInView();
+  const played = entries.filter((entry) => entry.hours > 0);
+  const totalHours = played.reduce((sum, entry) => sum + entry.hours, 0);
+  const [leader, ...rest] = top;
 
   return (
-    <StatCard className="flex h-full flex-col">
+    <section
+      aria-label="Most played"
+      className="afterplay-most-played-card flex h-full min-w-0 flex-col py-1"
+    >
       <ChartHeading
         title="Most played"
-        right={top.length > 0 ? `Top ${top.length} of ${playedCount}, by hours` : undefined}
+        right={top.length > 0 ? `Top ${top.length} of ${played.length}, by hours` : undefined}
       />
-      {top.length === 0 ? (
+      {!leader ? (
         <div className="mt-4">
           <StatCardEmpty>Nothing tracked yet.</StatCardEmpty>
         </div>
       ) : (
-        <div
-          ref={observe}
-          data-inview={inView || undefined}
-          className={cn('mt-3 flex flex-col', chartGroup)}
-        >
-          {top.map((entry, index) => (
-            <button
-              key={entry.id}
-              type="button"
-              onClick={() => onOpenGame(entry.id)}
+        <div className="mt-4 grid items-end gap-x-10 gap-y-6 min-[760px]:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] max-[1279px]:min-[760px]:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          <button
+            type="button"
+            onClick={() => onOpenGame(leader.id)}
+            aria-label={`Open ${leader.title}`}
+            className={cn(
+              'afterplay-most-played-row group/played flex min-w-0 items-end gap-5 rounded-md text-left',
+              focusRing,
+            )}
+          >
+            <GameCover
+              url={leader.coverUrl}
               className={cn(
-                'afterplay-most-played-row group/played grid w-full grid-cols-[28px_36px_minmax(0,1.1fr)_minmax(0,1fr)_auto] items-center gap-3',
-                'rounded-sm border-b border-line px-1 py-1.5 text-left last:border-b-0',
-                'transition-colors duration-150 hover:bg-raised',
-                'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-phosphor',
+                'afterplay-most-played-cover h-[300px] w-[200px] flex-none max-[1279px]:h-[210px] max-[1279px]:w-[140px] overflow-hidden rounded-md border border-line-strong bg-raised',
+                'transition-[translate,border-color] duration-150 group-hover/played:-translate-y-0.5 group-hover/played:border-line-hover',
+                'motion-reduce:transition-none',
               )}
-              aria-label={`Open ${entry.title}`}
-            >
-              <span className="text-center font-display text-[26px] leading-none font-bold text-dust tabular-nums">
-                {index + 1}
+              iconSize={28}
+            />
+            <span className="flex min-w-0 flex-col pb-1">
+              <span className="text-lead leading-snug font-semibold break-words text-bone">
+                {leader.title}
               </span>
-              <GameCover
-                url={entry.coverUrl}
-                className="afterplay-most-played-cover h-12 w-9 overflow-hidden rounded-sm border border-line"
-                iconSize={15}
-              />
-              <span className="truncate text-body font-semibold text-bone">{entry.title}</span>
-              <span className="afterplay-most-played-track relative h-2.5 overflow-hidden rounded-[2px] bg-inset">
-                <span
-                  className={cn(
-                    'absolute inset-y-0 left-0 rounded-[2px] bg-phosphor/80 transition-[background-color,box-shadow] duration-150',
-                    'group-hover/played:bg-phosphor group-hover/played:shadow-glow-bar',
-                    growX,
-                  )}
-                  style={{
-                    width: `${Math.max(2, (entry.hours / maxHours) * 100)}%`,
-                    animationDelay: `${index * 60}ms`,
-                  }}
-                />
+              <span className="mt-2 font-display text-[72px] leading-[0.9] max-[1279px]:text-[52px] font-bold text-phosphor tabular-nums [text-shadow:var(--shadow-glow-text)]">
+                {formatHours(leader.hours)}
               </span>
-              <span className="min-w-20 text-right font-display text-[24px] leading-none font-bold text-bone tabular-nums">
-                {formatHours(entry.hours)}
-              </span>
-            </button>
-          ))}
+              {totalHours > 0 && (
+                <span className="mt-2 text-small text-dust">
+                  {formatShare(leader.hours / totalHours)} of{' '}
+                  {year === 'all' ? 'all your hours' : `your ${year} hours`}
+                </span>
+              )}
+            </span>
+          </button>
+          {rest.length > 0 && (
+            <ol className="grid max-w-[44rem] grid-cols-5 gap-x-5 gap-y-5 max-[560px]:grid-cols-3">
+              {rest.map((entry) => (
+                <li key={entry.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenGame(entry.id)}
+                    aria-label={`Open ${entry.title}`}
+                    className={cn(
+                      'afterplay-most-played-row group/played flex w-full min-w-0 flex-col rounded-sm text-left',
+                      focusRing,
+                    )}
+                  >
+                    <GameCover
+                      url={entry.coverUrl}
+                      className={cn(
+                        'afterplay-most-played-cover aspect-[2/3] w-full overflow-hidden rounded-sm border border-line bg-raised',
+                        'transition-[translate,border-color] duration-150 group-hover/played:-translate-y-0.5 group-hover/played:border-line-hover',
+                        'motion-reduce:transition-none',
+                      )}
+                      iconSize={18}
+                    />
+                    <span className="mt-2 font-display text-[22px] leading-none font-bold text-bone tabular-nums">
+                      {formatHours(entry.hours)}
+                    </span>
+                    <span className="mt-1 text-small leading-snug break-words text-dust">
+                      {entry.title}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
-    </StatCard>
+    </section>
   );
 };

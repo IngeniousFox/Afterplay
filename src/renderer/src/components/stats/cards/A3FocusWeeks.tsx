@@ -16,6 +16,8 @@ import {
 // semanas con juego que fueron de un solo juego; la tira enseña cada semana
 // tan ancha como sus horas y del color de cuántos juegos tuvo.
 // Responde a Year y Device.
+//
+// Va sin caja (`bare`): una cifra suelta sobre el fondo con su tira debajo.
 
 const SWATCHES = [
   { label: '1 game', className: 'bg-phosphor' },
@@ -28,10 +30,10 @@ const swatchFor = (games: number): string =>
 
 const verdictOf = (singleShare: number): string =>
   singleShare >= 0.6
-    ? 'You play one game at a time.'
+    ? 'Mostly one game at a time.'
     : singleShare >= 0.4
       ? 'Some weeks one game, some weeks a handful.'
-      : 'You juggle several games at once.';
+      : 'Several games at once, most weeks.';
 
 export const A3FocusWeeks = ({
   result,
@@ -80,6 +82,8 @@ export const A3FocusWeeks = ({
     <InsightCard
       id="when-you-played.focus"
       title="One game at a time?"
+      variant="bare"
+      className={result.sample.enough ? 'min-[1180px]:pt-5' : undefined}
       coverage={coverage}
       conclusion={verdictOf(result.singleGameShare)}
       insufficientText={noSessionsLine(result.sample.n, year)}
@@ -105,10 +109,13 @@ export const A3FocusWeeks = ({
       onDrilldown={openDrilldown}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <strong className="font-display text-[56px] leading-[0.9] font-bold text-phosphor tabular-nums [text-shadow:var(--shadow-glow-text)]">
+        <strong className="font-display text-[80px] leading-[0.85] font-bold text-phosphor tabular-nums [text-shadow:var(--shadow-glow-text)] max-[1279px]:text-[64px]">
           {formatShare(result.singleGameShare)}
         </strong>
-        <span className="text-body text-bone">of your weeks were one-game weeks</span>
+        <span className="flex flex-col text-lead leading-snug text-bone">
+          <span>of the weeks were</span>
+          <span>one-game weeks</span>
+        </span>
       </div>
       <p className="mt-1.5 text-small text-dust">
         Typical week: {plural(Math.round(medianGames), 'game')}, the main one takes{' '}

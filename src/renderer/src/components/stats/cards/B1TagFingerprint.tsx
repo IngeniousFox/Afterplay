@@ -7,10 +7,19 @@ import {
   tagFingerprint,
   type TagScore,
 } from '../../../../../shared/domain/insights';
+import { cn } from '@/lib/utils';
 import { useStatsInsights } from '../../../hooks/stats';
-import { formatHours, formatRatio, InsightCard, useDrilldown, type DrilldownItem } from '../kit';
+import { chartGroup, growX, useInView } from '../../fx/chart';
+import { focusRing, focusRingInset } from '../../shell/controls';
+import {
+  CoverStrip,
+  formatHours,
+  formatRatio,
+  InsightCard,
+  useDrilldown,
+  type DrilldownItem,
+} from '../kit';
 import { gameIndexOf, toInsightLibrary, toInsightPlaythroughs } from './whatYouPlayedAdapter';
-import { BarRows, type BarRowItem } from './whatYouPlayedRows';
 
 // B1 «TU HUELLA DE ETIQUETAS» (sustituye al radar de géneros). Las etiquetas
 // de Steam (con sus votos) o, sin ellas, los géneros de IGDB, ponderados por
@@ -21,8 +30,101 @@ import { BarRows, type BarRowItem } from './whatYouPlayedRows';
 //
 // Year: solo las partidas que empezaron ese año. Device: solo las horas
 // medidas en ese PC (lo tecleado no tiene dispositivo).
+//
+// No son dos listas de barras gemelas: lo que juegas es un gráfico de pesas
+// (cada etiqueta con su peso en la biblioteca, hueco, y en tus horas, lleno:
+// la distancia entre los dos es el lift), con las portadas de la etiqueta que
+// manda; lo que compras y no juegas son fichas sueltas.
 
 const ROWS = 6;
+
+const pct = (share: number): string => `${Math.round(share * 100)}%`;
+
+/** El gráfico de pesas: biblioteca (hueco) → horas (lleno), por etiqueta. */
+const Dumbbells = ({
+  scores,
+  onSelect,
+}: {
+  scores: readonly TagScore[];
+  onSelect: (score: TagScore) => void;
+}): React.JSX.Element => {
+  const { observe, inView } = useInView();
+  const max = Math.max(0.01, ...scores.flatMap((score) => [score.share, score.libraryShare]));
+  const at = (share: number): string => `${(share / max) * 100}%`;
+  return (
+    <ul
+      ref={observe}
+      data-inview={inView || undefined}
+      aria-label="Tags you play most"
+      className={cn('flex flex-col', chartGroup)}
+    >
+      {scores.map((score, index) => {
+        const lead = index === 0;
+        const low = Math.min(score.share, score.libraryShare);
+        const high = Math.max(score.share, score.libraryShare);
+        return (
+          <li key={score.tag}>
+            <button
+              type="button"
+              onClick={() => onSelect(score)}
+              aria-label={`${score.tag}: ${pct(score.share)} of your hours, ${pct(score.libraryShare)} of your library, ${formatRatio(score.lift)}, ${score.gameIds.length} games. See the games`}
+              className={cn(
+                'group/bell grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_auto] items-center gap-4 rounded-sm px-1.5 text-left',
+                'transition-colors duration-150 hover:bg-raised',
+                lead ? 'py-2.5' : 'py-1.5',
+                focusRingInset,
+              )}
+            >
+              <span
+                className={cn(
+                  'leading-snug break-words text-bone',
+                  lead ? 'text-lead font-semibold' : 'text-body',
+                )}
+              >
+                {score.tag}
+              </span>
+              <span className="relative h-4">
+                <span aria-hidden className="absolute inset-x-0 top-1/2 border-t border-line" />
+                <span
+                  aria-hidden
+                  className={cn('absolute top-1/2 h-0.5 -translate-y-1/2 bg-phosphor/60', growX)}
+                  style={{
+                    left: at(low),
+                    width: `${((high - low) / max) * 100}%`,
+                    animationDelay: `${index * 50}ms`,
+                  }}
+                />
+                <span
+                  aria-hidden
+                  className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-dust bg-cabinet"
+                  style={{ left: at(score.libraryShare) }}
+                />
+                <span
+                  aria-hidden
+                  className={cn(
+                    'absolute top-1/2 -translate-1/2 rounded-full bg-phosphor transition-shadow duration-150 group-hover/bell:shadow-glow-bar',
+                    lead ? 'size-4 shadow-glow-bar' : 'size-3',
+                  )}
+                  style={{ left: at(score.share) }}
+                />
+              </span>
+              <span
+                className={cn(
+                  'min-w-12 text-right font-semibold tabular-nums',
+                  lead
+                    ? 'font-display text-[26px] leading-none text-phosphor'
+                    : 'text-body text-bone',
+                )}
+              >
+                {formatRatio(score.lift)}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
 export const B1TagFingerprint = ({
   year,
@@ -77,21 +179,26 @@ export const B1TagFingerprint = ({
     });
   };
 
-  const rowsOf = (scores: readonly TagScore[], kind: 'played' | 'unplayed'): BarRowItem[] => {
-    const top = scores.slice(0, ROWS);
-    const max = Math.max(...top.map((score) => score.lift), 1);
-    return top.map((score) => ({
-      key: score.tag,
-      label: score.tag,
-      fraction: score.lift / max,
-      value: formatRatio(score.lift),
-      tone: kind === 'played' ? 'phosphor' : 'tube',
-      ariaLabel: `${score.tag}: ${formatRatio(score.lift)} its weight in your library, ${score.gameIds.length} games. See the games`,
-      onSelect: () => openTag(score, kind),
-    }));
-  };
-
   const top = fingerprint.top;
+  const topCovers = top
+    ? [...top.gameIds]
+        .sort((a, b) => (hours.get(b) ?? 0) - (hours.get(a) ?? 0))
+        .map((gameId) => ({
+          gameId,
+          title: index.get(gameId)?.title ?? 'Unknown game',
+          coverUrl: index.get(gameId)?.coverUrl ?? null,
+        }))
+    : [];
+  // Los comprados sin jugar que llevan alguna de las etiquetas de la derecha.
+  const waitingCovers = [
+    ...new Set(fingerprint.unplayed.slice(0, ROWS).flatMap((score) => score.gameIds)),
+  ]
+    .map((gameId) => ({
+      gameId,
+      title: index.get(gameId)?.title ?? 'Unknown game',
+      coverUrl: index.get(gameId)?.coverUrl ?? null,
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title));
   return (
     <InsightCard
       id="what-you-played.tag-fingerprint"
@@ -147,26 +254,80 @@ export const B1TagFingerprint = ({
       onDrilldown={top ? () => openTag(top, 'played') : undefined}
       drilldownLabel={top ? `See the ${top.tag} games` : undefined}
     >
-      <div className="grid gap-x-8 gap-y-5 min-[880px]:grid-cols-2">
+      <div className="grid gap-x-12 gap-y-6 min-[980px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section aria-label="What you play">
-          <h4 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-small font-semibold text-bone">
+          <h4 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-small font-semibold text-bone">
             What you play
-            <span className="font-normal text-dust">× its weight in your library</span>
+            <span className="flex flex-wrap items-center gap-x-3 font-normal text-dust">
+              <span className="inline-flex items-center gap-1.5">
+                <i aria-hidden className="size-2.5 rounded-full border-2 border-dust" />
+                share of your library
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i aria-hidden className="size-2.5 rounded-full bg-phosphor" />
+                share of your hours
+              </span>
+            </span>
           </h4>
-          <BarRows items={rowsOf(fingerprint.played, 'played')} label="Tags you play most" />
+          <Dumbbells
+            scores={fingerprint.played.slice(0, ROWS)}
+            onSelect={(score) => openTag(score, 'played')}
+          />
+          {top && topCovers.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 pl-1.5">
+              <CoverStrip
+                items={topCovers}
+                size="sm"
+                max={8}
+                overlap
+                onOpen={() => openTag(top, 'played')}
+              />
+              <span className="text-small text-dust">The {top.tag} games, most played first</span>
+            </div>
+          )}
         </section>
         <section aria-label="What you buy and don't play">
-          <h4 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-small font-semibold text-bone">
+          <h4 className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 text-small font-semibold text-bone">
             What you buy and don&apos;t play
             <span className="font-normal text-dust">
               {fingerprint.unplayedGames} bought, under {B1_UNPLAYED_HOURS}h
             </span>
           </h4>
           {fingerprint.unplayed.length > 0 ? (
-            <BarRows
-              items={rowsOf(fingerprint.unplayed, 'unplayed')}
-              label="Tags you buy and leave unplayed"
-            />
+            <>
+              <ul aria-label="Tags you buy and leave unplayed" className="flex flex-wrap gap-2">
+                {fingerprint.unplayed.slice(0, ROWS).map((score) => (
+                  <li key={score.tag}>
+                    <button
+                      type="button"
+                      onClick={() => openTag(score, 'unplayed')}
+                      aria-label={`${score.tag}: ${formatRatio(score.lift)} its weight in your library, ${score.gameIds.length} games. See the games`}
+                      className={cn(
+                        'inline-flex items-baseline gap-2 rounded-sm border border-tube/35 px-3 py-1.5',
+                        'text-body text-bone transition-colors duration-150 hover:border-tube hover:bg-tube/10',
+                        focusRing,
+                      )}
+                    >
+                      {score.tag}
+                      <span className="text-small font-semibold text-tube tabular-nums">
+                        {formatRatio(score.lift)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-small text-dust">
+                Each tag: its weight among those games against its weight in your library.
+              </p>
+              {waitingCovers.length > 0 && (
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <CoverStrip items={waitingCovers} size="sm" max={8} overlap />
+                  <span className="text-small text-dust">
+                    {waitingCovers.length} of the {fingerprint.unplayedGames} carry these tags
+                  </span>
+                </div>
+              )}
+            </>
           ) : (
             <p className="py-1.5 text-small text-dust">
               {fingerprint.unplayedGames === 0

@@ -7,6 +7,9 @@ import { noSessionsLine, peakLabel, type GameRef, type PeriodYear } from './when
 // repartidos por minuto real en una rejilla 7 × 24 (una sesión de 23:30 a
 // 02:00 pinta tres celdas, dos de ellas en el día siguiente). Las horas
 // manuales no tienen reloj y no entran. Responde a Year y Device.
+//
+// Con `feature` (cuando A8 no tiene muestra en el periodo) es la pieza
+// principal del capítulo: la franja pico de titular y la rejilla más alta.
 
 export const A1SessionHourMap = ({
   grid,
@@ -14,6 +17,7 @@ export const A1SessionHourMap = ({
   coverage,
   secondsByGame,
   games,
+  feature = false,
 }: {
   grid: SessionHourGrid;
   year: PeriodYear;
@@ -21,6 +25,7 @@ export const A1SessionHourMap = ({
   /** Segundos medidos de cada juego en el periodo (desglose). */
   secondsByGame: ReadonlyMap<string, number>;
   games: ReadonlyMap<string, GameRef>;
+  feature?: boolean;
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const peak = grid.peak;
@@ -51,11 +56,20 @@ export const A1SessionHourMap = ({
       id="when-you-played.hour-map"
       title="Hour by weekday"
       coverage={coverage}
+      variant={feature ? 'feature' : 'card'}
+      headline={feature && peak ? peakLabel(peak) : undefined}
       conclusion={
         peak ? (
-          <>
-            Your slot: <b>{peakLabel(peak)}</b>, {formatShare(peak.share)} of your measured time.
-          </>
+          feature ? (
+            <>
+              <b>{formatShare(peak.share)}</b> of your measured time lands in that slot.
+            </>
+          ) : (
+            <>
+              Busiest slot: <b>{peakLabel(peak)}</b>, {formatShare(peak.share)} of the measured
+              time.
+            </>
+          )
         ) : undefined
       }
       insufficientText={noSessionsLine(grid.sample.n, year)}
@@ -85,6 +99,7 @@ export const A1SessionHourMap = ({
             : 'Measured time by weekday and hour.'
         }
         describeCell={(seconds) => formatHours(seconds / 3600)}
+        size={feature ? 'lg' : 'md'}
       />
       <p className="mt-3 text-small text-dust">
         {formatHours(grid.totalSeconds / 3600)} measured. Sessions that cross midnight paint both

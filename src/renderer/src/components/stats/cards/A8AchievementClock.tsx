@@ -18,6 +18,10 @@ import {
 //
 // Responde a Year. Device no: un logro no lleva dispositivo, y la tarjeta lo
 // dice en su línea de cobertura cuando hay uno elegido.
+//
+// Con `feature` es la pieza principal del capítulo (de lado a lado): la franja
+// pico va de titular y la rejilla, con filas más altas. Es la que más historia
+// tiene (logros desde 2012 frente a sesiones medidas desde 2026).
 
 export const A8AchievementClock = ({
   unlocks,
@@ -25,12 +29,14 @@ export const A8AchievementClock = ({
   deviceSelected,
   achievements,
   games,
+  feature = false,
 }: {
   unlocks: UnlockHourGrid;
   year: PeriodYear;
   deviceSelected: boolean;
   achievements: readonly StatsAchievementSeries[];
   games: ReadonlyMap<string, GameRef>;
+  feature?: boolean;
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { grid, sample } = unlockGridFor(unlocks, year);
@@ -60,12 +66,21 @@ export const A8AchievementClock = ({
       id="when-you-played.achievement-clock"
       title="Your clock, by achievements"
       coverage={`Reconstructed from achievement unlock times${deviceSelected ? ', on every device' : ''}`}
+      variant={feature ? 'feature' : 'card'}
+      headline={feature && peak ? peakLabel(peak) : undefined}
       conclusion={
         peak ? (
-          <>
-            From {formatNumber(sample.n)} dated achievements{since}, you unlock most on{' '}
-            <b>{peakLabel(peak)}</b>.
-          </>
+          feature ? (
+            <>
+              <b>{formatShare(peak.share)}</b> of your hours with an unlock fall in that slot, out
+              of {formatNumber(sample.n)} dated achievements{since}.
+            </>
+          ) : (
+            <>
+              {formatNumber(sample.n)} dated achievements{since} land most on{' '}
+              <b>{peakLabel(peak)}</b>.
+            </>
+          )
         ) : undefined
       }
       sample={{ n: sample.n, unit: 'dated achievement', min: sample.min }}
@@ -104,11 +119,13 @@ export const A8AchievementClock = ({
             describeCell={(value) =>
               plural(value, 'hour with achievements', 'hours with achievements')
             }
+            size={feature ? 'lg' : 'md'}
           />
           {peak && (
             <p className="mt-3 text-small text-dust">
-              That slot holds {formatShare(peak.share)} of your hours with an unlock. It shows when
-              achievements land, not how long you play.
+              {feature
+                ? 'It shows when achievements land, not how long you play.'
+                : `That slot holds ${formatShare(peak.share)} of your hours with an unlock. It shows when achievements land, not how long you play.`}
             </p>
           )}
         </>

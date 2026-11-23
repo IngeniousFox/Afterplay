@@ -20,6 +20,8 @@ import {
 // móvil de días activos por semana y la racha más larga del periodo. Sustituye
 // a la vieja tarjeta de racha: la cifra es una proporción, no una cuenta atrás
 // ni un «0 days» gigante. Solo sesiones MEDIDAS. Responde a Year y Device.
+//
+// Va sin caja (`bare`): la proporción en grande sobre el fondo, la línea debajo.
 
 const CHART_W = 600;
 const CHART_H = 96;
@@ -76,13 +78,9 @@ export const A5Consistency = ({
     <InsightCard
       id="when-you-played.consistency"
       title="How often you play"
+      variant="bare"
+      className={result.sample.enough ? 'min-[1180px]:pt-5' : undefined}
       coverage={coverage}
-      conclusion={
-        <>
-          You play on <b>{formatShare(result.activeShare)}</b> of your days, about{' '}
-          <b>{perWeek} days a week</b>.
-        </>
-      }
       insufficientText={noSessionsLine(result.sample.n, year)}
       sample={{
         n: result.sample.n,
@@ -108,13 +106,19 @@ export const A5Consistency = ({
       onDrilldown={openDrilldown}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <strong className="font-display text-[56px] leading-[0.9] font-bold text-phosphor tabular-nums [text-shadow:var(--shadow-glow-text)]">
+        <strong className="font-display text-[80px] leading-[0.85] font-bold text-phosphor tabular-nums [text-shadow:var(--shadow-glow-text)] max-[1279px]:text-[64px]">
           {formatShare(result.activeShare)}
         </strong>
-        <span className="text-body text-bone">
-          of your days: {formatNumber(result.activeDays)} of {plural(result.spanDays, 'day')}
+        <span className="flex flex-col text-lead leading-snug text-bone">
+          <span>of your days had play</span>
+          <span className="text-body text-dust">
+            {formatNumber(result.activeDays)} of {plural(result.spanDays, 'day')}
+          </span>
         </span>
       </div>
+      <p className="mt-2 text-lead text-bone [&_b]:font-semibold [&_b]:text-phosphor">
+        About <b>{perWeek} days a week</b>, on average.
+      </p>
 
       {points.length > 1 && (
         <div

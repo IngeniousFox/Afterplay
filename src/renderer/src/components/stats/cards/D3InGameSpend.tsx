@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { purchasesVsInGame } from '../../../../../shared/domain/insights/dh';
 import { useStatsInsights } from '../../../hooks/stats';
 import {
+  CoverThumb,
   formatMoney,
   formatShare,
   InsightCard,
@@ -10,7 +11,7 @@ import {
   type DrilldownItem,
 } from '../kit';
 import { gameIndexOf, toDhPurchases } from './whatYouPlayedAdapter';
-import { BarRows, Legend, StackedYears } from './whatYouPlayedRows';
+import { Legend, StackedYears } from './whatYouPlayedRows';
 
 // D3 «COMPRAS FRENTE A GASTO DENTRO DEL JUEGO». Reconstruido (spend_events):
 // qué parte del gasto se fue en DLC y microtransacciones. Sin ningún gasto
@@ -19,6 +20,7 @@ import { BarRows, Legend, StackedYears } from './whatYouPlayedRows';
 //
 // Year: los gastos de ese año. Device: el gasto no tiene dispositivo. Sin
 // ningún gasto en el periodo no pinta nada (el capítulo ya lo dice).
+// «Where it went» son las portadas de los juegos con su gasto debajo.
 
 const ID = 'what-you-played.in-game-spend';
 const TITLE = 'Purchases vs in-game spend';
@@ -45,7 +47,6 @@ export const D3InGameSpend = ({
   // Sin ningún gasto en el periodo ya lo dice la línea del gasto del capítulo.
   if (result.purchaseTotal + result.inGameTotal <= 0) return null;
 
-  const maxInGame = Math.max(1, ...result.topInGame.map((game) => game.inGame));
   const openGames = (): void => {
     const items: DrilldownItem[] = result.topInGame.map((game) => ({
       key: game.gameId,
@@ -133,16 +134,25 @@ export const D3InGameSpend = ({
         )}
         <section aria-label="Where the in-game money went">
           <h4 className="mb-1.5 text-small font-semibold text-bone">Where it went</h4>
-          <BarRows
-            label="In-game spend by game"
-            items={result.topInGame.slice(0, 5).map((game) => ({
-              key: game.gameId,
-              label: index.get(game.gameId)?.title ?? 'Unknown game',
-              fraction: game.inGame / maxInGame,
-              value: formatMoney(game.inGame),
-              tone: 'tube',
-            }))}
-          />
+          <ul aria-label="In-game spend by game" className="flex flex-wrap gap-x-4 gap-y-3">
+            {result.topInGame.slice(0, 5).map((game) => {
+              const title = index.get(game.gameId)?.title ?? 'Unknown game';
+              return (
+                <li key={game.gameId} className="flex w-20 flex-col">
+                  <CoverThumb
+                    item={{ title, coverUrl: index.get(game.gameId)?.coverUrl ?? null }}
+                    size="md"
+                  />
+                  <span className="mt-1.5 font-display text-[20px] leading-none font-bold text-tube tabular-nums">
+                    {formatMoney(game.inGame)}
+                  </span>
+                  <span className="mt-1 text-small leading-snug break-words text-dust">
+                    {title}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       </div>
     </InsightCard>
