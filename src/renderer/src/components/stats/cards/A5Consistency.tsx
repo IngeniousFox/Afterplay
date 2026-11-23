@@ -4,7 +4,7 @@ import {
   A5_MIN_DAY_SECONDS,
   A5_ROLLING_WEEKS,
 } from '../../../../../shared/domain/insights/consistency';
-import { chartGroup, chartPaused, drawLine, useInView } from '../../fx/chart';
+import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { formatDay, formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import {
   noSessionsLine,
@@ -149,11 +149,16 @@ export const A5Consistency = ({
                   chartPaused,
                 )}
               />
+              {/* Sin el trazo que se dibuja (drawLine): con el SVG estirado y
+                  non-scaling-stroke, el guion se mide en píxeles de pantalla y
+                  la línea se quedaba a medias. Entra encendiéndose, como el área. */}
               <path
                 d={linePath}
-                pathLength={1}
                 vectorEffect="non-scaling-stroke"
-                className={cn('fill-none stroke-phosphor stroke-2', drawLine)}
+                className={cn(
+                  'fill-none stroke-phosphor stroke-2 animate-[afterplay-heat-on_600ms_var(--ease-out)_backwards]',
+                  chartPaused,
+                )}
               />
             </svg>
             <span aria-hidden className="absolute inset-x-0 bottom-0 border-t border-line" />
