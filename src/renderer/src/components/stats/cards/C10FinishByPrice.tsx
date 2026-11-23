@@ -2,14 +2,17 @@ import {
   C10_MIN_CLOSED,
   closedSplit,
   type FinishByOriginAndPrice,
+  type RateGroup,
 } from '../../../../../shared/domain/insights';
-import { formatMoney, formatShare, InsightCard, useDrilldown } from '../kit';
+import { formatMoney, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import { c10Ready, type HowYouFinishModel } from './howYouFinishAdapter';
-import { HBarList } from './howYouFinishParts';
-import { outcomeWord, playthroughItems, priceBandLabel, rateRow } from './howYouFinishFormat';
+import { FigureRow, type FigureItem } from './howYouFinishParts';
+import { outcomeWord, playthroughItems, priceBandLabel } from './howYouFinishFormat';
 
-// C10 «¿Terminas más lo que pagas?»: tasa de terminados por cómo llegó el
-// juego (`origin`) y por lo que costó (suma de sus compras).
+// C10 «¿Terminas más lo que pagas?»: tasa de terminados por lo que costó el
+// juego (suma de sus compras) y por cómo llegó (`origin`). Sin caja
+// (`variant="bare"`): el capítulo la funde con C7 en una banda de cifras
+// grandes en fila; el precio, a tamaño grande, y el origen, más pequeño.
 
 const conclusionOf = (f: FinishByOriginAndPrice): React.ReactNode => {
   const prices = f.byPrice.filter((band) => band.enough);
@@ -33,7 +36,7 @@ const conclusionOf = (f: FinishByOriginAndPrice): React.ReactNode => {
       </>
     ) : (
       <>
-        You finish cheap games more: <b>{formatShare(cheap.finishRate)}</b> {cheapLabel} vs{' '}
+        Cheap games get finished more: <b>{formatShare(cheap.finishRate)}</b> {cheapLabel} vs{' '}
         {formatShare(dear.finishRate)} {dearLabel}.
       </>
     );
@@ -43,11 +46,19 @@ const conclusionOf = (f: FinishByOriginAndPrice): React.ReactNode => {
   const bottom = origins[origins.length - 1]!;
   return (
     <>
-      You finish <b>{formatShare(top.finishRate)}</b> of {top.key} games and{' '}
-      {formatShare(bottom.finishRate)} of {bottom.key} ones.
+      {top.key} games: <b>{formatShare(top.finishRate)}</b> finished. {bottom.key} ones,{' '}
+      {formatShare(bottom.finishRate)}.
     </>
   );
 };
+
+const figureOf = (group: RateGroup, label: string): FigureItem => ({
+  key: group.key,
+  label,
+  value: group.enough ? formatShare(group.finishRate) : 'too few',
+  muted: !group.enough,
+  note: plural(group.n, 'game'),
+});
 
 export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
   const f = model.c10;
@@ -58,6 +69,7 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
     <InsightCard
       id="how-you-finish.finish-by-price"
       title="Do you finish what you pay for?"
+      variant="bare"
       empty={!ready && f.sample.enough}
       insufficientText={
         f.sample.enough
@@ -99,27 +111,26 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
           }),
         });
       }}
-      bodyAlign="center"
     >
-      <div className="@container">
-        <div className="grid gap-6 @lg:grid-cols-2">
-          <section>
+      <div className="flex flex-col gap-6">
+        <section aria-label="By what it cost">
+          <FigureRow
+            label="Finish rate by price"
+            items={f.byPrice.map((band) => figureOf(band, priceBandLabel(band.from, band.to)))}
+          />
+        </section>
+        {origins.length > 0 && (
+          <section aria-label="By how it came to you" className="border-t border-line pt-4">
             <h4 className="mb-3 text-small font-semibold text-dust">By how it came to you</h4>
-            <HBarList
+            <FigureRow
+              size="md"
               label="Finish rate by origin"
-              rows={origins.map((group) => rateRow(group, group.key))}
+              items={origins.map((group) => figureOf(group, group.key))}
             />
           </section>
-          <section>
-            <h4 className="mb-3 text-small font-semibold text-dust">By what it cost</h4>
-            <HBarList
-              label="Finish rate by price"
-              rows={f.byPrice.map((band) => rateRow(band, priceBandLabel(band.from, band.to)))}
-            />
-          </section>
-        </div>
+        )}
+        <p className="text-small text-dust">Share of playthroughs finished in each group.</p>
       </div>
-      <p className="mt-3 text-small text-dust">Share of playthroughs finished in each group.</p>
     </InsightCard>
   );
 };

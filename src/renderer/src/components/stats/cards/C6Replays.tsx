@@ -1,103 +1,55 @@
-import { cn } from '@/lib/utils';
-import { C6_MIN_GAMES, type Replays } from '../../../../../shared/domain/insights';
-import { chartGroup, chartPaused, useInView } from '../../fx/chart';
-import { InsightCard, plural, useDrilldown, type DrilldownItem } from '../kit';
+import { C6_MIN_GAMES, type ReplayGame, type Replays } from '../../../../../shared/domain/insights';
+import { CoverThumb, InsightCard, plural, useDrilldown, type DrilldownItem } from '../kit';
 import { c6Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { hoursLabel } from './howYouFinishFormat';
+import { CoverNote } from './howYouFinishParts';
 
-// C6 «Rejugadas»: los juegos con dos partidas o más, cada partida como un
-// punto en su año de inicio (el tamaño, sus horas).
+// C6 «Rejugadas»: los juegos con dos partidas o más. Sin caja
+// (`variant="bare"`): la casa (el más rejugado) con su portada grande y sus
+// partidas año a año; al lado, los demás rejugados con su portada, cuántas
+// partidas y en qué años.
 
-const ROWS = 6;
+const OTHERS = 6;
 
-const ReplayRows = ({ r }: { r: Replays }): React.JSX.Element => {
-  const { observe, inView } = useInView();
-  const games = r.games.slice(0, ROWS);
-  const years = games.flatMap((game) =>
-    game.runs.flatMap((run) => (run.year === null ? [] : [run.year])),
-  );
-  const minYear = Math.min(...years);
-  const maxYear = Math.max(minYear + 1, ...years);
-  const maxHours = Math.max(1, ...games.flatMap((game) => game.runs.map((run) => run.hours)));
-  const pos = (year: number): string => `${((year - minYear) / (maxYear - minYear)) * 100}%`;
-  const size = (hours: number): number => 8 + Math.sqrt(hours / maxHours) * 12;
-  return (
-    <div>
-      <ul
-        ref={observe}
-        data-inview={inView || undefined}
-        aria-label="Playthroughs of each replayed game, by start year"
-        className={cn(
-          'grid grid-cols-[minmax(7rem,max-content)_minmax(8rem,1fr)] items-center gap-x-4 gap-y-3',
-          chartGroup,
-        )}
-      >
-        {games.map((game, row) => {
-          const dated = game.runs.filter((run) => run.year !== null);
-          return (
-            <li key={game.gameId} className="col-span-2 grid grid-cols-subgrid items-center">
-              <span className="min-w-0 text-small leading-tight text-bone">
-                {game.title}
-                <span className="block text-micro text-dust">
-                  {plural(game.runs.length, 'playthrough')} · {hoursLabel(game.hours)}
-                </span>
-              </span>
-              <span className="relative mx-3 h-6" aria-hidden>
-                {dated.length > 1 && (
-                  <span
-                    className="absolute top-1/2 h-px bg-line-strong"
-                    style={{
-                      left: pos(dated[0]!.year!),
-                      width: `calc(${pos(dated[dated.length - 1]!.year!)} - ${pos(dated[0]!.year!)})`,
-                    }}
-                  />
-                )}
-                {dated.map((run, index) => (
-                  <span
-                    key={run.playthroughId}
-                    title={`${run.year}: ${hoursLabel(run.hours)}`}
-                    className={cn(
-                      'absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full',
-                      index === dated.length - 1 ? 'bg-phosphor' : 'bg-phosphor/45',
-                      'animate-pop-in',
-                      chartPaused,
-                    )}
-                    style={{
-                      left: pos(run.year!),
-                      width: size(run.hours),
-                      height: size(run.hours),
-                      animationDelay: `${row * 60 + index * 40}ms`,
-                    }}
-                  />
-                ))}
-              </span>
-            </li>
-          );
-        })}
+/** «2015 · 2019 · 2024» (las partidas sin fecha, al final como «undated»). */
+const yearsOf = (game: ReplayGame): string =>
+  game.runs.map((run) => (run.year === null ? 'undated' : String(run.year))).join(' · ');
+
+const HomeGame = ({
+  home,
+  coverUrl,
+}: {
+  home: ReplayGame;
+  coverUrl: string | null;
+}): React.JSX.Element => (
+  <div className="flex min-w-0 items-end gap-4">
+    <CoverThumb item={{ title: home.title, coverUrl }} size="lg" />
+    <div className="min-w-0 pb-1">
+      <p className="font-display text-[44px] leading-none font-bold text-phosphor tabular-nums">
+        ×{home.runs.length}
+      </p>
+      <ul className="mt-2 flex flex-col gap-0.5 text-small text-dust tabular-nums">
+        {home.runs.map((run) => (
+          <li key={run.playthroughId}>
+            <span className="text-bone">{run.year ?? 'Undated'}</span> · {hoursLabel(run.hours)}
+          </li>
+        ))}
       </ul>
-      <div className="mt-2 grid grid-cols-[minmax(7rem,max-content)_minmax(8rem,1fr)] gap-x-4 text-micro text-dust">
-        <span />
-        <span className="mx-3 flex justify-between tabular-nums">
-          <span>{minYear}</span>
-          <span>{maxYear}</span>
-        </span>
-      </div>
     </div>
-  );
-};
+  </div>
+);
 
 export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
-  const r = model.c6;
+  const r: Replays = model.c6;
   const drilldown = useDrilldown();
   const ready = c6Ready(r);
   const home = r.home;
-  const anyDated = r.games
-    .slice(0, ROWS)
-    .some((game) => game.runs.some((run) => run.year !== null));
+  const others = r.games.filter((game) => game.gameId !== home?.gameId).slice(0, OTHERS);
   return (
     <InsightCard
       id="how-you-finish.replays"
       title="The games you come home to"
+      variant="bare"
       sample={{
         n: r.sample.n,
         unit: 'game played more than once',
@@ -117,9 +69,9 @@ export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.El
       }
       howCalculated={{
         formula:
-          'Games with two playthroughs or more, most playthroughs first (then most hours). Each dot is a playthrough in the year it started; its size is its hours. Years between runs need both starts known to the month or better.',
+          'Games with two playthroughs or more, most playthroughs first (then most hours). Each playthrough is listed by the year it started, with its hours. Years between runs need both starts known to the month or better.',
         sample: `${r.sample.n} games with more than one playthrough.`,
-        exclusions: ['Starts with no known date are left off the year line'],
+        exclusions: ['Starts with no known date show as undated'],
       }}
       onDrilldown={() => {
         const items: DrilldownItem[] = r.games.map((game) => ({
@@ -139,10 +91,27 @@ export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.El
         });
       }}
     >
-      {anyDated ? (
-        <ReplayRows r={r} />
-      ) : (
-        <p className="text-small text-dust">None of these playthroughs has a known start date.</p>
+      {home && (
+        <div className="flex flex-wrap items-end gap-x-12 gap-y-6">
+          <HomeGame home={home} coverUrl={model.games.get(home.gameId)?.coverUrl ?? null} />
+          {others.length > 0 && (
+            <ul
+              aria-label="Other games you replayed"
+              className="grid min-w-0 flex-1 basis-[28rem] grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-6 gap-y-4"
+            >
+              {others.map((game) => (
+                <li key={game.gameId}>
+                  <CoverNote
+                    title={game.title}
+                    coverUrl={model.games.get(game.gameId)?.coverUrl ?? null}
+                    detail={`${plural(game.runs.length, 'run')} · ${hoursLabel(game.hours)}`}
+                    note={yearsOf(game)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </InsightCard>
   );

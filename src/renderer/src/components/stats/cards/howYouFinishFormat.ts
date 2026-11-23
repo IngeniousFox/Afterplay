@@ -1,28 +1,13 @@
 import { useCallback, useState } from 'react';
-import type { InsightPlaythrough, RateGroup } from '../../../../../shared/domain/insights';
+import type { InsightPlaythrough } from '../../../../../shared/domain/insights';
 import { outcomeOf } from '../../../../../shared/domain/insights';
 import type { DrilldownItem } from '../kit';
-import { formatHoursCompact, formatMoney, formatMonthYear, formatShare } from '../kit';
+import { formatHoursCompact, formatMoney, formatMonthYear } from '../kit';
 import type { FinishGameRef } from './howYouFinishAdapter';
 
 // AYUDAS SIN COMPONENTES de las tarjetas de «How you finish» (fichero aparte
-// para el fast refresh): ancho de las gráficas, filas de tasas, etiquetas y
-// constructores del desglose.
-
-export type HBarTone = 'beaten' | 'phosphor' | 'tube' | 'dust';
-
-export type HBarRow = {
-  key: string;
-  label: string;
-  /** 0..1 del ancho de la pista. */
-  fraction: number;
-  value: string;
-  /** Debajo de la etiqueta, pequeño: «31 games». */
-  note?: string;
-  tone?: HBarTone;
-  /** Grupo sin muestra: pista vacía y valor atenuado. */
-  muted?: boolean;
-};
+// para el fast refresh): ancho de las gráficas, etiquetas y constructores del
+// desglose.
 
 /**
  * El ancho real de una gráfica SVG, para que sus unidades sean píxeles de
@@ -46,23 +31,6 @@ export const useChartWidth = (
 /** Clases de texto de las gráficas SVG (tamaño real: 12 px como mínimo). */
 export const svgLabel = 'fill-dust text-[12px]';
 export const svgLabelStrong = 'fill-bone text-[12px] font-semibold';
-
-/** Una tasa de terminados como fila: «64%» o «too few» si el grupo no llega. */
-export const rateRow = (group: RateGroup, label: string, unit = 'game'): HBarRow => ({
-  key: group.key,
-  label,
-  fraction: group.enough ? group.finishRate : 0,
-  value: group.enough ? formatShare(group.finishRate) : 'too few',
-  note: `${group.n} ${group.n === 1 ? unit : `${unit}s`}`,
-  tone: !group.enough
-    ? 'dust'
-    : group.finishRate >= 0.6
-      ? 'beaten'
-      : group.finishRate >= 0.3
-        ? 'phosphor'
-        : 'dust',
-  muted: !group.enough,
-});
 
 export const outcomeWord = (pt: InsightPlaythrough): string => {
   const outcome = outcomeOf(pt);

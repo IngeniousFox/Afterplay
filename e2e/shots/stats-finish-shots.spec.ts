@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron, test, type ElectronApplication, type Page } from '@playwright/test';
 import { openLocalDatabase } from '../../src/main/db/v2/connection';
@@ -10,7 +11,8 @@ import { createSandbox, type SandboxOptions } from '../sandbox';
 import { DEFAULT_SEED } from '../seed';
 
 // CAPTURAS DE «HOW YOU FINISH» (Stats › You, capítulo 5) con una biblioteca
-// SINTÉTICA (e2e/howYouFinishFixture.ts) más compras inventadas para C10, a
+// SINTÉTICA (e2e/howYouFinishFixture.ts) más compras inventadas para C10 y
+// carátulas SVG generadas aquí (C1, C2, C6), a
 // 1600 y a 1000 px, el desglose y el «How it's calculated» abiertos, y el
 // capítulo sin muestra (el seed mínimo). Nada personal.
 //
@@ -19,6 +21,48 @@ import { DEFAULT_SEED } from '../seed';
 
 const SET = process.env.SHOTS_SET ?? 'stats-finish';
 const OUT = join(process.cwd(), 'docs', 'redesign', 'screens', SET);
+
+// Carátulas sintéticas (SVG en la caché de imágenes del sandbox, sin red):
+// las tarjetas con portadas se juzgan con algo más que el icono genérico.
+const PALETTE: [string, string][] = [
+  ['#3a1f14', '#120806'],
+  ['#14303a', '#061015'],
+  ['#2d3a1d', '#0e140a'],
+  ['#3a1d33', '#140a12'],
+  ['#1d243a', '#0a0c14'],
+  ['#3a2f1d', '#14100a'],
+];
+
+const coverSvg = (label: string, colors: [string, string]): string =>
+  [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="264" height="374" viewBox="0 0 264 374">',
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs>`,
+    '<rect width="264" height="374" fill="url(#g)"/>',
+    '<circle cx="170" cy="150" r="80" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="3"/>',
+    '<path d="M48 374 L128 0 L142 0 L62 374 Z" fill="rgba(255,240,220,.4)"/>',
+    `<text x="20" y="336" font-family="Impact, 'Arial Narrow', sans-serif" font-size="64" fill="rgba(255,240,220,.94)">${label}</text>`,
+    '</svg>',
+  ].join('');
+
+type Sqlite = ReturnType<typeof openLocalDatabase>['db']['$client'];
+
+const seedCovers = (userDataDir: string, sqlite: Sqlite): void => {
+  const dir = join(userDataDir, 'covers');
+  mkdirSync(dir, { recursive: true });
+  const games = sqlite
+    .prepare(`SELECT id, title FROM games WHERE syncDeleted IS NULL ORDER BY title`)
+    .all() as { id: string; title: string }[];
+  games.forEach((game, index) => {
+    const slug = game.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const url = `https://images.example.invalid/shots/covers/${slug}.svg`;
+    const label = game.title.replace(/^(Archive|Measured) Run /, '#').slice(0, 7);
+    writeFileSync(
+      join(dir, `${createHash('sha256').update(url).digest('hex')}.svg`),
+      coverSvg(label, PALETTE[index % PALETTE.length]!),
+    );
+    sqlite.prepare('UPDATE game_metadata SET coverUrl = ? WHERE gameId = ?').run(url, game.id);
+  });
+};
 
 const launch = async (
   options: SandboxOptions,
@@ -105,6 +149,7 @@ test('capturas de How you finish', async () => {
             occurredAt: new Date(2013 + (index % 12), (index * 5) % 12, 12),
           });
         });
+      seedCovers(sandbox.userDataDir, local.db.$client);
     } finally {
       local.close();
     }

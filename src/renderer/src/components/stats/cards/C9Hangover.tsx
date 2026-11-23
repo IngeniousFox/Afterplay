@@ -1,5 +1,6 @@
 import {
   C9_LONG_HLTB,
+  C9_MIN_GROUP,
   C9_MIN_PAIRS,
   C9_SHORT_HLTB,
   type Hangover,
@@ -13,70 +14,51 @@ import {
   type DrilldownItem,
 } from '../kit';
 import { c9Ready, type HowYouFinishModel } from './howYouFinishAdapter';
-import { BigFigure, HBarList } from './howYouFinishParts';
-import { type HBarRow } from './howYouFinishFormat';
+import { FigureRow, HugeFigure } from './howYouFinishParts';
 
 // C9 «La resaca»: días entre terminar un juego y empezar el siguiente, y qué
-// eliges después (más corto, otro género).
+// eliges después (más corto, otro género). Sin caja (`variant="bare"`): la
+// mediana es una cifra enorme sobre el fondo; debajo, la comparación de dos
+// cifras (tras un largo y tras un corto) y el cambio de género.
 
-const dayCount = (days: number): string => `${Math.round(days)} d`;
-
-const conclusionOf = (h: Hangover): React.ReactNode => (
-  <>
-    A median of <b>{plural(Math.round(h.medianDays!), 'day')}</b> between finishing a game and
-    starting the next.
-    {h.afterLong.shorterShare !== null && (
-      <>
-        {' '}
-        After a game over {C9_LONG_HLTB}h, you pick a shorter one{' '}
-        <b>{Math.round(h.afterLong.shorterShare * 10)} times in 10</b>.
-      </>
-    )}
-  </>
-);
+const conclusionOf = (h: Hangover): React.ReactNode =>
+  h.afterLong.shorterShare !== null ? (
+    <>
+      After a game over {C9_LONG_HLTB}h, a shorter one comes next{' '}
+      <b>{Math.round(h.afterLong.shorterShare * 10)} times in 10</b>.
+    </>
+  ) : undefined;
 
 export const C9Hangover = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
   const h = model.c9;
   const drilldown = useDrilldown();
   const ready = c9Ready(h);
   const groups = [
-    {
-      key: 'long',
-      label: `After a long one (${C9_LONG_HLTB}h+)`,
-      ...h.afterLong,
-      tone: 'phosphor' as const,
-    },
-    {
-      key: 'short',
-      label: `After a short one (under ${C9_SHORT_HLTB}h)`,
-      ...h.afterShort,
-      tone: 'tube' as const,
-    },
+    { key: 'long', label: `After a long one (${C9_LONG_HLTB}h+)`, ...h.afterLong },
+    { key: 'short', label: `After a short one (under ${C9_SHORT_HLTB}h)`, ...h.afterShort },
   ];
-  const max = Math.max(1, ...groups.map((g) => g.medianDays ?? 0));
-  const rows: HBarRow[] = groups.map((group) => ({
-    key: group.key,
-    label: group.label,
-    note: `${group.n} ${group.n === 1 ? 'time' : 'times'}`,
-    fraction: group.medianDays !== null && group.n >= 3 ? group.medianDays / max : 0,
-    value: group.medianDays !== null && group.n >= 3 ? dayCount(group.medianDays) : 'too few',
-    tone: group.tone,
-    muted: group.medianDays === null || group.n < 3,
-  }));
+  const median = Math.round(h.medianDays ?? 0);
   return (
     <InsightCard
       id="how-you-finish.hangover"
       title="The hangover"
+      variant="bare"
+      // Sin caja junto a una tarjeta más alta: el bloque entero se centra en
+      // la fila, en lugar de dejar el título arriba y el aire en medio.
+      className="h-auto self-center"
+      empty={!ready && h.sample.enough}
+      insufficientText={
+        h.sample.enough ? 'No finish dated to the day has a next start yet.' : undefined
+      }
       sample={{
         n: h.sample.n,
         unit: 'finish followed by a new start',
         unitPlural: 'finishes followed by a new start',
         min: C9_MIN_PAIRS,
       }}
-      conclusion={ready ? conclusionOf(h) : undefined}
       howCalculated={{
         formula: `For each finish dated to the day, the next start of another playthrough on that day or later. Days between them (0 = same day). Long means an HLTB main story of ${C9_LONG_HLTB}h or more; short, under ${C9_SHORT_HLTB}h.`,
-        sample: `${h.sample.n} finishes followed by a start. A group needs 3.`,
+        sample: `${h.sample.n} finishes followed by a start. A group needs ${C9_MIN_GROUP}.`,
         exclusions: [
           'Finishes of endless games (they can still be the next start)',
           'Dates known only to the month, year or not at all',
@@ -104,21 +86,42 @@ export const C9Hangover = ({ model }: { model: HowYouFinishModel }): React.JSX.E
         });
       }}
     >
-      <div className="flex flex-col gap-5">
-        <BigFigure
-          value={String(Math.round(h.medianDays ?? 0))}
-          unit="days"
-          caption="median between finishing a game and starting the next"
-        />
-        <HBarList label="Median days before the next start" rows={rows} />
-        {h.genreChangeShare !== null && (
-          <p className="text-small text-dust">
-            The next game shares no genre with the last one{' '}
-            <span className="font-semibold text-bone">{formatShare(h.genreChangeShare)}</span> of
-            the time.
-          </p>
-        )}
-      </div>
+      {ready && (
+        <div className="flex flex-col gap-6">
+          <HugeFigure
+            value={String(median)}
+            unit={median === 1 ? 'day' : 'days'}
+            caption="between finishing a game and starting the next, as a median."
+          />
+          <FigureRow
+            size="md"
+            className="max-w-lg"
+            label="Median days before the next start"
+            items={groups.map((group) => {
+              const enough = group.medianDays !== null && group.n >= C9_MIN_GROUP;
+              return {
+                key: group.key,
+                label: group.label,
+                value: enough ? plural(Math.round(group.medianDays!), 'day') : 'too few',
+                muted: !enough,
+                note: plural(group.n, 'time'),
+              };
+            })}
+          />
+          {(conclusionOf(h) || h.genreChangeShare !== null) && (
+            <p className="max-w-[48ch] text-body text-bone/80 [&_b]:font-semibold [&_b]:text-phosphor">
+              {conclusionOf(h)}
+              {h.genreChangeShare !== null && (
+                <>
+                  {conclusionOf(h) ? ' ' : ''}
+                  The next game shares no genre with the last one{' '}
+                  <b>{formatShare(h.genreChangeShare)}</b> of the time.
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
     </InsightCard>
   );
 };

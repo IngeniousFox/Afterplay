@@ -4,7 +4,7 @@ import {
   type PauseFate,
   type PauseFlow,
 } from '../../../../../shared/domain/insights';
-import { chartGroup, growX, useInView } from '../../fx/chart';
+import { chartGroup, growX, growY, useInView } from '../../fx/chart';
 import {
   formatDay,
   formatNumber,
@@ -15,10 +15,11 @@ import {
   type DrilldownItem,
 } from '../kit';
 import { c5Ready, type HowYouFinishModel } from './howYouFinishAdapter';
-import { BigFigure, HBarList } from './howYouFinishParts';
+import { BigFigure } from './howYouFinishParts';
 
 // C5 «Pausas que vuelven»: qué pasa después de un On hold o un Resting.
-// Debajo de la mediana, cuánto tardaron los regresos, por tramos.
+// Debajo de la mediana, cuánto tardaron los regresos, por tramos (columnas
+// bajas: es una tarjeta secundaria, en tercios).
 
 const WAIT_BANDS: { label: string; upTo: number }[] = [
   { label: 'Within a week', upTo: 7 },
@@ -88,6 +89,61 @@ const FlowBar = ({ p }: { p: PauseFlow }): React.JSX.Element => {
         ))}
       </ul>
     </div>
+  );
+};
+
+const WAIT_AREA = 56;
+
+/** Los regresos por tramo de espera, como columnas bajas con su cifra encima. */
+const WaitColumns = ({ p }: { p: PauseFlow }): React.JSX.Element => {
+  const { observe, inView } = useInView();
+  const bands = waitBands(p);
+  const max = Math.max(1, ...bands.map((band) => band.count));
+  return (
+    <ul
+      ref={observe}
+      data-inview={inView || undefined}
+      aria-label="Comebacks by how long the pause lasted"
+      className={cn('grid grid-cols-5 gap-2', chartGroup)}
+    >
+      {bands.map((band, index) => (
+        <li
+          key={band.label}
+          aria-label={`${band.label}: ${band.count}`}
+          className="flex min-w-0 flex-col"
+        >
+          <span
+            className="flex flex-col justify-end border-b border-line-strong"
+            style={{ height: WAIT_AREA }}
+            aria-hidden
+          >
+            <span
+              className={cn(
+                'mb-1 text-center text-micro font-semibold tabular-nums',
+                band.count === 0 ? 'text-dust' : 'text-bone',
+              )}
+            >
+              {formatNumber(band.count)}
+            </span>
+            {band.count > 0 && (
+              <span
+                className={cn(
+                  'mx-auto block w-[70%] max-w-8 rounded-t-[2px] bg-st-beaten/80',
+                  growY,
+                )}
+                style={{
+                  height: Math.max(2, (band.count / max) * (WAIT_AREA - 20)),
+                  animationDelay: `${index * 40}ms`,
+                }}
+              />
+            )}
+          </span>
+          <span className="mt-1.5 text-center text-micro leading-tight text-dust" aria-hidden>
+            {band.label}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 };
 
@@ -165,21 +221,7 @@ export const C5PausesThatReturn = ({ model }: { model: HowYouFinishModel }): Rea
             <h4 className="mb-2.5 text-small font-semibold text-dust">
               How long the comebacks took
             </h4>
-            <HBarList
-              label="Comebacks by how long the pause lasted"
-              rows={(() => {
-                const bands = waitBands(p);
-                const max = Math.max(1, ...bands.map((band) => band.count));
-                return bands.map((band) => ({
-                  key: band.label,
-                  label: band.label,
-                  fraction: band.count / max,
-                  value: formatNumber(band.count),
-                  tone: 'beaten' as const,
-                  muted: band.count === 0,
-                }));
-              })()}
-            />
+            <WaitColumns p={p} />
           </section>
         )}
         {p.endless.pauses > 0 && (
