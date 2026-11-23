@@ -19,9 +19,9 @@ test('sin clave, la sección del ADN lo dice y Stats sigue igual', async () => {
     await expect(section.getByText('Add your Anthropic key in Integrations')).toBeVisible();
     await expect(section.getByRole('button', { name: 'Read my player DNA' })).toHaveCount(0);
 
-    // Stats no cambia: los cuatro capítulos de You con tarjetas y el hero de
+    // Stats no cambia: los cinco capítulos de You con tarjetas y el hero de
     // Overview.
-    await expect(window.locator('.afterplay-stats-chapter-heading')).toHaveCount(4);
+    await expect(window.locator('.afterplay-stats-chapter-heading')).toHaveCount(5);
     await window.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(window.locator('.afterplay-stats-hero')).toBeVisible();
     await window.getByRole('button', { name: 'You', exact: true }).click();

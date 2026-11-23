@@ -155,10 +155,11 @@ test.describe('Stats de escritorio', () => {
     const { window } = afterplay;
     await goTo(window, '/stats?tab=you');
 
-    // You: Your history, How you finish, The cabinet y What's next (los
-    // capítulos sin tarjetas aún no se pintan); Player DNA lleva el suyo.
+    // You: Your history, What draws you, How you finish, The cabinet y
+    // What's next (los capítulos sin tarjetas aún no se pintan); Player DNA
+    // lleva el suyo.
     const headings = window.locator('.afterplay-stats-chapter-heading');
-    await expect(headings).toHaveCount(4);
+    await expect(headings).toHaveCount(5);
     await expect(window.locator('.afterplay-stats-chapter-number')).toHaveCount(0);
     const overlaps = await headings.evaluateAll((elements) =>
       elements.flatMap((element, index) => {
