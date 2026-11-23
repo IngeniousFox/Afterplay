@@ -79,15 +79,15 @@ export const B6PlanFunnel = ({
       howCalculated={{
         formula: (
           <>
-            Every game that is in your Plan or has been moved from it to your library. Each step is
-            a subset of the one before: started means moved and then played (a session or any
-            status), finished means a completed playthrough. Percentages are of everything that has
-            been in your Plan.
+            Every game that is in your Plan or has been moved from it to your library (including the
+            ones moved in Afterplay 1.x that kept their Plan entry). Each step is a subset of the
+            one before: started means moved and then played (a session or any status), finished
+            means a completed playthrough. Percentages are of everything that has been in your Plan.
           </>
         ),
         sample: `${plural(result.sample.n, 'game')} in or from your Plan; ${formatNumber(promoted.count)} moved to your library.`,
         exclusions: [
-          'Games moved to the library before Afterplay recorded the move date',
+          'Games moved to the library in Afterplay 1.x that left no trace of their time in the Plan',
           'Endless games never count as finished',
         ],
       }}

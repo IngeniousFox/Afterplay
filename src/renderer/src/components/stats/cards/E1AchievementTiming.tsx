@@ -8,7 +8,7 @@ import {
   type E1Histogram,
 } from '../../../../../shared/domain/insights/dh/achievements';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from './useAllSessions';
 import { chartGroup, growY, useInView } from '../../fx/chart';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
@@ -31,7 +31,6 @@ import { toDhPlaythroughs } from './whatItCostsAdapter';
 // queda en una línea.
 
 const BAR_AREA_PX = 96;
-const DAY_MS = 86_400_000;
 
 const Histogram = ({
   title,
@@ -138,16 +137,9 @@ export const E1AchievementTiming = ({
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const firstMeasured = firstMeasuredAtOf(insights);
-  // Las sesiones medidas desde la primera (el DTO dice cuándo), hasta mañana.
-  const range = useMemo(() => {
-    if (firstMeasured === null) return null;
-    const from = new Date(firstMeasured);
-    from.setHours(0, 0, 0, 0);
-    const to = new Date(insights.generatedAt + DAY_MS);
-    to.setHours(0, 0, 0, 0);
-    return { from, to };
-  }, [firstMeasured, insights.generatedAt]);
-  const { data: rawSessions } = useSessionsInRange(range);
+  // Las sesiones de la pantalla (las manuales llegan marcadas: el cálculo solo
+  // mira las medidas).
+  const { data: rawSessions } = useAllSessions();
 
   const { result, titles, covers } = useMemo(() => {
     const sessions = toDhSessions(

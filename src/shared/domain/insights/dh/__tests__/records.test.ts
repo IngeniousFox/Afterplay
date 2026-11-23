@@ -38,7 +38,7 @@ describe('H2 · línea de récords', () => {
     );
     assert.equal(
       result.sentence.text,
-      'Your longest session: 4h 00m of Gamma on Aug 10, 2026. You have raised that bar 2 times.',
+      'Your longest session: 4h of Gamma on Aug 10, 2026. You have raised that bar 2 times.',
     );
   });
 
@@ -95,7 +95,7 @@ describe('H5 · días y semanas más grandes', () => {
     assert.equal(result.weeks[0].seconds / 60, 780);
     assert.equal(
       result.sentence.text,
-      'Your biggest day: Aug 14, 2026, 9h 40m of Cinder and Moss. Your biggest week: 13 h, from Aug 10, 2026.',
+      'Your biggest day: Aug 14, 2026, 9h 40m of Cinder and Moss. Your biggest week: 13h, from Aug 10, 2026.',
     );
   });
 

@@ -163,28 +163,16 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
           {diagonals.map(
             (line) =>
               line && (
-                <g key={line.rate}>
-                  <line
-                    x1={line.x1}
-                    y1={line.y1}
-                    x2={line.x2}
-                    y2={line.y2}
-                    stroke="var(--color-edge)"
-                    strokeDasharray="4 5"
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={line.x2 - 4}
-                    y={line.y2 + 14}
-                    textAnchor="end"
-                    stroke="var(--color-panel)"
-                    strokeWidth={4}
-                    paintOrder="stroke"
-                    className="fill-dust text-[12px] tabular-nums"
-                  >
-                    {diagonalLabel(line.rate)}
-                  </text>
-                </g>
+                <line
+                  key={line.rate}
+                  x1={line.x1}
+                  y1={line.y1}
+                  x2={line.x2}
+                  y2={line.y2}
+                  stroke="var(--color-edge)"
+                  strokeDasharray="4 5"
+                  strokeWidth={1}
+                />
               ),
           )}
           {points.map((point, index) => {
@@ -218,6 +206,27 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
               </circle>
             );
           })}
+          {/* Los rótulos €/h van ENCIMA de los puntos (con su halo del color
+              del panel): en una biblioteca real los mejores precios por hora
+              se apiñan justo donde acaba la diagonal más barata. */}
+          {diagonals.map(
+            (line) =>
+              line && (
+                <text
+                  key={line.rate}
+                  x={line.x2 - 4}
+                  y={line.y2 + 14}
+                  textAnchor="end"
+                  stroke="var(--color-panel)"
+                  strokeWidth={4}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  className="pointer-events-none fill-dust text-[12px] tabular-nums"
+                >
+                  {diagonalLabel(line.rate)}
+                </text>
+              ),
+          )}
         </svg>
       </div>
     </div>

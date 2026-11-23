@@ -56,8 +56,8 @@ export const E1_SESSION_LABELS: readonly string[] = [
   '0–15′',
   '15–30′',
   '30–60′',
-  '1–1.5 h',
-  '1.5 h+',
+  '1–1.5h',
+  '1.5h+',
 ];
 export const E1_LIFE_LABELS: readonly string[] = ['0–20%', '20–40%', '40–60%', '60–80%', '80–100%'];
 

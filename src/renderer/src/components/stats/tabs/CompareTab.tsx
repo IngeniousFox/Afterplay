@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { compareYears, yearPhrases } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import { tagFingerprint } from '../../../../../shared/domain/insights/tagFingerprint';
 import { useGames } from '../../../hooks/games';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { YearPicker } from '../YearPicker';
 import {
@@ -22,13 +22,9 @@ import {
   topGamesOfYear,
   toYearInput,
 } from '../cards/compareAdapter';
-import {
-  allHistoryRange,
-  toInsightLibrary,
-  toInsightPlaythroughs,
-} from '../cards/whatsNextAdapter';
+import { toInsightLibrary, toInsightPlaythroughs } from '../cards/whatsNextAdapter';
 import { ChapterRow } from '../chapters/ChapterSection';
-import { InsightLine, formatHours, formatWholeHours, type DrilldownItem } from '../kit';
+import { InsightLine, formatHoursCompact, type DrilldownItem } from '../kit';
 
 // LA PESTAÑA COMPARE (H1): dos años frente a frente, con su propio par de
 // selectores (no el filtro Year de la cabecera). Los años candidatos son los
@@ -44,16 +40,15 @@ import { InsightLine, formatHours, formatWholeHours, type DrilldownItem } from '
 
 const EMPTY_SESSIONS: never[] = [];
 
-const hrs = (hours: number): string => (hours >= 10 ? formatWholeHours(hours) : formatHours(hours));
+const hrs = formatHoursCompact;
 
 export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.Element => {
   const pair = defaultYearPair(years);
   const [chosen, setChosen] = useState<{ a: number; b: number } | null>(null);
   const [now] = useState(() => Date.now());
-  const [range] = useState(() => allHistoryRange(now));
   const { insights } = useStatsInsights();
   const { data: games = [] } = useGames();
-  const { data: sessions = EMPTY_SESSIONS } = useSessionsInRange(pair ? range : null);
+  const { data: sessions = EMPTY_SESSIONS } = useAllSessions(pair !== null);
 
   // El par elegido solo vale si sus años siguen en la lista.
   const valid =

@@ -99,6 +99,14 @@ export const cabinetLibrary = (): SeedGame[] => [
       },
     ],
   },
+  // Tres más con logros y horas, para «Achievements per hour» (E2): uno con
+  // la lista entera (lo persigues) y dos a medias.
+  ...['Badge Hunt A', 'Badge Hunt B', 'Badge Hunt C'].map((title, index): SeedGame => ({
+    title,
+    releaseYear: 2017,
+    genres: ['Puzzle'],
+    playthroughs: [{ manualHours: 6 + index * 10 }],
+  })),
 ];
 
 /** Compras de los juegos del libro de cuentas: día 2 del mes del inicio, picos en junio y noviembre. */
@@ -127,19 +135,29 @@ export const seedPurchases: AfterSeed = (ctx, gameIds) => {
 /** Logros fiables con rareza: 24 en Trophy Saga (2019) y 10 en Medal Quest (2021). */
 export const seedFeats: AfterSeed = (ctx, gameIds) => {
   const feats = [
-    { title: 'Trophy Saga', count: 24, start: new Date(2019, 0, 4), stepDays: 2 },
-    { title: 'Medal Quest', count: 10, start: new Date(2021, 3, 3), stepDays: 4 },
+    { title: 'Trophy Saga', count: 24, size: 24, start: new Date(2019, 0, 4), stepDays: 2 },
+    { title: 'Medal Quest', count: 10, size: 10, start: new Date(2021, 3, 3), stepDays: 4 },
+    // Comunes (35 % o más): no cambian la hazaña más rara de ningún año.
+    { title: 'Badge Hunt A', count: 10, size: 10, start: new Date(2019, 5, 1), stepDays: 1 },
+    { title: 'Badge Hunt B', count: 5, size: 12, start: new Date(2019, 6, 1), stepDays: 3 },
+    { title: 'Badge Hunt C', count: 3, size: 20, start: new Date(2021, 6, 1), stepDays: 5 },
   ];
   for (const feat of feats) {
     const gameId = gameIds.get(feat.title);
     if (!gameId) continue;
-    const apiNames = Array.from({ length: feat.count }, (_, position) => `FEAT_${position}`);
+    const catalog = Array.from({ length: feat.size }, (_, position) => `FEAT_${position}`);
+    const apiNames = catalog.slice(0, feat.count);
     seedCatalog(ctx, {
       gameId,
-      items: apiNames.map((apiName, position) => ({
+      items: catalog.map((apiName, position) => ({
         apiName,
         displayName: `${feat.title} feat ${position + 1}`,
-        globalPercent: feat.title === 'Medal Quest' ? 0.6 + position * 4 : 2.4 + position * 3,
+        globalPercent:
+          feat.title === 'Medal Quest'
+            ? 0.6 + position * 4
+            : feat.title === 'Trophy Saga'
+              ? 2.4 + position * 3
+              : 35 + position * 3,
       })),
     });
     apiNames.forEach((apiName, position) => {

@@ -21,6 +21,11 @@ import { type YourHistoryData } from './yourHistoryData';
 
 const MONTH_SHORT = MONTHS.map((m) => m.slice(0, 3));
 const STAGE_PX = 132;
+// Si un mes del año en curso pasa de este múltiplo de la barra media más
+// alta, la escala se corta ahí y ese punto sale arriba con su cifra: si no,
+// un mes desbordado (una importación, un mes de vacaciones) aplasta las doce
+// barras de la media, que son lo que cuenta la tarjeta.
+const SCALE_CAP = 2.5;
 
 export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
   const drilldown = useDrilldown();
@@ -36,18 +41,24 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
   // La actividad media de un mes es pequeña (1,3 eventos): con un decimal.
   const fmt = (v: number): string =>
     isHours ? formatHours(v) : v < 10 ? v.toFixed(1).replace(/\.0$/, '') : formatNumber(v);
-  const max = Math.max(
-    0,
-    ...result.average.map((v) => v ?? 0),
-    ...result.selected.map((v) => v ?? 0),
-  );
-  const y = (v: number): number => (max > 0 ? 100 - (v / max) * 100 : 100);
+  const averageMax = Math.max(0, ...result.average.map((v) => v ?? 0));
+  const selectedMax = Math.max(0, ...result.selected.map((v) => v ?? 0));
+  const capped = averageMax > 0 && selectedMax > averageMax * SCALE_CAP;
+  const max = capped ? averageMax * SCALE_CAP : Math.max(averageMax, selectedMax);
+  const y = (v: number): number => (max > 0 ? 100 - Math.min(1, v / max) * 100 : 100);
   const peak = result.peak;
   const active = hovered ?? peak?.month ?? null;
 
   const linePoints = result.selected
-    .map((v, m) => (v === null ? null : { x: ((m + 0.5) / 12) * 100, y: y(v), m, v }))
-    .filter((p): p is { x: number; y: number; m: number; v: number } => p !== null);
+    .map((v, m) =>
+      v === null ? null : { x: ((m + 0.5) / 12) * 100, y: y(v), m, v, over: v > max },
+    )
+    .filter((p): p is { x: number; y: number; m: number; v: number; over: boolean } => p !== null);
+  // El mes más alto del año en curso, para decirlo junto a la leyenda.
+  const yearPeak = linePoints.reduce<(typeof linePoints)[number] | null>(
+    (best, p) => (p.v > 0 && (!best || p.v > best.v) ? p : best),
+    null,
+  );
 
   const firstYear = result.averageYears[0];
   const lastYear = result.averageYears[result.averageYears.length - 1];
@@ -138,7 +149,9 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
                     <>
                       {' · '}
                       <span className="font-semibold text-phosphor">
-                        {fmt(result.selected[active] ?? 0)} in {year}
+                        {(result.selected[active] ?? 0) > 0
+                          ? `${fmt(result.selected[active] ?? 0)} in ${year}`
+                          : `nothing yet in ${year}`}
                       </span>
                     </>
                   )}
@@ -211,10 +224,24 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
               className={cn(
                 'pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-phosphor',
                 active === p.m && 'size-2.5 shadow-[0_0_10px_var(--color-phosphor)]',
+                p.over && 'size-2.5 ring-2 ring-phosphor/40',
               )}
               style={{ left: `${p.x}%`, top: `${p.y}%` }}
             />
           ))}
+          {/* Los meses que se salen de la escala llevan su cifra encima. */}
+          {linePoints
+            .filter((p) => p.over)
+            .map((p) => (
+              <span
+                key={`over-${p.m}`}
+                aria-hidden
+                className="pointer-events-none absolute -top-1.5 -translate-x-1/2 -translate-y-full text-micro font-semibold whitespace-nowrap text-phosphor tabular-nums"
+                style={{ left: `${p.x}%` }}
+              >
+                ▲ {fmt(p.v)}
+              </span>
+            ))}
         </div>
 
         <div className="mt-2 flex gap-1" aria-hidden>
@@ -238,8 +265,11 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
           </span>
           <span className="inline-flex items-center gap-1.5">
             <i className="h-0.5 w-3 rounded-full bg-phosphor" aria-hidden />
-            {year}
+            {yearPeak
+              ? `${year} so far: most in ${MONTHS[yearPeak.m]} (${fmt(yearPeak.v)})`
+              : `${year}: nothing yet`}
           </span>
+          {capped && <span>▲ off the scale: {SCALE_CAP}× your biggest average month</span>}
         </div>
       </div>
     </InsightCard>

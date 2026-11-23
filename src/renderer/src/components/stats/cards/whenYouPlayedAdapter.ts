@@ -53,18 +53,6 @@ export type GameRef = { gameId: string; title: string; coverUrl: string | null }
 export const yearOrNull = (year: PeriodYear): number | null => (year === 'all' ? null : year);
 
 /**
- * El rango de `sessions:getRange` que trae TODA la historia medida (las
- * sesiones medidas empiezan, como muy pronto, con la 1.x). Una consulta para
- * todos los años: el filtro Year se aplica en el renderer y los titulares
- * comparan el año con los demás. El fin es el día siguiente a `today`, así que
- * la clave de la consulta solo cambia de un día a otro.
- */
-export const allSessionsRange = (today: Date): { from: Date; to: Date } => ({
-  from: new Date(2000, 0, 1),
-  to: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1),
-});
-
-/**
  * La línea de una tarjeta de sesiones sin NINGUNA en el periodo: en un año
  * pasado no faltan «20 sesiones más», no hay ninguna medida. Con alguna, la
  * línea automática de muestra (undefined).

@@ -11,8 +11,8 @@ type StatsPagerProps = {
 const pagerButtonClass =
   'flex h-7 w-7 items-center justify-center rounded-sm border border-line-strong bg-raised text-dust transition-colors hover:border-line-hover hover:text-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor disabled:opacity-40 disabled:hover:text-dust';
 
-// Flechas + contador de página — compartido por CompletedGallery y
-// HltbCompareList (mismo pagerButtonClass, mismo layout). Se pinta a sí
+// Flechas + contador de página — compartido por CompletedGallery y la
+// vitrina de logros (mismo pagerButtonClass, mismo layout). Se pinta a sí
 // mismo como null con una sola página: cada caller ya no necesita su propio
 // `{totalPages > 1 && (...)}`.
 export const StatsPager = ({

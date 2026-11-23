@@ -117,7 +117,9 @@ export const StatusBreakdown = (props: StatusBreakdownProps): React.JSX.Element 
               ))}
           </div>
 
-          <div className="flex flex-1 flex-col justify-center">
+          {/* Las filas van pegadas a la barra: si la compañera de fila es más alta,
+              el aire queda abajo, con la nota, y no entre la barra y su leyenda. */}
+          <div className="flex flex-col">
             {bars.map((bar) => {
               const isDimmed = hoveredKey !== null && hoveredKey !== bar.key;
               return (
@@ -149,12 +151,11 @@ export const StatusBreakdown = (props: StatusBreakdownProps): React.JSX.Element 
               );
             })}
           </div>
-          {props.mode === 'all-time' && (
-            <p className="mt-3 text-small text-dust">
-              Pick a year and this counts transitions instead: started, completed, dropped, put on
-              hold.
-            </p>
-          )}
+          <p className="mt-auto pt-3 text-small text-dust">
+            {props.mode === 'all-time'
+              ? 'Pick a year and this counts transitions instead: started, completed, dropped, put on hold.'
+              : `Transitions reached in ${props.year}, not games: a game finished twice that year counts twice.`}
+          </p>
         </>
       )}
     </StatCard>

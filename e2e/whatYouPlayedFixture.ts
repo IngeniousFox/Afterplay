@@ -1,4 +1,8 @@
-import { asOtherDevice, seedSpendEvent } from '../src/main/db/v2/queries/common/__tests__/fixtures';
+import {
+  asOtherDevice,
+  seedEmulator,
+  seedSpendEvent,
+} from '../src/main/db/v2/queries/common/__tests__/fixtures';
 import type { AfterSeed, SeedGame } from './sandbox';
 
 // UNA BIBLIOTECA SINTÉTICA PARA «WHAT YOU PLAYED» (Overview, capítulo 2) y su
@@ -137,7 +141,10 @@ export const whatYouPlayedAfterSeed: AfterSeed = (ctx, ids) => {
   dlc('Archive Run 08', 9.99, new Date(2024, 1, 20));
   dlc('Measured Run 2', 6.99, new Date(2026, 8, 14));
 
-  // Un portátil con sesiones medidas (G1 y el filtro Device).
+  // Un portátil con sesiones medidas (G1 y el filtro Device). Unas cuantas
+  // salen de dos emuladores (la lista de emuladores de F2), sin horas nuevas.
+  const dolphin = seedEmulator(ctx, { name: 'Dolphin', executablePath: null });
+  const retroArch = seedEmulator(ctx, { name: 'RetroArch', executablePath: null });
   const measured = ids.get('Measured Run 3')!;
   const playthroughId = (
     ctx.db.$client
@@ -149,6 +156,7 @@ export const whatYouPlayedAfterSeed: AfterSeed = (ctx, ids) => {
     const startedAt = new Date(2026, 7 + (n % 3), 2 + n * 2, 14 + (n % 3));
     laptop.seedSession({
       playthroughId,
+      emulatorId: n % 3 === 0 ? dolphin : n % 4 === 1 ? retroArch : null,
       startedAt,
       endedAt: new Date(startedAt.getTime() + (0.4 + (n % 4) * 0.2) * 3_600_000),
     });

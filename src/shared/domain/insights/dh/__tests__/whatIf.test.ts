@@ -69,7 +69,7 @@ describe('H3 · ¿y si…?', () => {
     });
     assert.equal(
       result.sentence.text,
-      "At 7 h a week, you'd clear Up next around Mar 7, 2027 and the whole Plan in about 22 weeks.",
+      "At 7h a week, you'd clear Up next around Mar 7, 2027 and the whole Plan in about 22 weeks.",
     );
   });
 
@@ -111,7 +111,7 @@ describe('H3 · ¿y si…?', () => {
     assert.equal(result.queue[0].remainingHours, 0);
     assert.equal(
       result.sentence.text,
-      "At 5 h a week, you'd finish what you're playing around Nov 23, 2026.",
+      "At 5h a week, you'd finish what you're playing around Nov 23, 2026.",
     );
   });
 

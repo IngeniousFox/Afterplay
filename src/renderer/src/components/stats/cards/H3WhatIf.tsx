@@ -14,13 +14,13 @@ import { chartGroup, growX, useInView } from '../../fx/chart';
 import {
   InsightCard,
   formatHours,
-  formatWholeHours,
+  formatHoursCompact,
   plural,
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
 
-const hrs = (hours: number): string => (hours >= 10 ? formatWholeHours(hours) : formatHours(hours));
+const hrs = formatHoursCompact;
 import {
   SLIDER_MAX_HOURS,
   SLIDER_MIN_HOURS,
@@ -157,7 +157,7 @@ export const H3WhatIf = ({
       conclusion={
         <span id={endId}>
           {result.queue.length === 0
-            ? `Everything in your queue is longer than ${H3_LONG_HOURS} h. Turn the switch off to see dates again.`
+            ? `Everything in your queue is longer than ${H3_LONG_HOURS}h. Turn the switch off to see dates again.`
             : sentenceParts(result.sentence).map((part, index) =>
                 part.strong ? <b key={index}>{part.text}</b> : <span key={index}>{part.text}</span>,
               )}
@@ -249,15 +249,15 @@ export const H3WhatIf = ({
               )}
             />
             <div className="flex justify-between text-micro text-dust tabular-nums" aria-hidden>
-              <span>{SLIDER_MIN_HOURS} h</span>
-              <span>{SLIDER_MAX_HOURS} h</span>
+              <span>{SLIDER_MIN_HOURS}h</span>
+              <span>{SLIDER_MAX_HOURS}h</span>
             </div>
           </div>
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2.5">
               <Switch checked={skipLong} onCheckedChange={setSkipLong} aria-labelledby={switchId} />
               <span id={switchId} className="text-body text-bone">
-                What if I skipped the ones over {H3_LONG_HOURS} h?
+                What if I skipped the ones over {H3_LONG_HOURS}h?
               </span>
             </div>
             {hoursPerWeek !== startHours && (

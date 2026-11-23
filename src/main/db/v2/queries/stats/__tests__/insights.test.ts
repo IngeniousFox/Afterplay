@@ -11,7 +11,10 @@ import {
   day,
   hours,
   openQueryDb,
+  seedCatalog,
+  seedEmulator,
   seedGame,
+  seedPlanEntry,
   seedPlaythrough,
   seedSession,
   seedSpendEvent,
@@ -175,8 +178,98 @@ describe('getStatsInsights', () => {
       gameId: owned,
       reliableAt: [day(2).getTime(), day(5).getTime()],
       unreliableAt: [day(1).getTime()],
+      reliablePercent: [null, null],
+      unreliablePercent: [null],
       inSession: 0,
+      catalogTotal: null,
     });
+    assert.deepEqual(insights.feats, []);
+  });
+
+  it('trae la rareza, el tamaño del catálogo y los candidatos a hazaña de cada año', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Hades' });
+    seedCatalog(fx.ctx, {
+      gameId,
+      items: [
+        { apiName: 'A', displayName: 'Common', globalPercent: 61.234 },
+        { apiName: 'B', displayName: 'Rare', globalPercent: 2.5 },
+        { apiName: 'C', displayName: 'Rarer', globalPercent: 1.2 },
+        { apiName: 'D', displayName: 'Rarest', globalPercent: 0.4 },
+        { apiName: 'E', displayName: 'Re-stamped', globalPercent: 0.1 },
+        { apiName: 'F', displayName: 'Next year', globalPercent: 9 },
+        { apiName: 'G', displayName: 'Locked', globalPercent: 0.01 },
+      ],
+    });
+    seedCatalog(fx.ctx, { gameId, source: 'ra', items: [{ apiName: 'R1' }] });
+    const year = (d: Date): number => d.getFullYear();
+    const sameYear = [day(1), day(2), day(3), day(4)];
+    // Mismo año en los cuatro (T0 es 13 de noviembre: +4 días no cambia de año).
+    assert.equal(new Set(sameYear.map(year)).size, 1);
+    seedUnlock(fx.ctx, { gameId, apiName: 'A', unlockedAt: day(1) });
+    seedUnlock(fx.ctx, { gameId, apiName: 'B', unlockedAt: day(2) });
+    seedUnlock(fx.ctx, { gameId, apiName: 'C', unlockedAt: day(3) });
+    seedUnlock(fx.ctx, { gameId, apiName: 'D', unlockedAt: day(4) });
+    seedUnlock(fx.ctx, { gameId, apiName: 'E', unlockedAt: day(1), dateReliable: false });
+    seedUnlock(fx.ctx, { gameId, apiName: 'F', unlockedAt: day(400) });
+    // Un logro que ya no está en el catálogo: cuenta, sin rareza.
+    seedUnlock(fx.ctx, { gameId, apiName: 'GONE', unlockedAt: day(5) });
+
+    const insights = getStatsInsights(fx.ctx);
+    const [series] = insights.achievements;
+    assert.equal(series.catalogTotal, 8);
+    assert.deepEqual(series.reliablePercent, [61.23, 2.5, 1.2, 0.4, null, 9]);
+    assert.deepEqual(series.unreliablePercent, [0.1]);
+
+    // Tres por año, los más raros con fecha fiable; el re-sellado no entra.
+    assert.deepEqual(
+      insights.feats.map((feat) => [feat.year, feat.name, feat.globalPercent]),
+      [
+        [year(day(1)), 'Rarest', 0.4],
+        [year(day(1)), 'Rarer', 1.2],
+        [year(day(1)), 'Rare', 2.5],
+        [year(day(400)), 'Next year', 9],
+      ],
+    );
+    assert.equal(insights.feats[0].achievementId, `${gameId}:steam:D`);
+    assert.equal(insights.feats[0].at, day(4).getTime());
+  });
+
+  it('marca los juegos de la biblioteca que pasaron por el Plan', () => {
+    const stamped = seedGame(fx.ctx, { title: 'Stamped', promotedAt: day(1) });
+    const tombstoned = seedGame(fx.ctx, { title: 'Tombstoned' });
+    const planEntry = seedPlanEntry(fx.ctx, { gameId: tombstoned });
+    fx.ctx.store.remove('plan_entries', planEntry);
+    const never = seedGame(fx.ctx, { title: 'Never planned' });
+    const planned = seedGame(fx.ctx, { title: 'Still planned', planned: true });
+
+    const byId = new Map(getStatsInsights(fx.ctx).games.map((game) => [game.gameId, game]));
+    assert.equal(byId.get(stamped)!.fromPlan, true);
+    assert.equal(byId.get(tombstoned)!.fromPlan, true);
+    assert.equal(byId.get(never)!.fromPlan, false);
+    assert.equal(byId.get(planned)!.fromPlan, false);
+  });
+
+  it('suma las sesiones medidas de cada emulador por año y dispositivo, sin rutas', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Metroid Prime', isEmulated: true });
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId, playedPlatform: 'Emulated' });
+    const dolphin = seedEmulator(fx.ctx, { name: 'Dolphin' });
+    const idle = seedEmulator(fx.ctx, { name: 'Idle' });
+    seedSession(fx.ctx, { playthroughId, emulatorId: dolphin, startedAt: day(1) });
+    seedSession(fx.ctx, { playthroughId, emulatorId: dolphin, startedAt: day(2) });
+    // Sin asignar a un juego: horas del emulador igualmente.
+    seedSession(fx.ctx, { emulatorId: dolphin, startedAt: day(3) });
+    // Abierta: no suma.
+    seedSession(fx.ctx, { emulatorId: dolphin, startedAt: day(4), endedAt: null });
+
+    const insights = getStatsInsights(fx.ctx);
+    const fact = insights.emulators.find((emulator) => emulator.id === dolphin)!;
+    assert.equal(fact.name, 'Dolphin');
+    assert.deepEqual(fact.usage, [
+      { year: day(1).getFullYear(), deviceId: fx.ctx.deviceId, sessions: 3, seconds: 3 * 3600 },
+    ]);
+    assert.deepEqual(fact.gameIds, [gameId]);
+    assert.deepEqual(insights.emulators.find((emulator) => emulator.id === idle)!.usage, []);
+    assert.equal(JSON.stringify(insights).includes('Emulators\\\\'), false);
   });
 
   it('cuenta lo medido por dispositivo y ofrece el filtro solo con varios no legacy', () => {

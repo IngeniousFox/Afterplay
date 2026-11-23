@@ -1,11 +1,14 @@
 import { E1_SESSION_GRACE_MIN } from '../../../../../shared/domain/insights/dh/achievements';
-import type { DhAchievement, DhSession } from '../../../../../shared/domain/insights/dh/types';
+import type {
+  DhAchievement,
+  DhAchievementCatalog,
+  DhSession,
+} from '../../../../../shared/domain/insights/dh/types';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 
-// ADAPTADOR DEL CAPÍTULO «THE CABINET»: el DTO de `stats:getInsights` (y dos
-// lecturas que ya existen: las sesiones medidas por rango y la vista de
-// logros por año) en la forma de las entradas de `insights/dh/achievements.ts`.
-// Puro: sin React ni IPC.
+// ADAPTADOR DEL CAPÍTULO «THE CABINET»: el DTO de `stats:getInsights` (y las
+// sesiones de la pantalla, `useAllSessions`) en la forma de las entradas de
+// `insights/dh/achievements.ts`. Puro: sin React ni IPC.
 //
 // E1 «Cuándo caen tus logros»
 //   · Las series del DTO (`reliableAt` / `unreliableAt` por juego) dan un
@@ -19,10 +22,13 @@ import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 //   · Sin `playthroughId` por logro: el cálculo atribuye el logro a la única
 //     partida del juego cuando hay una sola (su regla de siempre).
 //
+// E2 «Logros por hora»
+//   · Rareza de cada desbloqueo: `reliablePercent` / `unreliablePercent`,
+//     paralelas a las fechas. Tamaño del catálogo: `catalogTotal` por juego.
+//
 // E3 «La línea de tus hazañas»
-//   · El DTO no trae nombre ni rareza por logro. La vista de logros acotada a
-//     un año (`achievements:getOverview(year)`) sí: su `hallOfFame` son los
-//     más raros de ESE año, solo con fecha fiable. Esos candidatos entran en
+//   · El DTO no trae el nombre de cada logro, pero sí una lista corta de
+//     candidatos por año (`feats`: los más raros con fecha fiable). Entran en
 //     `rarestPerYear`, que elige el más raro de cada año.
 
 /** El subconjunto de `SessionWithGame` que usa E1. */
@@ -104,7 +110,7 @@ export const toDhAchievements = (
         name: '',
         unlockedAt: new Date(at),
         dateReliable: true,
-        globalPercent: null,
+        globalPercent: series.reliablePercent[index] ?? null,
         sessionId: sessionAt(gameSessions, at),
         playthroughId: null,
       });
@@ -117,7 +123,7 @@ export const toDhAchievements = (
         name: '',
         unlockedAt: new Date(at),
         dateReliable: false,
-        globalPercent: null,
+        globalPercent: series.unreliablePercent[index] ?? null,
         sessionId: null,
         playthroughId: null,
       });
@@ -138,50 +144,25 @@ export const firstMeasuredAtOf = (insights: StatsInsights): number | null => {
   return first;
 };
 
-/** Una entrada del `hallOfFame` de la vista de logros de un año. */
-export type HallOfFameInput = {
-  achievementId: string;
-  gameId: string;
-  gameTitle: string;
-  displayName: string;
-  globalPercent: number;
-  unlockedAt: Date | null;
-};
+/** El tamaño del catálogo de cada juego con logros (E2). */
+export const toDhCatalogs = (insights: StatsInsights): DhAchievementCatalog[] =>
+  insights.achievements.flatMap((series) =>
+    series.catalogTotal === null ? [] : [{ gameId: series.gameId, total: series.catalogTotal }],
+  );
 
 /**
- * Los candidatos de E3: los logros más raros de cada año (las vistas por año)
- * con fecha fiable. Los de fecha no fiable (`unlockedAt: null`) no entran.
+ * Los candidatos de E3 (los más raros de cada año, con fecha fiable) en la
+ * forma de los cálculos. El id es la clave de la ficha, para señalar el logro.
  */
-export const toRarestCandidates = (
-  halls: readonly (readonly HallOfFameInput[])[],
-): DhAchievement[] => {
-  const out: DhAchievement[] = [];
-  const seen = new Set<string>();
-  for (const hall of halls) {
-    for (const entry of hall) {
-      if (entry.unlockedAt === null) continue;
-      const key = `${entry.achievementId}@${entry.unlockedAt.getTime()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({
-        id: entry.achievementId,
-        gameId: entry.gameId,
-        gameTitle: entry.gameTitle,
-        name: entry.displayName,
-        unlockedAt: entry.unlockedAt,
-        dateReliable: true,
-        globalPercent: entry.globalPercent,
-      });
-    }
-  }
-  return out;
+export const toFeatCandidates = (insights: StatsInsights): DhAchievement[] => {
+  const titles = new Map(insights.games.map((game) => [game.gameId, game.title]));
+  return insights.feats.map((feat) => ({
+    id: feat.achievementId,
+    gameId: feat.gameId,
+    gameTitle: titles.get(feat.gameId) ?? '',
+    name: feat.name,
+    unlockedAt: new Date(feat.at),
+    dateReliable: true,
+    globalPercent: feat.globalPercent,
+  }));
 };
-
-/** Los años con logros de fecha fiable (de la vista de todos los años), en orden. */
-export const yearsWithUnlocks = (
-  unlockedByYear: readonly { year: number; total: number }[] | undefined,
-): number[] =>
-  (unlockedByYear ?? [])
-    .filter((entry) => entry.total > 0)
-    .map((entry) => entry.year)
-    .sort((a, b) => a - b);

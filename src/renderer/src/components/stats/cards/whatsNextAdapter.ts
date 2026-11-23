@@ -43,18 +43,6 @@ export type AdapterSession = {
   isManual: boolean;
 };
 
-/**
- * El rango de `useSessionsInRange` que trae TODA la historia (hasta el final
- * de hoy). Lo comparten What's next y Compare: mismo rango, misma caché.
- */
-export const allHistoryRange = (now: number): { from: Date; to: Date } => {
-  const today = new Date(now);
-  return {
-    from: new Date(1990, 0, 1),
-    to: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1),
-  };
-};
-
 // ── Partidas ───────────────────────────────────────────────────────────
 
 const insightPlaythroughOf = (

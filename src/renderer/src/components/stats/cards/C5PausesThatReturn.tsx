@@ -7,6 +7,7 @@ import {
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import {
   formatDay,
+  formatNumber,
   formatShare,
   InsightCard,
   plural,
@@ -14,9 +15,31 @@ import {
   type DrilldownItem,
 } from '../kit';
 import { c5Ready, type HowYouFinishModel } from './howYouFinishAdapter';
-import { BigFigure } from './howYouFinishParts';
+import { BigFigure, HBarList } from './howYouFinishParts';
 
 // C5 «Pausas que vuelven»: qué pasa después de un On hold o un Resting.
+// Debajo de la mediana, cuánto tardaron los regresos, por tramos.
+
+const WAIT_BANDS: { label: string; upTo: number }[] = [
+  { label: 'Within a week', upTo: 7 },
+  { label: '1–4 weeks', upTo: 30 },
+  { label: '1–3 months', upTo: 91 },
+  { label: '3–12 months', upTo: 365 },
+  { label: 'A year or more', upTo: Infinity },
+];
+
+/** Los regresos con fecha, por tramo de espera (días). */
+const waitBands = (p: PauseFlow): { label: string; count: number }[] => {
+  const waits = p.pauses
+    .filter((pause) => pause.fate === 'returned' && pause.days !== null)
+    .map((pause) => pause.days as number);
+  let from = -Infinity;
+  return WAIT_BANDS.map((band) => {
+    const count = waits.filter((days) => days > from && days <= band.upTo).length;
+    from = band.upTo;
+    return { label: band.label, count };
+  });
+};
 
 const FATES: { fate: PauseFate; label: string; fill: string }[] = [
   { fate: 'returned', label: 'Came back', fill: 'bg-st-beaten/80' },
@@ -136,6 +159,28 @@ export const C5PausesThatReturn = ({ model }: { model: HowYouFinishModel }): Rea
               </p>
             )}
           </div>
+        )}
+        {p.medianWaitDays !== null && (
+          <section aria-label="How long the comebacks took">
+            <h4 className="mb-2.5 text-small font-semibold text-dust">
+              How long the comebacks took
+            </h4>
+            <HBarList
+              label="Comebacks by how long the pause lasted"
+              rows={(() => {
+                const bands = waitBands(p);
+                const max = Math.max(1, ...bands.map((band) => band.count));
+                return bands.map((band) => ({
+                  key: band.label,
+                  label: band.label,
+                  fraction: band.count / max,
+                  value: formatNumber(band.count),
+                  tone: 'beaten' as const,
+                  muted: band.count === 0,
+                }));
+              })()}
+            />
+          </section>
         )}
         {p.endless.pauses > 0 && (
           <p className="text-small text-dust">

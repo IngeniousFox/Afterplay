@@ -240,12 +240,12 @@ export const whatIf = (
   else if (upNextDone)
     text = sentence(
       withEstimate > 0
-        ? "At {hours} h a week, you'd clear Up next around {date} and the whole Plan in about {span}."
-        : "At {hours} h a week, you'd clear Up next around {date}.",
+        ? "At {hours}h a week, you'd clear Up next around {date} and the whole Plan in about {span}."
+        : "At {hours}h a week, you'd clear Up next around {date}.",
       { ...values, date: fmtDayKey(dayKeyOf(upNextDone, options.timeZone)) },
     );
   else
-    text = sentence("At {hours} h a week, you'd finish what you're playing around {date}.", {
+    text = sentence("At {hours}h a week, you'd finish what you're playing around {date}.", {
       ...values,
       date: fmtDayKey(dayKeyOf(inProgressDone as Date, options.timeZone)),
     });

@@ -8,7 +8,7 @@ import { waitingPurchases } from '../../../../../shared/domain/insights/dh/libra
 import { whatIf } from '../../../../../shared/domain/insights/dh/whatIf';
 import { usePlannedGames } from '../../../hooks/games';
 import { useRadarGames } from '../../../hooks/radar';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { C8WillYouFinish } from '../cards/C8WillYouFinish';
 import { F4StillWaiting } from '../cards/F4StillWaiting';
@@ -17,7 +17,6 @@ import { H3WhatIf } from '../cards/H3WhatIf';
 import { WhatsNextSagaReleases } from '../cards/WhatsNextSagaReleases';
 import {
   activeForWhatIf,
-  allHistoryRange,
   lastActivityByGame,
   ratiosForWhatIf,
   recentHoursPerWeek,
@@ -36,8 +35,7 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //
 // SLOTS, en este orden (ver kit/README.md):
 //   1. H3 «¿Y si…?»                    [hecho] con «Everything waiting» al lado:
-//      la previsión de «Backlog debt» resumida (H3 la absorbe; el modo
-//      all-time de BacklogDebtCard ya no se monta aquí)
+//      la previsión de «Backlog debt» resumida (cards/H3WaitingSummary)
 //   2. C8 «¿Lo terminarás?»            [hecho]
 //   3. F4 «Lo que compraste y sigue esperando»   [hecho]
 //   4. Próximas entregas de tus sagas (radar_games + B4)   [hecho]
@@ -60,11 +58,10 @@ export const WhatsNextChapter = ({
 }: WhatsNextChapterProps): React.JSX.Element | null => {
   // El reloj se lee una vez al montar: es una foto de hoy.
   const [now] = useState(() => Date.now());
-  const [range] = useState(() => allHistoryRange(now));
   const { insights } = useStatsInsights();
   const { data: pinnedPlan = [] } = usePlannedGames();
   const { data: radar = [] } = useRadarGames();
-  const { data: rawSessions = EMPTY_SESSIONS } = useSessionsInRange(range);
+  const { data: rawSessions = EMPTY_SESSIONS } = useAllSessions();
 
   const data = useMemo(() => {
     const covers = new Map(insights.games.map((game) => [game.gameId, game.coverUrl]));

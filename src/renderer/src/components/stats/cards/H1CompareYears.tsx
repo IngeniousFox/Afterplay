@@ -8,9 +8,8 @@ import type { TagFingerprint } from '../../../../../shared/domain/insights/tagFi
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import {
   InsightCard,
-  formatHours,
+  formatHoursCompact,
   formatMonthYear,
-  formatWholeHours,
   plural,
   useDrilldown,
   type DrilldownItem,
@@ -33,7 +32,7 @@ const BASIS_LABEL: Record<'measured' | 'registered' | 'reconstructed', string> =
   reconstructed: 'status dates',
 };
 
-const hrs = (hours: number): string => (hours >= 10 ? formatWholeHours(hours) : formatHours(hours));
+const hrs = formatHoursCompact;
 
 /** La leyenda de los dos años. */
 export const YearKey = ({ yearA, yearB }: { yearA: number; yearB: number }): React.JSX.Element => (

@@ -115,10 +115,10 @@ export const C7_MIN_CLOSED = 20;
 export const C7_MIN_BAND = 5;
 /** Tramos de `hltbMain` en horas: [desde, hasta). */
 export const C7_BANDS: readonly { label: string; from: number; to: number }[] = [
-  { label: 'Under 10 h', from: 0, to: 10 },
-  { label: '10–25 h', from: 10, to: 25 },
-  { label: '25–50 h', from: 25, to: 50 },
-  { label: 'Over 50 h', from: 50, to: Infinity },
+  { label: 'Under 10h', from: 0, to: 10 },
+  { label: '10–25h', from: 10, to: 25 },
+  { label: '25–50h', from: 25, to: 50 },
+  { label: 'Over 50h', from: 50, to: Infinity },
 ];
 
 export interface LengthBand extends RateGroup {

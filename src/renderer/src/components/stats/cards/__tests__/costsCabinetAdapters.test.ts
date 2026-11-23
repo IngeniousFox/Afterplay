@@ -12,6 +12,7 @@ import {
 import { purchaseToPlay } from '../../../../../../shared/domain/insights/purchaseToPlay';
 import {
   EMPTY_STATS_INSIGHTS,
+  type StatsFeatCandidate,
   type StatsGameFacts,
   type StatsInsights,
   type StatsPlaythroughFact,
@@ -19,13 +20,12 @@ import {
 import {
   achievementIdOf,
   type CabinetSessionInput,
-  type HallOfFameInput,
   firstMeasuredAtOf,
   gameIdOfAchievement,
   toDhAchievements,
+  toDhCatalogs,
   toDhSessions,
-  toRarestCandidates,
-  yearsWithUnlocks,
+  toFeatCandidates,
 } from '../cabinetAdapter';
 import {
   gameIdOfPurchase,
@@ -66,6 +66,7 @@ const game = (overrides: Partial<StatsGameFacts> = {}): StatsGameFacts => ({
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: [],
   steamTags: [],
   developer: null,
@@ -403,6 +404,9 @@ describe('cabinetAdapter', () => {
           ],
           unreliableAt: [start + 5 * 60_000],
           inSession: 2,
+          reliablePercent: [],
+          unreliablePercent: [],
+          catalogTotal: null,
         },
       ],
     });
@@ -445,6 +449,9 @@ describe('cabinetAdapter', () => {
             reliableAt: Array.from({ length: 20 }, (_, index) => day(2019, 1, 10, index)),
             unreliableAt: [],
             inSession: 0,
+            reliablePercent: [],
+            unreliablePercent: [],
+            catalogTotal: null,
           },
         ],
       },
@@ -468,44 +475,58 @@ describe('cabinetAdapter', () => {
     assert.equal(firstMeasuredAtOf(insights), day(2026, 7, 3));
   });
 
-  it('turns the rarest of each year into E3 candidates, reliable dates only', () => {
-    const entry = (id: string, year: number, percent: number, dated = true): HallOfFameInput => ({
-      achievementId: id,
-      gameId: `game-${id}`,
-      gameTitle: `Game ${id}`,
-      displayName: `Feat ${id}`,
+  it('turns the feats of the DTO into E3 candidates', () => {
+    const feat = (id: string, year: number, percent: number): StatsFeatCandidate => ({
+      year,
+      achievementId: `g:steam:${id}`,
+      gameId: 'g',
+      name: `Feat ${id}`,
       globalPercent: percent,
-      unlockedAt: dated ? new Date(year, 5, 1) : null,
+      at: new Date(year, 5, 1).getTime(),
     });
-    const candidates = toRarestCandidates([
-      [entry('a', 2019, 4.2), entry('b', 2019, 1.1), entry('x', 2019, 0.1, false)],
-      [entry('c', 2021, 0.7)],
-      [entry('c', 2021, 0.7)],
-    ]);
-    assert.deepEqual(
-      candidates.map((candidate) => candidate.id),
-      ['a', 'b', 'c'],
-    );
+    const insights = insightsOf([game({ title: 'Hades' })], {
+      feats: [feat('a', 2019, 1.1), feat('b', 2019, 4.2), feat('c', 2021, 0.7)],
+    });
+    const candidates = toFeatCandidates(insights);
+    assert.equal(candidates[0].gameTitle, 'Hades');
     const result = rarestPerYear(candidates);
     assert.deepEqual(
       result.years.map((year) => [year.year, year.achievementId]),
       [
-        [2019, 'b'],
-        [2021, 'c'],
+        [2019, 'g:steam:a'],
+        [2021, 'g:steam:c'],
       ],
     );
     assert.equal(result.rarest?.name, 'Feat c');
   });
 
-  it('lists the years that have dated unlocks', () => {
-    assert.deepEqual(yearsWithUnlocks(undefined), []);
+  it('carries rarity and catalog size for achievements per hour (E2)', () => {
+    const insights = insightsOf([game()], {
+      achievements: [
+        {
+          gameId: 'g',
+          reliableAt: [day(2020, 1, 1), day(2020, 1, 2)],
+          unreliableAt: [day(2020, 1, 3)],
+          reliablePercent: [12.5, null],
+          unreliablePercent: [3],
+          inSession: 0,
+          catalogTotal: 40,
+        },
+        {
+          gameId: 'h',
+          reliableAt: [day(2020, 1, 1)],
+          unreliableAt: [],
+          reliablePercent: [],
+          unreliablePercent: [],
+          inSession: 0,
+          catalogTotal: null,
+        },
+      ],
+    });
+    assert.deepEqual(toDhCatalogs(insights), [{ gameId: 'g', total: 40 }]);
     assert.deepEqual(
-      yearsWithUnlocks([
-        { year: 2021, total: 3 },
-        { year: 2014, total: 1 },
-        { year: 2016, total: 0 },
-      ]),
-      [2014, 2021],
+      toDhAchievements(insights, []).map((achievement) => achievement.globalPercent),
+      [12.5, null, 3, null],
     );
   });
 });

@@ -49,6 +49,13 @@ test('las tarjetas de What you played se llenan con datos y responden al año', 
     }
     await expect(window.locator(card('devices')).locator('.afterplay-wyp-device')).toHaveCount(2);
 
+    // F2: la lista de emuladores con sus horas medidas.
+    const emulators = window
+      .locator(card('platforms'))
+      .getByRole('list', { name: 'Measured hours by emulator' });
+    await expect(emulators).toContainText('Dolphin');
+    await expect(emulators).toContainText('RetroArch');
+
     // Con un año: B1 y F2 miran lo empezado ese año; H4 entra en los titulares.
     await window.getByRole('button', { name: '2026', exact: true }).first().click();
     await expect(fingerprint).toHaveAttribute('data-insight-state', 'ready');

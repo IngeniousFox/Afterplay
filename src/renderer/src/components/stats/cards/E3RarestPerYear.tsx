@@ -1,41 +1,26 @@
-import { useQueries } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
-import type { GameId } from '../../../../../shared/entityIds';
-import {
-  E3_MIN_YEARS,
-  rarestPerYear,
-  type E3Year,
-} from '../../../../../shared/domain/insights/dh/achievements';
+import type { AchievementId, GameId } from '../../../../../shared/entityIds';
+import { rarestPerYear, type E3Year } from '../../../../../shared/domain/insights/dh/achievements';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
-import type { AchievementsOverview } from '../../../../../shared/types';
-import { queryKeys } from '../../../hooks/queryKeys';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
-import { useInView } from '../../fx/chart';
-import { StatCard } from '../StatCard';
-import { InsightCard, InsightLine } from '../kit/InsightCard';
+import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber } from '../kit/format';
-import { insufficientLine } from '../kit/sample';
 import { SentenceText } from './costsCabinetText';
-import { toRarestCandidates, yearsWithUnlocks } from './cabinetAdapter';
+import { toFeatCandidates } from './cabinetAdapter';
 
 // E3 «LA LÍNEA DE TUS HAZAÑAS»: un logro por año, el más raro (menor % de
 // jugadores) con fecha fiable. Una fila de medallas por año con su rareza
 // encima; la hazaña más rara de todas brilla. Pulsar una medalla abre el
 // juego con ese logro señalado.
 //
-// Datos: el DTO no trae nombre ni rareza por logro, así que los candidatos
-// salen de la vista de logros de CADA año (`hallOfFame`, los más raros de ese
-// año con fecha fiable; ver cabinetAdapter). Es la consulta más cara de la
-// app: se piden solo cuando la tarjeta se acerca a la pantalla y quedan en la
-// misma caché que usa Overview al elegir un año.
+// Datos: el DTO trae una lista corta de candidatos por año (`feats`, los más
+// raros con fecha fiable, con nombre y rareza); ver cabinetAdapter.
 
 const ID = 'cabinet.rarest-per-year';
 const TITLE = 'The line of your feats';
-
-type Hall = AchievementsOverview['hallOfFame'];
 
 const percentLabel = (percent: number): string =>
   `${percent < 10 ? percent.toFixed(1) : formatNumber(percent)}%`;
@@ -146,87 +131,18 @@ const Timeline = ({
 
 export const E3RarestPerYear = ({
   insights,
-  unlockedByYear,
   onOpenGame,
 }: {
   insights: StatsInsights;
-  unlockedByYear: AchievementsOverview['unlockedByYear'] | undefined;
   onOpenGame: (gameId: GameId) => void;
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
-  const { observe, inView } = useInView();
-  const years = useMemo(() => yearsWithUnlocks(unlockedByYear), [unlockedByYear]);
-  const tooFew = years.length < E3_MIN_YEARS;
-
-  const halls = useQueries({
-    queries: years.map((year) => ({
-      queryKey: queryKeys.achievements.overview(year),
-      queryFn: () => window.api.achievements.getOverview(year),
-      staleTime: Infinity,
-      enabled: inView && !tooFew,
-    })),
-    combine: (results) => ({
-      done: results.length > 0 && results.every((result) => result.data !== undefined),
-      halls: results.map((result) => result.data?.hallOfFame ?? ([] as Hall)),
-    }),
-  });
-
-  const { result, entries } = useMemo(() => {
-    const entries = new Map<string, Hall[number]>();
-    for (const hall of halls.halls)
-      for (const entry of hall) entries.set(String(entry.achievementId), entry);
-    return {
-      result: rarestPerYear(
-        toRarestCandidates(
-          halls.halls.map((hall) =>
-            hall.map((entry) => ({
-              achievementId: String(entry.achievementId),
-              gameId: String(entry.gameId),
-              gameTitle: entry.gameTitle,
-              displayName: entry.displayName,
-              globalPercent: entry.globalPercent,
-              unlockedAt: entry.unlockedAt ? new Date(entry.unlockedAt) : null,
-            })),
-          ),
-        ),
-      ),
-      entries,
-    };
-  }, [halls.halls]);
-
-  if (tooFew) {
-    return (
-      <InsightLine
-        id={ID}
-        title={TITLE}
-        text={insufficientLine({
-          n: years.length,
-          unit: 'year with dated achievements',
-          unitPlural: 'years with dated achievements',
-          min: E3_MIN_YEARS,
-        })}
-      />
-    );
-  }
-  if (!halls.done) {
-    return (
-      <div ref={observe}>
-        <StatCard
-          className="flex min-h-[180px] flex-col"
-          dataAttributes={{ 'data-insight': ID, 'data-insight-state': 'loading' }}
-        >
-          <h3 className="text-[16px] leading-tight font-semibold text-bone">{TITLE}</h3>
-          <p className="mt-2 text-small text-dust">Looking for the rarest feat of each year…</p>
-        </StatCard>
-      </div>
-    );
-  }
+  const result = useMemo(() => rarestPerYear(toFeatCandidates(insights)), [insights]);
 
   const covers = new Map(insights.games.map((game) => [game.gameId, game.coverUrl]));
   const open = (year: E3Year): void => {
-    const entry = entries.get(year.achievementId);
-    if (entry) requestAchievementFlash(entry.achievementId);
-    onOpenGame((entry?.gameId ?? year.gameId) as GameId);
+    requestAchievementFlash(year.achievementId as AchievementId);
+    onOpenGame(year.gameId as GameId);
   };
   const openDrilldown = (): void =>
     drilldown.open({

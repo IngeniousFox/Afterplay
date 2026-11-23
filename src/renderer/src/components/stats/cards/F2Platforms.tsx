@@ -7,6 +7,7 @@ import {
 } from '../../../../../shared/domain/insights/dh';
 import { useStatsInsights } from '../../../hooks/stats';
 import {
+  formatHoursCompact,
   formatNumber,
   formatShare,
   formatWholeHours,
@@ -15,7 +16,12 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
-import { gameIndexOf, toDhPlaythroughs } from './whatYouPlayedAdapter';
+import {
+  emulatorRowsOf,
+  gameIndexOf,
+  toDhPlaythroughs,
+  type EmulatorRow,
+} from './whatYouPlayedAdapter';
 import { BarRows, Legend, StackedYears, type BarTone } from './whatYouPlayedRows';
 
 // F2 «PLATAFORMAS, ORIGEN Y EMULACIÓN». Reconstruido: cuenta partidas por la
@@ -25,12 +31,55 @@ import { BarRows, Legend, StackedYears, type BarTone } from './whatYouPlayedRows
 // All time: columnas apiladas por año de inicio y el reparto por plataforma
 // con sus horas. Un año: plataformas y orígenes de lo que empezaste ese año.
 // Device: solo las partidas medidas en ese PC (con sus horas medidas allí).
+// Debajo, los emuladores con sus horas MEDIDAS (sesiones del vigilante con
+// emulador) en el mismo año y dispositivo: lo medido va aparte y lo dice.
 
 const TONES: readonly BarTone[] = ['phosphor', 'tube', 'resting', 'beaten'];
 const STACKED = 3;
 
 const toneMap = (categories: readonly string[]): Map<string, BarTone> =>
   new Map(categories.map((category, index) => [category, TONES[index] ?? 'dust']));
+
+/** El tono de «Emulated» si la gráfica lo pinta; si no, el segundo de la paleta. */
+const emulatedTone = (tones: ReadonlyMap<string, BarTone>): BarTone => {
+  for (const [category, tone] of tones) if (category.toLowerCase() === 'emulated') return tone;
+  return 'tube';
+};
+
+/** La lista de emuladores (maqueta V.F2): horas medidas, de más a menos. */
+const Emulators = ({
+  rows,
+  tone,
+  onSelect,
+}: {
+  rows: readonly EmulatorRow[];
+  /** El color de la plataforma «Emulated» en la gráfica de al lado, si sale. */
+  tone: BarTone;
+  onSelect: (row: EmulatorRow) => void;
+}): React.JSX.Element | null => {
+  if (rows.length === 0) return null;
+  const max = Math.max(...rows.map((row) => row.hours));
+  return (
+    <section aria-label="Emulators" className="mt-5">
+      <h4 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-small font-semibold text-bone">
+        Emulators
+        <span className="font-normal text-dust">measured sessions only</span>
+      </h4>
+      <BarRows
+        label="Measured hours by emulator"
+        items={rows.map((row) => ({
+          key: row.id,
+          label: row.name,
+          fraction: max > 0 ? row.hours / max : 0,
+          value: formatHoursCompact(row.hours),
+          tone,
+          ariaLabel: `${row.name}: ${formatHoursCompact(row.hours)} measured over ${plural(row.sessions, 'session')}. See its games`,
+          onSelect: row.gameIds.length > 0 ? () => onSelect(row) : undefined,
+        }))}
+      />
+    </section>
+  );
+};
 
 export const F2Platforms = ({
   year,
@@ -45,6 +94,25 @@ export const F2Platforms = ({
     const list = toDhPlaythroughs(insights, { deviceId });
     return { playthroughs: list, result: platformsByYear(list), index: gameIndexOf(insights) };
   }, [insights, deviceId]);
+  const emulators = useMemo(
+    () => emulatorRowsOf(insights, { year, deviceId }),
+    [insights, year, deviceId],
+  );
+  const openEmulator = (row: EmulatorRow): void =>
+    drilldown.open({
+      title: row.name,
+      subtitle: `${formatHoursCompact(row.hours)} measured over ${plural(row.sessions, 'session')}${year === 'all' ? '' : ` in ${year}`}; the games you have played with it`,
+      items: row.gameIds
+        .map((gameId) => ({ gameId, game: index.get(gameId) }))
+        .sort((a, b) => (a.game?.title ?? '').localeCompare(b.game?.title ?? ''))
+        .map(({ gameId, game }) => ({
+          key: gameId,
+          gameId,
+          title: game?.title ?? gameId,
+          coverUrl: game?.coverUrl ?? null,
+          sessions: true as const,
+        })),
+    });
 
   const openList = (title: string, subtitle: string, list: readonly DhPlaythrough[]): void => {
     const items: DrilldownItem[] = [...list]
@@ -84,6 +152,7 @@ export const F2Platforms = ({
       deviceId
         ? 'Only playthroughs measured on this device, with their measured hours'
         : 'Hours are measured plus hand-logged and imported',
+      'Emulators: only closed sessions the app measured with that emulator, assigned to a game or not',
     ],
   };
 
@@ -171,6 +240,7 @@ export const F2Platforms = ({
             />
           </section>
         </div>
+        <Emulators rows={emulators} tone={emulatedTone(tones)} onSelect={openEmulator} />
       </InsightCard>
     );
   }
@@ -271,6 +341,7 @@ export const F2Platforms = ({
                 ),
             }))}
           />
+          <Emulators rows={emulators} tone={emulatedTone(tones)} onSelect={openEmulator} />
         </section>
       </div>
     </InsightCard>
