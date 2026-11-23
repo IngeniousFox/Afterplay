@@ -24,6 +24,14 @@ export const formatRatio = (ratio: number): string => `${ratio.toFixed(1)}×`;
 /** Horas redondeadas a la hora entera con miles: «5,408h» (cifras grandes). */
 export const formatWholeHours = (hours: number): string => `${formatNumber(hours)}h`;
 
+/**
+ * La regla de la pantalla para una cifra de horas suelta: con minutos por
+ * debajo de 10 h («1h 5m», «0h 45m»), entera por encima («240h»).
+ * Las frases de los cálculos (`insights/dh`, `fmtHours`) siguen la misma.
+ */
+export const formatHoursCompact = (hours: number): string =>
+  hours >= 10 ? formatWholeHours(hours) : formatHours(hours);
+
 /** «Jul 2026». */
 export const formatMonthYear = (date: Date | number): string =>
   new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });

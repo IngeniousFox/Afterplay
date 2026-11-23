@@ -22,7 +22,7 @@ import {
   type DrilldownItem,
 } from '../kit';
 import { gameIndexOf, toDhSessions } from './whatYouPlayedAdapter';
-import { useAllSessions } from './whatYouPlayedData';
+import { useAllSessionsList } from './whatYouPlayedData';
 
 // G1 «TUS MÁQUINAS, TUS COSTUMBRES». Solo sesiones MEDIDAS en PCs de la 2.0:
 // el dispositivo `legacy` agrupa lo que vino de la 1.x y no es un PC, así que
@@ -94,7 +94,7 @@ export const G1Devices = ({
   deviceId: string | null;
 }): React.JSX.Element | null => {
   const { insights } = useStatsInsights();
-  const sessions = useAllSessions();
+  const sessions = useAllSessionsList();
   const drilldown = useDrilldown();
 
   const { result, scoped } = useMemo(() => {

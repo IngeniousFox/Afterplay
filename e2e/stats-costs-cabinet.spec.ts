@@ -19,7 +19,11 @@ const COSTS = [
   'what-it-costs.dropped-money',
   'what-it-costs.purchase-calendar',
 ];
-const CABINET = ['cabinet.achievement-timing', 'cabinet.rarest-per-year'];
+const CABINET = [
+  'cabinet.achievement-timing',
+  'cabinet.rarest-per-year',
+  'cabinet.achievement-rate',
+];
 
 const openYou = async (page: Page): Promise<void> => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -42,12 +46,8 @@ test('con datos de sobra, las tarjetas del dinero y de la vitrina salen listas',
     await expect(window.locator('#stats-what-it-costs')).toBeVisible();
     for (const id of [...COSTS, ...CABINET]) {
       const locator = card(window, id);
-      // E3 pide sus datos al acercarse a la pantalla: su marcador de carga se
-      // sustituye por la tarjeta, así que se reintenta el scroll.
-      await expect(async () => {
-        await locator.scrollIntoViewIfNeeded({ timeout: 1_000 });
-        await expect(locator).toHaveAttribute('data-insight-state', 'ready', { timeout: 1_000 });
-      }).toPass();
+      await locator.scrollIntoViewIfNeeded();
+      await expect(locator).toHaveAttribute('data-insight-state', 'ready');
     }
 
     // D1: la mejor compra y su desglose con los juegos.
@@ -65,6 +65,13 @@ test('con datos de sobra, las tarjetas del dinero y de la vitrina salen listas',
     );
     await expect(feats.getByRole('button', { name: /^2019: / })).toBeVisible();
     await expect(feats.getByRole('button', { name: /^2021: / })).toBeVisible();
+
+    // E2: Trophy Saga, Medal Quest y Badge Hunt A tienen la lista entera.
+    const rate = card(window, 'cabinet.achievement-rate');
+    await expect(rate.locator('.afterplay-insight-conclusion')).toContainText(
+      'You chase achievements in 3 games',
+    );
+    await expect(rate.getByRole('img')).toBeVisible();
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

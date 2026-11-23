@@ -55,6 +55,7 @@ const game = (over: Partial<StatsGameFacts> = {}): StatsGameFacts => ({
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: ['Adventure'],
   steamTags: [],
   developer: null,
@@ -110,6 +111,9 @@ const insightsOf = (games: StatsGameFacts[]): StatsInsights => ({
       reliableAt: [day(2019, 3, 2), day(2019, 3, 9)],
       unreliableAt: [day(2026, 1, 1)],
       inSession: 0,
+      reliablePercent: [],
+      unreliablePercent: [],
+      catalogTotal: null,
     },
   ],
 });

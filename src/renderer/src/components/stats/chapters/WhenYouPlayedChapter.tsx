@@ -13,7 +13,7 @@ import { focus } from '../../../../../shared/domain/insights/focus';
 import { sessionHourGrid, unlockHourGrid } from '../../../../../shared/domain/insights/hourGrid';
 import { biggestDays } from '../../../../../shared/domain/insights/dh/records';
 import type { SessionWithGame } from '../../../../../shared/types';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { textLinkClass } from '../../shell/controls';
 import { ActivityHeatmap } from '../ActivityHeatmap';
@@ -34,7 +34,6 @@ import { A5Consistency } from '../cards/A5Consistency';
 import { A8AchievementClock } from '../cards/A8AchievementClock';
 import { H5MemorableDays } from '../cards/H5MemorableDays';
 import {
-  allSessionsRange,
   closedMeasuredSessions,
   gameRefsOf,
   memorableDays,
@@ -99,12 +98,10 @@ export const WhenYouPlayedChapter = ({
     [sessionStats, heatmapSessions, year],
   );
 
-  // Todas las sesiones medidas (una consulta para todos los años) y los logros
-  // del DTO compartido. `today` se fija al montar: la clave de la consulta no
-  // cambia en cada render.
+  // Todas las sesiones (la consulta compartida de la pantalla) y los logros
+  // del DTO compartido. `today` se fija al montar.
   const [today] = useState(() => new Date());
-  const range = useMemo(() => allSessionsRange(today), [today]);
-  const { data: allSessions } = useSessionsInRange(range);
+  const { data: allSessions } = useAllSessions();
   const { insights, isLoading: insightsLoading } = useStatsInsights();
   const periodYear = yearOrNull(year);
 

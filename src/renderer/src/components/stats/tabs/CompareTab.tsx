@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { compareYears, yearPhrases } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import { tagFingerprint } from '../../../../../shared/domain/insights/tagFingerprint';
 import { useGames } from '../../../hooks/games';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { YearPicker } from '../YearPicker';
 import {
@@ -22,11 +22,7 @@ import {
   topGamesOfYear,
   toYearInput,
 } from '../cards/compareAdapter';
-import {
-  allHistoryRange,
-  toInsightLibrary,
-  toInsightPlaythroughs,
-} from '../cards/whatsNextAdapter';
+import { toInsightLibrary, toInsightPlaythroughs } from '../cards/whatsNextAdapter';
 import { ChapterRow } from '../chapters/ChapterSection';
 import { InsightLine, formatHours, formatWholeHours, type DrilldownItem } from '../kit';
 
@@ -50,10 +46,9 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
   const pair = defaultYearPair(years);
   const [chosen, setChosen] = useState<{ a: number; b: number } | null>(null);
   const [now] = useState(() => Date.now());
-  const [range] = useState(() => allHistoryRange(now));
   const { insights } = useStatsInsights();
   const { data: games = [] } = useGames();
-  const { data: sessions = EMPTY_SESSIONS } = useSessionsInRange(pair ? range : null);
+  const { data: sessions = EMPTY_SESSIONS } = useAllSessions(pair !== null);
 
   // El par elegido solo vale si sus años siguen en la lista.
   const valid =

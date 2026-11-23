@@ -86,6 +86,14 @@ export type StatsGameFacts = {
   planned: boolean;
   /** Fijado en Up next. */
   upNext: boolean;
+  /**
+   * De la biblioteca y pasó por el Plan: lleva sello de promoción
+   * (`games.promotedAt`) o conserva su entrada del Plan con lápida (lo que
+   * deja promocionar, en el 2.0 y en la importación de la 1.x cuando el juego
+   * guardaba su `plan_to_play`). Un juego promocionado en la 1.x sin ese
+   * evento no deja rastro y aquí sale `false`.
+   */
+  fromPlan: boolean;
   /** Valores efectivos (override del usuario ?? caché). Todos los géneros, no solo el primero. */
   genres: string[];
   steamTags: StatsSteamTag[];
@@ -121,13 +129,51 @@ export type StatsGameFacts = {
  *   · `reliableAt`   — `dateReliable`: las únicas que entran en lo temporal.
  *   · `unreliableAt` — fecha de un rescate (un emulador que vuelve a sellar de
  *                      golpe lo que ya tenías): cuentan como logro, nunca como fecha.
+ * `reliablePercent` / `unreliablePercent` son paralelas a las de fechas: el %
+ * de jugadores que tiene ese logro (0-100, a dos decimales) o null si el
+ * catálogo no lo dice (o el logro no está en el catálogo).
  * `inSession` cuenta los que se sabe en qué sesión cayeron (solo los de 2026).
+ * `catalogTotal` es el tamaño de sus catálogos vivos (Steam + RA, como los
+ * desbloqueos, que también suman las dos fuentes), o null sin catálogo.
  */
 export type StatsAchievementSeries = {
   gameId: string;
   reliableAt: number[];
   unreliableAt: number[];
+  reliablePercent: (number | null)[];
+  unreliablePercent: (number | null)[];
   inSession: number;
+  catalogTotal: number | null;
+};
+
+/**
+ * Un candidato a «hazaña del año» (E3): de cada año local, los
+ * `STATS_FEATS_PER_YEAR` desbloqueos con fecha fiable y menor % de jugadores
+ * (empates, el más temprano), en vez del nombre y la rareza de los miles de
+ * logros. `achievementId` es la clave de la ficha (`<gameId>:<source>:<apiName>`).
+ */
+export type StatsFeatCandidate = {
+  year: number;
+  achievementId: string;
+  gameId: string;
+  name: string;
+  globalPercent: number;
+  at: number;
+};
+
+export const STATS_FEATS_PER_YEAR = 3;
+
+/**
+ * Un emulador con sus sesiones medidas y cerradas (source `measured`),
+ * agrupadas por año local de inicio y dispositivo, y los juegos a los que se
+ * asignaron. Las sesiones sin asignar a un juego cuentan aquí (son horas del
+ * emulador) aunque no sumen a ningún juego.
+ */
+export type StatsEmulatorFact = {
+  id: string;
+  name: string;
+  usage: { year: number; deviceId: string; sessions: number; seconds: number }[];
+  gameIds: string[];
 };
 
 /** Un dispositivo con lo que ha medido. */
@@ -145,14 +191,19 @@ export type StatsInsights = {
   generatedAt: number;
   games: StatsGameFacts[];
   achievements: StatsAchievementSeries[];
+  /** Candidatos de E3, por año y rareza. */
+  feats: StatsFeatCandidate[];
   devices: StatsDeviceFact[];
+  emulators: StatsEmulatorFact[];
 };
 
 export const EMPTY_STATS_INSIGHTS: StatsInsights = {
   generatedAt: 0,
   games: [],
   achievements: [],
+  feats: [],
   devices: [],
+  emulators: [],
 };
 
 // ── Lecturas comunes del DTO ───────────────────────────────────────────

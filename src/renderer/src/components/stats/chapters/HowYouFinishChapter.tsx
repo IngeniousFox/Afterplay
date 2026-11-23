@@ -1,12 +1,4 @@
 import { useMemo } from 'react';
-import type { GameId } from '../../../../../shared/entityIds';
-import type { SessionStats } from '../../../../../shared/domain/sessionStats';
-import type {
-  GameListItem,
-  SessionsRangeRequest,
-  StateEventSummary,
-} from '../../../../../shared/types';
-import { useSessionsInRange } from '../../../hooks/sessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { useNow } from '../../../hooks/useNow';
 import { A4Returns } from '../cards/A4Returns';
@@ -36,6 +28,7 @@ import {
   howYouFinishModel,
   type FinishSessionInput,
 } from '../cards/howYouFinishAdapter';
+import { useAllSessions } from '../cards/useAllSessions';
 import { ChapterRow, ChapterSection } from './ChapterSection';
 
 // CAPÍTULO 5 (YOU): «HOW YOU FINISH». ¿Dónde se rompe una partida? Todo el
@@ -57,32 +50,11 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //  11. C6 «Rejugadas»                                  [hecho]
 //
 // Los cálculos salen de `cards/howYouFinishAdapter.ts` (DTO de
-// `useStatsInsights` + las sesiones medidas desde la primera, que el DTO no
-// trae una a una). Maquetación: las tarjetas con datos van de dos en dos, en
+// `useStatsInsights` + las sesiones de la pantalla, `useAllSessions`, que el
+// DTO no trae una a una). Maquetación: las tarjetas con datos van de dos en dos, en
 // el orden de los slots; las que se quedan en una línea van a lo ancho.
 
-export type HowYouFinishChapterProps = {
-  // YouTab todavía los pasa (eran de «You vs HLTB»); las tarjetas leen los
-  // hechos compartidos. Se pueden quitar cuando se toque YouTab.
-  games?: GameListItem[];
-  stateEvents?: StateEventSummary[];
-  sessionStats?: Pick<SessionStats, 'iterationSeconds'>;
-  onOpenGame?: (gameId: GameId) => void;
-};
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 const EMPTY_SESSIONS: FinishSessionInput[] = [];
-
-/** De la primera sesión medida a mañana: lo que necesitan A7 y A4. */
-const measuredRange = (first: number | null, today: number): SessionsRangeRequest | null => {
-  if (first === null) return null;
-  const from = new Date(first);
-  const now = new Date(today);
-  return {
-    from: new Date(from.getFullYear(), from.getMonth(), from.getDate()),
-    to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
-  };
-};
 
 type Slot = { key: string; ready: boolean; node: React.ReactNode };
 
@@ -112,20 +84,17 @@ const layoutSlots = (slots: readonly Slot[]): React.ReactNode[] => {
   return out;
 };
 
-export const HowYouFinishChapter = (
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- ver HowYouFinishChapterProps
-  _props: HowYouFinishChapterProps,
-): React.JSX.Element | null => {
+export const HowYouFinishChapter = (): React.JSX.Element | null => {
   const { insights, isLoading } = useStatsInsights();
   // Sin DTO todavía, la hora del montaje (estable entre renders).
   const mountedAt = useNow(false);
   const now = insights.generatedAt > 0 ? insights.generatedAt : mountedAt;
-  const first = firstMeasuredAtOf(insights);
-  const dayKey = Math.floor(now / DAY_MS);
-  const range = useMemo(() => measuredRange(first, dayKey * DAY_MS), [first, dayKey]);
-  const sessionsQuery = useSessionsInRange(range);
+  // A7 y A4 solo miran las sesiones medidas (el modelo deja fuera las
+  // `legacy_manual`); sin ninguna medida no hace falta esperar a la lista.
+  const anyMeasured = firstMeasuredAtOf(insights) !== null;
+  const sessionsQuery = useAllSessions();
   const sessions = sessionsQuery.data ?? EMPTY_SESSIONS;
-  const sessionsPending = range !== null && sessionsQuery.isLoading;
+  const sessionsPending = anyMeasured && sessionsQuery.isLoading;
   const model = useMemo(
     () => howYouFinishModel(insights, sessions, now),
     [insights, sessions, now],

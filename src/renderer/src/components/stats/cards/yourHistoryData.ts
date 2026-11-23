@@ -11,7 +11,7 @@ import type {
 } from '../../../../../shared/domain/insights/dh';
 import type { StatsDay } from '../../../../../shared/domain/sessionStats';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from './useAllSessions';
 import { useSessionStats, useStatsInsights } from '../../../hooks/stats';
 import {
   gameIdByPlaythrough,
@@ -28,8 +28,8 @@ import {
 // LOS DATOS DEL CAPÍTULO «YOUR HISTORY», leídos una vez y adaptados para sus
 // seis tarjetas. Todo el historial: no responde a Year ni a Device.
 //
-// Las sesiones salen de la consulta por rango que ya existe
-// (`useSessionsInRange`), con un rango que cubre toda la historia: A6 y H2
+// Las sesiones salen de la consulta compartida de toda la pantalla
+// (`useAllSessions`), que cubre toda la historia: A6 y H2
 // necesitan cada sesión medida (no el resumen por días).
 
 export type YourHistoryData = {
@@ -49,21 +49,12 @@ export type YourHistoryData = {
   sessionGame: Map<string, string>;
 };
 
-const HISTORY_START = new Date(1990, 0, 1);
 const EMPTY_DAYS: StatsDay[] = [];
 
 export const useYourHistoryData = (): YourHistoryData => {
   const { insights, isLoading } = useStatsInsights();
   const { data: sessionStats } = useSessionStats();
-  const today = new Date().toDateString();
-  const range = useMemo(() => {
-    const now = new Date(today);
-    return {
-      from: HISTORY_START,
-      to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
-    };
-  }, [today]);
-  const sessionsQuery = useSessionsInRange(range);
+  const sessionsQuery = useAllSessions();
   const rawSessions = sessionsQuery.data;
 
   return useMemo(() => {

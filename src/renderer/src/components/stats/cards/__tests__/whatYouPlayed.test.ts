@@ -10,6 +10,7 @@ import type {
   StatsPlaythroughFact,
 } from '../../../../../../shared/domain/statsInsights';
 import {
+  emulatorRowsOf,
   manualYearsOf,
   toDhPlaythroughs,
   toDhPurchases,
@@ -48,6 +49,7 @@ const game = (overrides: Partial<StatsGameFacts> & { gameId: string }): StatsGam
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: [],
   steamTags: [],
   developer: null,
@@ -78,6 +80,8 @@ const insightsOf = (games: StatsGameFacts[]): StatsInsights => ({
   generatedAt: 0,
   games,
   achievements: [],
+  feats: [],
+  emulators: [],
   devices: [
     {
       id: 'desk',
@@ -335,5 +339,50 @@ describe('H4 en los titulares', () => {
     const result = yearPhrasesOf(insightsOf([]), [], [], 2026);
     assert.equal(result.enough, false);
     assert.deepEqual(yearPhraseCandidates(result), []);
+  });
+});
+
+describe('whatYouPlayedAdapter: emuladores (F2)', () => {
+  it('suma las horas medidas del año y del dispositivo, sin los vacíos', () => {
+    const insights: StatsInsights = {
+      ...insightsOf([]),
+      emulators: [
+        {
+          id: 'dolphin',
+          name: 'Dolphin',
+          usage: [
+            { year: 2025, deviceId: 'desk', sessions: 2, seconds: 7200 },
+            { year: 2026, deviceId: 'desk', sessions: 1, seconds: 1800 },
+            { year: 2026, deviceId: 'lap', sessions: 3, seconds: 10800 },
+          ],
+          gameIds: ['g1'],
+        },
+        { id: 'idle', name: 'Idle', usage: [], gameIds: [] },
+        {
+          id: 'retro',
+          name: 'RetroArch',
+          usage: [{ year: 2026, deviceId: 'desk', sessions: 4, seconds: 14400 }],
+          gameIds: [],
+        },
+      ],
+    };
+    assert.deepEqual(
+      emulatorRowsOf(insights, { year: 'all', deviceId: null }).map((row) => [row.name, row.hours]),
+      [
+        ['Dolphin', 5.5],
+        ['RetroArch', 4],
+      ],
+    );
+    assert.deepEqual(
+      emulatorRowsOf(insights, { year: 2026, deviceId: 'desk' }).map((row) => [
+        row.name,
+        row.hours,
+      ]),
+      [
+        ['RetroArch', 4],
+        ['Dolphin', 0.5],
+      ],
+    );
+    assert.deepEqual(emulatorRowsOf(insights, { year: 2024, deviceId: null }), []);
   });
 });

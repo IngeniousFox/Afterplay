@@ -239,3 +239,42 @@ export const gameIndexOf = (
       { title: game.title, coverUrl: game.coverUrl, totalHours: game.totalHours },
     ]),
   );
+
+/** Un emulador con sus horas medidas en el periodo y dispositivo elegidos (F2). */
+export type EmulatorRow = {
+  id: string;
+  name: string;
+  hours: number;
+  sessions: number;
+  /** Los juegos que se han jugado con él (en cualquier momento). */
+  gameIds: string[];
+};
+
+/**
+ * Los emuladores con alguna sesión medida y cerrada en el año (o en todo el
+ * historial) y el dispositivo elegidos, de más a menos horas.
+ */
+export const emulatorRowsOf = (
+  insights: StatsInsights,
+  { year, deviceId }: { year: number | 'all'; deviceId: string | null },
+): EmulatorRow[] =>
+  insights.emulators
+    .map((emulator) => {
+      let seconds = 0;
+      let sessions = 0;
+      for (const usage of emulator.usage) {
+        if (year !== 'all' && usage.year !== year) continue;
+        if (deviceId !== null && usage.deviceId !== deviceId) continue;
+        seconds += usage.seconds;
+        sessions += usage.sessions;
+      }
+      return {
+        id: emulator.id,
+        name: emulator.name,
+        hours: seconds / 3600,
+        sessions,
+        gameIds: emulator.gameIds,
+      };
+    })
+    .filter((row) => row.sessions > 0 && row.hours > 0)
+    .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name));

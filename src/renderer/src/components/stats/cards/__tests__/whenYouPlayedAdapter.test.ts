@@ -8,9 +8,9 @@ import { describe, it } from 'node:test';
 import { consistency } from '../../../../../../shared/domain/insights/consistency';
 import { focus } from '../../../../../../shared/domain/insights/focus';
 import { biggestDays } from '../../../../../../shared/domain/insights/dh/records';
+import { allSessionsRange } from '../useAllSessions';
 import {
   activeDaysByGame,
-  allSessionsRange,
   closedMeasuredSessions,
   consistencyPoints,
   dayKeyToMs,
@@ -78,7 +78,7 @@ describe('whenYouPlayedAdapter', () => {
     const b = allSessionsRange(new Date(2026, 10, 23, 22, 40));
     assert.equal(a.to.getTime(), new Date(2026, 10, 24).getTime());
     assert.equal(a.to.getTime(), b.to.getTime());
-    assert.equal(a.from.getFullYear(), 2000);
+    assert.equal(a.from.getFullYear(), 1990);
     assert.equal(yearOrNull('all'), null);
     assert.equal(yearOrNull(2026), 2026);
   });
@@ -90,12 +90,18 @@ describe('whenYouPlayedAdapter', () => {
         reliableAt: [new Date(2019, 3, 1).getTime(), new Date(2026, 3, 1).getTime()],
         unreliableAt: [new Date(2026, 4, 1).getTime()],
         inSession: 0,
+        reliablePercent: [],
+        unreliablePercent: [],
+        catalogTotal: null,
       },
       {
         gameId: 'g2',
         reliableAt: [new Date(2026, 5, 1).getTime()],
         unreliableAt: [],
         inSession: 0,
+        reliablePercent: [],
+        unreliablePercent: [],
+        catalogTotal: null,
       },
     ];
     const unlocks = toInsightUnlocks(achievements);

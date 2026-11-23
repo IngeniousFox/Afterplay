@@ -1,26 +1,35 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { deriveLibrary } from '../../../../../shared/domain/library';
-import type {
-  StatsAchievementSeries,
-  StatsDatePrecision,
-  StatsDeviceFact,
-  StatsGameFacts,
-  StatsInsights,
-  StatsPlaythroughFact,
-  StatsSpendFact,
-  StatsStateEventType,
+import {
+  STATS_FEATS_PER_YEAR,
+  type StatsAchievementSeries,
+  type StatsDatePrecision,
+  type StatsDeviceFact,
+  type StatsEmulatorFact,
+  type StatsFeatCandidate,
+  type StatsGameFacts,
+  type StatsInsights,
+  type StatsPlaythroughFact,
+  type StatsSpendFact,
+  type StatsStateEventType,
 } from '../../../../../shared/domain/statsInsights';
 import {
+  achievementCatalogs,
   achievementUnlocks,
   devices,
+  emulators,
   games,
+  planEntries,
   playthroughs,
   sessions,
   spendEvents,
   stateEvents,
 } from '../../schema';
 import { alive } from '../../store';
-import { liveSpendEvent, liveUnlock } from '../common/alive';
+import { achievementKey } from '../achievements/ids';
+import type { CatalogItem } from '../achievements/catalog';
+import { catalogContents } from '../achievements/catalogCache';
+import { liveEmulator, liveSpendEvent, liveUnlock, ofLiveGame } from '../common/alive';
 import type { QueryContext } from '../common/context';
 import { gameViewRows, toGameRow } from '../common/gameView';
 import { playthroughSessionTotals } from '../library/playthroughTotals';
@@ -42,8 +51,14 @@ import { playthroughSessionTotals } from '../library/playthroughTotals';
 //   4. El log de estados vivo, entero.
 //   5. Los gastos vivos.
 //   6. Los desbloqueos, fundidos por (juego, fuente, logro) con la fecha
-//      fiable más temprana, como `achievements/progress.ts`.
-// Más los dispositivos (una lectura pequeña).
+//      fiable más temprana, como `achievements/progress.ts`. Su rareza y
+//      nombre, el tamaño de cada catálogo y los candidatos a hazaña del año
+//      (E3) salen de los catálogos de los juegos con desbloqueos, por la misma
+//      memoria por reloj de fila que la vitrina (`catalogCache.ts`): solo se
+//      lee `id, syncUpdated` y el JSON se despliega una vez por cambio.
+// Más tres lecturas pequeñas: los dispositivos, las entradas del Plan con
+// lápida (los juegos que pasaron por él) y las sesiones de emulador agrupadas
+// por (emulador, dispositivo, juego, año).
 //
 // Frontera de privacidad: no se selecciona ninguna columna de notas ni de
 // rutas. `gameViewRows` sí las trae (es la vista común), pero aquí solo se
@@ -54,11 +69,31 @@ const toNumber = (value: number | bigint | null | undefined): number =>
 const toNullableNumber = (value: number | bigint | null | undefined): number | null =>
   value === null || value === undefined ? null : Number(value);
 
+// El índice por apiName de un catálogo desplegado. La memoria de catálogos
+// devuelve el MISMO array mientras la fila no cambie, así que el índice se
+// guarda contra él y no se rehace en cada lectura (~40.000 logros).
+const itemIndexes = new WeakMap<readonly CatalogItem[], Map<string, CatalogItem>>();
+const itemIndexOf = (items: readonly CatalogItem[]): Map<string, CatalogItem> => {
+  let index = itemIndexes.get(items);
+  if (!index) {
+    index = new Map(items.map((item) => [item.apiName, item]));
+    itemIndexes.set(items, index);
+  }
+  return index;
+};
+
 export function getStatsInsights(ctx: QueryContext): StatsInsights {
   // 1. Juegos (biblioteca y Plan).
   const rows = gameViewRows(ctx);
   if (rows.length === 0) {
-    return { generatedAt: ctx.now().getTime(), games: [], achievements: [], devices: [] };
+    return {
+      generatedAt: ctx.now().getTime(),
+      games: [],
+      achievements: [],
+      feats: [],
+      devices: [],
+      emulators: [],
+    };
   }
 
   // 2. Partidas con sus sesiones agregadas (para deriveLibrary).
@@ -144,6 +179,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
   const unlocks = ctx.db
     .select({
       gameId: achievementUnlocks.gameId,
+      source: achievementUnlocks.source,
+      apiName: achievementUnlocks.apiName,
       unlockedAt: sql<
         number | bigint
       >`coalesce(min(case when ${achievementUnlocks.dateReliable} then ${achievementUnlocks.unlockedAt} end), min(${achievementUnlocks.unlockedAt}))`,
@@ -165,6 +202,74 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
     .where(alive(devices))
     .orderBy(asc(devices.syncCreated), asc(devices.id))
     .all();
+
+  // 6b. Los catálogos vivos de los juegos con desbloqueos (id `<gameId>:<source>`).
+  const gamesWithUnlocks = new Set(unlocks.map((unlock) => unlock.gameId));
+  const catalogRows =
+    unlocks.length === 0
+      ? []
+      : ctx.db
+          .select({
+            id: achievementCatalogs.id,
+            gameId: achievementCatalogs.gameId,
+            syncUpdated: achievementCatalogs.syncUpdated,
+          })
+          .from(achievementCatalogs)
+          .where(ofLiveGame(achievementCatalogs))
+          .all()
+          .filter((catalog) => gamesWithUnlocks.has(catalog.gameId));
+  const unlockedCatalogs = new Set(unlocks.map((unlock) => `${unlock.gameId}:${unlock.source}`));
+  const contents = catalogContents(
+    ctx.db,
+    catalogRows,
+    new Set(catalogRows.filter((c) => unlockedCatalogs.has(c.id)).map((c) => c.id)),
+  );
+
+  // Los que pasaron por el Plan y salieron: su entrada conserva la lápida.
+  const leftPlan = new Set(
+    ctx.db
+      .select({ gameId: planEntries.gameId })
+      .from(planEntries)
+      .where(isNotNull(planEntries.syncDeleted))
+      .all()
+      .map((row) => row.gameId),
+  );
+
+  // Las sesiones medidas y cerradas de cada emulador. El año, local (como las tarjetas).
+  const emulatorRows = ctx.db
+    .select({ id: emulators.id, name: emulators.name })
+    .from(emulators)
+    .where(liveEmulator())
+    .orderBy(asc(emulators.syncCreated), asc(emulators.id))
+    .all();
+  const yearOfStart = sql<string>`strftime('%Y', ${sessions.startedAt} / 1000, 'unixepoch', 'localtime')`;
+  const emulatorGroups =
+    emulatorRows.length === 0
+      ? []
+      : ctx.db
+          .select({
+            emulatorId: sessions.emulatorId,
+            deviceId: sessions.deviceId,
+            gameId: playthroughs.gameId,
+            year: yearOfStart,
+            count: sql<number | bigint>`count(*)`,
+            seconds: sql<number | bigint>`coalesce(sum(${sessions.durationSec}), 0)`,
+          })
+          .from(sessions)
+          .leftJoin(
+            playthroughs,
+            and(eq(playthroughs.id, sessions.playthroughId), isNull(playthroughs.syncDeleted)),
+          )
+          .where(
+            and(
+              alive(sessions),
+              isNotNull(sessions.emulatorId),
+              isNotNull(sessions.endedAt),
+              eq(sessions.source, 'measured'),
+            ),
+          )
+          .groupBy(sessions.emulatorId, sessions.deviceId, playthroughs.gameId, yearOfStart)
+          .all();
 
   // ── Montaje ──────────────────────────────────────────────────────────
   const summaries = deriveLibrary({
@@ -268,6 +373,7 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       coverUrl: game.coverUrl,
       planned: row.planId !== null,
       upNext: row.planPinnedAt !== null,
+      fromPlan: row.planId === null && (row.promotedAt !== null || leftPlan.has(game.id)),
       genres: game.genres ?? [],
       steamTags: game.steamTags ?? [],
       developer: game.developer,
@@ -298,27 +404,111 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
     };
   });
 
-  const seriesByGame = new Map<string, StatsAchievementSeries>();
+  // Tamaño de los catálogos por juego y cada logro del catálogo por apiName.
+  const catalogTotalByGame = new Map<string, number>();
+  const itemsByCatalog = new Map<string, Map<string, CatalogItem>>();
+  for (const catalog of catalogRows) {
+    const content = contents.get(catalog.id);
+    if (!content) continue;
+    catalogTotalByGame.set(
+      catalog.gameId,
+      (catalogTotalByGame.get(catalog.gameId) ?? 0) + content.total,
+    );
+    if (content.items) itemsByCatalog.set(catalog.id, itemIndexOf(content.items));
+  }
+
+  // Las series por juego (fecha y rareza en paralelo) y, de paso, los
+  // candidatos a hazaña de cada año: una lista corta, ordenada al insertar.
+  type Dated = [at: number, percent: number | null];
+  type SeriesDraft = { reliable: Dated[]; unreliable: Dated[]; inSession: number };
+  const seriesByGame = new Map<string, SeriesDraft>();
+  const featsByYear = new Map<number, StatsFeatCandidate[]>();
   for (const unlock of unlocks) {
     const series = seriesByGame.get(unlock.gameId) ?? {
-      gameId: unlock.gameId,
-      reliableAt: [],
-      unreliableAt: [],
+      reliable: [],
+      unreliable: [],
       inSession: 0,
     };
     const at = toNumber(unlock.unlockedAt);
-    if (toNumber(unlock.reliable) === 1) series.reliableAt.push(at);
-    else series.unreliableAt.push(at);
+    const reliable = toNumber(unlock.reliable) === 1;
+    const item = itemsByCatalog.get(`${unlock.gameId}:${unlock.source}`)?.get(unlock.apiName);
+    const percent = item?.globalPercent ?? null;
+    const rounded = percent === null ? null : Math.round(percent * 100) / 100;
+    if (reliable) series.reliable.push([at, rounded]);
+    else series.unreliable.push([at, rounded]);
     if (toNumber(unlock.inSession) === 1) series.inSession += 1;
     seriesByGame.set(unlock.gameId, series);
+
+    if (!reliable || !item || percent === null) continue;
+    const year = new Date(at).getFullYear();
+    const list = featsByYear.get(year) ?? [];
+    const worst = list[list.length - 1];
+    if (
+      worst &&
+      list.length >= STATS_FEATS_PER_YEAR &&
+      (percent > worst.globalPercent || (percent === worst.globalPercent && at >= worst.at))
+    )
+      continue;
+    list.push({
+      year,
+      achievementId: achievementKey(unlock.gameId, unlock.source, unlock.apiName),
+      gameId: unlock.gameId,
+      name: item.displayName,
+      globalPercent: percent,
+      at,
+    });
+    list.sort((a, b) => a.globalPercent - b.globalPercent || a.at - b.at);
+    if (list.length > STATS_FEATS_PER_YEAR) list.pop();
+    featsByYear.set(year, list);
   }
-  const achievements = [...seriesByGame.values()]
-    .map((series) => ({
-      ...series,
-      reliableAt: series.reliableAt.sort((a, b) => a - b),
-      unreliableAt: series.unreliableAt.sort((a, b) => a - b),
-    }))
+  const feats = [...featsByYear.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((year) => featsByYear.get(year) ?? []);
+  const byDate = (a: Dated, b: Dated): number => a[0] - b[0];
+  const achievements = [...seriesByGame.entries()]
+    .map(([gameId, series]): StatsAchievementSeries => {
+      const reliable = series.reliable.sort(byDate);
+      const unreliable = series.unreliable.sort(byDate);
+      return {
+        gameId,
+        reliableAt: reliable.map(([at]) => at),
+        unreliableAt: unreliable.map(([at]) => at),
+        reliablePercent: reliable.map(([, percent]) => percent),
+        unreliablePercent: unreliable.map(([, percent]) => percent),
+        inSession: series.inSession,
+        catalogTotal: catalogTotalByGame.get(gameId) || null,
+      };
+    })
     .sort((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0));
+
+  // Emuladores: uso por (año, dispositivo) y los juegos vivos asignados.
+  const liveGames = new Set(rows.map((row) => row.id));
+  const usageByEmulator = new Map<string, Map<string, StatsEmulatorFact['usage'][number]>>();
+  const gamesByEmulator = new Map<string, Set<string>>();
+  for (const group of emulatorGroups) {
+    if (group.emulatorId === null) continue;
+    const year = Number(group.year);
+    const key = `${year}:${group.deviceId}`;
+    const usage = usageByEmulator.get(group.emulatorId) ?? new Map();
+    const entry = usage.get(key) ?? { year, deviceId: group.deviceId, sessions: 0, seconds: 0 };
+    entry.sessions += toNumber(group.count);
+    entry.seconds += toNumber(group.seconds);
+    usage.set(key, entry);
+    usageByEmulator.set(group.emulatorId, usage);
+    if (group.gameId !== null && liveGames.has(group.gameId)) {
+      const set = gamesByEmulator.get(group.emulatorId) ?? new Set<string>();
+      set.add(group.gameId);
+      gamesByEmulator.set(group.emulatorId, set);
+    }
+  }
+  const emulatorFacts = emulatorRows.map((emulator): StatsEmulatorFact => ({
+    id: emulator.id,
+    name: emulator.name,
+    usage: [...(usageByEmulator.get(emulator.id)?.values() ?? [])].sort(
+      (a, b) => a.year - b.year || (a.deviceId < b.deviceId ? -1 : 1),
+    ),
+    gameIds: [...(gamesByEmulator.get(emulator.id) ?? [])].sort(),
+  }));
 
   const deviceFacts = deviceRows.map((device): StatsDeviceFact => ({
     id: device.id,
@@ -333,6 +523,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
     generatedAt: ctx.now().getTime(),
     games: gameFacts,
     achievements,
+    feats,
     devices: deviceFacts,
+    emulators: emulatorFacts,
   };
 }

@@ -29,11 +29,12 @@ import {
 //   con ese arranque: es lo único que esos cálculos miran de las sesiones.
 // - Una fecha de salida conocida solo por el año no entra (`releaseDate`
 //   null): el retraso de B3 podría errar casi un año y caer en otro tramo.
-// - El Plan: el DTO dice qué juegos ESTÁN en el Plan; los que pasaron a la
-//   biblioteca se reconocen por `promotedAt` (lista de la biblioteca). Un
-//   juego promocionado antes de que existiera ese sello no consta como
-//   promocionado. `plannedAt` real no se usa (el de lo importado es la fecha
-//   de la importación), así que B6 solo enseña el embudo.
+// - El Plan: el DTO dice qué juegos ESTÁN en el Plan y cuáles de la
+//   biblioteca pasaron por él (`fromPlan`: sello de promoción o entrada del
+//   Plan con lápida, que también trae la importación de la 1.x cuando el juego
+//   guardaba su `plan_to_play`). Uno promocionado en la 1.x sin ese evento no
+//   deja rastro y no consta. `plannedAt` real no se usa (el de lo importado es
+//   la fecha de la importación), así que B6 solo enseña el embudo.
 
 /** Una partida de la biblioteca en la forma de los cálculos. */
 export const toInsightPlaythrough = (
@@ -135,38 +136,27 @@ export const upcomingOf = (radar: readonly RadarEntry[]): InsightUpcoming[] =>
       releaseDate: entry.releaseDate?.getTime() ?? null,
     }));
 
-/** Lo mínimo de la lista de la biblioteca que lee B6. */
-export type PromotedEntry = { id: string; promotedAt: Date | null };
-
 /**
- * El Plan, presente y pasado: los juegos que ahora están en él (DTO) y los de
- * la biblioteca con sello de promoción. `plannedAt` va a 0 (no se conoce una
- * fecha real) y `pinnedAt` solo marca Up next: B6 enseña solo el embudo.
+ * El Plan, presente y pasado: los juegos que ahora están en él y los de la
+ * biblioteca que pasaron por él (`fromPlan`: sello de promoción o entrada del
+ * Plan con lápida). `plannedAt` y `promotedAt` van a 0 (B6 no enseña esperas:
+ * solo importa que salieron) y `pinnedAt` solo marca Up next.
  */
-export const planEntriesOf = (
-  insights: StatsInsights,
-  library: readonly PromotedEntry[],
-): InsightPlanEntry[] => {
-  const inLibrary = new Set(libraryGamesOf(insights).map((game) => game.gameId));
-  const entries: InsightPlanEntry[] = insights.games
-    .filter((game) => game.planned)
-    .map((game) => ({
-      gameId: game.gameId,
-      plannedAt: 0,
-      pinnedAt: game.upNext ? insights.generatedAt : null,
-      promotedAt: null,
-    }));
-  for (const game of library) {
-    if (game.promotedAt === null || !inLibrary.has(game.id)) continue;
-    entries.push({
-      gameId: game.id,
-      plannedAt: 0,
-      pinnedAt: null,
-      promotedAt: game.promotedAt.getTime(),
-    });
-  }
-  return entries;
-};
+export const planEntriesOf = (insights: StatsInsights): InsightPlanEntry[] =>
+  insights.games.flatMap((game): InsightPlanEntry[] => {
+    if (game.planned)
+      return [
+        {
+          gameId: game.gameId,
+          plannedAt: 0,
+          pinnedAt: game.upNext ? insights.generatedAt : null,
+          promotedAt: null,
+        },
+      ];
+    if (game.fromPlan)
+      return [{ gameId: game.gameId, plannedAt: 0, pinnedAt: null, promotedAt: 0 }];
+    return [];
+  });
 
 /** Portada y título por juego, para los desgloses. */
 export const gameIndexOf = (insights: StatsInsights): Map<string, StatsGameFacts> =>

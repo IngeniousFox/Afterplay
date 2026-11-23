@@ -29,6 +29,7 @@ const game = (
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: ['RPG'],
   steamTags: [],
   developer: null,

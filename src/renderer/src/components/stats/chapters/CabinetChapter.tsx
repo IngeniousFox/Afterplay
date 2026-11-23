@@ -3,6 +3,7 @@ import { useAchievementsOverview } from '../../../hooks/achievements';
 import { useStatsInsights } from '../../../hooks/stats';
 import { AchievementsShowcase } from '../AchievementsShowcase';
 import { E1AchievementTiming } from '../cards/E1AchievementTiming';
+import { E2AchievementRate } from '../cards/E2AchievementRate';
 import { E3RarestPerYear } from '../cards/E3RarestPerYear';
 import { ChapterSection } from './ChapterSection';
 
@@ -13,13 +14,12 @@ import { ChapterSection } from './ChapterSection';
 //   1. La vitrina actual (fama, rareza, 100 %, casi)   [hecho]
 //   2. E1 «Cuándo caen tus logros»                     [hecho] cards/E1AchievementTiming
 //   3. E3 «La línea de tus hazañas»                    [hecho] cards/E3RarestPerYear
-//   (E2 «Logros por hora», marcada `x`: su cálculo existe (`achievementRate`)
-//   pero necesita el tamaño del catálogo de logros de cada juego, que no está
-//   en el DTO; queda fuera hasta que lo esté.)
+//   La opcional («x» de la propuesta), al final:
+//   4. E2 «Logros por hora»                            [hecho] cards/E2AchievementRate
 //
-// Las series de fechas de desbloqueo (`reliableAt` / `unreliableAt`, por
-// juego) llegan en `useStatsInsights().insights.achievements`; el adaptador
-// está en cards/cabinetAdapter.ts.
+// Las series de desbloqueos (fechas y rareza por juego, tamaño del catálogo)
+// y los candidatos a hazaña de cada año llegan en
+// `useStatsInsights().insights`; el adaptador está en cards/cabinetAdapter.ts.
 
 export const CabinetChapter = ({
   onOpenGame,
@@ -43,13 +43,9 @@ export const CabinetChapter = ({
       {/* 2. E1 */}
       {hasUnlocks && <E1AchievementTiming insights={insights} />}
       {/* 3. E3 */}
-      {hasUnlocks && (
-        <E3RarestPerYear
-          insights={insights}
-          unlockedByYear={data?.unlockedByYear}
-          onOpenGame={onOpenGame}
-        />
-      )}
+      {hasUnlocks && <E3RarestPerYear insights={insights} onOpenGame={onOpenGame} />}
+      {/* 4. E2 */}
+      {hasUnlocks && <E2AchievementRate insights={insights} />}
     </ChapterSection>
   );
 };

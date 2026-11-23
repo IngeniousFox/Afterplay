@@ -49,6 +49,7 @@ const game = (over: Partial<StatsGameFacts> = {}): StatsGameFacts => ({
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: ['Adventure'],
   steamTags: [{ name: 'Detective', votes: 900 }],
   developer: 'Pale Lantern',
@@ -176,12 +177,13 @@ describe('whatDrawsYouAdapter', () => {
     assert.equal(delay.items[0]!.firstPlay.at, day(2020, 5, 2));
   });
 
-  it('el Plan: lo que está en él y lo promocionado con sello, en un embudo anidado', () => {
+  it('el Plan: lo que está en él y lo que pasó por él, en un embudo anidado', () => {
     const insights = insightsOf([
       game({ gameId: 'p-1', planned: true, upNext: true, playthroughs: [] }),
       game({ gameId: 'p-2', planned: true, playthroughs: [] }),
       game({
         gameId: 'l-1',
+        fromPlan: true,
         playthroughs: [
           playthrough({
             id: 'l-1-pt',
@@ -192,15 +194,10 @@ describe('whatDrawsYouAdapter', () => {
           }),
         ],
       }),
-      game({ gameId: 'l-2', playthroughs: [playthrough({ id: 'l-2-pt' })] }),
+      game({ gameId: 'l-2', fromPlan: true, playthroughs: [playthrough({ id: 'l-2-pt' })] }),
       game({ gameId: 'l-3', playthroughs: [playthrough({ id: 'l-3-pt' })] }),
     ]);
-    const entries = planEntriesOf(insights, [
-      { id: 'l-1', promotedAt: new Date(day(2026, 7, 30)) },
-      { id: 'l-2', promotedAt: new Date(day(2026, 7, 31)) },
-      { id: 'l-3', promotedAt: null },
-      { id: 'gone', promotedAt: new Date(day(2026, 7, 31)) },
-    ]);
+    const entries = planEntriesOf(insights);
     assert.deepEqual(
       entries.map((e) => [e.gameId, e.promotedAt !== null, e.pinnedAt !== null]),
       [

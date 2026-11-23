@@ -12,7 +12,6 @@ import { whatIf } from '../../../../../../shared/domain/insights/dh/whatIf';
 import type { GameListItem, RadarGame } from '../../../../../../shared/types';
 import {
   activeForWhatIf,
-  allHistoryRange,
   initialHoursPerWeek,
   recentHoursPerWeek,
   sentenceParts,
@@ -55,6 +54,7 @@ const game = (overrides: Partial<StatsGameFacts> = {}): StatsGameFacts => ({
   coverUrl: null,
   planned: false,
   upNext: false,
+  fromPlan: false,
   genres: ['RPG'],
   steamTags: [],
   developer: null,
@@ -135,12 +135,6 @@ describe('whatsNextAdapter: partidas', () => {
       sessions.map((session) => session.sessionId),
       ['s1'],
     );
-  });
-
-  it('el rango de toda la historia acaba al final de hoy', () => {
-    const range = allHistoryRange(NOW);
-    assert.equal(range.to.getTime(), new Date(2026, 10, 24).getTime());
-    assert.ok(range.from.getTime() < new Date(2000, 0, 1).getTime());
   });
 });
 

@@ -1,4 +1,3 @@
-import type { GameListItem, StateEventSummary } from '../../../../../shared/types';
 import { A2TypicalYear } from '../cards/A2TypicalYear';
 import { A6Eras } from '../cards/A6Eras';
 import { A9ActivityYears } from '../cards/A9ActivityYears';
@@ -23,16 +22,7 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 // adaptan en cards/yourHistoryAdapter.ts. Mientras llegan, el capítulo no
 // pinta nada (en vez de seis líneas de «faltan datos» que luego desaparecen).
 
-export type YourHistoryChapterProps = {
-  // Los pasa la pestaña You; el capítulo ya no los usa desde que F1 sustituyó
-  // al Backlog flow (lee los hechos compartidos de Stats).
-  games?: GameListItem[];
-  plannedGames?: GameListItem[];
-  stateEvents?: StateEventSummary[];
-};
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- props heredados de la pestaña You
-export const YourHistoryChapter = (_props: YourHistoryChapterProps): React.JSX.Element | null => {
+export const YourHistoryChapter = (): React.JSX.Element | null => {
   const data = useYourHistoryData();
   if (!data.ready) return null;
   return (

@@ -8,7 +8,7 @@ import { waitingPurchases } from '../../../../../shared/domain/insights/dh/libra
 import { whatIf } from '../../../../../shared/domain/insights/dh/whatIf';
 import { usePlannedGames } from '../../../hooks/games';
 import { useRadarGames } from '../../../hooks/radar';
-import { useSessionsInRange } from '../../../hooks/sessions';
+import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { C8WillYouFinish } from '../cards/C8WillYouFinish';
 import { F4StillWaiting } from '../cards/F4StillWaiting';
@@ -17,7 +17,6 @@ import { H3WhatIf } from '../cards/H3WhatIf';
 import { WhatsNextSagaReleases } from '../cards/WhatsNextSagaReleases';
 import {
   activeForWhatIf,
-  allHistoryRange,
   lastActivityByGame,
   ratiosForWhatIf,
   recentHoursPerWeek,
@@ -60,11 +59,10 @@ export const WhatsNextChapter = ({
 }: WhatsNextChapterProps): React.JSX.Element | null => {
   // El reloj se lee una vez al montar: es una foto de hoy.
   const [now] = useState(() => Date.now());
-  const [range] = useState(() => allHistoryRange(now));
   const { insights } = useStatsInsights();
   const { data: pinnedPlan = [] } = usePlannedGames();
   const { data: radar = [] } = useRadarGames();
-  const { data: rawSessions = EMPTY_SESSIONS } = useSessionsInRange(range);
+  const { data: rawSessions = EMPTY_SESSIONS } = useAllSessions();
 
   const data = useMemo(() => {
     const covers = new Map(insights.games.map((game) => [game.gameId, game.coverUrl]));
