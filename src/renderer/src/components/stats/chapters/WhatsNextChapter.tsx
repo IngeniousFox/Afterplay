@@ -40,6 +40,12 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //   3. F4 «Lo que compraste y sigue esperando»   [hecho]
 //   4. Próximas entregas de tus sagas (radar_games + B4)   [hecho]
 //
+// Jerarquía: H3 manda (pieza principal, de lado a lado, con las portadas de
+// la cola en la tira). Debajo, C8 sin caja y a lo ancho (fila de portadas con
+// su «8 in 10»); luego F4 y «Everything waiting» en caja, de anchos
+// distintos; y al final las próximas entregas, sin caja, con sus portadas
+// grandes.
+//
 // Las tarjetas sin muestra se reducen a una línea y van al final, juntas,
 // para no dejar una caja punteada estirada al lado de una tarjeta llena.
 
@@ -166,25 +172,19 @@ export const WhatsNextChapter = ({
       description="What waits for you, as possibility rather than debt."
       order={6}
     >
-      {/* 1. H3 y lo que espera */}
-      {(ready.h3 || ready.waiting) && (
+      {/* 1. H3, a lo ancho */}
+      {ready.h3 && h3}
+      {/* 2. C8, la fila de portadas, suelta y a lo ancho */}
+      {ready.c8 && c8}
+      {/* 3. F4 y lo que espera, las dos en caja y de anchos distintos */}
+      {(ready.f4 || ready.waiting) && (
         <ChapterRow layout="wide-narrow">
-          {ready.h3 && h3}
+          {ready.f4 && f4}
           {ready.waiting && waitingCard}
         </ChapterRow>
       )}
-      {/* 2-4. C8, F4 y las próximas entregas */}
-      {(ready.c8 || ready.f4 || ready.releases) && (
-        <ChapterRow
-          layout={
-            [ready.c8, ready.f4, ready.releases].filter(Boolean).length === 3 ? 'thirds' : 'halves'
-          }
-        >
-          {ready.c8 && c8}
-          {ready.f4 && f4}
-          {ready.releases && releases}
-        </ChapterRow>
-      )}
+      {/* 4. Las próximas entregas, sueltas y a lo ancho */}
+      {ready.releases && releases}
       {lines.length > 0 && <div className="flex flex-col gap-2">{lines}</div>}
     </ChapterSection>
   );

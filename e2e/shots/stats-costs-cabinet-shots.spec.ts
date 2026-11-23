@@ -4,6 +4,7 @@ import { _electron, test } from '@playwright/test';
 import { cabinetLibrary, costsLibrary, seedFeats, seedPurchases } from '../costsCabinetFixture';
 import { goTo } from '../fixtures';
 import { createSandbox } from '../sandbox';
+import { seedStatsCovers } from './statsCoverArt';
 
 // CAPTURAS DE «WHAT IT COSTS» Y «THE CABINET» (Stats → You) a 1600 y a 1000 px,
 // con la biblioteca sintética de costsCabinetFixture. Nada personal.
@@ -41,6 +42,7 @@ test('capturas de What it costs y The cabinet', async () => {
       if (page.url().includes('index.html')) window = page;
     }
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    await seedStatsCovers(sandbox, window);
     await window.emulateMedia({ reducedMotion: 'reduce' });
 
     for (const width of [1600, 1000]) {
@@ -56,14 +58,14 @@ test('capturas de What it costs y The cabinet', async () => {
         await heading.evaluate((el) => el.scrollIntoView({ block: 'start' }));
         await window.waitForTimeout(900);
         await window.screenshot({ path: join(OUT, `${chapter}-${width}-1.png`) });
-        // La segunda mitad: en la vitrina, desde la primera tarjeta nueva (E1).
+        // La segunda mitad: en la vitrina, desde la primera tarjeta nueva (E3).
         if (chapter === 'cabinet') {
-          await window
-            .locator('[data-insight="cabinet.achievement-timing"]')
-            .evaluate((el) => el.scrollIntoView({ block: 'start' }));
           await window
             .locator('[data-insight="cabinet.rarest-per-year"][data-insight-state="ready"]')
             .waitFor();
+          await window
+            .locator('[data-insight="cabinet.rarest-per-year"]')
+            .evaluate((el) => el.scrollIntoView({ block: 'start' }));
         } else {
           await window
             .locator('.afterplay-stats-screen')
@@ -72,7 +74,7 @@ test('capturas de What it costs y The cabinet', async () => {
         }
         await window.waitForTimeout(900);
         await window.screenshot({ path: join(OUT, `${chapter}-${width}-2.png`) });
-        // La última de la vitrina: «Achievements per hour» (E2) entera.
+        // La última fila de la vitrina: E2 y E1, enteras.
         if (chapter === 'cabinet') {
           await window
             .locator('[data-insight="cabinet.achievement-rate"]')

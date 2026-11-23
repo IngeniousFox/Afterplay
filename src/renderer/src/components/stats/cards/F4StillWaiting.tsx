@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { F4_MAX_HOURS, type F4Result } from '../../../../../shared/domain/insights/dh/library';
 import { chartGroup, growY, useInView } from '../../fx/chart';
-import { InsightCard, formatShare, plural, useDrilldown } from '../kit';
+import { CoverStrip, InsightCard, formatShare, plural, useDrilldown } from '../kit';
 import { sentenceParts } from './whatsNextAdapter';
 
 // F4 · WHAT YOU BOUGHT AND IS STILL WAITING. Los juegos comprados que no has
@@ -10,8 +10,13 @@ import { sentenceParts } from './whatsNextAdapter';
 // compra. La fecha de alta es la de la importación, así que manda la fecha de
 // la compra (`spend_events`). Posibilidad, no reproche: son juegos que ya
 // tienes listos.
+//
+// Titular corto con lo que lleva esperando el más antiguo, y las portadas de
+// los que más esperan, cada una con su tiempo.
 
 const BAR_AREA_PX = 96;
+/** Portadas de los que más esperan. */
+const OLDEST_COVERS = 5;
 
 const yearsLabel = (days: number): string => {
   const years = days / 365.25;
@@ -65,6 +70,15 @@ export const F4StillWaiting = ({
     <InsightCard
       id="whats-next.still-waiting"
       title="What you bought and is still waiting"
+      // Al lado de «Everything waiting», que es más alta: el cuerpo, centrado.
+      bodyAlign="center"
+      headline={
+        result.oldest ? (
+          <>
+            <b>{(result.oldest.waitingDays / 365.25).toFixed(1)} years</b> on the shelf
+          </>
+        ) : undefined
+      }
       conclusion={sentenceParts(result.sentence, ['verb']).map((part, index) =>
         part.strong ? <b key={index}>{part.text}</b> : <span key={index}>{part.text}</span>,
       )}
@@ -99,17 +113,17 @@ export const F4StillWaiting = ({
       onDrilldown={() => openBucket(null)}
     >
       <div className="flex flex-col gap-3">
-        {result.oldest && (
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <strong className="font-display text-[44px] leading-none font-bold text-phosphor tabular-nums">
-              {(result.oldest.waitingDays / 365.25).toFixed(1)}
-            </strong>
-            <span className="text-body text-bone">years</span>
-            <span className="basis-full text-small text-dust">
-              since you bought {result.oldest.title}, the one waiting longest
-            </span>
-          </div>
-        )}
+        <CoverStrip
+          size="md"
+          max={OLDEST_COVERS}
+          className="gap-x-3"
+          items={result.games.slice(0, OLDEST_COVERS).map((game) => ({
+            gameId: game.gameId,
+            title: game.title,
+            coverUrl: covers.get(game.gameId) ?? null,
+            caption: yearsLabel(game.waitingDays),
+          }))}
+        />
         <div
           ref={observe}
           data-inview={inView || undefined}

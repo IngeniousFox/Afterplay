@@ -1,5 +1,4 @@
-import { Gamepad2 } from 'lucide-react';
-import { useImageSrc } from '../../../hooks/useImageSrc';
+import { GameCover } from '../../GameCover';
 import { InsightCard, plural, useDrilldown, type DrilldownItem } from '../kit';
 import type { UpcomingEntry } from './whatsNextAdapter';
 
@@ -7,6 +6,9 @@ import type { UpcomingEntry } from './whatsNextAdapter';
 // anunciado en sagas de tu biblioteca, con lo que ya llevas de cada saga
 // (B4, `insights/sagas.ts`). Es una noticia, no una tarea: borde punteado
 // como en el Plan, porque estos juegos aún no son tuyos.
+//
+// Sin caja (variant 'bare'): las portadas de los anuncios mandan, grandes,
+// con la fecha debajo.
 
 const VISIBLE_ROWS = 5;
 
@@ -36,25 +38,16 @@ const contextOf = (entry: UpcomingEntry): string => {
   return `${entry.collection} · ${plural(entry.ownedGameIds.length, 'game')} in your library`;
 };
 
-const Cover = ({ url, title }: { url: string | null; title: string }): React.JSX.Element => {
-  const src = useImageSrc(url, 'covers');
-  return (
-    <span className="relative block h-14 w-10.5 flex-none overflow-hidden rounded-sm border border-dashed border-line-strong bg-raised">
-      {src ? (
-        <img
-          src={src}
-          loading="lazy"
-          alt={title}
-          className="h-full w-full object-cover brightness-90"
-        />
-      ) : (
-        <span className="flex h-full w-full items-center justify-center">
-          <Gamepad2 aria-hidden size={16} strokeWidth={1.5} className="text-dust/50" />
-        </span>
-      )}
-    </span>
-  );
-};
+// La portada del anuncio, grande: por GameCover (el cargador con caché local),
+// con borde punteado porque el juego aún no es tuyo. El kit no tiene este
+// tamaño ni el borde punteado, así que lo pone la tarjeta.
+const Cover = ({ url }: { url: string | null }): React.JSX.Element => (
+  <GameCover
+    url={url}
+    className="h-[150px] w-[100px] flex-none overflow-hidden rounded-sm border border-dashed border-line-strong bg-raised"
+    iconSize={22}
+  />
+);
 
 export const WhatsNextSagaReleases = ({
   entries,
@@ -89,6 +82,7 @@ export const WhatsNextSagaReleases = ({
   return (
     <InsightCard
       id="whats-next.saga-releases"
+      variant="bare"
       title="Coming in your series"
       conclusion={
         next ? (
@@ -117,16 +111,18 @@ export const WhatsNextSagaReleases = ({
       }
       drilldownLabel="See your games"
     >
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-wrap gap-x-6 gap-y-6">
         {visible.map((entry) => (
-          <li key={entry.key} className="flex items-center gap-3">
-            <Cover url={entry.coverUrl} title={entry.title} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-body font-semibold text-bone">{entry.title}</span>
-              <span className="block text-small text-dust">{contextOf(entry)}</span>
-            </span>
-            <span className="flex-none rounded-sm border border-dashed border-tube/50 px-2 py-1 text-small font-semibold text-tube tabular-nums">
+          <li key={entry.key} className="flex w-[150px] flex-col items-start gap-2">
+            <Cover url={entry.coverUrl} />
+            <span className="rounded-sm border border-dashed border-tube/50 px-2 py-1 text-small font-semibold text-tube tabular-nums">
               {releaseLabel(entry, now)}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-body font-semibold break-words text-bone">
+                {entry.title}
+              </span>
+              <span className="block text-small text-dust">{contextOf(entry)}</span>
             </span>
           </li>
         ))}

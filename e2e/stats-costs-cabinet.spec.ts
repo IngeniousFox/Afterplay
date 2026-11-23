@@ -50,9 +50,13 @@ test('con datos de sobra, las tarjetas del dinero y de la vitrina salen listas',
       await expect(locator).toHaveAttribute('data-insight-state', 'ready');
     }
 
-    // D1: la mejor compra y su desglose con los juegos.
+    // D1: la pieza principal, con el abanico de €/h de titular, la mejor
+    // compra con su portada y su desglose con los juegos.
     const value = card(window, 'what-it-costs.purchase-value');
-    await expect(value.locator('.afterplay-insight-conclusion')).toContainText('Your best buy was');
+    await expect(value).toHaveAttribute('data-insight-variant', 'feature');
+    await expect(value.locator('.afterplay-insight-headline')).toContainText('an hour');
+    await expect(value.locator('.afterplay-insight-conclusion')).toContainText('an hour has cost');
+    await expect(value.getByRole('region', { name: 'Best value' })).toContainText('Ledger Game');
     await value.getByRole('button', { name: 'See the games' }).click();
     const panel = window.getByRole('dialog');
     await expect(panel.getByText('Ledger Game', { exact: false }).first()).toBeVisible();

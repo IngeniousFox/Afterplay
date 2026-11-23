@@ -5,13 +5,16 @@ import {
   type FinishChance,
   type FinishChances,
 } from '../../../../../shared/domain/insights/survival';
-import { InsightCard, plural, useDrilldown } from '../kit';
+import { CoverThumb, InsightCard, plural, useDrilldown } from '../kit';
 
 // C8 · WILL YOU FINISH IT? De lo que estás jugando ahora, qué tiene pinta de
 // acabar bien: para cada partida en marcha, cuántas veces terminas TÚ las que
 // llegan a ese punto de la historia (C1) y, si lleva semanas parada, cuántas
 // veces vuelves tras un parón así (A4). Con pocos juegos parecidos dice «not
 // sure yet» en vez de dar una cifra.
+//
+// Sin caja (variant 'bare'): una fila de portadas de lo que juegas, cada una
+// con su «8 in 10» debajo.
 
 /** Filas a la vista: las partidas tocadas más recientemente. */
 const VISIBLE_ROWS = 6;
@@ -24,6 +27,15 @@ const VERDICT = {
 } as const;
 
 const inTen = (chance: number): string => `${Math.round(chance * 10)} in 10`;
+
+/** Lo mismo que `whereOf`, en corto para caber bajo la portada. */
+const shortWhereOf = (item: FinishChance): string => {
+  if (item.progress === null) return 'No HLTB time';
+  const where = `${Math.round(item.progress)}% of the story`;
+  if (item.idleDays !== null && item.idleDays >= C8_IDLE_DAYS)
+    return `${where}, ${Math.floor(item.idleDays)} days away`;
+  return where;
+};
 
 const whereOf = (item: FinishChance): string => {
   if (item.progress === null) return 'No HLTB time to measure how far you are';
@@ -91,6 +103,7 @@ export const C8WillYouFinish = ({
   return (
     <InsightCard
       id="whats-next.will-you-finish"
+      variant="bare"
       title="Will you finish it?"
       conclusion={conclusion}
       sample={{
@@ -131,28 +144,38 @@ export const C8WillYouFinish = ({
         })
       }
     >
-      <ul className="afterplay-c8-rows flex flex-col">
+      <ul className="afterplay-c8-rows flex flex-wrap gap-x-5 gap-y-6">
         {visible.map((item) => (
           <li
             key={item.playthroughId}
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-2.5 last:border-b-0"
+            className="flex w-[124px] flex-col items-start gap-2"
             data-verdict={item.verdict}
           >
-            <span className={cn('size-2.5 rounded-full', VERDICT[item.verdict].dot)} aria-hidden />
-            <span className="min-w-0">
-              <span className="block text-body font-semibold text-bone">{item.title}</span>
-              <span className="block text-small text-dust">{whereOf(item)}</span>
-            </span>
-            <span className="text-right">
+            <CoverThumb
+              item={{ title: item.title, coverUrl: covers.get(item.gameId) ?? null }}
+              size="lg"
+              className={cn(item.chance === null && 'opacity-60')}
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
               <span
                 className={cn(
-                  'block font-display text-[22px] leading-none font-bold tabular-nums',
+                  'font-display text-[30px] leading-none font-bold tabular-nums',
                   item.chance === null ? 'text-dust' : 'text-bone',
                 )}
               >
                 {item.chance !== null ? inTen(item.chance) : '?'}
               </span>
-              <span className="block text-micro text-dust">{VERDICT[item.verdict].label}</span>
+              <span className="flex items-center gap-1.5 text-small text-dust">
+                <span
+                  className={cn('size-2 flex-none rounded-full', VERDICT[item.verdict].dot)}
+                  aria-hidden
+                />
+                {VERDICT[item.verdict].label}
+              </span>
+              <span className="mt-1 text-small font-semibold break-words text-bone">
+                {item.title}
+              </span>
+              <span className="text-micro text-dust">{shortWhereOf(item)}</span>
             </span>
           </li>
         ))}

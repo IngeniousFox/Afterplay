@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test } from '@playwright/test';
 import { goTo, launchAfterplay } from '../fixtures';
 import { whatsNextCompareSeed } from '../whatsNextCompareSeed';
+import { seedStatsCovers } from './statsCoverArt';
 
 // CAPTURAS DE YOU › WHAT'S NEXT Y DE COMPARE a 1600 y a 1000 px, con la
 // biblioteca sintética de e2e/whatsNextCompareSeed.ts. Nada personal.
@@ -18,6 +19,7 @@ test("capturas de What's next y Compare", async () => {
   mkdirSync(OUT, { recursive: true });
   const { app, window, sandbox } = await launchAfterplay(whatsNextCompareSeed());
   try {
+    await seedStatsCovers(sandbox, window);
     await window.emulateMedia({ reducedMotion: 'reduce' });
     for (const width of [1600, 1000]) {
       await app.evaluate(({ BrowserWindow }, size) => {

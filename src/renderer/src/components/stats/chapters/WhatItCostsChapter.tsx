@@ -18,6 +18,11 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //   (D3, gasto dentro del juego, no está en este capítulo: es de Overview.)
 //
 // El DTO pasa a las entradas de los cálculos en cards/whatItCostsAdapter.ts.
+//
+// Jerarquía: D1 manda (pieza principal, de lado a lado, con las portadas de
+// las mejores y peores compras). Debajo, el calendario (gráfica con ejes, en
+// caja) junto a B7, una cifra suelta sin caja; y al final D2, el mosaico de
+// portadas apagadas con la cifra encima, también sin caja.
 
 export const WhatItCostsChapter = (): React.JSX.Element | null => {
   const { insights } = useStatsInsights();
@@ -31,14 +36,15 @@ export const WhatItCostsChapter = (): React.JSX.Element | null => {
     >
       {/* 1. D1, la estrella, a lo ancho */}
       {show && <D1PurchaseValue insights={insights} />}
-      {/* 2-4. B7, D2 y D4 */}
+      {/* 4 y 2. D4 en caja y B7 suelto al lado */}
       {show && (
-        <ChapterRow layout="thirds">
-          <B7PurchaseToPlay insights={insights} />
-          <D2DroppedMoney insights={insights} />
+        <ChapterRow layout="wide-narrow" className="items-start">
           <D4PurchaseCalendar insights={insights} />
+          <B7PurchaseToPlay insights={insights} />
         </ChapterRow>
       )}
+      {/* 3. D2, el mosaico, a lo ancho */}
+      {show && <D2DroppedMoney insights={insights} />}
     </ChapterSection>
   );
 };

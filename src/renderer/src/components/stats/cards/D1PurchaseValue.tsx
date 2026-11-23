@@ -7,10 +7,10 @@ import {
 } from '../../../../../shared/domain/insights/dh/money';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
+import { CoverThumb } from '../kit/CoverStrip';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHours, formatMoney, formatNumber } from '../kit/format';
-import { SentenceText } from './costsCabinetText';
 import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './whatItCostsAdapter';
 
 // D1 «EL VALOR DE CADA COMPRA» (estrella del capítulo): cada juego con gasto y
@@ -62,7 +62,9 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
   const points = [...result.points].sort(
     (a, b) => Number(marked.has(a.gameId)) - Number(marked.has(b.gameId)),
   );
-  const shown = hovered ?? best;
+  // Sin puntero encima, la cabecera no repite la mejor compra (ya tiene su
+  // portada al lado): explica cómo leer la nube.
+  const shown = hovered;
 
   // Cada diagonal €/h: horas = gasto / tarifa. Se recorta al área.
   const diagonals = result.diagonals.map((rate) => {
@@ -91,9 +93,7 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
         {shown ? (
           <>
             <div className="min-w-0">
-              <span className="block text-micro font-semibold text-dust">
-                {hovered ? 'Inspecting' : 'Best value'}
-              </span>
+              <span className="block text-micro font-semibold text-dust">Inspecting</span>
               <strong className="block text-small font-semibold break-words text-bone">
                 {shown.title}
               </strong>
@@ -107,7 +107,12 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
               </small>
             </div>
           </>
-        ) : null}
+        ) : (
+          <span className="text-small text-dust">
+            Each dot is a game; the dashed lines mark constant cost per hour. Point at one to see
+            it.
+          </span>
+        )}
       </div>
       <div
         ref={observe}
@@ -233,34 +238,68 @@ const Scatter = ({ result }: { result: D1Result }): React.JSX.Element => {
   );
 };
 
-const ValueList = ({
+// Las mejores compras por hora y las más caras: la primera con su portada
+// grande y la cifra €/h en la tipografía de cifras; las dos siguientes, en
+// pequeño debajo. Las portadas van por CoverThumb (GameCover).
+const ValuePodium = ({
   title,
   points,
   tone,
+  covers,
 }: {
   title: string;
   points: readonly D1Point[];
   tone: 'success' | 'live';
-}): React.JSX.Element => (
-  <div className="min-w-0">
-    <h4 className="text-small font-semibold text-dust">{title}</h4>
-    <ol className="mt-2 flex flex-col gap-1.5">
-      {points.map((point) => (
-        <li key={point.gameId} className="flex min-w-0 items-baseline justify-between gap-3">
-          <span className="min-w-0 text-body break-words text-bone">{point.title}</span>
-          <span
+  covers: ReadonlyMap<string, string | null>;
+}): React.JSX.Element | null => {
+  const [lead, ...rest] = points;
+  if (!lead) return null;
+  const toneClass = tone === 'success' ? 'text-success' : 'text-live';
+  return (
+    <section aria-label={title} className="min-w-0">
+      <h4 className="text-small font-semibold text-dust">{title}</h4>
+      <div className="mt-2 flex min-w-0 items-end gap-3.5">
+        <CoverThumb
+          item={{ title: lead.title, coverUrl: covers.get(lead.gameId) ?? null }}
+          size="md"
+        />
+        <div className="min-w-0 pb-0.5">
+          <strong
             className={cn(
-              'flex-none text-small font-semibold tabular-nums',
-              tone === 'success' ? 'text-success' : 'text-live',
+              'block font-display text-[34px] leading-none font-bold tabular-nums',
+              toneClass,
             )}
           >
-            {formatMoney(point.costPerHour)}/h
+            {formatMoney(lead.costPerHour)}
+            <span className="text-[20px]">/h</span>
+          </strong>
+          <span className="mt-1.5 block text-body font-semibold break-words text-bone">
+            {lead.title}
           </span>
-        </li>
-      ))}
-    </ol>
-  </div>
-);
+          <span className="block text-small text-dust tabular-nums">
+            {formatMoney(lead.spend)} over {formatHours(lead.hours)}
+          </span>
+        </div>
+      </div>
+      {rest.length > 0 && (
+        <ol className="mt-3 flex flex-col gap-1.5">
+          {rest.map((point) => (
+            <li key={point.gameId} className="flex min-w-0 items-center gap-2.5">
+              <CoverThumb
+                item={{ title: point.title, coverUrl: covers.get(point.gameId) ?? null }}
+                size="xs"
+              />
+              <span className="min-w-0 flex-1 text-small break-words text-bone">{point.title}</span>
+              <span className={cn('flex-none text-small font-semibold tabular-nums', toneClass)}>
+                {formatMoney(point.costPerHour)}/h
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+};
 
 export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): React.JSX.Element => {
   const drilldown = useDrilldown();
@@ -272,6 +311,10 @@ export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): Reac
       games: gamesById(insights),
     }),
     [insights],
+  );
+  const covers = useMemo(
+    () => new Map([...games].map(([gameId, game]) => [gameId, game.coverUrl])),
+    [games],
   );
 
   const openDrilldown = (): void =>
@@ -290,11 +333,32 @@ export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): Reac
         })),
     });
 
+  const best = result.bestValue[0];
+  const priciest = result.mostExpensive[0];
+
   return (
     <InsightCard
       id="what-it-costs.purchase-value"
+      variant="feature"
       title="The value of each purchase"
-      conclusion={<SentenceText sentence={result.sentence} plain={['title']} />}
+      // Titular: el abanico de lo que costó una hora, de la mejor compra a la
+      // más cara. La frase de apoyo dice el precio medio de todas.
+      headline={
+        best && priciest ? (
+          <>
+            <b>{formatMoney(best.costPerHour)}</b> to <b>{formatMoney(priciest.costPerHour)}</b> an
+            hour
+          </>
+        ) : undefined
+      }
+      conclusion={
+        result.overallCostPerHour !== null ? (
+          <>
+            Across {formatNumber(result.n)} games, an hour has cost{' '}
+            <b>{formatMoney(result.overallCostPerHour)}</b> overall.
+          </>
+        ) : undefined
+      }
       sample={{
         n: result.n,
         unit: 'game with spending and hours',
@@ -311,23 +375,21 @@ export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): Reac
         ],
       }}
       onDrilldown={openDrilldown}
-      aside={
-        result.overallCostPerHour !== null ? (
-          <span>
-            Overall{' '}
-            <b className="font-semibold text-bone">{formatMoney(result.overallCostPerHour)}/h</b>
-          </span>
-        ) : undefined
-      }
     >
-      <div className="grid gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]">
+      <div className="grid gap-x-10 gap-y-6 min-[1180px]:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
         <Scatter result={result} />
-        <div className="grid content-start gap-5 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-1 min-[1180px]:pt-12">
-          <ValueList title="Best value" points={result.bestValue.slice(0, 3)} tone="success" />
-          <ValueList
+        <div className="grid content-start gap-x-8 gap-y-7 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-1">
+          <ValuePodium
+            title="Best value"
+            points={result.bestValue.slice(0, 3)}
+            tone="success"
+            covers={covers}
+          />
+          <ValuePodium
             title="Priciest per hour"
             points={result.mostExpensive.slice(0, 3)}
             tone="live"
+            covers={covers}
           />
           {result.unplayed.gameIds.length > 0 && (
             <p className="col-span-full text-small text-dust">

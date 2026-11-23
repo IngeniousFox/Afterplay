@@ -2,7 +2,14 @@ import { cn } from '@/lib/utils';
 import type { GameListItem } from '../../../../../shared/types';
 import { PACE_WINDOW_DAYS } from '../../../../../shared/domain/sessionStats';
 import { chartGroup, growX, useInView } from '../../fx/chart';
-import { InsightCard, formatHours, formatWholeHours, plural, useDrilldown } from '../kit';
+import {
+  CoverThumb,
+  InsightCard,
+  formatHours,
+  formatWholeHours,
+  plural,
+  useDrilldown,
+} from '../kit';
 import { humanizeWeeks, type WaitingSummary } from './whatsNextAdapter';
 
 // LO QUE ESPERA: la previsión de «Backlog debt» resumida junto al simulador
@@ -204,7 +211,8 @@ export const H3WaitingSummary = ({
             <span className="text-small font-semibold text-bone">The biggest ones waiting</span>
             <ul className="flex flex-col divide-y divide-line">
               {biggest.map((game) => (
-                <li key={game.id} className="flex min-w-0 items-baseline gap-3 py-1.5">
+                <li key={game.id} className="flex min-w-0 items-center gap-3 py-1.5">
+                  <CoverThumb item={game} size="xs" />
                   <span className="min-w-0 flex-1 text-small break-words text-bone">
                     {game.title}
                   </span>
