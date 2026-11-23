@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { endlessGames, F5_MIN_GAMES } from '../../../../../shared/domain/insights/dh';
-import { chartGroup, growX, growY, useInView } from '../../fx/chart';
+import { chartGroup, growY, useInView } from '../../fx/chart';
 import { GlowText } from '../../fx/GlowText';
 import { Ticker } from '../../fx/Ticker';
 import { InsightCard } from '../kit/InsightCard';
@@ -9,13 +9,16 @@ import { useDrilldown } from '../kit/drilldown';
 import { formatNumber, formatWholeHours } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { drilldownItemsOf } from './yourHistoryAdapter';
-import { TemplateSentence } from './YourHistorySentence';
+import { CoverArt } from './yourHistoryCovers';
+
 import { type YourHistoryData } from './yourHistoryData';
 
 // F5 «Your endless games»: cuánto de tu tiempo va a juegos que no se acaban,
 // los que más pesan y a cuántos vuelves cada año. Horas registradas (medidas
 // + a mano, dichas por separado en «How it's calculated»): es una cuota de un
 // total, no una gráfica temporal. Ver shared/domain/insights/dh/library.ts.
+// Sin caja (`variant="bare"`): la cuota en grande con su frase debajo, los
+// juegos que más pesan por su portada (no barras) y las vueltas por año.
 
 export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
   const drilldown = useDrilldown();
@@ -25,7 +28,6 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
     [data.dhPlaythroughs, data.dhSessions, data.dhAchievements],
   );
   const share = result.hoursShare ?? 0;
-  const topHours = result.top[0]?.hours ?? 0;
   // Un año por barra, del primero al último, con los años sin vuelta a cero.
   const returns = (() => {
     const list = result.returnsByYear;
@@ -62,12 +64,13 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
     });
 
   const s = result.sentence;
+  const coverOf = (gameId: string): string | null => data.games.get(gameId)?.coverUrl ?? null;
 
   return (
     <InsightCard
       id="your-history.endless"
       title="Your endless games"
-      conclusion={<TemplateSentence template={s.template} values={s.values} />}
+      variant="bare"
       sample={{ n: result.endlessCount, unit: 'endless game', min: F5_MIN_GAMES }}
       empty={result.totalHours <= 0}
       howCalculated={{
@@ -81,104 +84,118 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
       }}
       onDrilldown={result.endlessCount > 0 ? openAll : undefined}
     >
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <GlowText className="font-display text-stat leading-none font-bold text-phosphor">
-          <Ticker value={Math.round(share * 100)} format={(v) => `${Math.round(v)}%`} />
-        </GlowText>
-        <span className="max-w-[26ch] text-body text-dust">
-          <b className="font-semibold text-bone">{formatWholeHours(result.endlessHours)}</b> of your{' '}
-          {formatWholeHours(result.totalHours)}, measured and logged by hand
-        </span>
-      </div>
+      {/* Columnas según el ancho de la pieza, no de la ventana. */}
+      <div className="@container">
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn(
+            'grid items-end gap-x-10 gap-y-7',
+            '@min-[760px]:grid-cols-[auto_minmax(0,1fr)] @min-[1100px]:grid-cols-[auto_minmax(0,1fr)_minmax(0,420px)]',
+            chartGroup,
+          )}
+        >
+          {/* La cifra, suelta sobre el fondo, con su frase debajo. */}
+          <div className="max-w-[300px]">
+            <GlowText className="block font-display text-hero leading-none font-bold text-phosphor">
+              <Ticker value={Math.round(share * 100)} format={(v) => `${Math.round(v)}%`} />
+            </GlowText>
+            <p className="mt-2 text-lead text-bone">
+              of your hours go to <b className="font-semibold text-phosphor">{s.values.count}</b>.
+            </p>
+            <p className="mt-1 text-small text-dust">
+              <b className="font-semibold text-bone">{formatWholeHours(result.endlessHours)}</b> of
+              your {formatWholeHours(result.totalHours)}, measured and logged by hand
+            </p>
+          </div>
 
-      <div
-        ref={observe}
-        data-inview={inView || undefined}
-        className={cn('mt-5 flex flex-col gap-4', chartGroup)}
-      >
-        <ol className="flex flex-col gap-2" aria-label="Endless games with the most hours">
-          {result.top.map((game, index) => (
-            <li
-              key={game.gameId}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1"
-            >
-              <span className="min-w-0 text-body break-words text-bone">{game.title}</span>
-              <span className="text-small font-semibold text-bone tabular-nums">
-                {formatWholeHours(game.hours)}
-              </span>
-              <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-inset">
+          {/* Los que más pesan, por su portada. */}
+          <ol
+            className="flex flex-wrap items-end gap-x-4 gap-y-4"
+            aria-label="Endless games with the most hours"
+          >
+            {result.top.map((game, index) => (
+              <li key={game.gameId} className={index === 0 ? 'w-[120px]' : 'w-[92px]'}>
+                <CoverArt
+                  url={coverOf(game.gameId)}
+                  title={game.title}
+                  className={
+                    index === 0 ? 'h-[180px] w-[120px] border-phosphor/60' : 'h-[138px] w-[92px]'
+                  }
+                  iconSize={index === 0 ? 24 : 18}
+                />
                 <span
                   className={cn(
-                    'block h-full rounded-full',
-                    index === 0 ? 'bg-phosphor shadow-glow-bar' : 'bg-phosphor/55',
-                    growX,
-                  )}
-                  style={{
-                    width: `${topHours > 0 ? Math.max(3, (game.hours / topHours) * 100) : 0}%`,
-                    animationDelay: `${index * 50}ms`,
-                  }}
-                />
-              </span>
-            </li>
-          ))}
-        </ol>
-
-        {returns.filter((r) => r.count > 0).length >= 2 && (
-          <div>
-            <p className="text-small text-dust">
-              Endless games you came back to, per year
-              {result.averageReturnsPerYear !== null && (
-                <>
-                  {' '}
-                  · about{' '}
-                  <b className="font-semibold text-bone">
-                    {formatNumber(result.averageReturnsPerYear)}
-                  </b>{' '}
-                  a year
-                </>
-              )}
-            </p>
-            <div className="mt-2 flex h-16 items-end gap-1 border-b border-line-strong">
-              {returns.map((r, index) => (
-                <button
-                  key={r.year}
-                  type="button"
-                  onClick={() => openYear(r.year, r.gameIds)}
-                  disabled={r.count === 0}
-                  aria-label={`${r.year}: ${plural(r.count, 'endless game')}. See the games`}
-                  className={cn(
-                    'group/bar relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-xs outline-hidden',
-                    'transition-colors duration-150 enabled:hover:bg-raised/60',
-                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                    'mt-1.5 block font-display leading-none font-bold tabular-nums',
+                    index === 0 ? 'text-[24px] text-phosphor' : 'text-[18px] text-bone',
                   )}
                 >
-                  <span
-                    className={cn(
-                      'block w-[70%] max-w-6 rounded-t-[2px] bg-tube/60 group-hover/bar:bg-tube',
-                      growY,
-                    )}
-                    style={{
-                      height: `${maxReturns > 0 && r.count > 0 ? Math.max(6, (r.count / maxReturns) * 100) : 0}%`,
-                      animationDelay: `${index * 40}ms`,
-                    }}
-                  />
-                </button>
-              ))}
-            </div>
-            <div className="mt-1 flex gap-1 text-micro text-dust tabular-nums" aria-hidden>
-              {returns.map((r, index) => (
-                <span key={r.year} className="min-w-0 flex-1 text-center">
-                  {index === 0 ||
-                  index === returns.length - 1 ||
-                  returns.length <= 14 ||
-                  index % 2 === 0
-                    ? `'${String(r.year).slice(2)}`
-                    : ''}
+                  {formatWholeHours(game.hours)}
                 </span>
-              ))}
+                <span className="mt-0.5 block text-micro leading-snug break-words text-dust">
+                  {game.title}
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          {returns.filter((r) => r.count > 0).length >= 2 && (
+            <div className="max-w-[560px] @min-[760px]:col-start-2 @min-[1100px]:col-start-auto">
+              <p className="text-small text-dust">
+                Endless games you came back to, per year
+                {result.averageReturnsPerYear !== null && (
+                  <>
+                    {' '}
+                    · about{' '}
+                    <b className="font-semibold text-bone">
+                      {s.values.avg ?? formatNumber(result.averageReturnsPerYear)}
+                    </b>{' '}
+                    a year
+                  </>
+                )}
+              </p>
+              <div className="mt-2 flex h-16 items-end gap-1 border-b border-line-strong">
+                {returns.map((r, index) => (
+                  <button
+                    key={r.year}
+                    type="button"
+                    onClick={() => openYear(r.year, r.gameIds)}
+                    disabled={r.count === 0}
+                    aria-label={`${r.year}: ${plural(r.count, 'endless game')}. See the games`}
+                    className={cn(
+                      'group/bar relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-xs outline-hidden',
+                      'transition-colors duration-150 enabled:hover:bg-raised/60',
+                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'block w-[70%] max-w-6 rounded-t-[2px] bg-tube/60 group-hover/bar:bg-tube',
+                        growY,
+                      )}
+                      style={{
+                        height: `${maxReturns > 0 && r.count > 0 ? Math.max(6, (r.count / maxReturns) * 100) : 0}%`,
+                        animationDelay: `${index * 40}ms`,
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1 flex gap-1 text-micro text-dust tabular-nums" aria-hidden>
+                {returns.map((r, index) => (
+                  <span key={r.year} className="min-w-0 flex-1 text-center">
+                    {index === 0 ||
+                    index === returns.length - 1 ||
+                    returns.length <= 14 ||
+                    index % 2 === 0
+                      ? `'${String(r.year).slice(2)}`
+                      : ''}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </InsightCard>
   );

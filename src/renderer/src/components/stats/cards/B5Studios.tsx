@@ -8,16 +8,22 @@ import {
 } from '../../../../../shared/domain/insights';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { InsightCard, formatHours, formatWholeHours, plural, useDrilldown } from '../kit';
-import { HBarList } from './whatDrawsYouBars';
+import { cn } from '@/lib/utils';
+import { focusRing } from '../../shell/controls';
 import { gameIndexOf, playthroughsOf } from './whatDrawsYouAdapter';
+import { CoverArt } from './yourHistoryCovers';
 
 // B5 «Your studios»: de qué desarrolladoras te fías. Horas por estudio (total)
 // y su tasa de terminados sin endless, solo con partidas cerradas
 // suficientes. Cálculo: insights/studios.ts.
+// Cada estudio, con las portadas de sus juegos más jugados en baraja (no una
+// barra): la cifra de horas al lado.
 
 const ID = 'what-draws-you.studios';
 const TITLE = 'Your studios';
 const VISIBLE = 6;
+/** Portadas por estudio: sus juegos con más horas. */
+const COVERS = 4;
 
 const rateLine = (studio: Studio): string =>
   studio.rate.enough
@@ -58,11 +64,15 @@ export const B5Studios = ({ insights }: { insights: StatsInsights }): React.JSX.
       )}
     </>
   ) : undefined;
-  const maxHours = Math.max(0, ...result.studios.map((studio) => studio.hours));
+  const hours = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const pt of playthroughs) map.set(pt.gameId, (map.get(pt.gameId) ?? 0) + pt.hours);
+    return map;
+  }, [playthroughs]);
+  const topGames = (studio: Studio): string[] =>
+    [...studio.gameIds].sort((a, b) => (hours.get(b) ?? 0) - (hours.get(a) ?? 0)).slice(0, COVERS);
 
   const open = (list: readonly Studio[], title: string): void => {
-    const hours = new Map<string, number>();
-    for (const pt of playthroughs) hours.set(pt.gameId, (hours.get(pt.gameId) ?? 0) + pt.hours);
     drilldown.open({
       title,
       subtitle: 'Games by studio, with their total hours',
@@ -113,26 +123,58 @@ export const B5Studios = ({ insights }: { insights: StatsInsights }): React.JSX.
       }}
       onDrilldown={() => open(result.studios, 'Your studios')}
     >
-      <HBarList
-        labelWidthClass="w-[38%]"
-        bars={result.studios.slice(0, VISIBLE).map((studio) => ({
-          key: studio.developer,
-          label: (
-            <button
-              type="button"
-              onClick={() => open([studio], studio.developer)}
-              className="rounded-sm text-left break-words outline-hidden transition-colors duration-150 hover:text-phosphor focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
-            >
-              {studio.developer}
-            </button>
-          ),
-          detail: rateLine(studio),
-          fraction: maxHours > 0 ? studio.hours / maxHours : 0,
-          value: formatWholeHours(studio.hours),
-          tone: studio.rate.enough && studio.rate.completed === 0 ? 'dust' : 'phosphor',
-          ariaLabel: `${studio.developer}: ${formatWholeHours(studio.hours)}, ${rateLine(studio)}`,
-        }))}
-      />
+      <ul className="grid gap-x-8 gap-y-1 min-[620px]:grid-cols-2">
+        {result.studios.slice(0, VISIBLE).map((studio) => {
+          const cold = studio.rate.enough && studio.rate.completed === 0;
+          return (
+            <li key={studio.developer} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => open([studio], studio.developer)}
+                aria-label={`${studio.developer}: ${formatWholeHours(studio.hours)}, ${rateLine(studio)}. See the games`}
+                className={cn(
+                  'group/studio flex w-full min-w-0 items-center gap-4 rounded-sm px-1 py-2.5 text-left',
+                  'transition-colors duration-150 hover:bg-raised/60',
+                  focusRing,
+                )}
+              >
+                <span className="flex flex-none items-end [&>*+*]:-ml-5">
+                  {topGames(studio).map((gameId, position) => (
+                    <CoverArt
+                      key={gameId}
+                      url={index.get(gameId)?.coverUrl ?? null}
+                      title={index.get(gameId)?.title ?? gameId}
+                      className={cn(
+                        'h-[78px] w-[52px] border-cabinet',
+                        // La más jugada, arriba de la baraja.
+                        ['relative z-[4]', 'relative z-[3]', 'relative z-[2]', 'relative z-[1]'][
+                          position
+                        ],
+                        cold && 'grayscale',
+                      )}
+                      iconSize={14}
+                    />
+                  ))}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body font-semibold break-words text-bone transition-colors duration-150 group-hover/studio:text-phosphor">
+                    {studio.developer}
+                  </span>
+                  <span className="block text-micro text-dust">{rateLine(studio)}</span>
+                </span>
+                <span
+                  className={cn(
+                    'flex-none font-display text-[22px] leading-none font-bold tabular-nums',
+                    cold ? 'text-dust' : 'text-phosphor',
+                  )}
+                >
+                  {formatWholeHours(studio.hours)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </InsightCard>
   );
 };

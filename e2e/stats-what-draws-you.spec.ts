@@ -2,18 +2,18 @@ import type { Page } from '@playwright/test';
 import { expect, goTo, launchAfterplay, test, type LaunchedApp } from './fixtures';
 import { tinyLibrary, whatDrawsYouAfterSeed, whatDrawsYouLibrary } from './whatDrawsYouFixture';
 
-// STATS › YOU › «WHAT DRAWS YOU»: las seis tarjetas del capítulo (B3, B2, B8,
-// B4 y, al final, B6 y B5) salen listas con una biblioteca sintética
+// STATS › YOU › «WHAT DRAWS YOU»: las seis tarjetas del capítulo (B4, que
+// manda, B3, B2, B8 y, al final, B5 y B6) salen listas con una biblioteca sintética
 // suficiente, y se reducen a una línea sin datos. B6 (solo el embudo del
 // Plan) no aparece si nada ha salido nunca del Plan: decisión del usuario.
 
 const CARDS = [
+  'what-draws-you.sagas',
   'what-draws-you.release-delay',
   'what-draws-you.critics',
   'what-draws-you.taste-over-time',
-  'what-draws-you.sagas',
-  'what-draws-you.plan-funnel',
   'what-draws-you.studios',
+  'what-draws-you.plan-funnel',
 ];
 
 const openChapter = async (page: Page): Promise<void> => {

@@ -8,19 +8,20 @@ import {
   type EraSegment,
 } from '../../../../../shared/domain/insights';
 import { chartGroup, growX, useInView } from '../../fx/chart';
-import { GlowText } from '../../fx/GlowText';
-import { Ticker } from '../../fx/Ticker';
 import { focusRing } from '../../shell/controls';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatShare } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { drilldownItemsOf } from './yourHistoryAdapter';
+import { CoverArt, CoverFill } from './yourHistoryCovers';
 import { monthRangeLabel, type YourHistoryData } from './yourHistoryData';
 
-// A6 «Your eras»: qué juego ha mandado en cada época. La estrella del
-// capítulo: una tira de todo el historial, un tramo por juego dominante, con
-// la era que miras (o la más larga) leída encima y las más largas debajo.
+// A6 «Your eras»: qué juego ha mandado en cada época. La pieza principal del
+// capítulo (`variant="feature"`): una tira de todo el historial en la que
+// cada era se rellena con la portada de su juego, la era que miras (o la más
+// larga) leída encima con su carátula y, debajo, las más largas como fila de
+// portadas.
 //
 // Reconstruido de las fechas de las partidas (horas repartidas entre inicio y
 // fin); los meses con sesiones medidas se deciden solo con sus sesiones y
@@ -40,6 +41,9 @@ const ERA_FILLS = [
 ] as const;
 
 const TOP_ERAS = 5;
+
+const coverOf = (data: YourHistoryData, gameId: string | null): string | null =>
+  gameId ? (data.games.get(gameId)?.coverUrl ?? null) : null;
 
 type Tone = { fill: string };
 
@@ -157,12 +161,21 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
     <InsightCard
       id="your-history.eras"
       title="Your eras"
+      variant="feature"
+      headline={
+        longest ? (
+          <>
+            <b>{longest.title ?? 'One game'}</b> held {plural(longest.months, 'month')}
+          </>
+        ) : (
+          <>Your time, spread thin</>
+        )
+      }
       conclusion={
         longest ? (
           <>
-            <b>{plural(eraCount, 'era')}</b> since {firstYear}. The longest:{' '}
-            <b>{longest.title ?? 'one game'}</b>, {plural(longest.months, 'month')} in a row as your
-            main game.
+            The longest of <b>{plural(eraCount, 'era')}</b> since {firstYear}: months in a row in
+            which one game was your main game.
           </>
         ) : (
           <>No game has ruled two months in a row since {firstYear}: you spread your time.</>
@@ -185,33 +198,33 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
       }}
       onDrilldown={eraCount > 0 ? openAll : undefined}
       drilldownLabel="See the eras"
-      aside={
-        <span className="inline-flex items-baseline gap-1.5">
-          <GlowText className="font-display text-[28px] leading-none font-bold text-phosphor">
-            <Ticker value={eraCount} />
-          </GlowText>
-          <span>{eraCount === 1 ? 'era' : 'eras'}</span>
-        </span>
-      }
     >
       <div
-        className={cn(
-          'afterplay-eras-readout flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5',
-        )}
+        className="afterplay-eras-readout flex min-h-16 flex-wrap items-end justify-between gap-x-4 gap-y-2"
         aria-live="polite"
       >
         {shown && (
           <>
-            <div className="min-w-0">
-              <span className="block text-micro font-semibold text-dust">
-                {activeIndex === null ? 'Longest era' : 'Inspecting'}
-              </span>
-              <strong className="block text-[18px] leading-tight font-semibold break-words text-bone">
-                {segmentLabel(shown)}
-              </strong>
+            <div className="flex min-w-0 items-end gap-3">
+              {shown.kind === 'game' && (
+                <CoverArt
+                  url={coverOf(data, shown.gameId)}
+                  title={segmentLabel(shown)}
+                  className="h-16 w-[43px]"
+                  iconSize={14}
+                />
+              )}
+              <div className="min-w-0">
+                <span className="block text-micro font-semibold text-dust">
+                  {activeIndex === null ? 'Longest era' : 'Inspecting'}
+                </span>
+                <strong className="block text-[18px] leading-tight font-semibold break-words text-bone">
+                  {segmentLabel(shown)}
+                </strong>
+              </div>
             </div>
             <div className="text-right">
-              <strong className="block font-display text-[20px] leading-none font-bold text-phosphor tabular-nums">
+              <strong className="block font-display text-[22px] leading-none font-bold text-phosphor tabular-nums">
                 {plural(shown.months, 'month')}
               </strong>
               <small className="mt-0.5 block text-micro text-dust">
@@ -226,13 +239,13 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
       <div
         ref={observe}
         data-inview={inView || undefined}
-        className={cn('afterplay-eras-stage relative mt-5', chartGroup)}
+        className={cn('afterplay-eras-stage relative mt-4', chartGroup)}
       >
         <div
           role="list"
           aria-label="Your eras, one stretch per main game"
           className={cn(
-            'afterplay-eras-strip flex h-14 w-full gap-px overflow-hidden rounded-sm',
+            'afterplay-eras-strip flex h-24 w-full gap-px overflow-hidden rounded-sm max-[1179px]:h-20',
             growX,
           )}
         >
@@ -258,8 +271,8 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                 onBlur={() => setActiveIndex(null)}
                 onClick={() => interactive && openEra(segment)}
                 className={cn(
-                  'afterplay-eras-segment relative h-full min-w-px outline-hidden',
-                  'transition-[filter,opacity,box-shadow] duration-150 motion-reduce:transition-none',
+                  'afterplay-eras-segment relative h-full min-w-px overflow-hidden outline-hidden',
+                  'transition-[filter,opacity] duration-150 motion-reduce:transition-none',
                   'focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
                   segment.kind === 'game' &&
                     (isEra ? (tone?.fill ?? 'bg-[#3d7a57]') : 'bg-bone/25'),
@@ -267,11 +280,23 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                   segment.kind === 'empty' && 'cursor-default bg-inset',
                   interactive && 'cursor-pointer hover:brightness-125',
                   activeIndex !== null && !active && interactive && 'opacity-55',
-                  active &&
-                    interactive &&
-                    'z-[1] brightness-125 shadow-[inset_0_0_0_2px_var(--color-phosphor),0_0_18px_rgb(255_179_71/0.45)]',
+                  active && interactive && 'z-[1] brightness-125',
                 )}
-              />
+              >
+                {/* La era, a sangre con la portada de su juego. */}
+                {isEra && (
+                  <CoverFill
+                    url={coverOf(data, segment.gameId)}
+                    className="object-[50%_30%] opacity-90"
+                  />
+                )}
+                {active && interactive && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_2px_var(--color-phosphor)]"
+                  />
+                )}
+              </button>
             );
           })}
         </div>
@@ -311,6 +336,10 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-dust">
         <span className="inline-flex items-center gap-1.5">
+          <i className="h-2.5 w-4 rounded-xs bg-[#3d7a57]" aria-hidden />
+          An era: its game&apos;s cover
+        </span>
+        <span className="inline-flex items-center gap-1.5">
           <i className="size-2.5 rounded-xs bg-bone/12" aria-hidden />A mix of games
         </span>
         <span className="inline-flex items-center gap-1.5">
@@ -330,45 +359,48 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
       </div>
 
       {ranked.length > 0 && (
-        <ol className="afterplay-eras-ranking mt-5 grid gap-x-6 gap-y-1 min-[900px]:grid-cols-2">
-          {ranked.map((era, rank) => {
-            const index = segments.indexOf(era);
-            const tone = era.gameId ? tones.get(era.gameId) : undefined;
-            return (
-              <li key={`${era.gameId}-${era.startMonth}`}>
-                <button
-                  type="button"
-                  onClick={() => openEra(era)}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onMouseLeave={() => setActiveIndex(null)}
-                  onFocus={() => setActiveIndex(index)}
-                  onBlur={() => setActiveIndex(null)}
-                  className={cn(
-                    'group/era flex w-full min-w-0 items-center gap-3 rounded-sm px-2 py-1.5 text-left',
-                    'transition-colors duration-150 hover:bg-raised',
-                    shownIndex === index && 'bg-raised',
-                    focusRing,
-                  )}
-                >
-                  <span className="w-4 flex-none text-right font-display text-[16px] font-bold text-dust tabular-nums">
-                    {rank + 1}
-                  </span>
-                  <i
-                    className={cn('h-3 w-5 flex-none rounded-xs', tone?.fill ?? 'bg-[#3d7a57]')}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 text-body font-semibold break-words text-bone">
-                    {era.title ?? 'One game'}
-                  </span>
-                  <span className="flex-none text-right text-small text-dust tabular-nums">
-                    <b className="font-semibold text-bone">{plural(era.months, 'month')}</b>
-                    <span className="ml-2">{monthRangeLabel(era.startMonth, era.endMonth)}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="mt-6">
+          <h4 className="text-small font-semibold text-dust">The longest eras</h4>
+          <ol className="afterplay-eras-ranking mt-3 flex flex-wrap items-end gap-x-5 gap-y-4">
+            {ranked.map((era, rank) => {
+              const index = segments.indexOf(era);
+              const lead = rank === 0;
+              return (
+                <li key={`${era.gameId}-${era.startMonth}`} className={lead ? 'w-[132px]' : 'w-28'}>
+                  <button
+                    type="button"
+                    onClick={() => openEra(era)}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onMouseLeave={() => setActiveIndex(null)}
+                    onFocus={() => setActiveIndex(index)}
+                    onBlur={() => setActiveIndex(null)}
+                    className={cn('group/era block w-full rounded-sm text-left', focusRing)}
+                  >
+                    <CoverArt
+                      url={coverOf(data, era.gameId)}
+                      title={era.title ?? 'One game'}
+                      className={cn(
+                        'transition-[translate,border-color] duration-150 group-hover/era:-translate-y-0.5 motion-reduce:transition-none',
+                        lead ? 'h-[198px] w-[132px]' : 'h-[150px] w-[100px]',
+                        shownIndex === index && 'border-phosphor',
+                      )}
+                      iconSize={lead ? 26 : 20}
+                    />
+                    <span className="mt-2 block text-small leading-snug font-semibold break-words text-bone">
+                      {era.title ?? 'One game'}
+                    </span>
+                    <span className="block text-micro font-semibold text-phosphor tabular-nums">
+                      {plural(era.months, 'month')}
+                    </span>
+                    <span className="block text-micro text-dust tabular-nums">
+                      {monthRangeLabel(era.startMonth, era.endMonth)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
     </InsightCard>
   );

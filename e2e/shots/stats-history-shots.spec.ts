@@ -6,6 +6,7 @@ import { createQueryContext } from '../../src/main/db/v2/queries/common/context'
 import { seedSpendEvent } from '../../src/main/db/v2/queries/common/__tests__/fixtures';
 import { goTo } from '../fixtures';
 import { createSandbox, type SeedGame } from '../sandbox';
+import { seedShotCover } from './statsShotCovers';
 
 // CAPTURAS DE YOU › «YOUR HISTORY» (capítulo 3) a 1600 y a 1000 px, con una
 // biblioteca SINTÉTICA de la forma de la real: doce años de estados fechados
@@ -132,7 +133,12 @@ test('capturas de You › Your history', async () => {
     const games = local.db.$client
       .prepare(`SELECT id, title FROM games WHERE syncDeleted IS NULL`)
       .all() as { id: string; title: string }[];
+    // Portadas sintéticas (sin red) para las piezas que enseñan carátulas.
+    const setCover = local.db.$client.prepare(
+      `UPDATE game_metadata SET coverUrl = ? WHERE gameId = ?`,
+    );
     games.forEach((game, index) => {
+      setCover.run(seedShotCover(sandbox.userDataDir, game.title, index), game.id);
       seedSpendEvent(ctx, {
         gameId: game.id,
         amount: 9.99 + ((index * 13) % 50),

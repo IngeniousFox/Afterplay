@@ -96,11 +96,17 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
           ? measuredCoverageLabel(data.days)
           : 'Activity, not hours: dated state changes, purchases and achievement days'
       }
+      headline={
+        peak ? (
+          <>
+            <b>{MONTHS[peak.month]}</b> is your month
+          </>
+        ) : undefined
+      }
       conclusion={
         peak ? (
           <>
-            <b>{MONTHS[peak.month]}</b> is your month: <b>+{Math.round(peak.aboveMean * 100)}%</b>{' '}
-            {what} over your monthly average.
+            <b>+{Math.round(peak.aboveMean * 100)}%</b> {what} over your monthly average.
           </>
         ) : undefined
       }

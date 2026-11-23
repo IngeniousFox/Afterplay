@@ -21,13 +21,15 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
-import { HBarList } from './whatDrawsYouBars';
 import { gameIndexOf, playthroughsOf } from './whatDrawsYouAdapter';
+import { CoverArt } from './yourHistoryCovers';
 
 // B2 «You versus the critics», reformulada (NOTE de la propuesta): casi no
 // hay notas tuyas, así que compara lo que TERMINASTE o DEJASTE con la nota de
 // referencia de cada juego (crítica → público → Steam). Tu nota solo entra
 // cuando hay bastantes (`yourRating`). Cálculo: insights/critics.ts.
+// Forma: titular corto, las dos tasas como dos cifras enfrentadas y los
+// juegos que contradicen a la crítica por su portada (los dejados, en gris).
 
 const ID = 'what-draws-you.critics';
 const TITLE = 'You versus the critics';
@@ -43,36 +45,47 @@ const outcomeLine = (item: CriticItem): string =>
     ? `Dropped at ${formatHours(item.hours)}`
     : `Finished, ${formatHours(item.hours)}`;
 
-const ScoreRows = ({
+const ScoreCovers = ({
   heading,
   items,
   tone,
+  coverOf,
 }: {
   heading: string;
   items: readonly CriticItem[];
   tone: 'live' | 'beaten';
+  coverOf: (gameId: string) => string | null;
 }): React.JSX.Element | null => {
   if (items.length === 0) return null;
   return (
     <div className="min-w-0">
-      <h4 className="mb-2 text-small font-semibold text-dust">{heading}</h4>
-      <ul className="flex flex-col divide-y divide-line">
+      <h4 className="mb-2.5 text-small font-semibold text-dust">{heading}</h4>
+      <ul className="flex flex-wrap items-start gap-x-4 gap-y-3">
         {items.map((item) => (
-          <li key={item.playthroughId} className="flex min-w-0 items-center gap-3 py-2">
-            <span className="min-w-0 flex-1">
-              <span className="block text-small break-words text-bone">{item.title}</span>
-              <span className="block text-micro text-dust">{outcomeLine(item)}</span>
+          <li key={item.playthroughId} className="w-[84px] min-w-0">
+            <span className="relative block">
+              <CoverArt
+                url={coverOf(item.gameId)}
+                title={item.title}
+                className="h-[126px] w-[84px]"
+                // Lo dejado, apagado y en gris (como en las estanterías de B4).
+                imgClassName={item.outcome === 'dropped' ? 'grayscale opacity-60' : undefined}
+                iconSize={18}
+              />
+              <span
+                className={cn(
+                  'absolute top-1 right-1 rounded-sm px-1 py-0.5 font-display text-[18px] leading-none font-bold tabular-nums',
+                  tone === 'live' ? 'bg-live text-ink-live' : 'bg-cabinet/90 text-st-beaten',
+                )}
+                title={`Score from ${SOURCE[item.source]}`}
+              >
+                {Math.round(item.score)}
+              </span>
             </span>
-            <span
-              className={cn(
-                'flex-none font-display text-[22px] leading-none font-bold tabular-nums',
-                tone === 'live' ? 'text-ink-live' : 'text-st-beaten',
-                tone === 'live' && 'rounded-sm bg-live px-1.5 py-0.5',
-              )}
-              title={`Score from ${SOURCE[item.source]}`}
-            >
-              {Math.round(item.score)}
+            <span className="mt-1.5 block text-micro leading-snug font-semibold break-words text-bone">
+              {item.title}
             </span>
+            <span className="block text-micro text-dust">{outcomeLine(item)}</span>
           </li>
         ))}
       </ul>
@@ -85,18 +98,15 @@ export const B2CriticsVsYou = ({ insights }: { insights: StatsInsights }): React
   const result = useMemo(() => criticsVsYou(playthroughsOf(insights)), [insights]);
   const index = useMemo(() => gameIndexOf(insights), [insights]);
 
-  const conclusion =
-    result.influence === null ? undefined : (
-      <>
-        You finish <b>{formatShare(result.high.finishRate)}</b> of games scored {B2_HIGH_SCORE}+ and{' '}
-        <b>{formatShare(result.rest.finishRate)}</b> of the rest:{' '}
-        {result.influence === 'little'
-          ? 'critics barely sway you.'
-          : result.influence === 'more'
-            ? 'acclaim keeps you going.'
-            : 'you stick with the overlooked ones.'}
-      </>
-    );
+  const headline =
+    result.influence === null
+      ? undefined
+      : result.influence === 'little'
+        ? 'Critics barely sway you'
+        : result.influence === 'more'
+          ? 'Acclaim keeps you going'
+          : 'The overlooked ones stick';
+  const coverOf = (gameId: string): string | null => index.get(gameId)?.coverUrl ?? null;
 
   // La muestra llega pero uno de los dos grupos no: una línea que dice cuál.
   const missingGroup = !result.high.enough
@@ -130,7 +140,7 @@ export const B2CriticsVsYou = ({ insights }: { insights: StatsInsights }): React
     <InsightCard
       id={ID}
       title={TITLE}
-      conclusion={conclusion}
+      headline={headline}
       sample={{
         n: result.sample.n,
         unit: 'finished or dropped game with a score',
@@ -158,41 +168,53 @@ export const B2CriticsVsYou = ({ insights }: { insights: StatsInsights }): React
         ],
       }}
       onDrilldown={open}
-      bodyAlign="center"
     >
-      <HBarList
-        labelWidthClass="w-[30%]"
-        bars={[
-          {
-            key: 'high',
-            label: `Scored ${B2_HIGH_SCORE}+`,
-            detail: `${result.high.completed} of ${result.high.n} finished`,
-            fraction: result.high.finishRate,
-            value: formatShare(result.high.finishRate),
-            ariaLabel: `Games scored ${B2_HIGH_SCORE} or more: ${result.high.completed} of ${result.high.n} finished`,
-          },
-          {
-            key: 'rest',
-            label: `Under ${B2_HIGH_SCORE}`,
-            detail: `${result.rest.completed} of ${result.rest.n} finished`,
-            fraction: result.rest.finishRate,
-            value: formatShare(result.rest.finishRate),
-            tone: 'tube',
-            ariaLabel: `Games scored under ${B2_HIGH_SCORE}: ${result.rest.completed} of ${result.rest.n} finished`,
-          },
-        ]}
-      />
+      {/* Dos cifras frente a frente en lugar de dos barras gemelas. */}
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
+        {(
+          [
+            ['high', `Scored ${B2_HIGH_SCORE}+`, result.high, 'text-phosphor'],
+            ['rest', `Under ${B2_HIGH_SCORE}`, result.rest, 'text-tube'],
+          ] as const
+        ).map(([key, label, group, tone], position) => (
+          <div key={key} className="flex items-end gap-8">
+            {position === 1 && (
+              <span aria-hidden className="pb-3 font-display text-[18px] font-bold text-dust">
+                vs
+              </span>
+            )}
+            <div
+              aria-label={`${label}: ${group.completed} of ${group.n} finished, ${formatShare(group.finishRate)}`}
+            >
+              <span
+                className={cn(
+                  'block font-display text-[56px] leading-none font-bold tabular-nums',
+                  tone,
+                )}
+              >
+                {formatShare(group.finishRate)}
+              </span>
+              <span className="mt-1 block text-small font-semibold text-bone">{label}</span>
+              <span className="block text-micro text-dust">
+                {group.completed} of {group.n} finished
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
       {(result.lovedButDropped.length > 0 || result.finishedAnyway.length > 0) && (
-        <div className="mt-5 grid gap-x-6 gap-y-4 min-[560px]:grid-cols-2">
-          <ScoreRows
+        <div className="mt-6 grid gap-x-8 gap-y-5 min-[620px]:grid-cols-2">
+          <ScoreCovers
             heading="Critics loved them, you dropped them"
             items={result.lovedButDropped.slice(0, 3)}
             tone="live"
+            coverOf={coverOf}
           />
-          <ScoreRows
+          <ScoreCovers
             heading="You finished them anyway"
             items={result.finishedAnyway.slice(0, 3)}
             tone="beaten"
+            coverOf={coverOf}
           />
         </div>
       )}
