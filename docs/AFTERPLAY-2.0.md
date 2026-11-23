@@ -1446,6 +1446,27 @@ Decisión del usuario: «Del Plan al mando» (B6) enseña solo el embudo, sin ti
 
 **Pendiente.** El icono de la app (`resources/icon.png`) sigue en el verde 1.x. Sin probar en hardware: TV con mando real, overlay sobre un juego, PWA en un iPhone.
 
+### §15.9 Upcoming: calendario de lanzamientos en Plan
+
+Pestaña «Upcoming» de Plan: lo que salió los doce meses anteriores (un mes por página), lo que sale estas semanas (21 días atrás y 35 adelante, por días) y lo más esperado de más adelante («Further out»). Contrato en `src/shared/upcoming.ts`; datos en `src/main/upcoming/`; canales `upcoming:getFeed|getStatus|refresh|getPlatforms|setPlatforms`.
+
+**Fuentes.** IGDB (el cliente de siempre, claves de Ajustes) pone la lista: plataformas PC 6, Switch 130, Switch 2 508, PS5 167 y Xbox Series 169; una fecha por plataforma con su precisión (día, mes, trimestre, año o TBA: nunca se finge un día). La tienda pública de Steam completa lo de PC de los juegos que tienen ficha allí (`external_games`, fuente 1 = appid exacto): fecha, etiquetas, reseñas, demo y portada. El «puesto en deseados» es el orden GLOBAL de la tienda (`search/results?filter=popularwishlist`); Afterplay no lee la lista de nadie. No hay fuente de la eShop de Nintendo.
+
+**Reglas** (`build.ts`, puro y con tests sobre datos reales recortados):
+
+- Ventana: filas de `release_dates` con día concreto (`date_format = 0`; las de «solo año» valen 31-dic y se colarían), sin ediciones (`version_parent`), tipos 0, 2, 8, 9, 10 y 11. Se pinta lo que tiene interés (`hasUpcomingInterest`: hype, valoraciones o puesto en deseados) y solo eso se completa en Steam.
+- En PC, mientras Steam diga `is_coming_soon` con `coming_soon_display = date_full`, su fecha manda sobre la de IGDB; si el primer estreno de IGDB era esa fecha, se recalcula (si no, un retraso convertiría el juego en port de sí mismo).
+- Port: en una plataforma, más de 60 días después del primer estreno. Los meses usan el PRIMER estreno (`first_release_date`), así que los ports no entran en ellos; se guardan 14 por mes y se pintan 10.
+- Estrenos solo de Steam: los de «próximamente» populares entre los 1.200 más deseados, sin ficha de IGDB en la ventana y con día firme dentro (`steamOnly`).
+- «Further out»: `hypes >= 45` después de la ventana o sin fecha, por hype; se guardan 30 y se pintan 24. Una fecha anterior a hoy (acceso anticipado viejo) cuenta como TBA.
+- Interés (`upcomingInterest`): ordena dentro del día y da tamaño a la portada. Tráiler con la regla de la ficha (`pickTrailer`). Portadas: URL remota (IGDB `cover_big` o `library_capsule` de Steam) por el cargador con caché de siempre (`GameCover`).
+
+**Caché local y pasada.** `userData/upcoming.json` (formato y cómo sembrarlo en e2e en `cacheFormat.ts`): el feed armado, el orden de deseados con su fecha, lo último que dijo Steam de cada appid, los meses ya completos y las marcas de la última pasada. Es información pública: no viaja con el sync ni usa concesiones del hub. La pantalla solo lee la caché; la pasada (`pass.ts`, una a la vez) corre en segundo plano tres minutos después de arrancar y en el tic horario, solo si la última carga buena tiene más de 20 horas (tras un fallo espera 6 horas), y con el botón Refresh. Llamadas espaciadas (~350 ms); si una fuente falla, no se le vuelve a llamar en esa pasada, se conserva lo último bueno y `UpcomingStatus.error` lo dice. Sin claves de IGDB: `missingCredentials` y nada de red. En e2e no corre nunca: la pantalla pinta el `upcoming.json` sembrado y Refresh solo lo relee.
+
+**Coste por pasada.** Primera: IGDB 19-21 llamadas (ventana paginada de 500 en 500, ~6-8; una de «further out»; doce meses) y Steam ~42 (30 páginas de deseados, 3 de «próximamente», el diccionario de etiquetas y 6-9 lotes de 50 fichas). Normal: IGDB ~8-10 (ventana, «further out» y el mes anterior; dos al cambiar de mes) y Steam ~5-8 (próximamente, etiquetas una vez por proceso y 3-5 lotes de fichas), más las 30 de deseados cada 3 días.
+
+**Decisiones del usuario.** Seguir un lanzamiento es añadirlo al Plan. Todas las plataformas activas de serie; las que se apagan se recuerdan en este PC (`upcomingPlatforms` en `config.json`). Una pasada al día como mucho, nunca al abrir la pestaña. Nada de IA.
+
 ---
 
 ## §16. Observabilidad

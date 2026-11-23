@@ -10,6 +10,7 @@ import { runSteamAppIdBackfill } from '../steam/appIdBackfill';
 import { runAchievementsStartupPass, runEmuUnlocksSweep } from '../steam/backfill';
 import { startEmuWatcher } from '../steam/emu/watcher';
 import { startSteamLivePoll } from '../steam/livePoll';
+import { runUpcomingTick, scheduleUpcomingStartupPass } from '../upcoming/service';
 import { appState } from './appState';
 import { mark } from './startupClock';
 
@@ -110,6 +111,10 @@ export const startBackgroundJobs = (): void => {
     // sin esperar a cerrarlo. Solo pregunta mientras el watcher vea juegos
     // corriendo, igual que el de RA con los emuladores.
     startSteamLivePoll(() => appState.watcher?.getActiveGameIds() ?? []);
+    // El calendario de Plan > Upcoming (upcoming/service.ts): una pasada al
+    // día como mucho, con retraso para no coincidir con las de IGDB de aquí
+    // arriba. La pestaña solo lee su caché.
+    scheduleUpcomingStartupPass();
     mark('pasadas de arranque lanzadas');
     // allSettled por blindaje (ninguna pasada lanza: todas atrapan dentro), y
     // la marca es LA medida de este bloque: cuándo terminó la última pasada y
@@ -123,6 +128,9 @@ export const startBackgroundJobs = (): void => {
     // Mismo tic para el radar: la app puede pasar semanas sin reiniciarse
     // (vive en la bandeja), asi que mirarlo solo al arrancar no basta.
     void runRadarTick();
+    // Y el calendario de Upcoming, que solo trabaja si su última carga buena
+    // tiene más de 20 horas (y nunca en e2e).
+    void runUpcomingTick();
     // Y el reindexado pendiente de las partidas: unas credenciales puestas con
     // la app abierta lo desbloquean sin esperar a otro arranque.
     if (!isE2E()) void runPendingSaveReindex();

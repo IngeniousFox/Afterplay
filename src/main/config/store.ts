@@ -4,6 +4,7 @@ import { join } from 'path';
 import type { SaveStorageProvider, TimeFormat } from '../../shared/types';
 import { RECAP_VOICES, type RecapVoice } from '../../shared/memory/payload';
 import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
+import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../shared/upcoming';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
@@ -26,6 +27,9 @@ type AppConfig = {
   recapVoice: RecapVoice;
   // Ancho mínimo (px) de las portadas de Library, del slider de su cabecera.
   libraryCoverSize: number;
+  // Las plataformas que Plan > Upcoming enseña en ESTE PC (todas de serie).
+  // Se sanea al leer y al escribir con sanitizeUpcomingPlatforms.
+  upcomingPlatforms: UpcomingPlatform[];
   windowBounds: WindowBounds | null;
   windowMaximized: boolean;
   // Carpetas de juegos del modo "Scan your folders" (Add Game). Van aquí y
@@ -78,6 +82,7 @@ const DEFAULT_CONFIG: AppConfig = {
   timeFormat: '24h',
   recapVoice: 'friend',
   libraryCoverSize: LIBRARY_COVER_SIZE_DEFAULT,
+  upcomingPlatforms: [...UPCOMING_PLATFORMS],
   windowBounds: null,
   windowMaximized: false,
   scanFolders: [],

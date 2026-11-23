@@ -206,7 +206,7 @@ const trailerScore = (name: string | undefined): number => {
   return 8;
 };
 
-const pickTrailer = (
+export const pickTrailer = (
   videos: { video_id: string; name?: string }[] | undefined,
 ): IgdbGameDetail['trailer'] => {
   if (!videos || videos.length === 0) return null;
@@ -283,7 +283,7 @@ const pickSteamAppId = <T extends { uid: string; name?: string }>(
   return pool[0].appId;
 };
 
-const steamAppIdFromExternals = (
+export const steamAppIdFromExternals = (
   externals: { uid: string; external_game_source?: number; name?: string }[] | undefined,
 ): number | null =>
   pickSteamAppId(
