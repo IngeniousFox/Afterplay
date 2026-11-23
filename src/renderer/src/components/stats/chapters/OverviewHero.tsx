@@ -1,5 +1,8 @@
-import { Gamepad2 } from 'lucide-react';
+import { Gamepad2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { floatingPanelClass } from '../../../lib/styles';
+import { focusRing } from '../../shell/controls';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../ui/popover';
 import { GameCover } from '../../GameCover';
 import {
   chartGroup,
@@ -16,6 +19,7 @@ import { formatHours, formatMoney } from '../../../lib/format';
 import type { GameId } from '../../../../../shared/entityIds';
 import { YearMetricComparison, type YearComparisonBaseline } from '../YearOverYearCompare';
 import type { Year } from '../YearPicker';
+import { useYearPhraseHeadlines } from '../cards/whatYouPlayedData';
 import { formatMonthYear, useTopHeadlines } from '../kit';
 
 // CAPÍTULO 0 DE OVERVIEW: EL HERO DEL PERIODO.
@@ -25,8 +29,11 @@ import { formatMonthYear, useTopHeadlines } from '../kit';
 //     con su leyenda. Las gráficas de abajo solo usan lo medido.
 //   · Juegos, terminados, gasto y €/h. Sin compras, una línea en vez de «€0.00».
 //   · El líder del periodo.
-//   · Los tres titulares del periodo (kit/headlines): los candidatos más raros
-//     frente a tu historia que hayan registrado las tarjetas de la pestaña.
+//   · Los tres titulares del periodo (kit/headlines, `useTopHeadlines(3)`):
+//     los candidatos más raros frente a tu historia que hayan registrado las
+//     tarjetas de la pestaña. H4 «la frase del año» entra aquí: el hero
+//     registra las métricas del año más alejadas de tu media (puntuación z,
+//     cards/whatYouPlayedHeadlines.ts) y compiten con las de las tarjetas.
 //
 // Clases `afterplay-stats-*`: contrato de los e2e.
 
@@ -201,36 +208,73 @@ const ShareRing = ({ percent }: { percent: number }): React.JSX.Element => {
   );
 };
 
+// Cómo se eligen los titulares: lo dice el popover, como en las tarjetas.
+const HeadlinesHow = (): React.JSX.Element => (
+  <Popover>
+    <PopoverTrigger
+      className={cn(
+        'afterplay-stats-headlines-how inline-flex items-center gap-1.5 rounded-sm text-small text-dust',
+        'transition-colors duration-150 hover:text-bone',
+        focusRing,
+      )}
+    >
+      <Info size={14} aria-hidden className="flex-none" />
+      How these are picked
+    </PopoverTrigger>
+    <PopoverContent align="end" className={cn('w-80 gap-2 p-3.5', floatingPanelClass)}>
+      <PopoverTitle className="text-body font-semibold">Period headlines</PopoverTitle>
+      <p className="text-small text-bone">
+        Each line compares this period with your other years: how far it sits from your usual value
+        (a z-score, with a bonus for a record) or how many of your years it beats. The three rarest
+        win; written from templates, never by AI.
+      </p>
+      <ul className="list-disc pl-4 text-small text-dust">
+        <li>
+          Session length, night play and active days only compare years with measured sessions
+        </li>
+        <li>A metric needs three other years with data to be compared</li>
+      </ul>
+    </PopoverContent>
+  </Popover>
+);
+
 // Los tres titulares del periodo, como los récords de una recreativa: entran
 // escalonados y vuelven a repartirse al cambiar de año.
 const PeriodHeadlines = ({ replayKey }: { replayKey: string }): React.JSX.Element => {
   const headlines = useTopHeadlines(3);
   return (
-    <Stagger
-      as="section"
-      step={60}
-      replayKey={replayKey}
-      className="afterplay-stats-headlines flex flex-col"
-      aria-label="Period headlines"
-    >
-      {headlines.length === 0 ? (
-        <p className="border-t border-line py-2.5 text-small text-dust">
-          Headlines show up here once this period stands out from the rest of your history.
-        </p>
-      ) : (
-        headlines.map((headline) => (
-          <p
-            key={headline.id}
-            data-headline={headline.id}
-            className="afterplay-stats-headline border-t border-line py-2.5 text-lead text-bone"
-          >
-            {headline.text.before}
-            <b className="font-semibold text-phosphor">{headline.text.emphasis}</b>
-            {headline.text.after}
+    <div className="flex flex-col">
+      <Stagger
+        as="section"
+        step={60}
+        replayKey={replayKey}
+        className="afterplay-stats-headlines flex flex-col"
+        aria-label="Period headlines"
+      >
+        {headlines.length === 0 ? (
+          <p className="border-t border-line py-2.5 text-small text-dust">
+            Headlines show up here once this period stands out from the rest of your history.
           </p>
-        ))
+        ) : (
+          headlines.map((headline) => (
+            <p
+              key={headline.id}
+              data-headline={headline.id}
+              className="afterplay-stats-headline border-t border-line py-2.5 text-lead text-bone"
+            >
+              {headline.text.before}
+              <b className="font-semibold text-phosphor">{headline.text.emphasis}</b>
+              {headline.text.after}
+            </p>
+          ))
+        )}
+      </Stagger>
+      {headlines.length > 0 && (
+        <div className="flex justify-end border-t border-line pt-2">
+          <HeadlinesHow />
+        </div>
       )}
-    </Stagger>
+    </div>
   );
 };
 
@@ -259,6 +303,8 @@ export const OverviewHero = ({
   onOpenGame,
   comparison,
 }: OverviewHeroProps): React.JSX.Element => {
+  // H4: las métricas más raras del año entran en los titulares del periodo.
+  useYearPhraseHeadlines(year, deviceName !== null);
   const heroSrc = useImageSrc(headlineGame?.heroUrl ?? null, 'heroes');
   const coverSrc = useImageSrc(headlineGame?.coverUrl ?? null, 'covers');
   const art = heroSrc ?? coverSrc;

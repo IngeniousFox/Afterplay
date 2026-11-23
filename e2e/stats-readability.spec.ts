@@ -60,7 +60,7 @@ test('general statistics keep informational text readable at both desktop widths
     for (const [name, selector] of [
       ['overview', '.afterplay-stats-hero'],
       ['streak', '.afterplay-streak-card'],
-      ['genres', '.afterplay-genre-card'],
+      ['tag-fingerprint', '[data-insight="what-you-played.tag-fingerprint"]'],
       ['session-length', '.afterplay-session-length-card'],
     ]) {
       const card = window.locator(selector);
