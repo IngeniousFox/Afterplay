@@ -52,6 +52,7 @@ const game = (over: Partial<StatsGameFacts> = {}): StatsGameFacts => ({
   title: 'Sample Game',
   coverUrl: null,
   planned: false,
+  fromPlan: false,
   upNext: false,
   genres: ['Adventure'],
   steamTags: [],

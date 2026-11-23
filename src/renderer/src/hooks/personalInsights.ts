@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useAllSessions } from '../components/stats/cards/whatYouPlayedData';
+import { useAllSessionsList as useAllSessions } from '../components/stats/cards/whatYouPlayedData';
 import {
   yearPhraseCandidates,
   yearPhrasesOf,

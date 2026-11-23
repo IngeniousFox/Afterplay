@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import type { DhSession } from '../../../../shared/domain/insights/dh/types';
 import type { SessionClosedEvent } from '../../../../shared/types';
 import { useNow } from '../../hooks/useNow';
-import { useAllSessions } from '../stats/cards/whatYouPlayedData';
+import { useAllSessionsList as useAllSessions } from '../stats/cards/whatYouPlayedData';
 import { toDhSessions } from '../stats/cards/yourHistoryAdapter';
 import { notableSession } from '../../lib/personalInsights';
 
