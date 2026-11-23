@@ -5,6 +5,7 @@
 // `../README.md`.
 
 export { getJourneyEntries } from './journey';
+export { getJourneyTimeline } from './journeyTimeline';
 export { getSessionStats, readStatsSessionRows } from './sessionStats';
 export { getSessionsPage } from './sessionsPage';
 export { getSessionsJournal, getSessionsSummary } from './sessionsJournal';

@@ -11,6 +11,7 @@ export {
   type MemoryFacts,
   type MemoryStateEvent,
 } from './memories';
+export { getRecapContext, type RecapContextRows } from './recapContext';
 export {
   chapterSignature,
   loadMemoryFactsSnapshot,

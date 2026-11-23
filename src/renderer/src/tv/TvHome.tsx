@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { isLiveElsewhere } from '../../../shared/liveSession';
+import { isQuietRecap } from '../../../shared/memory/payload';
 import type { GameListItem, GeneratedMemorySummary } from '../../../shared/types';
 import { useDeviceContext } from '../hooks/devices';
 import { useGames } from '../hooks/games';
@@ -368,7 +369,10 @@ export const TvHome = (): React.JSX.Element => {
   // ya escribió, asomando en el salón.
   const { data: memories = [] } = useMemories();
   const latestRecap = useMemo(() => {
-    const months = memories.filter((memory) => memory.scopeType === 'month');
+    // Las líneas de meses tranquilos (J3) no son "tu historia del mes".
+    const months = memories.filter(
+      (memory) => memory.scopeType === 'month' && !isQuietRecap(memory.payload),
+    );
     return months.sort((a, b) => b.scopeKey.localeCompare(a.scopeKey))[0] ?? null;
   }, [memories]);
   const recapLabel = useMemo(() => {

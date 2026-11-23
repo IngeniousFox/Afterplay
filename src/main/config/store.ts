@@ -2,6 +2,7 @@ import { app } from 'electron';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { SaveStorageProvider, TimeFormat } from '../../shared/types';
+import { RECAP_VOICES, type RecapVoice } from '../../shared/memory/payload';
 import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 
@@ -20,6 +21,9 @@ type AppConfig = {
   // siguen en Cloudflare R2 exactamente como antes.
   saveStorageProvider: SaveStorageProvider;
   timeFormat: TimeFormat;
+  // La voz del narrador de los recaps (J8): solo cambia un bloque del system
+  // prompt de lo que se escriba DESPUÉS; no marca nada como desactualizado.
+  recapVoice: RecapVoice;
   // Ancho mínimo (px) de las portadas de Library, del slider de su cabecera.
   libraryCoverSize: number;
   windowBounds: WindowBounds | null;
@@ -72,6 +76,7 @@ type AppConfig = {
 const DEFAULT_CONFIG: AppConfig = {
   saveStorageProvider: 'cloudflare',
   timeFormat: '24h',
+  recapVoice: 'friend',
   libraryCoverSize: LIBRARY_COVER_SIZE_DEFAULT,
   windowBounds: null,
   windowMaximized: false,
@@ -118,6 +123,7 @@ const readConfig = (): AppConfig => {
   if (next.saveStorageProvider !== 'cloudflare' && next.saveStorageProvider !== 's3') {
     next.saveStorageProvider = 'cloudflare';
   }
+  if (!(RECAP_VOICES as readonly string[]).includes(next.recapVoice)) next.recapVoice = 'friend';
   cached = next;
   return next;
 };

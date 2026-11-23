@@ -2,8 +2,9 @@ import type { ChapterScope } from '../../shared/memory/chapters';
 import { scopeKeyOf } from '../../shared/memory/chapters';
 import { createClaimQueue } from '../lib/claimQueue';
 import { appJobClaims, memoryJobKey, runLeased } from '../sync/jobClaims';
-import { generateMemoryForChapter, scopeLabel } from './generate';
+import { generateMemoryForChapter, generateQuietMemory, scopeLabel } from './generate';
 import { notifyMemoriesActivity } from './notify';
+import { quietKeyOf, type QuietScope } from './quiet';
 import type { FactsSnapshot } from './status';
 import { chapterFor, loadFactsSnapshot } from './status';
 
@@ -17,8 +18,15 @@ import { chapterFor, loadFactsSnapshot } from './status';
 // pagado — se termina el periodo en vuelo y se suelta el resto, que queda
 // pendiente para otra pasada.
 
+// Un mes tranquilo (J3) viaja por la MISMA cola: misma reserva, mismo stop,
+// mismo progreso. Su fila es la del mes, así que la clave de reserva también.
+export type MemoryJobScope = ChapterScope | QuietScope;
+
+const jobKeyOf = (scope: MemoryJobScope): string =>
+  scope.type === 'quiet' ? `month:${quietKeyOf(scope)}` : `${scope.type}:${scopeKeyOf(scope)}`;
+
 type QueuedScope = {
-  scope: ChapterScope;
+  scope: MemoryJobScope;
   // Solo los automáticos levantan el toast de aterrizaje (§3.3): una pasada
   // manual de 40 meses no puede disparar 40 avisos.
   origin: 'auto' | 'manual';
@@ -32,14 +40,35 @@ type QueuedScope = {
 let snapshot: FactsSnapshot | null = null;
 
 const queue = createClaimQueue<QueuedScope>({
-  keyOf: (item) => `${item.scope.type}:${scopeKeyOf(item.scope)}`,
+  keyOf: (item) => jobKeyOf(item.scope),
   canRun: () => Boolean(process.env.ANTHROPIC_API_KEY),
   onRunStart: () => {
     snapshot = null;
   },
   process: async (item) => {
     snapshot = snapshot ?? (await loadFactsSnapshot());
-    const chapter = chapterFor(snapshot, item.scope, new Date());
+    const facts = snapshot;
+    if (item.scope.type === 'quiet') {
+      const quiet = item.scope;
+      const key = quietKeyOf(quiet);
+      const run = await runLeased(
+        appJobClaims(),
+        { kind: 'memory', key: memoryJobKey('month', key) },
+        () => generateQuietMemory(quiet, facts),
+        (written) => (written ? null : 'el modelo rechazo generar el mes tranquilo'),
+      );
+      if (run.ran && run.value) {
+        notifyMemoriesActivity({
+          kind: 'generated',
+          scopeType: 'month',
+          scopeKey: key,
+          origin: item.origin,
+        });
+      }
+      return;
+    }
+    const scope = item.scope;
+    const chapter = chapterFor(snapshot, scope, new Date());
     // Sin capítulo ya no hay nada que narrar (la actividad se borró entre
     // encolar y generar): no es un fallo, simplemente no toca.
     if (chapter && !chapter.soFar) {
@@ -63,18 +92,18 @@ const queue = createClaimQueue<QueuedScope>({
       const run = await runLeased(
         appJobClaims(),
         { kind: 'memory', key: memoryJobKey(chapter.scopeType, chapter.scopeKey) },
-        () => generateMemoryForChapter(chapter),
+        () => generateMemoryForChapter(chapter, facts),
         (written) => (written ? null : 'el modelo rechazo generar el recap'),
       );
       if (!run.ran) {
         console.log(
-          `[memories] "${scopeLabel(item.scope)}" no se genera en este PC (concesion: ${run.reason})`,
+          `[memories] "${scopeLabel(scope)}" no se genera en este PC (concesion: ${run.reason})`,
         );
       } else if (run.value) {
         notifyMemoriesActivity({
           kind: 'generated',
-          scopeType: item.scope.type,
-          scopeKey: scopeKeyOf(item.scope),
+          scopeType: scope.type,
+          scopeKey: scopeKeyOf(scope),
           origin: item.origin,
         });
       }
@@ -108,6 +137,6 @@ export const requestMemoriesStop = (): void => {
 
 // Encola los periodos que no estén ya reservados y arranca el worker si
 // estaba parado. Devuelve enseguida: la generación va por su cuenta.
-export const enqueueMemories = (scopes: ChapterScope[], origin: 'auto' | 'manual'): void => {
+export const enqueueMemories = (scopes: MemoryJobScope[], origin: 'auto' | 'manual'): void => {
   queue.enqueue(scopes.map((scope) => ({ scope, origin })));
 };

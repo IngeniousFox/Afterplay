@@ -25,6 +25,7 @@ import {
   MetaSeparator,
 } from '../components/library/detail/DetailHeader';
 import { SagaSection } from '../components/library/detail/SagaSection';
+import { SeeInJourneyLink } from '../components/stats/journey/GameFollow';
 import { DetailsCard } from '../components/library/detail/DetailsCard';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
 import { EndlessBadge } from '../components/library/detail/EndlessBadge';
@@ -323,6 +324,7 @@ const GameDetailView = ({
             <MetricsRow game={game} liveSince={liveSession?.startedAt ?? null} />
             <NotesSection notes={game.notes} onEdit={() => setEditNotesOpen(true)} />
             <RecentSessions sessions={allSessions} onSeeAll={() => setTab('sessions')} />
+            <SeeInJourneyLink gameId={gameId} />
             {/* StatusCard inicializa su dropdown/nota con useState desde
                 `game`: la vista entera se remonta por juego (key en
                 GameDetail), así el "pending" de un juego no se pega a otro. */}

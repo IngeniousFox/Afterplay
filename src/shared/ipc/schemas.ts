@@ -254,6 +254,18 @@ export const duplicateResolution: z.ZodType<DuplicateResolution, DuplicateResolu
 ]);
 
 export const timeFormat = z.enum(['12h', '24h']);
+
+export const recapVoice = z.enum(['friend', 'chronicler', 'deadpan']);
+
+export const memoriesRewriteRequest = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('all') }),
+  z.object({ kind: z.literal('year'), year: z.number().int() }),
+  z.object({
+    kind: z.literal('scope'),
+    scope: z.enum(['month', 'year', 'quiet']),
+    key: z.string().regex(/^\d{4}(-\d{2})?$/),
+  }),
+]);
 export const saveStorageProvider = z.enum(['cloudflare', 's3']);
 
 const nullableString = z.string().nullable();

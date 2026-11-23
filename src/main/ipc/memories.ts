@@ -2,9 +2,11 @@ import type { GeneratedMemorySummary } from '../../shared/types';
 import { appCtx } from '../db/v2/appDb';
 import { getLatestMemories } from '../db/v2/queries/loop';
 import {
+  getMemoriesRewritePlan,
   getMemoriesStatus,
   regenerateStaleMemories,
   runMemoriesBackfill,
+  runMemoriesRewrite,
 } from '../memories/backfill';
 import { requestMemoriesStop } from '../memories/queue';
 import { handle } from './contractHandlers';
@@ -29,6 +31,10 @@ export const registerMemoriesHandlers = (): void => {
   handle('memories:getStatus', () => getMemoriesStatus());
   handle('memories:runBackfill', () => runMemoriesBackfill());
   handle('memories:regenerateStale', () => regenerateStaleMemories());
+  // La vista de reescritura (formato v6): qué queda, por año, y su coste.
+  // Reescribir solo encola; nunca corre solo.
+  handle('memories:getRewritePlan', () => getMemoriesRewritePlan());
+  handle('memories:rewrite', (_event, request) => runMemoriesRewrite(request));
 
   // "Stop after this one": el periodo en vuelo se termina (ya está pagado),
   // el resto se suelta y queda pendiente para otra pasada.

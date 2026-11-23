@@ -8,6 +8,7 @@ import type {
   SyncFailureInfo,
   TimeFormat,
 } from '../../../shared/types';
+import type { RecapVoice } from '../../../shared/memory/payload';
 import { queryKeys } from './queryKeys';
 
 // Ajustes del sistema operativo (arrancar con Windows, formato de hora) que
@@ -69,6 +70,20 @@ export const useSetTimeFormat = (): UseMutationResult<void, Error, TimeFormat, u
   useSettingMutation(
     (format: TimeFormat) => window.api.settings.setTimeFormat(format),
     queryKeys.settings.timeFormat,
+  );
+
+// La voz del narrador de los recaps (J8), Ajustes > Achievements.
+export const useRecapVoice = (): UseQueryResult<RecapVoice, Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.recapVoice,
+    queryFn: () => window.api.settings.getRecapVoice(),
+    staleTime: Infinity,
+  });
+
+export const useSetRecapVoice = (): UseMutationResult<void, Error, RecapVoice, unknown> =>
+  useSettingMutation(
+    (voice: RecapVoice) => window.api.settings.setRecapVoice(voice),
+    queryKeys.settings.recapVoice,
   );
 
 // Ancho mínimo de las portadas de Library (slider de su cabecera).

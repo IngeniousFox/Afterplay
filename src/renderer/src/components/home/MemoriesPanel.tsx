@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameId } from '../../../../shared/entityIds';
 import type { GameListItem, GeneratedMemorySummary } from '../../../../shared/types';
+import { isQuietRecap, isRecapV6 } from '../../../../shared/memory/payload';
 import { useCuriosities } from '../../hooks/curiosities';
 import { useMemories } from '../../hooks/memories';
 import { useSessionsInRange } from '../../hooks/sessions';
@@ -108,7 +109,10 @@ export const MemoriesPanel = ({
 
   // El último recap de mes, como en el salón de la TV.
   const latestStory = useMemo((): GeneratedMemorySummary | null => {
-    const months = memories.filter((memory) => memory.scopeType === 'month');
+    // Las líneas de meses tranquilos (J3) no son "tu historia del mes".
+    const months = memories.filter(
+      (memory) => memory.scopeType === 'month' && !isQuietRecap(memory.payload),
+    );
     return months.sort((a, b) => b.scopeKey.localeCompare(a.scopeKey))[0] ?? null;
   }, [memories]);
   const storyRange = useMemo(() => {
@@ -196,7 +200,13 @@ export const MemoriesPanel = ({
       kind: 'story',
       eyebrow: `Your ${monthName(storyYear, storyMonth - 1, storyYear !== year)} story`,
       title: latestStory.payload.headline,
-      body: latestStory.payload.closingLine || null,
+      // v6 trae un subtítulo que cuenta el mes en una línea; v5, el cierre.
+      body:
+        (isRecapV6(latestStory.payload) && latestStory.payload.kind === 'month'
+          ? latestStory.payload.standfirst
+          : '') ||
+        latestStory.payload.closingLine ||
+        null,
       game: storyGameId ? (gamesById.get(storyGameId) ?? null) : null,
       action: {
         label: 'Read it in your Journey',
