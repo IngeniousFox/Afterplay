@@ -22,7 +22,7 @@ import { useRecentUnlocks, type RecentUnlock } from './useRecentUnlocks';
 
 // "Your run" de Home: la racha de días jugando y los últimos logros.
 //
-// La racha es la MISMA de Stats (StreakCard): los días con sesión que el main
+// La racha sale de los mismos días que usa Stats: los días con sesión que el main
 // ya agrega (useSessionStats → playedDayKeysOf) y las funciones de
 // shared/domain/streaks. Aquí no se cuenta nada nuevo. Encima, las dos últimas
 // semanas como casillas encendidas o apagadas, con el mismo dato.

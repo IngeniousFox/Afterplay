@@ -7,10 +7,12 @@ test('general statistics keep informational text readable at both desktop widths
   const { app, window } = afterplay;
   await goTo(window, '/stats');
   await expect(window.getByRole('region', { name: 'Period headlines' })).toBeVisible();
-  // Con un año, la racha se pinta entera (sin racha en marcha, «All time» la
-  // reduce a una línea).
+  // Con un año, los días para el recuerdo (H5) se pintan enteros.
   await window.getByRole('button', { name: '2026', exact: true }).click();
-  await expect(window.locator('.afterplay-streak-card')).toBeVisible();
+  const memorable = window.locator(
+    '[data-insight="when-you-played.memorable-days"][data-insight-state="ready"]',
+  );
+  await expect(memorable).toBeVisible();
   for (const width of [1060, 1400]) {
     await app.evaluate(({ BrowserWindow }, size) => {
       BrowserWindow.getAllWindows()
@@ -49,7 +51,7 @@ test('general statistics keep informational text readable at both desktop widths
     expect(clipped, 'Chart titles and subtitles must fit after increasing the type').toEqual([]);
     const clippedMetadata = await window
       .locator(
-        '.afterplay-streak-footer span, .afterplay-streak-footer strong, .afterplay-session-insights span, .afterplay-session-insights strong, .afterplay-session-axis > div',
+        '.afterplay-memorable-days span, .afterplay-session-insights span, .afterplay-session-insights strong, .afterplay-session-axis > div',
       )
       .evaluateAll((elements) =>
         elements
@@ -59,7 +61,7 @@ test('general statistics keep informational text readable at both desktop widths
     expect(clippedMetadata, 'Summary labels and duration ranges must stay complete').toEqual([]);
     for (const [name, selector] of [
       ['overview', '.afterplay-stats-hero'],
-      ['streak', '.afterplay-streak-card'],
+      ['memorable-days', '[data-insight="when-you-played.memorable-days"]'],
       ['genres', '.afterplay-genre-card'],
       ['session-length', '.afterplay-session-length-card'],
     ]) {

@@ -44,9 +44,13 @@ test.describe('Stats de escritorio', () => {
       window.locator('.afterplay-category-card').first().locator('.afterplay-chart-coverage'),
     ).toHaveText(/^Measured sessions only, since /);
     await expect(window.locator('.afterplay-category-card')).toHaveCount(2);
-    // Sin racha en marcha, la racha es una línea, no un «0 days» gigante.
-    await expect(window.locator('[data-insight="when-you-played.streak"]')).toBeVisible();
+    // La racha ya no existe: la sustituye la constancia (A5), que sin días
+    // suficientes es una línea, nunca un «0 days» gigante.
     await expect(window.locator('.afterplay-streak-orbit')).toHaveCount(0);
+    await expect(window.locator('[data-insight="when-you-played.consistency"]')).toHaveAttribute(
+      'data-insight-state',
+      'insufficient',
+    );
     const inspectedBar = window
       .locator('.afterplay-category-card')
       .first()
@@ -102,9 +106,12 @@ test.describe('Stats de escritorio', () => {
     await window.waitForTimeout(380);
     await age.screenshot({ path: testInfo.outputPath('stats-redesign-game-age.png') });
 
-    // Con un año, la racha de ese año sí se enseña entera.
+    // Con un año, los días para el recuerdo de ese año (H5) salen enteros.
     await window.getByRole('button', { name: '2026', exact: true }).click();
-    await expect(window.locator('.afterplay-streak-orbit')).toBeVisible();
+    await expect(window.locator('[data-insight="when-you-played.memorable-days"]')).toHaveAttribute(
+      'data-insight-state',
+      'ready',
+    );
     await expect(window.getByText('Hours per month in 2026', { exact: true })).toBeVisible();
 
     // You: los rasgos de todo el historial, sin filtro de año.
