@@ -1,5 +1,6 @@
 import { CircleAlert, KeyRound, RefreshCw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -80,6 +81,21 @@ export const UpcomingTab = (): React.JSX.Element => {
 
   const [section, setSection] = useState<UpcomingSection>({ kind: 'weeks' });
   const [range, setRange] = useState({ earlier: false, ahead: false });
+  // «Hoy» es el ancla de «These weeks». Al abrir las semanas pasadas (que se
+  // pintan ENCIMA) o al volver a la vista, la página se coloca en el primer
+  // día de hoy en adelante, no al principio de lo pasado.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [todayJump, setTodayJump] = useState(0);
+  const goToToday = (): void => {
+    setSection({ kind: 'weeks' });
+    setTodayJump((count) => count + 1);
+  };
+  useLayoutEffect(() => {
+    if (section.kind !== 'weeks' || (!range.earlier && todayJump === 0)) return;
+    const rows = rootRef.current?.querySelectorAll<HTMLElement>('[data-upcoming-day]') ?? [];
+    const anchor = [...rows].find((row) => Number(row.dataset.upcomingDay) >= 0);
+    anchor?.scrollIntoView({ block: 'start' });
+  }, [section.kind, range.earlier, todayJump]);
   const [forYou, setForYou] = useState(false);
   const [hidePorts, setHidePorts] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -216,7 +232,8 @@ export const UpcomingTab = (): React.JSX.Element => {
         feed={feed}
         today={today}
         section={section}
-        onSection={setSection}
+        onSection={(next) => (next.kind === 'weeks' ? goToToday() : setSection(next))}
+        onToday={goToToday}
         range={range}
         onRange={setRange}
         hidePorts={hidePorts}
@@ -231,7 +248,7 @@ export const UpcomingTab = (): React.JSX.Element => {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3">
       {toolbar}
       {notices}
       {body}
@@ -264,21 +281,26 @@ export const UpcomingTab = (): React.JSX.Element => {
           }}
         />
       )}
-      {trailer?.trailerVideoId && (
-        <ScreenshotLightbox
-          slides={[
-            {
-              kind: 'trailer',
-              videoId: trailer.trailerVideoId,
-              name: `${trailer.title} trailer`,
-              poster: trailerPoster(trailer.trailerVideoId),
-            },
-          ]}
-          index={0}
-          onIndexChange={() => {}}
-          onClose={() => setTrailer(null)}
-        />
-      )}
+      {/* En un portal: el visor es `fixed`, y dentro de la vista (que entra con
+          una animación con transform) se colocaría respecto a toda la altura
+          de la página y quedaría fuera de la pantalla. */}
+      {trailer?.trailerVideoId &&
+        createPortal(
+          <ScreenshotLightbox
+            slides={[
+              {
+                kind: 'trailer',
+                videoId: trailer.trailerVideoId,
+                name: `${trailer.title} trailer`,
+                poster: trailerPoster(trailer.trailerVideoId),
+              },
+            ]}
+            index={0}
+            onIndexChange={() => {}}
+            onClose={() => setTrailer(null)}
+          />,
+          document.body,
+        )}
     </div>
   );
 };
@@ -288,6 +310,7 @@ const UpcomingBody = ({
   today,
   section,
   onSection,
+  onToday,
   range,
   onRange,
   hidePorts,
@@ -302,6 +325,7 @@ const UpcomingBody = ({
   today: number;
   section: UpcomingSection;
   onSection: (section: UpcomingSection) => void;
+  onToday: () => void;
   range: { earlier: boolean; ahead: boolean };
   onRange: (range: { earlier: boolean; ahead: boolean }) => void;
   hidePorts: boolean;
@@ -324,6 +348,7 @@ const UpcomingBody = ({
         ahead={range.ahead}
         onEarlier={() => onRange({ ...range, earlier: true })}
         onAhead={() => onRange({ ...range, ahead: true })}
+        onToday={onToday}
         context={context}
       />
     );

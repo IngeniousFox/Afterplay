@@ -96,6 +96,7 @@ export const TheseWeeks = ({
   ahead,
   onEarlier,
   onAhead,
+  onToday,
   context,
 }: {
   days: DayRow[];
@@ -103,11 +104,26 @@ export const TheseWeeks = ({
   ahead: boolean;
   onEarlier: () => void;
   onAhead: () => void;
+  onToday: () => void;
   context: CoverContext;
 }): React.JSX.Element => (
   <section aria-label="These weeks">
     <ViewHeading title="These weeks" subtitle="Releases with a firm day, on your platforms" />
     {!earlier && <MoreButton onClick={onEarlier}>Show the last three weeks</MoreButton>}
+    {/* Con las semanas pasadas abiertas, hoy queda lejos al subir: el botón
+        se queda pegado arriba para volver de un clic. */}
+    {earlier && (
+      <div className="pointer-events-none sticky top-2 z-10 mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={onToday}
+          data-upcoming-today
+          className="pointer-events-auto rounded-full border border-phosphor bg-cabinet px-3.5 py-1.5 text-small font-semibold text-phosphor shadow-lift outline-hidden transition-colors hover:bg-phosphor hover:text-cabinet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+        >
+          Back to today
+        </button>
+      </div>
+    )}
     {days.length === 0 && <Empty>Nothing on these platforms in this window.</Empty>}
     {days.map((row) => (
       <DaySection key={row.day} row={row} context={context} />
@@ -130,7 +146,7 @@ const DaySection = ({
     <section
       aria-label={heading}
       data-upcoming-day={row.offset}
-      className={cn('mt-5.5', past && 'opacity-70')}
+      className={cn('mt-5.5 scroll-mt-4', past && 'opacity-70')}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line pb-1.5">
         <h3
