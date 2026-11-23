@@ -1,0 +1,167 @@
+import { useState } from 'react';
+import { cn } from '@/lib/utils';
+import { F4_MAX_HOURS, type F4Result } from '../../../../../shared/domain/insights/dh/library';
+import { chartGroup, growY, useInView } from '../../fx/chart';
+import { InsightCard, formatShare, plural, useDrilldown } from '../kit';
+import { sentenceParts } from './whatsNextAdapter';
+
+// F4 · WHAT YOU BOUGHT AND IS STILL WAITING. Los juegos comprados que no has
+// empezado (o apenas, menos de 1 h) y cuánto llevan esperando desde la
+// compra. La fecha de alta es la de la importación, así que manda la fecha de
+// la compra (`spend_events`). Posibilidad, no reproche: son juegos que ya
+// tienes listos.
+
+const BAR_AREA_PX = 96;
+
+const yearsLabel = (days: number): string => {
+  const years = days / 365.25;
+  if (years < 1) return `${Math.max(1, Math.round(days / 30.44))} mo`;
+  return `${years.toFixed(1)} yr`;
+};
+
+export const F4StillWaiting = ({
+  result,
+  covers,
+}: {
+  /** `waitingPurchases` (dh/library.ts). */
+  result: F4Result;
+  covers: ReadonlyMap<string, string | null>;
+}): React.JSX.Element => {
+  const drilldown = useDrilldown();
+  const { observe, inView } = useInView();
+  const [hovered, setHovered] = useState<number | null>(null);
+  const max = Math.max(1, ...result.buckets.map((bucket) => bucket.count));
+  const peak = result.buckets.reduce(
+    (best, bucket, index) => (bucket.count > result.buckets[best].count ? index : best),
+    0,
+  );
+  const active = hovered ?? peak;
+  const byId = new Map(result.games.map((game) => [game.gameId, game]));
+
+  const openBucket = (index: number | null): void => {
+    const ids = index === null ? result.gameIds : result.buckets[index].gameIds;
+    drilldown.open({
+      title: index === null ? 'Bought and still waiting' : `Waiting ${result.buckets[index].label}`,
+      subtitle: 'Time since the first purchase, for games with under 1 h played',
+      items: ids.flatMap((id) => {
+        const game = byId.get(id);
+        return game
+          ? [
+              {
+                key: id,
+                gameId: id,
+                title: game.title,
+                coverUrl: covers.get(id) ?? null,
+                value: yearsLabel(game.waitingDays),
+                detail: game.hours > 0 ? 'Barely touched' : 'Not started',
+              },
+            ]
+          : [];
+      }),
+    });
+  };
+
+  return (
+    <InsightCard
+      id="whats-next.still-waiting"
+      title="What you bought and is still waiting"
+      conclusion={sentenceParts(result.sentence, ['verb']).map((part, index) =>
+        part.strong ? <b key={index}>{part.text}</b> : <span key={index}>{part.text}</span>,
+      )}
+      empty={result.enough && result.games.length === 0}
+      insufficientText={
+        result.enough && result.games.length === 0
+          ? 'Everything you bought has been played.'
+          : undefined
+      }
+      sample={{
+        n: result.n,
+        unit: 'game with a purchase',
+        unitPlural: 'games with a purchase',
+        min: result.min,
+      }}
+      howCalculated={{
+        formula: (
+          <>
+            Games you bought that you haven&apos;t finished or dropped and have played for less than{' '}
+            {F4_MAX_HOURS} h in total, grouped by the time since their first purchase.
+          </>
+        ),
+        sample: `${plural(result.n, 'game')} with a purchase; ${plural(result.games.length, 'game')} still waiting.`,
+        exclusions: [
+          'Games you got without buying them (gifts, free to play).',
+          ...(result.undated > 0
+            ? [`${plural(result.undated, 'purchase')} dated only to the month or year.`]
+            : []),
+          'The date a game was added is not used: for an imported library it is the import day.',
+        ],
+      }}
+      onDrilldown={() => openBucket(null)}
+    >
+      <div className="flex flex-col gap-3">
+        {result.oldest && (
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <strong className="font-display text-[44px] leading-none font-bold text-phosphor tabular-nums">
+              {(result.oldest.waitingDays / 365.25).toFixed(1)}
+            </strong>
+            <span className="text-body text-bone">years</span>
+            <span className="basis-full text-small text-dust">
+              since you bought {result.oldest.title}, the one waiting longest
+            </span>
+          </div>
+        )}
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn('grid grid-cols-5 items-end gap-2 border-b border-line-strong', chartGroup)}
+          style={{ height: BAR_AREA_PX }}
+        >
+          {result.buckets.map((bucket, index) => (
+            <button
+              key={bucket.label}
+              type="button"
+              aria-label={`${bucket.label}: ${plural(bucket.count, 'game')}`}
+              onMouseEnter={() => setHovered(index)}
+              onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(index)}
+              onBlur={() => setHovered(null)}
+              onClick={() => bucket.count > 0 && openBucket(index)}
+              className="group/bar flex h-full flex-col items-center justify-end gap-1 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+            >
+              <span
+                className={cn(
+                  'text-small font-semibold tabular-nums transition-colors',
+                  active === index ? 'text-bone' : 'text-dust',
+                )}
+              >
+                {bucket.count}
+              </span>
+              <span
+                className={cn(
+                  'w-full max-w-12 rounded-t-[2px] transition-opacity duration-150',
+                  growY,
+                  index === result.buckets.length - 1 ? 'bg-phosphor' : 'bg-tube',
+                  active === index ? 'opacity-100' : 'opacity-55',
+                )}
+                style={{
+                  height: `${bucket.count > 0 ? Math.max(4, (bucket.count / max) * (BAR_AREA_PX - 28)) : 0}px`,
+                  animationDelay: `${index * 50}ms`,
+                }}
+              />
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-5 gap-2 text-center text-small text-dust" aria-hidden>
+          {result.buckets.map((bucket) => (
+            <span key={bucket.label}>{bucket.label}</span>
+          ))}
+        </div>
+        {result.overFourYearsShare !== null && result.overFourYearsShare > 0 && (
+          <p className="text-small text-dust">
+            {formatShare(result.overFourYearsShare)} of them have waited more than four years.
+          </p>
+        )}
+      </div>
+    </InsightCard>
+  );
+};

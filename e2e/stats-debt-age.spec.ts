@@ -150,10 +150,11 @@ test.describe('Backlog debt and game age readability', () => {
       await prepareStats(window);
       const debt = window.locator('.afterplay-debt-card');
       const age = window.locator('.afterplay-age-card');
-      // La previsión vive en You › What's next; la edad, en Overview.
+      // Lo que espera (la previsión resumida junto a H3) vive en You › What's
+      // next; la edad, en Overview.
       await goTo(window, '/stats?tab=you');
       await expect(debt.locator('[data-debt-hours]')).toHaveText('7,377');
-      await expect(debt.locator('.afterplay-debt-horizon-labels')).toBeAttached();
+      await expect(debt.locator('.afterplay-debt-human')).toBeAttached();
 
       for (const width of [1_060, 1_400]) {
         await app.evaluate(({ BrowserWindow }, size) => {
@@ -167,22 +168,17 @@ test.describe('Backlog debt and game age readability', () => {
         await debt.scrollIntoViewIfNeeded();
         await expectMinimumType(
           debt,
-          '.afterplay-debt-mode, .afterplay-debt-kicker, .afterplay-debt-forecast-head > div > span, .afterplay-debt-horizon-labels small',
-          10,
+          '.afterplay-debt-human, .afterplay-debt-source small, .afterplay-debt-coverage, .afterplay-insight-sample',
+          12,
         );
         await expectMinimumType(
           debt,
-          '.afterplay-debt-coverage > span, .afterplay-debt-horizon-labels > span, .afterplay-debt-source > small',
-          11,
-        );
-        await expectMinimumType(
-          debt,
-          '.afterplay-debt-header > div:first-child > div > div:last-child',
-          11.5,
+          '.afterplay-insight-conclusion, .afterplay-debt-source > span > span',
+          14,
         );
         await expectUnclippedText(
           debt,
-          '.afterplay-debt-kicker, .afterplay-debt-total, .afterplay-debt-human, .afterplay-debt-coverage > span, .afterplay-debt-forecast-head > div > span, .afterplay-debt-forecast-head strong, .afterplay-debt-horizon-labels > span, .afterplay-debt-source > span, .afterplay-debt-source > small',
+          '.afterplay-debt-total > *, .afterplay-insight-conclusion, .afterplay-debt-source > span > span, .afterplay-debt-source small, .afterplay-debt-coverage',
         );
         await debt.screenshot({
           path: testInfo.outputPath(`debt-readable-${width}.png`),
