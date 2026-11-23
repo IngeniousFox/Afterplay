@@ -22,6 +22,7 @@ import { NotesSection } from '../components/library/detail/NotesSection';
 import { PlannedPanel } from '../components/library/detail/PlannedPanel';
 import { ScreenshotsCarousel } from '../components/library/detail/ScreenshotsCarousel';
 import { AddGameModal } from '../components/library/AddGameModal';
+import { PlanForYouPanel } from '../components/insights/PlanForYouPanel';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { PressButton } from '../components/fx/PressButton';
 import { pressClass } from '../components/fx/press';
@@ -234,6 +235,8 @@ const PlanGameDetailView = ({
           <aside className="flex min-w-0 flex-col gap-8">
             <PlannedPanel game={game} />
             <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />
+            {/* Ese HLTB pasado por tu ritmo (datos de Stats); sin muestra, nada. */}
+            <PlanForYouPanel gameId={game.id} />
             {/* Cuánto dura y si vale la pena, una debajo de la otra, ANTES de
                 comprometerte a jugarlo. */}
             <RatingsCard game={game} />

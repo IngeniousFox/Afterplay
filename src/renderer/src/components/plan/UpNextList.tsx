@@ -6,6 +6,7 @@ import { useReorderUpNext } from '../../hooks/games';
 import { FlipList } from './FlipList';
 import { PlanRow } from './PlanRow';
 import type { GameId } from '../../../../shared/entityIds';
+import type { PlanForYou } from '../../lib/personalInsights';
 
 // LA ESTANTERÍA REORDENABLE de Up next (PLAN-TO-PLAY.md §2.2 — el "reordenar
 // arrastrando es v2, solo si hace falta" hizo falta).
@@ -111,6 +112,8 @@ type UpNextListProps = {
   // El juego que ACABA de aterrizar aquí por un pin — su fila entra con la
   // animación de llegada (ver PlanRow.landing).
   highlightId?: GameId | null;
+  // Tu tiempo estimado de cada juego (datos de Stats), si lo hay.
+  forYouOf?: (id: GameId) => PlanForYou | undefined;
 };
 
 export const UpNextList = ({
@@ -118,6 +121,7 @@ export const UpNextList = ({
   onSelect,
   onUnpin,
   highlightId,
+  forYouOf,
 }: UpNextListProps): React.JSX.Element => {
   const reorder = useReorderUpNext();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -458,6 +462,7 @@ export const UpNextList = ({
                 game={game}
                 pinned
                 rank={index + 1}
+                forYou={forYouOf?.(game.id)}
                 landing={highlightId === game.id}
                 onSelect={() => onSelect(game.id)}
                 onTogglePin={() => onUnpin(game.id)}

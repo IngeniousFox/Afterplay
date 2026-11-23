@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { isLiveElsewhere } from '../../../shared/liveSession';
 import { sortUpNext, type PlanShelfReaders } from '../../../shared/planShelves';
+import { AboutYouStrip } from '../components/home/AboutYouStrip';
 import { ComingSoonStrip } from '../components/home/ComingSoonStrip';
 import { ContinueCard } from '../components/home/ContinueCard';
 import { HomeNotices } from '../components/home/HomeNotices';
@@ -28,6 +29,7 @@ import type { StatusKey } from '../lib/gameStatus';
 //   · Los avisos que vivían en el rail (sesiones pendientes, claves).
 //   · Dos estanterías: lo que estás jugando y el Up next del Plan.
 //   · Coming soon: lo que el radar encontró de tus sagas, con cuenta atrás.
+//   · About you: un dato sobre ti al día, de lo que calcula Stats.
 //   · Memories (hace un año, una curiosidad, el último recap) junto a la
 //     racha y los últimos logros.
 //   · Lo último que terminaste.
@@ -185,9 +187,14 @@ export const Home = (): React.JSX.Element => {
               <ComingSoonStrip />
             </div>
 
+            {/* Un dato sobre ti al día, de Stats; sin muestra se pliega. */}
+            <div className="animate-screen-in empty:hidden" style={enter(5)}>
+              <AboutYouStrip />
+            </div>
+
             {/* Flex y no rejilla: sin tarjetas de recuerdos (MemoriesPanel
                 devuelve null) la racha se queda con todo el ancho. */}
-            <div className="flex animate-screen-in flex-wrap gap-5" style={enter(5)}>
+            <div className="flex animate-screen-in flex-wrap gap-5" style={enter(6)}>
               <div className="flex min-w-0 flex-[3_1_480px] flex-col empty:hidden">
                 <MemoriesPanel games={games} hero={hero} />
               </div>
@@ -197,7 +204,7 @@ export const Home = (): React.JSX.Element => {
             </div>
 
             {beaten.length > 0 && (
-              <div className="animate-screen-in" style={enter(6)}>
+              <div className="animate-screen-in" style={enter(7)}>
                 <Shelf
                   title="Recently beaten"
                   sub={`${beaten.length} in total`}

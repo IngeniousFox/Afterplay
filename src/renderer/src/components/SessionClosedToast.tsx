@@ -24,6 +24,7 @@ import {
   secondaryButtonClass,
 } from './shell/controls';
 import { GameCover } from './GameCover';
+import { SessionNotableLine } from './insights/SessionNotableLine';
 import { AchievementMiniIcon } from './sessions/SessionAchievements';
 
 // El aviso de "acabas de cerrar X": duración, total acumulado y —lo que de
@@ -230,6 +231,8 @@ export const SessionClosedToast = ({
               />
               <span className="text-small text-dust">· {formatHours(event.totalHours)} total</span>
             </div>
+            {/* Una línea más si la sesión es notable en TODO tu historial. */}
+            <SessionNotableLine event={event} />
           </div>
 
           <button

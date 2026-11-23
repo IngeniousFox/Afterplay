@@ -23,6 +23,7 @@ import {
   useRefreshPlanData,
 } from '../hooks/external';
 import { usePlannedGamesWithExtras, useReorderUpNext, useSetPlanPinned } from '../hooks/games';
+import { usePlanForYou } from '../hooks/personalInsights';
 import { useDismissRadarGame, useRadarGames } from '../hooks/radar';
 import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { pluralize } from '../lib/format';
@@ -139,6 +140,9 @@ export const PlanToPlay = (): React.JSX.Element => {
   // Los demás consumidores de la lista van con el canal escueto — el porqué
   // y la medida están en hooks/games.ts e ipc/games.ts.
   const { data: games = [], isLoading, isError, refetch } = usePlannedGamesWithExtras();
+  // Tu tiempo estimado por juego (ratio HLTB por género de Stats), una sola
+  // cuenta para toda la lista.
+  const forYou = usePlanForYou();
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>(PLAN_SCROLL_KEY);
   const [queueLimit, setQueueLimit] = useState(initialQueueRows);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -518,6 +522,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                             >
                               <UpNextList
                                 games={upNext}
+                                forYouOf={(id) => forYou.get(id)}
                                 onSelect={openGame}
                                 onUnpin={(id) => togglePin(id, false)}
                                 highlightId={landingInUpNext}
@@ -583,6 +588,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                                       key={`plan-${item.game.id}`}
                                       game={item.game}
                                       pinned={item.game.planPinnedAt !== null}
+                                      forYou={forYou.get(item.game.id)}
                                       landing={false}
                                       onSelect={() => openGame(item.game.id)}
                                       onTogglePin={() =>
@@ -643,6 +649,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                                 <PlanRow
                                   game={game}
                                   pinned={false}
+                                  forYou={forYou.get(game.id)}
                                   landing={landingInQueue === game.id}
                                   onSelect={() => openGame(game.id)}
                                   onTogglePin={() => togglePin(game.id, true)}
