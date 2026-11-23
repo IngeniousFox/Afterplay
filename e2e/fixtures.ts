@@ -91,6 +91,7 @@ export type Route =
   | '/home'
   | '/games'
   | '/plan'
+  | '/plan?tab=upcoming'
   | '/sessions'
   | '/stats'
   | '/stats?tab=you'

@@ -1,6 +1,6 @@
 import { Bookmark, CalendarClock, Gamepad2, ListOrdered, Pin, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AddGameModal } from '../components/library/AddGameModal';
@@ -14,6 +14,8 @@ import { FlipList } from '../components/plan/FlipList';
 import { PlanSectionHeading } from '../components/plan/PlanSectionHeading';
 import { RadarRow } from '../components/plan/RadarRow';
 import { UpNextList } from '../components/plan/UpNextList';
+import { UpcomingPlanCount, UpcomingTab } from '../components/plan/upcoming/UpcomingTab';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { WhereToAddDialog } from '../components/library/WhereToAddDialog';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
 import {
@@ -32,6 +34,12 @@ import { lensFromNavigationState, splitPlanSections } from '../lib/plan';
 import { countdownLabel, releaseCountdown, releaseSortKey } from '../lib/releaseDate';
 import { expandClass } from '../lib/styles';
 import type { GameId } from '../../../shared/entityIds';
+
+type PlanTab = 'queue' | 'upcoming';
+const PLAN_TABS = [
+  { value: 'queue', label: 'Your queue' },
+  { value: 'upcoming', label: 'Upcoming' },
+] as const satisfies readonly { value: PlanTab; label: string }[];
 
 // Entrada escalonada de los bloques de la pantalla, la misma de Home.
 const enter = (index: number): React.CSSProperties => ({
@@ -150,6 +158,17 @@ export const PlanToPlay = (): React.JSX.Element => {
   // el estado de la navegación; si el Plan ya estaba montado, se aplica igual
   // al cambiar de entrada del historial.
   const location = useLocation();
+  // Las dos pestañas del Plan: la cola (lo de siempre, `/plan`) y el
+  // calendario de lanzamientos (`/plan?tab=upcoming`). La URL manda: volver
+  // desde la barra superior a `/plan` a secas devuelve a la cola.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: PlanTab = searchParams.get('tab') === 'upcoming' ? 'upcoming' : 'queue';
+  const selectTab = (next: PlanTab): void => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'upcoming') params.set('tab', 'upcoming');
+    else params.delete('tab');
+    setSearchParams(params, { replace: true });
+  };
   const requestedLens = lensFromNavigationState(location.state);
   const [lens, setLens] = useState<PlanLens>(requestedLens ?? 'oldest');
   const [lensEntry, setLensEntry] = useState(location.key);
@@ -318,67 +337,85 @@ export const PlanToPlay = (): React.JSX.Element => {
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h1 className="font-display text-page font-bold text-bone">Plan</h1>
-              {!isLoading && !isError && games.length > 0 && (
-                <span className="text-small text-dust tabular-nums">
-                  {pluralize(games.length, 'game')} on your plan
-                </span>
+              {tab === 'upcoming' ? (
+                <UpcomingPlanCount />
+              ) : (
+                !isLoading &&
+                !isError &&
+                games.length > 0 && (
+                  <span className="text-small text-dust tabular-nums">
+                    {pluralize(games.length, 'game')} on your plan
+                  </span>
+                )
               )}
             </div>
-            <p className="mt-1.5 max-w-[72ch] text-small text-dust">
-              Everything you want to play, with what it takes to decide — how long it is, how long
-              it&apos;s waited and what people say about it.
-            </p>
+            {tab === 'queue' && (
+              <p className="mt-1.5 max-w-[72ch] text-small text-dust">
+                Everything you want to play, with what it takes to decide — how long it is, how long
+                it&apos;s waited and what people say about it.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-none flex-wrap items-center gap-2.5">
-            {/* Puerta 1 de las dos del refresco (§5.1): la del día a día, solo
+            <SegmentedControl
+              aria-label="Plan view"
+              value={tab}
+              options={PLAN_TABS}
+              onChange={selectTab}
+            />
+            {tab === 'queue' && (
+              <>
+                {/* Puerta 1 de las dos del refresco (§5.1): la del día a día, solo
                 sobre los planeados. Notas, sinopsis, fecha de salida y
                 etiquetas de Steam — justo los datos que esta pantalla usa
                 para decidir. */}
-            {!isEmpty && (
-              <button
-                type="button"
-                onClick={runRefresh}
-                disabled={refreshing}
-                aria-busy={refreshing}
-                title="Re-fetch ratings, summaries, release dates and Steam tags for your plan"
-                className={cn(
-                  secondaryButtonClass,
-                  buttonSize.md,
-                  'relative overflow-hidden disabled:cursor-default disabled:opacity-100',
-                )}
-              >
-                <RefreshCw
-                  aria-hidden
-                  size={14}
-                  className={cn(refreshing && 'animate-spin motion-reduce:animate-none')}
-                />
-                <span className="tabular-nums">{refreshLabel}</span>
-                {/* La barra DENTRO del propio botón, pegada a su borde
+                {!isEmpty && (
+                  <button
+                    type="button"
+                    onClick={runRefresh}
+                    disabled={refreshing}
+                    aria-busy={refreshing}
+                    title="Re-fetch ratings, summaries, release dates and Steam tags for your plan"
+                    className={cn(
+                      secondaryButtonClass,
+                      buttonSize.md,
+                      'relative overflow-hidden disabled:cursor-default disabled:opacity-100',
+                    )}
+                  >
+                    <RefreshCw
+                      aria-hidden
+                      size={14}
+                      className={cn(refreshing && 'animate-spin motion-reduce:animate-none')}
+                    />
+                    <span className="tabular-nums">{refreshLabel}</span>
+                    {/* La barra DENTRO del propio botón, pegada a su borde
                     inferior: es donde el ojo ya está mirando. En las fases sin
                     porcentaje medible late a lo ancho en vez de mentir con un
                     avance. */}
-                {refreshing && (
-                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-bone/8">
-                    <span
-                      className={cn(
-                        'block h-full bg-tube transition-[width] duration-500 ease-out',
-                        !measurable && 'animate-pulse-soft motion-reduce:animate-none',
-                      )}
-                      style={{ width: measurable ? `${refreshPercent}%` : '100%' }}
-                    />
-                  </span>
+                    {refreshing && (
+                      <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-bone/8">
+                        <span
+                          className={cn(
+                            'block h-full bg-tube transition-[width] duration-500 ease-out',
+                            !measurable && 'animate-pulse-soft motion-reduce:animate-none',
+                          )}
+                          style={{ width: measurable ? `${refreshPercent}%` : '100%' }}
+                        />
+                      </span>
+                    )}
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(true)}
+                  className={cn(primaryButtonClass, buttonSize.md)}
+                >
+                  <Plus aria-hidden size={16} />
+                  Plan a game
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => setAddModalOpen(true)}
-              className={cn(primaryButtonClass, buttonSize.md)}
-            >
-              <Plus aria-hidden size={16} />
-              Plan a game
-            </button>
           </div>
         </header>
 
@@ -393,7 +430,11 @@ export const PlanToPlay = (): React.JSX.Element => {
           onCreated={openGame}
         />
 
-        {isLoading ? (
+        {tab === 'upcoming' ? (
+          <div className="animate-screen-in" style={enter(1)}>
+            <UpcomingTab />
+          </div>
+        ) : isLoading ? (
           <p className="animate-screen-in text-body text-dust" style={enter(1)}>
             Loading your plan…
           </p>
