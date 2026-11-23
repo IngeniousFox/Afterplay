@@ -222,5 +222,16 @@ export const formatUpcomingDate = (
   return `${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}, ${year}`;
 };
 
+/**
+ * La preferencia de plataformas saneada: solo las conocidas, sin repetir, en
+ * el orden de UPCOMING_PLATFORMS. Vacía (o ilegible) = todas: sin ninguna no
+ * habría nada que pintar.
+ */
+export const sanitizeUpcomingPlatforms = (value: unknown): UpcomingPlatform[] => {
+  const list = Array.isArray(value) ? value : [];
+  const picked = UPCOMING_PLATFORMS.filter((platform) => list.includes(platform));
+  return picked.length > 0 ? picked : [...UPCOMING_PLATFORMS];
+};
+
 /** Medianoche UTC del día de `ms`. */
 export const utcDayStart = (ms: number): number => Math.floor(ms / 86_400_000) * 86_400_000;
