@@ -8,10 +8,23 @@ import {
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { cn } from '@/lib/utils';
 import { useRadarGames } from '../../../hooks/radar';
-import { InsightCard, formatDay, formatHours, formatWholeHours, useDrilldown } from '../kit';
+import {
+  InsightCard,
+  formatDay,
+  formatHours,
+  formatWholeHours,
+  plural,
+  useDrilldown,
+} from '../kit';
+import { focusRing } from '../../shell/controls';
 import { gameIndexOf, libraryOf, playthroughsOf, upcomingOf } from './whatDrawsYouAdapter';
+import { CoverArt } from './yourHistoryCovers';
 
-// B4 «Your series»: a qué sagas eres fiel y cuáles dejaste a medias.
+// B4 «Your series»: a qué sagas eres fiel y cuáles dejaste a medias. La pieza
+// principal del capítulo (`variant="feature"`): una estantería de portadas por
+// saga. Terminada, a medias, dejada y sin jugar se distinguen por el
+// tratamiento de la portada (color, apagada, gris, casi transparente) y por un
+// LED, no solo por un color.
 // Saga = colección de IGDB; entregas = las que tienes en la biblioteca. La
 // próxima entrega sale del radar de secuelas. Cálculo: insights/sagas.ts.
 
@@ -19,14 +32,39 @@ const ID = 'what-draws-you.sagas';
 const TITLE = 'Your series';
 const VISIBLE = 6;
 
-const entryState = (entry: SagaEntry): string =>
+type EntryState = 'finished' | 'dropped' | 'played' | 'not played';
+
+const entryState = (entry: SagaEntry): EntryState =>
   entry.completed ? 'finished' : entry.dropped ? 'dropped' : entry.played ? 'played' : 'not played';
 
-const ENTRY_CLASS: Record<string, string> = {
-  finished: 'bg-st-beaten',
+// El marco de la portada según el estado de la entrega.
+const COVER_CLASS: Record<EntryState, string> = {
+  finished: 'border-st-beaten/70',
+  played: 'border-line-strong',
+  dropped: 'border-line',
+  'not played': 'border-dashed border-line-strong bg-transparent opacity-45',
+};
+
+// La imagen: a color lo terminado y lo jugado, en gris lo dejado.
+const IMG_CLASS: Record<EntryState, string> = {
+  finished: '',
+  played: '',
+  dropped: 'grayscale opacity-60',
+  'not played': 'grayscale',
+};
+
+const LED_CLASS: Record<EntryState, string> = {
+  finished: 'bg-st-beaten shadow-[0_0_6px_var(--color-st-beaten)]',
+  played: 'bg-phosphor shadow-[0_0_6px_var(--color-phosphor)]',
   dropped: 'bg-st-dropped',
-  played: 'bg-phosphor',
-  'not played': 'border border-line-strong bg-transparent',
+  'not played': 'border border-bone/50 bg-cabinet',
+};
+
+const LEGEND: Record<EntryState, string> = {
+  finished: 'Finished',
+  played: 'Played, not finished',
+  dropped: 'Dropped (in grey)',
+  'not played': 'Not played yet (faded)',
 };
 
 const summaryOf = (saga: Saga): string => {
@@ -48,10 +86,23 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
 
   const loyal = result.mostLoyal;
   const halfway = result.halfway.find((saga) => saga.collection !== loyal?.collection);
+  const headline = loyal ? (
+    <>
+      Loyal to <b>{loyal.collection}</b>
+    </>
+  ) : halfway ? (
+    <>
+      <b>{halfway.collection}</b>, left halfway
+    </>
+  ) : (
+    <>
+      <b>{plural(result.sagas.length, 'series', 'series')}</b>, no entry finished
+    </>
+  );
   const conclusion = loyal ? (
     <>
-      Your most loyal series is <b>{loyal.collection}</b>: {loyal.completed} of{' '}
-      {loyal.entries.length} finished.
+      <b>{loyal.completed}</b> of its {loyal.entries.length} finished, the best record of any
+      series.
       {halfway && (
         <>
           {' '}
@@ -90,6 +141,8 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
     <InsightCard
       id={ID}
       title={TITLE}
+      variant="feature"
+      headline={result.sample.enough ? headline : undefined}
       conclusion={result.sample.enough ? conclusion : undefined}
       sample={{
         n: result.sample.n,
@@ -116,49 +169,79 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
       onDrilldown={() => openSagas(result.sagas, 'Your series')}
       drilldownLabel="See every series"
     >
-      <ul className="grid gap-x-6 gap-y-1 min-[900px]:grid-cols-2">
+      {/* Una estantería por saga: sus entregas por fecha de salida, cada
+          portada tratada según lo que hiciste con ella y con su LED. */}
+      <ul className="grid gap-x-10 gap-y-6 min-[980px]:grid-cols-2">
         {result.sagas.slice(0, VISIBLE).map((saga) => (
           <li key={saga.collection} className="min-w-0">
             <button
               type="button"
               onClick={() => openSagas([saga], saga.collection)}
-              className="flex w-full min-w-0 flex-col gap-2 rounded-sm px-2 py-2.5 text-left outline-hidden transition-colors duration-150 hover:bg-raised/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor"
+              aria-label={`${saga.collection}: ${summaryOf(saga)}, ${formatWholeHours(saga.hours)}. See the games`}
+              className={cn(
+                'group/saga flex w-full min-w-0 flex-col gap-3 rounded-sm text-left',
+                'transition-colors duration-150',
+                focusRing,
+              )}
             >
               <span className="flex min-w-0 items-baseline gap-3">
                 <span className="min-w-0 flex-1">
-                  <span className="block text-body font-semibold break-words text-bone">
+                  <span className="block text-body font-semibold break-words text-bone transition-colors duration-150 group-hover/saga:text-phosphor">
                     {saga.collection}
                   </span>
                   <span className="block text-micro text-dust">{summaryOf(saga)}</span>
                 </span>
-                <span className="flex-none font-display text-[20px] leading-none font-bold text-phosphor tabular-nums">
+                <span className="flex-none font-display text-[22px] leading-none font-bold text-phosphor tabular-nums">
                   {formatWholeHours(saga.hours)}
                 </span>
               </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                {saga.entries.map((entry) => (
-                  <span
-                    key={entry.gameId}
-                    title={`${entry.title}: ${entryState(entry)}`}
-                    className={cn('h-3 w-5 rounded-[2px]', ENTRY_CLASS[entryState(entry)])}
-                  />
-                ))}
+              <span className="flex flex-wrap items-end gap-x-2.5 gap-y-3 border-b border-line-strong pb-2">
+                {saga.entries.map((entry) => {
+                  const state = entryState(entry);
+                  return (
+                    <span
+                      key={entry.gameId}
+                      title={`${entry.title}: ${state}`}
+                      className="relative block flex-none"
+                    >
+                      <CoverArt
+                        url={index.get(entry.gameId)?.coverUrl ?? null}
+                        title={`${entry.title}: ${state}`}
+                        className={cn('h-[105px] w-[70px]', COVER_CLASS[state])}
+                        imgClassName={IMG_CLASS[state]}
+                        iconSize={16}
+                      />
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'absolute bottom-1.5 left-1.5 size-2 rounded-full ring-2 ring-cabinet',
+                          LED_CLASS[state],
+                        )}
+                      />
+                    </span>
+                  );
+                })}
                 {saga.next && (
-                  <span className="ml-1 text-micro font-semibold text-tube">
-                    Next: {saga.next.title}
-                    {saga.next.releaseDate !== null && `, ${formatDay(saga.next.releaseDate)}`}
+                  <span className="flex h-[105px] w-[70px] flex-none flex-col justify-end rounded-sm border border-dashed border-tube/60 p-1.5 text-micro leading-tight font-semibold break-words text-tube">
+                    Next
                   </span>
                 )}
               </span>
+              {saga.next && (
+                <span className="text-micro font-semibold text-tube">
+                  Next: {saga.next.title}
+                  {saga.next.releaseDate !== null && `, ${formatDay(saga.next.releaseDate)}`}
+                </span>
+              )}
             </button>
           </li>
         ))}
       </ul>
-      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-micro text-dust" aria-hidden>
-        {(['finished', 'dropped', 'played', 'not played'] as const).map((state) => (
+      <p className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-micro text-dust" aria-hidden>
+        {(['finished', 'played', 'dropped', 'not played'] as const).map((state) => (
           <span key={state} className="inline-flex items-center gap-1.5">
-            <span className={cn('h-2.5 w-4 rounded-[2px]', ENTRY_CLASS[state])} />
-            {state}
+            <span className={cn('size-2 rounded-full', LED_CLASS[state])} />
+            {LEGEND[state]}
           </span>
         ))}
       </p>

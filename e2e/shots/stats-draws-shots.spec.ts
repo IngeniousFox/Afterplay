@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from '@playwright/test';
-import { goTo, launchAfterplay } from '../fixtures';
+import { gameIdOf, goTo, launchAfterplay } from '../fixtures';
 import { tinyLibrary, whatDrawsYouAfterSeed, whatDrawsYouLibrary } from '../whatDrawsYouFixture';
+import { seedShotCover } from './statsShotCovers';
 
 // CAPTURAS DEL CAPÍTULO «WHAT DRAWS YOU» (Stats › You) a 1600 y a 1000 px, con
 // la biblioteca sintética del capítulo (e2e/whatDrawsYouFixture.ts) y con una
@@ -23,6 +24,23 @@ test('capturas del capítulo What draws you', async () => {
   ] as const) {
     const { app, window, sandbox } = await launchAfterplay(options);
     try {
+      // Portadas sintéticas (sin red) para las piezas que enseñan carátulas.
+      if (name === 'full') {
+        const titles = options.games.map((game) => game.title);
+        for (const [index, title] of titles.entries()) {
+          const coverUrl = seedShotCover(sandbox.userDataDir, title, index);
+          await window.evaluate(
+            ({ id, patch }) => globalThis.api.games.update(id as never, patch),
+            {
+              id: gameIdOf(sandbox, title),
+              patch: { coverUrl },
+            },
+          );
+        }
+        await window.reload();
+        await window.waitForLoadState('domcontentloaded');
+        await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+      }
       await window.emulateMedia({ reducedMotion: 'reduce' });
       for (const width of name === 'full' ? [1600, 1000] : [1600]) {
         await app.evaluate(({ BrowserWindow }, size) => {

@@ -117,10 +117,17 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
           : 'Your years at a glance'
       }
       coverage="Activity, not hours: dated state changes, purchases and achievement days"
+      headline={
+        result.busiestYear ? (
+          <>
+            <b>{result.busiestYear.year}</b>, the busiest year
+          </>
+        ) : undefined
+      }
       conclusion={
         result.busiestYear && busiest ? (
           <>
-            <b>{result.busiestYear.year}</b> was your busiest year; your busiest month was{' '}
+            Busiest month:{' '}
             <b>
               {MONTHS[busiest.month]} {busiest.year}
             </b>

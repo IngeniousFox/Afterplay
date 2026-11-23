@@ -13,6 +13,7 @@ import { gameIndexOf, libraryOf, playthroughsOf } from './whatDrawsYouAdapter';
 // B8 «How your taste has changed»: las etiquetas que definen cada año (la
 // huella de B1 calculada año a año, por el año de INICIO de cada partida, no
 // por sesiones). Cálculo: insights/tagFingerprint.ts `tasteOverTime`.
+// Sin caja (`variant="bare"`): columnas de texto por año, sin ejes.
 
 const ID = 'what-draws-you.taste-over-time';
 const TITLE = 'How your taste has changed';
@@ -96,6 +97,7 @@ export const B8TasteOverTime = ({ insights }: { insights: StatsInsights }): Reac
     <InsightCard
       id={ID}
       title={TITLE}
+      variant="bare"
       conclusion={conclusion}
       sample={{
         n: result.sample.n,

@@ -13,6 +13,7 @@ import { useDrilldown } from '../kit/drilldown';
 import { measuredCoverageLabel } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { drilldownItemsOf } from './yourHistoryAdapter';
+import { CoverArt } from './yourHistoryCovers';
 import { TemplateSentence } from './YourHistorySentence';
 import { type YourHistoryData } from './yourHistoryData';
 
@@ -137,13 +138,24 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
         >
           {shown && (
             <>
-              <div className="min-w-0">
-                <span className="block text-micro font-semibold text-dust">
-                  {active === null ? 'Current record' : SERIES_META[shownSeries].label}
-                </span>
-                <strong className="block text-small font-semibold break-words text-bone">
-                  {shown.gameTitles.slice(0, 2).join(' and ')}
-                </strong>
+              <div className="flex min-w-0 items-end gap-2.5">
+                <CoverArt
+                  url={
+                    data.games.get(data.sessionGame.get(shown.sessionIds[0] ?? '') ?? '')
+                      ?.coverUrl ?? null
+                  }
+                  title={shown.gameTitles[0] ?? ''}
+                  className="h-12 w-8"
+                  iconSize={12}
+                />
+                <div className="min-w-0">
+                  <span className="block text-micro font-semibold text-dust">
+                    {active === null ? 'Current record' : SERIES_META[shownSeries].label}
+                  </span>
+                  <strong className="block text-small font-semibold break-words text-bone">
+                    {shown.gameTitles.slice(0, 2).join(' and ')}
+                  </strong>
+                </div>
               </div>
               <div className="text-right">
                 <strong

@@ -6,13 +6,16 @@ import {
 } from '../../../../../shared/domain/insights';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { cn } from '@/lib/utils';
-import { chartGroup, growY, useInView } from '../../fx/chart';
+import { chartGroup, growX, growY, useInView } from '../../fx/chart';
 import { Ticker } from '../../fx/Ticker';
 import { InsightCard, formatMonthYear, formatShare, plural, useDrilldown } from '../kit';
-import { BigFigure, HBarList } from './whatDrawsYouBars';
+import { focusRing } from '../../shell/controls';
+import { BigFigure } from './whatDrawsYouBars';
 import { firstSessionsOf, gameIndexOf, playthroughsOf } from './whatDrawsYouAdapter';
 
 // B3 «Day-one or archaeologist?»: cuánto tardas en jugar algo desde que sale.
+// Sin caja (`variant="bare"`): un titular corto con el veredicto, la mediana
+// en grande, los cuatro tramos en UNA barra apilada y la mediana por año.
 // Cálculo: shared/domain/insights/releaseDelay.ts. Todo el historial.
 
 const ID = 'what-draws-you.release-delay';
@@ -20,6 +23,28 @@ const TITLE = 'Day one or years later?';
 const BY_YEAR_MIN_GAMES = 3;
 const BY_YEAR_MIN_YEARS = 3;
 const BY_YEAR_MAX = 12;
+
+// El veredicto como titular corto, sin sujeto.
+const HEADLINE: Record<'day-one' | 'archaeologist' | 'in-between', React.ReactNode> = {
+  archaeologist: (
+    <>
+      <b>Archaeologist</b>, not day-one
+    </>
+  ),
+  'day-one': (
+    <>
+      <b>Day one</b>, most of the time
+    </>
+  ),
+  'in-between': (
+    <>
+      Within <b>a couple of years</b>
+    </>
+  ),
+};
+
+// Los tramos, de lo más pronto (tube) a lo más tarde (fósforo). Literales.
+const BUCKET_TONE = ['bg-tube', 'bg-tube/45', 'bg-phosphor/55', 'bg-phosphor'] as const;
 
 const years = (value: number): string => (Math.round(value * 10) / 10).toFixed(1);
 
@@ -43,22 +68,7 @@ export const B3ReleaseDelay = ({ insights }: { insights: StatsInsights }): React
   const byYear = result.byYear.filter((year) => year.n >= BY_YEAR_MIN_GAMES).slice(-BY_YEAR_MAX);
   const maxYearMedian = Math.max(0.1, ...byYear.map((year) => year.medianYears));
   const measured = result.items.filter((item) => item.firstPlay.source === 'measured').length;
-  const maxShare = Math.max(0, ...result.buckets.map((bucket) => bucket.share));
-  const verdict =
-    result.verdict === 'archaeologist' ? (
-      <>
-        You&apos;re more of an <b>archaeologist</b> than a day-one player.
-      </>
-    ) : result.verdict === 'day-one' ? (
-      <>
-        You&apos;re a <b>day-one</b> player: most games get played soon after launch.
-      </>
-    ) : (
-      <>
-        Neither day one nor archaeology: you usually get there <b>within a couple of years</b>.
-      </>
-    );
-
+  const { observe: observeBar, inView: barInView } = useInView();
   const openBucket = (bucketIndex: number | null): void => {
     const items = result.items
       .filter((item) => bucketIndex === null || item.bucket === bucketIndex)
@@ -85,7 +95,8 @@ export const B3ReleaseDelay = ({ insights }: { insights: StatsInsights }): React
     <InsightCard
       id={ID}
       title={TITLE}
-      conclusion={result.verdict ? verdict : undefined}
+      variant="bare"
+      headline={result.verdict ? HEADLINE[result.verdict] : undefined}
       sample={{
         n: result.sample.n,
         unit: 'game with a release date and a dated start',
@@ -120,27 +131,62 @@ export const B3ReleaseDelay = ({ insights }: { insights: StatsInsights }): React
           caption="median between release and your first play"
         />
       )}
-      <HBarList
-        className="mt-5"
-        labelWidthClass="w-[34%]"
-        bars={result.buckets.map((bucket, bucketIndex) => ({
-          key: bucket.label,
-          label: (
+
+      {/* Los cuatro tramos en una sola barra apilada; la leyenda los abre. */}
+      <div
+        ref={observeBar}
+        data-inview={barInView || undefined}
+        className={cn('mt-5 flex h-3 w-full gap-0.5 overflow-hidden rounded-[2px]', chartGroup)}
+        role="img"
+        aria-label={result.buckets
+          .map((bucket) => `${bucket.label}: ${formatShare(bucket.share)}`)
+          .join(', ')}
+      >
+        {result.buckets.map((bucket, bucketIndex) =>
+          bucket.share > 0 ? (
+            <span
+              key={bucket.label}
+              className={cn('h-full', BUCKET_TONE[bucketIndex % BUCKET_TONE.length], growX)}
+              style={{
+                flexGrow: bucket.share,
+                flexBasis: 0,
+                animationDelay: `${bucketIndex * 60}ms`,
+              }}
+            />
+          ) : null,
+        )}
+      </div>
+      <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 min-[620px]:grid-cols-4">
+        {result.buckets.map((bucket, bucketIndex) => (
+          <li key={bucket.label} className="min-w-0">
             <button
               type="button"
               onClick={() => openBucket(bucketIndex)}
-              className="rounded-sm text-left outline-hidden transition-colors duration-150 hover:text-phosphor focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+              aria-label={`${bucket.label}: ${plural(bucket.count, 'game')}, ${formatShare(bucket.share)}. See the games`}
+              className={cn(
+                'group/bucket block w-full rounded-sm text-left',
+                'transition-colors duration-150',
+                focusRing,
+              )}
             >
-              {bucket.label}
+              <span className="flex items-center gap-1.5 text-small break-words text-bone transition-colors duration-150 group-hover/bucket:text-phosphor">
+                <i
+                  aria-hidden
+                  className={cn(
+                    'size-2.5 flex-none rounded-[2px]',
+                    BUCKET_TONE[bucketIndex % BUCKET_TONE.length],
+                  )}
+                />
+                {bucket.label}
+              </span>
+              <span className="mt-0.5 block font-display text-[22px] leading-none font-bold text-bone tabular-nums">
+                {formatShare(bucket.share)}
+              </span>
+              <span className="block text-micro text-dust">{plural(bucket.count, 'game')}</span>
             </button>
-          ),
-          detail: plural(bucket.count, 'game'),
-          fraction: maxShare > 0 ? bucket.share / maxShare : 0,
-          value: formatShare(bucket.share),
-          tone: bucketIndex < 2 ? 'tube' : 'phosphor',
-          ariaLabel: `${bucket.label}: ${plural(bucket.count, 'game')}, ${formatShare(bucket.share)}`,
-        }))}
-      />
+          </li>
+        ))}
+      </ul>
       {byYear.length >= BY_YEAR_MIN_YEARS && (
         <div className="mt-6">
           <h4 className="text-small font-semibold text-dust">
