@@ -74,7 +74,7 @@ const LINES: FlowLine[] = [
 const monthLabel = (key: number): string =>
   new Date(Math.floor(key / 12), key % 12, 1).toLocaleDateString('en-US', {
     month: 'short',
-    year: '2-digit',
+    year: 'numeric',
   });
 
 const countByMonth = (dates: number[]): Map<number, number> => {
@@ -175,10 +175,23 @@ export const BacklogFlowChart = ({
   };
 
   const last = points[points.length - 1];
-  const labelStep = Math.max(1, Math.ceil(points.length / 6));
+  // El eje no puede parecer de días: con más de dos años de historia solo se
+  // rotulan eneros con el año entero («2021»); con menos, «Mar 2026».
+  const spansYears = points.length > 24;
   const labelIndexes = new Set<number>();
-  for (let index = 0; index < points.length; index += labelStep) labelIndexes.add(index);
-  if (points.length > 0) labelIndexes.add(points.length - 1);
+  if (spansYears) {
+    const januaries = points.flatMap((point, index) => (point.key % 12 === 0 ? [index] : []));
+    const yearStep = Math.max(1, Math.ceil(januaries.length / 7));
+    januaries.forEach((index, position) => {
+      if (position % yearStep === 0) labelIndexes.add(index);
+    });
+  } else {
+    const labelStep = Math.max(1, Math.ceil(points.length / 6));
+    for (let index = 0; index < points.length; index += labelStep) labelIndexes.add(index);
+    if (points.length > 0) labelIndexes.add(points.length - 1);
+  }
+  const axisLabel = (key: number): string =>
+    spansYears ? String(Math.floor(key / 12)) : monthLabel(key);
 
   const bulkAdds = LINES.map((line) => {
     if (!last) return null;
@@ -444,7 +457,7 @@ export const BacklogFlowChart = ({
                 fontSize={12.5}
                 textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
               >
-                {monthLabel(points[index].key)}
+                {axisLabel(points[index].key)}
               </text>
             ))}
 

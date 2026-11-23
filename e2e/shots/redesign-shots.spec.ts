@@ -991,6 +991,7 @@ test('capturas de Completed con muchos juegos', async () => {
       await window.screenshot({ path: join(OUT, `stats-completed-many-${width}-page2.png`) });
       await window.getByRole('button', { name: 'Newer completions' }).click();
       await window.mouse.move(4, 4);
+      await goTo(window, '/stats?tab=you');
       const pace = window.locator('.afterplay-hltb-card');
       await pace.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await window.waitForTimeout(600);
@@ -2122,16 +2123,19 @@ test('capturas de movimiento de Stats', async () => {
       [80, 220, 380, 560, 900],
     );
     await chartFrames('stats-age-spin', '.afterplay-age-card', [100, 300, 500, 700, 1000]);
-    await chartFrames(
-      'stats-flow-draw',
-      '.afterplay-backlog-flow-card',
-      [120, 300, 520, 760, 1200],
-    );
     await chartFrames('stats-radar-expand', '.afterplay-genre-card', [120, 320, 520, 760, 1100]);
 
     // 3. El heatmap encendiéndose en diagonal con su barrido.
     const heatCard = '.afterplay-stat-card:has(.afterplay-heat-cell)';
     await chartFrames('stats-heatmap-on', heatCard, [60, 200, 340, 480, 640, 900]);
+
+    // 4. El flujo del backlog, que vive en You › Your history.
+    await goTo(window, '/stats?tab=you');
+    await chartFrames(
+      'stats-flow-draw',
+      '.afterplay-backlog-flow-card',
+      [120, 300, 520, 760, 1200],
+    );
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

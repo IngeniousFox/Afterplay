@@ -3,7 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { handle } from './contractHandlers';
 import { appCtx } from '../db/v2/appDb';
-import { getJourneyEntries, getJourneyTimeline, getSessionStats } from '../db/v2/queries/stats';
+import {
+  getDeviceSessionStats,
+  getJourneyEntries,
+  getJourneyTimeline,
+  getSessionStats,
+  getStatsInsights,
+} from '../db/v2/queries/stats';
 import { isE2E } from '../lib/e2e';
 
 // Estadísticas agregadas en el main (AFTERPLAY-2.0.md §15.6, F-41): el
@@ -11,6 +17,11 @@ import { isE2E } from '../lib/e2e';
 export const registerStatsHandlers = (): void => {
   handle('stats:getSessionStats', async () => {
     return getSessionStats(appCtx());
+  });
+
+  // El mismo resumen con las sesiones de un dispositivo (filtro Device).
+  handle('stats:getDeviceSessionStats', async (_event, deviceId: string) => {
+    return getDeviceSessionStats(appCtx(), deviceId);
   });
 
   handle('stats:getJourney', async () => {
@@ -54,5 +65,10 @@ export const registerStatsHandlers = (): void => {
     if (result.canceled || !result.filePath) return null;
     writeFileSync(result.filePath, png);
     return result.filePath;
+  });
+
+  // Los hechos compartidos de las tarjetas de Stats (solo lectura).
+  handle('stats:getInsights', async () => {
+    return getStatsInsights(appCtx());
   });
 };

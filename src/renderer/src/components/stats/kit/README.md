@@ -1,0 +1,105 @@
+# Kit de tarjetas de Stats
+
+Lo que usan todas las tarjetas de los capítulos (`../chapters/*`). Léelo antes de añadir una.
+
+## Dónde va cada cosa
+
+| Pestaña  | Capítulo (fichero)                                                                                                                                                                         | Responde a              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| Overview | `OverviewHero` (0), `WhenYouPlayedChapter` (1), `WhatYouPlayedChapter` (2)                                                                                                                 | Year y Device           |
+| You      | `YourHistoryChapter` (3), `WhatDrawsYouChapter` (4), `HowYouFinishChapter` (5), `WhatItCostsChapter` (6), `CabinetChapter` (7), `WhatsNextChapter` (8), `YourSheetChapter` (9, Player DNA) | Nada: todo el historial |
+| Compare  | `../tabs/CompareTab`                                                                                                                                                                       | Sus propios dos años    |
+| Journey  | `../Journey.tsx`                                                                                                                                                                           | —                       |
+
+Cada capítulo lista sus **SLOTS** en la cabecera, con el id de la idea de la propuesta (A1, C7…) y un comentario `{/* n. Hueco X */}` en el JSX donde va la tarjeta. Un agente toca solo el fichero de su capítulo y el de su tarjeta.
+
+## Añadir una tarjeta
+
+1. Crea la tarjeta en `components/stats/cards/<IdeaId><Nombre>.tsx` (p. ej. `cards/C7FinishByLength.tsx`). Los cálculos, puros y con test, en `src/shared/domain/` (o en un `.ts` junto a la tarjeta si solo son de presentación).
+2. Lee los datos con los hooks cacheados: `useStatsInsights()` (hechos por juego y partida), `useSessionStats()`, `useGames()`… No pidas nada nuevo al main si el DTO ya lo trae.
+3. Monta la tarjeta con `InsightCard`:
+
+```tsx
+const { insights } = useStatsInsights();
+const closed = closedPlaythroughsOf(insights); // dominio puro
+const drilldown = useDrilldown();
+return (
+  <InsightCard
+    id="how-you-finish.finish-by-length"
+    title="Do you finish the long ones?"
+    conclusion={
+      <>
+        You finish <b>{formatShare(rate)}</b> of games under 20 hours.
+      </>
+    }
+    sample={{
+      n: closed.length,
+      unit: 'closed playthrough',
+      min: SAMPLE_MINIMUMS.closedPlaythroughs,
+    }}
+    howCalculated={{
+      formula: 'Finished ÷ (finished + dropped), by HowLongToBeat main story band.',
+      exclusions: ['Endless games', 'Games without a HowLongToBeat estimate'],
+    }}
+    onDrilldown={() => drilldown.open({ title: 'Long games you finished', items })}
+  >
+    {/* la gráfica */}
+  </InsightCard>
+);
+```
+
+4. Ponla en su hueco del capítulo, en el orden de la cabecera. Si necesita datos que el capítulo ya tiene, pásalos por props; si no, que los lea ella.
+5. Si la tarjeta dice algo raro del periodo, propón un titular (solo en Overview): `useHeadlineCandidate('when-you-played.mi-id', miCandidato(...))`, con un constructor puro en `headlineCandidates.ts` y su test.
+6. Tests: el cálculo en `src/shared/domain/__tests__`, la frase en `kit/__tests__`. E2E: la tarjeta lleva `data-insight="<id>"` y `data-insight-state="ready" | "insufficient"`.
+
+## API
+
+### `InsightCard` (`InsightCard.tsx`)
+
+| Prop                              | Qué                                                                                                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                              | Estable. Sale en `data-insight`.                                                                                                                    |
+| `title`                           | El título de la tarjeta.                                                                                                                            |
+| `conclusion?`                     | La frase de conclusión (plantilla, sin IA). `<b>` resalta la cifra en fósforo.                                                                      |
+| `coverage?`                       | «Measured sessions only, since Jul 2026» en gráficas temporales (`measuredCoverageLabel`).                                                          |
+| `sample?`                         | `{ n, unit, unitPlural?, min }`. Pinta «n = 112 games» en el pie; si `n < min`, la tarjeta entera es **una línea** («Needs 3 more … to show this»). |
+| `insufficientText?`               | Sustituye a esa línea.                                                                                                                              |
+| `empty?`                          | Fuerza la línea (p. ej. todo a cero).                                                                                                               |
+| `howCalculated?`                  | `{ formula, sample?, exclusions? }` → popover «How it's calculated».                                                                                |
+| `onDrilldown?`, `drilldownLabel?` | Botón de desglose del pie (por defecto «See the games»).                                                                                            |
+| `aside?`                          | Algo pequeño a la derecha del título.                                                                                                               |
+| `children`                        | El cuerpo (la gráfica).                                                                                                                             |
+
+`InsightLine({ id, title, text })` es la versión de una línea, para usarla sola (los capítulos la usan para las gráficas existentes sin datos).
+
+### Desglose (`drilldown.ts`, `DrilldownPanel.tsx`)
+
+`useDrilldown().open({ title, subtitle?, items })` abre el panel lateral. Cada `DrilldownItem` es `{ key, gameId, title, coverUrl, value?, detail?, sessions? }`. Cada fila enlaza a la ficha (`/games/<id>`) y, si lleva `sessions`, a Sessions (`true` = todas las del juego; `{ day: ms }` = ese día). `sessionsHref(gameId, sessions)` da la URL. El `DrilldownProvider` lo monta `screens/Stats.tsx`.
+
+### Titulares (`headlineScore.ts`, `useHeadlines.ts`, `headlines.tsx`, `headlineCandidates.ts`)
+
+- `HeadlineCandidate = { id, text: { before, emphasis, after }, rarity: 0..1, source }`.
+- `rarityVsHistory(value, otrosPeriodos, { direction, minHistory })`, `rarityOfMultiple(ratio)`, `topHeadlines(candidatos, 3)`.
+- `useHeadlineCandidate(id, candidato | null)` registra; `useTopHeadlines(3)` lee (el hero). `HeadlinesProvider` envuelve Overview.
+- Candidatos ya hechos: `finishesHeadline`, `spendHeadline`, `longestSessionHeadline`, `peakMonthHeadline`, `leaderShareHeadline`.
+
+### Frases (`phrases.ts`)
+
+`plural(n, 'game')`, `listPhrase([...])`, `fill('You finish {rate}.', { rate })`, `versusHistory(valor, otros)` («your most in any year», «more than in 7 of your 9 other years»), `multipleOf(ratio)`.
+
+### Cifras (`format.ts`)
+
+`formatNumber`, `formatPercent`, `formatShare`, `formatRatio`, `formatHours`, `formatWholeHours`, `formatMoney`, `formatMonthYear`, `formatLongMonthYear`, `formatDay`, `dayParam`, `measuredCoverageLabel(days)`.
+
+### Muestras (`sample.ts`)
+
+`SAMPLE_MINIMUMS` (los de Player DNA, `shared/domain/playerFacts` `FACT_MINIMUMS`, más los de las tarjetas), `hasEnough`, `missingFor`, `sampleLabel`, `insufficientLine`.
+
+## Reglas de la obra (no se saltan)
+
+- Lo medido (sesiones) nunca se mezcla con lo reconstruido (estados, logros, compras) ni con lo registrado a mano sin decirlo. Las gráficas temporales llevan su `coverage`.
+- Cada tarjeta dice su `n` y, sin mínimo, es una línea. Nunca un cero como titular.
+- Los juegos `endless` van aparte en tasas de terminados y abandonos.
+- Fechas `unknown` (papeleo del alta) fuera de lo temporal; `reliable: false` (logros) también.
+- Las mismas cifras que Player DNA salen de `shared/domain/playerFacts`.
+- UI en inglés, Fósforo, primitivas de `components/fx/` y reduced motion.

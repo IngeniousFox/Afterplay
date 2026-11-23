@@ -98,7 +98,8 @@ test.describe('Stats — cifras derivadas', () => {
 
   test('Backlog debt usa los tiempos de HowLongToBeat del seed', async ({ afterplay }) => {
     const { window } = afterplay;
-    await goTo(window, '/stats');
+    // La previsión del backlog vive en You › What's next.
+    await goTo(window, '/stats?tab=you');
 
     // Derivado del seed, no inventado: "pendiente" es todo lo planeado
     // (no endless) — en esta biblioteca ningún juego de la biblioteca

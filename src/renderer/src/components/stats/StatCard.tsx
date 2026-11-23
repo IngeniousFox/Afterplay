@@ -11,6 +11,8 @@ type StatCardProps = {
   className?: string;
   style?: CSSProperties;
   children: React.ReactNode;
+  // Hooks de e2e y de los capítulos (`data-insight`, `data-insight-state`).
+  dataAttributes?: Record<`data-${string}`, string | undefined>;
 };
 
 // Panel de Fósforo para Stats: Panel sobre Cabinet, borde Line, radio de
@@ -22,6 +24,7 @@ export const StatCard = ({
   className = '',
   style,
   children,
+  dataAttributes,
 }: StatCardProps): React.JSX.Element => (
   <div
     className={cn(
@@ -30,6 +33,7 @@ export const StatCard = ({
       className,
     )}
     style={style}
+    {...dataAttributes}
   >
     {title !== undefined && (
       <div className={cn('text-[16px] leading-tight font-semibold text-bone', titleClassName)}>
@@ -47,11 +51,16 @@ export const ChartHeading = ({
   title,
   subtitle,
   right,
+  coverage,
   className,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   right?: React.ReactNode;
+  // Qué datos cubre la gráfica («Measured sessions only, since Jul 2026»):
+  // una línea propia bajo el título. La llevan todas las gráficas temporales
+  // de Stats; GameStats no la pasa.
+  coverage?: React.ReactNode;
   className?: string;
 }): React.JSX.Element => (
   <div
@@ -74,6 +83,9 @@ export const ChartHeading = ({
       >
         {right}
       </div>
+    )}
+    {coverage != null && (
+      <p className="afterplay-chart-coverage basis-full text-small text-dust">{coverage}</p>
     )}
   </div>
 );

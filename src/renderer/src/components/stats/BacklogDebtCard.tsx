@@ -518,14 +518,16 @@ const BalanceCard = ({
             <div className="afterplay-debt-forecast-head flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
               <div>
                 <span className="block text-small text-dust">Projected horizon</span>
-                <strong
-                  className={cn(
-                    'block font-display text-[30px] leading-tight font-bold',
-                    stats.finishDate ? 'text-phosphor' : 'text-bone',
-                  )}
-                >
-                  {stats.finishDate ? monthYear(stats.finishDate) : 'Not enough signal'}
-                </strong>
+                {/* Sin ritmo no hay horizonte: una línea, no un titular. */}
+                {stats.finishDate ? (
+                  <strong className="block font-display text-[30px] leading-tight font-bold text-phosphor">
+                    {monthYear(stats.finishDate)}
+                  </strong>
+                ) : (
+                  <span className="afterplay-debt-no-horizon mt-1 block text-body text-dust">
+                    No horizon until there is a recent pace.
+                  </span>
+                )}
               </div>
               <div className="afterplay-debt-pace text-right">
                 <span className="block text-small text-dust">Recent pace</span>

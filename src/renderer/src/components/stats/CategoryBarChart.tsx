@@ -21,6 +21,8 @@ type CategoryBarChartProps = {
   accent?: string;
   // max-w-8 (meses, 12 barras) o max-w-9 (días, 7 barras).
   maxBarWidthClass?: string;
+  // Qué cubre la gráfica (ChartHeading coverage).
+  coverage?: string;
 };
 
 const BAR_AREA_PX = 140;
@@ -37,6 +39,7 @@ export const CategoryBarChart = ({
   formatValue,
   accent = 'var(--color-phosphor)',
   maxBarWidthClass = 'max-w-8',
+  coverage,
 }: CategoryBarChartProps): React.JSX.Element => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   // Las barras crecen desde la base, escalonadas, la primera vez que la
@@ -59,7 +62,12 @@ export const CategoryBarChart = ({
       className="afterplay-category-card relative flex h-full flex-col overflow-hidden"
       style={{ '--chart-accent': accent } as CSSProperties}
     >
-      <ChartHeading title={title} subtitle={subtitle} right={headerRightContent} />
+      <ChartHeading
+        title={title}
+        subtitle={subtitle}
+        right={headerRightContent}
+        coverage={coverage}
+      />
 
       <div
         className={cn(

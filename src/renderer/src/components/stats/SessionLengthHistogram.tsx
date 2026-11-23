@@ -14,6 +14,8 @@ type SessionLengthHistogramProps = {
   stats: Pick<SessionStats, 'lengthAll' | 'lengthByYear'>;
   year: Year;
   variant?: 'compact' | 'overview';
+  // Qué cubre la gráfica (solo en Stats global).
+  coverage?: string;
 };
 
 // Los tramos: sus límites (en segundos, el último es abierto) son
@@ -47,6 +49,7 @@ export const SessionLengthHistogram = ({
   stats,
   year,
   variant = 'compact',
+  coverage,
 }: SessionLengthHistogramProps): React.JSX.Element => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   // El histograma crece desde la base la primera vez que entra en vista.
@@ -84,6 +87,7 @@ export const SessionLengthHistogram = ({
       <ChartHeading
         title="Session length"
         subtitle="How long you tend to stay"
+        coverage={coverage}
         right={
           total > 0 && peakIndex >= 0 ? (
             <>

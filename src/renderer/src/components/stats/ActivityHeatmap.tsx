@@ -31,6 +31,8 @@ type ActivityHeatmapProps = {
   // opcional en la cabecera, entre el título y la leyenda. Sin esto (Stats
   // global), el año ya lo decide el selector de la página entera.
   yearPicker?: React.ReactNode;
+  // Qué cubre la gráfica (solo en Stats global).
+  coverage?: string;
 };
 
 const ROLLING_WEEKS = 52;
@@ -73,6 +75,7 @@ export const ActivityHeatmap = ({
   title = 'Activity',
   year,
   yearPicker,
+  coverage,
 }: ActivityHeatmapProps): React.JSX.Element => {
   // El tamaño de celda se calcula del ancho REAL del contenedor, medido con
   // ResizeObserver, y las pistas de la rejilla van en píxeles exactos. Nada
@@ -328,6 +331,7 @@ export const ActivityHeatmap = ({
       <ChartHeading
         className="mb-4"
         title={title}
+        coverage={coverage}
         right={
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 text-micro text-dust">

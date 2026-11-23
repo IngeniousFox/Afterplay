@@ -6,7 +6,11 @@ test('general statistics keep informational text readable at both desktop widths
 }, testInfo) => {
   const { app, window } = afterplay;
   await goTo(window, '/stats');
-  await expect(window.locator('.afterplay-stats-record-card')).toHaveCount(4);
+  await expect(window.getByRole('region', { name: 'Period headlines' })).toBeVisible();
+  // Con un año, la racha se pinta entera (sin racha en marcha, «All time» la
+  // reduce a una línea).
+  await window.getByRole('button', { name: '2026', exact: true }).click();
+  await expect(window.locator('.afterplay-streak-card')).toBeVisible();
   for (const width of [1060, 1400]) {
     await app.evaluate(({ BrowserWindow }, size) => {
       BrowserWindow.getAllWindows()

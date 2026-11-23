@@ -254,7 +254,7 @@ test('capturas del ADN de jugador', async () => {
     });
     try {
       await sizeWindow(app);
-      await goTo(window, '/stats');
+      await goTo(window, '/stats?tab=you');
       await shotSection(window, 'stats-dna-no-key', 'no-key');
     } finally {
       await app.close().catch(() => {});
@@ -273,7 +273,7 @@ test('capturas del ADN de jugador', async () => {
   const cacheFile = join(sandbox.userDataDir, 'player-dna.json');
   try {
     await sizeWindow(app);
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
     await shotSection(window, 'stats-dna-empty', 'empty');
 
     // Generando (el servidor tarda 6 s) y el resultado.
@@ -282,7 +282,7 @@ test('capturas del ADN de jugador', async () => {
     await shotSection(window, 'stats-dna-ready', 'ready');
     await window.emulateMedia({ reducedMotion: 'reduce' });
     await window.reload();
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
     await shotSection(window, 'stats-dna-ready-settled', 'ready');
     await shotPanel(window, 'stats-dna-ready-panel');
 
@@ -293,7 +293,7 @@ test('capturas del ADN de jugador', async () => {
     saved.fingerprint.sessionCount -= 20;
     writeFileSync(cacheFile, JSON.stringify(saved));
     await window.reload();
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
     await shotSection(window, 'stats-dna-stale', 'stale');
 
     // Regenerar: la lectura anterior pasa a «since last reading». La API
@@ -317,7 +317,7 @@ test('capturas del ADN de jugador', async () => {
     if (regenerated.previous.level !== null) regenerated.previous.level -= 2;
     writeFileSync(cacheFile, JSON.stringify(regenerated));
     await window.reload();
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
     await shotSection(window, 'stats-dna-evolution', 'ready');
     await shotPanel(window, 'stats-dna-evolution-panel');
 
@@ -326,7 +326,7 @@ test('capturas del ADN de jugador', async () => {
     mode.kind = 'error';
     mode.delayMs = 300;
     await window.reload();
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
     await shotSection(window, 'stats-dna-empty-again', 'empty');
     await window.getByRole('button', { name: 'Read my player DNA' }).click();
     await shotSection(window, 'stats-dna-error', 'error');

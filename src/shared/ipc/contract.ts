@@ -4,6 +4,7 @@ import type { JourneyEntrySummary } from '../domain/journeyEntries';
 import type { JourneyTimeline } from '../memory/journeyMonths';
 import type { RecapVoice } from '../memory/payload';
 import type { SessionStats } from '../domain/sessionStats';
+import type { StatsInsights } from '../domain/statsInsights';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
@@ -253,6 +254,10 @@ export const contract = {
     ]),
     type<string | null>(),
   ),
+  // Lo mismo, solo con las sesiones medidas en un dispositivo (filtro Device).
+  'stats:getDeviceSessionStats': invoke(z.tuple([text]), type<SessionStats>()),
+  // Los hechos compartidos de las tarjetas de Stats (solo lectura, sin notas ni rutas).
+  'stats:getInsights': invoke(none, type<StatsInsights>()),
 
   // ── stateEvents / spend ──────────────────────────────────────────────────
   'stateEvents:add': invoke(z.tuple([addStateEventInput]), type<StateEvent>()),

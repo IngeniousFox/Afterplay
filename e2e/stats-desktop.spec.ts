@@ -3,37 +3,50 @@ import type { SeedGame } from './sandbox';
 import { DEFAULT_SEED } from './seed';
 
 test.describe('Stats de escritorio', () => {
-  test('abre con hero, récords y capítulos visuales sin barra fija', async ({
+  test('Overview abre con hero, titulares y capítulos del periodo; You con los rasgos', async ({
     afterplay,
   }, testInfo) => {
     const { window } = afterplay;
     await goTo(window, '/stats');
 
     await expect(window.locator('.afterplay-stats-hero')).toBeVisible();
+    await expect(window.locator('[data-stats-tab="overview"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await expect(window.getByText('All time, every year you have logged')).toBeVisible();
-    await expect(window.getByRole('heading', { name: 'How the time moved' })).toBeVisible();
-    await expect(window.getByRole('heading', { name: 'The games that defined it' })).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'When you played' })).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'What you played' })).toBeVisible();
     await expect(window.getByText('Games tracked', { exact: true })).toBeVisible();
-    await expect(window.getByText('Average cost per hour', { exact: true })).toBeVisible();
     await expect(window.getByText('Total playtime', { exact: true })).toBeAttached();
     await expect(window.getByRole('navigation', { name: 'Stats chapters' })).toHaveCount(0);
-
-    const records = window.getByRole('region', { name: 'Archive records' });
-    await expect(records.getByText('Longest session', { exact: true })).toBeVisible();
-    await expect(records.getByText('Hottest day', { exact: true })).toBeVisible();
-    await expect(records.getByText('Peak month', { exact: true })).toBeVisible();
-    await expect(records.getByText('Finish line', { exact: true })).toBeVisible();
+    // El seed no apunta compras: una línea en vez de «€0.00» como cifra.
+    await expect(window.getByText('Average cost per hour', { exact: true })).toHaveCount(0);
+    await expect(window.locator('.afterplay-stats-no-spend')).toHaveText(
+      'No purchases logged yet.',
+    );
+    // Lo medido y lo registrado, separados con su leyenda.
+    await expect(window.locator('.afterplay-stats-origin-measured')).toContainText('measured');
+    await expect(window.locator('.afterplay-stats-origin-logged')).toContainText('logged by hand');
+    // Los tres titulares del periodo (o la línea que dice que aún no hay).
+    await expect(window.getByRole('region', { name: 'Period headlines' })).toBeVisible();
 
     await window.waitForTimeout(800);
     await window.screenshot({ path: testInfo.outputPath('stats-redesign.png'), fullPage: false });
 
-    const hours = window.getByText('Hours per month', { exact: true });
+    // Con «All time», la ventana va en el título y la cobertura debajo.
+    const hours = window.getByText('Hours per month, last 12 months', { exact: true });
     await hours.evaluate((element) =>
       element.closest('.afterplay-stat-card')?.scrollIntoView({ block: 'start' }),
     );
     await expect(hours).toBeInViewport();
-    await expect(window.locator('.afterplay-category-card')).toHaveCount(3);
-    await expect(window.locator('.afterplay-streak-orbit')).toBeVisible();
+    await expect(
+      window.locator('.afterplay-category-card').first().locator('.afterplay-chart-coverage'),
+    ).toHaveText(/^Measured sessions only, since /);
+    await expect(window.locator('.afterplay-category-card')).toHaveCount(2);
+    // Sin racha en marcha, la racha es una línea, no un «0 days» gigante.
+    await expect(window.locator('[data-insight="when-you-played.streak"]')).toBeVisible();
+    await expect(window.locator('.afterplay-streak-orbit')).toHaveCount(0);
     const inspectedBar = window
       .locator('.afterplay-category-card')
       .first()
@@ -47,11 +60,11 @@ test.describe('Stats de escritorio', () => {
       fullPage: false,
     });
 
-    const spent = window.getByText('Spent per month', { exact: true });
-    await spent.evaluate((element) =>
-      element.closest('.afterplay-stat-card')?.scrollIntoView({ block: 'center' }),
-    );
-    await expect(spent).toBeInViewport();
+    // Sin compras, el gasto del periodo es una línea.
+    const spent = window.locator('[data-insight="what-you-played.spend"]');
+    await spent.scrollIntoViewIfNeeded();
+    await expect(spent).toContainText('Spent per year');
+    await expect(spent).toContainText('No purchases logged yet.');
     await window.waitForTimeout(300);
     await window.screenshot({
       path: testInfo.outputPath('stats-redesign-rhythm-lower.png'),
@@ -79,44 +92,6 @@ test.describe('Stats de escritorio', () => {
       fullPage: false,
     });
 
-    const milestones = window.getByRole('heading', { name: 'The cabinet' });
-    await milestones.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await expect(milestones).toBeInViewport();
-    await window.waitForTimeout(350);
-    await window.screenshot({
-      path: testInfo.outputPath('stats-redesign-milestones.png'),
-      fullPage: false,
-    });
-
-    const pace = window.getByRole('heading', { name: 'How you actually play' });
-    await pace.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await expect(pace).toBeInViewport();
-    await expect(window.locator('.afterplay-hltb-summary')).toBeVisible();
-    await window.waitForTimeout(350);
-    await window.screenshot({
-      path: testInfo.outputPath('stats-redesign-pace.png'),
-      fullPage: false,
-    });
-
-    const backlog = window.getByRole('heading', {
-      name: 'What entered, what left, what waits',
-    });
-    await backlog.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await expect(backlog).toBeInViewport();
-    await expect(window.locator('.afterplay-backlog-flow-stat')).toHaveCount(3);
-    await window.waitForTimeout(350);
-    await window.screenshot({
-      path: testInfo.outputPath('stats-redesign-backlog.png'),
-      fullPage: false,
-    });
-
-    const debt = window.locator('.afterplay-debt-card');
-    await debt.scrollIntoViewIfNeeded();
-    await expect(debt).toBeInViewport();
-    await expect(window.getByText('Pace forecast', { exact: true })).toBeVisible();
-    await window.waitForTimeout(450);
-    await debt.screenshot({ path: testInfo.outputPath('stats-redesign-debt.png') });
-
     const age = window.locator('.afterplay-age-card');
     await age.scrollIntoViewIfNeeded();
     await expect(age).toBeInViewport();
@@ -126,16 +101,64 @@ test.describe('Stats de escritorio', () => {
     await expect(firstEra).toHaveAttribute('data-active', 'true');
     await window.waitForTimeout(380);
     await age.screenshot({ path: testInfo.outputPath('stats-redesign-game-age.png') });
+
+    // Con un año, la racha de ese año sí se enseña entera.
+    await window.getByRole('button', { name: '2026', exact: true }).click();
+    await expect(window.locator('.afterplay-streak-orbit')).toBeVisible();
+    await expect(window.getByText('Hours per month in 2026', { exact: true })).toBeVisible();
+
+    // You: los rasgos de todo el historial, sin filtro de año.
+    await window.getByRole('button', { name: 'You', exact: true }).click();
+    await expect(window).toHaveURL(/#\/stats\?tab=you$/);
+    await expect(window.getByRole('button', { name: '2026', exact: true })).toHaveCount(0);
+
+    const backlog = window.getByRole('heading', { name: 'Your history' });
+    await backlog.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await expect(backlog).toBeInViewport();
+    await expect(window.locator('.afterplay-backlog-flow-stat')).toHaveCount(3);
+    await window.waitForTimeout(350);
+    await window.screenshot({
+      path: testInfo.outputPath('stats-redesign-backlog.png'),
+      fullPage: false,
+    });
+
+    const pace = window.getByRole('heading', { name: 'How you finish' });
+    await pace.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await expect(pace).toBeInViewport();
+    await expect(window.locator('.afterplay-hltb-summary')).toBeVisible();
+    await window.waitForTimeout(350);
+    await window.screenshot({
+      path: testInfo.outputPath('stats-redesign-pace.png'),
+      fullPage: false,
+    });
+
+    const milestones = window.getByRole('heading', { name: 'The cabinet' });
+    await milestones.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await expect(milestones).toBeInViewport();
+    await window.waitForTimeout(350);
+    await window.screenshot({
+      path: testInfo.outputPath('stats-redesign-milestones.png'),
+      fullPage: false,
+    });
+
+    const debt = window.locator('.afterplay-debt-card');
+    await debt.scrollIntoViewIfNeeded();
+    await expect(debt).toBeInViewport();
+    await expect(window.getByText('Pace forecast', { exact: true })).toBeVisible();
+    await window.waitForTimeout(450);
+    await debt.screenshot({ path: testInfo.outputPath('stats-redesign-debt.png') });
   });
 
   // Fósforo quitó la numeración de los capítulos: título en Big Shoulders y
   // descripción al lado, en una sola línea cuando cabe.
   test('los capítulos llevan título y descripción sin numeración', async ({ afterplay }) => {
     const { window } = afterplay;
-    await goTo(window, '/stats');
+    await goTo(window, '/stats?tab=you');
 
+    // You: Your history, How you finish, The cabinet y What's next (los
+    // capítulos sin tarjetas aún no se pintan); Player DNA lleva el suyo.
     const headings = window.locator('.afterplay-stats-chapter-heading');
-    await expect(headings).toHaveCount(5);
+    await expect(headings).toHaveCount(4);
     await expect(window.locator('.afterplay-stats-chapter-number')).toHaveCount(0);
     const overlaps = await headings.evaluateAll((elements) =>
       elements.flatMap((element, index) => {
@@ -153,8 +176,32 @@ test.describe('Stats de escritorio', () => {
     expect(overlaps).toEqual([]);
 
     await headings.last().evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    // El último capítulo (la vitrina) queda bajo la cabecera fija, no tapado.
-    await expect(window.getByRole('heading', { name: 'The cabinet' })).toBeInViewport();
+    // El último capítulo queda bajo la cabecera fija, no tapado.
+    await expect(window.getByRole('heading', { name: "What's next" })).toBeInViewport();
+
+    // Overview: When you played y What you played.
+    await window.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(headings).toHaveCount(2);
+  });
+
+  test('las pestañas se enlazan por URL y Compare dice que llega pronto', async ({ afterplay }) => {
+    const { window } = afterplay;
+    await goTo(window, '/stats?tab=compare');
+    await expect(window.locator('[data-stats-tab="compare"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(window.locator('[data-stats-tab-state="coming-soon"]')).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'Compare two years' })).toBeVisible();
+    // Un solo dispositivo con sesiones: no hay filtro Device.
+    await goTo(window, '/stats');
+    await expect(window.locator('[data-stats-tab="overview"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(window.getByRole('button', { name: 'All devices' })).toHaveCount(0);
+    await goTo(window, '/stats?tab=journey');
+    await expect(window.getByRole('navigation', { name: 'Journey date navigation' })).toBeVisible();
   });
 
   test('el movimiento anual comparte el nuevo lenguaje visual', async ({ afterplay }, testInfo) => {
@@ -172,7 +219,7 @@ test.describe('Stats de escritorio', () => {
     await movement.screenshot({ path: testInfo.outputPath('stats-backlog-movement.png') });
   });
 
-  test('Session length conserva un gráfico compacto junto a seis comparaciones HLTB', async ({}, testInfo) => {
+  test('Session length conserva un gráfico compacto y You vs HLTB sus seis comparaciones', async ({}, testInfo) => {
     const durationHours = [
       ...Array.from({ length: 39 }, () => 0.25),
       ...Array.from({ length: 32 }, () => 0.65),
@@ -211,15 +258,18 @@ test.describe('Stats de escritorio', () => {
 
     try {
       const { window } = launched;
-      await goTo(window, '/stats');
-
-      const pace = window.getByRole('heading', { name: 'How you actually play' });
-      await pace.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await expect(pace).toBeInViewport();
-
+      // You vs HLTB es un rasgo (You › How you finish).
+      await goTo(window, '/stats?tab=you');
       const hltb = window.locator('.afterplay-hltb-card');
-      const sessionLength = window.locator('.afterplay-session-length-card.is-overview');
       await expect(hltb.locator('.afterplay-hltb-row')).toHaveCount(6);
+
+      // La duración de las sesiones es del periodo (Overview › When you played).
+      await goTo(window, '/stats');
+      const sessionLength = window.locator('.afterplay-session-length-card.is-overview');
+      await sessionLength.scrollIntoViewIfNeeded();
+      await expect(sessionLength.locator('.afterplay-chart-coverage')).toHaveText(
+        /^Measured sessions only, since /,
+      );
       await expect(sessionLength.locator('.afterplay-session-insights > div')).toHaveCount(3);
       await expect(sessionLength.getByText('0h 39m', { exact: true })).toBeVisible();
       await expect(sessionLength.getByText('77%', { exact: true })).toBeVisible();
@@ -246,10 +296,12 @@ test.describe('Stats de escritorio', () => {
           insightsBelowChart: Boolean(stageBox && insightsBox && insightsBox.top > stageBox.bottom),
         };
       });
-      expect(geometry.cardHeight).toBeGreaterThan(450);
+      // Ya no se estira junto a la lista de HLTB (que vive en You): su alto
+      // es el natural, con las tres cifras bajo la gráfica.
+      expect(geometry.cardHeight).toBeGreaterThan(400);
       expect(geometry.stageHeight).toBeGreaterThanOrEqual(148);
       expect(geometry.stageHeight).toBeLessThanOrEqual(152);
-      expect(geometry.cardHeight).toBeGreaterThan(geometry.stageHeight * 3);
+      expect(geometry.cardHeight).toBeGreaterThan(geometry.stageHeight * 2.5);
       expect(geometry.stageInsideCard).toBe(true);
       expect(geometry.insightsBelowChart).toBe(true);
 
@@ -323,7 +375,7 @@ test.describe('Stats de escritorio', () => {
 
     try {
       const { window } = launched;
-      await goTo(window, '/stats');
+      await goTo(window, '/stats?tab=you');
       const backlog = window.locator('.afterplay-backlog-flow-card');
       await backlog.scrollIntoViewIfNeeded();
       await expect(backlog).toBeInViewport();
@@ -412,6 +464,8 @@ test.describe('Stats de escritorio', () => {
     expect(completedMotion.coverScaleX).toBeCloseTo(1, 2);
     expect(completedMotion.coverScaleY).toBeCloseTo(1, 2);
 
+    // El medallero vive en la vitrina de You.
+    await goTo(window, '/stats?tab=you');
     const fame = window.locator('.afterplay-fame-medallion').first();
     await fame.scrollIntoViewIfNeeded();
     await fame.hover();
@@ -461,7 +515,7 @@ test.describe('Stats de escritorio', () => {
 
     try {
       const { window } = launched;
-      await goTo(window, '/stats');
+      await goTo(window, '/stats?tab=you');
       const almostThere = window.getByText('Almost there', { exact: true });
       await almostThere.evaluate((element) =>
         element.closest('.afterplay-almost-section')?.scrollIntoView({ block: 'center' }),

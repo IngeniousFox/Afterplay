@@ -9,13 +9,15 @@ import type { Year } from './YearPicker';
 type StreakCardProps = {
   stats: Pick<SessionStats, 'days'>;
   year: Year;
+  // Qué cubre la gráfica (ChartHeading coverage).
+  coverage?: string;
 };
 
 // Racha de días jugados (estilo resumen anual de Steam). En "All Time" el
 // número grande es la racha ACTUAL (lo que está en juego ahora mismo) y,
 // filtrando por un año, la mejor racha de ese año. Las marcas no convierten
 // la racha en una meta: solo dan escala comparándola con el récord personal.
-export const StreakCard = ({ stats, year }: StreakCardProps): React.JSX.Element => {
+export const StreakCard = ({ stats, year, coverage }: StreakCardProps): React.JSX.Element => {
   const dayKeys = useMemo(() => playedDayKeysOf(stats), [stats]);
   const isAllTime = year === 'all';
   const mainValue = isAllTime ? currentStreak(dayKeys) : longestStreak(dayKeys, year);
@@ -52,6 +54,7 @@ export const StreakCard = ({ stats, year }: StreakCardProps): React.JSX.Element 
       <ChartHeading
         title="Daily streak"
         right={isAllTime ? 'The rhythm you carry now' : `Your strongest run in ${year}`}
+        coverage={coverage}
       />
 
       <div className="afterplay-streak-stage mt-3 flex flex-1 flex-col">

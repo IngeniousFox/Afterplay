@@ -88,6 +88,12 @@ export const queryKeys = {
     sessions: ['stats', 'sessions'] as const,
     journey: ['stats', 'journey'] as const,
     journeyTimeline: ['stats', 'journeyTimeline'] as const,
+    // El mismo resumen con las sesiones de un dispositivo (filtro Device).
+    deviceSessions: (deviceId: string) => ['stats', 'sessions', 'device', deviceId] as const,
+    // Los hechos compartidos de las tarjetas (stats:getInsights). Además de los
+    // cinco dominios de stats.all, lo refrescan plan, achievements y devices
+    // (ver domainQueryKeys).
+    insights: ['stats', 'insights'] as const,
     // «Tu ADN de jugador»: el perfil guardado y si se ha quedado viejo. Bajo
     // ['stats'] para que el aviso de cambios recalcule el «desactualizado».
     playerDna: ['stats', 'playerDna'] as const,

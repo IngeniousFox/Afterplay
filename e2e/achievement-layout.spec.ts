@@ -10,7 +10,8 @@ test('Almost there labels fit completely inside the dark center of each ring', a
   const launched = await launchAfterplay({ games });
   try {
     const { app, window } = launched;
-    await goTo(window, '/stats');
+    // Almost there es de la vitrina de todo el historial (You › The cabinet).
+    await goTo(window, '/stats?tab=you');
     const gauges = window.locator('.afterplay-almost-gauge');
     await expect(gauges.first()).toBeAttached();
     for (const width of [1060, 1400]) {

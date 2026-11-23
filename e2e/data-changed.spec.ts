@@ -30,19 +30,11 @@ test.describe('E-22: la pantalla de estadísticas se actualiza sola', () => {
     const { window } = afterplay;
     await goTo(window, '/stats');
 
+    // El seed no apunta compras: el hero lo dice en una línea, sin «€0.00».
     const metric = window.locator('.afterplay-stats-metric', { hasText: 'TOTAL SPENT' });
-    await expect(metric).toBeVisible();
-    // El contador anima de 0 al valor: se espera a que se asiente.
-    let before = 0;
-    await expect
-      .poll(async () => {
-        const first = parseMoney(await metric.innerText());
-        await window.waitForTimeout(450);
-        const second = parseMoney(await metric.innerText());
-        before = second;
-        return first === second;
-      })
-      .toBe(true);
+    await expect(window.locator('.afterplay-stats-no-spend')).toBeVisible();
+    await expect(metric).toHaveCount(0);
+    const before = 0;
 
     // Marca en la propia página: si algo recargara la ventana, desaparecería.
     await window.evaluate(() => {
@@ -63,6 +55,8 @@ test.describe('E-22: la pantalla de estadísticas se actualiza sola', () => {
     }, added);
 
     // La pantalla, sin tocar nada, enseña el total nuevo.
+    await expect(metric).toBeVisible({ timeout: 10_000 });
+    await expect(window.locator('.afterplay-stats-no-spend')).toHaveCount(0);
     await expect
       .poll(async () => parseMoney(await metric.innerText()), { timeout: 10_000 })
       .toBeCloseTo(before + added, 2);

@@ -93,6 +93,9 @@ export type Route =
   | '/plan'
   | '/sessions'
   | '/stats'
+  | '/stats?tab=you'
+  | '/stats?tab=compare'
+  | '/stats?tab=journey'
   | `/stats?game=${GameId}`
   | `/games/${GameId}`
   | `/plan/${GameId}`;
