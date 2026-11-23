@@ -103,3 +103,11 @@ return (
 - Fechas `unknown` (papeleo del alta) fuera de lo temporal; `reliable: false` (logros) también.
 - Las mismas cifras que Player DNA salen de `shared/domain/playerFacts`.
 - UI en inglés, Fósforo, primitivas de `components/fx/` y reduced motion.
+
+## Que no todas sean la misma caja
+
+Veinte tarjetas con el mismo molde (título, frase con la cifra en ámbar, gráfica, pie) se leen como un panel de control. Tres herramientas para romperlo:
+
+- **`variant`** de `InsightCard`: `'card'` (el panel, por defecto), `'bare'` (sin caja, sobre el fondo de la página: una cifra suelta, una tira de portadas, una comparación) y `'feature'` (la pieza principal del capítulo, de lado a lado y con el titular en grande; una por capítulo como mucho). Sale en `data-insight-variant`.
+- **`headline`**: un titular de tres a seis palabras en la tipografía de cifras («Archaeologist, not day-one») en lugar de la frase larga. El título pasa a etiqueta pequeña y `conclusion` queda de apoyo, opcional. No todas lo llevan: dentro de un capítulo deben alternar titular corto, frase y cifra sola, y no abrir siempre con «You».
+- **Portadas** (`CoverStrip`, `CoverThumb`): donde una cifra habla de juegos concretos, van sus carátulas. Siempre por estos componentes (usan `GameCover`, el cargador con caché local): una URL de portada en crudo no se pinta en un `<img>`.

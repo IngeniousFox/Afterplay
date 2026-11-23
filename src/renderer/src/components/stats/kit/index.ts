@@ -1,5 +1,6 @@
 // El kit compartido de las tarjetas de Stats. Léase README.md.
 export { InsightCard, InsightLine, type HowCalculated, type InsightCardProps } from './InsightCard';
+export { CoverStrip, CoverThumb, type CoverItem, type CoverSize } from './CoverStrip';
 export { DrilldownProvider } from './DrilldownPanel';
 export {
   sessionsHref,
