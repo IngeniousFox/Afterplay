@@ -1,0 +1,375 @@
+import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
+import {
+  A6_DOMINANCE,
+  A6_MIN_ERA_MONTHS,
+  A6_MIN_MONTHS,
+  eras as computeEras,
+  type EraSegment,
+} from '../../../../../shared/domain/insights';
+import { chartGroup, growX, useInView } from '../../fx/chart';
+import { GlowText } from '../../fx/GlowText';
+import { Ticker } from '../../fx/Ticker';
+import { focusRing } from '../../shell/controls';
+import { InsightCard } from '../kit/InsightCard';
+import { useDrilldown } from '../kit/drilldown';
+import { formatShare } from '../kit/format';
+import { plural } from '../kit/phrases';
+import { drilldownItemsOf } from './yourHistoryAdapter';
+import { monthRangeLabel, type YourHistoryData } from './yourHistoryData';
+
+// A6 «Your eras»: qué juego ha mandado en cada época. La estrella del
+// capítulo: una tira de todo el historial, un tramo por juego dominante, con
+// la era que miras (o la más larga) leída encima y las más largas debajo.
+//
+// Reconstruido de las fechas de las partidas (horas repartidas entre inicio y
+// fin); los meses con sesiones medidas se deciden solo con sus sesiones y
+// llevan una marca tube bajo la tira. Ver shared/domain/insights/eras.ts.
+
+// Colores de las eras: tonos apagados que no compiten con el fósforo (la era
+// que miras se enciende). Literales para Tailwind.
+const ERA_FILLS = [
+  'bg-[#3d7a57]',
+  'bg-[#2a7275]',
+  'bg-[#8a3a41]',
+  'bg-[#356787]',
+  'bg-[#74408c]',
+  'bg-[#8a6a2a]',
+  'bg-[#4f6b2e]',
+  'bg-[#7a4a6a]',
+] as const;
+
+const TOP_ERAS = 5;
+
+type Tone = { fill: string };
+
+const segmentLabel = (segment: EraSegment): string =>
+  segment.kind === 'game'
+    ? (segment.title ?? 'One game')
+    : segment.kind === 'mixed'
+      ? 'A mix of games'
+      : 'Nothing dated';
+
+export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
+  const drilldown = useDrilldown();
+  const { observe, inView } = useInView();
+  const result = useMemo(
+    () => computeEras(data.playthroughs, data.sessions),
+    [data.playthroughs, data.sessions],
+  );
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+
+  const segments = result.segments;
+  const totalMonths = segments.reduce((sum, s) => sum + s.months, 0);
+  const first = segments[0]?.startMonth ?? 0;
+
+  // Un color por juego, en orden de aparición: el mismo juego, el mismo color.
+  const tones = useMemo(() => {
+    const map = new Map<string, Tone>();
+    for (const era of result.eras) {
+      if (era.gameId && !map.has(era.gameId))
+        map.set(era.gameId, { fill: ERA_FILLS[map.size % ERA_FILLS.length] });
+    }
+    return map;
+  }, [result.eras]);
+
+  const longestIndex = result.longest ? segments.indexOf(result.longest) : -1;
+  const shownIndex = activeIndex ?? (longestIndex >= 0 ? longestIndex : null);
+  const shown = shownIndex !== null ? segments[shownIndex] : null;
+
+  const ranked = [...result.eras]
+    .sort((a, b) => b.months - a.months || a.startMonth - b.startMonth)
+    .slice(0, TOP_ERAS);
+
+  const measuredMonths = result.months.filter((m) => m.source === 'measured');
+  // Los meses medidos seguidos, como un solo trazo.
+  const measuredRuns: { start: number; end: number }[] = [];
+  for (const m of measuredMonths) {
+    const last = measuredRuns[measuredRuns.length - 1];
+    if (last && last.end === m.monthKey - 1) last.end = m.monthKey;
+    else measuredRuns.push({ start: m.monthKey, end: m.monthKey });
+  }
+  const firstYear = result.firstYear ?? new Date().getFullYear();
+  const lastYear = Math.floor((first + totalMonths - 1) / 12);
+  const yearCount = lastYear - firstYear + 1;
+  const yearStep = yearCount > 16 ? 2 : 1;
+  // Una marca por año (cada dos si son muchos), sin pisarse: una que caería a
+  // menos de un 5 % de la anterior se salta.
+  const yearTicks: { year: number; left: number }[] = [];
+  if (totalMonths > 0) {
+    for (let i = 0; i < yearCount; i += yearStep) {
+      const year = firstYear + i;
+      const left = Math.max(0, ((year * 12 - first) / totalMonths) * 100);
+      const previous = yearTicks[yearTicks.length - 1];
+      if (left > 94) continue;
+      if (previous && left - previous.left < 5) {
+        if (previous.left === 0) yearTicks[yearTicks.length - 1] = { year, left };
+        continue;
+      }
+      yearTicks.push({ year, left });
+    }
+  }
+
+  const openEra = (segment: EraSegment): void => {
+    const others = segment.ids
+      .map((id) => data.playthroughOwner.get(id) ?? data.sessionGame.get(id))
+      .filter((id): id is string => id !== undefined && id !== segment.gameId);
+    const range = monthRangeLabel(segment.startMonth, segment.endMonth);
+    drilldown.open({
+      title: segment.kind === 'game' ? `${segmentLabel(segment)} era` : `${range}: a mix`,
+      subtitle: `${range} · reconstructed from dated playthroughs${segment.sources.includes('measured') ? ' and measured sessions' : ''}`,
+      items: drilldownItemsOf(data.games, [
+        ...(segment.gameId
+          ? [
+              {
+                gameId: segment.gameId,
+                value: plural(segment.months, 'month'),
+                detail: 'Your main game',
+              },
+            ]
+          : []),
+        ...others.map((gameId) => ({ gameId, detail: 'Also played in these months' })),
+      ]),
+    });
+  };
+
+  const openAll = (): void =>
+    drilldown.open({
+      title: 'Your eras',
+      subtitle: `Games that ruled at least ${A6_MIN_ERA_MONTHS} months in a row`,
+      items: drilldownItemsOf(
+        data.games,
+        [...result.eras]
+          .sort((a, b) => b.months - a.months)
+          .map((era) => ({
+            key: `${era.gameId}-${era.startMonth}`,
+            gameId: era.gameId ?? '',
+            value: plural(era.months, 'month'),
+            detail: monthRangeLabel(era.startMonth, era.endMonth),
+          })),
+      ),
+    });
+
+  const eraCount = result.eras.length;
+  const longest = result.longest;
+
+  return (
+    <InsightCard
+      id="your-history.eras"
+      title="Your eras"
+      conclusion={
+        longest ? (
+          <>
+            <b>{plural(eraCount, 'era')}</b> since {firstYear}. The longest:{' '}
+            <b>{longest.title ?? 'one game'}</b>, {plural(longest.months, 'month')} in a row as your
+            main game.
+          </>
+        ) : (
+          <>No game has ruled two months in a row since {firstYear}: you spread your time.</>
+        )
+      }
+      sample={{
+        n: result.sample.n,
+        unit: 'month with dated play',
+        unitPlural: 'months with dated play',
+        min: A6_MIN_MONTHS,
+      }}
+      howCalculated={{
+        formula: `Each finished, dropped or paused playthrough spreads its logged hours evenly between its start and end dates. A game rules a month when it takes at least ${formatShare(A6_DOMINANCE)} of it; ${A6_MIN_ERA_MONTHS} or more months in a row make an era.`,
+        sample: `${plural(result.used, 'dated playthrough')} and every measured session.`,
+        exclusions: [
+          'Months with measured sessions are decided by those sessions alone, never mixed with logged hours.',
+          `Playthroughs without a start and an end date to the month (${result.skipped}), including endless games still running.`,
+          'Logged hours give each month a weight, not a day or an hour.',
+        ],
+      }}
+      onDrilldown={eraCount > 0 ? openAll : undefined}
+      drilldownLabel="See the eras"
+      aside={
+        <span className="inline-flex items-baseline gap-1.5">
+          <GlowText className="font-display text-[28px] leading-none font-bold text-phosphor">
+            <Ticker value={eraCount} />
+          </GlowText>
+          <span>{eraCount === 1 ? 'era' : 'eras'}</span>
+        </span>
+      }
+    >
+      <div
+        className={cn(
+          'afterplay-eras-readout flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5',
+        )}
+        aria-live="polite"
+      >
+        {shown && (
+          <>
+            <div className="min-w-0">
+              <span className="block text-micro font-semibold text-dust">
+                {activeIndex === null ? 'Longest era' : 'Inspecting'}
+              </span>
+              <strong className="block text-[18px] leading-tight font-semibold break-words text-bone">
+                {segmentLabel(shown)}
+              </strong>
+            </div>
+            <div className="text-right">
+              <strong className="block font-display text-[20px] leading-none font-bold text-phosphor tabular-nums">
+                {plural(shown.months, 'month')}
+              </strong>
+              <small className="mt-0.5 block text-micro text-dust">
+                {monthRangeLabel(shown.startMonth, shown.endMonth)}
+                {shown.sources.includes('measured') ? ' · measured' : ''}
+              </small>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div
+        ref={observe}
+        data-inview={inView || undefined}
+        className={cn('afterplay-eras-stage relative mt-5', chartGroup)}
+      >
+        <div
+          role="list"
+          aria-label="Your eras, one stretch per main game"
+          className={cn(
+            'afterplay-eras-strip flex h-14 w-full gap-px overflow-hidden rounded-sm',
+            growX,
+          )}
+        >
+          {segments.map((segment, index) => {
+            const tone = segment.gameId ? tones.get(segment.gameId) : undefined;
+            const isEra = segment.kind === 'game' && segment.months >= A6_MIN_ERA_MONTHS;
+            const active = shownIndex === index;
+            const interactive = segment.kind !== 'empty';
+            return (
+              <button
+                key={`${segment.startMonth}-${index}`}
+                type="button"
+                role="listitem"
+                tabIndex={interactive ? 0 : -1}
+                disabled={!interactive}
+                aria-label={`${segmentLabel(segment)}, ${monthRangeLabel(segment.startMonth, segment.endMonth)}, ${plural(segment.months, 'month')}`}
+                data-era-kind={segment.kind}
+                data-active={active || undefined}
+                style={{ flexGrow: segment.months, flexBasis: 0 }}
+                onMouseEnter={() => interactive && setActiveIndex(index)}
+                onMouseLeave={() => setActiveIndex(null)}
+                onFocus={() => setActiveIndex(index)}
+                onBlur={() => setActiveIndex(null)}
+                onClick={() => interactive && openEra(segment)}
+                className={cn(
+                  'afterplay-eras-segment relative h-full min-w-px outline-hidden',
+                  'transition-[filter,opacity,box-shadow] duration-150 motion-reduce:transition-none',
+                  'focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+                  segment.kind === 'game' &&
+                    (isEra ? (tone?.fill ?? 'bg-[#3d7a57]') : 'bg-bone/25'),
+                  segment.kind === 'mixed' && 'bg-bone/12',
+                  segment.kind === 'empty' && 'cursor-default bg-inset',
+                  interactive && 'cursor-pointer hover:brightness-125',
+                  activeIndex !== null && !active && interactive && 'opacity-55',
+                  active &&
+                    interactive &&
+                    'z-[1] brightness-125 shadow-[inset_0_0_0_2px_var(--color-phosphor),0_0_18px_rgb(255_179_71/0.45)]',
+                )}
+              />
+            );
+          })}
+        </div>
+
+        {/* Marca de los meses decididos por sesiones medidas. */}
+        {measuredMonths.length > 0 && totalMonths > 0 && (
+          <div className="relative mt-1 h-1" aria-hidden>
+            {measuredRuns.map((run) => (
+              <span
+                key={run.start}
+                className="absolute top-0 h-1 rounded-full bg-tube"
+                style={{
+                  left: `${((run.start - first) / totalMonths) * 100}%`,
+                  width: `${((run.end - run.start + 1) / totalMonths) * 100}%`,
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        <div className="relative mt-2 h-4 text-micro text-dust tabular-nums" aria-hidden>
+          {yearTicks.map(({ year, left }) => (
+            <span
+              key={year}
+              className={cn(
+                'absolute top-0 border-l border-line-strong pl-1 leading-4',
+                'opacity-0 transition-opacity duration-500 group-data-inview/chart:opacity-100',
+                'motion-reduce:opacity-100 motion-reduce:transition-none',
+              )}
+              style={{ left: `${left}%` }}
+            >
+              {year}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-dust">
+        <span className="inline-flex items-center gap-1.5">
+          <i className="size-2.5 rounded-xs bg-bone/12" aria-hidden />A mix of games
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <i className="size-2.5 rounded-xs bg-bone/25" aria-hidden />
+          One game, a single month
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <i className="size-2.5 rounded-xs border border-line bg-inset" aria-hidden />
+          Nothing dated
+        </span>
+        {measuredMonths.length > 0 && (
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-1 w-3 rounded-full bg-tube" aria-hidden />
+            Decided by measured sessions
+          </span>
+        )}
+      </div>
+
+      {ranked.length > 0 && (
+        <ol className="afterplay-eras-ranking mt-5 grid gap-x-6 gap-y-1 min-[900px]:grid-cols-2">
+          {ranked.map((era, rank) => {
+            const index = segments.indexOf(era);
+            const tone = era.gameId ? tones.get(era.gameId) : undefined;
+            return (
+              <li key={`${era.gameId}-${era.startMonth}`}>
+                <button
+                  type="button"
+                  onClick={() => openEra(era)}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseLeave={() => setActiveIndex(null)}
+                  onFocus={() => setActiveIndex(index)}
+                  onBlur={() => setActiveIndex(null)}
+                  className={cn(
+                    'group/era flex w-full min-w-0 items-center gap-3 rounded-sm px-2 py-1.5 text-left',
+                    'transition-colors duration-150 hover:bg-raised',
+                    shownIndex === index && 'bg-raised',
+                    focusRing,
+                  )}
+                >
+                  <span className="w-4 flex-none text-right font-display text-[16px] font-bold text-dust tabular-nums">
+                    {rank + 1}
+                  </span>
+                  <i
+                    className={cn('h-3 w-5 flex-none rounded-xs', tone?.fill ?? 'bg-[#3d7a57]')}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 text-body font-semibold break-words text-bone">
+                    {era.title ?? 'One game'}
+                  </span>
+                  <span className="flex-none text-right text-small text-dust tabular-nums">
+                    <b className="font-semibold text-bone">{plural(era.months, 'month')}</b>
+                    <span className="ml-2">{monthRangeLabel(era.startMonth, era.endMonth)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </InsightCard>
+  );
+};

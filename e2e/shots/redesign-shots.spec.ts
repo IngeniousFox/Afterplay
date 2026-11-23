@@ -2129,11 +2129,11 @@ test('capturas de movimiento de Stats', async () => {
     const heatCard = '.afterplay-stat-card:has(.afterplay-heat-cell)';
     await chartFrames('stats-heatmap-on', heatCard, [60, 200, 340, 480, 640, 900]);
 
-    // 4. El flujo del backlog, que vive en You › Your history.
+    // 4. La estantería por estados (sustituye al flujo del backlog), en You › Your history.
     await goTo(window, '/stats?tab=you');
     await chartFrames(
       'stats-flow-draw',
-      '.afterplay-backlog-flow-card',
+      '[data-insight="your-history.shelf"]',
       [120, 300, 520, 760, 1200],
     );
   } finally {
