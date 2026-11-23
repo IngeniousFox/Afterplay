@@ -1,0 +1,140 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, goTo, launchAfterplay, test } from './fixtures';
+import type { SeedGame } from './sandbox';
+import {
+  MISSING_KEYS_STATUS,
+  buildUpcomingFeed,
+  readyStatus,
+  seedUpcoming,
+} from './upcomingFixture';
+import { EMPTY_UPCOMING_FEED } from '../src/shared/upcoming';
+
+// PLAN > UPCOMING — el calendario de lanzamientos.
+//
+// LO QUE BLINDA: que la pestaña vive en la URL (`/plan?tab=upcoming`) sin
+// tocar la cola de `/plan`; que los filtros de plataforma quitan y ponen lo que
+// toca y no dejan apagar la última; que el carril salta a un mes pasado; que el
+// detalle cruza el lanzamiento con tu Plan y tu biblioteca por appid de Steam;
+// y que sin claves de IGDB se dice y se lleva a Ajustes.
+//
+// QUÉ ES DOBLE: el main contesta un feed sembrado (e2e/upcomingFixture.ts, un
+// recorte de una carga real con las fechas corridas a hoy). Nada sale a la red.
+
+const cover = (page: Page, title: string): Locator =>
+  page.locator('[data-upcoming-release]').filter({ hasText: title });
+
+test.describe('Plan > Upcoming', () => {
+  test('la pestaña va por la URL y la cola sigue igual', async ({ afterplay }) => {
+    const { window } = afterplay;
+    await goTo(window, '/plan');
+    const tabs = window.getByRole('radiogroup', { name: 'Plan view' });
+    await expect(tabs.getByRole('radio', { name: 'Your queue' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(window.getByRole('button', { name: 'Plan a game' })).toBeVisible();
+
+    await tabs.getByRole('radio', { name: 'Upcoming' }).click();
+    await window.waitForFunction(() => globalThis.location.hash === '#/plan?tab=upcoming');
+    // El main de la rama devuelve el feed vacío: sin caché todavía.
+    await expect(window.getByText('No releases loaded yet')).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Plan a game' })).toHaveCount(0);
+
+    await tabs.getByRole('radio', { name: 'Your queue' }).click();
+    await window.waitForFunction(() => globalThis.location.hash === '#/plan');
+    await expect(window.getByText('Octopath Traveler', { exact: true }).first()).toBeVisible();
+  });
+
+  test('filtros, salto a un mes y detalle con lo que ya tienes', async () => {
+    const seed: SeedGame[] = [
+      { title: 'E2E Planned Release', planned: true, steamAppId: 4084710, releaseYear: 2026 },
+      { title: 'E2E Owned Release', steamAppId: 2272360, releaseYear: 2026 },
+    ];
+    const { app, window, sandbox } = await launchAfterplay({ games: seed });
+    try {
+      const feed = buildUpcomingFeed();
+      await seedUpcoming(app, window, { feed, status: readyStatus() });
+      await goTo(window, '/plan?tab=upcoming');
+
+      await expect(window.getByRole('heading', { name: 'These weeks' })).toBeVisible();
+      await expect(window.locator('[data-upcoming-day="0"]')).toBeVisible();
+      await expect(window.locator('[data-upcoming-day="0"]')).toContainText('Today');
+      await expect(window.getByText(/^8 of \d+ with interest$/).first()).toBeVisible();
+      await expect(window.getByText('1 upcoming on your plan')).toBeVisible();
+
+      // Lo que sale solo en PC desaparece al apagar PC, y vuelve al encenderlo.
+      const filters = window.getByRole('group', { name: 'Filters' });
+      const pc = filters.getByRole('button', { name: 'PC', exact: true });
+      await expect(pc).toHaveAttribute('aria-pressed', 'true');
+      await expect(cover(window, 'Rec Room: A New Semester')).toHaveCount(1);
+      await pc.click();
+      await expect(pc).toHaveAttribute('aria-pressed', 'false');
+      await expect(cover(window, 'Rec Room: A New Semester')).toHaveCount(0);
+      await expect(cover(window, 'Luma Island').first()).toBeVisible();
+      await pc.click();
+      await expect(cover(window, 'Rec Room: A New Semester')).toHaveCount(1);
+
+      // La última plataforma encendida no se apaga.
+      for (const name of ['PC', 'Switch', 'Switch 2', 'PS5'])
+        await filters.getByRole('button', { name, exact: true }).click();
+      const xbox = filters.getByRole('button', { name: 'Xbox', exact: true });
+      await expect(xbox).toHaveAttribute('aria-disabled', 'true');
+      await xbox.click({ force: true });
+      await expect(xbox).toHaveAttribute('aria-pressed', 'true');
+      for (const name of ['PC', 'Switch', 'Switch 2', 'PS5'])
+        await filters.getByRole('button', { name, exact: true }).click();
+
+      // El detalle abre de serie el más esperado, que ya está en tu Plan.
+      const detail = window.locator('[data-upcoming-detail]');
+      await expect(detail.getByRole('heading', { name: 'Rayman Legends Retold' })).toBeVisible();
+      await expect(detail.getByText('In your Plan')).toBeVisible();
+      await expect(detail.getByRole('button', { name: 'Watch trailer' })).toBeVisible();
+      await expect(cover(window, 'Rayman Legends Retold').first()).toContainText('In Plan');
+
+      await cover(window, 'Warhammer 40,000: Dawn of War IV').first().click();
+      await expect(
+        detail.getByRole('heading', { name: 'Warhammer 40,000: Dawn of War IV' }),
+      ).toBeVisible();
+      await expect(detail.getByText('In your library')).toBeVisible();
+
+      await cover(window, 'Rec Room: A New Semester').click();
+      await expect(detail.getByRole('button', { name: 'Add to Plan' })).toBeEnabled();
+      await expect(detail.getByText('From the Steam store only')).toBeVisible();
+
+      // Saltar al mes pasado más reciente del carril.
+      const rail = window.getByRole('navigation', { name: 'Jump to' });
+      const lastMonth = feed.months.at(-1)!.month;
+      const monthLabel = new Date(lastMonth).toLocaleString('en-US', {
+        month: 'long',
+        timeZone: 'UTC',
+      });
+      await rail.getByRole('button', { name: monthLabel, exact: true }).click();
+      await expect(
+        window.getByRole('heading', {
+          name: `${monthLabel} ${new Date(lastMonth).getUTCFullYear()}`,
+        }),
+      ).toBeVisible();
+      await expect(cover(window, 'Enshrouded')).toBeVisible();
+      await expect(cover(window, 'Enshrouded')).toContainText('79 ratings');
+
+      await rail.getByRole('button', { name: 'Further out' }).click();
+      await expect(window.getByRole('heading', { name: 'Further out' })).toBeVisible();
+      await expect(cover(window, 'The Elder Scrolls VI: Sentinel')).toContainText(
+        'To be announced',
+      );
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('sin claves de IGDB lo dice y lleva a Ajustes', async ({ afterplay }) => {
+    const { app, window } = afterplay;
+    await seedUpcoming(app, window, { feed: EMPTY_UPCOMING_FEED, status: MISSING_KEYS_STATUS });
+    await goTo(window, '/plan?tab=upcoming');
+    await expect(window.getByText('Upcoming needs your IGDB keys to load releases.')).toBeVisible();
+    await expect(window.getByText('No releases loaded yet')).toHaveCount(0);
+    await window.getByRole('button', { name: 'Add them in Settings → Integrations' }).click();
+    await window.waitForFunction(() => globalThis.location.hash === '#/settings/integrations');
+  });
+});
