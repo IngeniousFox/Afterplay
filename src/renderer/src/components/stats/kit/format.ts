@@ -26,11 +26,11 @@ export const formatWholeHours = (hours: number): string => `${formatNumber(hours
 
 /**
  * La regla de la pantalla para una cifra de horas suelta: con minutos por
- * debajo de 10 h («1h 5m», «0h 45m»), entera por encima («240h»).
+ * debajo de 10 h («1h 5m», «45m»), entera por encima («240h»).
  * Las frases de los cálculos (`insights/dh`, `fmtHours`) siguen la misma.
  */
 export const formatHoursCompact = (hours: number): string =>
-  hours >= 10 ? formatWholeHours(hours) : formatHours(hours);
+  hours >= 10 ? formatWholeHours(hours) : formatHours(hours).replace(/^0h (?=\d)/, '');
 
 /** «Jul 2026». */
 export const formatMonthYear = (date: Date | number): string =>

@@ -216,6 +216,7 @@ export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.
           ),
         })
       }
+      bodyAlign="center"
     >
       <SurvivalChart c={c} />
     </InsightCard>

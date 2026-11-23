@@ -25,6 +25,7 @@ import {
 } from './shell/controls';
 import { GameCover } from './GameCover';
 import { SessionNotableLine } from './insights/SessionNotableLine';
+import { useNotableSession } from './insights/useNotableSession';
 import { AchievementMiniIcon } from './sessions/SessionAchievements';
 
 // El aviso de "acabas de cerrar X": duración, total acumulado y —lo que de
@@ -86,6 +87,13 @@ export const SessionClosedToast = ({
   const addStateEvent = useAddStateEvent();
   const heroSrc = useImageSrc(event.heroUrl, 'heroes');
   const recordRef = useRef<HTMLDivElement | null>(null);
+  // Si además de ser la más larga con este juego lo es de siempre o del año,
+  // la banda del récord lo dice ella: no se repite en una segunda línea.
+  const notable = useNotableSession(event);
+  const widerRecord =
+    event.isLongest && (notable?.kind === 'longest-ever' || notable?.kind === 'longest-of-year')
+      ? notable
+      : null;
 
   // Un récord: chispas desde su banda, una vez por aviso. El destello de la
   // propia banda es CSS (abajo), con el mismo retraso.
@@ -232,7 +240,7 @@ export const SessionClosedToast = ({
               <span className="text-small text-dust">· {formatHours(event.totalHours)} total</span>
             </div>
             {/* Una línea más si la sesión es notable en TODO tu historial. */}
-            <SessionNotableLine event={event} />
+            <SessionNotableLine notable={widerRecord ? null : notable} />
           </div>
 
           <button
@@ -263,7 +271,13 @@ export const SessionClosedToast = ({
               className="flex-none drop-shadow-[0_0_6px_rgb(255_179_71/0.8)]"
             />
             <GlowText flicker className="[animation-delay:520ms]">
-              Your longest session with this game
+              {widerRecord ? (
+                <span data-session-notable={widerRecord.kind}>
+                  {widerRecord.text.replace(/\.$/, '')}
+                </span>
+              ) : (
+                'Your longest session with this game'
+              )}
             </GlowText>
           </div>
         )}

@@ -99,6 +99,7 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
           }),
         });
       }}
+      bodyAlign="center"
     >
       <div className="@container">
         <div className="grid gap-6 @lg:grid-cols-2">

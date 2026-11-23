@@ -158,6 +158,7 @@ export const B2CriticsVsYou = ({ insights }: { insights: StatsInsights }): React
         ],
       }}
       onDrilldown={open}
+      bodyAlign="center"
     >
       <HBarList
         labelWidthClass="w-[30%]"

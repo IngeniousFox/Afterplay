@@ -58,7 +58,7 @@ describe('G1 · tus máquinas, tus costumbres', () => {
     assert.equal(result.devices[1].style, 'short sessions');
     assert.equal(
       result.sentence.text,
-      'Desktop: long sessions late at night · median 2h 30m · favourite Game g0 · Laptop: short sessions in the afternoon · median 0h 30m · favourite Game g0',
+      'Desktop: long sessions late at night · median 2h 30m · favourite Game g0 · Laptop: short sessions in the afternoon · median 30m · favourite Game g0',
     );
     assert.equal(result.devices[0].sessionIds.length, 12);
   });

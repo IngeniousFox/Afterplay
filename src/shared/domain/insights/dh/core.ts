@@ -80,10 +80,13 @@ export const fmtPercent = (share: number, digits = 0): string =>
   `${fmtNumber(share * 100, digits)}%`;
 
 // Horas, con la regla de toda la pantalla Stats (`kit/format.ts`
-// `formatHoursCompact`): con minutos por debajo de 10 h ("0h 45m", "1h 5m",
+// `formatHoursCompact`): con minutos por debajo de 10 h ("45m", "1h 5m",
 // "2h"), enteras y con miles por encima ("312h", "1,204h").
 export const fmtHours = (hours: number): string =>
-  hours >= 10 ? `${fmtNumber(hours)}h` : formatHours(hours);
+  hours >= 10
+    ? `${fmtNumber(hours)}h`
+    : // Por debajo de una hora, solo los minutos: «30m», no «0h 30m».
+      formatHours(hours).replace(/^0h (?=\d)/, '');
 
 export const fmtDuration = (seconds: number): string => fmtHours(seconds / 3600);
 

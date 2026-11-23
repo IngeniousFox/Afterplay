@@ -133,10 +133,18 @@ export const A4Returns = ({ model }: { model: HowYouFinishModel }): React.JSX.El
       }}
       conclusion={
         ready && point ? (
-          <>
-            After {plural(point.days, 'day')} without touching a game, you come back{' '}
-            <b>{formatShare(point.rate!)}</b> of the time.
-          </>
+          point.returned === 0 ? (
+            // Nunca un cero como titular: se dice con palabras y con su muestra.
+            <>
+              After {plural(point.days, 'day')} without touching a game, you have{' '}
+              <b>not come back yet</b>: {plural(point.atRisk, 'break')} that long, all still open.
+            </>
+          ) : (
+            <>
+              After {plural(point.days, 'day')} without touching a game, you come back{' '}
+              <b>{formatShare(point.rate!)}</b> of the time.
+            </>
+          )
         ) : undefined
       }
       howCalculated={{

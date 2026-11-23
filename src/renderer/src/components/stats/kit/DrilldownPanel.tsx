@@ -90,7 +90,9 @@ export const DrilldownProvider = ({
           <DialogPrimitive.Backdrop
             className={cn(
               'fixed inset-0 z-50 bg-scrim',
-              'data-open:animate-fade-in data-closed:animate-out data-closed:fade-out-0 data-closed:duration-140',
+              // El velo se va en el mismo tiempo que el panel y se queda apagado: si
+              // acabara antes, volvería a verse entero hasta que el panel termina.
+              'data-open:animate-fade-in data-closed:animate-out data-closed:fade-out-0 data-closed:duration-220 data-closed:fill-mode-forwards',
             )}
           />
           <DialogPrimitive.Popup

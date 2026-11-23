@@ -45,6 +45,11 @@ export type InsightCardProps = {
   drilldownLabel?: string;
   /** Algo pequeño a la derecha del título (una cifra, un selector). */
   aside?: React.ReactNode;
+  /**
+   * Dónde queda el cuerpo cuando la tarjeta de al lado es más alta: arriba
+   * (por defecto) o centrado, para no dejar todo el aire encima del pie.
+   */
+  bodyAlign?: 'start' | 'center';
   className?: string;
   children?: React.ReactNode;
 };
@@ -127,6 +132,7 @@ export const InsightCard = ({
   onDrilldown,
   drilldownLabel = 'See the games',
   aside,
+  bodyAlign = 'start',
   className,
   children,
 }: InsightCardProps): React.JSX.Element => {
@@ -158,7 +164,16 @@ export const InsightCard = ({
           {conclusion}
         </p>
       )}
-      {children != null && <div className="mt-4 min-w-0 flex-1">{children}</div>}
+      {children != null && (
+        <div
+          className={cn(
+            'mt-4 min-w-0 flex-1',
+            bodyAlign === 'center' && 'flex flex-col justify-center',
+          )}
+        >
+          {children}
+        </div>
+      )}
       {hasFooter && (
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
           {sample && (
