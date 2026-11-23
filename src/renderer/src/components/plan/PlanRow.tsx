@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronUp,
+  Fingerprint,
   Gamepad2,
   GripVertical,
   Hourglass,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PlannedGameItem } from '../../../../shared/types';
+import type { PlanForYou } from '../../lib/personalInsights';
 import { useImageSrc } from '../../hooks/useImageSrc';
 import { useNearViewport } from '../../hooks/useNearViewport';
 import { daysBetween, humanizeSpan } from '../../lib/dateMath';
@@ -61,6 +63,9 @@ type PlanRowProps = {
   // animación de llegada (halo que se apaga). Señala A DÓNDE fue el juego sin
   // que haya que buscarlo.
   landing?: boolean;
+  // Tu tiempo estimado con tu ratio HLTB por género (datos de Stats). Sin
+  // muestra no llega y no se pinta nada.
+  forYou?: PlanForYou;
 };
 
 // La FILA DE DECISIÓN (PLAN-TO-PLAY.md §2.3) en Fósforo: una fila de lista de
@@ -79,6 +84,7 @@ export const PlanRow = ({
   reorder,
   gripRef,
   landing = false,
+  forYou,
 }: PlanRowProps): React.JSX.Element => {
   const coverSrc = useImageSrc(game.coverUrl, 'covers');
   // Desestructurado y no `const cover = …`: pasar `cover.observe` a un ref=
@@ -232,6 +238,20 @@ export const PlanRow = ({
               title="Main Story, from HowLongToBeat"
             >
               HLTB {formatHours(game.hltbMain)}
+            </span>
+          )}
+
+          {/* «About 37h for you»: el HLTB pasado por TU ritmo en su género.
+              El porqué y, si hay muestra, tu tasa en su duración, al pasar
+              el ratón (la ficha del Plan los enseña enteros). */}
+          {forYou && (
+            <span
+              data-plan-for-you
+              className="inline-flex flex-none items-center gap-1 rounded-sm border border-phosphor/25 bg-phosphor-tint px-1.5 py-0.5 text-micro font-semibold text-phosphor tabular-nums"
+              title={forYou.finishLine ? `${forYou.detail}\n${forYou.finishLine}` : forYou.detail}
+            >
+              <Fingerprint aria-hidden size={11} className="flex-none" />
+              {forYou.label}
             </span>
           )}
 

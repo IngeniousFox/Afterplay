@@ -29,6 +29,7 @@ import { SeeInJourneyLink } from '../components/stats/journey/GameFollow';
 import { DetailsCard } from '../components/library/detail/DetailsCard';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
 import { EndlessBadge } from '../components/library/detail/EndlessBadge';
+import { GameForYou } from '../components/insights/GameForYou';
 import { HistoryList } from '../components/library/detail/HistoryList';
 import { HowLongToBeatCard } from '../components/library/detail/HowLongToBeatCard';
 import {
@@ -345,6 +346,8 @@ const GameDetailView = ({
               }
               markerScope={game.endless ? 'total' : 'playthrough'}
             />
+            {/* Datos de Stats sobre ti y este juego; sin muestra no ocupa sitio. */}
+            <GameForYou gameId={gameId} />
             {/* §10.7 — solo existe cuando dos PCs abrieron cada uno su
                 playthrough. */}
             <div className="empty:hidden">
