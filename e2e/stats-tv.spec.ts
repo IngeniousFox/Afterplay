@@ -53,8 +53,8 @@ type BacklogDebtSnapshot = {
   planToPlay: string | null;
 };
 
-// Toda la lectura de la tarjeta "Backlog debt" (BacklogDebtCard.tsx, modo
-// all-time) en una sola pasada por el DOM. Los atributos data-debt-* forman
+// Toda la lectura de la tarjeta "Everything waiting" (cards/H3WaitingSummary.tsx,
+// la previsión del backlog) en una sola pasada por el DOM. Los data-debt-* forman
 // el pequeño contrato de prueba: permiten cambiar la composición visual sin
 // volver a acoplar las cifras al número de wrappers del diseño.
 const readBacklogDebtCard = (page: Page): Promise<BacklogDebtSnapshot | null> =>

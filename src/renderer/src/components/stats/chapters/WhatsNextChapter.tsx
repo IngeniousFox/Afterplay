@@ -35,8 +35,7 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //
 // SLOTS, en este orden (ver kit/README.md):
 //   1. H3 «¿Y si…?»                    [hecho] con «Everything waiting» al lado:
-//      la previsión de «Backlog debt» resumida (H3 la absorbe; el modo
-//      all-time de BacklogDebtCard ya no se monta aquí)
+//      la previsión de «Backlog debt» resumida (cards/H3WaitingSummary)
 //   2. C8 «¿Lo terminarás?»            [hecho]
 //   3. F4 «Lo que compraste y sigue esperando»   [hecho]
 //   4. Próximas entregas de tus sagas (radar_games + B4)   [hecho]

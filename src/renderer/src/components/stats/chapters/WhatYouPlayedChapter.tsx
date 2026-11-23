@@ -176,7 +176,6 @@ export const WhatYouPlayedChapter = ({
       {/* 4. Movimiento del backlog del año (con «All time», la previsión vive en You) */}
       {year !== 'all' && (
         <BacklogDebtCard
-          mode="year"
           games={games}
           plannedGames={plannedGames}
           stateEvents={stateEvents}

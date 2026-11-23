@@ -26,7 +26,7 @@ export type HBarRow = {
 
 /**
  * El ancho real de una gráfica SVG, para que sus unidades sean píxeles de
- * pantalla y las etiquetas no encojan con la tarjeta (como BacklogFlowChart).
+ * pantalla y las etiquetas no encojan con la tarjeta.
  */
 export const useChartWidth = (
   initial = 520,

@@ -101,14 +101,12 @@ export const cabinetLibrary = (): SeedGame[] => [
   },
   // Tres más con logros y horas, para «Achievements per hour» (E2): uno con
   // la lista entera (lo persigues) y dos a medias.
-  ...['Badge Hunt A', 'Badge Hunt B', 'Badge Hunt C'].map(
-    (title, index): SeedGame => ({
-      title,
-      releaseYear: 2017,
-      genres: ['Puzzle'],
-      playthroughs: [{ manualHours: 6 + index * 10 }],
-    }),
-  ),
+  ...['Badge Hunt A', 'Badge Hunt B', 'Badge Hunt C'].map((title, index): SeedGame => ({
+    title,
+    releaseYear: 2017,
+    genres: ['Puzzle'],
+    playthroughs: [{ manualHours: 6 + index * 10 }],
+  })),
 ];
 
 /** Compras de los juegos del libro de cuentas: día 2 del mes del inicio, picos en junio y noviembre. */

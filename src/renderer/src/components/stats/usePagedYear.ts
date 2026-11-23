@@ -11,7 +11,7 @@ type PagedYear = {
 };
 
 // Paginación con sentido de dirección + reinicio automático al cambiar de
-// año — compartido por CompletedGallery y HltbCompareList, que repetían
+// año — compartido por CompletedGallery y la vitrina de logros, que repetían
 // exactamente este mismo estado. El caller sigue calculando su propio
 // totalPages/currentPage (acotado a los datos que tenga, no algo que este
 // hook pueda saber) y solo le pasa `page` para el cálculo.
