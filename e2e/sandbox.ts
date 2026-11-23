@@ -192,7 +192,12 @@ const ACHIEVEMENT_SOURCE: Record<'steam' | 'emu' | 'ra', AchievementSource> = {
   ra: 'ra',
 };
 
-const seedDatabase = (dbPath: string, deviceId: string, games: SeedGame[]): Map<string, string> => {
+const seedDatabase = (
+  dbPath: string,
+  deviceId: string,
+  games: SeedGame[],
+  afterSeed?: AfterSeed,
+): Map<string, string> => {
   const local = openLocalDatabase({
     path: dbPath,
     deviceId,
@@ -340,6 +345,7 @@ const seedDatabase = (dbPath: string, deviceId: string, games: SeedGame[]): Map<
         }
       }
     }
+    afterSeed?.(ctx, gameIds);
   } finally {
     local.close();
   }
@@ -364,22 +370,32 @@ const machineFileFor = (deviceId: string): string =>
     2,
   )}\n`;
 
+// Filas extra que el sembrado declarativo no cubre (compras, logros fechados,
+// fichas de IGDB, recaps guardados…), escritas con las mismas consultas de la
+// app sobre la base desechable, antes de arrancar.
+export type AfterSeed = (
+  ctx: ReturnType<typeof createQueryContext>,
+  gameIds: ReadonlyMap<string, string>,
+) => void;
+
 export type SandboxOptions = {
   games?: SeedGame[];
   credentials?: Partial<CredentialsValues>;
   saveStorageProvider?: SaveStorageProvider;
+  afterSeed?: AfterSeed;
 };
 
 export const createSandbox = async ({
   games = DEFAULT_SEED,
   credentials = {},
   saveStorageProvider,
+  afterSeed,
 }: SandboxOptions = {}): Promise<Sandbox> => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'afterplay-e2e-'));
   const dbPath = join(userDataDir, LOCAL_DATABASE_FILE);
   const deviceId = randomUUID();
 
-  const gameIds = seedDatabase(dbPath, deviceId, games);
+  const gameIds = seedDatabase(dbPath, deviceId, games, afterSeed);
   writeFileSync(join(userDataDir, 'machine-saves.json'), machineFileFor(deviceId));
   writeFileSync(join(userDataDir, 'credentials.json'), credentialsFileFor(credentials));
   if (saveStorageProvider) {

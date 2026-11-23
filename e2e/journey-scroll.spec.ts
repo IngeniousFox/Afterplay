@@ -157,7 +157,8 @@ test('long cold year navigation travels once and lands without later corrections
     // the bottom which physically cannot reach the top of the scroller.
     await nav.getByRole('button', { name: '2016', exact: true }).click();
     await expect.poll(() => landingError(page, '[data-year="2016"]')).toBeLessThanOrEqual(2);
-    await nav.getByRole('button', { name: /^Jan/ }).click();
+    // The index is now a heat strip with one cell per month for every year.
+    await nav.getByRole('button', { name: 'Jan 2016', exact: true }).click();
     await expect.poll(() => landingError(page, '[data-month-key="2016-0"]')).toBeLessThanOrEqual(2);
     await expectVirtualizationRestored(page);
     const tail = trace.frames.filter((frame) => frame.at > last.at - 500);

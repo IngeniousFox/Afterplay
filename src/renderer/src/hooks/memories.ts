@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type {
   GeneratedMemorySummary,
+  MemoriesRewritePlan,
+  MemoriesRewriteRequest,
   MemoriesStatus,
   MemoryActivityEvent,
 } from '../../../shared/types';
@@ -34,6 +36,29 @@ export const useRegenerateStaleMemories = (): UseMutationResult<void, Error, voi
 
 export const useStopMemories = (): UseMutationResult<void, Error, void, unknown> =>
   useMutation({ mutationFn: () => window.api.memories.stop() });
+
+// La vista de reescritura (formato v6): qué queda por año y su coste. Cuelga
+// del prefijo memories, así que cada aviso de la cola la refresca.
+export const useMemoriesRewritePlan = (): UseQueryResult<MemoriesRewritePlan, Error> =>
+  useQuery({
+    queryKey: queryKeys.memories.rewritePlan,
+    queryFn: () => window.api.memories.getRewritePlan(),
+    staleTime: Infinity,
+  });
+
+// Encola (por año, todo, o un periodo suelto desde su página). Nunca solo.
+export const useRunMemoriesRewrite = (): UseMutationResult<
+  number,
+  Error,
+  MemoriesRewriteRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: MemoriesRewriteRequest) => window.api.memories.rewrite(request),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.memories.all }),
+  });
+};
 
 type MemoriesProgress = Extract<MemoryActivityEvent, { kind: 'progress' }>;
 

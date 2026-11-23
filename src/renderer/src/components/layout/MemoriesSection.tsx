@@ -10,6 +10,7 @@ import {
 import { useCredentials } from '../../hooks/settings';
 import { missingKeyHint } from '../../lib/settingsTabs';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
+import { RewritePanel, VoicePicker } from '../stats/journey/RewritePanel';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
 // Ajustes → Your story (AFTERPLAY-LOOP.md §3.6): la tarjeta de los recaps,
@@ -44,12 +45,14 @@ export const MemoriesSection = (): React.JSX.Element => {
     if (progress && !progress.running && progress.failed > 0)
       return `Done — ${progress.failed} of ${progress.total} failed, they stay pending for the next run.`;
     if (!status) return null;
+    const told = status.current + status.upgradable;
     if (missing === 0 && stale === 0) {
+      if (status.upgradable > 0) return `${told} told · ${status.upgradable} in the older format`;
       return status.current > 0
         ? 'Every closed month and year has its story. New ones write themselves.'
         : 'When a month with play time closes, its story gets written on its own.';
     }
-    const parts = [`${status.current} told`];
+    const parts = [`${told} told`];
     if (missing > 0) parts.push(`${missing} waiting`);
     if (stale > 0) parts.push(`${stale} out of date`);
     return parts.join(' · ');
@@ -103,6 +106,11 @@ export const MemoriesSection = (): React.JSX.Element => {
           </>
         )
       }
-    />
+    >
+      <div className="flex flex-col gap-5">
+        <VoicePicker />
+        <RewritePanel hasKey={hasKey} progress={progress} />
+      </div>
+    </SettingsCard>
   );
 };

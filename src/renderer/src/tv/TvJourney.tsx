@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GeneratedMemorySummary } from '../../../shared/types';
+import { isRecapV6 } from '../../../shared/memory/payload';
 import type { JourneyEntrySummary } from '../../../shared/domain/journeyEntries';
 import { groupEntriesByYearMonth } from '../../../shared/domain/journeyEntries';
 import { useMemories } from '../hooks/memories';
@@ -158,7 +159,16 @@ const RecapPanel = ({
     <div className="mt-[0.3em] font-display text-[1.7em] leading-tight font-bold text-bone">
       {recap.payload.headline}
     </div>
-    <p className="mt-[0.35em] text-[1.08em] leading-relaxed text-bone">{recap.payload.narrative}</p>
+    {/* v6 trae subtítulo y varios párrafos (unidos por línea en blanco en
+        `narrative`); un recap v5 se pinta igual que siempre. */}
+    {isRecapV6(recap.payload) && recap.payload.kind !== 'quiet' && recap.payload.standfirst && (
+      <p className="mt-[0.3em] text-[1.12em] leading-snug font-semibold text-bone/90">
+        {recap.payload.standfirst}
+      </p>
+    )}
+    <p className="mt-[0.35em] text-[1.08em] leading-relaxed whitespace-pre-line text-bone">
+      {recap.payload.narrative}
+    </p>
     {!compact && recap.payload.highlights.length > 0 && (
       <div className="mt-[0.6em] flex flex-col gap-[0.3em]">
         {recap.payload.highlights.map((line) => (

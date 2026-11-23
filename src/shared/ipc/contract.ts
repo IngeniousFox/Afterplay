@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { DeviceInfo, GameInstallInfo } from '../devices';
 import type { JourneyEntrySummary } from '../domain/journeyEntries';
+import type { JourneyTimeline } from '../memory/journeyMonths';
+import type { RecapVoice } from '../memory/payload';
 import type { SessionStats } from '../domain/sessionStats';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
@@ -35,6 +37,7 @@ import type {
   ImageRedownloadEvent,
   Iteration,
   LaunchExecutableResult,
+  MemoriesRewritePlan,
   MemoriesStatus,
   MemoryActivityEvent,
   OverlayShortcutStatus,
@@ -104,6 +107,8 @@ import {
   sessionsPageInput,
   sessionsRangeInput,
   timeFormat,
+  recapVoice,
+  memoriesRewriteRequest,
   updateGamePatch,
   updateIterationPatch,
   updateSpendEventPatch,
@@ -232,6 +237,22 @@ export const contract = {
   // ── estadísticas (§15.6): agregados calculados en el main ──────────────────
   'stats:getSessionStats': invoke(none, type<SessionStats>()),
   'stats:getJourney': invoke(none, type<JourneyEntrySummary[]>()),
+  // Los meses del Journey con todo lo que pasó (J2/J5/J7): solo lectura.
+  'stats:getJourneyTimeline': invoke(none, type<JourneyTimeline>()),
+  // J9: captura una región de la ventana como PNG y la guarda donde diga
+  // el usuario. Devuelve la ruta, o null si canceló.
+  'journey:exportPng': invoke(
+    z.tuple([
+      z.object({
+        x: z.number().finite(),
+        y: z.number().finite(),
+        width: z.number().finite().positive(),
+        height: z.number().finite().positive(),
+        name: text,
+      }),
+    ]),
+    type<string | null>(),
+  ),
 
   // ── stateEvents / spend ──────────────────────────────────────────────────
   'stateEvents:add': invoke(z.tuple([addStateEventInput]), type<StateEvent>()),
@@ -318,6 +339,8 @@ export const contract = {
   'settings:setOpenAtLogin': invoke(z.tuple([z.boolean()]), type<void>()),
   'settings:getTimeFormat': invoke(none, type<TimeFormat>()),
   'settings:setTimeFormat': invoke(z.tuple([timeFormat]), type<void>()),
+  'settings:getRecapVoice': invoke(none, type<RecapVoice>()),
+  'settings:setRecapVoice': invoke(z.tuple([recapVoice]), type<void>()),
   'settings:getLibraryCoverSize': invoke(none, type<number>()),
   'settings:setLibraryCoverSize': invoke(z.tuple([z.number().finite()]), type<void>()),
   'settings:getAmbientIdleMinutes': invoke(none, type<number>()),
@@ -354,6 +377,8 @@ export const contract = {
   'memories:runBackfill': invoke(none, type<void>()),
   'memories:regenerateStale': invoke(none, type<void>()),
   'memories:stop': invoke(none, type<void>()),
+  'memories:getRewritePlan': invoke(none, type<MemoriesRewritePlan>()),
+  'memories:rewrite': invoke(z.tuple([memoriesRewriteRequest]), type<number>()),
   'memories:activity': event(type<MemoryActivityEvent>()),
   'playerDna:get': invoke(none, type<PlayerDnaState>()),
   'playerDna:generate': invoke(none, type<PlayerDnaState>()),

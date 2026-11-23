@@ -87,6 +87,7 @@ export const queryKeys = {
     all: ['stats'] as const,
     sessions: ['stats', 'sessions'] as const,
     journey: ['stats', 'journey'] as const,
+    journeyTimeline: ['stats', 'journeyTimeline'] as const,
     // «Tu ADN de jugador»: el perfil guardado y si se ha quedado viejo. Bajo
     // ['stats'] para que el aviso de cambios recalcule el «desactualizado».
     playerDna: ['stats', 'playerDna'] as const,
@@ -190,6 +191,7 @@ export const queryKeys = {
   memories: {
     all: ['memories'] as const,
     status: ['memories', 'status'] as const,
+    rewritePlan: ['memories', 'rewritePlan'] as const,
   },
   // Logros (LOGROS.md) — misma gramática: `game(id)` y `status` cuelgan del
   // prefijo para que invalidar achievements.all los refresque de una vez.
@@ -216,6 +218,7 @@ export const queryKeys = {
   settings: {
     openAtLogin: ['settings', 'openAtLogin'] as const,
     timeFormat: ['settings', 'timeFormat'] as const,
+    recapVoice: ['settings', 'recapVoice'] as const,
     libraryCoverSize: ['settings', 'libraryCoverSize'] as const,
     ambientIdleMinutes: ['settings', 'ambientIdleMinutes'] as const,
     overlayEnabled: ['settings', 'overlayEnabled'] as const,

@@ -33,7 +33,8 @@ export const DOMAIN_QUERY_KEYS: Readonly<Record<Domain, readonly QueryKey[]>> = 
   // El Plan vive en `plan_entries`: entrar o salir del Plan cambia también qué
   // juegos salen en la biblioteca, así que cuelga de la misma raíz.
   plan: [queryKeys.games.all],
-  achievements: [queryKeys.achievements.all],
+  // Los logros también pintan chips y calor en el Journey.
+  achievements: [queryKeys.achievements.all, queryKeys.stats.journeyTimeline],
   saves: [queryKeys.saves.all],
   // Un PC nuevo o renombrado da nombre a "Playing on PC-A" y a las partidas.
   devices: [queryKeys.devices.all, queryKeys.saves.all],

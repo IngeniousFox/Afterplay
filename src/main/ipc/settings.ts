@@ -79,6 +79,14 @@ export const registerSettingsHandlers = (): void => {
     setConfigValue('timeFormat', format);
   });
 
+  // La voz del narrador de los recaps (J8). Solo afecta a lo que se escriba
+  // después: nada se marca como desactualizado al cambiarla.
+  handle('settings:getRecapVoice', () => getConfigValue('recapVoice'));
+
+  handle('settings:setRecapVoice', (_event, voice) => {
+    setConfigValue('recapVoice', voice);
+  });
+
   // Tamaño de las portadas de Library (slider de su cabecera).
   handle('settings:getLibraryCoverSize', () =>
     clampLibraryCoverSize(getConfigValue('libraryCoverSize')),

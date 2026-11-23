@@ -1,3 +1,4 @@
+import type { RecapVoice } from '../../shared/memory/payload';
 import { invoke, subscribe } from '../ipc';
 import type {
   CredentialsImportResult,
@@ -15,6 +16,8 @@ export const settingsApi = {
   setOpenAtLogin: (enabled: boolean): Promise<void> => invoke('settings:setOpenAtLogin', enabled),
   getTimeFormat: (): Promise<TimeFormat> => invoke('settings:getTimeFormat'),
   setTimeFormat: (format: TimeFormat): Promise<void> => invoke('settings:setTimeFormat', format),
+  getRecapVoice: (): Promise<RecapVoice> => invoke('settings:getRecapVoice'),
+  setRecapVoice: (voice: RecapVoice): Promise<void> => invoke('settings:setRecapVoice', voice),
   getLibraryCoverSize: (): Promise<number> => invoke('settings:getLibraryCoverSize'),
   setLibraryCoverSize: (size: number): Promise<void> =>
     invoke('settings:setLibraryCoverSize', size),

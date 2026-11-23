@@ -861,8 +861,42 @@ export type MemoriesStatus = {
   current: number;
   missing: number;
   stale: number;
+  // Al día pero escritos con un formato anterior (los v5): se pueden
+  // reescribir con el formato nuevo. Nunca se reescriben solos.
+  upgradable: number;
+  // Meses tranquilos (J3) sin su línea, o con la línea desactualizada.
+  quietMissing: number;
   running: boolean;
 };
+
+// La vista de reescritura de Ajustes: qué queda por escribir o reescribir,
+// por año, con su coste estimado. `source` dice si el coste sale de los
+// tokens reales de esta sesión o de la estimación documentada (usage.ts).
+export type RecapCostEstimate = { usd: number; source: 'measured' | 'estimated'; samples: number };
+
+export type MemoriesRewriteYear = {
+  year: number;
+  missing: number;
+  stale: number;
+  upgradable: number;
+  quiet: number;
+  yearRecap: 'missing' | 'stale' | 'upgradable' | 'current' | null;
+  usd: number;
+};
+
+export type MemoriesRewritePlan = {
+  years: MemoriesRewriteYear[];
+  cost: { month: RecapCostEstimate; year: RecapCostEstimate; quiet: RecapCostEstimate };
+  totalItems: number;
+  totalUsd: number;
+  upgradable: number;
+  running: boolean;
+};
+
+export type MemoriesRewriteRequest =
+  | { kind: 'all' }
+  | { kind: 'year'; year: number }
+  | { kind: 'scope'; scope: 'month' | 'year' | 'quiet'; key: string };
 
 // Avisos del main mientras la cola trabaja. 'progress' marca la racha (misma
 // gramática que las curiosidades); 'generated' dice que un periodo concreto
