@@ -1,0 +1,149 @@
+import { cn } from '@/lib/utils';
+import {
+  C5_MIN_PAUSES,
+  type PauseFate,
+  type PauseFlow,
+} from '../../../../../shared/domain/insights';
+import { chartGroup, growX, useInView } from '../../fx/chart';
+import {
+  formatDay,
+  formatShare,
+  InsightCard,
+  plural,
+  useDrilldown,
+  type DrilldownItem,
+} from '../kit';
+import { c5Ready, type HowYouFinishModel } from './howYouFinishAdapter';
+import { BigFigure } from './howYouFinishParts';
+
+// C5 «Pausas que vuelven»: qué pasa después de un On hold o un Resting.
+
+const FATES: { fate: PauseFate; label: string; fill: string }[] = [
+  { fate: 'returned', label: 'Came back', fill: 'bg-st-beaten/80' },
+  { fate: 'dropped', label: 'Dropped', fill: 'bg-st-dropped/70' },
+  { fate: 'paused', label: 'Still paused', fill: 'bg-st-resting/70' },
+];
+
+const FlowBar = ({ p }: { p: PauseFlow }): React.JSX.Element => {
+  const { observe, inView } = useInView();
+  const total = p.pauses.length;
+  return (
+    <div className="@container">
+      <div
+        ref={observe}
+        data-inview={inView || undefined}
+        className={cn('flex h-4 overflow-hidden rounded-sm bg-inset', chartGroup)}
+        aria-hidden
+      >
+        {FATES.map(({ fate, fill }) =>
+          p.flows[fate].count > 0 ? (
+            <span
+              key={fate}
+              className="h-full"
+              style={{ width: `${(p.flows[fate].count / total) * 100}%` }}
+            >
+              <span className={cn('block h-full w-full', fill, growX)} />
+            </span>
+          ) : null,
+        )}
+      </div>
+      <ul className="mt-3 grid gap-2 @md:grid-cols-3">
+        {FATES.map(({ fate, label, fill }) => (
+          <li key={fate} className="flex items-baseline gap-2 text-small text-dust">
+            <span
+              aria-hidden
+              className={cn('size-2.5 flex-none translate-y-px rounded-[2px]', fill)}
+            />
+            <span>
+              {label}{' '}
+              <span className="font-semibold text-bone tabular-nums">{p.flows[fate].count}</span>
+              <span className="ml-1 tabular-nums">
+                ({formatShare(p.flows[fate].count / total)})
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+export const C5PausesThatReturn = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
+  const p = model.c5;
+  const drilldown = useDrilldown();
+  const ready = c5Ready(p);
+  return (
+    <InsightCard
+      id="how-you-finish.pauses"
+      title="Pauses that come back"
+      sample={{ n: p.sample.n, unit: 'pause', min: C5_MIN_PAUSES }}
+      conclusion={
+        ready ? (
+          <>
+            <b>{formatShare(p.returnShare)}</b> of your pauses come back
+            {p.medianWaitDays !== null && (
+              <>
+                , after a median wait of <b>{plural(Math.round(p.medianWaitDays), 'day')}</b>
+              </>
+            )}
+            .
+          </>
+        ) : undefined
+      }
+      howCalculated={{
+        formula:
+          'Every On hold or Resting is a pause. Its fate is the next status of the same playthrough that is not another pause: Playing or Finished means it came back, Dropped means it did not, nothing yet means it is still paused.',
+        sample: `${p.sample.n} pauses. The wait only counts when both dates are known to the month or better.`,
+        exclusions: [
+          `Endless games (${p.endless.pauses} pauses), counted apart: resting and coming back is normal there`,
+        ],
+      }}
+      drilldownLabel="See the pauses"
+      onDrilldown={() => {
+        const items: DrilldownItem[] = [...p.pauses]
+          .sort((a, b) => b.at - a.at)
+          .map((pause) => ({
+            key: `${pause.playthroughId}-${pause.at}`,
+            gameId: pause.gameId,
+            title: pause.title,
+            coverUrl: model.games.get(pause.gameId)?.coverUrl ?? null,
+            value: FATES.find((f) => f.fate === pause.fate)!.label,
+            detail: `${pause.type === 'on_hold' ? 'On hold' : 'Resting'} on ${formatDay(pause.at)}${pause.days !== null ? ` · ${plural(pause.days, 'day')}` : ''}`,
+          }));
+        drilldown.open({
+          title: 'Your pauses',
+          subtitle: 'On hold and Resting, newest first',
+          items,
+        });
+      }}
+    >
+      <div className="flex flex-col gap-6">
+        <FlowBar p={p} />
+        {p.medianWaitDays !== null && (
+          <div className="flex flex-col gap-2">
+            <BigFigure
+              value={String(Math.round(p.medianWaitDays))}
+              unit="days"
+              caption="median wait before a paused game comes back"
+            />
+            {p.p90WaitDays !== null && (
+              <p className="text-small text-dust">
+                Nine in ten comebacks arrive within{' '}
+                <span className="font-semibold text-bone">
+                  {plural(Math.round(p.p90WaitDays), 'day')}
+                </span>
+                .
+              </p>
+            )}
+          </div>
+        )}
+        {p.endless.pauses > 0 && (
+          <p className="text-small text-dust">
+            Endless games paused {plural(p.endless.pauses, 'time')} and came back{' '}
+            {p.endless.returned}: counted apart.
+          </p>
+        )}
+      </div>
+    </InsightCard>
+  );
+};

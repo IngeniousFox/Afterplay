@@ -125,7 +125,8 @@ test.describe('Stats de escritorio', () => {
     const pace = window.getByRole('heading', { name: 'How you finish' });
     await pace.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(pace).toBeInViewport();
-    await expect(window.locator('.afterplay-hltb-summary')).toBeVisible();
+    // «You vs HowLongToBeat» es ahora la tarjeta C3 (una línea con el seed mínimo).
+    await expect(window.locator('[data-insight="how-you-finish.hltb-ratio"]')).toBeVisible();
     await window.waitForTimeout(350);
     await window.screenshot({
       path: testInfo.outputPath('stats-redesign-pace.png'),
@@ -220,14 +221,15 @@ test.describe('Stats de escritorio', () => {
     await movement.screenshot({ path: testInfo.outputPath('stats-backlog-movement.png') });
   });
 
-  test('Session length conserva un gráfico compacto y You vs HLTB sus seis comparaciones', async ({}, testInfo) => {
+  test('Session length conserva un gráfico compacto y You vs HLTB sale con diez terminados', async ({}, testInfo) => {
     const durationHours = [
       ...Array.from({ length: 39 }, () => 0.25),
       ...Array.from({ length: 32 }, () => 0.65),
       ...Array.from({ length: 17 }, () => 1.25),
       ...Array.from({ length: 4 }, () => 2.5),
     ];
-    const games: SeedGame[] = Array.from({ length: 6 }, (_, gameIndex) => ({
+    // Diez terminados con HLTB: la muestra mínima de «You vs HowLongToBeat» (C3).
+    const games: SeedGame[] = Array.from({ length: 10 }, (_, gameIndex) => ({
       title: `Pace sample ${gameIndex + 1}`,
       releaseYear: 2020 + gameIndex,
       hltb: { main: 8 + gameIndex * 2 },
@@ -261,8 +263,11 @@ test.describe('Stats de escritorio', () => {
       const { window } = launched;
       // You vs HLTB es un rasgo (You › How you finish).
       await goTo(window, '/stats?tab=you');
-      const hltb = window.locator('.afterplay-hltb-card');
-      await expect(hltb.locator('.afterplay-hltb-row')).toHaveCount(6);
+      const hltb = window.locator('[data-insight="how-you-finish.hltb-ratio"]');
+      await expect(hltb).toHaveAttribute('data-insight-state', 'ready');
+      await expect(hltb.locator('.afterplay-insight-sample')).toHaveText(
+        'n = 10 finished games with an HLTB time',
+      );
 
       // La duración de las sesiones es del periodo (Overview › When you played).
       await goTo(window, '/stats');

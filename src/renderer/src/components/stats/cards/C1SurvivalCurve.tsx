@@ -1,0 +1,223 @@
+import { cn } from '@/lib/utils';
+import {
+  C1_MIN_CLOSED,
+  C1_SAFE_SHARE,
+  type SurvivalCurve,
+} from '../../../../../shared/domain/insights';
+import { chartGroup, drawLine, useInView } from '../../fx/chart';
+import { formatShare, InsightCard, useDrilldown } from '../kit';
+import { c1Ready, type HowYouFinishModel } from './howYouFinishAdapter';
+import {
+  hoursLabel,
+  playthroughItems,
+  svgLabel,
+  svgLabelStrong,
+  useChartWidth,
+} from './howYouFinishFormat';
+
+// C1 «Curva de supervivencia» (Kaplan-Meier sobre el avance frente a HLTB):
+// qué parte de tus partidas sigue viva (sin abandonar) tras X % de la
+// historia. Las marcas del eje son tus abandonos; la línea discontinua, la
+// mediana del avance al abandonar; la verde, el punto a partir del cual casi
+// siempre terminas.
+
+const X_MAX = 150;
+const HEIGHT = 220;
+const PAD = { left: 44, right: 16, top: 14, bottom: 46 };
+
+const conclusionOf = (c: SurvivalCurve): React.ReactNode => (
+  <>
+    Half of your drops happen before <b>{Math.round(c.medianDropProgress!)}%</b> of the story.
+    {c.safePoint !== null && (
+      <>
+        {' '}
+        Past <b>{c.safePoint}%</b>, you almost always finish.
+      </>
+    )}
+  </>
+);
+
+const SurvivalChart = ({ c }: { c: SurvivalCurve }): React.JSX.Element => {
+  const { width, measure } = useChartWidth();
+  const { observe, inView } = useInView();
+  const plotW = Math.max(120, width - PAD.left - PAD.right);
+  const plotH = HEIGHT - PAD.top - PAD.bottom;
+  const x = (progress: number): number => PAD.left + (Math.min(progress, X_MAX) / X_MAX) * plotW;
+  const y = (survival: number): number => PAD.top + (1 - survival) * plotH;
+
+  let d = `M ${x(0)} ${y(1)}`;
+  let previous = 1;
+  for (const step of c.steps.slice(1)) {
+    if (step.progress > X_MAX) break;
+    d += ` H ${x(step.progress)} V ${y(step.survival)}`;
+    previous = step.survival;
+  }
+  d += ` H ${x(X_MAX)}`;
+  const last = previous;
+  const median = c.medianDropProgress;
+  const baseY = PAD.top + plotH;
+
+  return (
+    <div ref={measure} className="relative w-full">
+      <svg
+        ref={observe}
+        data-inview={inView || undefined}
+        width={width}
+        height={HEIGHT}
+        viewBox={`0 0 ${width} ${HEIGHT}`}
+        role="img"
+        aria-label={`Survival curve: ${formatShare(last)} of your playthroughs never get dropped`}
+        className={cn('block overflow-visible', chartGroup)}
+      >
+        {[1, 0.5, 0].map((v) => (
+          <g key={v}>
+            <line
+              x1={PAD.left}
+              x2={PAD.left + plotW}
+              y1={y(v)}
+              y2={y(v)}
+              className={v === 0 ? 'stroke-line-strong' : 'stroke-line'}
+            />
+            <text x={PAD.left - 8} y={y(v) + 4} textAnchor="end" className={svgLabel}>
+              {Math.round(v * 100)}%
+            </text>
+          </g>
+        ))}
+        {[0, 50, 100, 150].map((p) => (
+          <text
+            key={p}
+            x={x(p)}
+            y={baseY + 34}
+            textAnchor={p === 0 ? 'start' : p === 150 ? 'end' : 'middle'}
+            className={svgLabel}
+          >
+            {p === 100 ? '100% of HLTB' : p === 150 ? '150%+' : `${p}%`}
+          </text>
+        ))}
+        {/* Tus abandonos, uno por marca, en el eje. */}
+        {c.drops.map((drop) => (
+          <rect
+            key={drop.playthroughId}
+            x={x(drop.progress) - 1.5}
+            y={baseY + 6}
+            width={3}
+            height={10}
+            rx={1}
+            className="fill-st-dropped/80"
+          >
+            <title>{`${drop.title}: dropped at ${Math.round(drop.progress)}%`}</title>
+          </rect>
+        ))}
+        {c.safePoint !== null && (
+          <g>
+            <line
+              x1={x(c.safePoint)}
+              x2={x(c.safePoint)}
+              y1={PAD.top}
+              y2={baseY}
+              className="stroke-success/70"
+              strokeDasharray="2 4"
+            />
+          </g>
+        )}
+        {median !== null && (
+          <g>
+            <line
+              x1={x(median)}
+              x2={x(median)}
+              y1={baseY}
+              y2={PAD.top}
+              className="stroke-phosphor/60"
+              strokeDasharray="4 4"
+            />
+          </g>
+        )}
+        <path
+          d={d}
+          pathLength={1}
+          fill="none"
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+          className={cn('stroke-phosphor', drawLine)}
+        />
+        <text x={x(X_MAX)} y={y(last) - 8} textAnchor="end" className={svgLabelStrong}>
+          {formatShare(last)} never dropped
+        </text>
+      </svg>
+      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-small text-dust">
+        {median !== null && (
+          <li className="flex items-center gap-2">
+            <span aria-hidden className="h-3 w-0 border-l-2 border-dashed border-phosphor/70" />
+            Half of your drops, before {Math.round(median)}%
+          </li>
+        )}
+        {c.safePoint !== null && (
+          <li className="flex items-center gap-2">
+            <span aria-hidden className="h-3 w-0 border-l-2 border-dotted border-success/80" />
+            From {c.safePoint}%, you finish {formatShare(C1_SAFE_SHARE)}+
+          </li>
+        )}
+        <li className="flex items-center gap-2">
+          <span aria-hidden className="h-2.5 w-0.75 rounded-[1px] bg-st-dropped/80" />
+          One mark per drop
+        </li>
+      </ul>
+    </div>
+  );
+};
+
+export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
+  const c = model.c1;
+  const drilldown = useDrilldown();
+  const ready = c1Ready(c);
+  return (
+    <InsightCard
+      id="how-you-finish.survival"
+      title="Where playthroughs break"
+      empty={!ready && c.sample.enough}
+      insufficientText={
+        c.sample.enough ? 'You have not dropped a game with an HLTB time yet.' : undefined
+      }
+      sample={{
+        n: c.sample.n,
+        unit: 'finished or dropped game',
+        unitPlural: 'finished or dropped games',
+        min: C1_MIN_CLOSED,
+      }}
+      conclusion={ready ? conclusionOf(c) : undefined}
+      howCalculated={{
+        formula: (
+          <>
+            Progress = hours played ÷ HowLongToBeat main story. Kaplan-Meier curve: a drop ends a
+            playthrough at its progress; a finished one never drops; one in progress counts up to
+            where it is now (censored).
+          </>
+        ),
+        sample: `${c.completed} finished, ${c.drops.length} dropped and ${c.censored} in progress. The minimum counts only the finished and dropped.`,
+        exclusions: [
+          `Endless games (${c.endlessExcluded}), counted apart`,
+          'Games without an HLTB time',
+          'Hours are the playthrough total (measured, imported and typed by hand)',
+        ],
+      }}
+      drilldownLabel="See the drops"
+      onDrilldown={() =>
+        drilldown.open({
+          title: 'Where you dropped them',
+          subtitle: 'Dropped playthroughs, by progress against the HLTB main story',
+          items: playthroughItems(
+            c.drops.map((drop) => drop.playthroughId),
+            model.playthroughs,
+            model.games,
+            (pt) => ({
+              value: `${Math.round((pt.hours / (pt.hltbMain ?? 1)) * 100)}%`,
+              detail: `Dropped at ${hoursLabel(pt.hours)} of ${hoursLabel(pt.hltbMain ?? 0)}`,
+            }),
+          ),
+        })
+      }
+    >
+      <SurvivalChart c={c} />
+    </InsightCard>
+  );
+};
