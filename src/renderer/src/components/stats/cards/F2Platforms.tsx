@@ -172,7 +172,6 @@ export const F2Platforms = ({
       0,
     ];
     const maxPlatform = Math.max(1, ...platforms.map(([, count]) => count));
-    const maxOrigin = Math.max(1, ...origins.map(([, count]) => count));
     return (
       <InsightCard
         id="what-you-played.platforms"
@@ -227,17 +226,18 @@ export const F2Platforms = ({
             />
           </section>
           <section aria-label="Origins">
-            <h4 className="mb-1.5 text-small font-semibold text-bone">How you got them</h4>
-            <BarRows
-              label="Playthroughs by origin"
-              items={origins.map(([category, count]) => ({
-                key: category,
-                label: category,
-                fraction: count / maxOrigin,
-                value: formatNumber(count),
-                tone: 'dust',
-              }))}
-            />
+            <h4 className="mb-3 text-small font-semibold text-bone">How you got them</h4>
+            {/* Cifras grandes en fila, no otra lista de barras. */}
+            <ul aria-label="Playthroughs by origin" className="flex flex-wrap gap-x-7 gap-y-4">
+              {origins.map(([category, count]) => (
+                <li key={category} className="flex min-w-0 flex-col">
+                  <span className="font-display text-[34px] leading-none font-bold text-bone tabular-nums">
+                    {formatNumber(count)}
+                  </span>
+                  <span className="mt-1 text-small break-words text-dust">{category}</span>
+                </li>
+              ))}
+            </ul>
           </section>
         </div>
         <Emulators rows={emulators} tone={emulatedTone(tones)} onSelect={openEmulator} />

@@ -4,6 +4,7 @@ import { _electron, test, type Page } from '@playwright/test';
 import { goTo } from '../fixtures';
 import { createSandbox } from '../sandbox';
 import { whatYouPlayedAfterSeed, whatYouPlayedLibrary } from '../whatYouPlayedFixture';
+import { seedStatsCovers } from './statsCoverArt';
 
 // CAPTURAS DE OVERVIEW › «WHAT YOU PLAYED» Y SU HERO (B1, F2, D3, G1 y H4 en
 // los titulares) con una biblioteca SINTÉTICA de la forma de la real. Nada
@@ -42,6 +43,7 @@ test('capturas de What you played y del hero', async () => {
     }
     const page = window;
     await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    await seedStatsCovers(page, sandbox.userDataDir);
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
     const shoot = async (prefix: string): Promise<void> => {
@@ -53,6 +55,27 @@ test('capturas de What you played y del hero', async () => {
       await heading.evaluate((element) => element.scrollIntoView({ block: 'start' }));
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(OUT, `${prefix}-chapter.png`) });
+      // El capítulo entero, de la cabecera al final, en pantallazos.
+      const scroller = page.locator('.afterplay-stats-screen').first();
+      const { start, end, client } = await scroller.evaluate((el) => {
+        const head = document.getElementById('stats-what-you-played')!;
+        const section = head.closest('section')!;
+        const box = el.getBoundingClientRect();
+        return {
+          start: head.getBoundingClientRect().top - box.top + el.scrollTop - 16,
+          end: section.getBoundingClientRect().bottom - box.top + el.scrollTop + 24,
+          client: el.clientHeight,
+        };
+      });
+      const steps = Math.max(1, Math.ceil((end - start) / (client * 0.9)));
+      for (let index = 0; index < steps; index++) {
+        await scroller.evaluate(
+          (el, top) => el.scrollTo({ top, behavior: 'instant' as ScrollBehavior }),
+          Math.round(start + index * client * 0.9),
+        );
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: join(OUT, `${prefix}-chapter-${index + 1}.png`) });
+      }
       for (const id of CARDS) {
         const card = page.locator(`[data-insight="what-you-played.${id}"]`);
         if ((await card.count()) === 0) continue;

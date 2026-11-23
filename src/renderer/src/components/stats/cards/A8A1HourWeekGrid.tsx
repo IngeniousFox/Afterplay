@@ -34,6 +34,7 @@ export const HourWeekGrid = ({
   peak,
   label,
   describeCell,
+  size = 'md',
   className,
 }: {
   /** `values[día][hora]`, día 0 = lunes. */
@@ -43,6 +44,8 @@ export const HourWeekGrid = ({
   label: string;
   /** El texto del tooltip de una celda con valor («Sunday 21:00 · 1h 20m»). */
   describeCell: (value: number) => string;
+  /** 'lg': filas más altas, para la pieza principal del capítulo (de lado a lado). */
+  size?: 'md' | 'lg';
   className?: string;
 }): React.JSX.Element => {
   const { observe, inView } = useInView();
@@ -56,7 +59,10 @@ export const HourWeekGrid = ({
         aria-label={label}
         className={cn(
           chartGroup,
-          'afterplay-hour-grid grid grid-cols-[2.4rem_repeat(24,minmax(0,1fr))] grid-rows-[repeat(7,1rem)_auto] gap-[3px]',
+          'afterplay-hour-grid grid grid-cols-[2.4rem_repeat(24,minmax(0,1fr))] gap-[3px]',
+          size === 'lg'
+            ? 'grid-rows-[repeat(7,1.625rem)_auto] max-[1279px]:grid-rows-[repeat(7,1.25rem)_auto]'
+            : 'grid-rows-[repeat(7,1rem)_auto]',
         )}
       >
         {DAY_LABELS.map((day, dayIndex) => (
@@ -81,7 +87,8 @@ export const HourWeekGrid = ({
                     : undefined
                 }
                 className={cn(
-                  'afterplay-hour-cell rounded-[2px]',
+                  'afterplay-hour-cell',
+                  size === 'lg' ? 'rounded-[3px]' : 'rounded-[2px]',
                   'animate-[afterplay-heat-on_380ms_var(--ease-out)_backwards]',
                   chartPaused,
                 )}

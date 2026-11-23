@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { H5Result } from '../../../../../shared/domain/insights/dh/records';
 import { focusRingInset } from '../../shell/controls';
-import { dayParam, formatDay, formatHours, InsightCard, useDrilldown } from '../kit';
+import { CoverThumb, dayParam, formatDay, formatHours, InsightCard, useDrilldown } from '../kit';
 import {
   noSessionsLine,
   dayKeyToMs,
@@ -15,6 +15,10 @@ import {
 // H5 «Días para el recuerdo»: los días con más horas MEDIDAS del periodo,
 // con sus juegos, y la semana más grande. Cada día enlaza con Sessions en ese
 // día (y en el dispositivo elegido). Responde a Year y Device.
+//
+// Sin caja (`bare`): la semana más grande de titular y los tres días como
+// portadas grandes (el juego que más pesó ese día) con sus horas y sus juegos
+// al lado.
 
 const weekdayOf = (ms: number): string =>
   new Date(ms).toLocaleDateString('en-US', { weekday: 'long' });
@@ -63,12 +67,20 @@ export const H5MemorableDays = ({
     <InsightCard
       id="when-you-played.memorable-days"
       title="Days to remember"
+      variant="bare"
       coverage={coverage}
+      headline={
+        week ? (
+          <>
+            <b>{formatHours(week.seconds / 3600)}</b> in one week
+          </>
+        ) : undefined
+      }
       conclusion={
         week ? (
           <>
-            Your biggest week: <b>{formatHours(week.seconds / 3600)}</b>, the week of{' '}
-            {formatDay(dayKeyToMs(week.key))}.
+            The week of {formatDay(dayKeyToMs(week.key))} was the biggest, and these three days
+            stood out.
           </>
         ) : undefined
       }
@@ -94,44 +106,51 @@ export const H5MemorableDays = ({
       onDrilldown={openDrilldown}
       drilldownLabel="See the games"
     >
-      <ol className="afterplay-memorable-days flex flex-col">
-        {days.map((day, index) => (
-          <li key={day.dayKey} className={cn(index > 0 && 'border-t border-line')}>
-            <Link
-              to={dayHref(day.dayMs)}
-              className={cn(
-                'group/day flex items-center gap-4 rounded-sm py-3 pr-1',
-                'transition-colors duration-150 hover:bg-raised/60',
-                focusRingInset,
-              )}
-            >
-              <span
+      <ol className="afterplay-memorable-days grid gap-3 min-[880px]:grid-cols-3">
+        {days.map((day, index) => {
+          const lead = day.games[0];
+          return (
+            <li key={day.dayKey} className="min-w-0">
+              <Link
+                to={dayHref(day.dayMs)}
+                aria-label={`${weekdayOf(day.dayMs)}, ${formatDay(day.dayMs)}: ${formatHours(day.seconds / 3600)}, ${gamesPhrase(day.games.map((game) => game.title))}. Open in Sessions`}
                 className={cn(
-                  'w-8 flex-none font-display text-[28px] leading-none font-bold tabular-nums',
-                  index === 0 ? 'text-phosphor' : 'text-dust',
+                  'group/day flex h-full min-w-0 gap-4 rounded-md p-2',
+                  'transition-colors duration-150 hover:bg-raised/60',
+                  focusRingInset,
                 )}
               >
-                {index + 1}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-body font-semibold text-bone">
-                  {weekdayOf(day.dayMs)}, {formatDay(day.dayMs)}
+                {lead && (
+                  <CoverThumb
+                    item={lead}
+                    size="lg"
+                    className="transition-[translate] duration-150 group-hover/day:-translate-y-0.5 motion-reduce:transition-none"
+                  />
+                )}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-small text-dust">{weekdayOf(day.dayMs)}</span>
+                  <span className="text-body font-semibold text-bone">{formatDay(day.dayMs)}</span>
+                  <span
+                    className={cn(
+                      'mt-2 font-display text-[34px] leading-none font-bold tabular-nums',
+                      index === 0 ? 'text-phosphor' : 'text-bone',
+                    )}
+                  >
+                    {formatHours(day.seconds / 3600)}
+                  </span>
+                  <span className="mt-2 text-small break-words text-dust">
+                    {gamesPhrase(day.games.map((game) => game.title))}
+                  </span>
                 </span>
-                <span className="block text-small text-dust">
-                  {gamesPhrase(day.games.map((game) => game.title))}
-                </span>
-              </span>
-              <span className="flex-none text-body font-semibold text-bone tabular-nums">
-                {formatHours(day.seconds / 3600)}
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden
-                className="flex-none text-dust transition-colors duration-150 group-hover/day:text-tube"
-              />
-            </Link>
-          </li>
-        ))}
+                <ChevronRight
+                  size={16}
+                  aria-hidden
+                  className="mt-1 flex-none text-dust transition-colors duration-150 group-hover/day:text-tube"
+                />
+              </Link>
+            </li>
+          );
+        })}
       </ol>
     </InsightCard>
   );

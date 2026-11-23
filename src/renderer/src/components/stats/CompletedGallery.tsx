@@ -78,7 +78,10 @@ const completionDate = (event: StateEventSummary, year: Year): string =>
 // eso el tooltip dice QUÉ playthrough se completó. Con "All Time" enseña los
 // más recientes; con un año concreto, los completados ESE año.
 //
-// La tarjeta comparte fila con la donut de edades, más alta, y LLENA ese alto:
+// Es la pieza que manda en «What you played»: va sola, de lado a lado, con un
+// cuerpo alto (min-h 340 px), así que la rejilla sale como una tira de
+// portadas grandes junto al último completado. Si alguna vez comparte fila,
+// LLENA el alto de la vecina:
 // el último completado va destacado a la izquierda (arte, fecha, horas y
 // título entero) y a su lado una rejilla de portadas tan grandes como permita
 // el alto, con tantas filas y columnas como quepan (completedLayout.ts). El
@@ -134,7 +137,7 @@ export const CompletedGallery = ({
   const beatenColor = STATUS_META.beaten.color;
 
   return (
-    <StatCard className="afterplay-completed-card flex h-full flex-col">
+    <StatCard className="afterplay-completed-card flex h-full flex-col border-line-strong px-7 py-6 max-[1279px]:px-5.5 max-[1279px]:py-5">
       <ChartHeading
         className="mb-4"
         title="Completed"
@@ -162,7 +165,7 @@ export const CompletedGallery = ({
           {year === 'all' ? 'Nothing completed yet.' : `Nothing completed in ${year}.`}
         </StatCardEmpty>
       ) : (
-        <div ref={attach} className="afterplay-completed-body relative min-h-75 flex-1">
+        <div ref={attach} className="afterplay-completed-body relative min-h-[340px] flex-1">
           {layout && (
             <div className="absolute inset-0 flex" style={{ gap: COMPLETED_FEATURE_GAP }}>
               {featured && (

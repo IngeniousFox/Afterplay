@@ -150,6 +150,7 @@ export const G1Devices = ({
     <InsightCard
       id="what-you-played.devices"
       title="Your machines, your habits"
+      variant="bare"
       aside={year === 'all' ? 'All time' : String(year)}
       coverage="Measured sessions on Afterplay 2.0 PCs only"
       sample={{
@@ -180,11 +181,11 @@ export const G1Devices = ({
       }}
       onDrilldown={openGames}
     >
-      <ul className="grid gap-3 min-[760px]:grid-cols-2">
+      <ul className="grid gap-3 min-[760px]:grid-cols-2 min-[1280px]:grid-cols-3">
         {result.devices.map((device) => (
           <li
             key={device.deviceId}
-            className="afterplay-wyp-device flex min-w-0 flex-col gap-3 rounded-md border border-line bg-cabinet/60 p-4"
+            className="afterplay-wyp-device flex min-w-0 flex-col gap-3 rounded-md border border-line bg-panel p-4"
           >
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span className="flex min-w-0 items-center gap-2 text-body font-semibold text-bone">

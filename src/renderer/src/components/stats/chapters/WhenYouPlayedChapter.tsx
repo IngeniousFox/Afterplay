@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { Fragment, useMemo, useState } from 'react';
+import { Children, Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
@@ -56,15 +56,17 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 // con sesiones MEDIDAS (cada gráfica lo dice en su línea de cobertura); A8 es
 // la excepción reconstruida (logros) y lo dice. Responde a Year y Device.
 //
-// SLOTS, en este orden (ver kit/README.md):
-//   1. Heatmap del año → Sessions                     [hecho]
-//   2. A8 «Tu reloj, según tus logros»                 [hecho, fila con A1]
-//   3. A1 «Mapa hora × día de la semana»              [hecho]
-//   4. Horas por mes + día de la semana                [hecho]
-//   5. Duración de sesión + A5 «Constancia, sin culpa» [hecho; A5 sustituye a la racha en su sitio]
-//   6. A3 «¿Monógamo o picoteador?»                    [hecho, fila con H5]
-//   7. H5 «Días para el recuerdo»                      [hecho]
-//   8. Enlace «More detail in Sessions»                [hecho, siempre el último]
+// SLOTS, en este orden (ver kit/README.md). Jerarquía: UNA pieza manda (la
+// rejilla con más historia, de lado a lado), tres van sin caja sobre el fondo
+// (A3, A5, H5) y el resto son tarjetas de anchos distintos.
+//   1. Pieza principal: A8 «Tu reloj, según tus logros» (feature); si A8 no
+//      tiene muestra en el periodo, A1 ocupa su sitio      [hecho]
+//   2. Heatmap del año → Sessions                         [hecho]
+//   3. La otra rejilla (A1, o A8) · A3 «¿Monógamo o picoteador?» sin caja [hecho]
+//   4. Horas por mes + día de la semana                   [hecho]
+//   5. A5 «Constancia, sin culpa» sin caja · duración de sesión [hecho]
+//   6. H5 «Días para el recuerdo», sin caja y con portadas [hecho]
+//   7. Enlace «More detail in Sessions»                   [hecho, siempre el último]
 //
 // Las tarjetas nuevas leen TODAS las sesiones medidas una vez (una consulta
 // para todos los años) y filtran Year y Device aquí, en el renderer. Las
@@ -80,6 +82,36 @@ export type WhenYouPlayedChapterProps = {
 };
 
 const periodText = (year: Year): string => (year === 'all' ? 'yet' : `in ${year}`);
+
+/**
+ * Una fila de dos piezas de anchos distintos (1.6 / 1) a partir de 1180 px.
+ * `narrow-first` invierte el orden de las columnas para no repetir la misma
+ * forma dos filas seguidas. Con una sola pieza, ancho completo; sin ninguna,
+ * nada.
+ */
+const PairRow = ({
+  order = 'wide-first',
+  children,
+}: {
+  order?: 'wide-first' | 'narrow-first';
+  children?: React.ReactNode;
+}): React.JSX.Element | null => {
+  const count = Children.toArray(children).length;
+  if (count === 0) return null;
+  return (
+    <div
+      className={cn(
+        'afterplay-stats-split grid gap-x-8 gap-y-4',
+        count > 1 &&
+          (order === 'wide-first'
+            ? 'min-[1180px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]'
+            : 'min-[1180px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]'),
+      )}
+    >
+      {children}
+    </div>
+  );
+};
 
 export const WhenYouPlayedChapter = ({
   year,
@@ -173,8 +205,13 @@ export const WhenYouPlayedChapter = ({
     h5: sessionModel?.h5.enough ?? false,
   };
 
+  // La pieza principal: el reloj de logros (desde 2012) si tiene muestra en el
+  // periodo; si no, el mapa de las sesiones medidas.
+  const featured: 'a8' | 'a1' | null = ready.a8 ? 'a8' : ready.a1 ? 'a1' : null;
+
   const a8 = !insightsLoading && (
     <A8AchievementClock
+      feature={featured === 'a8'}
       unlocks={unlocks}
       year={year}
       deviceSelected={deviceId !== null}
@@ -184,6 +221,7 @@ export const WhenYouPlayedChapter = ({
   );
   const a1 = sessionModel && (
     <A1SessionHourMap
+      feature={featured === 'a1'}
       grid={sessionModel.hourGrid}
       year={year}
       coverage={coverage}
@@ -263,15 +301,18 @@ export const WhenYouPlayedChapter = ({
       description="Days, hours and habits, from the sessions Afterplay measured and the achievements you unlocked."
       order={1}
     >
-      {/* 1. Heatmap */}
+      {/* 1. La pieza principal */}
+      {featured === 'a8' && a8}
+      {featured === 'a1' && a1}
+      {/* 2. Heatmap */}
       {presence.heatmap && (
         <ActivityHeatmap sessions={heatmapSessions} year={year} coverage={coverage} />
       )}
-      {/* 2-3. A8 (logros, reconstruido) y A1 (sesiones, medido) */}
-      <ChapterRow layout="halves">
-        {ready.a8 && a8}
-        {ready.a1 && a1}
-      </ChapterRow>
+      {/* 3. La otra rejilla (A1 medida o A8 reconstruida) y A3, sin caja */}
+      <PairRow>
+        {featured === 'a8' && ready.a1 && a1}
+        {ready.a3 && a3}
+      </PairRow>
       {/* 4. Horas por mes + día de la semana (dos barras de la misma altura) */}
       <ChapterRow>
         {presence.months && (
@@ -281,8 +322,9 @@ export const WhenYouPlayedChapter = ({
           <WhenDoYouPlayChart stats={sessionStats} year={year} coverage={coverage} />
         )}
       </ChapterRow>
-      {/* 5. Duración de sesión + A5 (sustituye a la racha) */}
-      <ChapterRow layout="halves">
+      {/* 5. A5 sin caja (sustituye a la racha) y la duración de sesión */}
+      <PairRow order="narrow-first">
+        {ready.a5 && a5}
         {presence.lengths && (
           <SessionLengthHistogram
             stats={sessionStats}
@@ -291,13 +333,9 @@ export const WhenYouPlayedChapter = ({
             coverage={coverage}
           />
         )}
-        {ready.a5 && a5}
-      </ChapterRow>
-      {/* 6-7. A3 y H5 */}
-      <ChapterRow layout="halves">
-        {ready.a3 && a3}
-        {ready.h5 && h5}
-      </ChapterRow>
+      </PairRow>
+      {/* 6. H5, sin caja y con portadas */}
+      {ready.h5 && h5}
       {(lines.length > 0 || shortCards.length > 0) && (
         <div className="flex flex-col gap-2">
           {lines.map((line) => (

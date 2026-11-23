@@ -6,6 +6,7 @@ import { createQueryContext } from '../../src/main/db/v2/queries/common/context'
 import { asOtherDevice, seedUnlock } from '../../src/main/db/v2/queries/common/__tests__/fixtures';
 import { goTo } from '../fixtures';
 import { createSandbox, type SeedGame } from '../sandbox';
+import { seedStatsCovers } from './statsCoverArt';
 
 // CAPTURAS DE OVERVIEW › «WHEN YOU PLAYED» (A8, A1, A5, A3, H5) con una
 // biblioteca SINTÉTICA de la forma de la real: logros con fecha fiable desde
@@ -132,6 +133,7 @@ test('capturas de When you played', async () => {
       if (page.url().includes('index.html')) window = page;
     }
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    await seedStatsCovers(window, sandbox.userDataDir);
     await window.emulateMedia({ reducedMotion: 'reduce' });
 
     // De la cabecera del capítulo al enlace final, en pantallazos.
