@@ -15,6 +15,8 @@ import { humanizeWeeks, type WaitingSummary } from './whatsNextAdapter';
 
 /** Tres ritmos de referencia para leer el total como tiempo. */
 const OTHER_PACES = [5, 10, 20] as const;
+/** Los más largos de lo que espera: los que más pesan en el total. */
+const BIGGEST = 3;
 
 const SOURCES = [
   { key: 'unplayed', label: 'Never touched', dot: 'bg-tube' },
@@ -36,6 +38,10 @@ export const H3WaitingSummary = ({
   const counts = { unplayed: summary.unplayed.length, planned: summary.planned.length };
   const hours = { unplayed: summary.unplayedHours, planned: summary.plannedHours };
   const pending: GameListItem[] = [...summary.unplayed, ...summary.planned];
+  const biggest = pending
+    .filter((game) => (game.hltbMain ?? 0) > 0)
+    .sort((a, b) => (b.hltbMain ?? 0) - (a.hltbMain ?? 0) || a.title.localeCompare(b.title))
+    .slice(0, BIGGEST);
   // El ritmo de referencia más cercano al tuyo, resaltado.
   const nearest =
     recentPerWeek === null
@@ -68,7 +74,13 @@ export const H3WaitingSummary = ({
         unitPlural: 'games waiting',
         min: 1,
       }}
-      insufficientText="Nothing waiting for you."
+      // Juegos esperando pero ninguno con tiempo de HLTB: «0h» no es una cifra.
+      empty={summary.pendingCount > 0 && summary.totalHours <= 0}
+      insufficientText={
+        summary.pendingCount > 0
+          ? `${plural(summary.pendingCount, 'game')} waiting, none with a HowLongToBeat time yet.`
+          : 'Nothing waiting for you.'
+      }
       howCalculated={{
         formula: (
           <>
@@ -186,6 +198,24 @@ export const H3WaitingSummary = ({
               ))}
             </ul>
           </div>
+        )}
+        {biggest.length > 1 && (
+          <section aria-label="The biggest ones waiting" className="flex flex-col gap-1">
+            <span className="text-small font-semibold text-bone">The biggest ones waiting</span>
+            <ul className="flex flex-col divide-y divide-line">
+              {biggest.map((game) => (
+                <li key={game.id} className="flex min-w-0 items-baseline gap-3 py-1.5">
+                  <span className="min-w-0 flex-1 text-small break-words text-bone">
+                    {game.title}
+                  </span>
+                  <span className="flex-none text-micro text-dust tabular-nums">
+                    {formatWholeHours(game.hltbMain ?? 0)} ·{' '}
+                    {summary.planned.includes(game) ? 'Plan to play' : 'Never touched'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </div>
     </InsightCard>

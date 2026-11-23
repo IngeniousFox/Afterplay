@@ -124,7 +124,7 @@ const Scatter = ({ points }: { points: readonly E2Game[] }): React.JSX.Element =
         {named && (
           <text
             x={namedX > W / 2 ? namedX - 9 : namedX + 9}
-            y={y(named.catalogShare ?? 0) + 18}
+            y={y(named.catalogShare ?? 0) + 22}
             textAnchor={namedX > W / 2 ? 'end' : 'start'}
             className={svgLabelStrong}
           >

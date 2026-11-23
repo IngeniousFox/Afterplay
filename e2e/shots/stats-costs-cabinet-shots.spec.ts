@@ -72,6 +72,14 @@ test('capturas de What it costs y The cabinet', async () => {
         }
         await window.waitForTimeout(900);
         await window.screenshot({ path: join(OUT, `${chapter}-${width}-2.png`) });
+        // La última de la vitrina: «Achievements per hour» (E2) entera.
+        if (chapter === 'cabinet') {
+          await window
+            .locator('[data-insight="cabinet.achievement-rate"]')
+            .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await window.waitForTimeout(900);
+          await window.screenshot({ path: join(OUT, `${chapter}-${width}-3.png`) });
+        }
       }
     }
   } finally {

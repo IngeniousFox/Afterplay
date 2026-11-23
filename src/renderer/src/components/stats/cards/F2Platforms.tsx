@@ -40,12 +40,21 @@ const STACKED = 3;
 const toneMap = (categories: readonly string[]): Map<string, BarTone> =>
   new Map(categories.map((category, index) => [category, TONES[index] ?? 'dust']));
 
+/** El tono de «Emulated» si la gráfica lo pinta; si no, el segundo de la paleta. */
+const emulatedTone = (tones: ReadonlyMap<string, BarTone>): BarTone => {
+  for (const [category, tone] of tones) if (category.toLowerCase() === 'emulated') return tone;
+  return 'tube';
+};
+
 /** La lista de emuladores (maqueta V.F2): horas medidas, de más a menos. */
 const Emulators = ({
   rows,
+  tone,
   onSelect,
 }: {
   rows: readonly EmulatorRow[];
+  /** El color de la plataforma «Emulated» en la gráfica de al lado, si sale. */
+  tone: BarTone;
   onSelect: (row: EmulatorRow) => void;
 }): React.JSX.Element | null => {
   if (rows.length === 0) return null;
@@ -63,7 +72,7 @@ const Emulators = ({
           label: row.name,
           fraction: max > 0 ? row.hours / max : 0,
           value: formatHoursCompact(row.hours),
-          tone: 'resting' as const,
+          tone,
           ariaLabel: `${row.name}: ${formatHoursCompact(row.hours)} measured over ${plural(row.sessions, 'session')}. See its games`,
           onSelect: row.gameIds.length > 0 ? () => onSelect(row) : undefined,
         }))}
@@ -231,7 +240,7 @@ export const F2Platforms = ({
             />
           </section>
         </div>
-        <Emulators rows={emulators} onSelect={openEmulator} />
+        <Emulators rows={emulators} tone={emulatedTone(tones)} onSelect={openEmulator} />
       </InsightCard>
     );
   }
@@ -332,7 +341,7 @@ export const F2Platforms = ({
                 ),
             }))}
           />
-          <Emulators rows={emulators} onSelect={openEmulator} />
+          <Emulators rows={emulators} tone={emulatedTone(tones)} onSelect={openEmulator} />
         </section>
       </div>
     </InsightCard>
