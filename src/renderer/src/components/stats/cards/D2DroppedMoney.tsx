@@ -8,6 +8,7 @@ import {
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { fmtMoney } from '../../../../../shared/domain/insights/dh/core';
 import { Ticker } from '../../fx/Ticker';
+import { GameCover } from '../../GameCover';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHours, formatMoney, formatNumber, formatShare } from '../kit/format';
@@ -98,24 +99,18 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
                   key={game.gameId}
                   title={`${game.title} · ${formatMoney(game.spend)}`}
                   className={cn(
-                    'relative h-[72px] w-[51px] flex-none overflow-hidden rounded-sm border border-line bg-raised',
-                    'animate-pop-in motion-reduce:animate-none',
-                    'transition-[translate,border-color] duration-150 hover:-translate-y-0.5 hover:border-line-hover motion-reduce:transition-none',
+                    'flex-none animate-pop-in motion-reduce:animate-none',
+                    'transition-[translate] duration-150 hover:-translate-y-0.5 motion-reduce:transition-none',
                   )}
                   style={{ animationDelay: `${index * 50}ms` }}
                 >
-                  {cover ? (
-                    <img
-                      src={cover}
-                      alt={game.title}
-                      className="size-full object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span className="flex size-full items-center justify-center p-1 text-center text-micro leading-tight break-words text-dust">
-                      {game.title}
-                    </span>
-                  )}
+                  {/* La portada pasa por el cargador de la app (caché local),
+                      como en el desglose: la URL en crudo no se puede pintar. */}
+                  <GameCover
+                    url={cover}
+                    className="h-[72px] w-[51px] overflow-hidden rounded-sm border border-line bg-raised"
+                    iconSize={16}
+                  />
                 </div>
               );
             })}
