@@ -1,0 +1,187 @@
+import { useMemo } from 'react';
+import { cn } from '@/lib/utils';
+import {
+  B7_WITHIN_DAYS,
+  purchaseToPlay,
+  type PurchaseItem,
+} from '../../../../../shared/domain/insights';
+import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
+import { chartGroup, growY, useInView } from '../../fx/chart';
+import { Ticker } from '../../fx/Ticker';
+import { InsightCard } from '../kit/InsightCard';
+import { useDrilldown } from '../kit/drilldown';
+import { formatDay, formatNumber, formatShare } from '../kit/format';
+import { gamesById, toFirstPlaySessions, toPurchasePlaythroughs } from './whatItCostsAdapter';
+
+// B7 «DEL CARRITO A LA PARTIDA»: cuánto tardas en jugar lo que compras. Una
+// cifra grande (la mediana de días) y el histograma por tramos. La primera
+// partida es la primera sesión medida o el primer «started» fechado al día
+// (reconstruido): las dos fuentes se dicen en «How it's calculated».
+
+const BAR_AREA_PX = 112;
+
+const daysLabel = (days: number): string => `${formatNumber(days)} ${days === 1 ? 'day' : 'days'}`;
+
+export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): React.JSX.Element => {
+  const drilldown = useDrilldown();
+  const { observe, inView } = useInView();
+  const { result, games } = useMemo(
+    () => ({
+      // «Ahora» = cuándo se generó el DTO: la cifra no cambia entre renders.
+      result: purchaseToPlay(
+        toPurchasePlaythroughs(insights),
+        toFirstPlaySessions(insights),
+        insights.generatedAt,
+      ),
+      games: gamesById(insights),
+    }),
+    [insights],
+  );
+  const { sample, medianDays, withinShare, bins, played, playedBefore, notYet } = result;
+  const max = Math.max(0, ...bins.map((bin) => bin.count));
+  const peak = bins.findIndex((bin) => bin.count === max);
+
+  const item = (
+    entry: PurchaseItem,
+    detail: string,
+  ): Parameters<typeof drilldown.open>[0]['items'][number] => ({
+    key: entry.gameId,
+    gameId: entry.gameId,
+    title: entry.title,
+    coverUrl: games.get(entry.gameId)?.coverUrl ?? null,
+    value: daysLabel(entry.days),
+    detail,
+  });
+
+  const openDrilldown = (): void =>
+    drilldown.open({
+      title: 'From cart to play',
+      subtitle: 'Days from the first purchase of each game to its first play',
+      items: [
+        ...[...played]
+          .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title))
+          .map((entry) => item(entry, `Bought ${formatDay(entry.purchasedAt)}`)),
+        ...[...notYet]
+          .sort((a, b) => b.days - a.days || a.title.localeCompare(b.title))
+          .map((entry) => item(entry, `Not played yet · bought ${formatDay(entry.purchasedAt)}`)),
+      ],
+    });
+
+  const ready = sample.enough && medianDays !== null && withinShare !== null;
+
+  return (
+    <InsightCard
+      id="what-it-costs.purchase-to-play"
+      title="From cart to play"
+      conclusion={
+        ready ? (
+          <>
+            You play <b>{formatShare(withinShare)}</b> of what you buy within {B7_WITHIN_DAYS} days;
+            the median wait is <b>{daysLabel(Math.round(medianDays))}</b>.
+          </>
+        ) : undefined
+      }
+      sample={{
+        n: sample.n,
+        unit: 'purchase you have played',
+        unitPlural: 'purchases you have played',
+        min: sample.min,
+      }}
+      empty={!ready}
+      howCalculated={{
+        formula: `For each game, days from its first purchase to its first play: the first measured session or, before tracking, the first "started" dated to the day (reconstructed). Within ${B7_WITHIN_DAYS} days = played within ${B7_WITHIN_DAYS} days ÷ (played + unplayed games bought ${B7_WITHIN_DAYS}+ days ago).`,
+        exclusions: [
+          `Played before buying (${formatNumber(playedBefore.length)}): left out of the median`,
+          `Not played yet (${formatNumber(notYet.length)}): count against the ${B7_WITHIN_DAYS}-day share once ${B7_WITHIN_DAYS} days old`,
+          '"Started" dates with only a month or year, and in-game spending',
+        ],
+      }}
+      onDrilldown={openDrilldown}
+    >
+      {ready && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <Ticker
+              value={Math.round(medianDays)}
+              className="font-display text-[56px] leading-none font-bold text-phosphor tabular-nums [text-shadow:0_0_18px_rgb(255_179_71/0.35)]"
+            />
+            <span className="text-body text-dust">
+              {Math.round(medianDays) === 1 ? 'day' : 'days'}, median from purchase to first play
+            </span>
+          </div>
+          <div>
+            <div
+              ref={observe}
+              data-inview={inView || undefined}
+              className={cn(
+                'relative flex items-stretch gap-2 border-b border-line-strong',
+                chartGroup,
+              )}
+              style={{ height: BAR_AREA_PX }}
+              role="img"
+              aria-label={bins.map((bin) => `${bin.label}: ${bin.count}`).join(', ')}
+            >
+              {bins.map((bin, index) => {
+                // Hasta el 80 %: encima va la cifra.
+                const pct = max > 0 && bin.count > 0 ? Math.max(4, (bin.count / max) * 80) : 0;
+                return (
+                  <div
+                    key={bin.label}
+                    className="relative flex h-full min-w-0 flex-1 flex-col justify-end"
+                  >
+                    {bin.count > 0 && (
+                      <span
+                        className={cn(
+                          'mb-1 text-center text-micro font-semibold tabular-nums',
+                          index === peak ? 'text-bone' : 'text-dust',
+                        )}
+                      >
+                        {formatNumber(bin.count)}
+                      </span>
+                    )}
+                    {bin.count > 0 && (
+                      <span
+                        className={cn(
+                          'mx-auto block w-[78%] max-w-14 rounded-t-[2px]',
+                          index === peak
+                            ? 'bg-phosphor shadow-[0_0_14px_rgb(255_179_71/0.45)]'
+                            : 'bg-phosphor/45',
+                          growY,
+                        )}
+                        style={{ height: `${pct}%`, animationDelay: `${index * 50}ms` }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex gap-2">
+              {bins.map((bin, index) => (
+                <span
+                  key={bin.label}
+                  className={cn(
+                    'min-w-0 flex-1 text-center text-micro break-words',
+                    index === peak ? 'font-semibold text-bone' : 'text-dust',
+                  )}
+                >
+                  {bin.label}
+                </span>
+              ))}
+            </div>
+          </div>
+          {(notYet.length > 0 || playedBefore.length > 0) && (
+            <p className="text-small text-dust">
+              {notYet.length > 0 && <>{formatNumber(notYet.length)} still waiting to be played. </>}
+              {playedBefore.length > 0 && (
+                <>
+                  {formatNumber(playedBefore.length)} played before you bought{' '}
+                  {playedBefore.length === 1 ? 'it' : 'them'}.
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    </InsightCard>
+  );
+};
