@@ -95,7 +95,7 @@ export const DrilldownProvider = ({
           />
           <DialogPrimitive.Popup
             className={cn(
-              'afterplay-drilldown-panel fixed inset-y-0 right-0 z-50 flex w-[min(440px,100vw)] flex-col',
+              'afterplay-drilldown-panel fixed top-(--titlebar-height) right-0 bottom-0 z-50 flex w-[min(440px,100vw)] flex-col',
               'border-l border-line-strong bg-overlay text-bone shadow-modal outline-hidden',
               'data-open:animate-sheet-in data-closed:animate-sheet-out',
               'motion-reduce:[--sheet-fade:0] motion-reduce:[--sheet-x:0]',
