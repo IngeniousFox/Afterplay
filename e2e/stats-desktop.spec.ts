@@ -115,7 +115,8 @@ test.describe('Stats de escritorio', () => {
     const backlog = window.getByRole('heading', { name: 'Your history' });
     await backlog.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(backlog).toBeInViewport();
-    await expect(window.locator('.afterplay-backlog-flow-stat')).toHaveCount(3);
+    // La estantería por estados (F1) sustituye al Backlog flow.
+    await expect(window.locator('[data-insight="your-history.shelf"]')).toBeAttached();
     await window.waitForTimeout(350);
     await window.screenshot({
       path: testInfo.outputPath('stats-redesign-backlog.png'),
@@ -317,7 +318,7 @@ test.describe('Stats de escritorio', () => {
     }
   });
 
-  test('Backlog flow conserva las tres historias con totales muy descompensados', async ({}, testInfo) => {
+  test('La estantería y la deuda aguantan totales muy descompensados', async ({}, testInfo) => {
     // Replica la forma de una biblioteca importada en bloque: Library y Plan
     // saltan casi de golpe, mientras Completed conserva años de actividad.
     // Las cifras son menores que las reales para mantener rápido el test,
@@ -376,23 +377,12 @@ test.describe('Stats de escritorio', () => {
     try {
       const { window } = launched;
       await goTo(window, '/stats?tab=you');
-      const backlog = window.locator('.afterplay-backlog-flow-card');
-      await backlog.scrollIntoViewIfNeeded();
-      await expect(backlog).toBeInViewport();
-
-      await expect(window.getByText('Own scale · each lane')).toBeVisible();
-      await expect(window.locator('[data-flow-lane]')).toHaveCount(3);
-      await expect(window.getByText('+34 bulk add')).toBeVisible();
-      await expect(window.getByText('+67 bulk add')).toBeVisible();
-
-      const lineHeights = await window
-        .locator('[data-flow-series]')
-        .evaluateAll((paths) => paths.map((path) => (path as SVGGraphicsElement).getBBox().height));
-      expect(lineHeights).toHaveLength(3);
-      for (const height of lineHeights) expect(height).toBeGreaterThan(35);
-
-      await window.waitForTimeout(650);
-      await backlog.screenshot({ path: testInfo.outputPath('stats-backlog-imbalanced.png') });
+      // La estantería por estados (F1), que sustituye al Backlog flow, se
+      // reconstruye con los estados fechados y no con el alta en bloque.
+      const shelf = window.locator('[data-insight="your-history.shelf"]');
+      await shelf.scrollIntoViewIfNeeded();
+      await expect(shelf).toHaveAttribute('data-insight-state', 'ready');
+      await shelf.screenshot({ path: testInfo.outputPath('stats-shelf-imbalanced.png') });
 
       const debt = window.locator('.afterplay-debt-card');
       await debt.scrollIntoViewIfNeeded();

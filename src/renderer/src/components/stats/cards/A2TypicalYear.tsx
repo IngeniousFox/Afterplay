@@ -1,0 +1,247 @@
+import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
+import {
+  A2_MIN_YEARS,
+  activityMonths,
+  MONTHS,
+  typicalYear,
+} from '../../../../../shared/domain/insights';
+import { chartGroup, growY, useInView } from '../../fx/chart';
+import { InsightCard } from '../kit/InsightCard';
+import { useDrilldown } from '../kit/drilldown';
+import { formatHours, formatNumber, measuredCoverageLabel } from '../kit/format';
+import { plural } from '../kit/phrases';
+import { drilldownItemsOf } from './yourHistoryAdapter';
+import { type YourHistoryData } from './yourHistoryData';
+
+// A2 «Your typical year»: la media de cada mes del calendario sobre los demás
+// años (barras) con el año en curso encima (línea). Con años de sesiones usa
+// horas medidas; si no, la actividad reconstruida de A9, y lo dice.
+// Ver shared/domain/insights/typicalYear.ts.
+
+const MONTH_SHORT = MONTHS.map((m) => m.slice(0, 3));
+const STAGE_PX = 132;
+
+export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
+  const drilldown = useDrilldown();
+  const { observe, inView } = useInView();
+  const year = new Date().getFullYear();
+  const result = useMemo(() => {
+    const activity = activityMonths(data.playthroughs, data.unlocks);
+    return typicalYear(data.sessions, activity, year);
+  }, [data.playthroughs, data.unlocks, data.sessions, year]);
+  const [hovered, setHovered] = useState<number | null>(null);
+
+  const isHours = result.unit === 'hours';
+  // La actividad media de un mes es pequeña (1,3 eventos): con un decimal.
+  const fmt = (v: number): string =>
+    isHours ? formatHours(v) : v < 10 ? v.toFixed(1).replace(/\.0$/, '') : formatNumber(v);
+  const max = Math.max(
+    0,
+    ...result.average.map((v) => v ?? 0),
+    ...result.selected.map((v) => v ?? 0),
+  );
+  const y = (v: number): number => (max > 0 ? 100 - (v / max) * 100 : 100);
+  const peak = result.peak;
+  const active = hovered ?? peak?.month ?? null;
+
+  const linePoints = result.selected
+    .map((v, m) => (v === null ? null : { x: ((m + 0.5) / 12) * 100, y: y(v), m, v }))
+    .filter((p): p is { x: number; y: number; m: number; v: number } => p !== null);
+
+  const firstYear = result.averageYears[0];
+  const lastYear = result.averageYears[result.averageYears.length - 1];
+  const averageLabel =
+    firstYear === undefined
+      ? 'Your average'
+      : firstYear === lastYear
+        ? `Your ${firstYear}`
+        : `Your average, ${firstYear}–${lastYear}`;
+
+  const openMonth = (m: number): void => {
+    const ids = result.ids[m] ?? [];
+    const gameIds = isHours ? ids.map((id) => data.sessionGame.get(id) ?? '') : ids;
+    drilldown.open({
+      title: `Your ${MONTHS[m]}s`,
+      subtitle: isHours
+        ? `Games with measured sessions in ${MONTHS[m]}, any year`
+        : `Games with dated activity in ${MONTHS[m]}, any year`,
+      items: drilldownItemsOf(
+        data.games,
+        gameIds.map((gameId) => ({ gameId })),
+        isHours ? true : undefined,
+      ),
+    });
+  };
+
+  const what = isHours ? 'measured hours' : 'activity';
+
+  return (
+    <InsightCard
+      id="your-history.typical-year"
+      title="Your typical year"
+      coverage={
+        isHours
+          ? measuredCoverageLabel(data.days)
+          : 'Activity, not hours: dated state changes, purchases and achievement days'
+      }
+      conclusion={
+        peak ? (
+          <>
+            <b>{MONTHS[peak.month]}</b> is your month: <b>+{Math.round(peak.aboveMean * 100)}%</b>{' '}
+            {what} over your monthly average.
+          </>
+        ) : undefined
+      }
+      sample={{
+        n: result.sample.n,
+        unit: 'year of history',
+        unitPlural: 'years of history',
+        min: A2_MIN_YEARS,
+      }}
+      empty={!peak}
+      howCalculated={{
+        formula: `The average of each calendar month over your other years (bars), with ${year} on top (line). A month only averages the years in which it falls inside your history, so a half year does not drag it down.`,
+        sample: `${plural(result.averageYears.length, 'year')} in the average.`,
+        exclusions: isHours
+          ? ['Hours logged by hand: they have no month you can trust.']
+          : [
+              `Measured sessions start too recently for ${A2_MIN_YEARS} years of hours, so this uses dated activity instead.`,
+              'Hours of any kind: activity counts state changes, purchases and achievement days.',
+            ],
+      }}
+      onDrilldown={peak ? () => openMonth(peak.month) : undefined}
+      drilldownLabel={peak ? `See ${MONTHS[peak.month]} games` : undefined}
+    >
+      <div className="flex h-full flex-col">
+        <div
+          className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5"
+          aria-live="polite"
+        >
+          {active !== null && (
+            <>
+              <div>
+                <span className="block text-micro font-semibold text-dust">
+                  {hovered === null ? 'Your month' : 'Inspecting'}
+                </span>
+                <strong className="block text-small font-semibold text-bone">
+                  {MONTHS[active]}
+                </strong>
+              </div>
+              <div className="text-right">
+                <strong className="block font-display text-[20px] leading-none font-bold text-bone tabular-nums">
+                  {fmt(result.average[active] ?? 0)}
+                </strong>
+                <small className="mt-0.5 block text-micro text-dust">
+                  average
+                  {result.selected[active] !== null && (
+                    <>
+                      {' · '}
+                      <span className="font-semibold text-phosphor">
+                        {fmt(result.selected[active] ?? 0)} in {year}
+                      </span>
+                    </>
+                  )}
+                </small>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn('relative mt-6 flex-1 border-b border-line-strong', chartGroup)}
+          style={{ minHeight: STAGE_PX }}
+          onMouseLeave={() => setHovered(null)}
+        >
+          <div className="absolute inset-0 flex items-stretch gap-1">
+            {result.average.map((v, m) => (
+              <button
+                key={m}
+                type="button"
+                onMouseEnter={() => setHovered(m)}
+                onFocus={() => setHovered(m)}
+                onBlur={() => setHovered(null)}
+                onClick={() => openMonth(m)}
+                aria-label={`${MONTHS[m]}: average ${fmt(v ?? 0)}${result.selected[m] !== null ? `, ${fmt(result.selected[m] ?? 0)} in ${year}` : ''}. See the games`}
+                className={cn(
+                  'relative h-full min-w-0 flex-1 rounded-t-xs outline-hidden',
+                  'transition-colors duration-150 hover:bg-raised/60',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                )}
+              >
+                {v !== null && v > 0 && (
+                  <span
+                    className={cn(
+                      'absolute bottom-0 left-1/2 w-[78%] max-w-9 -translate-x-1/2 rounded-t-[2px]',
+                      'transition-colors duration-150',
+                      active === m ? 'bg-bone/35' : 'bg-bone/16',
+                      growY,
+                    )}
+                    style={{ height: `${100 - y(v)}%`, animationDelay: `${m * 40}ms` }}
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+          {linePoints.length > 1 && (
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 size-full overflow-visible"
+              aria-hidden
+            >
+              <polyline
+                points={linePoints.map((p) => `${p.x},${p.y}`).join(' ')}
+                vectorEffect="non-scaling-stroke"
+                className={cn(
+                  'fill-none stroke-phosphor stroke-2 opacity-0 transition-opacity delay-300 duration-500',
+                  'group-data-inview/chart:opacity-100 motion-reduce:opacity-100 motion-reduce:transition-none',
+                )}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+          {linePoints.map((p) => (
+            <span
+              key={p.m}
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-phosphor',
+                active === p.m && 'size-2.5 shadow-[0_0_10px_var(--color-phosphor)]',
+              )}
+              style={{ left: `${p.x}%`, top: `${p.y}%` }}
+            />
+          ))}
+        </div>
+
+        <div className="mt-2 flex gap-1" aria-hidden>
+          {MONTH_SHORT.map((label, m) => (
+            <span
+              key={m}
+              className={cn(
+                'min-w-0 flex-1 text-center text-micro text-dust',
+                active === m && 'font-semibold text-bone',
+              )}
+            >
+              {label}
+            </span>
+          ))}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-dust">
+          <span className="inline-flex items-center gap-1.5">
+            <i className="size-2.5 rounded-xs bg-bone/25" aria-hidden />
+            {averageLabel}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-0.5 w-3 rounded-full bg-phosphor" aria-hidden />
+            {year}
+          </span>
+        </div>
+      </div>
+    </InsightCard>
+  );
+};
