@@ -71,14 +71,20 @@ export type UpcomingPassDeps = {
   log?: (message: string, error?: unknown) => void;
 };
 
-type Source = 'IGDB' | 'Steam';
+// El buscador de la tienda (store.steampowered.com) y la API de fichas
+// (api.steampowered.com) son hosts con límites distintos: si el buscador corta
+// con un 429, las fichas (fechas, etiquetas, demos) se siguen pidiendo.
+type Source = 'IGDB' | 'Steam' | 'Steam search';
 
 /** El mensaje (en inglés, listo para pintar) de una pasada con fuentes caídas. */
 export const upcomingErrorMessage = (failed: ReadonlySet<Source>): string | null => {
   if (failed.size === 0) return null;
-  if (failed.has('IGDB') && failed.has('Steam'))
+  const steam = failed.has('Steam');
+  if (failed.has('IGDB') && (steam || failed.has('Steam search')))
     return "Couldn't reach IGDB or the Steam store. Showing what loaded last time.";
   if (failed.has('IGDB')) return "Couldn't reach IGDB. Showing what loaded last time.";
+  if (!steam)
+    return 'The Steam store is limiting requests. Wishlist ranks may be out of date until the next load.';
   return "Couldn't reach the Steam store. Steam dates, tags and wishlist ranks may be out of date.";
 };
 
@@ -165,10 +171,18 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
       if (games) monthGames.set(month, games);
     }
 
+    // ── Steam: «próximamente» ANTES que el orden de deseados ──
+    // El buscador de la tienda corta con un 429 a las ~30 páginas seguidas (visto
+    // en la prueba en vivo). Estas 3 páginas van primero para que una primera
+    // pasada, que además lee el orden entero, no las pierda.
+    const comingSoon = rows
+      ? await call('Steam search', 'proximamente de Steam', () => fetchComingSoon(transport))
+      : null;
+
     // ── Steam: orden de deseados (cada 3 días) ──
     let wishlist = before.wishlist;
     if (!wishlist || now - wishlist.fetchedAt >= UPCOMING_WISHLIST_MAX_AGE_MS) {
-      const entries = await call('Steam', 'orden de deseados de Steam', () =>
+      const entries = await call('Steam search', 'orden de deseados de Steam', () =>
         fetchWishlistOrder(transport),
       );
       if (entries) wishlist = { fetchedAt: now, entries };
@@ -192,10 +206,6 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
     }
 
     // ── Steam: estrenos solo de Steam, etiquetas y fichas ──
-    const comingSoon =
-      windowBase && ranks.size > 0
-        ? await call('Steam', 'proximamente de Steam', () => fetchComingSoon(transport))
-        : null;
     const steamOnlyIds =
       comingSoon && windowBase ? steamOnlyCandidates(comingSoon, ranks, windowBase.igdbAppIds) : [];
 

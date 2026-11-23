@@ -30,6 +30,9 @@ import type { UpcomingTransport } from './sources';
 // Espacio entre dos llamadas seguidas a la misma tienda (~3 por segundo,
 // por debajo de las 4 que admite IGDB).
 const CALL_SPACING_MS = 350;
+// El buscador de la tienda de Steam corta mucho antes: una página cada segundo
+// y medio (las 33 de una primera pasada tardan unos 50 s, en segundo plano).
+const SEARCH_SPACING_MS = 1500;
 // El retraso de la pasada de arranque: después del sync inicial y de las
 // pasadas de IGDB del arranque (backfill de appids, radar), que no comparten
 // cola con esta.
@@ -41,6 +44,7 @@ const transport: UpcomingTransport = {
   igdb: igdbRequest,
   steam: async (url, params) => (await axios.get<unknown>(url, { params, timeout: 15_000 })).data,
   pause: () => sleep(CALL_SPACING_MS),
+  searchPause: () => sleep(SEARCH_SPACING_MS),
 };
 
 const upcomingPass = createUpcomingPass({

@@ -271,7 +271,9 @@ describe('upcoming: la pasada', () => {
     failing.clock.now = NOW + 21 * HOUR;
     const pass = createUpcomingPass(failing.deps);
     await pass.run();
-    assert.equal(failing.fake.steam.length, 1); // el primer fallo corta Steam
+    // El buscador de la tienda y la API de fichas son fuentes distintas: cada
+    // una deja de llamarse tras SU primer fallo, no tras el de la otra.
+    assert.equal(failing.fake.steam.length, 2);
     const feed = failing.disk.cache.feed;
     const cat = feed.releases.find((release) => release.id === 'igdb:292419');
     // Cat Secretary sigue fuera de la ventana: su fecha de Steam se conservó.

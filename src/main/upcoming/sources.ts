@@ -32,7 +32,16 @@ export type UpcomingTransport = {
   steam: (url: string, params: Record<string, string | number>) => Promise<unknown>;
   /** La pausa entre dos llamadas seguidas (~350 ms en la app; nada en los tests). */
   pause: () => Promise<void>;
+  /**
+   * La pausa entre dos páginas del BUSCADOR de la tienda (store.steampowered.com),
+   * que corta con un 429 mucho antes que la API: en la prueba en vivo cortó
+   * tras 30 páginas seguidas a 350 ms. Si falta, vale `pause`.
+   */
+  searchPause?: () => Promise<void>;
 };
+
+const searchPause = (transport: UpcomingTransport): Promise<void> =>
+  (transport.searchPause ?? transport.pause)();
 
 const PLATFORM_IDS = UPCOMING_PLATFORMS.map(
   (platform) => UPCOMING_IGDB_PLATFORM_IDS[platform],
@@ -136,7 +145,7 @@ const SEARCH_URL = 'https://store.steampowered.com/search/results/';
 export const STEAM_ITEMS_BATCH = 50;
 export const STEAM_SEARCH_PAGE = 100;
 /** Páginas del orden de deseados: los 3.000 primeros. */
-export const STEAM_WISHLIST_PAGES = 30;
+export const STEAM_WISHLIST_PAGES = 25;
 /** Páginas de «próximamente» populares que se miran para los estrenos solo de Steam. */
 export const STEAM_COMING_SOON_PAGES = 3;
 
@@ -210,7 +219,7 @@ export const fetchWishlistOrder = async (
 ): Promise<[number, number][]> => {
   const entries: [number, number][] = [];
   for (let page = 0; page < STEAM_WISHLIST_PAGES; page += 1) {
-    if (page > 0) await transport.pause();
+    if (page > 0) await searchPause(transport);
     const start = page * STEAM_SEARCH_PAGE;
     const logos = await searchPage(transport, 'popularwishlist', start);
     entries.push(...ranksFromSearchPage(logos, start));
@@ -223,7 +232,7 @@ export const fetchWishlistOrder = async (
 export const fetchComingSoon = async (transport: UpcomingTransport): Promise<number[]> => {
   const appIds: number[] = [];
   for (let page = 0; page < STEAM_COMING_SOON_PAGES; page += 1) {
-    if (page > 0) await transport.pause();
+    if (page > 0) await searchPause(transport);
     const start = page * STEAM_SEARCH_PAGE;
     const logos = await searchPage(transport, 'popularcomingsoon', start);
     appIds.push(...ranksFromSearchPage(logos, start).map(([appId]) => appId));
