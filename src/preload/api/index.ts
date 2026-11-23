@@ -16,6 +16,7 @@ import { iterationsApi } from './iterations';
 import { memoriesApi } from './memories';
 import { overlayApi } from './overlay';
 import { playerDnaApi } from './playerDna';
+import { upcomingApi } from './upcoming';
 import { radarApi } from './radar';
 import { savesApi } from './saves';
 import { scanApi } from './scan';
@@ -52,6 +53,7 @@ export const api = {
   curiosities: curiositiesApi,
   memories: memoriesApi,
   playerDna: playerDnaApi,
+  upcoming: upcomingApi,
   achievements: achievementsApi,
   radar: radarApi,
   overlay: overlayApi,

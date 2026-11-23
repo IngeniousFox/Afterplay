@@ -9,6 +9,12 @@ import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
 import type { PlayerDnaState } from '../playerDna';
+import {
+  UPCOMING_PLATFORMS,
+  type UpcomingFeed,
+  type UpcomingPlatform,
+  type UpcomingStatus,
+} from '../upcoming';
 import type { SyncStatus } from '../sync/status';
 import type { DataChanged } from './dataChanged';
 import type {
@@ -387,6 +393,12 @@ export const contract = {
   'memories:activity': event(type<MemoryActivityEvent>()),
   'playerDna:get': invoke(none, type<PlayerDnaState>()),
   'playerDna:generate': invoke(none, type<PlayerDnaState>()),
+  // Plan > Upcoming: el calendario de lanzamientos guardado en este PC.
+  'upcoming:getFeed': invoke(none, type<UpcomingFeed>()),
+  'upcoming:getStatus': invoke(none, type<UpcomingStatus>()),
+  'upcoming:refresh': invoke(none, type<UpcomingStatus>()),
+  'upcoming:getPlatforms': invoke(none, type<UpcomingPlatform[]>()),
+  'upcoming:setPlatforms': invoke(z.tuple([z.array(z.enum(UPCOMING_PLATFORMS))]), type<void>()),
   'achievements:getForGame': invoke(z.tuple([id]), type<GameAchievements>()),
   'achievements:getStatus': invoke(none, type<AchievementsStatus>()),
   'achievements:getOverview': invoke(

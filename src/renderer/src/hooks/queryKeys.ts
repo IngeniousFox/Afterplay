@@ -247,4 +247,12 @@ export const queryKeys = {
   askLibrary: {
     status: ['askLibrary', 'status'] as const,
   },
+  // Plan > Upcoming: el calendario guardado, el estado de su pasada y las
+  // plataformas que este PC quiere ver. No cuelga de ningún dominio de datos:
+  // es información pública que solo cambia con una pasada nueva.
+  upcoming: {
+    feed: ['upcoming', 'feed'] as const,
+    status: ['upcoming', 'status'] as const,
+    platforms: ['upcoming', 'platforms'] as const,
+  },
 };
