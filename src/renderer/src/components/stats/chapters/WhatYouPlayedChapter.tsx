@@ -7,13 +7,11 @@ import type {
   StateEventSummary,
 } from '../../../../../shared/types';
 import { useAchievementsOverview } from '../../../hooks/achievements';
-import { mapGenreToAxis } from '../../../lib/genreAxes';
 import { yearTotals } from '../../../lib/statsTotals';
 import { AchievementsShowcase } from '../AchievementsShowcase';
 import { BacklogDebtCard } from '../BacklogDebtCard';
 import { CompletedGallery } from '../CompletedGallery';
 import { GameAgeDonut } from '../GameAgeDonut';
-import { GenreRadar } from '../GenreRadar';
 import { MostPlayedList } from '../MostPlayedList';
 import { spendInRange } from '../chartWindows';
 import { SpendByMonthChart } from '../SpendByMonthChart';
@@ -26,20 +24,28 @@ import {
   spendHeadline,
   useHeadlineCandidate,
 } from '../kit';
+import { B1TagFingerprint } from '../cards/B1TagFingerprint';
+import { D3InGameSpend } from '../cards/D3InGameSpend';
+import { F2Platforms } from '../cards/F2Platforms';
+import { G1Devices } from '../cards/G1Devices';
 import { ChapterRow, ChapterSection } from './ChapterSection';
 
 // CAPÍTULO 2 DE OVERVIEW: «WHAT YOU PLAYED». Los juegos del periodo. Responde
 // a Year (y a Device en lo que sale de horas: más jugados, géneros, edad).
 //
 // SLOTS, en este orden (ver kit/README.md):
-//   1. Más jugados (top 6) · géneros · estados        [hecho]
-//   2. B1 «Tu huella de etiquetas»                     [hueco: sustituirá al radar de géneros]
+//   1. Más jugados (top 6) · estados                   [hecho]
+//   2. B1 «Tu huella de etiquetas»                     [hecho: sustituye al radar de géneros]
 //   3. Terminados del año (tira → Journey) · edad      [hecho]
 //   4. Movimiento del backlog del año                  [hecho; solo con un año elegido]
 //   5. Gasto del periodo                               [hecho; sin gasto, una línea]
 //   6. Logros del año (la vitrina filtrada por año)    [hecho; solo con un año elegido:
 //      con «All time» la vitrina vive en You › The cabinet]
-//   (F2, D3 y G1 quedaron fuera de la propuesta.)
+//   Al final, las ideas `x` de este capítulo (WF), cada una con su cálculo:
+//   7. F2 «Dónde juegas»: plataformas, origen y emulación   [hecho]
+//   8. D3 «Compras frente a gasto dentro del juego»          [hecho; sin gasto, nada]
+//   9. G1 «Tus máquinas, tus costumbres»                     [hecho; aparece cuando un PC
+//      de la 2.0 tiene sesiones en el periodo]
 
 // La vitrina filtrada por un año, con su rótulo. Misma regla de silencio que
 // AchievementsShowcase: sin logros ni juegos perfectos ese año, nada.
@@ -99,7 +105,7 @@ export const WhatYouPlayedChapter = ({
     [games, hoursByGame],
   );
 
-  // Edad de los juegos: misma base de horas que Most Played y el radar.
+  // Edad de los juegos: misma base de horas que Most Played.
   const ageEntries = useMemo(
     () =>
       games.map((game) => ({
@@ -108,18 +114,6 @@ export const WhatYouPlayedChapter = ({
       })),
     [games, hoursByGame],
   );
-
-  // Radar de géneros: cada juego cuenta para el eje de su género principal
-  // (genres[0]) con las horas del periodo.
-  const minutesByAxis = useMemo(() => {
-    const totals: Record<string, number> = {};
-    for (const game of games) {
-      const axis = mapGenreToAxis(game.genres?.[0] ?? null);
-      if (axis === null) continue;
-      totals[axis] = (totals[axis] ?? 0) + (hoursByGame.get(game.id) ?? 0) * 60;
-    }
-    return totals;
-  }, [games, hoursByGame]);
 
   // Titulares: terminados, cuota del líder y gasto frente a tus otros años.
   const leader = useMemo(() => {
@@ -158,17 +152,17 @@ export const WhatYouPlayedChapter = ({
       description="Leaders, finishes and the shape of the library behind the hours."
       order={2}
     >
-      {/* 1. Más jugados · géneros · estados */}
-      <ChapterRow layout="thirds">
+      {/* 1. Más jugados · estados */}
+      <ChapterRow>
         <MostPlayedList entries={playedEntries} onOpenGame={onOpenGame} />
-        <GenreRadar minutesByAxis={minutesByAxis} />
         {year === 'all' ? (
           <StatusBreakdown mode="all-time" games={games} />
         ) : (
           <StatusBreakdown mode="year" stateEvents={stateEvents} year={year} />
         )}
       </ChapterRow>
-      {/* 2. Hueco B1 */}
+      {/* 2. B1 Tu huella de etiquetas */}
+      <B1TagFingerprint year={year} deviceId={deviceId} />
       {/* 3. Terminados · edad */}
       <ChapterRow>
         <CompletedGallery
@@ -205,6 +199,10 @@ export const WhatYouPlayedChapter = ({
       )}
       {/* 6. Logros del año (con «All time», en You › The cabinet) */}
       {year !== 'all' && <YearAchievements year={year} onOpenGame={onOpenGame} />}
+      {/* 7-9. Las ideas `x`: plataformas, gasto dentro del juego, tus máquinas */}
+      <F2Platforms year={year} deviceId={deviceId} />
+      <D3InGameSpend year={year} deviceId={deviceId} />
+      <G1Devices year={year} deviceId={deviceId} />
     </ChapterSection>
   );
 };

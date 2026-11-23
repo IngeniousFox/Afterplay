@@ -71,10 +71,11 @@ test.describe('Stats de escritorio', () => {
       fullPage: false,
     });
 
-    const genre = window.getByText('Genre spread', { exact: true });
+    // La huella de etiquetas (B1) sustituye al radar de géneros.
+    await expect(window.locator('.afterplay-genre-card')).toHaveCount(0);
+    const genre = window.locator('[data-insight="what-you-played.tag-fingerprint"]');
     await genre.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await expect(genre).toBeInViewport();
-    await expect(window.locator('.afterplay-genre-row')).toHaveCount(6);
     await window.waitForTimeout(350);
     await window.screenshot({
       path: testInfo.outputPath('stats-redesign-games.png'),
