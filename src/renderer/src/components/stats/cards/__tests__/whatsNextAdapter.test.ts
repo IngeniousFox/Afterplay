@@ -301,11 +301,11 @@ describe('whatsNextAdapter: C8, F4 y sagas', () => {
 
   it('las frases de plantilla se parten con las cifras resaltadas', () => {
     assert.deepEqual(
-      sentenceParts({ template: 'At {hours} h a week, {missing}.', values: { hours: '6' } }),
+      sentenceParts({ template: 'At {hours}h a week, {missing}.', values: { hours: '6' } }),
       [
         { text: 'At ', strong: false },
         { text: '6', strong: true },
-        { text: ' h a week, ', strong: false },
+        { text: 'h a week, ', strong: false },
         { text: '{missing}', strong: false },
         { text: '.', strong: false },
       ],

@@ -24,7 +24,7 @@ import {
 } from '../cards/compareAdapter';
 import { toInsightLibrary, toInsightPlaythroughs } from '../cards/whatsNextAdapter';
 import { ChapterRow } from '../chapters/ChapterSection';
-import { InsightLine, formatHours, formatWholeHours, type DrilldownItem } from '../kit';
+import { InsightLine, formatHoursCompact, type DrilldownItem } from '../kit';
 
 // LA PESTAÑA COMPARE (H1): dos años frente a frente, con su propio par de
 // selectores (no el filtro Year de la cabecera). Los años candidatos son los
@@ -40,7 +40,7 @@ import { InsightLine, formatHours, formatWholeHours, type DrilldownItem } from '
 
 const EMPTY_SESSIONS: never[] = [];
 
-const hrs = (hours: number): string => (hours >= 10 ? formatWholeHours(hours) : formatHours(hours));
+const hrs = formatHoursCompact;
 
 export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.Element => {
   const pair = defaultYearPair(years);

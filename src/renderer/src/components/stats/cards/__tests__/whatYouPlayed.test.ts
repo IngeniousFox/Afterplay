@@ -332,7 +332,7 @@ describe('H4 en los titulares', () => {
     assert.ok(candidates.every((candidate) => !candidate.id.endsWith('.finished')));
     assert.ok(candidates.every((candidate) => candidate.rarity > 0 && candidate.rarity <= 1));
     const hours = candidates.find((candidate) => candidate.id.endsWith('.hours'));
-    assert.equal(hours?.text.emphasis, '240 h');
+    assert.equal(hours?.text.emphasis, '240h');
   });
 
   it('sin historia suficiente no propone nada', () => {

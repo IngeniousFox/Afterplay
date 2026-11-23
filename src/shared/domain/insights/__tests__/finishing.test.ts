@@ -283,7 +283,7 @@ describe('C4, C7 y C10: tasas por grupo', () => {
     assert.equal(f.endlessExcluded, 1);
     assert.equal(
       describeFinishByLength(f),
-      'You finish 83% of games under 10 h; over 50 h, only 2 in 10.',
+      'You finish 83% of games under 10h; over 50h, only 2 in 10.',
     );
   });
 

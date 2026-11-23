@@ -52,12 +52,12 @@ export const H3WaitingSummary = ({
       conclusion={
         weeks !== null ? (
           <>
-            <b>{total} h</b> of games are waiting for you: about <b>{humanizeWeeks(weeks)}</b> at
+            <b>{total}h</b> of games are waiting for you: about <b>{humanizeWeeks(weeks)}</b> at
             your recent pace.
           </>
         ) : (
           <>
-            <b>{total} h</b> of games are waiting for you, between what you own and what you want to
+            <b>{total}h</b> of games are waiting for you, between what you own and what you want to
             play.
           </>
         )
@@ -178,7 +178,7 @@ export const H3WaitingSummary = ({
                     nearest === pace ? 'border-phosphor/50 bg-phosphor-tint' : 'border-line',
                   )}
                 >
-                  <span className="text-small text-dust tabular-nums">{pace} h a week</span>
+                  <span className="text-small text-dust tabular-nums">{pace}h a week</span>
                   <span className="text-body font-semibold text-bone">
                     {humanizeWeeks(summary.totalHours / pace)}
                   </span>

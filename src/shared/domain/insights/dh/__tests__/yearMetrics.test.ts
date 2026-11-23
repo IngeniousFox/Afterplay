@@ -150,8 +150,8 @@ describe('H1 · compara dos años', () => {
     const result = compareYears(input, 2020, 2023, UTC);
     assert.equal(result.enough, true);
     const hours = result.metrics.find((metric) => metric.key === 'hours');
-    assert.equal(hours?.a.display, '26 h');
-    assert.equal(hours?.b.display, '242 h');
+    assert.equal(hours?.a.display, '26h');
+    assert.equal(hours?.b.display, '242h');
     const median = result.metrics.find((metric) => metric.key === 'medianSession');
     assert.equal(median?.a.available, false);
     assert.equal(median?.score, null);

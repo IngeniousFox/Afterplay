@@ -28,7 +28,7 @@ const conclusionOf = (h: Hangover): React.ReactNode => (
     {h.afterLong.shorterShare !== null && (
       <>
         {' '}
-        After a game over {C9_LONG_HLTB} h, you pick a shorter one{' '}
+        After a game over {C9_LONG_HLTB}h, you pick a shorter one{' '}
         <b>{Math.round(h.afterLong.shorterShare * 10)} times in 10</b>.
       </>
     )}
@@ -42,13 +42,13 @@ export const C9Hangover = ({ model }: { model: HowYouFinishModel }): React.JSX.E
   const groups = [
     {
       key: 'long',
-      label: `After a long one (${C9_LONG_HLTB} h+)`,
+      label: `After a long one (${C9_LONG_HLTB}h+)`,
       ...h.afterLong,
       tone: 'phosphor' as const,
     },
     {
       key: 'short',
-      label: `After a short one (under ${C9_SHORT_HLTB} h)`,
+      label: `After a short one (under ${C9_SHORT_HLTB}h)`,
       ...h.afterShort,
       tone: 'tube' as const,
     },
@@ -75,7 +75,7 @@ export const C9Hangover = ({ model }: { model: HowYouFinishModel }): React.JSX.E
       }}
       conclusion={ready ? conclusionOf(h) : undefined}
       howCalculated={{
-        formula: `For each finish dated to the day, the next start of another playthrough on that day or later. Days between them (0 = same day). Long means an HLTB main story of ${C9_LONG_HLTB} h or more; short, under ${C9_SHORT_HLTB} h.`,
+        formula: `For each finish dated to the day, the next start of another playthrough on that day or later. Days between them (0 = same day). Long means an HLTB main story of ${C9_LONG_HLTB}h or more; short, under ${C9_SHORT_HLTB}h.`,
         sample: `${h.sample.n} finishes followed by a start. A group needs 3.`,
         exclusions: [
           'Finishes of endless games (they can still be the next start)',

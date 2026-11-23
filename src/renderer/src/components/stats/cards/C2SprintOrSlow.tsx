@@ -46,7 +46,7 @@ const conclusionOf = (p: Pace): React.ReactNode => {
   if (p.short.pace && p.long.pace && p.short.n >= 3 && p.long.n >= 3)
     return (
       <>
-        You finish short games <b>{PACE_WORDS[p.short.pace]}</b> and games over {C2_LONG_HLTB} h{' '}
+        You finish short games <b>{PACE_WORDS[p.short.pace]}</b> and games over {C2_LONG_HLTB}h{' '}
         <b>{PACE_WORDS[p.long.pace]}</b>.
       </>
     );
@@ -97,8 +97,8 @@ const PaceChart = ({ p }: { p: Pace }): React.JSX.Element => {
     return { x1: lx(d1), y1: ly(k * d1), x2: lx(d2), y2: ly(k * d2) };
   };
   const lines = [
-    { k: C2_SPRINT, label: `${C2_SPRINT} h/day` },
-    { k: C2_SLOW, label: `${C2_SLOW} h/day` },
+    { k: C2_SPRINT, label: `${C2_SPRINT}h/day` },
+    { k: C2_SLOW, label: `${C2_SLOW}h/day` },
   ];
   const dayTicks = logTicks(1, maxDays, [1, 7, 30, 90, 365, 730, 1825]);
   const hourTicks = logTicks(minHours, maxHours, [1, 5, 10, 25, 50, 100, 200, 500]);
@@ -205,7 +205,7 @@ export const C2SprintOrSlow = ({ model }: { model: HowYouFinishModel }): React.J
       }}
       conclusion={ready ? conclusionOf(p) : undefined}
       howCalculated={{
-        formula: `Days = calendar days from the first start to the last finish, both included. Density = the playthrough’s hours ÷ those days: over ${C2_SPRINT} h a day is a sprint, under ${C2_SLOW} a slow burn, steady in between.`,
+        formula: `Days = calendar days from the first start to the last finish, both included. Density = the playthrough’s hours ÷ those days: over ${C2_SPRINT}h a day is a sprint, under ${C2_SLOW} a slow burn, steady in between.`,
         sample: `${p.sample.n} finished playthroughs with both dates to the day.`,
         exclusions: [
           'Endless games',

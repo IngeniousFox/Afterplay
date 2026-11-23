@@ -84,7 +84,7 @@ export const F4StillWaiting = ({
         formula: (
           <>
             Games you bought that you haven&apos;t finished or dropped and have played for less than{' '}
-            {F4_MAX_HOURS} h in total, grouped by the time since their first purchase.
+            {F4_MAX_HOURS}h in total, grouped by the time since their first purchase.
           </>
         ),
         sample: `${plural(result.n, 'game')} with a purchase; ${plural(result.games.length, 'game')} still waiting.`,

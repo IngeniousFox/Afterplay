@@ -28,7 +28,7 @@ describe('D1 · el valor de cada compra', () => {
     assert.equal(result.bestValue[0].costPerHour, 0.4);
     assert.equal(result.mostExpensive[0].gameId, 'a'); // 20 € / 10 h
     assert.equal(result.overallCostPerHour, 100 / 150);
-    assert.equal(result.sentence.text, 'Your best buy was Title e: €0.40 an hour over 50 h.');
+    assert.equal(result.sentence.text, 'Your best buy was Title e: €0.40 an hour over 50h.');
     assert.deepEqual(result.diagonals, [0.5, 1, 5, 20]);
     assert.deepEqual(result.domain.spend, [1, 2]);
   });

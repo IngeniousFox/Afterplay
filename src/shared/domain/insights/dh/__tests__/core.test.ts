@@ -44,10 +44,10 @@ describe('dh/core: muestra y frases', () => {
 
 describe('dh/core: formato', () => {
   it('horas cortas, medias y largas', () => {
-    assert.equal(fmtHours(0.5), '30 min');
-    assert.equal(fmtHours(1.0833), '1h 05m');
-    assert.equal(fmtHours(1.9999), '2h 00m');
-    assert.equal(fmtHours(312.4), '312 h');
+    assert.equal(fmtHours(0.5), '0h 30m');
+    assert.equal(fmtHours(1.0833), '1h 5m');
+    assert.equal(fmtHours(1.9999), '2h');
+    assert.equal(fmtHours(312.4), '312h');
   });
 
   it('dinero y porcentajes en inglés', () => {

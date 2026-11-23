@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { InsightPlaythrough, RateGroup } from '../../../../../shared/domain/insights';
 import { outcomeOf } from '../../../../../shared/domain/insights';
 import type { DrilldownItem } from '../kit';
-import { formatMoney, formatMonthYear, formatShare } from '../kit';
+import { formatHoursCompact, formatMoney, formatMonthYear, formatShare } from '../kit';
 import type { FinishGameRef } from './howYouFinishAdapter';
 
 // AYUDAS SIN COMPONENTES de las tarjetas de «How you finish» (fichero aparte
@@ -75,9 +75,8 @@ export const outcomeWord = (pt: InsightPlaythrough): string => {
         : 'Not started';
 };
 
-/** Horas en el desglose: «32h», «4.5h». */
-export const hoursLabel = (hours: number): string =>
-  `${hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10}h`;
+/** Horas en el desglose, con la regla de la pantalla: «32h», «4h 30m». */
+export const hoursLabel = (hours: number): string => formatHoursCompact(hours);
 
 /**
  * Filas del desglose a partir de partidas: una por partida (un juego con dos

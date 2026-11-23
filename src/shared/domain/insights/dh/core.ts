@@ -1,3 +1,4 @@
+import { formatHours } from '../../../format';
 import type { DhDatePrecision, DhPlaythrough, DhSession, DhStateEvent, DhStateType } from './types';
 
 // PIEZAS COMUNES de los cálculos D-H: muestra mínima, frases con plantilla,
@@ -78,17 +79,11 @@ export const fmtMoney = (value: number, currency = 'EUR'): string => {
 export const fmtPercent = (share: number, digits = 0): string =>
   `${fmtNumber(share * 100, digits)}%`;
 
-// Horas: "45 min", "1h 05m", "312 h".
-export const fmtHours = (hours: number): string => {
-  if (hours < 1) return `${Math.round(hours * 60)} min`;
-  if (hours < 10) {
-    const whole = Math.floor(hours);
-    const minutes = Math.round((hours - whole) * 60);
-    if (minutes === 60) return `${whole + 1}h 00m`;
-    return `${whole}h ${String(minutes).padStart(2, '0')}m`;
-  }
-  return `${fmtNumber(hours)} h`;
-};
+// Horas, con la regla de toda la pantalla Stats (`kit/format.ts`
+// `formatHoursCompact`): con minutos por debajo de 10 h ("0h 45m", "1h 5m",
+// "2h"), enteras y con miles por encima ("312h", "1,204h").
+export const fmtHours = (hours: number): string =>
+  hours >= 10 ? `${fmtNumber(hours)}h` : formatHours(hours);
 
 export const fmtDuration = (seconds: number): string => fmtHours(seconds / 3600);
 
