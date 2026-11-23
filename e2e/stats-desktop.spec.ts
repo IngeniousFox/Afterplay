@@ -154,7 +154,11 @@ test.describe('Stats de escritorio', () => {
     const debt = window.locator('.afterplay-debt-card');
     await debt.scrollIntoViewIfNeeded();
     await expect(debt).toBeInViewport();
-    await expect(window.getByText('Pace forecast', { exact: true })).toBeVisible();
+    // H3 absorbe la previsión: el simulador va delante y lo que espera, al lado.
+    await expect(window.locator('[data-insight="whats-next.what-if"]')).toHaveAttribute(
+      'data-insight-state',
+      'ready',
+    );
     await window.waitForTimeout(450);
     await debt.screenshot({ path: testInfo.outputPath('stats-redesign-debt.png') });
   });
@@ -195,14 +199,18 @@ test.describe('Stats de escritorio', () => {
     await expect(headings).toHaveCount(2);
   });
 
-  test('las pestañas se enlazan por URL y Compare dice que llega pronto', async ({ afterplay }) => {
+  test('las pestañas se enlazan por URL y Compare pone dos años frente a frente', async ({
+    afterplay,
+  }) => {
     const { window } = afterplay;
     await goTo(window, '/stats?tab=compare');
     await expect(window.locator('[data-stats-tab="compare"]')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(window.locator('[data-stats-tab-state="coming-soon"]')).toBeVisible();
+    // El seed tiene actividad en varios años: Compare ya enseña sus bloques.
+    await expect(window.locator('[data-stats-tab-state="ready"]')).toBeVisible();
+    await expect(window.locator('[data-insight="compare.metrics"]')).toBeVisible();
     await expect(window.getByRole('heading', { name: 'Compare two years' })).toBeVisible();
     // Un solo dispositivo con sesiones: no hay filtro Device.
     await goTo(window, '/stats');
@@ -404,17 +412,15 @@ test.describe('Stats de escritorio', () => {
       await expect(debt.getByText('2', { exact: true })).toBeVisible();
       await expect(debt.getByText('67', { exact: true })).toBeVisible();
       const debtGeometry = await debt.evaluate((card) => {
-        const hero = card.querySelector('.afterplay-debt-hero')?.getBoundingClientRect();
-        const total = card.querySelector('.afterplay-debt-total')?.getBoundingClientRect();
-        const forecast = card.querySelector('.afterplay-debt-forecast')?.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        const total = card.querySelector('.afterplay-debt-total strong')?.getBoundingClientRect();
         const sources = Array.from(card.querySelectorAll('.afterplay-debt-source')).map((source) =>
           source.getBoundingClientRect(),
         );
         return {
-          totalFits: Boolean(hero && total && total.right <= hero.right + 1),
-          sourcesFit: Boolean(
-            forecast && sources.every((source) => source.right <= forecast.right + 1),
-          ),
+          totalFits: Boolean(total && total.right <= box.right + 1),
+          sourcesFit:
+            sources.length === 2 && sources.every((source) => source.right <= box.right + 1),
         };
       });
       expect(debtGeometry).toEqual({ totalFits: true, sourcesFit: true });

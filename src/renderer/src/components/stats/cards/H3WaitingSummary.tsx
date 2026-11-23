@@ -1,0 +1,193 @@
+import { cn } from '@/lib/utils';
+import type { GameListItem } from '../../../../../shared/types';
+import { PACE_WINDOW_DAYS } from '../../../../../shared/domain/sessionStats';
+import { chartGroup, growX, useInView } from '../../fx/chart';
+import { InsightCard, formatHours, formatWholeHours, plural, useDrilldown } from '../kit';
+import { humanizeWeeks, type WaitingSummary } from './whatsNextAdapter';
+
+// LO QUE ESPERA: la previsión de «Backlog debt» resumida junto al simulador
+// H3, que es quien la absorbe. Se queda lo que H3 no dice: cuánto suma TODO
+// lo que espera (lo que tienes sin tocar + el Plan) y cuánto tardarías a tu
+// ritmo reciente. Sin horizonte ni «deuda»: es lo que te queda por disfrutar.
+//
+// Contrato de e2e (stats-tv, stats-desktop, stats-debt-age): la clase
+// `afterplay-debt-card`, `[data-debt-hours]` y `[data-debt-source] [data-debt-count]`.
+
+/** Tres ritmos de referencia para leer el total como tiempo. */
+const OTHER_PACES = [5, 10, 20] as const;
+
+const SOURCES = [
+  { key: 'unplayed', label: 'Never touched', dot: 'bg-tube' },
+  { key: 'planned', label: 'Plan to play', dot: 'bg-phosphor' },
+] as const;
+
+export const H3WaitingSummary = ({
+  summary,
+  recentPerWeek,
+}: {
+  summary: WaitingSummary;
+  recentPerWeek: number | null;
+}): React.JSX.Element => {
+  const drilldown = useDrilldown();
+  const { observe, inView } = useInView();
+  const weeks =
+    recentPerWeek !== null && summary.totalHours > 0 ? summary.totalHours / recentPerWeek : null;
+  const total = Math.round(summary.totalHours).toLocaleString('en-US');
+  const counts = { unplayed: summary.unplayed.length, planned: summary.planned.length };
+  const hours = { unplayed: summary.unplayedHours, planned: summary.plannedHours };
+  const pending: GameListItem[] = [...summary.unplayed, ...summary.planned];
+  // El ritmo de referencia más cercano al tuyo, resaltado.
+  const nearest =
+    recentPerWeek === null
+      ? null
+      : OTHER_PACES.reduce((best, pace) =>
+          Math.abs(pace - recentPerWeek) < Math.abs(best - recentPerWeek) ? pace : best,
+        );
+
+  return (
+    <InsightCard
+      id="whats-next.waiting"
+      title="Everything waiting"
+      className="afterplay-debt-card"
+      conclusion={
+        weeks !== null ? (
+          <>
+            <b>{total} h</b> of games are waiting for you: about <b>{humanizeWeeks(weeks)}</b> at
+            your recent pace.
+          </>
+        ) : (
+          <>
+            <b>{total} h</b> of games are waiting for you, between what you own and what you want to
+            play.
+          </>
+        )
+      }
+      sample={{
+        n: summary.pendingCount,
+        unit: 'game waiting',
+        unitPlural: 'games waiting',
+        min: 1,
+      }}
+      insufficientText="Nothing waiting for you."
+      howCalculated={{
+        formula: (
+          <>
+            HowLongToBeat main story of every game you own and haven&apos;t touched, plus everything
+            in your Plan. The time is that total divided by your recent pace (up to the last{' '}
+            {PACE_WINDOW_DAYS} days, or since tracking began).
+          </>
+        ),
+        sample: `${summary.estimatedCount} of ${summary.pendingCount} games have an HLTB time.`,
+        exclusions: [
+          'Games you have started, finished or dropped.',
+          'Endless games.',
+          ...(summary.withoutEstimate > 0
+            ? [`${plural(summary.withoutEstimate, 'game')} without an HLTB time: never filled in.`]
+            : []),
+        ],
+      }}
+      onDrilldown={() =>
+        drilldown.open({
+          title: 'Everything waiting',
+          subtitle: 'Never touched and Plan to play, in HowLongToBeat hours',
+          items: [...pending]
+            .sort((a, b) => (b.hltbMain ?? -1) - (a.hltbMain ?? -1))
+            .map((game) => ({
+              key: game.id,
+              gameId: game.id,
+              title: game.title,
+              coverUrl: game.coverUrl,
+              value: game.hltbMain !== null ? formatWholeHours(game.hltbMain) : 'No HLTB time',
+              detail: summary.planned.includes(game) ? 'Plan to play' : 'Never touched',
+            })),
+        })
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="afterplay-debt-total flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <strong
+            className="font-display text-[clamp(44px,4.4vw,60px)] leading-none font-bold text-bone tabular-nums"
+            data-debt-hours
+          >
+            {total}
+          </strong>
+          <span className="font-display text-[24px] leading-none font-bold text-dust">h</span>
+          <span className="afterplay-debt-human basis-full text-small text-dust">
+            {recentPerWeek !== null
+              ? `At ${formatHours(recentPerWeek)} a week, your recent measured pace`
+              : 'Play for a week with Afterplay running and this turns into a time'}
+          </span>
+        </div>
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn(
+            'afterplay-debt-composition flex h-2 gap-0.5 overflow-hidden rounded-[2px] bg-inset',
+            chartGroup,
+          )}
+          aria-hidden
+        >
+          {SOURCES.map((source) => (
+            <span
+              key={source.key}
+              className={cn('h-full min-w-0', growX, source.dot)}
+              style={{
+                width: `${summary.totalHours > 0 ? (hours[source.key] / summary.totalHours) * 100 : 0}%`,
+              }}
+            />
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          {SOURCES.map((source) => (
+            <div
+              key={source.key}
+              className="afterplay-debt-source relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line pt-2 pl-4"
+              data-debt-source={source.label}
+            >
+              <i className={cn('absolute top-3.5 left-0 size-2 rounded-full', source.dot)} />
+              <span className="min-w-0">
+                <span className="block text-body font-semibold text-bone">{source.label}</span>
+                <small className="block text-small text-dust">
+                  {formatWholeHours(hours[source.key])} estimated
+                </small>
+              </span>
+              <strong
+                className="font-display text-[32px] leading-none font-bold text-bone tabular-nums"
+                data-debt-count
+              >
+                {counts[source.key]}
+              </strong>
+            </div>
+          ))}
+        </div>
+        {summary.withoutEstimate > 0 && (
+          <p className="afterplay-debt-coverage text-small text-dust">
+            {summary.estimatedCount} of {summary.pendingCount} games have an HLTB time; the other{' '}
+            {plural(summary.withoutEstimate, 'game')} stay out of the total.
+          </p>
+        )}
+        {summary.totalHours > 0 && (
+          <div className="afterplay-debt-paces flex flex-col gap-1.5">
+            <span className="text-small font-semibold text-bone">At other paces</span>
+            <ul className="grid grid-cols-3 gap-2">
+              {OTHER_PACES.map((pace) => (
+                <li
+                  key={pace}
+                  className={cn(
+                    'flex min-w-0 flex-col gap-0.5 rounded-sm border px-3 py-2',
+                    nearest === pace ? 'border-phosphor/50 bg-phosphor-tint' : 'border-line',
+                  )}
+                >
+                  <span className="text-small text-dust tabular-nums">{pace} h a week</span>
+                  <span className="text-body font-semibold text-bone">
+                    {humanizeWeeks(summary.totalHours / pace)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </InsightCard>
+  );
+};
