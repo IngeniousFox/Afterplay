@@ -150,6 +150,8 @@ test.describe('Backlog debt and game age readability', () => {
       await prepareStats(window);
       const debt = window.locator('.afterplay-debt-card');
       const age = window.locator('.afterplay-age-card');
+      // La previsión vive en You › What's next; la edad, en Overview.
+      await goTo(window, '/stats?tab=you');
       await expect(debt.locator('[data-debt-hours]')).toHaveText('7,377');
       await expect(debt.locator('.afterplay-debt-horizon-labels')).toBeAttached();
 
@@ -161,6 +163,7 @@ test.describe('Backlog debt and game age readability', () => {
           target.setContentSize(size, 920);
         }, width);
         await window.waitForFunction((size) => globalThis.innerWidth === size, width);
+        await goTo(window, '/stats?tab=you');
         await debt.scrollIntoViewIfNeeded();
         await expectMinimumType(
           debt,
@@ -186,6 +189,7 @@ test.describe('Backlog debt and game age readability', () => {
           animations: 'disabled',
         });
 
+        await goTo(window, '/stats');
         await age.scrollIntoViewIfNeeded();
         await expectMinimumType(
           age,
@@ -253,11 +257,13 @@ test.describe('Backlog debt and game age readability', () => {
         const { window } = launched;
         await prepareStats(window);
         const age = window.locator('.afterplay-age-card');
+        await goTo(window, '/stats');
         await age.scrollIntoViewIfNeeded();
         if (games.length === 0) {
           await expect(age.getByText('Nothing tracked yet.', { exact: true })).toBeVisible();
           await expect(age.locator('[data-age-slice]')).toHaveCount(0);
           await expect(age.locator('.afterplay-age-total')).toHaveCount(0);
+          await goTo(window, '/stats?tab=you');
           await expect(window.locator('.afterplay-debt-card')).toContainText(
             'Nothing waiting for you.',
           );

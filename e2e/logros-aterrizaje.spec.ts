@@ -155,7 +155,8 @@ test.describe('enlaces desde el resto de superficies', () => {
     const star = overview.hallOfFame[0];
     expect(star).toBeTruthy();
 
-    await goTo(page, '/stats');
+    // La vitrina de todo el historial vive en You › The cabinet.
+    await goTo(page, '/stats?tab=you');
     const hero = page.getByRole('button', { name: new RegExp(star.displayName) }).first();
     await expect(hero).toBeVisible();
     await hero.click();

@@ -74,3 +74,42 @@ export const yearTotals = (
     costPerHour: totalHours > 0 ? totalSpent / totalHours : null,
   };
 };
+
+/**
+ * Las mismas cifras con el filtro Device: solo lo MEDIDO en ese dispositivo
+ * (`sessions` ya viene filtrado por él, ver useSessionStatsFor). Las horas
+ * manuales y el gasto no tienen dispositivo, así que no entran: gasto 0 y
+ * coste por hora null (el hero no los enseña con un dispositivo elegido).
+ */
+export const deviceYearTotals = (
+  games: GameListItem[],
+  sessions: Pick<SessionStats, 'gameYearSeconds'>,
+  year: Year,
+): ReturnType<typeof yearTotals> => {
+  const secondsByGame = new Map<GameId, number>();
+  for (const entry of sessions.gameYearSeconds) {
+    if (year !== 'all' && entry.year !== year) continue;
+    secondsByGame.set(entry.gameId, (secondsByGame.get(entry.gameId) ?? 0) + entry.seconds);
+  }
+  const hoursByGame = new Map(
+    games.map((game) => [game.id, (secondsByGame.get(game.id) ?? 0) / 3600]),
+  );
+  const totalHours = [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0);
+  return {
+    hoursByGame,
+    totalGames: [...hoursByGame.values()].filter((hours) => hours > 0).length,
+    totalHours,
+    totalSpent: 0,
+    costPerHour: null,
+  };
+};
+
+/**
+ * Horas MEDIDAS (sesiones con reloj, cerradas) de un año o de toda la
+ * historia: la parte «measured» de la barra del hero. Sale de `days`, que
+ * solo cuenta sesiones medidas (sessionStats.ts).
+ */
+export const measuredHoursIn = (sessions: Pick<SessionStats, 'days'>, year: Year): number =>
+  sessions.days
+    .filter((day) => year === 'all' || new Date(day.dayMs).getFullYear() === year)
+    .reduce((sum, day) => sum + day.seconds, 0) / 3600;

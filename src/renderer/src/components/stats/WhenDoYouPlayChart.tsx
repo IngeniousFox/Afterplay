@@ -12,6 +12,8 @@ type WhenDoYouPlayChartProps = {
   // GameStats reusa esta card para UN juego ("When do you play it?") — el
   // título por defecto es el de la página global.
   title?: string;
+  // Qué cubre la gráfica (solo en Stats global).
+  coverage?: string;
 };
 
 // Lunes primero, como el heatmap (SPEC: etiquetas Mon/Wed/Fri) — getDay()
@@ -27,6 +29,7 @@ export const WhenDoYouPlayChart = ({
   stats,
   year,
   title = 'When do you play?',
+  coverage,
 }: WhenDoYouPlayChartProps): React.JSX.Element => {
   const bars = useMemo(() => {
     const secondsByDay = secondsByWeekdayOf(stats, year);
@@ -38,6 +41,7 @@ export const WhenDoYouPlayChart = ({
     <CategoryBarChart
       title={title}
       subtitle="The week in your playtime"
+      coverage={coverage}
       headerRight={(peakIndex) =>
         peakIndex >= 0 ? (
           <>

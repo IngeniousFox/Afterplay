@@ -32,11 +32,12 @@ export const DOMAIN_QUERY_KEYS: Readonly<Record<Domain, readonly QueryKey[]>> = 
   spend: [queryKeys.spend.all, queryKeys.games.all, queryKeys.stats.all],
   // El Plan vive en `plan_entries`: entrar o salir del Plan cambia también qué
   // juegos salen en la biblioteca, así que cuelga de la misma raíz.
-  plan: [queryKeys.games.all],
-  achievements: [queryKeys.achievements.all],
+  plan: [queryKeys.games.all, queryKeys.stats.insights],
+  // Las series de desbloqueos viajan en los hechos de Stats.
+  achievements: [queryKeys.achievements.all, queryKeys.stats.insights],
   saves: [queryKeys.saves.all],
   // Un PC nuevo o renombrado da nombre a "Playing on PC-A" y a las partidas.
-  devices: [queryKeys.devices.all, queryKeys.saves.all],
+  devices: [queryKeys.devices.all, queryKeys.saves.all, queryKeys.stats.insights],
   memories: [queryKeys.memories.all],
   curiosities: [queryKeys.curiosities.all],
   emulators: [queryKeys.emulators.all],

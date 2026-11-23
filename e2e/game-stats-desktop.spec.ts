@@ -157,7 +157,8 @@ test.describe('Estadísticas de un juego', () => {
 
     try {
       const { window } = launched;
-      await goTo(window, '/stats');
+      // La vitrina de todo el historial vive en You › The cabinet.
+      await goTo(window, '/stats?tab=you');
 
       const perfectCard = window
         .locator('.afterplay-stat-card')

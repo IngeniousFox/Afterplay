@@ -8,12 +8,19 @@ import type { Year } from './YearPicker';
 type HoursByMonthChartProps = {
   stats: Pick<SessionStats, 'days'>;
   year: Year;
+  /** Qué cubre («Measured sessions only, since Jul 2026»). */
+  coverage?: string;
 };
 
-// Horas jugadas por mes, 12 barras sobre la ventana compartida de Stats
-// (twelveMonthWindow) y los mismos datos que el resto de gráficas de
-// hábitos: solo sesiones medidas y cerradas (ver sessionStats.ts).
-export const HoursByMonthChart = ({ stats, year }: HoursByMonthChartProps): React.JSX.Element => {
+// Horas jugadas por mes, 12 barras: con un año, sus doce meses; con «All
+// time», los últimos 12 meses, y el TÍTULO lo dice («last 12 months»), para
+// que no parezca toda la historia. Solo sesiones medidas y cerradas (ver
+// sessionStats.ts): las horas manuales no tienen mes.
+export const HoursByMonthChart = ({
+  stats,
+  year,
+  coverage,
+}: HoursByMonthChartProps): React.JSX.Element => {
   const { bars, totalSeconds } = useMemo(() => {
     const secondsByKey = secondsByMonthOf(stats);
 
@@ -29,8 +36,9 @@ export const HoursByMonthChart = ({ stats, year }: HoursByMonthChartProps): Reac
 
   return (
     <CategoryBarChart
-      title="Hours per month"
-      subtitle="Your recent rhythm"
+      title={year === 'all' ? 'Hours per month, last 12 months' : `Hours per month in ${year}`}
+      subtitle="Your measured rhythm"
+      coverage={coverage}
       headerRight={() => (
         <>
           <strong>{formatHours(totalSeconds / 3600)}</strong>

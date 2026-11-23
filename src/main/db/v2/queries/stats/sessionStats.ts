@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { buildSessionStats, type SessionStats } from '../../../../../shared/domain/sessionStats';
 import type { StatsSessionRow } from '../../../../../shared/domain/sessionStats';
 import { games, playthroughs, sessions } from '../../schema';
@@ -16,7 +16,10 @@ import { liveSession, type QueryContext } from '../common';
 // regla ("gana el primero que aparece") dependen de él.
 
 /** Las sesiones asignadas y vivas, con lo mínimo que usa el resumen. */
-export function readStatsSessionRows(ctx: QueryContext): StatsSessionRow<string>[] {
+export function readStatsSessionRows(
+  ctx: QueryContext,
+  deviceId: string | null = null,
+): StatsSessionRow<string>[] {
   const rows = ctx.db
     .select({
       id: sessions.id,
@@ -31,7 +34,7 @@ export function readStatsSessionRows(ctx: QueryContext): StatsSessionRow<string>
     .from(sessions)
     .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
     .innerJoin(games, eq(games.id, playthroughs.gameId))
-    .where(liveSession())
+    .where(deviceId === null ? liveSession() : and(liveSession(), eq(sessions.deviceId, deviceId)))
     .orderBy(desc(sessions.startedAt), desc(sessions.syncCreated), desc(sessions.id))
     .all();
   return rows.map(({ source, ...row }) => ({ ...row, isManual: source === 'legacy_manual' }));
@@ -40,4 +43,16 @@ export function readStatsSessionRows(ctx: QueryContext): StatsSessionRow<string>
 /** El resumen de sesiones de toda la biblioteca. `now` fija la ventana del ritmo reciente. */
 export function getSessionStats(ctx: QueryContext, now: Date = ctx.now()): SessionStats<string> {
   return buildSessionStats(readStatsSessionRows(ctx), now);
+}
+
+/**
+ * El mismo resumen con solo las sesiones de un dispositivo (filtro Device de
+ * Stats). Las horas manuales no tienen dispositivo: no entran aquí.
+ */
+export function getDeviceSessionStats(
+  ctx: QueryContext,
+  deviceId: string,
+  now: Date = ctx.now(),
+): SessionStats<string> {
+  return buildSessionStats(readStatsSessionRows(ctx, deviceId), now);
 }

@@ -76,7 +76,12 @@ test('year comparisons sit under their matching totals, inside the hero', async 
     await expect(window.locator('.afterplay-stats-hero')).toBeVisible();
     await expect(window.locator('[data-year-comparison]')).toHaveCount(0);
     await window.getByRole('button', { name: '2026', exact: true }).click();
-    await expect(window.locator('[data-year-comparison]')).toHaveCount(4);
+    // Sin compras en ninguno de los dos años, gasto y coste por hora son una
+    // línea («No purchases logged in 2026»), no dos comparaciones de €0.00.
+    await expect(window.locator('[data-year-comparison]')).toHaveCount(2);
+    await expect(window.locator('.afterplay-stats-no-spend')).toHaveText(
+      'No purchases logged in 2026.',
+    );
     await expect(window.locator('[data-year-comparison="totalGames"]')).toContainText(
       '1 more than 2025',
     );

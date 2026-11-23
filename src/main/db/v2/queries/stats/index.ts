@@ -4,7 +4,8 @@
 // `playthroughs/`; las reglas viven en `shared/domain`. Léase antes
 // `../README.md`.
 
+export { getStatsInsights } from './insights';
 export { getJourneyEntries } from './journey';
-export { getSessionStats, readStatsSessionRows } from './sessionStats';
+export { getDeviceSessionStats, getSessionStats, readStatsSessionRows } from './sessionStats';
 export { getSessionsPage } from './sessionsPage';
 export { getSessionsJournal, getSessionsSummary } from './sessionsJournal';

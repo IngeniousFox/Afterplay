@@ -1,0 +1,472 @@
+import { Gamepad2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { GameCover } from '../../GameCover';
+import {
+  chartGroup,
+  drawLine,
+  GlowText,
+  Stagger,
+  Ticker,
+  TiltCover,
+  TiltGlare,
+  useInView,
+} from '../../fx';
+import { useImageSrc } from '../../../hooks/useImageSrc';
+import { formatHours, formatMoney } from '../../../lib/format';
+import type { GameId } from '../../../../../shared/entityIds';
+import { YearMetricComparison, type YearComparisonBaseline } from '../YearOverYearCompare';
+import type { Year } from '../YearPicker';
+import { formatMonthYear, useTopHeadlines } from '../kit';
+
+// CAPÍTULO 0 DE OVERVIEW: EL HERO DEL PERIODO.
+//
+//   · La cifra total y, debajo, una barra que separa lo MEDIDO (sesiones con
+//     reloj) de lo REGISTRADO a mano (horas manuales e importadas de la 1.x),
+//     con su leyenda. Las gráficas de abajo solo usan lo medido.
+//   · Juegos, terminados, gasto y €/h. Sin compras, una línea en vez de «€0.00».
+//   · El líder del periodo.
+//   · Los tres titulares del periodo (kit/headlines): los candidatos más raros
+//     frente a tu historia que hayan registrado las tarjetas de la pestaña.
+//
+// Clases `afterplay-stats-*`: contrato de los e2e.
+
+export type HeadlineGame = {
+  id: GameId;
+  title: string;
+  heroUrl: string | null;
+  coverUrl: string | null;
+  hours: number;
+};
+
+export type OverviewHeroProps = {
+  year: Year;
+  /** Con un dispositivo elegido, todo es medido en ese PC y el gasto no aplica. */
+  deviceName: string | null;
+  totalGames: number;
+  totalHours: number;
+  measuredHours: number;
+  finishedCount: number;
+  totalSpent: number;
+  costPerHour: number | null;
+  gamesLabel: string;
+  spentLabel: string;
+  /** El primer día medido (ms), para decir desde cuándo cubren las gráficas. */
+  measuredSince: number | null;
+  headlineGame: HeadlineGame | null;
+  onOpenGame: (gameId: GameId) => void;
+  comparison?: YearComparisonBaseline;
+};
+
+// Una duración "179h 38m" en Big Shoulders con las unidades más pequeñas y
+// apagadas: la cifra se lee primero, la unidad después.
+const UnitFigure = ({
+  text,
+  unitClassName,
+}: {
+  text: string;
+  unitClassName: string;
+}): React.JSX.Element => (
+  <>
+    {text.split(/([hm])/).map((part, index) =>
+      part === 'h' || part === 'm' ? (
+        <span key={index} className={unitClassName}>
+          {part}
+        </span>
+      ) : (
+        <span key={index}>{part}</span>
+      ),
+    )}
+  </>
+);
+
+// Una cifra secundaria del hero, sin caja: valor en Big Shoulders, rótulo
+// debajo y, con un año elegido, la comparación con el anterior.
+const HeroFigure = ({
+  label,
+  value,
+  comparison,
+}: {
+  label: string;
+  value: React.ReactNode;
+  comparison?: React.ReactNode;
+}): React.JSX.Element => (
+  <div className="afterplay-stats-metric min-w-0">
+    {/* La estructura rótulo -> valor se mantiene como contrato accesible
+        para las pruebas de cifras derivadas. */}
+    <div className="text-small text-dust">{label}</div>
+    <div className="font-display text-[40px] leading-none font-bold text-bone tabular-nums">
+      {value}
+    </div>
+    {comparison}
+  </div>
+);
+
+// La barra medido / registrado. Las dos partes suman el total del hero; la
+// leyenda dice cuánto es cada una y qué usan las gráficas.
+const HoursOriginBar = ({
+  measuredHours,
+  loggedHours,
+  measuredSince,
+  deviceName,
+}: {
+  measuredHours: number;
+  loggedHours: number;
+  measuredSince: number | null;
+  deviceName: string | null;
+}): React.JSX.Element | null => {
+  const total = measuredHours + loggedHours;
+  if (total <= 0) return null;
+  const measuredShare = (measuredHours / total) * 100;
+  return (
+    <div className="afterplay-stats-origin mt-4 max-w-[640px]" data-measured-hours={measuredHours}>
+      <div
+        className="flex h-2 overflow-hidden rounded-full bg-raised"
+        role="img"
+        aria-label={`${formatHours(measuredHours)} measured, ${formatHours(loggedHours)} logged by hand`}
+      >
+        <span
+          className="h-full bg-phosphor shadow-glow-bar"
+          style={{ width: `${measuredShare}%` }}
+        />
+        <span className="h-full bg-tube/70" style={{ width: `${100 - measuredShare}%` }} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-small text-dust">
+        <span className="afterplay-stats-origin-measured flex items-center gap-1.5">
+          <i className="size-2 rounded-full bg-phosphor" aria-hidden />
+          <strong className="font-semibold text-bone tabular-nums">
+            {formatHours(measuredHours)}
+          </strong>
+          {deviceName ? `measured on ${deviceName}` : 'measured by Afterplay'}
+        </span>
+        {loggedHours > 0 && (
+          <span className="afterplay-stats-origin-logged flex items-center gap-1.5">
+            <i className="size-2 rounded-full bg-tube/70" aria-hidden />
+            <strong className="font-semibold text-bone tabular-nums">
+              {formatHours(loggedHours)}
+            </strong>
+            logged by hand or imported
+          </span>
+        )}
+      </div>
+      <p className="mt-1 text-small text-dust">
+        {deviceName
+          ? 'Hand-logged hours and spending are not tied to a device, so they stay out of this view.'
+          : measuredSince === null
+            ? 'Nothing measured yet: the charts below fill in as Afterplay times your sessions.'
+            : `The charts below use measured time only, since ${formatMonthYear(measuredSince)}.`}
+      </p>
+    </div>
+  );
+};
+
+// Anillo pequeño con el porcentaje de horas del líder. Se dibuja al entrar en
+// vista (pathLength 1: el trazo va de `share` oculto a entero) con un halo de
+// fósforo; al cambiar de año el arco cambia de largo con una transición.
+const ShareRing = ({ percent }: { percent: number }): React.JSX.Element => {
+  const { observe, inView } = useInView();
+  const share = Math.min(100, Math.max(0, percent)) / 100;
+  return (
+    <div
+      ref={observe}
+      data-inview={inView || undefined}
+      className={cn('relative grid size-14 flex-none place-items-center', chartGroup)}
+    >
+      <svg width={56} height={56} viewBox="0 0 56 56" className="absolute inset-0 -rotate-90">
+        <circle cx={28} cy={28} r={22} fill="none" stroke="var(--color-raised)" strokeWidth={5} />
+        <circle
+          cx={28}
+          cy={28}
+          r={22}
+          fill="none"
+          stroke="var(--color-phosphor)"
+          strokeWidth={5}
+          pathLength={1}
+          className={cn(
+            'afterplay-stats-share-arc',
+            'drop-shadow-[0_0_4px_rgb(255_179_71/0.55)]',
+            'transition-[stroke-dasharray] duration-500 ease-out motion-reduce:transition-none',
+            drawLine,
+          )}
+          style={
+            {
+              strokeDasharray: `${share} 1`,
+              '--draw-from': share,
+              animationDelay: '280ms',
+            } as React.CSSProperties
+          }
+        />
+      </svg>
+      <span className="relative text-small font-semibold text-bone tabular-nums">{percent}%</span>
+    </div>
+  );
+};
+
+// Los tres titulares del periodo, como los récords de una recreativa: entran
+// escalonados y vuelven a repartirse al cambiar de año.
+const PeriodHeadlines = ({ replayKey }: { replayKey: string }): React.JSX.Element => {
+  const headlines = useTopHeadlines(3);
+  return (
+    <Stagger
+      as="section"
+      step={60}
+      replayKey={replayKey}
+      className="afterplay-stats-headlines flex flex-col"
+      aria-label="Period headlines"
+    >
+      {headlines.length === 0 ? (
+        <p className="border-t border-line py-2.5 text-small text-dust">
+          Headlines show up here once this period stands out from the rest of your history.
+        </p>
+      ) : (
+        headlines.map((headline) => (
+          <p
+            key={headline.id}
+            data-headline={headline.id}
+            className="afterplay-stats-headline border-t border-line py-2.5 text-lead text-bone"
+          >
+            {headline.text.before}
+            <b className="font-semibold text-phosphor">{headline.text.emphasis}</b>
+            {headline.text.after}
+          </p>
+        ))
+      )}
+    </Stagger>
+  );
+};
+
+const periodLabelOf = (year: Year): string => {
+  const currentYear = new Date().getFullYear();
+  return year === 'all'
+    ? 'All time, every year you have logged'
+    : year === currentYear
+      ? `${year}, still being written`
+      : `${year}, the whole year`;
+};
+
+export const OverviewHero = ({
+  year,
+  deviceName,
+  totalGames,
+  totalHours,
+  measuredHours,
+  finishedCount,
+  totalSpent,
+  costPerHour,
+  gamesLabel,
+  spentLabel,
+  measuredSince,
+  headlineGame,
+  onOpenGame,
+  comparison,
+}: OverviewHeroProps): React.JSX.Element => {
+  const heroSrc = useImageSrc(headlineGame?.heroUrl ?? null, 'heroes');
+  const coverSrc = useImageSrc(headlineGame?.coverUrl ?? null, 'covers');
+  const art = heroSrc ?? coverSrc;
+  const share = totalHours > 0 && headlineGame ? headlineGame.hours / totalHours : 0;
+  const sharePercent = Math.round(share * 100);
+  const headline = headlineGame
+    ? year === 'all'
+      ? `${headlineGame.title} leads your archive.`
+      : share >= 0.45
+        ? `A deep dive into ${headlineGame.title}.`
+        : `${headlineGame.title} set the pace.`
+    : 'Your next chapter starts here.';
+  const loggedHours = Math.max(0, totalHours - measuredHours);
+  const showSpend = deviceName === null;
+
+  return (
+    <section
+      className={cn(
+        'afterplay-stats-hero relative isolate overflow-hidden rounded-md border border-line bg-panel',
+        'grid gap-8 px-9 py-8 min-[1180px]:grid-cols-[minmax(0,1fr)_440px]',
+      )}
+    >
+      {art && (
+        <img
+          src={art}
+          alt=""
+          className={cn(
+            'afterplay-stats-hero-art absolute inset-y-0 right-0 -z-2 h-full w-[70%] object-cover opacity-28',
+            '[mask-image:linear-gradient(90deg,transparent,black_55%)]',
+            heroSrc ? '' : 'scale-110 blur-xl',
+          )}
+        />
+      )}
+      <span
+        className="pointer-events-none absolute inset-0 -z-1 bg-(image:--scan) opacity-60"
+        aria-hidden="true"
+      />
+      <span
+        className="pointer-events-none absolute inset-0 -z-1 bg-[radial-gradient(60%_80%_at_12%_100%,rgb(255_179_71/0.14),transparent_70%)]"
+        aria-hidden="true"
+      />
+
+      <div className="afterplay-stats-records flex min-w-0 flex-col">
+        <div className="flex items-center gap-2 text-small text-dust">
+          <span className="size-2 rounded-full bg-phosphor shadow-glow-bar" aria-hidden="true" />
+          {periodLabelOf(year)}
+          {deviceName && <span className="text-bone">· {deviceName}</span>}
+        </div>
+        {/* Las cifras ruedan como un marcador (Ticker from="previous"); el
+            valor final está siempre en data-value y en el texto accesible. */}
+        <div className="afterplay-stats-metric afterplay-stats-total min-w-0">
+          <div className="sr-only">Total playtime</div>
+          <GlowText
+            as="div"
+            flicker
+            className="mt-1 font-display text-[clamp(96px,10vw,164px)] leading-[0.86] font-bold whitespace-nowrap text-phosphor tabular-nums"
+          >
+            <Ticker
+              value={totalHours}
+              from="previous"
+              duration={1100}
+              format={formatHours}
+              render={(hours) => (
+                <UnitFigure
+                  text={formatHours(hours)}
+                  unitClassName="mr-[0.12em] text-[0.42em] text-phosphor-lo"
+                />
+              )}
+            />
+          </GlowText>
+          {comparison && (
+            <YearMetricComparison
+              metric="totalHours"
+              current={totalHours}
+              previous={comparison.metrics.totalHours}
+              previousYear={comparison.year}
+            />
+          )}
+        </div>
+        <HoursOriginBar
+          measuredHours={measuredHours}
+          loggedHours={loggedHours}
+          measuredSince={measuredSince}
+          deviceName={deviceName}
+        />
+        <h2 className="mt-4 text-[26px] leading-tight font-semibold text-bone">{headline}</h2>
+
+        <div className="mt-5 flex flex-wrap gap-x-11 gap-y-4 border-t border-line pt-4">
+          <HeroFigure
+            label={gamesLabel}
+            value={<Ticker value={totalGames} from="previous" duration={900} />}
+            comparison={
+              comparison && (
+                <YearMetricComparison
+                  metric="totalGames"
+                  current={totalGames}
+                  previous={comparison.metrics.totalGames}
+                  previousYear={comparison.year}
+                />
+              )
+            }
+          />
+          <HeroFigure
+            label={finishedCount === 1 ? 'Game finished' : 'Games finished'}
+            value={<Ticker value={finishedCount} from="previous" duration={900} />}
+          />
+          {showSpend && totalSpent > 0 && (
+            <>
+              <HeroFigure
+                label={spentLabel}
+                value={
+                  <Ticker value={totalSpent} from="previous" duration={900} format={formatMoney} />
+                }
+                comparison={
+                  comparison && (
+                    <YearMetricComparison
+                      metric="totalSpent"
+                      current={totalSpent}
+                      previous={comparison.metrics.totalSpent}
+                      previousYear={comparison.year}
+                    />
+                  )
+                }
+              />
+              <HeroFigure
+                label="Average cost per hour"
+                value={
+                  costPerHour !== null ? (
+                    <Ticker
+                      value={costPerHour}
+                      from="previous"
+                      duration={900}
+                      format={formatMoney}
+                    />
+                  ) : (
+                    '—'
+                  )
+                }
+                comparison={
+                  comparison && (
+                    <YearMetricComparison
+                      metric="costPerHour"
+                      current={costPerHour}
+                      previous={comparison.metrics.costPerHour}
+                      previousYear={comparison.year}
+                    />
+                  )
+                }
+              />
+            </>
+          )}
+          {showSpend && totalSpent <= 0 && (
+            <p className="afterplay-stats-no-spend self-end text-small text-dust">
+              No purchases logged {year === 'all' ? 'yet' : `in ${year}`}.
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4">
+        {headlineGame ? (
+          // La tarjeta del líder se inclina hacia el puntero con su reflejo
+          // (TiltCover, un solo listener en el <main> de RootLayout).
+          <TiltCover className="rounded-md">
+            <button
+              type="button"
+              onClick={() => onOpenGame(headlineGame.id)}
+              className={cn(
+                'afterplay-stats-leader relative flex w-full items-center gap-4 overflow-hidden rounded-md border border-line-strong bg-cabinet/70 p-3.5 text-left backdrop-blur-md',
+                'transition-[border-color,background-color] duration-150 hover:border-line-hover hover:bg-raised/80',
+                'group-data-tilting/tilt:border-phosphor/45',
+                'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+              )}
+              aria-label={`Open ${headlineGame.title}`}
+            >
+              <GameCover
+                url={headlineGame.coverUrl}
+                className="afterplay-stats-leader-cover h-24 w-18 flex-none overflow-hidden rounded-sm border border-line-strong"
+                iconSize={22}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-small text-dust">Most played</div>
+                <div className="line-clamp-2 text-lead font-semibold text-bone">
+                  {headlineGame.title}
+                </div>
+                <div className="mt-1 font-display text-[30px] leading-none font-bold text-bone tabular-nums">
+                  <Ticker
+                    value={headlineGame.hours}
+                    from="previous"
+                    duration={900}
+                    format={formatHours}
+                  />
+                </div>
+              </div>
+              <ShareRing percent={sharePercent} />
+              <TiltGlare />
+            </button>
+          </TiltCover>
+        ) : (
+          <div className="afterplay-stats-leader flex min-h-30 items-center justify-center rounded-md border border-dashed border-line-strong bg-cabinet/50 p-5 text-center">
+            <div>
+              <Gamepad2 size={22} className="mx-auto text-dust" />
+              <div className="mt-2 text-small text-dust">No leader yet</div>
+            </div>
+          </div>
+        )}
+        <PeriodHeadlines replayKey={`${year}-${deviceName ?? 'all'}`} />
+      </div>
+    </section>
+  );
+};

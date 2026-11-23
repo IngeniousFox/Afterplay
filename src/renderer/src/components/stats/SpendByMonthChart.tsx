@@ -14,39 +14,54 @@ type SpendByMonthChartProps = {
   year: Year;
 };
 
-// El gemelo de Hours per month pero con euros — literalmente la misma
-// ventana (twelveMonthWindow) y las mismas barras; cambia el color (el ámbar
-// del gasto, como en History) y que aquí se suman importes, no duraciones.
+// El gasto respeta el rango elegido: con un año, sus doce meses («Spent per
+// month in 2026»); con «All time», una barra por año desde la primera compra
+// («Spent per year»), porque doce meses sueltos no son toda la historia. Mismo
+// componente de barras que Hours per month, en el ámbar del gasto (Tube).
 // Las rebajas de Steam salen como picos clavados.
 export const SpendByMonthChart = ({
   spendEvents,
   year,
 }: SpendByMonthChartProps): React.JSX.Element => {
   const { bars, totalAmount } = useMemo(() => {
+    if (year === 'all') {
+      const byYear = new Map<number, number>();
+      for (const event of spendEvents) {
+        const key = event.occurredAt.getFullYear();
+        byYear.set(key, (byYear.get(key) ?? 0) + event.amount);
+      }
+      const years = [...byYear.keys()];
+      const first = years.length > 0 ? Math.min(...years) : new Date().getFullYear();
+      const last = Math.max(new Date().getFullYear(), ...years);
+      const bars = Array.from({ length: last - first + 1 }, (_, index) => ({
+        label: String(first + index)
+          .slice(-2)
+          .padStart(3, "'"),
+        value: byYear.get(first + index) ?? 0,
+      }));
+      return { bars, totalAmount: bars.reduce((sum, bar) => sum + bar.value, 0) };
+    }
+
     const amountByKey = new Map<number, number>();
     for (const event of spendEvents) {
       const key = monthKey(event.occurredAt);
       amountByKey.set(key, (amountByKey.get(key) ?? 0) + event.amount);
     }
-
     const bars = twelveMonthWindow(year).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
       value: amountByKey.get(monthKey(date)) ?? 0,
     }));
-
-    const totalAmount = bars.reduce((sum, bar) => sum + bar.value, 0);
-
-    return { bars, totalAmount };
+    return { bars, totalAmount: bars.reduce((sum, bar) => sum + bar.value, 0) };
   }, [spendEvents, year]);
 
   return (
     <CategoryBarChart
-      title="Spent per month"
-      subtitle="Where purchases clustered"
+      title={year === 'all' ? 'Spent per year' : `Spent per month in ${year}`}
+      subtitle={year === 'all' ? 'Every purchase you logged' : 'Where purchases clustered'}
       headerRight={() => (
         <>
           <strong>{formatMoney(totalAmount)}</strong>
-          <small>{year === 'all' ? 'last 12 months' : `${year} total`}</small>
+          <small>{year === 'all' ? 'all time' : `${year} total`}</small>
         </>
       )}
       bars={bars}

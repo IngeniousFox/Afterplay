@@ -131,7 +131,8 @@ const GamePicker = ({
   );
 };
 
-const DevicePicker = ({
+// También lo usa la cabecera de Stats (filtro Device).
+export const DevicePicker = ({
   devices,
   selected,
   onChange,
