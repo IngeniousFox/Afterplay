@@ -15,6 +15,8 @@ import { hoursLabel, playthroughItems } from './howYouFinishFormat';
 // C3 «HLTB por género y por tramo»: cuántas veces la historia principal te
 // lleva terminar un juego, por género (mediana), y a qué tramo de HLTB se
 // parece cada partida. Sustituye a la vieja lista «You vs HowLongToBeat».
+// Titular corto con la mediana («Slower than the clock: 1.3×»); la frase de
+// apoyo nombra los géneros extremos.
 
 const TIER_LABEL: Record<HltbTier, string> = {
   main: 'Main story',
@@ -47,6 +49,24 @@ const conclusionOf = (h: HltbRatio): React.ReactNode =>
       You take <b>{formatRatio(h.medianRatio!)}</b> the main story time to finish a game.
     </>
   );
+
+/** Titular corto según la mediana: más lento, más rápido o a la par. */
+const headlineOf = (h: HltbRatio): React.ReactNode => {
+  const ratio = h.medianRatio!;
+  if (ratio >= 1.05)
+    return (
+      <>
+        Slower than the clock: <b>{formatRatio(ratio)}</b>
+      </>
+    );
+  if (ratio <= 0.95)
+    return (
+      <>
+        Faster than the clock: <b>{formatRatio(ratio)}</b>
+      </>
+    );
+  return <>Right on the clock</>;
+};
 
 const GenreBars = ({ h }: { h: HltbRatio }): React.JSX.Element => {
   const { observe, inView } = useInView();
@@ -144,6 +164,7 @@ export const C3HltbRatio = ({ model }: { model: HowYouFinishModel }): React.JSX.
     <InsightCard
       id="how-you-finish.hltb-ratio"
       title="You vs HowLongToBeat"
+      headline={ready ? headlineOf(h) : undefined}
       sample={{
         n: h.sample.n,
         unit: 'finished game with an HLTB time',

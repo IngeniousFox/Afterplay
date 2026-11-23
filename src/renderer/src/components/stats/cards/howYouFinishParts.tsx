@@ -1,78 +1,123 @@
-import type { CSSProperties } from 'react';
 import { cn } from '@/lib/utils';
-import { chartGroup, growX, useInView } from '../../fx/chart';
-import type { HBarRow, HBarTone } from './howYouFinishFormat';
+import { CoverThumb, type CoverSize } from '../kit';
 
-// PIEZAS COMUNES de las tarjetas de «How you finish»: la lista de barras
-// horizontales (C7, C10, C9…) y la cifra grande. Las ayudas sin componentes
-// están en howYouFinishFormat.ts.
+// PIEZAS COMUNES de las tarjetas de «How you finish»: las cifras en fila
+// (C7, C10, C9), la cifra enorme sin caja (C9), la portada con su dato (C1,
+// C2, A4, C6) y la cifra grande (C3, C5). Las ayudas sin componentes están en
+// howYouFinishFormat.ts.
 
-const TONE_FILL: Record<HBarTone, string> = {
-  beaten: 'bg-st-beaten/80',
-  phosphor: 'bg-phosphor/85',
-  tube: 'bg-tube/80',
-  dust: 'bg-st-dropped/60',
+/** Una cifra de una fila de cifras (C7, C10, C9): etiqueta, cifra y nota. */
+export type FigureItem = {
+  key: string;
+  label: string;
+  value: string;
+  /** Debajo de la cifra, pequeño: «10 games». */
+  note?: string;
+  /** Grupo sin muestra: la cifra pasa a texto pequeño atenuado («too few»). */
+  muted?: boolean;
+  /** Algo bajo la cifra (una barra apilada, por ejemplo). */
+  extra?: React.ReactNode;
 };
 
-/** Barras horizontales: etiqueta (envuelve, no se corta) · pista · cifra. */
-export const HBarList = ({
-  rows,
-  className,
+const FIGURE_SIZE = {
+  lg: 'text-[44px] leading-[0.95]',
+  md: 'text-[30px] leading-none',
+} as const;
+
+/**
+ * Cifras grandes en fila, sin barras: la forma de las tasas por tramo. La
+ * fila envuelve en lugar de encoger las cifras.
+ */
+export const FigureRow = ({
+  items,
+  size = 'lg',
   label,
+  className,
 }: {
-  rows: readonly HBarRow[];
-  className?: string;
+  items: readonly FigureItem[];
+  size?: keyof typeof FIGURE_SIZE;
   /** Nombre accesible de la lista. */
   label: string;
-}): React.JSX.Element => {
-  const { observe, inView } = useInView();
-  return (
-    <ul
-      ref={observe}
-      data-inview={inView || undefined}
-      aria-label={label}
-      className={cn(
-        'grid grid-cols-[minmax(6.5rem,max-content)_minmax(4rem,1fr)_auto] items-center gap-x-3 gap-y-2.5',
-        chartGroup,
-        className,
-      )}
-    >
-      {rows.map((row, index) => (
-        <li key={row.key} className="col-span-3 grid grid-cols-subgrid items-center">
-          <span className="min-w-0 text-small leading-tight text-bone">
-            {row.label}
-            {row.note && <span className="block text-micro text-dust">{row.note}</span>}
-          </span>
-          <span className="relative h-2.5 overflow-hidden rounded-sm bg-inset" aria-hidden>
-            {!row.muted && row.fraction > 0 && (
-              <span
-                className={cn(
-                  'absolute inset-y-0 left-0 w-(--bar-w) rounded-sm',
-                  TONE_FILL[row.tone ?? 'phosphor'],
-                  growX,
-                )}
-                style={
-                  {
-                    '--bar-w': `${Math.max(2, Math.min(1, row.fraction) * 100)}%`,
-                    animationDelay: `${index * 50}ms`,
-                  } as CSSProperties
-                }
-              />
-            )}
-          </span>
-          <span
-            className={cn(
-              'text-right text-small font-semibold tabular-nums',
-              row.muted ? 'font-normal text-dust' : 'text-bone',
-            )}
-          >
-            {row.value}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-};
+  className?: string;
+}): React.JSX.Element => (
+  <ul
+    aria-label={label}
+    className={cn(
+      'grid gap-x-6 gap-y-5',
+      size === 'lg'
+        ? 'grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]'
+        : 'grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]',
+      className,
+    )}
+  >
+    {items.map((item) => (
+      <li key={item.key} className="min-w-0">
+        <span className="block text-small leading-tight text-dust">{item.label}</span>
+        <span
+          className={cn(
+            'mt-1.5 block font-display font-bold tabular-nums',
+            item.muted ? 'text-figure font-semibold text-dust' : ['text-bone', FIGURE_SIZE[size]],
+          )}
+        >
+          {item.value}
+        </span>
+        {item.extra}
+        {item.note && (
+          <span className="mt-1 block text-micro text-dust tabular-nums">{item.note}</span>
+        )}
+      </li>
+    ))}
+  </ul>
+);
+
+/** Una portada con su juego al lado: título y una o dos líneas de dato. */
+export const CoverNote = ({
+  title,
+  coverUrl,
+  size = 'sm',
+  detail,
+  note,
+  className,
+}: {
+  title: string;
+  coverUrl: string | null;
+  size?: CoverSize;
+  /** La cifra del juego, en bone: «at 8%», «91h in 30 days». */
+  detail: React.ReactNode;
+  /** Una línea más, atenuada. */
+  note?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element => (
+  <div className={cn('flex min-w-0 items-center gap-3', className)}>
+    <CoverThumb item={{ title, coverUrl }} size={size} />
+    <div className="min-w-0">
+      <p className="text-small leading-tight font-semibold text-bone [overflow-wrap:anywhere]">
+        {title}
+      </p>
+      <p className="mt-0.5 text-small text-bone/85 tabular-nums">{detail}</p>
+      {note != null && <p className="text-micro text-dust tabular-nums">{note}</p>}
+    </div>
+  </div>
+);
+
+/** La cifra enorme de una pieza sin caja (C9): la cifra manda, el pie debajo. */
+export const HugeFigure = ({
+  value,
+  unit,
+  caption,
+}: {
+  value: string;
+  unit?: string;
+  caption: React.ReactNode;
+}): React.JSX.Element => (
+  <div>
+    <p className="font-display text-hero font-bold text-phosphor tabular-nums">
+      {value}
+      {unit && <span className="ml-2 text-title text-phosphor/80">{unit}</span>}
+    </p>
+    <p className="mt-2 max-w-[38ch] text-lead text-bone">{caption}</p>
+  </div>
+);
 
 /** Una pequeña cifra destacada con su pie (la «fig» de la maqueta). */
 export const BigFigure = ({

@@ -14,30 +14,61 @@ import {
   svgLabelStrong,
   useChartWidth,
 } from './howYouFinishFormat';
+import { CoverNote } from './howYouFinishParts';
 
 // C1 «Curva de supervivencia» (Kaplan-Meier sobre el avance frente a HLTB):
 // qué parte de tus partidas sigue viva (sin abandonar) tras X % de la
 // historia. Las marcas del eje son tus abandonos; la línea discontinua, la
 // mediana del avance al abandonar; la verde, el punto a partir del cual casi
 // siempre terminas.
+//
+// Es la pieza principal del capítulo (`variant="feature"`): titular corto,
+// la curva a lo ancho y, al lado, las portadas de los abandonos más tempranos
+// y más tardíos (sus marcas salen más altas y claras en el eje).
 
 const X_MAX = 150;
-const HEIGHT = 220;
+const HEIGHT = 290;
 const PAD = { left: 44, right: 16, top: 14, bottom: 46 };
+/** Cuántos abandonos tempranos y tardíos salen con portada. */
+const EXTREMES = 2;
+
+type Drop = SurvivalCurve['drops'][number];
+
+/** Los abandonos más tempranos y más tardíos (sin repetir si hay pocos). */
+const extremesOf = (c: SurvivalCurve): { earliest: Drop[]; latest: Drop[] } => {
+  const sorted = [...c.drops].sort((a, b) => a.progress - b.progress);
+  if (sorted.length <= EXTREMES) return { earliest: sorted, latest: [] };
+  const earliest = sorted.slice(0, EXTREMES);
+  const latest = sorted.slice(Math.max(EXTREMES, sorted.length - EXTREMES)).reverse();
+  return { earliest, latest };
+};
+
+const headlineOf = (c: SurvivalCurve): React.ReactNode => (
+  <>
+    Half the drops by <b>{Math.round(c.medianDropProgress!)}%</b>
+  </>
+);
 
 const conclusionOf = (c: SurvivalCurve): React.ReactNode => (
   <>
-    Half of your drops happen before <b>{Math.round(c.medianDropProgress!)}%</b> of the story.
+    Progress is your hours against the HowLongToBeat main story.
     {c.safePoint !== null && (
       <>
         {' '}
-        Past <b>{c.safePoint}%</b>, you almost always finish.
+        Past <b>{c.safePoint}%</b>, a playthrough almost always ends finished.
       </>
     )}
   </>
 );
 
-const SurvivalChart = ({ c }: { c: SurvivalCurve }): React.JSX.Element => {
+const SurvivalChart = ({
+  c,
+  marked,
+}: {
+  c: SurvivalCurve;
+  /** Abandonos con portada al lado: su marca sale más alta. */
+  marked: ReadonlySet<string>;
+}): React.JSX.Element => {
   const { width, measure } = useChartWidth();
   const { observe, inView } = useInView();
   const plotW = Math.max(120, width - PAD.left - PAD.right);
@@ -58,7 +89,7 @@ const SurvivalChart = ({ c }: { c: SurvivalCurve }): React.JSX.Element => {
   const baseY = PAD.top + plotH;
 
   return (
-    <div ref={measure} className="relative w-full">
+    <div ref={measure} className="relative w-full min-w-0">
       <svg
         ref={observe}
         data-inview={inView || undefined}
@@ -94,43 +125,42 @@ const SurvivalChart = ({ c }: { c: SurvivalCurve }): React.JSX.Element => {
             {p === 100 ? '100% of HLTB' : p === 150 ? '150%+' : `${p}%`}
           </text>
         ))}
-        {/* Tus abandonos, uno por marca, en el eje. */}
-        {c.drops.map((drop) => (
-          <rect
-            key={drop.playthroughId}
-            x={x(drop.progress) - 1.5}
-            y={baseY + 6}
-            width={3}
-            height={10}
-            rx={1}
-            className="fill-st-dropped/80"
-          >
-            <title>{`${drop.title}: dropped at ${Math.round(drop.progress)}%`}</title>
-          </rect>
-        ))}
+        {/* Tus abandonos, uno por marca, en el eje; los que tienen portada, más altos. */}
+        {c.drops.map((drop) => {
+          const hot = marked.has(drop.playthroughId);
+          return (
+            <rect
+              key={drop.playthroughId}
+              x={x(drop.progress) - 1.5}
+              y={baseY + (hot ? 4 : 6)}
+              width={3}
+              height={hot ? 16 : 10}
+              rx={1}
+              className={hot ? 'fill-bone' : 'fill-st-dropped/80'}
+            >
+              <title>{`${drop.title}: dropped at ${Math.round(drop.progress)}%`}</title>
+            </rect>
+          );
+        })}
         {c.safePoint !== null && (
-          <g>
-            <line
-              x1={x(c.safePoint)}
-              x2={x(c.safePoint)}
-              y1={PAD.top}
-              y2={baseY}
-              className="stroke-success/70"
-              strokeDasharray="2 4"
-            />
-          </g>
+          <line
+            x1={x(c.safePoint)}
+            x2={x(c.safePoint)}
+            y1={PAD.top}
+            y2={baseY}
+            className="stroke-success/70"
+            strokeDasharray="2 4"
+          />
         )}
         {median !== null && (
-          <g>
-            <line
-              x1={x(median)}
-              x2={x(median)}
-              y1={baseY}
-              y2={PAD.top}
-              className="stroke-phosphor/60"
-              strokeDasharray="4 4"
-            />
-          </g>
+          <line
+            x1={x(median)}
+            x2={x(median)}
+            y1={baseY}
+            y2={PAD.top}
+            className="stroke-phosphor/60"
+            strokeDasharray="4 4"
+          />
         )}
         <path
           d={d}
@@ -161,19 +191,53 @@ const SurvivalChart = ({ c }: { c: SurvivalCurve }): React.JSX.Element => {
           <span aria-hidden className="h-2.5 w-0.75 rounded-[1px] bg-st-dropped/80" />
           One mark per drop
         </li>
+        {marked.size > 0 && (
+          <li className="flex items-center gap-2">
+            <span aria-hidden className="h-3.5 w-0.75 rounded-[1px] bg-bone" />
+            The drops with a cover
+          </li>
+        )}
       </ul>
     </div>
   );
 };
 
+const DropList = ({
+  heading,
+  drops,
+  model,
+}: {
+  heading: string;
+  drops: readonly Drop[];
+  model: HowYouFinishModel;
+}): React.JSX.Element => (
+  <section aria-label={heading}>
+    <h4 className="mb-2.5 text-small font-semibold text-dust">{heading}</h4>
+    <ul className="flex flex-col gap-2.5">
+      {drops.map((drop) => (
+        <li key={drop.playthroughId}>
+          <CoverNote
+            title={drop.title}
+            coverUrl={model.games.get(drop.gameId)?.coverUrl ?? null}
+            detail={`Dropped at ${Math.round(drop.progress)}%`}
+          />
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
 export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.JSX.Element => {
   const c = model.c1;
   const drilldown = useDrilldown();
   const ready = c1Ready(c);
+  const { earliest, latest } = extremesOf(c);
+  const marked = new Set([...earliest, ...latest].map((drop) => drop.playthroughId));
   return (
     <InsightCard
       id="how-you-finish.survival"
       title="Where playthroughs break"
+      variant="feature"
       empty={!ready && c.sample.enough}
       insufficientText={
         c.sample.enough ? 'You have not dropped a game with an HLTB time yet.' : undefined
@@ -184,6 +248,7 @@ export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.
         unitPlural: 'finished or dropped games',
         min: C1_MIN_CLOSED,
       }}
+      headline={ready ? headlineOf(c) : undefined}
       conclusion={ready ? conclusionOf(c) : undefined}
       howCalculated={{
         formula: (
@@ -216,9 +281,22 @@ export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.
           ),
         })
       }
-      bodyAlign="center"
     >
-      <SurvivalChart c={c} />
+      <div className="grid gap-x-10 gap-y-6 min-[1180px]:grid-cols-[minmax(0,1fr)_16rem]">
+        <SurvivalChart c={c} marked={marked} />
+        {earliest.length > 0 && (
+          <div className="grid content-start gap-6 max-[1179px]:grid-cols-2 max-[640px]:grid-cols-1">
+            <DropList
+              heading={latest.length > 0 ? 'Dropped earliest' : 'Your drops'}
+              drops={earliest}
+              model={model}
+            />
+            {latest.length > 0 && (
+              <DropList heading="Dropped latest" drops={latest} model={model} />
+            )}
+          </div>
+        )}
+      </div>
     </InsightCard>
   );
 };

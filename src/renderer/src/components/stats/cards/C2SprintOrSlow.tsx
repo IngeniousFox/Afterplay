@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import {
   C2_LONG_HLTB,
   C2_MIN_GAMES,
+  C2_SHORT_HLTB,
   C2_SLOW,
   C2_SPRINT,
   type Pace,
@@ -10,13 +11,16 @@ import {
   type PacePoint,
 } from '../../../../../shared/domain/insights';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
-import { InsightCard, useDrilldown } from '../kit';
+import { InsightCard, plural, useDrilldown } from '../kit';
 import { c2Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { hoursLabel, playthroughItems, svgLabel, useChartWidth } from './howYouFinishFormat';
+import { CoverNote } from './howYouFinishParts';
 
 // C2 «Sprint o fuego lento»: cada partida terminada con inicio y fin al día
 // es un punto (días × horas, en escala logarítmica). Las dos diagonales son
-// los umbrales de densidad (1,5 h/día y 0,15 h/día) que la clasifican.
+// los umbrales de densidad (1,5 h/día y 0,15 h/día) que la clasifican. Los
+// dos extremos (el más denso y el más lento) llevan un aro en la nube y su
+// portada al lado.
 
 const PACE_LABEL: Record<PaceClass, string> = {
   sprint: 'Sprint',
@@ -42,23 +46,61 @@ const PACE_WORDS: Record<PaceClass, string> = {
 const HEIGHT = 240;
 const PAD = { left: 46, right: 14, top: 12, bottom: 34 };
 
-const conclusionOf = (p: Pace): React.ReactNode => {
-  if (p.short.pace && p.long.pace && p.short.n >= 3 && p.long.n >= 3)
+/** «Sprints», «steady runs», «slow burns»: el plural del titular. */
+const PACE_PLURAL: Record<PaceClass, string> = {
+  sprint: 'sprints',
+  steady: 'steady runs',
+  slow: 'slow burns',
+};
+
+const splitPace = (p: Pace): { short: PaceClass; long: PaceClass } | null =>
+  p.short.pace && p.long.pace && p.short.n >= 3 && p.long.n >= 3
+    ? { short: p.short.pace, long: p.long.pace }
+    : null;
+
+const topPace = (p: Pace): PaceClass =>
+  (Object.entries(p.counts) as [PaceClass, number][]).sort((a, b) => b[1] - a[1])[0]![0];
+
+/** Titular corto: «Short: steady. Long: sprint.» o «Mostly slow burns». */
+const headlineOf = (p: Pace): React.ReactNode => {
+  const split = splitPace(p);
+  if (split)
     return (
       <>
-        You finish short games <b>{PACE_WORDS[p.short.pace]}</b> and games over {C2_LONG_HLTB}h{' '}
-        <b>{PACE_WORDS[p.long.pace]}</b>.
+        Short: <b>{PACE_LABEL[split.short].toLowerCase()}</b>. Long:{' '}
+        <b>{PACE_LABEL[split.long].toLowerCase()}</b>.
       </>
     );
-  const top = (Object.entries(p.counts) as [PaceClass, number][]).sort(
-    (a, b) => b[1] - a[1],
-  )[0]![0];
   return (
     <>
-      You usually finish games <b>{PACE_WORDS[top]}</b>.
+      Mostly <b>{PACE_PLURAL[topPace(p)]}</b>
     </>
   );
 };
+
+const conclusionOf = (p: Pace): React.ReactNode => {
+  const split = splitPace(p);
+  if (split)
+    return (
+      <>
+        Games under {C2_SHORT_HLTB}h get finished {PACE_WORDS[split.short]}; games over{' '}
+        {C2_LONG_HLTB}h, {PACE_WORDS[split.long]}.
+      </>
+    );
+  return <>Most finished games went {PACE_WORDS[topPace(p)]}.</>;
+};
+
+/** El juego más denso y el más lento: los dos extremos de la nube. */
+const extremesOf = (p: Pace): { fastest: PacePoint; slowest: PacePoint } | null => {
+  if (p.points.length < 2) return null;
+  const sorted = [...p.points].sort((a, b) => b.density - a.density);
+  return { fastest: sorted[0]!, slowest: sorted[sorted.length - 1]! };
+};
+
+const perDay = (density: number): string =>
+  density >= 1
+    ? `${(Math.round(density * 10) / 10).toFixed(1)}h a day`
+    : `${Math.max(1, Math.round(density * 60))} min a day`;
 
 /** Marcas «bonitas» de un eje logarítmico dentro de [lo, hi]. */
 const logTicks = (lo: number, hi: number, candidates: readonly number[]): number[] =>
@@ -71,7 +113,14 @@ const daysLabel = (days: number): string =>
       ? `${Math.round(days / 30)} mo`
       : `${days} d`;
 
-const PaceChart = ({ p }: { p: Pace }): React.JSX.Element => {
+const PaceChart = ({
+  p,
+  marked,
+}: {
+  p: Pace;
+  /** Los extremos con portada: llevan un aro. */
+  marked: ReadonlySet<string>;
+}): React.JSX.Element => {
   const { width, measure } = useChartWidth();
   const { observe, inView } = useInView();
   const [hovered, setHovered] = useState<PacePoint | null>(null);
@@ -170,6 +219,19 @@ const PaceChart = ({ p }: { p: Pace }): React.JSX.Element => {
             <title>{`${point.title}: ${hoursLabel(point.hours)} in ${point.days} days`}</title>
           </circle>
         ))}
+        {p.points
+          .filter((point) => marked.has(point.playthroughId))
+          .map((point) => (
+            <circle
+              key={`ring-${point.playthroughId}`}
+              cx={lx(point.days)}
+              cy={ly(point.hours)}
+              r={10}
+              fill="none"
+              strokeWidth={1.5}
+              className="pointer-events-none stroke-bone/80"
+            />
+          ))}
       </svg>
       <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-x-5 gap-y-1 text-small text-dust">
         <ul className="flex flex-wrap gap-x-5 gap-y-1">
@@ -193,10 +255,15 @@ export const C2SprintOrSlow = ({ model }: { model: HowYouFinishModel }): React.J
   const p = model.c2;
   const drilldown = useDrilldown();
   const ready = c2Ready(p);
+  const extremes = extremesOf(p);
+  const marked = new Set(
+    extremes ? [extremes.fastest.playthroughId, extremes.slowest.playthroughId] : [],
+  );
   return (
     <InsightCard
       id="how-you-finish.pace"
       title="Sprint or slow burn"
+      headline={ready ? headlineOf(p) : undefined}
       sample={{
         n: p.sample.n,
         unit: 'finished game with day-precise dates',
@@ -232,7 +299,32 @@ export const C2SprintOrSlow = ({ model }: { model: HowYouFinishModel }): React.J
         })
       }
     >
-      <PaceChart p={p} />
+      <div className="@container">
+        <div className="grid gap-x-8 gap-y-5 @2xl:grid-cols-[minmax(0,1fr)_13rem]">
+          <PaceChart p={p} marked={marked} />
+          {extremes && (
+            <div className="grid content-start gap-5 @max-2xl:grid-cols-2 @max-sm:grid-cols-1 @2xl:pt-2">
+              {(
+                [
+                  ['Fastest finish', extremes.fastest],
+                  ['Slowest burn', extremes.slowest],
+                ] as const
+              ).map(([heading, point]) => (
+                <section key={heading} aria-label={heading}>
+                  <h4 className="mb-2 text-small font-semibold text-dust">{heading}</h4>
+                  <CoverNote
+                    size="md"
+                    title={point.title}
+                    coverUrl={model.games.get(point.gameId)?.coverUrl ?? null}
+                    detail={`${hoursLabel(point.hours)} in ${plural(point.days, 'day')}`}
+                    note={perDay(point.density)}
+                  />
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </InsightCard>
   );
 };

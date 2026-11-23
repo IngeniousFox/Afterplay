@@ -84,17 +84,24 @@ export const A7HookCurve = ({ model }: { model: HowYouFinishModel }): React.JSX.
       id="how-you-finish.hook-curve"
       title="How long the crush lasts"
       coverage={measuredSinceLabel(model.measuredSince)}
+      bodyAlign="center"
       sample={{
         n: h.sample.n,
         unit: 'game with five measured sessions',
         unitPlural: 'games with five measured sessions',
         min: A7_MIN_GAMES,
       }}
+      headline={
+        ready ? (
+          <>
+            <b>{formatShare(h.firstTwoWeeksShare)}</b> in the first fortnight
+          </>
+        ) : undefined
+      }
       conclusion={
         ready ? (
           <>
-            <b>{formatShare(h.firstTwoWeeksShare)}</b> of a game&apos;s hours land in its first two
-            weeks.
+            The share of a game&apos;s hours that lands in its first two weeks.
             {week4 && <> {formatShare(week4.share)} of games are still played from week 4 on.</>}
           </>
         ) : undefined

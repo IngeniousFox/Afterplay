@@ -27,7 +27,7 @@ const conclusionOf = (d: DropRates): React.ReactNode => {
   if (!d.worst)
     return (
       <>
-        You drop <b>{formatShare(d.meanDropRate)}</b> of your games, about the same everywhere.
+        About the same everywhere: <b>{formatShare(d.meanDropRate)}</b> of your games get dropped.
       </>
     );
   const factor =
@@ -36,7 +36,7 @@ const conclusionOf = (d: DropRates): React.ReactNode => {
       : `${(Math.round(d.worst.vsMean * 10) / 10).toFixed(1)}×`;
   return (
     <>
-      You drop {d.worst.key} <b>{factor}</b> as often as your average (
+      {d.worst.key} games: dropped <b>{factor}</b> as often as your average (
       {formatShare(d.worst.dropRate)} vs {formatShare(d.meanDropRate)}).
     </>
   );

@@ -12,11 +12,14 @@ import {
 import { measuredSinceLabel } from './howYouFinishFormat';
 import { a4Point, a4Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { svgLabel, svgLabelStrong, useChartWidth } from './howYouFinishFormat';
+import { CoverNote } from './howYouFinishParts';
 
 // A4 «Pausas y regresos»: si llevas X días sin tocar un juego, ¿vuelves?
 // Solo sesiones medidas; cada punto necesita 5 parones para tener cifra.
+// Tarjeta secundaria (va en tercios): gráfica baja y, debajo, la portada del
+// regreso más largo.
 
-const HEIGHT = 190;
+const HEIGHT = 160;
 const PAD = { left: 44, right: 16, top: 18, bottom: 30 };
 
 const dayLabel = (days: number): string => (days === 365 ? '1 y' : `${days} d`);
@@ -180,13 +183,14 @@ export const A4Returns = ({ model }: { model: HowYouFinishModel }): React.JSX.El
     >
       <ReturnChart r={r} focus={point?.days ?? -1} />
       {biggest && (
-        <p className="mt-3 text-small text-dust">
-          Your longest comeback:{' '}
-          <span className="font-semibold text-bone">
-            {model.games.get(biggest.gameId)?.title ?? 'a game'}
-          </span>
-          , after {plural(Math.floor(biggest.days), 'day')}.
-        </p>
+        <section aria-label="Your longest comeback" className="mt-4">
+          <h4 className="mb-2 text-small font-semibold text-dust">Longest comeback</h4>
+          <CoverNote
+            title={model.games.get(biggest.gameId)?.title ?? 'Unknown game'}
+            coverUrl={model.games.get(biggest.gameId)?.coverUrl ?? null}
+            detail={`Back after ${plural(Math.floor(biggest.days), 'day')}`}
+          />
+        </section>
       )}
     </InsightCard>
   );
