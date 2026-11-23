@@ -24,7 +24,7 @@ test.describe('Plan › About Nh for you', () => {
         'About 48h for you.',
       );
       await expect(panel.locator('[data-for-you-line="finish-rate"]')).toContainText(
-        'games 25–50 h long',
+        'games 25–50h long',
       );
     } finally {
       await launched.app.close().catch(() => {});

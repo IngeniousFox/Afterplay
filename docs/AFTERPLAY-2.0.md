@@ -1434,6 +1434,16 @@ La 2.0.0 estrena aspecto en escritorio, TV, overlay y móvil. Se exploraron tres
 
 **Comprobación.** `playwright.shots.config.ts` (`e2e/shots/`) recorre las pantallas sobre la biblioteca desechable de los e2e y guarda capturas en `docs/redesign/screens/<set>/`: `before` es la 1.x y `after` el rediseño. La PWA tiene su propio arnés con datos inventados en `web/scripts/shots/`.
 
+**Stats y Journey nuevos.** Stats pasa de una página de gráficas a cuatro pestañas (`/stats?tab=you|compare|journey`; `?view=journey` sigue valiendo): Overview (el periodo, responde a Year y Device), You (rasgos de todo el historial en siete capítulos), Compare (dos años frente a frente) y Journey (cada mes es una página; recaps con prompt v6 y tres voces, los v5 se siguen leyendo). Las piezas:
+
+- Cálculos puros con test en `src/shared/domain/insights/` (capítulos A a C) e `insights/dh/` (D a H). No leen la base: reciben hechos.
+- Un DTO de solo lectura, `StatsInsights` (`stats:getInsights`, `src/main/db/v2/queries/stats/insights.ts`): una llamada, sin notas ni rutas. Las sesiones sueltas llegan por `cards/useAllSessions.ts`, una sola clave de caché.
+- El kit de tarjetas (`components/stats/kit/`, con su README): cada `InsightCard` lleva frase de plantilla (sin IA), su muestra «n», «How it's calculated» y un desglose. Sin muestra mínima, la tarjeta es una línea; nunca un cero como titular. Lo medido (sesiones) no se mezcla con lo reconstruido (estados, compras, logros) sin decirlo.
+- Las tarjetas viven en `components/stats/cards/<Id><Nombre>.tsx` y cada capítulo (`components/stats/chapters/`) lista sus huecos. Se retiraron el radar de géneros, la racha, el Backlog flow y la lista «You vs HLTB»: las sustituyen B1, A5, F1 y C3.
+- Fuera de Stats (`components/insights/`, `lib/personalInsights.ts`): panel «For you» en la ficha y en la ficha del Plan, una línea en el aviso de sesión cerrada cuando es notable, la franja «About you» de Home y la etiqueta «About Nh for you» en el Plan.
+
+Decisión del usuario: «Del Plan al mando» (B6) enseña solo el embudo, sin tiempos de espera ni acierto de Up next. Recaps y Player DNA no se regeneran solos: gastan la clave de Anthropic del usuario y se lanzan desde Ajustes.
+
 **Pendiente.** El icono de la app (`resources/icon.png`) sigue en el verde 1.x. Sin probar en hardware: TV con mando real, overlay sobre un juego, PWA en un iPhone.
 
 ---
