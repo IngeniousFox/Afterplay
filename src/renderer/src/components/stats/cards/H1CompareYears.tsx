@@ -6,6 +6,7 @@ import {
 } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import type { TagFingerprint } from '../../../../../shared/domain/insights/tagFingerprint';
 import { chartGroup, growX, useInView } from '../../fx/chart';
+import { GameCover } from '../../GameCover';
 import {
   InsightCard,
   formatHoursCompact,
@@ -22,6 +23,10 @@ import { sentenceParts } from './whatsNextAdapter';
 // palabras, las mancuernas de las ~12 métricas (`compareYears`), cómo
 // destacó cada año frente a tu historia (`yearPhrases`), los mini heatmaps de
 // lo medido y el top de juegos de cada año con su huella de etiquetas.
+//
+// Compare no es una pila de cajas iguales: arriba, sin caja, la cara de cada
+// año (las portadas de su top 3, enfrentadas) y las tres diferencias; las
+// mancuernas, en caja, son la tabla de apoyo.
 //
 // El año A va en Tube (punto hueco) y el B en Phosphor (punto lleno), igual
 // en todas las piezas.
@@ -58,12 +63,20 @@ export const H1Differences = ({ result }: { result: H1Result }): React.JSX.Eleme
   return (
     <InsightCard
       id="compare.differences"
+      // Sin caja: tres comparaciones de dos cifras sobre el fondo.
+      variant="bare"
       title={`What changed most from ${result.yearA} to ${result.yearB}`}
+      headline={
+        first ? (
+          <>
+            <b>{first.label}</b> moved most
+          </>
+        ) : undefined
+      }
       conclusion={
         first ? (
           <>
-            The biggest change was in <b>{first.label.toLowerCase()}</b>: {first.a.display} in{' '}
-            {result.yearA}, {first.b.display} in {result.yearB}.
+            {first.a.display} in {result.yearA}, {first.b.display} in {result.yearB}.
           </>
         ) : null
       }
@@ -81,21 +94,24 @@ export const H1Differences = ({ result }: { result: H1Result }): React.JSX.Eleme
         exclusions: ['Numbers without enough data in one of the two years.'],
       }}
     >
-      <div className="grid gap-3 min-[900px]:grid-cols-3">
-        {top.map((difference) => {
+      <div className="grid gap-x-8 gap-y-5 min-[900px]:grid-cols-3">
+        {top.map((difference, index) => {
           const metric = metricOf(difference.key);
           return (
             <div
               key={difference.key}
-              className="flex min-w-0 flex-col gap-1.5 rounded-sm border border-line bg-inset/60 p-3.5"
+              className={cn(
+                'flex min-w-0 flex-col gap-2 border-t pt-3',
+                index === 0 ? 'border-phosphor/60' : 'border-line-strong',
+              )}
             >
               <span className="text-small text-dust">{metric?.label}</span>
-              <span className="flex flex-wrap items-baseline gap-x-2 font-display leading-none font-bold tabular-nums">
-                <span className="text-[22px] text-tube">{metric?.a.display}</span>
-                <span className="text-[18px] text-dust" aria-hidden>
+              <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 font-display leading-none font-bold tabular-nums">
+                <span className="text-[26px] text-tube">{metric?.a.display}</span>
+                <span className="text-[20px] text-dust" aria-hidden>
                   →
                 </span>
-                <span className="text-[30px] text-phosphor">{metric?.b.display}</span>
+                <span className="text-[40px] text-phosphor">{metric?.b.display}</span>
               </span>
               <span className="text-small text-bone">{difference.sentence.text}</span>
             </div>
@@ -234,6 +250,7 @@ export const H1YearPhrases = ({ a, b }: { a: H4Result; b: H4Result }): React.JSX
   return (
     <InsightCard
       id="compare.phrases"
+      bodyAlign="center"
       title="How each year stood out"
       conclusion={
         <>
@@ -383,8 +400,8 @@ export const H1Heatmaps = ({
       conclusion={
         both ? (
           <>
-            You played on <b>{plural(daysB.size, 'day')}</b> in {yearB}, against <b>{daysA.size}</b>{' '}
-            in {yearA}.
+            <b>{plural(daysB.size, 'day')}</b> with play in {yearB}, against <b>{daysA.size}</b> in{' '}
+            {yearA}.
           </>
         ) : (
           <>
@@ -454,6 +471,84 @@ export type YearTop = {
   fingerprint: TagFingerprint;
 };
 
+// La cara de cada año: las portadas de su top 3, enfrentadas. La primera,
+// más grande; el año de la izquierda se alinea hacia el centro. Las portadas
+// van por GameCover (el kit no tiene el tamaño grande de la primera).
+const YearFace = ({
+  side,
+  accent,
+  covers,
+}: {
+  side: YearTop;
+  accent: 'a' | 'b';
+  covers: ReadonlyMap<string, string | null>;
+}): React.JSX.Element => {
+  const mirrored = accent === 'a';
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-3',
+        mirrored && 'min-[900px]:items-end min-[900px]:text-right',
+      )}
+    >
+      <span
+        className={cn(
+          'font-display text-[44px] leading-none font-bold tabular-nums',
+          accent === 'a' ? 'text-tube' : 'text-phosphor',
+        )}
+      >
+        {side.year}
+      </span>
+      {side.games.length > 0 ? (
+        <ol className={cn('flex items-end gap-3', mirrored && 'min-[900px]:flex-row-reverse')}>
+          {side.games.map((game, index) => (
+            <li
+              key={game.gameId}
+              className={cn('flex flex-col gap-1.5', index === 0 ? 'w-[132px]' : 'w-[96px]')}
+            >
+              <GameCover
+                url={covers.get(game.gameId) ?? null}
+                className={cn(
+                  'aspect-[2/3] w-full overflow-hidden rounded-sm border bg-raised',
+                  index === 0
+                    ? accent === 'a'
+                      ? 'border-tube/70'
+                      : 'border-phosphor/70'
+                    : 'border-line-strong',
+                )}
+                iconSize={index === 0 ? 26 : 18}
+              />
+              <span
+                className={cn(
+                  'font-display leading-none font-bold tabular-nums',
+                  index === 0 ? 'text-[24px] text-bone' : 'text-[18px] text-bone/85',
+                )}
+              >
+                {hrs(game.hours)}
+              </span>
+              <span className="text-small break-words text-dust">{game.title}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-small text-dust">No hours to rank in {side.year}.</p>
+      )}
+      <p className="max-w-[44ch] text-small text-dust">
+        {side.fingerprint.sample.enough && side.fingerprint.played.length > 0 ? (
+          <>
+            Footprint:{' '}
+            <b className="font-semibold text-bone">
+              {side.fingerprint.played.map((tag) => tag.tag).join(' · ')}
+            </b>
+          </>
+        ) : (
+          `Too few games started in ${side.year} for a tag footprint.`
+        )}
+      </p>
+    </div>
+  );
+};
+
 export const H1TopGames = ({
   a,
   b,
@@ -464,12 +559,6 @@ export const H1TopGames = ({
   covers: ReadonlyMap<string, string | null>;
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
-  const { observe, inView } = useInView();
-  const max = Math.max(
-    1,
-    ...a.games.map((game) => game.hours),
-    ...b.games.map((game) => game.hours),
-  );
   const leadA = a.games[0];
   const leadB = b.games[0];
   const sameLead = leadA && leadB && leadA.gameId === leadB.gameId;
@@ -478,6 +567,8 @@ export const H1TopGames = ({
   return (
     <InsightCard
       id="compare.top-games"
+      // Sin caja y arriba del todo: la cara de cada año.
+      variant="bare"
       title="What you played most"
       conclusion={
         leadA && leadB ? (
@@ -487,7 +578,7 @@ export const H1TopGames = ({
             </>
           ) : (
             <>
-              Your top game went from <b>{leadA.title}</b> to <b>{leadB.title}</b>.
+              <b>{leadA.title}</b> gave way to <b>{leadB.title}</b> at the top.
             </>
           )
         ) : null
@@ -525,57 +616,15 @@ export const H1TopGames = ({
         })
       }
     >
-      <div
-        ref={observe}
-        data-inview={inView || undefined}
-        className={cn('grid gap-5 min-[900px]:grid-cols-2', chartGroup)}
-      >
-        {[a, b].map((side, index) => (
-          <div key={side.year} className="flex min-w-0 flex-col gap-2.5">
-            <span
-              className={cn(
-                'font-display text-[20px] leading-none font-bold tabular-nums',
-                index === 0 ? 'text-tube' : 'text-phosphor',
-              )}
-            >
-              {side.year}
-            </span>
-            <ol className="flex flex-col gap-2">
-              {side.games.map((game) => (
-                <li key={game.gameId} className="flex min-w-0 flex-col gap-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 text-body text-bone">{game.title}</span>
-                    <span className="flex-none text-small font-semibold text-bone tabular-nums">
-                      {hrs(game.hours)}
-                    </span>
-                  </span>
-                  <span className="h-1.5 overflow-hidden rounded-full bg-inset" aria-hidden>
-                    <span
-                      className={cn(
-                        'block h-full rounded-full',
-                        growX,
-                        index === 0 ? 'bg-tube' : 'bg-phosphor',
-                      )}
-                      style={{ width: `${(game.hours / max) * 100}%` }}
-                    />
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <p className="text-small text-dust">
-              {side.fingerprint.sample.enough && side.fingerprint.played.length > 0 ? (
-                <>
-                  Footprint:{' '}
-                  <b className="font-semibold text-bone">
-                    {side.fingerprint.played.map((tag) => tag.tag).join(' · ')}
-                  </b>
-                </>
-              ) : (
-                `Too few games started in ${side.year} for a tag footprint.`
-              )}
-            </p>
-          </div>
-        ))}
+      <div className="grid gap-x-10 gap-y-8 min-[900px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <YearFace side={a} accent="a" covers={covers} />
+        <span
+          aria-hidden
+          className="hidden font-display text-[20px] font-bold text-dust min-[900px]:flex min-[900px]:items-center"
+        >
+          vs
+        </span>
+        <YearFace side={b} accent="b" covers={covers} />
       </div>
     </InsightCard>
   );

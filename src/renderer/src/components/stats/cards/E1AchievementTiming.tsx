@@ -230,25 +230,29 @@ export const E1AchievementTiming = ({
       onDrilldown={enough ? openDrilldown : undefined}
       drilldownLabel="See the games"
     >
-      <div className="grid gap-6 min-[980px]:grid-cols-2">
-        {inSession.enough ? (
-          <Histogram title={sessionTitle} histogram={inSession} tone="phosphor" />
-        ) : (
-          <MissingLine
-            title={sessionTitle}
-            histogram={inSession}
-            unit="achievements unlocked in a measured session"
-          />
-        )}
-        {inLife.enough ? (
-          <Histogram title={lifeTitle} histogram={inLife} tone="tube" />
-        ) : (
-          <MissingLine
-            title="In the life of a game"
-            histogram={inLife}
-            unit="achievements in a game with dated start and finish"
-          />
-        )}
+      {/* Por el ancho de la tarjeta, no de la ventana: en la columna estrecha
+          los dos histogramas van uno encima del otro. */}
+      <div className="@container">
+        <div className="grid gap-6 @min-[620px]:grid-cols-2">
+          {inSession.enough ? (
+            <Histogram title={sessionTitle} histogram={inSession} tone="phosphor" />
+          ) : (
+            <MissingLine
+              title={sessionTitle}
+              histogram={inSession}
+              unit="achievements unlocked in a measured session"
+            />
+          )}
+          {inLife.enough ? (
+            <Histogram title={lifeTitle} histogram={inLife} tone="tube" />
+          ) : (
+            <MissingLine
+              title="In the life of a game"
+              histogram={inLife}
+              unit="achievements in a game with dated start and finish"
+            />
+          )}
+        </div>
       </div>
     </InsightCard>
   );

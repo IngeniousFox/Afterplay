@@ -31,10 +31,13 @@ import { InsightLine, formatHoursCompact, type DrilldownItem } from '../kit';
 // mismos que los del selector de la cabecera (prop `years`, de mayor a menor);
 // por defecto, el último frente al anterior.
 //
-//   · Lo que más cambió (las tres diferencias en palabras)
-//   · Lado a lado: las mancuernas de las ~12 métricas de `compareYears`
-//   · Cómo destacó cada año frente a tu historia (`yearPhrases`)
-//   · Mini heatmaps de lo medido y el top de juegos con su huella
+//   · Arriba y sin caja, la cara de cada año: las portadas de su top 3,
+//     enfrentadas, con su huella de etiquetas
+//   · Lo que más cambió (las tres diferencias), también sin caja
+//   · Lado a lado: las mancuernas de las ~12 métricas de `compareYears`, la
+//     tabla de apoyo
+//   · Cómo destacó cada año frente a tu historia (`yearPhrases`), ancha, y
+//     los mini heatmaps de lo medido, estrechos
 //
 // Con menos de dos años con actividad: una línea.
 
@@ -172,10 +175,12 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
         />
       ) : (
         <>
+          {/* La cara de cada año, arriba y sin caja */}
+          <H1TopGames a={view.topA} b={view.topB} covers={base.covers} />
           <H1Differences result={view.result} />
           <H1Metrics result={view.result} games={view.gameItems} />
-          <H1YearPhrases a={view.phrasesA} b={view.phrasesB} />
-          <ChapterRow layout="halves">
+          <ChapterRow layout="wide-narrow">
+            <H1YearPhrases a={view.phrasesA} b={view.phrasesB} />
             <H1Heatmaps
               yearA={yearA}
               yearB={yearB}
@@ -185,7 +190,6 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
               gamesA={view.measuredA}
               gamesB={view.measuredB}
             />
-            <H1TopGames a={view.topA} b={view.topB} covers={base.covers} />
           </ChapterRow>
         </>
       )}

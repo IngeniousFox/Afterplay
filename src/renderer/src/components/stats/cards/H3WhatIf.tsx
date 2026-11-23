@@ -12,6 +12,7 @@ import { focusRing } from '../../shell/controls';
 import { Switch } from '../../ui/switch';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import {
+  CoverThumb,
   InsightCard,
   formatHours,
   formatHoursCompact,
@@ -35,11 +36,17 @@ import {
 //
 // La cola y las fechas salen de `insights/dh/whatIf.ts` (HLTB × tu ratio en
 // ese género, C3). El deslizador arranca en tu ritmo medido reciente.
+//
+// Es la pieza principal del capítulo (variant 'feature'): la tira de la cola
+// lleva la portada de cada juego sobre su tramo, y el tramo mide lo que le
+// queda.
 
 /** Lo que se considera «largo» en el interruptor. */
 export const H3_LONG_HOURS = 40;
 /** Filas de la cola a la vista; el resto va al desglose. */
-const VISIBLE_ROWS = 7;
+const VISIBLE_ROWS = 8;
+/** Juegos con portada en la tira; los demás se juntan en un tramo «+N». */
+const STRIP_GAMES = 12;
 
 // Un color por juego de la cola: lo empezado en fósforo; Up next alterna.
 const ROW_COLORS = ['bg-tube', 'bg-st-beaten', 'bg-st-resting', 'bg-bone/70', 'bg-tube/60'];
@@ -134,6 +141,9 @@ export const H3WhatIf = ({
   const visible = rows.slice(0, VISIBLE_ROWS);
   const hidden = rows.length - visible.length;
   const totalQueue = result.queue.reduce((sum, item) => sum + item.remainingHours, 0);
+  const stripRows = rows.slice(0, STRIP_GAMES);
+  const stripRest = rows.slice(STRIP_GAMES);
+  const stripRestHours = stripRest.reduce((sum, { item }) => sum + item.remainingHours, 0);
 
   const items: DrilldownItem[] = result.queue.map((item) => ({
     key: item.gameId,
@@ -147,6 +157,7 @@ export const H3WhatIf = ({
   return (
     <InsightCard
       id="whats-next.what-if"
+      variant="feature"
       title="What if…?"
       className="afterplay-whatif-card"
       aside={
@@ -277,31 +288,59 @@ export const H3WhatIf = ({
           </div>
         </div>
 
+        {/* La cola como tira: cada juego, su portada encima de su tramo. El
+            tramo crece con las horas que le quedan, con un mínimo del ancho
+            de la portada. */}
         <div
           ref={observe}
           data-inview={inView || undefined}
-          className={cn(
-            'afterplay-whatif-line flex h-3 gap-0.5 overflow-hidden rounded-[2px] bg-inset',
-            chartGroup,
-          )}
+          className={cn('afterplay-whatif-line flex items-end gap-1', chartGroup)}
           aria-hidden
         >
-          {rows.map(({ item, color }) => (
+          {stripRows.map(({ item, color }) => (
             <span
               key={item.gameId}
-              className={cn('h-full min-w-1', growX, color)}
-              style={{ flexGrow: Math.max(item.remainingHours, totalQueue / 200) }}
-            />
+              className="flex min-w-[38px] flex-col gap-1.5"
+              style={{ flexGrow: Math.max(item.remainingHours, totalQueue / 200), flexBasis: 0 }}
+            >
+              <CoverThumb
+                item={{ title: item.title, coverUrl: covers.get(item.gameId) ?? null }}
+                size="sm"
+              />
+              <span className={cn('block h-3 rounded-[2px]', growX, color)} />
+            </span>
           ))}
+          {stripRest.length > 0 && (
+            <span
+              className="flex min-w-[38px] flex-col gap-1.5"
+              style={{ flexGrow: Math.max(stripRestHours, totalQueue / 200), flexBasis: 0 }}
+            >
+              <span className="flex h-14 items-center text-small text-dust tabular-nums">
+                +{stripRest.length}
+              </span>
+              <span className={cn('block h-3 rounded-[2px] bg-bone/25', growX)} />
+            </span>
+          )}
         </div>
 
-        <ol className="afterplay-whatif-rows flex flex-col">
+        <ol className="afterplay-whatif-rows grid gap-x-10 min-[1180px]:grid-cols-2">
           {visible.map(({ item, color }) => (
             <li
               key={item.gameId}
-              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-2 last:border-b-0"
+              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-2"
             >
-              <span className={cn('size-2.5 rounded-full', color)} aria-hidden />
+              <span className="relative" aria-hidden>
+                <CoverThumb
+                  item={{ title: item.title, coverUrl: covers.get(item.gameId) ?? null }}
+                  size="xs"
+                />
+                <span
+                  className={cn(
+                    'absolute -right-1 -bottom-1 size-2.5 rounded-full ring-2 ring-panel',
+                    color,
+                  )}
+                />
+              </span>
               <span className="min-w-0">
                 <span className="block text-body font-semibold text-bone">{item.title}</span>
                 <span className="block text-small text-dust">{detailOf(item)}</span>
@@ -314,12 +353,15 @@ export const H3WhatIf = ({
           {tooLongShown.map((item) => (
             <li
               key={`skip-${item.gameId}`}
-              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-2 opacity-60 last:border-b-0"
+              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-2 opacity-60"
             >
-              <span
-                className="size-2.5 rounded-full border border-dashed border-dust"
-                aria-hidden
-              />
+              <span aria-hidden>
+                <CoverThumb
+                  item={{ title: item.title, coverUrl: covers.get(item.gameId) ?? null }}
+                  size="xs"
+                  className="grayscale"
+                />
+              </span>
               <span className="min-w-0">
                 <span className="block text-body font-semibold text-bone line-through decoration-dust">
                   {item.title}

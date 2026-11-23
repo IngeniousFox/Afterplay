@@ -7,6 +7,7 @@ import {
 } from '../../../../../shared/domain/insights/dh/achievements';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { chartGroup, useInView } from '../../fx/chart';
+import { CoverThumb } from '../kit/CoverStrip';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHoursCompact, formatNumber, formatShare, formatWholeHours } from '../kit/format';
@@ -196,36 +197,42 @@ export const E2AchievementRate = ({ insights }: { insights: StatsInsights }): Re
       onDrilldown={openDrilldown}
       drilldownLabel="See the games"
     >
-      <div className="grid gap-x-8 gap-y-5 min-[980px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="min-w-0">
-          <Scatter points={result.points} />
-          <p className="mt-1 text-micro text-dust">
-            Hours on a log scale · each dot is a game · dashed line: {formatShare(E2_HUNTER_SHARE)}{' '}
-            of its list
-          </p>
+      <div className="@container">
+        <div className="grid gap-x-8 gap-y-5 @min-[720px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <Scatter points={result.points} />
+            <p className="mt-1 text-micro text-dust">
+              Hours on a log scale · each dot is a game · dashed line:{' '}
+              {formatShare(E2_HUNTER_SHARE)} of its list
+            </p>
+          </div>
+          <section aria-label="Games you chase" className="min-w-0">
+            <h4 className="mb-2 text-small font-semibold text-bone">
+              {hunters.length > 0 ? 'Where you chase them' : 'Closest to the full list'}
+            </h4>
+            <ul className="flex flex-col divide-y divide-line">
+              {(hunters.length > 0
+                ? hunters
+                : [...result.points].sort((a, b) => (b.catalogShare ?? 0) - (a.catalogShare ?? 0))
+              )
+                .slice(0, 5)
+                .map((game) => (
+                  <li key={game.gameId} className="flex min-w-0 items-center gap-3 py-1.5">
+                    <CoverThumb
+                      item={{ title: game.title, coverUrl: covers.get(game.gameId) ?? null }}
+                      size="xs"
+                    />
+                    <span className="min-w-0 flex-1 text-small break-words text-bone">
+                      {game.title}
+                    </span>
+                    <span className="flex-none text-micro text-dust tabular-nums">
+                      {formatShare(game.catalogShare ?? 0)} · {formatHoursCompact(game.hours)}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </section>
         </div>
-        <section aria-label="Games you chase" className="min-w-0">
-          <h4 className="mb-2 text-small font-semibold text-bone">
-            {hunters.length > 0 ? 'Where you chase them' : 'Closest to the full list'}
-          </h4>
-          <ul className="flex flex-col divide-y divide-line">
-            {(hunters.length > 0
-              ? hunters
-              : [...result.points].sort((a, b) => (b.catalogShare ?? 0) - (a.catalogShare ?? 0))
-            )
-              .slice(0, 5)
-              .map((game) => (
-                <li key={game.gameId} className="flex min-w-0 items-baseline gap-3 py-1.5">
-                  <span className="min-w-0 flex-1 text-small break-words text-bone">
-                    {game.title}
-                  </span>
-                  <span className="flex-none text-micro text-dust tabular-nums">
-                    {formatShare(game.catalogShare ?? 0)} · {formatHoursCompact(game.hours)}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        </section>
       </div>
     </InsightCard>
   );

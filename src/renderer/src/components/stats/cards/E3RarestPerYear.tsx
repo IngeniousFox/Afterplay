@@ -5,16 +5,19 @@ import type { AchievementId, GameId } from '../../../../../shared/entityIds';
 import { rarestPerYear, type E3Year } from '../../../../../shared/domain/insights/dh/achievements';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
+import { CoverThumb } from '../kit/CoverStrip';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber } from '../kit/format';
-import { SentenceText } from './costsCabinetText';
 import { toFeatCandidates } from './cabinetAdapter';
 
 // E3 «LA LÍNEA DE TUS HAZAÑAS»: un logro por año, el más raro (menor % de
 // jugadores) con fecha fiable. Una fila de medallas por año con su rareza
 // encima; la hazaña más rara de todas brilla. Pulsar una medalla abre el
 // juego con ese logro señalado.
+//
+// Sin caja (variant 'bare'): la línea va sobre el fondo, con la portada del
+// juego de cada hazaña encima de su medalla.
 //
 // Datos: el DTO trae una lista corta de candidatos por año (`feats`, los más
 // raros con fecha fiable, con nombre y rareza); ver cabinetAdapter.
@@ -28,18 +31,22 @@ const percentLabel = (percent: number): string =>
 const Timeline = ({
   years,
   rarest,
+  covers,
   onOpen,
 }: {
   years: readonly E3Year[];
   rarest: E3Year | null;
+  covers: ReadonlyMap<string, string | null>;
   onOpen: (year: E3Year) => void;
 }): React.JSX.Element => {
   const [selected, setSelected] = useState<number | null>(null);
   const shown = years.find((year) => year.year === selected) ?? rarest ?? years[years.length - 1];
+  // Con muchos años, portadas más pequeñas para que la línea quepa.
+  const compact = years.length > 9;
   return (
     <div className="min-w-0">
       <div
-        className="mb-4 flex min-h-11 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2"
+        className="mb-5 flex min-h-11 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2"
         aria-live="polite"
       >
         {shown && (
@@ -63,18 +70,22 @@ const Timeline = ({
           </>
         )}
       </div>
-      <ol className="relative flex flex-wrap" onMouseLeave={() => setSelected(null)}>
-        {/* El hilo que une las medallas. */}
+      <ol className="relative flex flex-wrap gap-y-4" onMouseLeave={() => setSelected(null)}>
+        {/* El hilo que une las hazañas, a la altura de las medallas (bajo la
+            portada: 56 o 84 px, más el hueco). */}
         <span
           aria-hidden
-          className="pointer-events-none absolute top-[45px] right-[28px] left-[28px] h-px bg-line-strong"
+          className={cn(
+            'pointer-events-none absolute right-[28px] left-[28px] h-px bg-line-strong',
+            compact ? 'top-[74px]' : 'top-[102px]',
+          )}
         />
         {years.map((year, index) => {
           const isRarest =
             year.achievementId === rarest?.achievementId && year.year === rarest.year;
           const isSelected = selected === year.year;
           return (
-            <li key={year.year} className="flex min-w-14 flex-1 justify-center">
+            <li key={year.year} className="flex min-w-16 flex-1 justify-center">
               <button
                 type="button"
                 onClick={() => onOpen(year)}
@@ -83,25 +94,23 @@ const Timeline = ({
                 onBlur={() => setSelected(null)}
                 aria-label={`${year.year}: ${year.name} in ${year.gameTitle}, ${percentLabel(year.globalPercent)} of players`}
                 className={cn(
-                  'group/feat flex flex-col items-center gap-1.5 rounded-sm px-1 pt-0.5 pb-1 outline-hidden',
+                  'group/feat flex flex-col items-center gap-2 rounded-sm px-1 pt-0.5 pb-1 outline-hidden',
                   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                 )}
               >
-                <span
+                <CoverThumb
+                  item={{ title: year.gameTitle, coverUrl: covers.get(year.gameId) ?? null }}
+                  size={compact ? 'sm' : 'md'}
                   className={cn(
-                    'text-micro tabular-nums',
-                    isRarest
-                      ? 'font-semibold text-phosphor'
-                      : 'text-dust group-hover/feat:text-bone',
+                    'rounded-sm transition-[translate] duration-150 group-hover/feat:-translate-y-0.5 motion-reduce:transition-none',
+                    isRarest && 'ring-2 ring-phosphor',
+                    !isRarest && !isSelected && 'opacity-80 group-hover/feat:opacity-100',
                   )}
-                >
-                  {percentLabel(year.globalPercent)}
-                </span>
+                />
                 <span
                   className={cn(
-                    'relative flex size-8 items-center justify-center rounded-full border',
+                    'relative flex size-4 items-center justify-center rounded-full border',
                     'animate-pop-in motion-reduce:animate-none',
-                    'transition-[scale,border-color,background-color] duration-150 group-hover/feat:scale-110 motion-reduce:transition-none',
                     isRarest
                       ? 'border-phosphor bg-phosphor text-ink shadow-[0_0_14px_rgb(255_179_71/0.6)]'
                       : isSelected
@@ -110,15 +119,27 @@ const Timeline = ({
                   )}
                   style={{ animationDelay: `${index * 45}ms` }}
                 >
-                  <Check size={15} strokeWidth={2.5} aria-hidden />
+                  <Check size={10} strokeWidth={3} aria-hidden />
                 </span>
-                <span
-                  className={cn(
-                    'text-micro tabular-nums',
-                    isRarest || isSelected ? 'font-semibold text-bone' : 'text-dust',
-                  )}
-                >
-                  {year.year}
+                <span className="flex flex-col items-center">
+                  <span
+                    className={cn(
+                      'text-micro tabular-nums',
+                      isRarest || isSelected ? 'font-semibold text-bone' : 'text-dust',
+                    )}
+                  >
+                    {year.year}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-micro tabular-nums',
+                      isRarest
+                        ? 'font-semibold text-phosphor'
+                        : 'text-dust group-hover/feat:text-bone',
+                    )}
+                  >
+                    {percentLabel(year.globalPercent)}
+                  </span>
                 </span>
               </button>
             </li>
@@ -161,8 +182,24 @@ export const E3RarestPerYear = ({
   return (
     <InsightCard
       id={ID}
+      variant="bare"
       title={TITLE}
-      conclusion={<SentenceText sentence={result.sentence} plain={['name', 'game', 'year']} />}
+      // Titular corto con la rareza; la frase de apoyo dice qué y dónde (las
+      // mismas cifras que la frase del cálculo).
+      headline={
+        result.enough && result.rarest ? (
+          <>
+            Rarest feat: <b>{percentLabel(result.rarest.globalPercent)}</b> of players
+          </>
+        ) : undefined
+      }
+      conclusion={
+        result.enough && result.rarest ? (
+          <>
+            {result.rarest.name} in {result.rarest.gameTitle}, {result.rarest.year}.
+          </>
+        ) : undefined
+      }
       sample={{
         n: result.n,
         unit: 'year with rated achievements',
@@ -181,7 +218,7 @@ export const E3RarestPerYear = ({
       onDrilldown={openDrilldown}
       drilldownLabel="See the feats"
     >
-      <Timeline years={result.years} rarest={result.rarest} onOpen={open} />
+      <Timeline years={result.years} rarest={result.rarest} covers={covers} onOpen={open} />
     </InsightCard>
   );
 };

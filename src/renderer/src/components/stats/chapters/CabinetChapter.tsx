@@ -5,7 +5,7 @@ import { AchievementsShowcase } from '../AchievementsShowcase';
 import { E1AchievementTiming } from '../cards/E1AchievementTiming';
 import { E2AchievementRate } from '../cards/E2AchievementRate';
 import { E3RarestPerYear } from '../cards/E3RarestPerYear';
-import { ChapterSection } from './ChapterSection';
+import { ChapterRow, ChapterSection } from './ChapterSection';
 
 // CAPÍTULO 7 (YOU): «THE CABINET». Los logros de todo el historial (la vitrina
 // de siempre, sin filtro de año; la de un año concreto sale en Overview).
@@ -20,6 +20,10 @@ import { ChapterSection } from './ChapterSection';
 // Las series de desbloqueos (fechas y rareza por juego, tamaño del catálogo)
 // y los candidatos a hazaña de cada año llegan en
 // `useStatsInsights().insights`; el adaptador está en cards/cabinetAdapter.ts.
+//
+// Jerarquía: la vitrina abre (es la pieza que manda). Detrás, E3 sin caja,
+// la línea de hazañas con la portada de cada juego, y al final las dos
+// gráficas en caja, de anchos distintos: E2 ancha y E1 estrecha.
 
 export const CabinetChapter = ({
   onOpenGame,
@@ -40,12 +44,15 @@ export const CabinetChapter = ({
     >
       {/* 1. La vitrina */}
       {hasUnlocks && <AchievementsShowcase year="all" onOpenGame={onOpenGame} />}
-      {/* 2. E1 */}
-      {hasUnlocks && <E1AchievementTiming insights={insights} />}
-      {/* 3. E3 */}
+      {/* 3. E3, suelta */}
       {hasUnlocks && <E3RarestPerYear insights={insights} onOpenGame={onOpenGame} />}
-      {/* 4. E2 */}
-      {hasUnlocks && <E2AchievementRate insights={insights} />}
+      {/* 4 y 2. E2 ancha, E1 estrecha */}
+      {hasUnlocks && (
+        <ChapterRow layout="wide-narrow">
+          <E2AchievementRate insights={insights} />
+          <E1AchievementTiming insights={insights} />
+        </ChapterRow>
+      )}
     </ChapterSection>
   );
 };

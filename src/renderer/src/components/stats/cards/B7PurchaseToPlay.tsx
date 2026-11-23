@@ -17,8 +17,11 @@ import { gamesById, toFirstPlaySessions, toPurchasePlaythroughs } from './whatIt
 // cifra grande (la mediana de días) y el histograma por tramos. La primera
 // partida es la primera sesión medida o el primer «started» fechado al día
 // (reconstruido): las dos fuentes se dicen en «How it's calculated».
+//
+// Va sin caja (variant 'bare'): es una cifra suelta sobre el fondo, con su
+// línea debajo y el histograma pequeño como apoyo.
 
-const BAR_AREA_PX = 112;
+const BAR_AREA_PX = 76;
 
 const daysLabel = (days: number): string => `${formatNumber(days)} ${days === 1 ? 'day' : 'days'}`;
 
@@ -73,14 +76,7 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
     <InsightCard
       id="what-it-costs.purchase-to-play"
       title="From cart to play"
-      conclusion={
-        ready ? (
-          <>
-            You play <b>{formatShare(withinShare)}</b> of what you buy within {B7_WITHIN_DAYS} days;
-            the median wait is <b>{daysLabel(Math.round(medianDays))}</b>.
-          </>
-        ) : undefined
-      }
+      variant="bare"
       sample={{
         n: sample.n,
         unit: 'purchase you have played',
@@ -100,14 +96,21 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
     >
       {ready && (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <Ticker
-              value={Math.round(medianDays)}
-              className="font-display text-[56px] leading-none font-bold text-phosphor tabular-nums [text-shadow:0_0_18px_rgb(255_179_71/0.35)]"
-            />
-            <span className="text-body text-dust">
-              {Math.round(medianDays) === 1 ? 'day' : 'days'}, median from purchase to first play
-            </span>
+          <div>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <Ticker
+                value={Math.round(medianDays)}
+                className="font-display text-[88px] leading-[0.85] font-bold text-phosphor tabular-nums [text-shadow:0_0_18px_rgb(255_179_71/0.35)]"
+              />
+              <span className="font-display text-[30px] leading-none font-bold text-bone">
+                {Math.round(medianDays) === 1 ? 'day' : 'days'}
+              </span>
+            </div>
+            <p className="mt-2 text-body text-dust">median from purchase to first play</p>
+            <p className="afterplay-insight-conclusion mt-3 max-w-[48ch] text-lead text-bone [&_b]:font-semibold [&_b]:text-phosphor">
+              <b>{formatShare(withinShare)}</b> of what you buy gets played within {B7_WITHIN_DAYS}{' '}
+              days.
+            </p>
           </div>
           <div>
             <div

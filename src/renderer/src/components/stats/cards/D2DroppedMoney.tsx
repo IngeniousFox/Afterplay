@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { cn } from '@/lib/utils';
 import {
   D2_MAX_HLTB_SHARE,
   D2_MAX_HOURS,
@@ -18,8 +17,14 @@ import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './w
 // D2 «EL DINERO EN JUEGOS QUE DEJASTE»: lo gastado en juegos que abandonaste
 // casi sin jugar (menos de 2 h o del 10 % de su HLTB). Informativo, sin
 // reproche: la cifra, el €/h que salió y las portadas; al pulsar, los juegos.
+//
+// Sin caja (variant 'bare'): un mosaico de las portadas apagadas, de lado a
+// lado, con la cifra encima. Las portadas van por GameCover (el cargador con
+// caché local; la URL en crudo no se pinta): el kit no tiene un tamaño que
+// rellene una rejilla, así que el mosaico pone su propio tamaño.
 
-const COVERS = 6;
+/** Portadas del mosaico; el resto se resume en «+N». */
+const COVERS = 24;
 
 export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React.JSX.Element => {
   const drilldown = useDrilldown();
@@ -54,12 +59,20 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
 
   const covers = result.games.slice(0, COVERS);
   const extra = result.games.length - covers.length;
+  const showMosaic = result.games.length > 0;
+  // Columnas del mosaico: hasta doce, y cada portada como mucho de 120 px de
+  // ancho, para que pocas portadas no se estiren a lo ancho de la página.
+  const tiles = covers.length + (extra > 0 ? 1 : 0);
+  const columns = Math.min(Math.max(tiles, 6), 12);
 
   return (
     <InsightCard
       id="what-it-costs.dropped-money"
+      variant="bare"
       title="Money in games you dropped"
-      conclusion={<SentenceText sentence={result.sentence} />}
+      // Con juegos, la frase va encima del mosaico (mismas cifras); sin ellos,
+      // queda la frase de siempre.
+      conclusion={showMosaic ? undefined : <SentenceText sentence={result.sentence} />}
       sample={{
         n: result.n,
         unit: 'finished or dropped game you paid for',
@@ -75,47 +88,52 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
           'Games still in progress, resting or never started',
         ],
       }}
-      onDrilldown={result.games.length > 0 ? openDrilldown : undefined}
+      onDrilldown={showMosaic ? openDrilldown : undefined}
     >
-      {result.games.length > 0 && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      {showMosaic && (
+        <div className="relative isolate min-h-[190px] overflow-hidden rounded-md">
+          <div
+            aria-hidden
+            className="grid gap-1.5 opacity-[0.17] grayscale-[0.5]"
+            style={{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              maxWidth: columns * 120,
+            }}
+          >
+            {covers.map((game) => (
+              <GameCover
+                key={game.gameId}
+                url={games.get(game.gameId)?.coverUrl ?? null}
+                className="aspect-[2/3] overflow-hidden rounded-sm border border-line bg-raised"
+                iconSize={16}
+              />
+            ))}
+            {extra > 0 && (
+              <span className="flex aspect-[2/3] items-center justify-center rounded-sm border border-dashed border-line text-body text-dust tabular-nums">
+                +{formatNumber(extra)}
+              </span>
+            )}
+          </div>
+          <div className="absolute inset-0 flex flex-col justify-center gap-2 px-6 py-5">
             <Ticker
               value={result.totalSpend}
               format={(value) => fmtMoney(value, currency)}
-              className="font-display text-[56px] leading-none font-bold text-tube tabular-nums [text-shadow:0_0_18px_rgb(95_211_224/0.3)]"
+              className="font-display text-[80px] leading-[0.9] font-bold text-bone tabular-nums"
             />
-            <span className="text-body text-dust">
-              in {formatNumber(result.count)} {result.count === 1 ? 'game' : 'games'}
-              {result.meanPurchaseAgeYears !== null &&
-                `, bought ${result.meanPurchaseAgeYears.toFixed(1)} years ago on average`}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {covers.map((game, index) => {
-              const cover = games.get(game.gameId)?.coverUrl ?? null;
-              return (
-                <div
-                  key={game.gameId}
-                  title={`${game.title} · ${formatMoney(game.spend)}`}
-                  className={cn(
-                    'flex-none animate-pop-in motion-reduce:animate-none',
-                    'transition-[translate] duration-150 hover:-translate-y-0.5 motion-reduce:transition-none',
-                  )}
-                  style={{ animationDelay: `${index * 50}ms` }}
-                >
-                  {/* La portada pasa por el cargador de la app (caché local),
-                      como en el desglose: la URL en crudo no se puede pintar. */}
-                  <GameCover
-                    url={cover}
-                    className="h-[72px] w-[51px] overflow-hidden rounded-sm border border-line bg-raised"
-                    iconSize={16}
-                  />
-                </div>
-              );
-            })}
-            {extra > 0 && (
-              <span className="text-small text-dust tabular-nums">+{formatNumber(extra)}</span>
+            <p className="afterplay-insight-conclusion max-w-[56ch] text-lead text-bone [&_b]:font-semibold [&_b]:text-phosphor">
+              went on <b>{formatNumber(result.count)}</b> {result.count === 1 ? 'game' : 'games'}{' '}
+              you dropped {result.costPerHour === null ? 'without playing' : 'early'}
+              {result.costPerHour !== null && (
+                <>
+                  , at <b>{formatMoney(result.costPerHour)}</b> an hour
+                </>
+              )}
+              .
+            </p>
+            {result.meanPurchaseAgeYears !== null && (
+              <p className="text-body text-bone/80">
+                Bought {result.meanPurchaseAgeYears.toFixed(1)} years ago on average.
+              </p>
             )}
           </div>
         </div>
