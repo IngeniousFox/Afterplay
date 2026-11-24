@@ -22,6 +22,10 @@ import {
   visibleSessions,
 } from '../actions';
 import { FUTURE_COLUMN, FUTURE_TABLE, futureHubTables } from '../futureHub';
+import { APP_SCHEMA_VERSION } from '../../../src/main/db/v2/schemaVersion';
+
+/** Un esquema por delante de este build: el de un dispositivo «nuevo» simulado. */
+const FUTURE_SCHEMA = APP_SCHEMA_VERSION + 1;
 import {
   DAY_MS,
   HOUR_MS,
@@ -289,18 +293,18 @@ describe('E-06: A borra un juego; B, offline, le añade una sesión', () => {
 });
 
 describe('E-14: B tiene una versión anterior de la app (esquema menor)', () => {
-  // QUÉ CUBRE: el hub está en el esquema 2 (columna `games.futureNote` y tabla
+  // QUÉ CUBRE: el hub está en el esquema FUTURE_SCHEMA (columna `games.futureNote` y tabla
   // `future_things` que los clientes de este build no tienen) y un dispositivo
   // "nuevo" (RawDevice, solo protocolo) las usa. Los clientes REALES A y B,
-  // con el esquema 1 de este build, hacen de "versión anterior".
+  // con el esquema de este build, hacen de "versión anterior".
   // QUÉ NO CUBRE: el cliente no tiene seam para inyectar formas de tabla
   // (`syncTables` sale del registro), así que no hay un cliente real con DOS
   // formas distintas; el lado "nuevo" es un emisor de filas en tránsito.
   it('sincroniza lo que entiende y no pierde ni corrompe lo que no', async () => {
-    const w = start({ hub: { tables: futureHubTables(), maxSchema: 2 } });
+    const w = start({ hub: { tables: futureHubTables(), maxSchema: FUTURE_SCHEMA } });
     const a = await w.addClient('a');
     const b = await w.addClient('b');
-    const fresh = new RawDevice(w, 'nuevo', 2);
+    const fresh = new RawDevice(w, 'nuevo', FUTURE_SCHEMA);
     await fresh.enroll();
 
     const id = addGame(a, 20007, { title: 'Juego compartido' });
@@ -379,7 +383,7 @@ describe('E-14: B tiene una versión anterior de la app (esquema menor)', () => 
     assert.equal(detail(a, id)?.notes, 'notas de B, versión anterior');
     assert.deepEqual(convergenceProblems(w), [], 'las columnas que B entiende convergen');
     // La app se actualiza a la versión del hub: vuelve a bajar todo desde cero (§8.7).
-    b.upgrade(2);
+    b.upgrade(FUTURE_SCHEMA);
     const upgraded = await b.syncOk();
     assert.equal(upgraded.reset, 'schema_changed');
     assert.equal(upgraded.applied, 0, 'la fusión es idempotente: no cambia nada');

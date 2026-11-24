@@ -10,6 +10,7 @@ import {
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import { createSyncEngine, type SyncChange, type SyncEngine } from '../engine';
+import { APP_SCHEMA_VERSION } from '../../db/v2/schemaVersion';
 import { applyEnrollment, readSyncState } from '../state';
 import { FakeHub } from './fakeHub';
 
@@ -523,19 +524,19 @@ describe('identidad del hub y esquema', () => {
     const a = pc(hub);
     seedGame(a.fx.ctx, { title: 'Uno' });
     await a.engine.runCycle();
-    assert.equal(readSyncState(a.fx.local.db).lastSyncedSchemaVersion, 1);
+    assert.equal(readSyncState(a.fx.local.db).lastSyncedSchemaVersion, APP_SCHEMA_VERSION);
 
     const updated = createSyncEngine({
       local: a.fx.local,
       transport: hub,
       now: a.fx.wall.wall,
-      schemaVersion: 2,
+      schemaVersion: APP_SCHEMA_VERSION + 1,
     });
     const result = await updated.runCycle();
 
     assert.equal(result.reset, 'schema_changed');
     assert.ok(result.pulled > 0, 'bajó otra vez desde el cursor a cero');
-    assert.equal(readSyncState(a.fx.local.db).lastSyncedSchemaVersion, 2);
+    assert.equal(readSyncState(a.fx.local.db).lastSyncedSchemaVersion, APP_SCHEMA_VERSION + 1);
     const again = await updated.runCycle();
     assert.equal(again.reset, null);
   });

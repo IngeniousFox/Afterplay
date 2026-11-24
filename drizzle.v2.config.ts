@@ -7,9 +7,16 @@ import { defineConfig } from 'drizzle-kit';
 // necesita conectarse a ninguna base: por eso no lleva `dbCredentials` ni
 // apunta a ningún fichero real. La base 2.0 la migra la propia app al abrirla.
 //
-// Hasta que la 2.0 se publique no hay ninguna base 2.0 instalada, así que
-// `drizzle-v2/` debe tener una sola migración inicial: si el esquema cambia
-// antes de publicar, se borra y se vuelve a generar.
+// Ya HAY bases 2.0 instaladas con datos reales: las migraciones de
+// `drizzle-v2/` no se borran ni se regeneran nunca. Cada cambio de esquema es
+// una migración NUEVA e incremental (`npm run db:v2:generate -- --name <x>`),
+// solo aditiva en las tablas sincronizadas (§8.7), y además:
+// - si añade una columna a una tabla sincronizada, se le añade A MANO el
+//   `UPDATE … json_set("syncFields", '$."<columna>"', BOTTOM)` de las filas
+//   existentes (§8.3; ver `20261124113635_controller_sec`). Lo comprueba
+//   `src/main/db/v2/__tests__/migration.test.ts`;
+// - si toca tablas sincronizadas, sube `APP_SCHEMA_VERSION`
+//   (`src/main/db/v2/schemaVersion.ts`), y el hub se despliega ANTES que la app.
 export default defineConfig({
   out: './drizzle-v2',
   schema: './src/main/db/v2/schema.ts',

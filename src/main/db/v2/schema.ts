@@ -519,6 +519,12 @@ export const sessions = syncedTable(
     // Quién la cerró (§10.5). Null mientras está abierta.
     closedBy: text({ enum: SESSION_CLOSED_BY }),
     note: text(),
+    // Segundos de la sesión con actividad de mando (esquema 2, §7.4). Null =
+    // no medido (sesiones anteriores al dato, importadas, de un cronómetro o
+    // de un PC que no pudo leer mandos); 0 = medido y sin mando. Lo escribe
+    // el dueño al cerrarla y nunca pasa de `durationSec` (lo acota quien
+    // cierra: un CHECK obligaría a reconstruir la tabla en la migración).
+    controllerSec: int(),
   },
   (t) => [
     index('sessions_playthrough_idx').on(t.playthroughId),
