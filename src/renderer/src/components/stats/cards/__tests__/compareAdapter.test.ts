@@ -65,6 +65,8 @@ const game = (
       manualHours: 0,
       firstMeasuredAt: null,
       lastMeasuredAt: null,
+      controllerSeconds: 0,
+      controllerMeasuredSeconds: 0,
       events: [],
       ...playthrough,
     },

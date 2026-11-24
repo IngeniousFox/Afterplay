@@ -32,6 +32,7 @@ export function toSessionDto(row: SessionRow): Session<string> {
     note: row.note,
     deviceId: row.deviceId,
     closedBy: row.closedBy,
+    controllerSec: row.controllerSec,
   };
 }
 

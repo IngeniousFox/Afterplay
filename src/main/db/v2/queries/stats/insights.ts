@@ -130,6 +130,13 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       >`coalesce(sum(case when ${sessions.endedAt} is not null then ${sessions.durationSec} end), 0)`,
       firstAt: sql<number | bigint | null>`min(${sessions.startedAt})`,
       lastAt: sql<number | bigint | null>`max(${sessions.startedAt})`,
+      // Tiempo con mando (§10.9), solo de las cerradas que lo midieron.
+      controllerSeconds: sql<
+        number | bigint
+      >`coalesce(sum(case when ${sessions.endedAt} is not null and ${sessions.controllerSec} is not null then ${sessions.controllerSec} end), 0)`,
+      controllerMeasuredSeconds: sql<
+        number | bigint
+      >`coalesce(sum(case when ${sessions.endedAt} is not null and ${sessions.controllerSec} is not null then ${sessions.durationSec} end), 0)`,
     })
     .from(sessions)
     .innerJoin(playthroughs, and(eq(playthroughs.id, sessions.playthroughId), alive(playthroughs)))
@@ -313,6 +320,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
     let importedSeconds = 0;
     let firstMeasuredAt: number | null = null;
     let lastMeasuredAt: number | null = null;
+    let controllerSeconds = 0;
+    let controllerMeasuredSeconds = 0;
     const byDevice: Record<string, number> = {};
     for (const group of groupsByPlaythrough.get(iteration.id) ?? []) {
       const seconds = toNumber(group.seconds);
@@ -322,6 +331,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       }
       measuredSeconds += seconds;
       measuredSessions += toNumber(group.count);
+      controllerSeconds += toNumber(group.controllerSeconds);
+      controllerMeasuredSeconds += toNumber(group.controllerMeasuredSeconds);
       if (seconds > 0) byDevice[group.deviceId] = (byDevice[group.deviceId] ?? 0) + seconds;
       const first = toNullableNumber(group.firstAt);
       const last = toNullableNumber(group.lastAt);
@@ -343,6 +354,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       manualHours: iteration.manualTotalPlayed ?? 0,
       firstMeasuredAt,
       lastMeasuredAt,
+      controllerSeconds,
+      controllerMeasuredSeconds,
       events: eventsByPlaythrough.get(iteration.id) ?? [],
     };
     const list = playthroughsByGame.get(iteration.gameId) ?? [];

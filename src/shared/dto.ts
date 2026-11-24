@@ -186,6 +186,12 @@ export type SessionOwnership<Id extends EntityIdLike = EntityId> = SchemaFields<
     deviceId: string;
     /** Null mientras está abierta. */
     closedBy: SessionClosedBy | null;
+    /**
+     * Segundos con actividad de mando (esquema 2, AFTERPLAY-2.0.md §10.9).
+     * Null = no medido (abierta, anterior al dato, importada, cronómetro o
+     * PC sin lectura de mandos); 0 = medido y sin mando. ≤ `durationSec`.
+     */
+    controllerSec: number | null;
   }
 >;
 

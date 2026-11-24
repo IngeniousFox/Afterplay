@@ -219,6 +219,8 @@ export interface SeedSessionOptions {
   readonly note?: string | null;
   /** Por defecto `measured`; `legacy_manual` es la sesión tecleada de la 1.x. */
   readonly source?: SessionSource;
+  /** Segundos con mando (§10.9). Por defecto sin escribir: null, sin medir. */
+  readonly controllerSec?: number | null;
 }
 
 function sessionValues(
@@ -242,6 +244,7 @@ function sessionValues(
     lastSeenAt: options.lastSeenAt ?? endedAt ?? startedAt,
     closedBy: options.closedBy !== undefined ? options.closedBy : endedAt === null ? null : 'owner',
     ...(options.note !== undefined ? { note: options.note } : {}),
+    ...(options.controllerSec !== undefined ? { controllerSec: options.controllerSec } : {}),
   };
 }
 

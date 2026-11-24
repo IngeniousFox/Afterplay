@@ -63,6 +63,19 @@ describe('getAllSessions', () => {
     assert.equal(rows[1].closedBy, 'owner');
   });
 
+  it('trae el tiempo con mando tal cual: el número, 0 o null (sin medir)', () => {
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId: seedGame(fx.ctx, { title: 'Hades' }) });
+    const withPad = seedSession(fx.ctx, { playthroughId, startedAt: at(0), controllerSec: 1800 });
+    const keyboard = seedSession(fx.ctx, {
+      playthroughId,
+      startedAt: at(hours(2)),
+      controllerSec: 0,
+    });
+    const old = seedSession(fx.ctx, { playthroughId, startedAt: at(hours(4)) });
+    const byId = new Map(getAllSessions(fx.ctx).map((s) => [s.id, s.controllerSec]));
+    assert.deepEqual([byId.get(withPad), byId.get(keyboard), byId.get(old)], [1800, 0, null]);
+  });
+
   it('a igual inicio, la creada después primero; filtra por juego si se pide', () => {
     const gameId = seedGame(fx.ctx, { title: 'A' });
     const other = seedGame(fx.ctx, { title: 'B' });

@@ -115,6 +115,7 @@ export function getGameById(ctx: QueryContext, gameId: string): GameDetail<strin
       note: sessions.note,
       deviceId: sessions.deviceId,
       closedBy: sessions.closedBy,
+      controllerSec: sessions.controllerSec,
     })
     .from(sessions)
     .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
@@ -138,6 +139,7 @@ export function getGameById(ctx: QueryContext, gameId: string): GameDetail<strin
     // cuenten igual la misma sesión.
     deviceId: row.deviceId,
     closedBy: row.closedBy,
+    controllerSec: row.controllerSec,
   }));
 
   // stateHistory viaja en este orden al renderer (el Journey).
