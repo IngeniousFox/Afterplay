@@ -797,6 +797,8 @@ Desde que hay bases 2.0 instaladas con datos reales (instaladores rc), `drizzle-
 
 No hace falta subir `minSchema`: el cambio es compatible con los clientes viejos.
 
+**Desplegado el 2026-11-24** (esquema 2, desde `v2` en `452f2a4`): `afterplay-dev-hub` versión `4e24e589` y `afterplay-hub` (producción) versión `76e23622`; la anterior de producción era `720e20a8`, por si hubiera que volver (`npx wrangler rollback`). Ambos responden; que anuncian `maxSchema = 2` no se comprobó con una llamada autenticada, se deduce de que salen del mismo código. Los instaladores con el esquema 2 no se han publicado.
+
 ### §8.8 Qué no hace el sync
 
 - No impone invariantes entre filas (§7.7). Las detecta la lectura.
