@@ -23,11 +23,31 @@ export interface QueryContext {
    * suelto dentro de una consulta.
    */
   readonly now: () => Date;
+  /**
+   * El medidor de tiempo con mando de este PC (AFTERPLAY-2.0.md §10.9), si lo
+   * hay. Solo la app de escritorio lo pone; sin él (tests, hub, importador)
+   * las sesiones se cierran sin `controllerSec` (null = sin medir).
+   */
+  readonly controllerTime?: ControllerTimeSource;
+}
+
+/** Quien sabe cuánto de una sesión propia se jugó con mando. */
+export interface ControllerTimeSource {
+  /**
+   * Segundos con actividad de mando de la sesión, que se cierra en
+   * `endedAt`, o null si no se midió. Sin acotar: lo acota quien cierra.
+   */
+  secondsFor(
+    session: { readonly id: string; readonly startedAt: Date },
+    endedAt: Date,
+  ): number | null;
 }
 
 export interface CreateQueryContextOptions {
   /** Por defecto, `() => new Date()`. Los tests pasan su reloj falso. */
   readonly now?: () => Date;
+  /** Ver `QueryContext.controllerTime`. */
+  readonly controllerTime?: ControllerTimeSource;
 }
 
 /** El contexto a partir de la base abierta con `openLocalDatabase`. */
@@ -40,5 +60,6 @@ export function createQueryContext(
     store: local.store,
     deviceId: local.deviceId,
     now: options.now ?? (() => new Date()),
+    ...(options.controllerTime ? { controllerTime: options.controllerTime } : {}),
   };
 }
