@@ -133,6 +133,7 @@ export function getAllSessions(
       coverUrl: sql<string | null>`coalesce(${games.coverOverride}, ${gameMetadata.coverUrl})`,
       deviceId: sessions.deviceId,
       closedBy: sessions.closedBy,
+      controllerSec: sessions.controllerSec,
       startedBy: sessions.startedBy,
     })
     .from(sessions)

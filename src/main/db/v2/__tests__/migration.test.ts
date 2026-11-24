@@ -5,6 +5,8 @@ import { after, before, describe, it } from 'node:test';
 import { getTableName, is } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { SQLiteTable, getTableConfig } from 'drizzle-orm/sqlite-core';
+import { BOTTOM } from '../../../../shared/sync/clock';
+import { syncedEntries } from '../registry';
 import * as schema from '../schema';
 
 // La migración de `drizzle-v2/` crea exactamente el esquema de `schema.ts`.
@@ -50,12 +52,51 @@ after(() => db.close());
 
 const all = <T>(query: string): T[] => db.prepare(query).all() as T[];
 
+/**
+ * Las migraciones publicadas, en orden. Hay bases 2.0 instaladas con datos
+ * reales: ninguna se borra, se renombra ni se regenera (drizzle.v2.config.ts).
+ * Una migración nueva se AÑADE al final de esta lista.
+ */
+const PUBLISHED_MIGRATIONS = ['20261115084304_inicial', '20261124113635_controller_sec'];
+
 describe('migración 2.0', () => {
-  it('hay una sola migración inicial hasta que la 2.0 se publique', () => {
-    const folders = readdirSync(MIGRATIONS_FOLDER, { withFileTypes: true }).filter((entry) =>
-      entry.isDirectory(),
+  it('las migraciones publicadas siguen ahí, en su orden, y solo se añaden al final', () => {
+    const folders = readdirSync(MIGRATIONS_FOLDER, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(folders.slice(0, PUBLISHED_MIGRATIONS.length), PUBLISHED_MIGRATIONS);
+    assert.equal(
+      folders.length,
+      PUBLISHED_MIGRATIONS.length,
+      `migración nueva sin añadir a PUBLISHED_MIGRATIONS: ${folders.join(', ')}`,
     );
-    assert.equal(folders.length, 1, folders.map((folder) => folder.name).join(', '));
+  });
+
+  // §8.3 y §8.7: toda columna que una migración añade a una tabla
+  // SINCRONIZADA nace con reloj BOTTOM en las filas existentes. drizzle-kit no
+  // lo genera: se escribe a mano en la misma migración (misma transacción que
+  // el ALTER). Esta comprobación es general: vale para cualquier columna
+  // futura de cualquier tabla sincronizada.
+  it('cada columna añadida a una tabla sincronizada lleva su UPDATE a BOTTOM', () => {
+    const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    const synced = new Set(syncedEntries.map((entry) => entry.name));
+    const missing: string[] = [];
+    // La primera crea las tablas: no hay filas que sellar.
+    for (const migration of migrations.slice(1)) {
+      const text = migration.sql.join('\n');
+      for (const match of text.matchAll(
+        /ALTER TABLE [`"](\w+)[`"] ADD (?:COLUMN )?[`"](\w+)[`"]/g,
+      )) {
+        const [, table, column] = match;
+        if (!synced.has(table!)) continue;
+        const stamp = new RegExp(
+          `UPDATE [\`"]${table}[\`"] SET [\`"]syncFields[\`"] = json_set\\([\`"]syncFields[\`"], '\\$\\."${column}"', '${BOTTOM}'\\)`,
+        );
+        if (!stamp.test(text)) missing.push(`${table}.${column}`);
+      }
+    }
+    assert.deepEqual(missing, []);
   });
 
   it('crea exactamente las tablas del esquema', () => {

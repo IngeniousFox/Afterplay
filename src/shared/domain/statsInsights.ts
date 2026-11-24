@@ -59,6 +59,14 @@ export type StatsPlaythroughFact = {
   /** Primer y último arranque de una sesión medida (ms), o null. */
   firstMeasuredAt: number | null;
   lastMeasuredAt: number | null;
+  /**
+   * Tiempo con mando (esquema 2, §10.9), de las sesiones medidas y cerradas
+   * que lo midieron: `controllerSeconds` con actividad de mando sobre
+   * `controllerMeasuredSeconds`, la duración de esas mismas sesiones (la
+   * muestra). El resto de `measuredSeconds` no tiene el dato: no es teclado.
+   */
+  controllerSeconds: number;
+  controllerMeasuredSeconds: number;
   /** Sus cambios de estado en orden cronológico (empates por creación). */
   events: StatsStateEventFact[];
 };

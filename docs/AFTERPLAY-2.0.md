@@ -529,26 +529,28 @@ La etiqueta "Playthrough N" deja de guardarse: N es la posición del playthrough
 
 #### `sessions` (O)
 
-| Columna                                                | Notas                                                                        |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `playthroughId`                                        | `null` = sesión de emulador sin asignar                                      |
-| `emulatorId`                                           |                                                                              |
-| `deviceId`                                             | **Obligatorio.** Dónde se jugó. Dueño de la sesión                           |
-| `startedBy`                                            | `watcher` \| `play` \| `timer`                                               |
-| `source`                                               | `measured` \| `legacy_manual`. Sustituye a `isManual`                        |
-| `startedAt`, `endedAt`, `durationSec`, `datePrecision` |                                                                              |
-| `lastSeenAt`                                           | Señal de vida **para los demás**. El dueño la actualiza como mucho cada 60 s |
-| `closedBy`                                             | `owner` \| `janitor` \| `user`. Quién la cerró (§10.5)                       |
-| `note`                                                 | Editable desde cualquier dispositivo                                         |
+| Columna                                                | Notas                                                                                               |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `playthroughId`                                        | `null` = sesión de emulador sin asignar                                                             |
+| `emulatorId`                                           |                                                                                                     |
+| `deviceId`                                             | **Obligatorio.** Dónde se jugó. Dueño de la sesión                                                  |
+| `startedBy`                                            | `watcher` \| `play` \| `timer`                                                                      |
+| `source`                                               | `measured` \| `legacy_manual`. Sustituye a `isManual`                                               |
+| `startedAt`, `endedAt`, `durationSec`, `datePrecision` |                                                                                                     |
+| `lastSeenAt`                                           | Señal de vida **para los demás**. El dueño la actualiza como mucho cada 60 s                        |
+| `closedBy`                                             | `owner` \| `janitor` \| `user`. Quién la cerró (§10.5)                                              |
+| `note`                                                 | Editable desde cualquier dispositivo                                                                |
+| `controllerSec`                                        | Esquema 2. Segundos con mando (§10.9). `null` = sin medir; `0` = medido, sin mando. ≤ `durationSec` |
 
 Quién puede escribir qué:
 
-| Campo                                                    | Dueño | Otros dispositivos                     |
-| -------------------------------------------------------- | ----- | -------------------------------------- |
-| `startedAt`, `lastSeenAt`                                | Sí    | No                                     |
-| `endedAt`, `durationSec`, `closedBy`                     | Sí    | Solo el barrido de abandonadas (§10.5) |
-| `note`, `playthroughId` (asignar una sesión de emulador) | Sí    | Sí                                     |
-| Borrar (lápida)                                          | Sí    | Sí, si está cerrada                    |
+| Campo                                                    | Dueño                   | Otros dispositivos                                   |
+| -------------------------------------------------------- | ----------------------- | ---------------------------------------------------- |
+| `startedAt`, `lastSeenAt`                                | Sí                      | No                                                   |
+| `endedAt`, `durationSec`, `closedBy`                     | Sí                      | Solo el barrido de abandonadas (§10.5)               |
+| `controllerSec`                                          | Sí, al cerrarla (§10.9) | No; el barrido de abandonadas tampoco (queda `null`) |
+| `note`, `playthroughId` (asignar una sesión de emulador) | Sí                      | Sí                                                   |
+| Borrar (lápida)                                          | Sí                      | Sí, si está cerrada                                  |
 
 Las sesiones `timer` son la excepción: su dueño es el dispositivo `web`, pero cualquier dispositivo del usuario puede pararlas, como hoy.
 
@@ -778,6 +780,23 @@ El hub usa el mismo módulo de fusión; las escrituras del móvil entran por él
 - Cliente por delante del hub (despliegue en curso o hub sin actualizar): `status` NO lo rechaza, anuncia `maxSchema` y el cliente responde con el fallo reintentable `hub_behind`, sin escribir. `push` y `pull` sí lo rechazan (`protocol_mismatch`).
 - El esquema no viaja: desaparecen `pushMigrationsToRemote`, `migrateWithoutCapture`, `remoteSchemaAhead`, `pendingTableRebuild` y todo lo que el apéndice A lista como parche de DDL.
 
+#### §8.7.1 Cómo se hace una migración incremental (primer caso: esquema 2, 2026-11-24)
+
+Desde que hay bases 2.0 instaladas con datos reales (instaladores rc), `drizzle-v2/` ya no se regenera: cada cambio es una migración **nueva** que se añade al final. La primera fue `20261124113635_controller_sec` (`sessions.controllerSec`, §10.9), y fija el procedimiento:
+
+1. Cambiar `schema.ts` (solo aditivo en tablas sincronizadas) y generar: `npm run db:v2:generate -- --name <nombre>`. Revisar el SQL: un `ALTER TABLE … ADD`, nunca una reconstrucción de tabla (`__new_…`), que es lo que genera drizzle-kit para un `CHECK` o un cambio de tipo. Por eso `controllerSec` no lleva `CHECK (controllerSec <= durationSec)`: lo acota quien cierra la sesión.
+2. **Sellar a `BOTTOM` a mano**, en la misma migración, cada columna añadida a una tabla sincronizada: `UPDATE "<tabla>" SET "syncFields" = json_set("syncFields", '$."<columna>"', '0000000000000-0000-000000');`. drizzle-kit no lo genera; corre en la misma transacción que el `ALTER` (el migrador de Drizzle aplica todas las pendientes en una). No toca `syncUpdated` (BOTTOM es el menor reloj) ni `syncDirty`. Es lo mismo que hace `ensureSchema` en el hub. `migration.test.ts` falla si una migración añade una columna sincronizada sin su sello, y `migrationUpgrade.test.ts` abre una base del esquema 1 con sesiones, la migra y comprueba datos, relojes y que un valor posterior de otro dispositivo gana.
+3. Subir `APP_SCHEMA_VERSION` (`schemaVersion.ts`, con una línea en su historial) y añadir la carpeta a `PUBLISHED_MIGRATIONS` de `migration.test.ts`.
+4. Nada más en el sync: el motor ya pone el cursor a cero al ver que `lastSyncedSchemaVersion` no es la suya (`checkIdentity`, resultado `schema_changed`) y baja todo otra vez; las tablas del motor (`sync/tables.ts`) salen del registro. El hub tampoco tiene código propio: deriva sus tablas del mismo registro, añade la columna con `ensureSchema` y la sella a `BOTTOM`, y su `maxSchema` es `APP_SCHEMA_VERSION` (`minSchema` se queda en 1: un cliente del esquema 1 sigue sincronizando, solo manda sus columnas y el hub conserva la nueva; lo prueba el arnés de convergencia).
+
+**Orden de despliegue** (la regla de arriba: el hub primero):
+
+1. Desplegar el hub con el código nuevo. El Worker sirve también la PWA desde `web/dist`, así que primero se compila la PWA de la misma rama (`cd web`, `npm run build`), luego el hub de desarrollo para probar (`cd hub/worker`, `npm run deploy:dev`) y después el de producción (`cd hub/worker`, `npx wrangler deploy`, sin `--env`). Al primer acceso de cada inquilino, `ensureSchema` añade la columna y la sella; `/status` anuncia `maxSchema = 2`. Los PCs con la app anterior (esquema 1) siguen sincronizando sin notar nada.
+2. Publicar los instaladores de la app nueva. Al abrir, cada PC migra su base local (columna y sello en una transacción) y, en su siguiente ciclo, vuelve a bajar todo desde el cursor 0 (barato e idempotente).
+3. Si una app nueva llega antes que el hub (o el despliegue falla), su ciclo acaba en `hub_behind`, reintentable: no sube ni baja nada, sigue en local y vuelve a intentarlo. Al desplegar el hub, sigue sola.
+
+No hace falta subir `minSchema`: el cambio es compatible con los clientes viejos.
+
 ### §8.8 Qué no hace el sync
 
 - No impone invariantes entre filas (§7.7). Las detecta la lectura.
@@ -986,6 +1005,18 @@ Todas las derivaciones que usaban el id como orden (F-09) pasan a `syncCreated`.
 - Si su `lastSeenAt` tiene más de 3 minutos: "Sin señal desde hace X".
 - La lista de sesiones muestra en qué dispositivo se jugó cada una.
 
+### §10.9 Tiempo con mando (esquema 2, 2026-11-24)
+
+Cada sesión guarda cuánto de ella se jugó con mando (`sessions.controllerSec`, §7.4), como el resumen anual de Steam («57 % del tiempo con mando»).
+
+- **Quién mide.** Un medidor por proceso en el main (`src/main/controllerActivity/`), independiente del overlay: sigue las sesiones **propias** abiertas de este PC (de juego y de emulador; los cronómetros son del dispositivo `web` y no se miden), mirando la base tras cada transacción que toca `sessions`. Con alguna abierta, lee los mandos con SDL (`gamepad.ts`, `sdlPadReader`) cada 500 ms; sin ninguna, no hay temporizador ni lectura.
+- **Qué cuenta.** Intervalos de 10 s: uno cuenta entero si algún muestreo vio un botón pulsado, un botón que cambió desde el muestreo anterior, o un eje (stick o gatillo) por encima de una zona muerta de 0,3. La deriva de un stick en reposo queda por debajo. «Teclado y ratón» es el resto de la sesión: tiempo **sin** actividad de mando, no una medida del teclado.
+- **Cuándo se escribe.** Al cerrar la sesión, en la misma escritura que `endedAt` y `durationSec`: todos los cierres pasan por `closeOwnSession` (Stop, watcher, estados que cierran, salida de la app, reconciliación al arrancar), que pregunta al medidor (`QueryContext.controllerTime`) y acota el valor a `[0, durationSec]`. Por la puerta única de escritura, con el reloj del dueño.
+- **Cuándo queda `null`.** Si SDL no carga en este PC; si el medidor falla (nunca impide cerrar); si la sesión no se siguió desde su inicio (se empezó a seguir más de 60 s después de `startedAt`: la app se cerró o murió a mitad y al volver la adoptó o la cerró en su último latido, §10.4). Lo acumulado vive en memoria y se pierde con el proceso: mejor «sin dato» que un número a medias. Tampoco lo escriben el barrido de abandonadas del hub ni los e2e. Sin mandos conectados el dato es `0`.
+- **Consumo.** @kmamal/sdl sondea con un temporizador de ~1 ms mientras cualquiera de sus emisores tenga un oyente. El medidor no pone oyentes (lee el estado, que sondea al leerse), y el overlay quita los suyos, también los de enchufe y desenchufe, al acabar el juego; antes se quedaban puestos tras el primer juego y el sondeo rápido seguía con la app en reposo.
+- **Dónde se ve.** Stats › Overview › When you played («Controller or keyboard», responde a Year y Device; muestra mínima de 3 sesiones con el dato), una fila «Controller time» en Compare cuando los dos años tienen el dato, la ficha («Mostly on controller: 82 %» con 3 sesiones con el dato) y un icono de mando en el diario en las sesiones con más de la mitad con mando. El cálculo está en `shared/domain/insights/controllerShare.ts`; el DTO de Stats lleva por partida `controllerSeconds` y `controllerMeasuredSeconds` (la duración de las sesiones con el dato, su muestra). La PWA no lo enseña.
+- **Sin probar con hardware** en el momento de escribirlo: el medidor está probado con un lector simulado.
+
 ---
 
 ## §11. Instalaciones por dispositivo
@@ -1121,6 +1152,8 @@ Lo que cambia es cómo: la PWA es un cliente del hub. Lee el estado del inquilin
 
 `/api/v2/*`, detrás de Access. El `TenantHub` ejecuta las funciones de `src/shared/domain` (§15.2) sobre sus filas. No hay consultas reimplementadas (F-26): los tests de paridad dejan de existir porque ya no hay dos implementaciones que comparar.
 
+Las lecturas del móvil copian campo a campo lo que la PWA pinta (`hub/worker/src/web/reads.ts`): una columna nueva del escritorio no llega a la PWA hasta que se añade ahí. Es el caso de `sessions.controllerSec` (§10.9), que el móvil no enseña.
+
 ### §13.3 Escrituras
 
 | Acción                        | Hoy                                    | 2.0                                                                                                                                 |
@@ -1220,6 +1253,8 @@ Fases de arranque:
 7. Actualizador.
 
 Cada fase declara de qué depende. El watcher puede arrancar antes del primer sync sin riesgo porque solo decide sobre sesiones propias (§10.4), pero se coloca después para que la primera foto sea buena.
+
+El medidor de tiempo con mando (`controllerActivity/`, §10.9) se engancha a la base justo antes de arrancar el watcher, para ver las sesiones que adopte su primer sondeo; se suelta en `before-quit` después de cerrar las sesiones, que le piden sus segundos. No arranca en los e2e.
 
 ### §15.2 Dominio compartido (D-12)
 
@@ -1335,6 +1370,7 @@ Los nombres de componente son los de la 1.7.3 y sirven de orientación: el redis
 | `SavesSection` (versiones)  | Cada versión muestra su dispositivo (ya lo hace) y, si se conoce, de cuál desciende                                     | §12.3   |
 | Diálogo de restaurar        | Casilla "dejar la carpeta exactamente como en la copia", desmarcada                                                     | D-20    |
 | `AchievementsSection`       | Nada visible: la fecha mostrada pasa a ser la más temprana entre PCs                                                    | F-35    |
+| `MetricsRow`                | Bajo las cifras, «Mostly on controller: 82%» (o «on keyboard and mouse») con 3 sesiones medidas para el mando           | §10.9   |
 
 #### Editar y añadir juego
 
@@ -1350,6 +1386,7 @@ Los nombres de componente son los de la 1.7.3 y sirven de orientación: el redis
 | Dónde             | Qué se añade o cambia                                                      | Por qué |
 | ----------------- | -------------------------------------------------------------------------- | ------- |
 | Fila de sesión    | Dispositivo en el que se jugó                                              | §7.4    |
+| Fila de sesión    | Icono de mando si más de la mitad de la sesión fue con mando               | §10.9   |
 | Bandeja "Pending" | Las sesiones de emulador de otros PCs también aparecen, con su dispositivo | §10     |
 | Filtros           | Opcional: filtrar por dispositivo. No es necesario para la 2.0             | —       |
 
@@ -1363,6 +1400,8 @@ Los nombres de componente son los de la 1.7.3 y sirven de orientación: el redis
 #### Estadísticas
 
 Nada obligatorio. Las horas de dos PCs ya suman en los totales. Un desglose por dispositivo sería una función nueva y queda fuera.
+
+Añadido con el esquema 2 (§10.9): «Controller or keyboard» en Overview › When you played y la fila «Controller time» en Compare, solo con sesiones medidas para el mando.
 
 #### Ajustes
 
@@ -2119,7 +2158,7 @@ Hecha en la rama `v2`. Solo está desplegado el hub de desarrollo (§20.4.2). La
 
 **Decisiones de esta fase:**
 
-- **Migración única.** Las columnas nuevas de `local_sync_state` (hub, época, versión de esquema sincronizada, bloqueo, código de error) entran en la migración inicial, que se regeneró, como dice la regla de "una sola migración hasta publicar". Una base 2.0 de desarrollo creada antes se rehace con `npm run dev:v2:seed -- --force`.
+- **Migración única.** Las columnas nuevas de `local_sync_state` (hub, época, versión de esquema sincronizada, bloqueo, código de error) entran en la migración inicial, que se regeneró, como decía la regla de "una sola migración hasta publicar" (vigente hasta que hubo bases 2.0 instaladas; desde el 2026-11-24 cada cambio es una migración incremental, §8.7.1). Una base 2.0 de desarrollo creada antes se rehace con `npm run dev:v2:seed -- --force`.
 - **Id corto en caliente.** Al emparejar, el id corto que asigna el hub se aplica sin reiniciar (`HybridClock.setDev`).
 - **Relojes del barrido.** Un reloj firmado con `000000` solo se acepta en una subida si el hub ya lo tiene guardado en esa misma celda. Así un PC puede reenviar sin bloquearse una fila que tocó el barrido de sesiones (fase 4), y nadie puede inventar uno.
 - **Concesiones.** Una concesión terminada, con éxito o con fallo, sigue ocupando su trabajo hasta que caduca. Así otro PC que aún no ha bajado el resultado no vuelve a pagarlo. El cliente debe pedir un plazo largo (horas) para `memory` y `curiosities`.

@@ -41,6 +41,35 @@ describe('getStatsInsights', () => {
     assert.deepEqual(insights.achievements, []);
   });
 
+  it('tiempo con mando: solo de las cerradas que lo midieron, con su muestra (§10.9)', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Hades' });
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId });
+    const closed = (start: Date, h: number, controllerSec: number | null): void => {
+      seedSession(fx.ctx, {
+        playthroughId,
+        startedAt: start,
+        endedAt: new Date(start.getTime() + hours(h)),
+        controllerSec,
+      });
+    };
+    closed(day(1), 2, 5400); // 1,5 h de 2 con mando
+    closed(day(2), 1, 0); // medida, sin mando
+    closed(day(3), 3, null); // anterior al dato: fuera de la muestra
+    seedSession(fx.ctx, { playthroughId, startedAt: day(4), endedAt: null }); // abierta
+    seedSession(fx.ctx, {
+      playthroughId,
+      startedAt: day(-400),
+      endedAt: new Date(day(-400).getTime() + hours(3)),
+      source: 'legacy_manual',
+      datePrecision: 'month',
+    });
+
+    const [playthrough] = getStatsInsights(fx.ctx).games[0]!.playthroughs;
+    assert.equal(playthrough!.measuredSeconds, 6 * 3600);
+    assert.equal(playthrough!.controllerSeconds, 5400);
+    assert.equal(playthrough!.controllerMeasuredSeconds, 3 * 3600);
+  });
+
   it('separa horas medidas, importadas y manuales, con los estados y el gasto', () => {
     const gameId = seedGame(fx.ctx, {
       title: 'Celeste',

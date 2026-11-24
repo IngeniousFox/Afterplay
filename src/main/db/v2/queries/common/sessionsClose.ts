@@ -40,6 +40,29 @@ import type { QueryContext } from './context';
 //   evento de estado se registra igual). Cualquier otro error (SQLite, un
 //   fallo de programación) se propaga siempre.
 
+/**
+ * Los segundos con mando de una sesión que se cierra (§10.9), acotados a
+ * [0, durationSec], o null si no se midieron. Un fallo del medidor no impide
+ * cerrar: la sesión se cierra sin el dato.
+ */
+function measuredControllerSec(
+  ctx: QueryContext,
+  row: SessionRow,
+  endedAt: Date,
+  durationSec: number,
+): number | null {
+  if (!ctx.controllerTime) return null;
+  let seconds: number | null;
+  try {
+    seconds = ctx.controllerTime.secondsFor({ id: row.id, startedAt: row.startedAt }, endedAt);
+  } catch (error) {
+    console.warn(`[sessions] no pude medir el mando de ${row.id}:`, error);
+    return null;
+  }
+  if (seconds === null || !Number.isFinite(seconds)) return null;
+  return Math.min(durationSec, Math.max(0, Math.round(seconds)));
+}
+
 /** Duración en segundos, nunca negativa, redondeada (copia de la 1.x: `sessionDuration.ts`). */
 export const computeDurationSec = (startedAt: Date, endedAt: Date): number =>
   Math.max(0, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000));
@@ -90,10 +113,18 @@ export function closeOwnSession(
     if (input.endedAt.getTime() < row.startedAt.getTime()) {
       return { status: 'ends_before_start', session: row };
     }
+    const durationSec = computeDurationSec(row.startedAt, input.endedAt);
+    // Solo el dueño mide (§10.9): un cronómetro ajeno parado aquí no se midió aquí.
+    const controllerSec =
+      row.deviceId === ctx.deviceId
+        ? measuredControllerSec(ctx, row, input.endedAt, durationSec)
+        : null;
     ctx.store.patch('sessions', sessionId, {
       endedAt: input.endedAt,
-      durationSec: computeDurationSec(row.startedAt, input.endedAt),
+      durationSec,
       closedBy: input.closedBy,
+      // Null = sin medir: no se escribe y la columna se queda con su BOTTOM.
+      ...(controllerSec === null ? {} : { controllerSec }),
     });
     const closed = readSession(ctx, sessionId);
     if (!closed) throw new Error(`sessions: la fila ${sessionId} desapareció al cerrarla`);

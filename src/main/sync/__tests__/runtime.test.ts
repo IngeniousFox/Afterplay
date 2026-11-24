@@ -23,6 +23,7 @@ import {
   type SyncCredentialsStore,
   type SyncRuntimeDeps,
 } from '../runtime';
+import { APP_SCHEMA_VERSION } from '../../db/v2/schemaVersion';
 import { readSyncState } from '../state';
 import { FakeHub } from './fakeHub';
 
@@ -355,7 +356,7 @@ describe('emparejar', () => {
       deviceId: s.fx.local.deviceId,
       deviceName: 'PC de prueba',
       protocolVersion: 1,
-      schemaVersion: 1,
+      schemaVersion: APP_SCHEMA_VERSION,
     });
     assert.deepEqual(s.credentials.value, { hubUrl: 'https://hub.example', token: TOKEN });
     // applyEnrollment: el id corto del hub sustituye al sorteado, en la base y en el reloj.
@@ -880,7 +881,7 @@ describe('secreto de alta (migración, §19.3.1)', () => {
       deviceId: s.fx.local.deviceId,
       deviceName: 'PC de prueba',
       protocolVersion: 1,
-      schemaVersion: 1,
+      schemaVersion: APP_SCHEMA_VERSION,
     });
     assert.deepEqual(s.credentials.value, { hubUrl: 'https://hub.example', token: TOKEN });
     assert.equal(readSyncState(s.fx.local.db).shortDeviceId, 'abc123');

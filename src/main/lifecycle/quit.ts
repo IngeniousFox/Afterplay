@@ -72,6 +72,10 @@ export const registerQuitLifecycle = (): void => {
     closeAchievementOverlay();
     // Y la del overlay in-game igual (§5.7) — además suelta atajo y mando.
     destroyOverlay();
+    // El medidor de tiempo con mando, DESPUÉS de cerrar las sesiones (que le
+    // piden sus segundos): suelta su oyente y los mandos.
+    appState.stopControllerMeter?.();
+    appState.stopControllerMeter = null;
     stopEmuWatcher();
     stopRaLivePoll();
     stopSteamLivePoll();

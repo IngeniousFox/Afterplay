@@ -1,5 +1,6 @@
 import {
   Flame,
+  Gamepad2,
   Hourglass,
   Medal,
   Monitor,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { mostlyOnController } from '../../../../shared/domain/insights/controllerShare';
 import type { Moment } from '../../../../shared/memory/moments';
 import type { SessionWithGame } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
@@ -167,6 +169,17 @@ export const SessionRow = ({
               <span className="inline-flex items-center gap-1">
                 <Monitor aria-hidden size={12} className="flex-none" />
                 {device.deviceTag}
+              </span>
+            )}
+            {/* Más de la mitad con mando (§10.9): un icono discreto, con su
+                texto para lectores y al pasar el ratón. */}
+            {mostlyOnController(session) && (
+              <span
+                className="afterplay-session-controller inline-flex items-center text-dust"
+                title="Mostly on controller"
+              >
+                <Gamepad2 aria-hidden size={13} className="flex-none" />
+                <span className="sr-only">Mostly on controller</span>
               </span>
             )}
           </div>

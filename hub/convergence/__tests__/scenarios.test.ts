@@ -22,6 +22,7 @@ import {
   visibleSessions,
 } from '../actions';
 import { FUTURE_COLUMN, FUTURE_TABLE, futureHubTables } from '../futureHub';
+import { APP_SCHEMA_VERSION } from '../../../src/main/db/v2/schemaVersion';
 import {
   DAY_MS,
   HOUR_MS,
@@ -31,6 +32,9 @@ import {
   convergenceProblems,
   version,
 } from '../harness';
+
+/** Un esquema por delante de este build: el de un dispositivo «nuevo» simulado. */
+const FUTURE_SCHEMA = APP_SCHEMA_VERSION + 1;
 
 // Escenarios de aceptación de §17.3 que corresponden a la fase 3 (sync y hub).
 // Cada uno monta un hub real y clientes reales (ver `harness.ts`); el
@@ -289,18 +293,18 @@ describe('E-06: A borra un juego; B, offline, le añade una sesión', () => {
 });
 
 describe('E-14: B tiene una versión anterior de la app (esquema menor)', () => {
-  // QUÉ CUBRE: el hub está en el esquema 2 (columna `games.futureNote` y tabla
+  // QUÉ CUBRE: el hub está en el esquema FUTURE_SCHEMA (columna `games.futureNote` y tabla
   // `future_things` que los clientes de este build no tienen) y un dispositivo
   // "nuevo" (RawDevice, solo protocolo) las usa. Los clientes REALES A y B,
-  // con el esquema 1 de este build, hacen de "versión anterior".
+  // con el esquema de este build, hacen de "versión anterior".
   // QUÉ NO CUBRE: el cliente no tiene seam para inyectar formas de tabla
   // (`syncTables` sale del registro), así que no hay un cliente real con DOS
   // formas distintas; el lado "nuevo" es un emisor de filas en tránsito.
   it('sincroniza lo que entiende y no pierde ni corrompe lo que no', async () => {
-    const w = start({ hub: { tables: futureHubTables(), maxSchema: 2 } });
+    const w = start({ hub: { tables: futureHubTables(), maxSchema: FUTURE_SCHEMA } });
     const a = await w.addClient('a');
     const b = await w.addClient('b');
-    const fresh = new RawDevice(w, 'nuevo', 2);
+    const fresh = new RawDevice(w, 'nuevo', FUTURE_SCHEMA);
     await fresh.enroll();
 
     const id = addGame(a, 20007, { title: 'Juego compartido' });
@@ -379,10 +383,113 @@ describe('E-14: B tiene una versión anterior de la app (esquema menor)', () => 
     assert.equal(detail(a, id)?.notes, 'notas de B, versión anterior');
     assert.deepEqual(convergenceProblems(w), [], 'las columnas que B entiende convergen');
     // La app se actualiza a la versión del hub: vuelve a bajar todo desde cero (§8.7).
-    b.upgrade(2);
+    b.upgrade(FUTURE_SCHEMA);
     const upgraded = await b.syncOk();
     assert.equal(upgraded.reset, 'schema_changed');
     assert.equal(upgraded.applied, 0, 'la fusión es idempotente: no cambia nada');
+    assert.deepEqual(convergenceProblems(w), []);
+  });
+});
+
+describe('sessions.controllerSec con un PC sin actualizar (esquema 1) y uno nuevo (§8.7)', () => {
+  // QUÉ CUBRE: el primer cambio de esquema real. El hub y A van en el esquema
+  // de este build (con `sessions.controllerSec`); el PC «viejo» habla el
+  // protocolo con el esquema 1 y manda sus sesiones SIN la columna, como lo
+  // haría la app anterior (RawDevice: ver E-14 para por qué no es un cliente
+  // real con otra forma de tabla).
+  it('el hub conserva el dato que el viejo no conoce, y lo del viejo llega sin dato', async () => {
+    assert.equal(APP_SCHEMA_VERSION, 2, 'este escenario es el del paso del esquema 1 al 2');
+    const w = start();
+    const a = await w.addClient('a');
+    const old = new RawDevice(w, 'viejo', 1);
+    await old.enroll();
+
+    // A juega y su medidor guarda el tiempo con mando al cerrar (§10.9).
+    const gameId = addGame(a, 20011, { title: 'Con mando' });
+    const sessionId = play(w, a, gameId, 30) as string;
+    a.ctx.store.patch('sessions', sessionId, { controllerSec: 1500 });
+    await a.syncOk();
+    assert.equal(w.hubRaw('sessions', sessionId)?.controllerSec, 1500);
+
+    // El viejo baja la sesión (el hub se la da entera) y la sube con una nota
+    // nueva y SOLO las columnas que conoce.
+    w.advance(MINUTE_MS);
+    const pulled = (await old.pull()).rows.find(
+      (row) => row.table === 'sessions' && row.id === sessionId,
+    );
+    assert.ok(pulled);
+    const knownFields = { ...pulled.fields };
+    const knownClocks = { ...pulled.clocks };
+    delete knownFields.controllerSec;
+    delete knownClocks.controllerSec;
+    const noteClock = old.tick();
+    const edited = await old.push([
+      {
+        ...pulled,
+        fields: { ...knownFields, note: 'nota desde el PC viejo' },
+        clocks: { ...knownClocks, note: noteClock },
+      },
+    ]);
+    assert.deepEqual(edited.rejected, []);
+    const hubRow = w.hubRaw('sessions', sessionId);
+    assert.equal(hubRow?.note, 'nota desde el PC viejo');
+    assert.equal(hubRow?.controllerSec, 1500, 'el hub conserva la columna que el viejo no manda');
+
+    // Una sesión que nace en el viejo: sin la columna. En el hub, null con BOTTOM.
+    const own = 'sesion-del-viejo';
+    const created = old.tick();
+    const fields = {
+      playthroughId: pulled.fields.playthroughId,
+      deviceId: 'raw-viejo',
+      startedBy: 'watcher',
+      source: 'measured',
+      startedAt: w.hubTime.now - 20 * MINUTE_MS,
+      endedAt: w.hubTime.now,
+      durationSec: 1200,
+      datePrecision: 'datetime',
+      closedBy: 'owner',
+    };
+    const born = await old.push([
+      {
+        table: 'sessions',
+        id: own,
+        created,
+        deleted: null,
+        fields,
+        clocks: Object.fromEntries(Object.keys(fields).map((column) => [column, created])),
+      },
+    ]);
+    assert.deepEqual(born.rejected, []);
+    assert.equal(w.hubRaw('sessions', own)?.controllerSec, null);
+    assert.equal(JSON.parse(String(w.hubRaw('sessions', own)?.syncFields)).controllerSec, BOTTOM);
+
+    // A converge con todo: su dato, la nota del viejo y la sesión sin dato.
+    await a.syncOk();
+    const mine = a.local.db.$client
+      .prepare('SELECT note, controllerSec FROM sessions WHERE id = ?')
+      .get(sessionId);
+    assert.deepEqual({ ...mine }, { note: 'nota desde el PC viejo', controllerSec: 1500 });
+    const theirs = a.local.db.$client
+      .prepare('SELECT durationSec, controllerSec FROM sessions WHERE id = ?')
+      .get(own);
+    assert.deepEqual({ ...theirs }, { durationSec: 1200, controllerSec: null });
+    assert.deepEqual(convergenceProblems(w), []);
+
+    // Si el viejo se actualiza más tarde, su dato real gana al BOTTOM del hub.
+    w.advance(MINUTE_MS);
+    const measured = old.tick();
+    await old.push([
+      {
+        table: 'sessions',
+        id: own,
+        created,
+        deleted: null,
+        fields: { controllerSec: 600 },
+        clocks: { controllerSec: measured },
+      },
+    ]);
+    assert.equal(w.hubRaw('sessions', own)?.controllerSec, 600);
+    await a.syncOk();
     assert.deepEqual(convergenceProblems(w), []);
   });
 });

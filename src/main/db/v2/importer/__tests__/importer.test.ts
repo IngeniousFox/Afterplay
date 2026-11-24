@@ -298,7 +298,10 @@ describe('importador 1.x → 2.0: reglas', () => {
     }
     // Las columnas sin origen llevan BOTTOM; las demás, el reloj de la fila.
     const session = rows(target, 'sessions')[0];
-    assert.deepEqual(Object.keys(JSON.parse(String(session.syncFields))), ['closedBy']);
+    assert.deepEqual(Object.keys(JSON.parse(String(session.syncFields))), [
+      'closedBy',
+      'controllerSec',
+    ]);
     const game = row(target, 'games', gameIdForIgdb(100)) as Raw;
     assert.equal(game.syncFields, '{}');
   });

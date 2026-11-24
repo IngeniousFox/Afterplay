@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { count, rawRow } from '../../../__tests__/helpers';
 import { StoreError, type WriteStore } from '../../../store';
-import type { QueryContext } from '../context';
+import { BOTTOM } from '../../../../../../shared/sync/clock';
+import type { ControllerTimeSource, QueryContext } from '../context';
 import { closeOpenOwnSessions, closeOwnSession, computeDurationSec } from '../sessionsClose';
 import {
   asOtherDevice,
@@ -184,5 +185,90 @@ describe('closeOpenOwnSessions', () => {
       () => closeOpenOwnSessions(ctx, playthroughId, { endedAt: at(hours(1)), closedBy: 'user' }),
       TypeError,
     );
+  });
+});
+
+describe('closeOwnSession: tiempo con mando (§10.9)', () => {
+  const withMeter = (secondsFor: ControllerTimeSource['secondsFor']): QueryContext => ({
+    ...fx.ctx,
+    controllerTime: { secondsFor },
+  });
+  const clocks = (id: string): Record<string, string> =>
+    JSON.parse(String(rawRow(fx.local, 'sessions', id)?.syncFields)) as Record<string, string>;
+
+  it('guarda lo medido al cerrar, en la misma escritura', () => {
+    const id = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    const asked: { id: string; startedAt: number; endedAt: number }[] = [];
+    const ctx = withMeter((session, endedAt) => {
+      asked.push({
+        id: session.id,
+        startedAt: session.startedAt.getTime(),
+        endedAt: endedAt.getTime(),
+      });
+      return 1234.4;
+    });
+    const result = closeOwnSession(ctx, id, { endedAt: at(hours(1)), closedBy: 'owner' });
+    assert.equal(result.status, 'closed');
+    assert.deepEqual(asked, [{ id, startedAt: at(0).getTime(), endedAt: at(hours(1)).getTime() }]);
+    assert.equal(rawRow(fx.local, 'sessions', id)?.controllerSec, 1234);
+    // Con el reloj del cierre, como `durationSec`.
+    assert.equal(clocks(id).controllerSec, clocks(id).durationSec);
+  });
+
+  it('nunca pasa de la duración ni baja de cero', () => {
+    const long = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    closeOwnSession(
+      withMeter(() => 99_999),
+      long,
+      { endedAt: at(600_000), closedBy: 'owner' },
+    );
+    assert.equal(rawRow(fx.local, 'sessions', long)?.controllerSec, 600);
+    const negative = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    closeOwnSession(
+      withMeter(() => -5),
+      negative,
+      { endedAt: at(600_000), closedBy: 'owner' },
+    );
+    assert.equal(rawRow(fx.local, 'sessions', negative)?.controllerSec, 0);
+  });
+
+  it('sin medida (null) la columna se queda sin escribir, con su reloj BOTTOM', () => {
+    const id = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    closeOwnSession(
+      withMeter(() => null),
+      id,
+      { endedAt: at(hours(1)), closedBy: 'owner' },
+    );
+    assert.equal(rawRow(fx.local, 'sessions', id)?.controllerSec, null);
+    assert.equal(clocks(id).controllerSec, BOTTOM);
+  });
+
+  it('sin medidor (tests, hub, importador) tampoco se escribe', () => {
+    const id = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    closeOwnSession(fx.ctx, id, { endedAt: at(hours(1)), closedBy: 'owner' });
+    assert.equal(rawRow(fx.local, 'sessions', id)?.controllerSec, null);
+  });
+
+  it('un medidor que falla no impide cerrar', () => {
+    const id = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: null });
+    const ctx = withMeter(() => {
+      throw new Error('mando roto');
+    });
+    const result = closeOwnSession(ctx, id, { endedAt: at(hours(1)), closedBy: 'owner' });
+    assert.equal(result.status, 'closed');
+    assert.equal(rawRow(fx.local, 'sessions', id)?.durationSec, 3600);
+    assert.equal(rawRow(fx.local, 'sessions', id)?.controllerSec, null);
+  });
+
+  it('una ya cerrada no pregunta ni se recalcula', () => {
+    const id = seedSession(fx.ctx, { playthroughId, startedAt: at(0), endedAt: at(hours(1)) });
+    let asked = 0;
+    const ctx = withMeter(() => {
+      asked += 1;
+      return 60;
+    });
+    closeOwnSession(ctx, id, { endedAt: at(hours(2)), closedBy: 'owner' });
+    assert.equal(asked, 0);
+    assert.equal(rawRow(fx.local, 'sessions', id)?.controllerSec, null);
   });
 });

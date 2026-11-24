@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { hostname, homedir } from 'node:os';
 import { join } from 'node:path';
+import { appControllerTime } from '../../controllerActivity/appMeter';
 import { isDevProfile } from '../../lib/devProfileRules';
 import { isE2E } from '../../lib/e2e';
 import { getMachineId, listLegacySaveLocationOverrides } from '../../saves/machine';
@@ -43,6 +44,9 @@ export function initAppDb(options: { readonly fresh?: boolean } = {}): ImportRep
     },
     allowImport: isDevProfile() || isE2E(),
     freshDatabase: options.fresh === true,
+    // §10.9: el cierre de una sesión propia pregunta al medidor. En los e2e no
+    // se mide (sin SDL ni mandos): sus sesiones se cierran sin el dato.
+    controllerTime: isE2E() ? undefined : appControllerTime,
   });
   current = { local: opened.local, ctx: opened.ctx };
   if (opened.imported) importSaveRestoreTargets(opened.ctx);

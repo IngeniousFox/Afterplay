@@ -3,7 +3,8 @@ import { electronApp, optimizer } from '@electron-toolkit/utils';
 import { app, dialog, Menu } from 'electron';
 import { initCredentials } from '../config/credentials';
 import { runDailyBackup } from '../db/dailyBackup';
-import { appLocalDb, initAppDb } from '../db/v2/appDb';
+import { startControllerMeter } from '../controllerActivity/appMeter';
+import { appCtx, appLocalDb, initAppDb } from '../db/v2/appDb';
 import { isDevProfile } from '../lib/devProfileRules';
 import { isE2E } from '../lib/e2e';
 import { cutoverNeeded } from '../migration/cutoverProgress';
@@ -274,6 +275,13 @@ function startWatchers(): void {
     },
   );
   appState.watcher = watcher;
+  // El medidor de tiempo con mando (§10.9) sigue las sesiones propias abiertas
+  // desde la base, no desde el watcher: así ve también las del botón Play y
+  // las de emulador. Antes de `start()`, para que vea las que el primer
+  // sondeo adopte. En E2E no se mide.
+  if (!isE2E() && !appState.stopControllerMeter) {
+    appState.stopControllerMeter = startControllerMeter(appLocalDb().store, appCtx());
+  }
   watcher.start();
   // La guarda de "no restaurar una partida con el juego abierto"
   // (PARTIDAS-GUARDADAS.md §10bis.3) pregunta por aquí — el watcher ya sabe

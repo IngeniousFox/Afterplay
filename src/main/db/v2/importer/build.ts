@@ -814,8 +814,9 @@ export function buildImportPlan(data: LegacyData, options: BuildOptions): Import
           lastSeenAt: s.lastHeartbeatAt,
           note: s.note,
         },
-        // La 1.x no sabe quién cerró una sesión: null no es "abierta".
-        ['closedBy'],
+        // La 1.x no sabe quién cerró una sesión: null no es "abierta". Ni
+        // midió el mando: `controllerSec` null = no medido (esquema 2).
+        ['closedBy', 'controllerSec'],
         sessionClocks.get(legacyId) as Clock,
       ),
     );

@@ -12,6 +12,7 @@ import { consistency } from '../../../../../shared/domain/insights/consistency';
 import { focus } from '../../../../../shared/domain/insights/focus';
 import { sessionHourGrid, unlockHourGrid } from '../../../../../shared/domain/insights/hourGrid';
 import { biggestDays } from '../../../../../shared/domain/insights/dh/records';
+import { controllerShareOf } from '../../../../../shared/domain/insights/controllerShare';
 import type { SessionWithGame } from '../../../../../shared/types';
 import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
@@ -32,6 +33,7 @@ import { A1SessionHourMap } from '../cards/A1SessionHourMap';
 import { A3FocusWeeks } from '../cards/A3FocusWeeks';
 import { A5Consistency } from '../cards/A5Consistency';
 import { A8AchievementClock } from '../cards/A8AchievementClock';
+import { ControllerOrKeyboard } from '../cards/ControllerOrKeyboard';
 import { H5MemorableDays } from '../cards/H5MemorableDays';
 import {
   closedMeasuredSessions,
@@ -65,6 +67,8 @@ import { ChapterRow, ChapterSection } from './ChapterSection';
 //   3. La otra rejilla (A1, o A8) · A3 «¿Monógamo o picoteador?» sin caja [hecho]
 //   4. Horas por mes + día de la semana                   [hecho]
 //   5. A5 «Constancia, sin culpa» sin caja · duración de sesión [hecho]
+//   5b. «Controller or keyboard»: el reparto con mando del periodo, solo de
+//      las sesiones que tienen el dato (esquema 2, §10.9) [hecho]
 //   6. H5 «Días para el recuerdo», sin caja y con portadas [hecho]
 //   7. Enlace «More detail in Sessions»                   [hecho, siempre el último]
 //
@@ -155,6 +159,7 @@ export const WhenYouPlayedChapter = ({
       h5,
       h5Days: memorableDays(h5, rows),
       secondsByGame: secondsByGame(rows, periodYear),
+      controller: controllerShareOf(rows, periodYear),
     };
   }, [allSessions, deviceId, periodYear, today]);
 
@@ -203,6 +208,7 @@ export const WhenYouPlayedChapter = ({
     a5: sessionModel?.consistency.sample.enough ?? false,
     a3: sessionModel?.focus.sample.enough ?? false,
     h5: sessionModel?.h5.enough ?? false,
+    controller: sessionModel?.controller.sample.enough ?? false,
   };
 
   // La pieza principal: el reloj de logros (desde 2012) si tiene muestra en el
@@ -257,6 +263,10 @@ export const WhenYouPlayedChapter = ({
     />
   );
 
+  const controller = sessionModel && (
+    <ControllerOrKeyboard sessions={sessionModel.rows} year={year} games={games} />
+  );
+
   const lines: { id: string; title: string; text: string }[] = [];
   if (!presence.heatmap)
     lines.push({
@@ -289,6 +299,7 @@ export const WhenYouPlayedChapter = ({
       ['a5', !ready.a5 && a5],
       ['a3', !ready.a3 && a3],
       ['h5', !ready.h5 && h5],
+      ['controller', !ready.controller && controller],
     ] as const
   ).filter(([, card]) => Boolean(card));
 
@@ -334,6 +345,8 @@ export const WhenYouPlayedChapter = ({
           />
         )}
       </PairRow>
+      {/* 5b. Con mando o con teclado */}
+      {ready.controller && controller}
       {/* 6. H5, sin caja y con portadas */}
       {ready.h5 && h5}
       {(lines.length > 0 || shortCards.length > 0) && (

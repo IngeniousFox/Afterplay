@@ -163,6 +163,33 @@ describe('migración aditiva al abrir', () => {
     assert.equal(pullAll(reopened)[0].fields.notes, 'nuevas');
   });
 
+  it('esquema 2: un hub con sesiones del esquema 1 gana controllerSec y admite clientes 1 y 2', () => {
+    const test = makeHub();
+    push(
+      test.hub,
+      wire({
+        table: 'sessions',
+        id: 's1',
+        at: clockAt(1, A),
+        fields: { deviceId: 'pc-a', startedBy: 'watcher', startedAt: T0, durationSec: 3600 },
+      }),
+    );
+    // El hub desplegado con la app anterior no tenía la columna.
+    test.storage.exec(`ALTER TABLE sessions DROP COLUMN controllerSec`);
+    test.storage.exec(`DELETE FROM tenant_meta WHERE k = 'schemaStamp'`);
+
+    const reopened = new TenantHub(test.storage, () => T0, { tenantId: 'tenant1' });
+    const [row] = pullAll(reopened);
+    assert.equal(row.fields.durationSec, 3600);
+    assert.equal(row.fields.controllerSec, null);
+    assert.equal(row.clocks.controllerSec, BOTTOM);
+    for (const schemaVersion of [1, 2]) {
+      const status = reopened.status({ ...VERSION, schemaVersion });
+      assert.equal(status.minSchema, 1);
+      assert.equal(status.maxSchema, 2);
+    }
+  });
+
   it('crea una tabla que falta sin tocar las demás', () => {
     const test = makeHub();
     push(test.hub, wire({ id: 'g1', at: clockAt(1, A), fields: { title: 'x' } }));

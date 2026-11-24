@@ -21,6 +21,9 @@ export const appState: {
   // memories/detect.ts) — el intervalo corto es solo para no perder el cambio
   // de día por mucho que la app viva en la bandeja.
   memoriesTimer: ReturnType<typeof setInterval> | null;
+  // Suelta el medidor de tiempo con mando (AFTERPLAY-2.0.md §10.9): su
+  // oyente de la base y la lectura de mandos. Null en E2E y antes de arrancar.
+  stopControllerMeter: (() => void) | null;
 } = {
   watcher: null,
   scanWatcher: null,
@@ -28,4 +31,5 @@ export const appState: {
   syncRuntime: null,
   networkWatch: null,
   memoriesTimer: null,
+  stopControllerMeter: null,
 };

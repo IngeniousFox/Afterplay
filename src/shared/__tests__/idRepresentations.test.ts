@@ -514,6 +514,7 @@ const gameDetailDto = <Id extends EntityIdLike>(id: (n: number) => Id): GameDeta
         // constructor genérico tiene que darlos para valer en las dos.
         deviceId: 'pc-a',
         closedBy: null,
+        controllerSec: null,
       },
     ],
     spend: 0,

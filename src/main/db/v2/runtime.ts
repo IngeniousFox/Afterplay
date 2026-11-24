@@ -4,7 +4,11 @@ import { openLocalDatabase, type LocalDatabase } from './connection';
 import { importLegacyDatabase, type ImportReport, type LegacyQueryViews } from './importer';
 import { LOCAL_DATABASE_FILE } from './importer/appData';
 import { copySourceConsistently, removeDatabaseFiles } from './importer/sourceCopy';
-import { createQueryContext, type QueryContext } from './queries/common/context';
+import {
+  createQueryContext,
+  type ControllerTimeSource,
+  type QueryContext,
+} from './queries/common/context';
 import { ensureThisDevice, type ThisDeviceInfo } from './queries/common/device';
 import { saveMaintenanceForeignWriteRule } from './queries/saves/maintenanceRule';
 import { markSaveReindexPending } from './queries/saves/postImport';
@@ -50,6 +54,8 @@ export interface OpenAppDatabaseOptions {
   readonly freshDatabase?: boolean;
   readonly now?: () => Date;
   readonly log?: (message: string) => void;
+  /** El medidor de tiempo con mando (§10.9) que usará el contexto. */
+  readonly controllerTime?: ControllerTimeSource;
 }
 
 export interface OpenedAppDatabase {
@@ -121,7 +127,7 @@ export function openAppDatabase(options: OpenAppDatabaseOptions): OpenedAppDatab
     migrationsFolder: options.migrationsFolder,
     foreignWriteRules: [saveMaintenanceForeignWriteRule, timerForeignWriteRule],
   });
-  const ctx = createQueryContext(local, { now });
+  const ctx = createQueryContext(local, { now, controllerTime: options.controllerTime });
   ensureThisDevice(ctx, { ...options.device, now: now() });
   // `save_backups` no se importa (§19.5): el índice se reindexa desde el bucket
   // en segundo plano cuando haya credenciales. El marcador es local y se deja
