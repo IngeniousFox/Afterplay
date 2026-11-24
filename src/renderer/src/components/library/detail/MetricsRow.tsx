@@ -1,4 +1,6 @@
-import type { LucideIcon } from 'lucide-react';
+import { Gamepad2, Keyboard, type LucideIcon } from 'lucide-react';
+import { useMemo } from 'react';
+import { controllerVerdictOf } from '../../../../../shared/domain/insights/controllerShare';
 import type { GameDetail } from '../../../../../shared/types';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { GREEN } from '../../../lib/colors';
@@ -135,6 +137,11 @@ export const MetricsRow = ({ game, liveSince }: MetricsRowProps): React.JSX.Elem
   const liveSeconds = useLiveTimer(liveSince);
   const liveMinutes = Math.floor(liveSeconds / 60);
   const sessionCount = game.iterations.reduce((sum, it) => sum + it.sessions.length, 0);
+  // Con mando o con teclado (§10.9): solo con 3 sesiones que lo midieron.
+  const controller = useMemo(
+    () => controllerVerdictOf(game.iterations.flatMap((iteration) => iteration.sessions)),
+    [game.iterations],
+  );
 
   return (
     <div className="flex flex-wrap gap-y-5">
@@ -148,6 +155,25 @@ export const MetricsRow = ({ game, liveSince }: MetricsRowProps): React.JSX.Elem
       <Figure label="Sessions" value={sessionCount} format={formatCount} />
       <Figure label="Spent" value={game.totalSpend} format={formatMoney} />
       <Figure label="Per hour" value={game.costPerHour} format={formatMoney} />
+      {/* Una línea propia bajo las cifras, de lado a lado. */}
+      {controller && (
+        <p
+          className="afterplay-detail-controller -mt-2 flex basis-full items-center gap-1.5 text-small text-dust"
+          title={`From ${controller.sessions} sessions measured for controller use. Keyboard and mouse is the time without controller activity.`}
+        >
+          {controller.mostly === 'controller' ? (
+            <Gamepad2 size={14} aria-hidden className="flex-none text-phosphor" />
+          ) : (
+            <Keyboard size={14} aria-hidden className="flex-none" />
+          )}
+          <span>
+            {`Mostly on ${controller.mostly === 'controller' ? 'controller' : 'keyboard and mouse'}: `}
+            <b className="font-semibold text-bone tabular-nums">
+              {Math.round(controller.share * 100)}%
+            </b>
+          </span>
+        </p>
+      )}
     </div>
   );
 };

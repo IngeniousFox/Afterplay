@@ -21,6 +21,7 @@ import {
   measuredGamesOfYear,
   topGamesOfYear,
   toYearInput,
+  controllerDumbbellRow,
 } from '../cards/compareAdapter';
 import { toInsightLibrary, toInsightPlaythroughs } from '../cards/whatsNextAdapter';
 import { ChapterRow } from '../chapters/ChapterSection';
@@ -129,8 +130,10 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
       gameItems,
       measuredA: measuredItems(yearA),
       measuredB: measuredItems(yearB),
+      // Con mando (§10.9): una fila más solo si los dos años tienen el dato.
+      controllerRow: controllerDumbbellRow(sessions, yearA, yearB),
     };
-  }, [base, pair, yearA, yearB, now]);
+  }, [base, pair, yearA, yearB, now, sessions]);
 
   return (
     <section
@@ -178,7 +181,11 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
           {/* La cara de cada año, arriba y sin caja */}
           <H1TopGames a={view.topA} b={view.topB} covers={base.covers} />
           <H1Differences result={view.result} />
-          <H1Metrics result={view.result} games={view.gameItems} />
+          <H1Metrics
+            result={view.result}
+            games={view.gameItems}
+            extraRows={view.controllerRow ? [view.controllerRow] : []}
+          />
           <ChapterRow layout="wide-narrow">
             <H1YearPhrases a={view.phrasesA} b={view.phrasesB} />
             <H1Heatmaps

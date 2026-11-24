@@ -139,7 +139,13 @@ export type SeedPlaythrough = {
 };
 
 export type SeedEvent = { type: SeedStateType; at: Date; precision?: SeedPrecision };
-export type SeedSession = { at: Date; hours: number; manual?: boolean };
+export type SeedSession = {
+  at: Date;
+  hours: number;
+  manual?: boolean;
+  /** Parte de la sesión con mando, de 0 a 1 (§10.9). Sin ella, sin medir (null). */
+  controllerShare?: number;
+};
 
 type SeedStateType = 'started' | 'completed' | 'dropped' | 'on_hold' | 'resting' | 'plan_to_play';
 type SeedPrecision = 'year' | 'month' | 'day' | 'datetime';
@@ -292,6 +298,9 @@ const seedDatabase = (
             startedAt: session.at,
             endedAt: new Date(session.at.getTime() + session.hours * 3_600_000),
             source: session.manual ? 'legacy_manual' : 'measured',
+            ...(session.controllerShare === undefined
+              ? {}
+              : { controllerSec: Math.round(session.hours * 3600 * session.controllerShare) }),
           });
           linkedSession = { id, playthroughId };
         }

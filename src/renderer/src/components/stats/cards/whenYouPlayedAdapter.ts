@@ -45,6 +45,8 @@ export type ChapterSessionRow = {
   durationSec: number | null;
   isManual: boolean;
   deviceId?: string | null;
+  /** Segundos con mando (§10.9); null o ausente = sin medir. */
+  controllerSec?: number | null;
 };
 
 /** Lo que el desglose necesita de un juego. */

@@ -6,8 +6,10 @@ import {
   type StatsInsights,
 } from '../../../../../../shared/domain/statsInsights';
 import { compareYears } from '../../../../../../shared/domain/insights/dh/yearMetrics';
+import type { ControllerSessionInput } from '../../../../../../shared/domain/insights/controllerShare';
 import type { GameListItem } from '../../../../../../shared/types';
 import {
+  controllerDumbbellRow,
   defaultYearPair,
   dumbbellRows,
   hoursByGameInYear,
@@ -184,5 +186,29 @@ describe('compareAdapter', () => {
   it('por defecto, el último año frente al anterior', () => {
     assert.deepEqual(defaultYearPair([2026, 2023, 2021]), [2023, 2026]);
     assert.equal(defaultYearPair([2026]), null);
+  });
+
+  it('la fila del tiempo con mando, solo si los dos años tienen el dato', () => {
+    const at = (year: number, controllerSec: number | null): ControllerSessionInput => ({
+      startedAt: new Date(year, 2, 1, 21),
+      durationSec: 3600,
+      controllerSec,
+    });
+    const both = [
+      ...[900, 900, 1800].map((c) => at(2026, c)),
+      ...[3600, 3600, 3600].map((c) => at(2027, c)),
+    ];
+    assert.deepEqual(controllerDumbbellRow(both, 2026, 2027), {
+      key: 'controllerShare',
+      label: 'Controller time',
+      basis: 'measured',
+      aText: '33%',
+      bText: '100%',
+      a: (3600 / 10800) * 100,
+      b: 100,
+    });
+    // 2025 no tiene el dato (anterior al esquema 2): no hay fila.
+    const old = [...both, at(2025, null), at(2025, null), at(2025, null)];
+    assert.equal(controllerDumbbellRow(old, 2025, 2026), null);
   });
 });

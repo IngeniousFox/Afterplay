@@ -12,6 +12,7 @@ export * from './consistency'; // A5
 export * from './eras'; // A6
 export * from './hookCurve'; // A7
 export * from './activityMonths'; // A9
+export * from './controllerShare'; // Controller or keyboard (§10.9)
 export * from './tagFingerprint'; // B1, B8
 export * from './critics'; // B2
 export * from './releaseDelay'; // B3

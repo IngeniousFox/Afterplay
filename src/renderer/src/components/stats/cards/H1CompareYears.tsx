@@ -15,7 +15,7 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
-import { dumbbellRows, missingMetrics, type YearTopGame } from './compareAdapter';
+import { dumbbellRows, missingMetrics, type DumbbellRow, type YearTopGame } from './compareAdapter';
 import { sentenceParts } from './whatsNextAdapter';
 
 // H1 · COMPARE TWO YEARS: las piezas de la pestaña Compare. Cada bloque es
@@ -127,20 +127,28 @@ export const H1Differences = ({ result }: { result: H1Result }): React.JSX.Eleme
 export const H1Metrics = ({
   result,
   games,
+  extraRows = [],
 }: {
   result: H1Result;
   /** Los juegos con horas en alguno de los dos años (el desglose). */
   games: readonly DrilldownItem[];
+  /** Filas que no son métricas de `compareYears` (el tiempo con mando, §10.9), ya con dato en los dos años. */
+  extraRows?: readonly DumbbellRow[];
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
-  const rows = dumbbellRows(result.metrics);
+  const rows = [...dumbbellRows(result.metrics), ...extraRows];
   const missing = missingMetrics(result.metrics);
   const numeric = result.metrics.filter(
     (metric) => metric.delta !== null && metric.a.available && metric.b.available,
   );
-  const up = numeric.filter((metric) => (metric.delta ?? 0) > 0).length;
-  const down = numeric.filter((metric) => (metric.delta ?? 0) < 0).length;
+  const extraMoves = extraRows.filter((row) => row.a !== null && row.b !== null);
+  const up =
+    numeric.filter((metric) => (metric.delta ?? 0) > 0).length +
+    extraMoves.filter((row) => (row.b ?? 0) > (row.a ?? 0)).length;
+  const down =
+    numeric.filter((metric) => (metric.delta ?? 0) < 0).length +
+    extraMoves.filter((row) => (row.b ?? 0) < (row.a ?? 0)).length;
 
   return (
     <InsightCard
@@ -154,7 +162,7 @@ export const H1Metrics = ({
         </>
       }
       sample={{
-        n: result.n,
+        n: result.n + extraRows.length,
         unit: 'number in both years',
         unitPlural: 'numbers in both years',
         min: result.min,
@@ -172,6 +180,7 @@ export const H1Metrics = ({
         exclusions: [
           'A number needs a minimum in both years (5 sessions, 5 closed games or 3 games).',
           'Endless games do not count in finishes or drops.',
+          'Controller time only appears when both years have 3 sessions measured for controller use; keyboard and mouse is the rest of those sessions.',
         ],
       }}
       onDrilldown={() =>

@@ -3,6 +3,11 @@ import {
   type StatsGameFacts,
   type StatsInsights,
 } from '../../../../../shared/domain/statsInsights';
+import {
+  controllerShareOf,
+  type ControllerSessionInput,
+} from '../../../../../shared/domain/insights/controllerShare';
+import { fmtPercent } from '../../../../../shared/domain/insights/dh/core';
 import type { DhSession, DhPlaythrough } from '../../../../../shared/domain/insights/dh/types';
 import type { DhYearInput, H1Metric } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import type { GameListItem } from '../../../../../shared/types';
@@ -136,7 +141,7 @@ export const measuredGamesOfYear = (input: DhYearInput, year: number): Map<strin
 // ── Las mancuernas ─────────────────────────────────────────────────────
 
 export type DumbbellRow = {
-  key: H1Metric['key'];
+  key: H1Metric['key'] | 'controllerShare';
   label: string;
   basis: H1Metric['basis'];
   aText: string;
@@ -170,6 +175,32 @@ export const dumbbellRows = (metrics: readonly H1Metric[]): DumbbellRow[] =>
         Math.min(100, Math.max(0, (Math.max(0, value) / scale) * 100));
       return { ...base, a: position(metric.a.value), b: position(metric.b.value) };
     });
+
+/**
+ * La fila «Controller time» (§10.9): la cuota de tiempo con mando de cada año,
+ * solo si los DOS años tienen muestra (`CONTROLLER_MIN_SESSIONS` sesiones con
+ * el dato). No es una de las métricas de `compareYears`: el dato solo existe
+ * desde el esquema 2, y como métrica saldría «no comparable» en casi todos los
+ * pares de años y entraría en las frases de cada año sin historia.
+ */
+export const controllerDumbbellRow = (
+  sessions: readonly ControllerSessionInput[],
+  yearA: number,
+  yearB: number,
+): DumbbellRow | null => {
+  const a = controllerShareOf(sessions, yearA);
+  const b = controllerShareOf(sessions, yearB);
+  if (!a.sample.enough || !b.sample.enough || a.share === null || b.share === null) return null;
+  return {
+    key: 'controllerShare',
+    label: 'Controller time',
+    basis: 'measured',
+    aText: fmtPercent(a.share),
+    bText: fmtPercent(b.share),
+    a: a.share * 100,
+    b: b.share * 100,
+  };
+};
 
 /** Las métricas que no se pueden comparar (falta muestra en uno de los dos años). */
 export const missingMetrics = (metrics: readonly H1Metric[]): H1Metric[] =>
