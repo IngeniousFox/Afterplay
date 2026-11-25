@@ -12,7 +12,13 @@
 // plataforma jugada de cada partida, sus eventos y sus horas.
 
 import { localDay, type Ms } from './homeCommon';
-import type { ShelfPrecision } from './shelf';
+import { SHELF_PX_PER_HOUR, type ShelfPrecision } from './shelf';
+
+/**
+ * La escala de las torres: la mitad que la de las baldas (y la de Home), para
+ * que el año con más horas quepa en pantalla. Las baldas siguen a 2.4 px/h.
+ */
+export const TOWER_PX_PER_HOUR = SHELF_PX_PER_HOUR / 2;
 
 // ── Entrada ─────────────────────────────────────────────────────────────────
 
