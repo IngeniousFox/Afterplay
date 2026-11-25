@@ -4,7 +4,8 @@ import { chartGroup, growY, useInView } from '../../fx/chart';
 import { CoverStrip, InsightCard, formatShare, plural, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
-import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { sentenceParts } from './whatsNextAdapter';
 
 // F4 · WHAT YOU BOUGHT AND IS STILL WAITING. Los juegos comprados que no has

@@ -15,7 +15,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHours, formatMoney, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
-import { hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './whatItCostsAdapter';
 
 // D2 «EL DINERO EN JUEGOS QUE DEJASTE»: lo gastado en juegos que abandonaste

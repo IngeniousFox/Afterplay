@@ -9,7 +9,7 @@ import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { formatDay, formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim, hoverTransition, nearestIndex, pointerIn } from '../kit/chartHoverMath';
-import { tipBesideOrAbove } from '../chartHoverPlace';
+import { tipBesideOrAbove } from '../kit/chartHoverMath';
 import {
   noSessionsLine,
   activeDaysByGame,

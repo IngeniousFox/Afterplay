@@ -8,7 +8,8 @@ import {
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
-import { boxIn, tipIn, type TipAt } from './youChartHover';
+import { type TipAt } from '../kit/chartHoverMath';
+import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { c7Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { FigureRow } from './howYouFinishParts';
 import { hoursLabel, outcomeWord, playthroughItems } from './howYouFinishFormat';

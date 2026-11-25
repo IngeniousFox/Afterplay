@@ -23,7 +23,8 @@ import {
 import { GameCover } from '../../GameCover';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
-import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 
 const hrs = formatHoursCompact;
 import {

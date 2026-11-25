@@ -16,7 +16,8 @@ import { useDrilldown } from '../kit/drilldown';
 import { formatShare } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { drilldownItemsOf } from './yourHistoryAdapter';
-import { boxIn, tipIn, type TipAt } from './youChartHover';
+import { type TipAt } from '../kit/chartHoverMath';
+import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { CoverArt, CoverFill } from './yourHistoryCovers';
 import { monthRangeLabel, type YourHistoryData } from './yourHistoryData';
 

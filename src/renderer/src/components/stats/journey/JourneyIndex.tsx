@@ -2,7 +2,8 @@ import type { JourneyEra } from '../../../../../shared/memory/journeyMonths';
 import { cn } from '../../../lib/utils';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim } from '../kit/chartHoverMath';
-import { tipBeside, useHoverMarks } from '../cards/useHoverMarks';
+import { tipBeside } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { monthLong, monthNodeKey, monthShort, plural } from './format';
 
 // El índice del margen derecho (J5): una tira de calor con un mes por celda,

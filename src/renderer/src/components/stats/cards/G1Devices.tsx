@@ -21,7 +21,7 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
-import { columnCenters } from '../chartHoverPlace';
+import { columnCenters } from '../kit/chartHoverDom';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import {
   CHART_TIP_HEIGHT,

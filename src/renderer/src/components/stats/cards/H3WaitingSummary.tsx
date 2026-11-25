@@ -13,7 +13,8 @@ import {
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { CHART_TIP_WIDTH, hoverDim } from '../kit/chartHoverMath';
 import { formatShare } from '../kit/format';
-import { hoverTransitionHtml, tipBeside, useHoverMarks } from './useHoverMarks';
+import { hoverTransitionHtml, tipBeside } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { humanizeWeeks, type WaitingSummary } from './whatsNextAdapter';
 
 // LO QUE ESPERA: la previsión de «Backlog debt» resumida junto al simulador

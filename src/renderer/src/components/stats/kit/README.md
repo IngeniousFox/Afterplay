@@ -112,7 +112,7 @@ Veinte tarjetas con el mismo molde (título, frase con la cifra en ámbar, gráf
 - **`headline`**: un titular de tres a seis palabras en la tipografía de cifras («Archaeologist, not day-one») en lugar de la frase larga. El título pasa a etiqueta pequeña y `conclusion` queda de apoyo, opcional. No todas lo llevan: dentro de un capítulo deben alternar titular corto, frase y cifra sola, y no abrir siempre con «You».
 - **Portadas** (`CoverStrip`, `CoverThumb`): donde una cifra habla de juegos concretos, van sus carátulas. Siempre por estos componentes (usan `GameCover`, el cargador con caché local): una URL de portada en crudo no se pinta en un `<img>`.
 
-## El hover de las gráficas (`chartHover.tsx`, `chartHoverMath.ts`)
+## El hover de las gráficas (`chartHover.tsx`, `chartHoverMath.ts`, `chartHoverDom.ts`, `useHoverMarks.ts`)
 
 Todas las gráficas se comportan igual al señalar un dato, y **ninguna mueve nada al hacerlo**. La referencia es `cards/D1PurchaseValue.tsx`.
 
@@ -122,3 +122,5 @@ Todas las gráficas se comportan igual al señalar un dato, y **ninguna mueve na
 - El resto de marcas se apagan (`hoverDim`) y la señalada pasa a fósforo (`hoverMark`), con `hoverTransition`.
 - Sin `<title>` de SVG (el cartel gris del sistema duplica la ficha); lo que una marca dice a un lector de pantalla va en `aria-label`.
 - Una marca que además abre algo sigue siendo un botón con foco visible, y el foco señala igual que el ratón.
+- Gráficas HTML (barras, tiras, filas y mosaicos de `<div>`): cada marca lleva `data-hover-mark={índice}` y el contenedor `relative` recibe `{...hover.bind}` de `useHoverMarks('x' | 'y' | 'xy')`, que señala la más cercana midiendo las cajas reales. Clases: `hoverMarkBar` y `hoverTransitionHtml`. Para medir a mano: `boxIn` (la caja de una marca en px del contenedor), `columnCenters` (entrada de `nearestIndex`) y `tipIn` (ficha junto a un punto sin salirse).
+- Otras colocaciones de la ficha: `tipBeside` (debajo o encima de una fila o tira, para no tapar su rótulo) y `tipBesideOrAbove` (al lado, y encima si la gráfica es estrecha).

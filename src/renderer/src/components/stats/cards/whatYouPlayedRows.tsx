@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { chartGroup, growX, growY, useInView } from '../../fx/chart';
 import { focusRingInset } from '../../shell/controls';
-import { columnCenters } from '../chartHoverPlace';
+import { columnCenters } from '../kit/chartHoverDom';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 

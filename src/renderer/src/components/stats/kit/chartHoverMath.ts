@@ -83,3 +83,59 @@ export const hoverTransition =
   'transition-[r,opacity,fill-opacity] duration-150 motion-reduce:transition-none';
 /** Relleno de la marca señalada (SVG). */
 export const hoverMark = 'fill-phosphor [filter:drop-shadow(0_0_6px_var(--color-phosphor))]';
+
+// ── Gráficas HTML (barras, tiras, filas y mosaicos de <div>) ────────────────
+
+/** `hoverMark` en HTML: la barra señalada, en fósforo y con su brillo. */
+export const hoverMarkBar = 'bg-phosphor shadow-glow-bar';
+/** `hoverTransition` en HTML. */
+export const hoverTransitionHtml =
+  'transition-[opacity,background-color,box-shadow,filter] duration-150 motion-reduce:transition-none';
+
+/** La caja de una marca, en px del contenedor `relative` de la gráfica. */
+export type MarkBox = { x: number; y: number; width: number; height: number };
+
+/** Dónde va una ficha (`left`/`top` de `ChartTip`). */
+export type TipAt = { left: number; top: number };
+
+type TipSize = { width: number; height: number };
+const TIP_SIZE: TipSize = { width: CHART_TIP_WIDTH, height: CHART_TIP_HEIGHT };
+
+/**
+ * La ficha debajo (o encima) de una marca alargada (una fila, una tira):
+ * centrada en `x` y sin salirse de `[0, width]`; debajo si cabe en `bottom`,
+ * si no encima. A un lado taparía el rótulo de la propia fila.
+ */
+export const tipBeside = (
+  mark: MarkBox,
+  x: number,
+  area: { width: number; top: number; bottom: number },
+  size: TipSize = TIP_SIZE,
+  gap = 8,
+): TipAt => {
+  const left = Math.min(Math.max(0, x - size.width / 2), Math.max(0, area.width - size.width));
+  const below = mark.y + mark.height + gap;
+  const above = mark.y - gap - size.height;
+  const top = below + size.height <= area.bottom || above < area.top ? below : above;
+  return { left, top };
+};
+
+/**
+ * Como `chartTipPosition`, pero si la ficha no cabe a ningún lado del dato
+ * sin taparlo (una gráfica estrecha), va ENCIMA del dato, o debajo si arriba
+ * no hay sitio, centrada en horizontal dentro del área.
+ */
+export const tipBesideOrAbove = (
+  x: number,
+  y: number,
+  area: { left: number; right: number; top: number; bottom: number },
+  size: TipSize = TIP_SIZE,
+  gap = 14,
+): TipAt => {
+  const fitsRight = x + gap + size.width <= area.right;
+  const fitsLeft = x - gap - size.width >= area.left;
+  if (fitsRight || fitsLeft) return chartTipPosition(x, y, area, size, gap);
+  const left = Math.min(Math.max(x - size.width / 2, area.left), area.right - size.width);
+  const above = y - gap - size.height;
+  return { left, top: above >= area.top ? above : y + gap };
+};

@@ -10,7 +10,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatNumber, formatWholeHours } from '../kit/format';
 import { plural } from '../kit/phrases';
-import { boxIn, tipIn, type TipAt } from './youChartHover';
+import { type TipAt } from '../kit/chartHoverMath';
+import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { CoverArt } from './yourHistoryCovers';
 

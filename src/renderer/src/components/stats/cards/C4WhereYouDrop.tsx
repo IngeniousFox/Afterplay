@@ -11,7 +11,8 @@ import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { formatShare, InsightCard, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim } from '../kit/chartHoverMath';
-import { boxIn, tipAcross, type TipAt } from './youChartHover';
+import { tipBeside, type TipAt } from '../kit/chartHoverMath';
+import { boxIn } from '../kit/chartHoverDom';
 import { c4Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { outcomeWord, playthroughItems } from './howYouFinishFormat';
 
@@ -64,7 +65,14 @@ const DropDots = ({ d }: { d: DropRates }): React.JSX.Element => {
     if (!stage || !dot || hovered?.index === index) return;
     // Debajo de la fila (o encima), centrada en su punto: a un lado taparía
     // el rótulo o la cifra de la propia fila.
-    setHovered({ index, tip: tipAcross(stage, boxIn(dot, stage).cx, boxIn(row, stage)) });
+    setHovered({
+      index,
+      tip: tipBeside(boxIn(row, stage), boxIn(dot, stage).cx, {
+        width: stage.clientWidth,
+        top: 0,
+        bottom: stage.clientHeight,
+      }),
+    });
   };
   const pointed = hovered ? groups[hovered.index] : undefined;
   return (

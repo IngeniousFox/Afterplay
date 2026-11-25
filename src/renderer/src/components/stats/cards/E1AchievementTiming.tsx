@@ -16,7 +16,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
 import { formatMonthYear, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
-import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import {
   firstMeasuredAtOf,
   gameIdOfAchievement,

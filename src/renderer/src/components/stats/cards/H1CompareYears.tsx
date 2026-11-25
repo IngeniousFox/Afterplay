@@ -24,7 +24,8 @@ import {
   hoverTransition,
   pointerIn,
 } from '../kit/chartHoverMath';
-import { hoverTransitionHtml, tipBeside, useHoverMarks } from './useHoverMarks';
+import { hoverTransitionHtml, tipBeside } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { dumbbellRows, missingMetrics, type DumbbellRow, type YearTopGame } from './compareAdapter';
 import { sentenceParts } from './whatsNextAdapter';
 

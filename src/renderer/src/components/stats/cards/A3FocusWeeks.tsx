@@ -5,7 +5,7 @@ import { chartGroup, growY, useInView } from '../../fx/chart';
 import { formatDay, formatHours, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
-import { tipBesideOrAbove } from '../chartHoverPlace';
+import { tipBesideOrAbove } from '../kit/chartHoverMath';
 import {
   noSessionsLine,
   dominatedWeeksByGame,

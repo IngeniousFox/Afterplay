@@ -1,13 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  CHART_TIP_HEIGHT,
-  CHART_TIP_WIDTH,
-  nearestIndex,
-  nearestPoint,
-  pointerIn,
-} from '../kit/chartHoverMath';
+import { nearestIndex, nearestPoint, pointerIn, type MarkBox } from './chartHoverMath';
 
-// El hover común de Stats (kit/chartHover) para las gráficas HTML: barras,
+// El hover común de Stats (chartHover) para las gráficas HTML: barras,
 // columnas, tiras, filas y mosaicos hechos con <div> y no con SVG. Cada marca
 // lleva `data-hover-mark={índice}`; el contenedor escucha el ratón y señala la
 // marca más cercana midiendo las cajas reales (sirve igual con columnas de
@@ -17,14 +11,6 @@ import {
 //   · 'x': la columna más cercana en horizontal (toda la franja vertical la señala).
 //   · 'y': la fila más cercana en vertical.
 //   · 'xy': la marca más cercana en el plano, dentro de `radius`.
-
-/** `hoverMark` en HTML: la barra señalada, en fósforo y con su brillo. */
-export const hoverMarkBar = 'bg-phosphor shadow-glow-bar';
-/** `hoverTransition` en HTML. */
-export const hoverTransitionHtml =
-  'transition-[opacity,background-color,box-shadow,filter] duration-150 motion-reduce:transition-none';
-
-export type MarkBox = { x: number; y: number; width: number; height: number };
 
 export type HoverMarks = {
   index: number | null;
@@ -121,22 +107,4 @@ export const useHoverMarks = (mode: 'x' | 'y' | 'xy', radius = 40): HoverMarks =
     focus: select,
     clear: () => setState(null),
   };
-};
-
-/**
- * La ficha encima o debajo de una marca alargada (una fila, una tira): centrada
- * en `x` y sin salirse de `[0, width]`; debajo si cabe en `bottom`, si no encima.
- */
-export const tipBeside = (
-  mark: MarkBox,
-  x: number,
-  area: { width: number; top: number; bottom: number },
-  size = { width: CHART_TIP_WIDTH, height: CHART_TIP_HEIGHT },
-  gap = 8,
-): { left: number; top: number } => {
-  const left = Math.min(Math.max(0, x - size.width / 2), Math.max(0, area.width - size.width));
-  const below = mark.y + mark.height + gap;
-  const above = mark.y - gap - size.height;
-  const top = below + size.height <= area.bottom || above < area.top ? below : above;
-  return { left, top };
 };

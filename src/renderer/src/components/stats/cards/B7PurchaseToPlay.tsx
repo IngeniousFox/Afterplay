@@ -13,7 +13,8 @@ import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber, formatShare } from '../kit/format';
-import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { gamesById, toFirstPlaySessions, toPurchasePlaythroughs } from './whatItCostsAdapter';
 
 // B7 «DEL CARRITO A LA PARTIDA»: cuánto tardas en jugar lo que compras. Una

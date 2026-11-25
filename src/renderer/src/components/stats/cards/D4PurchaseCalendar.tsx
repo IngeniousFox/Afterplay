@@ -10,7 +10,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
 import { formatDay, formatMoney, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
-import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 import { gameIdOfPurchase, gamesById, spendCurrencyOf, toDhPurchases } from './whatItCostsAdapter';
 
 // D4 «TU CALENDARIO DE COMPRAS»: el gasto por mes del AÑO sumando todos los

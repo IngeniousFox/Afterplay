@@ -12,7 +12,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber } from '../kit/format';
 import { toFeatCandidates } from './cabinetAdapter';
-import { hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
+import { hoverTransitionHtml } from '../kit/chartHoverMath';
+import { useHoverMarks } from '../kit/useHoverMarks';
 
 // E3 «LA LÍNEA DE TUS HAZAÑAS»: un logro por año, el más raro (menor % de
 // jugadores) con fecha fiable. Una fila de medallas por año con su rareza

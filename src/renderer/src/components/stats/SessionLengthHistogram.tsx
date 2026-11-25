@@ -4,7 +4,7 @@ import { formatHours, pluralize } from '../../lib/format';
 import { lengthSummaryFor, type SessionStats } from '../../../../shared/domain/sessionStats';
 import { chartGroup, growY, useInView } from '../fx/chart';
 import { barValueClass, barValueStyle } from './chartMotion';
-import { columnCenters } from './chartHoverPlace';
+import { columnCenters } from './kit/chartHoverDom';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 import { ChartHeading, StatCard } from './StatCard';

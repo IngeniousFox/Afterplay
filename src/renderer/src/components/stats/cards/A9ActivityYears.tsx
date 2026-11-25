@@ -14,7 +14,8 @@ import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatNumber } from '../kit/format';
 import { listPhrase, plural } from '../kit/phrases';
-import { boxIn, tipIn, type TipAt } from './youChartHover';
+import { type TipAt } from '../kit/chartHoverMath';
+import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { type YourHistoryData } from './yourHistoryData';
 

@@ -3,6 +3,8 @@ export { InsightCard, InsightLine, type HowCalculated, type InsightCardProps } f
 export { CoverStrip, CoverThumb, type CoverItem, type CoverSize } from './CoverStrip';
 export * from './chartHover';
 export * from './chartHoverMath';
+export * from './chartHoverDom';
+export { useHoverMarks, type HoverMarks } from './useHoverMarks';
 export { DrilldownProvider } from './DrilldownPanel';
 export {
   sessionsHref,

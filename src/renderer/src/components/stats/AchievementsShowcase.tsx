@@ -29,7 +29,7 @@ const rarityAccent = (percent: number | null): string =>
 import { formatByPrecision } from '../../lib/format';
 import { floatingPanelClass } from '../../lib/styles';
 import { GameCover } from '../GameCover';
-import { columnCenters } from './chartHoverPlace';
+import { columnCenters } from './kit/chartHoverDom';
 import { Tip, TipBody } from '@/components/ui/tip';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';

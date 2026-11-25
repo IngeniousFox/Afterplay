@@ -3,7 +3,7 @@ import { type CSSProperties, useState } from 'react';
 import { chartGroup, growY, useInView } from '../fx/chart';
 import { ChartHeading, StatCard } from './StatCard';
 import { barValueClass, barValueStyle } from './chartMotion';
-import { columnCenters } from './chartHoverPlace';
+import { columnCenters } from './kit/chartHoverDom';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 

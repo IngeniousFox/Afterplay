@@ -19,7 +19,8 @@ import {
 import { focusRing } from '../../shell/controls';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim } from '../kit/chartHoverMath';
-import { boxIn, tipIn, type TipAt } from './youChartHover';
+import { type TipAt } from '../kit/chartHoverMath';
+import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { gameIndexOf, libraryOf, playthroughsOf, upcomingOf } from './whatDrawsYouAdapter';
 import { CoverArt } from './yourHistoryCovers';
 
