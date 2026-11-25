@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { Tip } from '@/components/ui/tip';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { GameCover } from '../../GameCover';
 
@@ -27,19 +28,21 @@ export const CoverArt = ({
   imgClassName?: string;
   iconSize?: number;
   /**
-   * El cartel del sistema con el título. Fuera (`false`) cuando la portada es
+   * El tooltip de la app con el título. Fuera (`false`) cuando la portada es
    * una marca de una gráfica con ficha flotante: los dos se pisarían.
    */
   tooltip?: boolean;
 }): React.JSX.Element => (
-  <span title={tooltip ? title : undefined} className="block flex-none">
-    <GameCover
-      url={url}
-      className={cn('overflow-hidden rounded-sm border border-line-strong bg-raised', className)}
-      imgClassName={imgClassName}
-      iconSize={iconSize}
-    />
-  </span>
+  <Tip label={tooltip ? title : null}>
+    <span className="block flex-none">
+      <GameCover
+        url={url}
+        className={cn('overflow-hidden rounded-sm border border-line-strong bg-raised', className)}
+        imgClassName={imgClassName}
+        iconSize={iconSize}
+      />
+    </span>
+  </Tip>
 );
 
 /**

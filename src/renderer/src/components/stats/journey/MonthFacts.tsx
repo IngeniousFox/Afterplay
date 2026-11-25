@@ -6,6 +6,7 @@ import type {
 } from '../../../../../shared/memory/journeyMonths';
 import { formatHours } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
+import { Tip, TipBody } from '../../ui/tip';
 import { formatMoney, monthShort, plural } from './format';
 
 // La línea de eventos del mes (J2) en chips, y sus cifras. Todo sale de los
@@ -65,26 +66,36 @@ export const EventChips = ({
       })}
       {month.achievementGroups.slice(0, 4).map((group) => (
         <li key={`ach-${group.gameId}`} className="max-w-full">
-          <button
-            type="button"
-            onClick={() => onOpenGame(group.gameId)}
-            className={cn(
-              chipClass,
-              'border-tube/35',
-              focusGameId && focusGameId !== group.gameId && 'opacity-45',
-            )}
-            title={
-              group.rarest ? `Rarest: ${group.rarest.name} (${group.rarest.percent}%)` : undefined
+          <Tip
+            label={
+              group.rarest ? (
+                <TipBody
+                  title={group.rarest.name}
+                  detail="The rarest of the month"
+                  value={`${group.rarest.percent}%`}
+                  tone="tube"
+                />
+              ) : null
             }
           >
-            <Trophy aria-hidden size={13} className="flex-none text-tube" />
-            <span className="min-w-0">
-              <span className="font-semibold tabular-nums">
-                {plural(group.count, 'achievement')}
-              </span>{' '}
-              in {group.title}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onOpenGame(group.gameId)}
+              className={cn(
+                chipClass,
+                'border-tube/35',
+                focusGameId && focusGameId !== group.gameId && 'opacity-45',
+              )}
+            >
+              <Trophy aria-hidden size={13} className="flex-none text-tube" />
+              <span className="min-w-0">
+                <span className="font-semibold tabular-nums">
+                  {plural(group.count, 'achievement')}
+                </span>{' '}
+                in {group.title}
+              </span>
+            </button>
+          </Tip>
         </li>
       ))}
       {month.achievementGroups.length > 4 && (

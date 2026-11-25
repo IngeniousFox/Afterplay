@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { Tip } from '@/components/ui/tip';
 import { GameCover } from '../../GameCover';
 import { focusRing } from '../../shell/controls';
 import { formatNumber } from './format';
@@ -28,7 +29,7 @@ const SIZES = {
 
 export type CoverSize = keyof typeof SIZES;
 
-/** Una portada suelta, con su título como `title` y sin texto alternativo repetido. */
+/** Una portada suelta, con su título en el tooltip de la app y sin texto alternativo repetido. */
 export const CoverThumb = ({
   item,
   size = 'sm',
@@ -38,13 +39,18 @@ export const CoverThumb = ({
   size?: CoverSize;
   className?: string;
 }): React.JSX.Element => (
-  <span title={item.title} className={cn('block flex-none', className)}>
-    <GameCover
-      url={item.coverUrl}
-      className={cn('overflow-hidden rounded-sm border border-line-strong bg-raised', SIZES[size])}
-      iconSize={size === 'xs' ? 10 : size === 'lg' ? 22 : 14}
-    />
-  </span>
+  <Tip label={item.title}>
+    <span className={cn('block flex-none', className)}>
+      <GameCover
+        url={item.coverUrl}
+        className={cn(
+          'overflow-hidden rounded-sm border border-line-strong bg-raised',
+          SIZES[size],
+        )}
+        iconSize={size === 'xs' ? 10 : size === 'lg' ? 22 : 14}
+      />
+    </span>
+  </Tip>
 );
 
 /**

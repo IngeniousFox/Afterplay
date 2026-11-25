@@ -30,6 +30,7 @@ import { formatByPrecision } from '../../lib/format';
 import { floatingPanelClass } from '../../lib/styles';
 import { GameCover } from '../GameCover';
 import { columnCenters } from './chartHoverPlace';
+import { Tip, TipBody } from '@/components/ui/tip';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 import { StatsPager } from './StatsPager';
@@ -296,99 +297,100 @@ const FameMedallion = ({
   const accent = rarityAccent(entry.globalPercent);
   const ultra = entry.globalPercent !== null && entry.globalPercent < ULTRA_RARE;
   return (
-    <button
-      type="button"
-      onClick={() => {
-        requestAchievementFlash(entry.achievementId);
-        onOpenGame(entry.gameId);
-      }}
-      title={`${entry.displayName} — ${entry.gameTitle}`}
-      className={cn(
-        'afterplay-fame-medallion group/fame relative flex flex-col items-center gap-2 overflow-hidden rounded-md',
-        'border border-line px-2 pt-3.5 pb-3 text-center isolate outline-hidden',
-        '[transition:transform_320ms_cubic-bezier(0.22,1,0.36,1),border-color_240ms_ease,box-shadow_280ms_ease,background-color_240ms_ease]',
-        "before:content-[''] before:absolute before:-z-1 before:inset-0 before:pointer-events-none before:opacity-0",
-        'before:[background:radial-gradient(circle_at_50%_34%,color-mix(in_srgb,var(--fame-accent)_18%,transparent),transparent_58%)]',
-        'before:[transition:opacity_260ms_ease]',
-        '[&:is(:hover,:focus-visible)]:border-[color-mix(in_srgb,var(--fame-accent)_62%,rgba(233,228,216,0.08))]',
-        '[&:is(:hover,:focus-visible)]:[box-shadow:inset_0_1px_0_rgba(233,228,216,0.05),0_12px_26px_rgba(3,6,7,0.3),0_0_22px_color-mix(in_srgb,var(--fame-accent)_8%,transparent)]',
-        '[&:is(:hover,:focus-visible)]:[transform:translateY(-3px)] [&:is(:hover,:focus-visible)::before]:opacity-100',
-        'motion-reduce:animate-none motion-reduce:transition-none motion-reduce:before:animate-none',
-        'motion-reduce:before:transition-none',
-      )}
-      style={
-        {
-          '--fame-accent': accent,
-          background: `linear-gradient(180deg, ${tint(accent, 5)}, rgba(233,228,216,.015))`,
-        } as CSSProperties
-      }
-    >
-      <span
-        className={cn(
-          'afterplay-fame-rank absolute top-1.75 left-2.25 text-micro font-semibold text-dust tabular-nums',
-          '[transition:color_220ms_ease,transform_280ms_cubic-bezier(0.22,1,0.36,1)]',
-          '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:text-[color:var(--fame-accent)]',
-          '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translateX(1px)]',
-          'motion-reduce:animate-none motion-reduce:transition-none',
-        )}
-      >
-        #{rank}
-      </span>
-      {/* Chapa esmaltada, no rótulo: aro del acento + especular + sombra.
-          Sin halo difuminado — el neón ya se purgó de esta casa. */}
-      <div
-        className={cn(
-          'afterplay-fame-icon relative h-14 w-14 overflow-hidden rounded-full',
-          '[transition:transform_340ms_cubic-bezier(0.22,1,0.36,1),filter_240ms_ease]',
-          '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[filter:drop-shadow(0_7px_11px_rgba(3,6,7,0.34))]',
-          '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translateY(-2px)_scale(1.045)]',
-          'motion-reduce:animate-none motion-reduce:transition-none',
-        )}
-        style={{
-          boxShadow: `inset 0 0 0 2px ${tint(accent, 52)}, inset 0 1px 0 rgba(233,228,216,.3), 0 6px 16px rgba(3,6,7,.5)`,
+    <Tip label={<TipBody title={entry.displayName} detail={entry.gameTitle} />}>
+      <button
+        type="button"
+        onClick={() => {
+          requestAchievementFlash(entry.achievementId);
+          onOpenGame(entry.gameId);
         }}
-      >
-        {src ? (
-          <img
-            src={src}
-            alt=""
-            className={cn(
-              'afterplay-fame-image h-full w-full object-cover',
-              '[transition:filter_260ms_ease,transform_420ms_cubic-bezier(0.22,1,0.36,1)]',
-              '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[filter:saturate(1.13)_brightness(1.05)]',
-              '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:scale(1.035)]',
-              'motion-reduce:animate-none motion-reduce:transition-none',
-            )}
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-raised">
-            <Trophy size={16} className="text-dust" />
-          </div>
+        className={cn(
+          'afterplay-fame-medallion group/fame relative flex flex-col items-center gap-2 overflow-hidden rounded-md',
+          'border border-line px-2 pt-3.5 pb-3 text-center isolate outline-hidden',
+          '[transition:transform_320ms_cubic-bezier(0.22,1,0.36,1),border-color_240ms_ease,box-shadow_280ms_ease,background-color_240ms_ease]',
+          "before:content-[''] before:absolute before:-z-1 before:inset-0 before:pointer-events-none before:opacity-0",
+          'before:[background:radial-gradient(circle_at_50%_34%,color-mix(in_srgb,var(--fame-accent)_18%,transparent),transparent_58%)]',
+          'before:[transition:opacity_260ms_ease]',
+          '[&:is(:hover,:focus-visible)]:border-[color-mix(in_srgb,var(--fame-accent)_62%,rgba(233,228,216,0.08))]',
+          '[&:is(:hover,:focus-visible)]:[box-shadow:inset_0_1px_0_rgba(233,228,216,0.05),0_12px_26px_rgba(3,6,7,0.3),0_0_22px_color-mix(in_srgb,var(--fame-accent)_8%,transparent)]',
+          '[&:is(:hover,:focus-visible)]:[transform:translateY(-3px)] [&:is(:hover,:focus-visible)::before]:opacity-100',
+          'motion-reduce:animate-none motion-reduce:transition-none motion-reduce:before:animate-none',
+          'motion-reduce:before:transition-none',
         )}
+        style={
+          {
+            '--fame-accent': accent,
+            background: `linear-gradient(180deg, ${tint(accent, 5)}, rgba(233,228,216,.015))`,
+          } as CSSProperties
+        }
+      >
         <span
-          aria-hidden
           className={cn(
-            'afterplay-fame-glint pointer-events-none absolute inset-0 rounded-full',
-            '[transition:opacity_240ms_ease,transform_420ms_cubic-bezier(0.22,1,0.36,1)]',
-            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:opacity-82',
-            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translate3d(3px,-2px,0)]',
+            'afterplay-fame-rank absolute top-1.75 left-2.25 text-micro font-semibold text-dust tabular-nums',
+            '[transition:color_220ms_ease,transform_280ms_cubic-bezier(0.22,1,0.36,1)]',
+            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:text-[color:var(--fame-accent)]',
+            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translateX(1px)]',
+            'motion-reduce:animate-none motion-reduce:transition-none',
+          )}
+        >
+          #{rank}
+        </span>
+        {/* Chapa esmaltada, no rótulo: aro del acento + especular + sombra.
+          Sin halo difuminado — el neón ya se purgó de esta casa. */}
+        <div
+          className={cn(
+            'afterplay-fame-icon relative h-14 w-14 overflow-hidden rounded-full',
+            '[transition:transform_340ms_cubic-bezier(0.22,1,0.36,1),filter_240ms_ease]',
+            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[filter:drop-shadow(0_7px_11px_rgba(3,6,7,0.34))]',
+            '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translateY(-2px)_scale(1.045)]',
             'motion-reduce:animate-none motion-reduce:transition-none',
           )}
           style={{
-            background:
-              'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.24), transparent 45%)',
+            boxShadow: `inset 0 0 0 2px ${tint(accent, 52)}, inset 0 1px 0 rgba(233,228,216,.3), 0 6px 16px rgba(3,6,7,.5)`,
           }}
-        />
-      </div>
-      <span className="text-small font-semibold tabular-nums" style={{ color: accent }}>
-        {percentLabel(entry.globalPercent)}
-      </span>
-      <span className="line-clamp-2 h-8 w-full text-micro leading-[1.32] font-semibold text-bone">
-        {entry.displayName}
-      </span>
-      <span className="w-full truncate text-micro text-dust">{entry.gameTitle}</span>
-      {ultra && <UltraGlint rank={rank} />}
-    </button>
+        >
+          {src ? (
+            <img
+              src={src}
+              alt=""
+              className={cn(
+                'afterplay-fame-image h-full w-full object-cover',
+                '[transition:filter_260ms_ease,transform_420ms_cubic-bezier(0.22,1,0.36,1)]',
+                '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[filter:saturate(1.13)_brightness(1.05)]',
+                '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:scale(1.035)]',
+                'motion-reduce:animate-none motion-reduce:transition-none',
+              )}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-raised">
+              <Trophy size={16} className="text-dust" />
+            </div>
+          )}
+          <span
+            aria-hidden
+            className={cn(
+              'afterplay-fame-glint pointer-events-none absolute inset-0 rounded-full',
+              '[transition:opacity_240ms_ease,transform_420ms_cubic-bezier(0.22,1,0.36,1)]',
+              '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:opacity-82',
+              '[.afterplay-fame-medallion:is(:hover,:focus-visible)_&]:[transform:translate3d(3px,-2px,0)]',
+              'motion-reduce:animate-none motion-reduce:transition-none',
+            )}
+            style={{
+              background:
+                'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.24), transparent 45%)',
+            }}
+          />
+        </div>
+        <span className="text-small font-semibold tabular-nums" style={{ color: accent }}>
+          {percentLabel(entry.globalPercent)}
+        </span>
+        <span className="line-clamp-2 h-8 w-full text-micro leading-[1.32] font-semibold text-bone">
+          {entry.displayName}
+        </span>
+        <span className="w-full truncate text-micro text-dust">{entry.gameTitle}</span>
+        {ultra && <UltraGlint rank={rank} />}
+      </button>
+    </Tip>
   );
 };
 
@@ -661,31 +663,39 @@ const MissingIcon = ({
 }): React.JSX.Element => {
   const src = useImageSrc(achievement.iconUrl, 'achievements');
   return (
-    <div
-      title={`${achievement.displayName}${
-        achievement.globalPercent !== null
-          ? ` · ${percentLabel(achievement.globalPercent)} of players`
-          : ''
-      } — click to open it`}
-      className={cn(
-        'afterplay-almost-missing h-7.5 w-7.5 flex-none overflow-hidden rounded-sm opacity-45 grayscale',
-        '[box-shadow:inset_0_0_0_1px_rgba(233,228,216,0.1)]',
-        '[transition:opacity_200ms_ease,filter_220ms_ease,transform_260ms_cubic-bezier(0.22,1,0.36,1)]',
-        '[.afterplay-almost-card:is(:hover,:focus-visible)_&]:opacity-68',
-        '[.afterplay-almost-card:is(:hover,:focus-visible)_&]:[filter:grayscale(0.72)] hover:opacity-95!',
-        'hover:[filter:grayscale(0.25)]! hover:[transform:translateY(-1px)]',
-        'motion-reduce:animate-none motion-reduce:transition-none',
-      )}
-      style={{ boxShadow: 'inset 0 0 0 1px rgba(233,228,216,.1)' }}
+    <Tip
+      label={
+        <TipBody
+          title={achievement.displayName}
+          detail={
+            achievement.globalPercent !== null
+              ? `${percentLabel(achievement.globalPercent)} of players. Click to open it`
+              : 'Click to open it'
+          }
+        />
+      }
     >
-      {src ? (
-        <img src={src} alt="" className="h-full w-full object-cover" />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center bg-raised">
-          <Trophy size={10} className="text-dust" />
-        </div>
-      )}
-    </div>
+      <div
+        className={cn(
+          'afterplay-almost-missing h-7.5 w-7.5 flex-none overflow-hidden rounded-sm opacity-45 grayscale',
+          '[box-shadow:inset_0_0_0_1px_rgba(233,228,216,0.1)]',
+          '[transition:opacity_200ms_ease,filter_220ms_ease,transform_260ms_cubic-bezier(0.22,1,0.36,1)]',
+          '[.afterplay-almost-card:is(:hover,:focus-visible)_&]:opacity-68',
+          '[.afterplay-almost-card:is(:hover,:focus-visible)_&]:[filter:grayscale(0.72)] hover:opacity-95!',
+          'hover:[filter:grayscale(0.25)]! hover:[transform:translateY(-1px)]',
+          'motion-reduce:animate-none motion-reduce:transition-none',
+        )}
+        style={{ boxShadow: 'inset 0 0 0 1px rgba(233,228,216,.1)' }}
+      >
+        {src ? (
+          <img src={src} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-raised">
+            <Trophy size={10} className="text-dust" />
+          </div>
+        )}
+      </div>
+    </Tip>
   );
 };
 

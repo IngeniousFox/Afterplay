@@ -44,7 +44,9 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-50"
+        // Por encima de los avisos de Sonner (z-index 999999999): los botones
+        // de un aviso también llevan tooltip.
+        className="isolate z-[1000000000]"
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"

@@ -13,6 +13,7 @@ import {
 } from '../../../../../shared/domain/insights';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { cn } from '@/lib/utils';
+import { Tip } from '@/components/ui/tip';
 import {
   InsightCard,
   formatHours,
@@ -72,15 +73,16 @@ const ScoreCovers = ({
                 imgClassName={item.outcome === 'dropped' ? 'grayscale opacity-60' : undefined}
                 iconSize={18}
               />
-              <span
-                className={cn(
-                  'absolute top-1 right-1 rounded-sm px-1 py-0.5 font-display text-[18px] leading-none font-bold tabular-nums',
-                  tone === 'live' ? 'bg-live text-ink-live' : 'bg-cabinet/90 text-st-beaten',
-                )}
-                title={`Score from ${SOURCE[item.source]}`}
-              >
-                {Math.round(item.score)}
-              </span>
+              <Tip label={`Score from ${SOURCE[item.source]}`}>
+                <span
+                  className={cn(
+                    'absolute top-1 right-1 rounded-sm px-1 py-0.5 font-display text-[18px] leading-none font-bold tabular-nums',
+                    tone === 'live' ? 'bg-live text-ink-live' : 'bg-cabinet/90 text-st-beaten',
+                  )}
+                >
+                  {Math.round(item.score)}
+                </span>
+              </Tip>
             </span>
             <span className="mt-1.5 block text-micro leading-snug font-semibold break-words text-bone">
               {item.title}
