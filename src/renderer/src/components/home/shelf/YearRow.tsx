@@ -1,20 +1,14 @@
 import { useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
-import {
-  SHELF_PX_PER_HOUR,
-  type ShelfDust,
-  type ShelfFinished,
-  type ShelfYear,
-} from '../../../../../shared/domain/home/shelf';
+import type { ShelfFinished, ShelfYear } from '../../../../../shared/domain/home/shelf';
 import { EmptyLine, PieceTip } from './parts';
-import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
+import { pieceProps, zoneClass, type PieceHandlers } from './pieces';
 import { Spine } from './Spine';
-import { dayMonth, hm } from './words';
+import { dayMonth } from './words';
 
-// LA BALDA DEL MEDIO: a la izquierda lo terminado este año (un lomo por
-// partida, en orden, con el hueco de los días que quedan), a la derecha lo
-// que coge polvo (losas tumbadas con la tira discontinua de lo que faltaba).
+// LA BALDA DEL MEDIO: lo terminado este año, un lomo por partida, en orden,
+// con el hueco de los días que quedan.
 
 // Las alturas de los lomos varían un poco, como en una balda de verdad.
 const spineHeight = (index: number): number => 150 - ((index * 7) % 4) * 6;
@@ -77,116 +71,15 @@ const FinishedRun = ({
   );
 };
 
-const COBWEB = (
-  <svg
-    viewBox="0 0 74 74"
-    fill="none"
-    stroke="#e9e4d8"
-    strokeWidth="1"
-    aria-hidden
-    className="pointer-events-none absolute top-0 -right-6.5 size-[74px] opacity-20"
-  >
-    <path d="M74 0 L0 22 M74 0 L18 48 M74 0 L44 70 M74 0 L68 74" />
-    <path d="M52 7 Q52 18 60 22 Q64 30 72 30 M30 13 Q34 30 46 36 Q52 50 70 52 M10 19 Q18 42 32 50 Q42 66 67 70" />
-  </svg>
-);
-
-// El polvo: un ruido claro que se posa encima, como en la maqueta.
-const dustNoise =
-  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='90'><filter id='d'><feTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='1' seed='7'/><feColorMatrix values='0 0 0 0 .92  0 0 0 0 .9  0 0 0 0 .85  0 0 0 7 -4.2'/></filter><rect width='140' height='90' filter='url(%23d)'/></svg>\")";
-
-const DustSlab = ({
-  dust,
-  handlers,
-}: {
-  dust: ShelfDust;
-  handlers: PieceHandlers;
-}): React.JSX.Element => {
-  const art = useArt(dust.coverUrl);
-  const piece = { place: 'dust', item: dust } as const;
-  const sliver = dust.missing > 0 ? Math.max(2, Math.round(dust.missing * SHELF_PX_PER_HOUR)) : 0;
-  return (
-    <PieceTip piece={piece} shelf={handlers.shelf}>
-      <button
-        type="button"
-        aria-label={`${dust.title}, gathering dust`}
-        {...pieceProps(piece, handlers)}
-        className={cn(
-          'relative flex flex-none flex-col justify-center gap-px overflow-visible rounded-[2px] border-0 bg-[#1b2226] px-2.5 text-left text-bone',
-          'shadow-[inset_0_0_0_1px_rgb(233_228_216/0.1),inset_0_2px_0_rgb(233_228_216/0.2)] transition-[translate] duration-160 ease-out',
-          'hover:-translate-x-1.5 focus-visible:-translate-x-1.5 motion-reduce:transition-none',
-          focusRing,
-        )}
-        style={{
-          height: Math.max(30, Math.round(dust.hours * SHELF_PX_PER_HOUR)),
-          marginTop: sliver + 5,
-        }}
-      >
-        <i
-          aria-hidden
-          className="absolute inset-0 rounded-[inherit] bg-cover bg-center bg-no-repeat brightness-[.42] saturate-[.25]"
-          style={artStyle(art)}
-        />
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-30"
-          style={{
-            backgroundImage: `linear-gradient(180deg, rgb(233 228 216 / 0.16), rgb(233 228 216 / 0.03) 55%), ${dustNoise}`,
-          }}
-        />
-        {sliver > 0 && (
-          <u
-            aria-hidden
-            className="absolute right-0 bottom-full left-0 rounded-t-[2px] border border-b-0 border-dashed border-bone/50"
-            style={{ height: sliver }}
-          />
-        )}
-        <b className="relative z-1 text-[13px] leading-[1.15] font-semibold">{dust.title}</b>
-        <em className="relative z-1 font-osd text-[16px] leading-none text-phosphor not-italic">
-          {dust.missing > 0 ? `${hm(dust.missing)} from the credits` : 'set down'}
-        </em>
-      </button>
-    </PieceTip>
-  );
-};
-
-const DustCorner = ({
-  dust,
-  handlers,
-}: {
-  dust: ShelfDust[];
-  handlers: PieceHandlers;
-}): React.JSX.Element => (
-  <div
-    data-zone="dust"
-    className={cn(
-      'relative flex w-[clamp(176px,23cqw,232px)] flex-none flex-col justify-end self-stretch pt-3.5',
-      zoneClass,
-    )}
-  >
-    {COBWEB}
-    {dust.length > 0 ? (
-      dust.map((item) => <DustSlab key={item.id} dust={item} handlers={handlers} />)
-    ) : (
-      <EmptyLine className="self-auto pb-2 text-small">
-        No dust. What you set down near the credits waits here.
-      </EmptyLine>
-    )}
-  </div>
-);
-
 export const YearRow = ({
   finished,
-  dust,
   handlers,
 }: {
   finished: ShelfFinished;
-  dust: ShelfDust[];
   handlers: PieceHandlers;
 }): React.JSX.Element => (
   <div className="@container relative isolate flex min-h-[180px] min-w-0 items-end gap-6.5 px-6.5 pt-4 before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-[linear-gradient(180deg,rgb(0_0_0/0.16),rgb(0_0_0/0.36))]">
     <FinishedRun finished={finished} handlers={handlers} />
-    <DustCorner dust={dust} handlers={handlers} />
   </div>
 );
 

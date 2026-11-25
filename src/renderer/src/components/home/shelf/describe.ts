@@ -228,26 +228,6 @@ export const describe = (
       out.verbs.push({ verb: 'pin', label: 'Put it on the pile' });
       return out;
     }
-    case 'dust': {
-      const dust = piece.item;
-      out.where = 'Gathering dust';
-      out.blurb.push(
-        `${dust.dropped ? 'Dropped' : 'Set down'} on ${dayMonth(dust.setDownDay)}, ${daysAgo(dust.daysAgo)}, with ${hm(dust.hours)} in it.`,
-      );
-      if (dust.missing > 0) {
-        out.blurb.push(
-          `That is ${Math.round((dust.hours / dust.hltb) * 100)}% of the usual ${usualWord(dust.hltb)}: about ${hm(dust.missing)} from the credits.`,
-        );
-      }
-      if (dust.canLaunch) out.blurb.push('It is still installed on this PC.');
-      out.specs.push({ label: 'Played', value: hm(dust.hours) }, ...usualSpec(dust.hltb));
-      out.odds = oddsOf(shelf, { hltbMain: dust.hltb, hours: dust.hours });
-      out.verbs.push(
-        { verb: 'resume', label: 'Pick it back up', primary: true },
-        { verb: 'leave', label: 'Leave it for good' },
-      );
-      return out;
-    }
     case 'shelf': {
       const spine = piece.item;
       out.where = `Finished in ${new Date(spine.day).getFullYear()}`;

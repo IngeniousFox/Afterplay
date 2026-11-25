@@ -96,17 +96,6 @@ export const registerSettingsHandlers = (): void => {
     setConfigValue('libraryCoverSize', clampLibraryCoverSize(size));
   });
 
-  // Home: lo que se sacó del rincón del polvo (ver homeDustCleared en config/store).
-  handle('settings:getHomeDustCleared', () => {
-    const value: unknown = getConfigValue('homeDustCleared');
-    return Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [];
-  });
-
-  handle('settings:setHomeDustCleared', (_event, keys: string[]) => {
-    // Las más nuevas al final: si crece de más, se olvidan las más viejas.
-    setConfigValue('homeDustCleared', keys.slice(-200));
-  });
-
   // Modo ambiente: minutos sin tocar la app antes de que entre, 0 = apagado.
   handle('settings:getAmbientIdleMinutes', () => getConfigValue('ambientIdleMinutes'));
 

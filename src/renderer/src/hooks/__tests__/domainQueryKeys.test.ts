@@ -6,7 +6,7 @@ import { DOMAIN_QUERY_KEYS, queryKeysForChange, queryKeysForDomains } from '../d
 import { createDataChangedInvalidator } from '../useDataChangedSync';
 import { queryKeys } from '../queryKeys';
 import { spendQueryOptions } from '../spend';
-import { sessionStatsQueryOptions, journeyQueryOptions } from '../stats';
+import { sessionStatsQueryOptions, journeyQueryOptions, statsInsightsQueryOptions } from '../stats';
 import { stateEventsQueryOptions } from '../stateEvents';
 
 // Del aviso 'data:changed' del main a las claves de consulta (§15.4, E-22). Sin
@@ -77,6 +77,15 @@ describe('DOMAIN_QUERY_KEYS', () => {
     assert.ok(covers(queryKeysForDomains(['sessions']), STATS_QUERIES.sessionStats));
     // Y el Plan (Backlog flow) cuelga de ['games'].
     assert.ok(covers(queryKeysForDomains(['games']), STATS_QUERIES.plannedGames));
+  });
+
+  it('terminar o deshacerlo refresca los hechos de Stats (el mueble y la ciudad de Home)', () => {
+    for (const domain of ['stateEvents', 'playthroughs'] as const) {
+      assert.ok(
+        covers(queryKeysForDomains([domain]), statsInsightsQueryOptions.queryKey),
+        `${domain} → stats:getInsights`,
+      );
+    }
   });
 
   it('toda lectura acotada de sesiones se refresca con sessions, games y playthroughs', () => {

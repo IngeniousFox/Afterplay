@@ -2498,15 +2498,6 @@ test('capturas de Home: la estantería', async () => {
       await window.screenshot({ path: join(OUT, `home-shelf-${size}-box.png`) });
       await window.keyboard.press('Escape');
       await window.waitForTimeout(400);
-      if (size === '1600') {
-        // Y la del polvo, con la probabilidad de terminarlo.
-        await window.locator('[data-place="dust"]').first().click();
-        await window.getByRole('dialog').waitFor();
-        await window.waitForTimeout(600);
-        await window.screenshot({ path: join(OUT, `home-shelf-${size}-box-dust.png`) });
-        await window.keyboard.press('Escape');
-        await window.waitForTimeout(400);
-      }
 
       // Un arrastre a medias: de la pila hacia las manos.
       await goTo(window, '/games');

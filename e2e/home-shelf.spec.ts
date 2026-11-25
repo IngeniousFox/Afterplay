@@ -6,12 +6,13 @@ import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fix
 // recientemente; la pila sale en el orden de Up next; arrastrar de la pila a
 // las manos lo empieza de verdad y «Undo» lo devuelve al Plan; «Finished it»
 // desde la caja lo sube a la balda del año; una nota escrita en la página del
-// manual sigue ahí al recargar; sin scroll horizontal a 1600 × 1000 ni a
-// 1000 × 700; con movimiento reducido la lámpara no respira.
+// manual sigue ahí al recargar; lo dejado no sale y «Set it down» lo saca; sin
+// scroll horizontal a 1600 × 1000 ni a 1000 × 700; con movimiento reducido la
+// lámpara no respira.
 //
 // Biblioteca sintética: tres juegos en Playing (uno sin tocar hace meses), un
-// infinito enchufado, uno terminado este año, uno dejado cerca del final y
-// tres fijados en Up next.
+// infinito enchufado, uno terminado este año, uno abandonado y otro dejado
+// cerca del final (que no salen) y tres fijados en Up next.
 
 const now = new Date();
 const daysAgo = (days: number, hour = 20): Date =>
@@ -152,8 +153,6 @@ const withApp = async (run: (launched: LaunchedApp) => Promise<void>): Promise<v
 
 const notes = (window: Page): Locator => window.locator('[data-notes]');
 const statusLine = (window: Page): Locator => window.locator('[data-status-line]');
-const dust = (window: Page, title: string): Locator =>
-  window.locator(`[data-place="dust"][aria-label^="${title},"]`);
 const undo = (window: Page): Promise<void> => window.getByRole('button', { name: 'Undo' }).click();
 const stateOf = (window: Page, title: string): Promise<string | null | undefined> =>
   window.evaluate(
@@ -293,38 +292,31 @@ test.describe('Home › the shelf', () => {
       const { window } = launched;
       await setSize(launched, 1600, 1000);
 
-      // Retomar desde el polvo, y deshacerlo.
-      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
-      await act(window, dust(window, 'Sea Drift'), 'Pick it back up');
-      await expect(notes(window)).toContainText('Sea Drift');
-      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
-      expect(await stateOf(window, 'Sea Drift')).toBe('started');
+      // Lo dejado y lo abandonado no salen en Home: ni rincón, ni caja, ni contador.
+      for (const title of ['Sea Drift', 'Tide Rest']) {
+        await expect(window.locator(`[data-piece][aria-label^="${title},"]`)).toHaveCount(0);
+      }
+      const shelfRegion = window.getByRole('region', { name: 'The shelf' });
+      await expect(shelfRegion).not.toContainText('Gathering dust');
+      await expect(shelfRegion).not.toContainText('Dropped in');
+      await expect(window.locator('[data-zone="dust"], [data-zone="box"]')).toHaveCount(0);
+
+      // «Set it down» desde la caja abierta: sale de Home; Undo lo devuelve.
+      await notes(window).getByRole('button', { name: 'Turn the box over' }).click();
+      const box = window.getByRole('dialog');
+      await expect(box.getByRole('heading', { name: 'Lantern Bay' })).toBeVisible();
+      await box.getByRole('button', { name: 'Set it down' }).click();
+      await expect(box).toHaveCount(0);
+      await expect(statusLine(window)).toContainText(
+        'Lantern Bay is set down. It leaves the shelf and stays in your library.',
+      );
+      await expect(window.locator('[data-place="hands"][aria-label^="Lantern Bay,"]')).toHaveCount(
+        0,
+      );
+      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('resting');
       await undo(window);
-      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
+      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('started');
       await expect(notes(window)).toContainText('Lantern Bay');
-      expect(await stateOf(window, 'Sea Drift')).toBe('dropped');
-
-      // «Leave it for good» sobre uno que descansa: pasa a abandonado; Undo lo devuelve.
-      await act(window, dust(window, 'Tide Rest'), 'Leave it for good');
-      await expect.poll(() => stateOf(window, 'Tide Rest')).toBe('dropped');
-      await expect(dust(window, 'Tide Rest')).toHaveCount(1);
-      await undo(window);
-      await expect.poll(() => stateOf(window, 'Tide Rest')).toBe('resting');
-
-      // Sobre uno ya abandonado: sale del rincón (sin tocar su estado); Undo lo
-      // vuelve a poner, y si se deja, sigue fuera al recargar.
-      await act(window, dust(window, 'Sea Drift'), 'Leave it for good');
-      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
-      expect(await stateOf(window, 'Sea Drift')).toBe('dropped');
-      await undo(window);
-      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
-      await act(window, dust(window, 'Sea Drift'), 'Leave it for good');
-      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
-      await window.reload();
-      await window.waitForLoadState('domcontentloaded');
-      await window.getByRole('region', { name: 'The shelf' }).waitFor();
-      await expect(dust(window, 'Tide Rest')).toHaveCount(1);
-      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
 
       // Fijar desde la puerta, y deshacerlo.
       const parcel = window.locator('[data-place="door"][aria-label^="Doorstep One,"]');

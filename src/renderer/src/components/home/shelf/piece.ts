@@ -1,7 +1,6 @@
 import type {
   Shelf,
   ShelfCartridge,
-  ShelfDust,
   ShelfHand,
   ShelfOrder,
   ShelfParcel,
@@ -20,24 +19,13 @@ export type ShelfPiece =
   | { place: 'pile'; item: ShelfSlab; index: number }
   | { place: 'door'; item: ShelfParcel }
   | { place: 'order'; item: ShelfOrder }
-  | { place: 'dust'; item: ShelfDust }
   | { place: 'shelf'; item: ShelfSpine };
 
 export type ShelfPlace = ShelfPiece['place'];
 
 /** Lo que se puede hacer con una pieza (un botón del diálogo o un arrastre). */
 export type ShelfVerb =
-  | 'continue'
-  | 'hero'
-  | 'finish'
-  | 'rest'
-  | 'start'
-  | 'top'
-  | 'unpin'
-  | 'pin'
-  | 'reorder'
-  | 'resume'
-  | 'leave';
+  'continue' | 'hero' | 'finish' | 'rest' | 'start' | 'top' | 'unpin' | 'pin' | 'reorder';
 
 export type BoxSpec = { label: string; value: string };
 export type BoxQuote = { text: string; day: string };
@@ -114,12 +102,7 @@ export const subOf = (piece: ShelfPiece, shelf: Shelf): string => {
       return piece.item.daysOut === 0 ? 'out today' : `out ${piece.item.daysOut} days ago`;
     case 'order':
       return `${dayMonth(piece.item.releaseDay)}, in ${piece.item.daysLeft} days`;
-    case 'dust':
-      return piece.item.missing > 0 ? `${hm(piece.item.missing)} from the credits` : 'set down';
     case 'shelf':
       return `${hm(piece.item.hours)}, finished ${dayMonth(piece.item.day)}`;
   }
 };
-
-/** La clave con la que «Leave it for good» saca del rincón un juego ya abandonado. */
-export const dustKeyOf = (gameId: string, setDownDay: number): string => `${gameId}:${setDownDay}`;

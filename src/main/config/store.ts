@@ -27,11 +27,6 @@ type AppConfig = {
   recapVoice: RecapVoice;
   // Ancho mínimo (px) de las portadas de Library, del slider de su cabecera.
   libraryCoverSize: number;
-  // Home, la estantería: lo que se sacó del rincón del polvo con «Leave it for
-  // good» cuando ya estaba abandonado (no hay estado que cambiar). Una clave
-  // `juego:día en que se dejó`, así que si vuelve a dejarse otro día, vuelve a
-  // salir. Preferencia de interfaz de ESTE PC, no un dato del juego.
-  homeDustCleared: string[];
   // Las plataformas que Plan > Upcoming enseña en ESTE PC (todas de serie).
   // Se sanea al leer y al escribir con sanitizeUpcomingPlatforms.
   upcomingPlatforms: UpcomingPlatform[];
@@ -87,7 +82,6 @@ const DEFAULT_CONFIG: AppConfig = {
   timeFormat: '24h',
   recapVoice: 'friend',
   libraryCoverSize: LIBRARY_COVER_SIZE_DEFAULT,
-  homeDustCleared: [],
   upcomingPlatforms: [...UPCOMING_PLATFORMS],
   windowBounds: null,
   windowMaximized: false,

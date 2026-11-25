@@ -7,15 +7,14 @@ import type { MoveRequest } from './useShelfMoves';
 // (`data-over`); sobre la pila, una marca dice dónde entrará; la línea de
 // estado dice qué pasará al soltar. Escape lo devuelve a su sitio.
 
-type Zone = 'hands' | 'shelf' | 'dust' | 'pile' | 'door' | 'box';
+type Zone = 'hands' | 'shelf' | 'pile' | 'door';
 
 /** De dónde a dónde se puede llevar cada cosa, y qué significa. */
 const MOVES: Partial<Record<ShelfPlace, Partial<Record<Zone, ShelfVerb>>>> = {
   pile: { hands: 'start', pile: 'reorder', door: 'unpin' },
   door: { pile: 'pin', hands: 'start' },
   order: { pile: 'pin' },
-  hands: { shelf: 'finish', dust: 'rest' },
-  dust: { hands: 'resume', box: 'leave' },
+  hands: { shelf: 'finish' },
 };
 
 const HINT: Partial<Record<ShelfVerb, string>> = {
@@ -24,9 +23,6 @@ const HINT: Partial<Record<ShelfVerb, string>> = {
   pin: 'Let go where it should sit in the pile.',
   unpin: 'Let go here to take it off the pile.',
   finish: 'Let go on the shelf: finished.',
-  rest: 'Let go here to set it down.',
-  resume: 'Let go here to pick it back up.',
-  leave: 'Let go on the box to leave it for good.',
 };
 
 /** Un juego sin salir no se puede empezar. */

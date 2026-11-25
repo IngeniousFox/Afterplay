@@ -52,6 +52,20 @@
   --color-st-resting: #b9a6ff;
   --color-st-dropped: #8a9496;
 
+  /* El mueble de Home: la madera de los cantos, la trasera de lamas, la pared
+     y el papel de las notas (estanteria v4). */
+  --color-wood-edge: #8a6746;
+  --color-wood-hi: #5b432e;
+  --color-wood: #36281c;
+  --color-wood-lo: #241a11;
+  --color-on-wood: #b5a58d;
+  --color-shelf-back: #182124;
+  --color-shelf-back-lo: #0e1416;
+  --color-wall: #172024;
+  --color-wall-lo: #0d1315;
+  --color-paper: #e9e2d0;
+  --color-soft: #bdb6a8;
+
   /* Tipografía */
   --font-display: 'Big Shoulders Display', 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --font-sans: 'Barlow', system-ui, 'Segoe UI', sans-serif;

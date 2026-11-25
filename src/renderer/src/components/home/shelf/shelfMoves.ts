@@ -3,7 +3,7 @@ import type { GameDetail, PromotePlannedGameInput } from '../../../../../shared/
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { applyStatusChange, type StatusChangeResult } from '../../../lib/statusChange';
 import { celebrate } from '../../fx/sparks';
-import { dustKeyOf, idOfPiece } from './piece';
+import { idOfPiece } from './piece';
 import type { MoveContext, MoveRequest } from './useShelfMoves';
 import { ordinal } from './words';
 
@@ -54,7 +54,6 @@ const promoteInputOf = (detail: GameDetail): PromotePlannedGameInput => {
 export const perform = async (request: MoveRequest, context: MoveContext): Promise<Move | null> => {
   const {
     shelf,
-    cleared,
     bringToFront,
     fetchDetail,
     setPinned,
@@ -65,7 +64,6 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
     deleteIteration,
     addStateEvent,
     deleteStateEvent,
-    setCleared,
   } = context;
   const { verb, piece, at, origin } = request;
 
@@ -180,33 +178,9 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
     case 'rest': {
       const created = await changeStatus(id, 'resting');
       return {
-        say: `${title} is set down. If it was close to the end, the dust will find it.`,
+        say: `${title} is set down. It leaves the shelf and stays in your library.`,
         undo: () => undoStatus(created),
       };
-    }
-    case 'resume': {
-      const created = await changeStatus(id, 'playing');
-      bringToFront(id);
-      return {
-        say: `${title} is back in your hands, dusted off.`,
-        undo: async () => {
-          await undoStatus(created);
-          bringToFront(null);
-        },
-      };
-    }
-    case 'leave': {
-      if (piece.place !== 'dust') return null;
-      const done = `${title} goes in the box with the rest. The corner is clearer.`;
-      if (piece.item.dropped) {
-        // Ya estaba abandonado: no hay estado que cambiar, solo se quita del rincón.
-        const key = dustKeyOf(id, piece.item.setDownDay);
-        const previous = [...cleared];
-        await setCleared.mutateAsync([...previous.filter((other) => other !== key), key]);
-        return { say: done, undo: () => setCleared.mutateAsync(previous) };
-      }
-      const created = await changeStatus(id, 'dropped');
-      return { say: done, undo: () => undoStatus(created) };
     }
     case 'continue':
     case 'hero':

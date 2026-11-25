@@ -6,8 +6,8 @@ import { pieceProps, zoneClass, type PieceHandlers } from './pieces';
 import { daysWord, shortDay } from './words';
 
 // EL SUELO, JUNTO A LA PUERTA: los paquetes de cartón que ya llegaron (salieron
-// hace poco y no están en la pila), los contornos discontinuos de lo encargado
-// con su día, y la caja de lo abandonado este año con su contador.
+// hace poco y no están en la pila) y los contornos discontinuos de lo encargado
+// con su día.
 
 const PILES_OFFSET = ['', 'left-1.25', '-left-1', 'left-1.25'];
 
@@ -80,12 +80,10 @@ const stackClass = 'flex w-[clamp(150px,22cqw,216px)] flex-none flex-col gap-0.5
 export const FloorBay = ({
   door,
   order,
-  dropped,
   handlers,
 }: {
   door: ShelfParcel[];
   order: ShelfOrder[];
-  dropped: number;
   handlers: PieceHandlers;
 }): React.JSX.Element => {
   const half = Math.ceil(door.length / 2);
@@ -119,19 +117,6 @@ export const FloorBay = ({
           ))}
         </div>
       )}
-      <div
-        data-zone="box"
-        data-dropped-box
-        className={cn(
-          'ml-auto grid h-[92px] w-[112px] flex-none place-content-center rounded-[2px] text-center brightness-80',
-          'bg-[linear-gradient(180deg,rgb(0_0_0/0.28)_0_2px,transparent_2px),linear-gradient(90deg,transparent_calc(50%-7px),rgb(233_228_216/0.22)_calc(50%-7px)_calc(50%+7px),transparent_calc(50%+7px)),linear-gradient(180deg,#5d4a2a,#46381f)]',
-          zoneClass,
-          'data-[can]:outline-offset-2',
-        )}
-      >
-        <b className="font-osd text-[38px] leading-none font-normal text-bone">{dropped}</b>
-        <span className="text-[11.5px] leading-[1.2] font-semibold text-bone/80">in the box</span>
-      </div>
     </div>
   );
 };
