@@ -145,6 +145,64 @@
   }
 }
 
+/* Home, la ciudad de la ventana: los edificios suben desde el horizonte (una vez), la luz de la
+   grúa parpadea con una sesión en vivo, una estrella fugaz muy de vez en cuando y chispas sobre
+   el tejado de lo que acabas de terminar. */
+@keyframes afterplay-city-rise {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes afterplay-city-beacon {
+  50% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes afterplay-city-fall {
+  0%,
+  96% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  96.6% {
+    opacity: 0.9;
+  }
+  99%,
+  100% {
+    opacity: 0;
+    translate: -170px 90px;
+  }
+}
+
+@keyframes afterplay-city-boom {
+  from {
+    opacity: 1;
+    box-shadow:
+      0 0 0 #ffd9a0,
+      0 0 0 #ffb347,
+      0 0 0 #c6e2ff,
+      0 0 0 #ffd9a0,
+      0 0 0 #ffb347,
+      0 0 0 #c6e2ff,
+      0 0 0 #ffd9a0,
+      0 0 0 #ffb347;
+  }
+  to {
+    opacity: 0;
+    box-shadow:
+      0 -30px 0 #ffd9a0,
+      22px -22px 0 #ffb347,
+      30px 0 0 #c6e2ff,
+      22px 20px 0 #ffd9a0,
+      0 26px 0 #ffb347,
+      -22px 20px 0 #c6e2ff,
+      -30px 0 0 #ffd9a0,
+      -22px -22px 0 #ffb347;
+  }
+}
+
 /* Home, el mueble entero: los lomos cogen la luz en orden y los pisos de las torres caen. */
 @keyframes afterplay-bookcase-catch {
   from {

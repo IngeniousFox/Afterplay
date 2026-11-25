@@ -2130,13 +2130,14 @@ test('capturas de movimiento de Stats', async () => {
 // Home, la estantería (Home 2.0): una biblioteca inventada que llena todos los
 // sitios del mueble, sembrada en la base desechable ANTES de arrancar. Tres
 // juegos en Playing (uno sin tocar hace meses, apagado), tres infinitos
-// enchufados, una docena de partidas terminadas este año y unas pocas de años
-// anteriores (la silueta de «Step back»), tres cerca del final cogiendo polvo,
-// una pila de ocho fijados (finos, gruesos, sin cronometrar y sin salir),
-// paquetes en la puerta y dos encargados. El arte son SVG escritos en la caché
-// de imágenes del sandbox con el nombre que el main espera para su URL (de un
-// dominio .invalid): nada sale a la red. Capturas a 1600 x 1000 y a la mínima
-// de 1000 x 700: Home, una caja dada la vuelta y un arrastre a medias.
+// enchufados, una docena de partidas terminadas este año y unas cuarenta de
+// años anteriores (la ciudad de la ventana), tres abandonados (que Home no
+// enseña), una pila de ocho fijados (finos, gruesos, sin cronometrar y sin
+// salir), paquetes en la puerta y dos encargados. El arte son SVG escritos en
+// la caché de imágenes del sandbox con el nombre que el main espera para su URL
+// (de un dominio .invalid): nada sale a la red. Capturas a 1600 x 1000 y a la
+// mínima de 1000 x 700: Home, la ventana de cerca, la ficha de un edificio, una
+// caja dada la vuelta y un arrastre a medias.
 test('capturas de Home: la estantería', async () => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
@@ -2165,13 +2166,20 @@ test('capturas de Home: la estantería', async () => {
     ['Amber Static', 15.2, 12],
     ['Short Fuse', 0.9, 1],
   ];
-  const earlier: [string, number, number][] = [
-    ['Old Lighthouse', 2023, 30],
-    ['Blue Quarry', 2023, 12],
-    ['Salt Road', 2024, 45],
-    ['Quiet Engine', 2025, 22],
-    ['Long Summer', 2025, 60],
-  ];
+  // Años anteriores, para la ciudad de la ventana: unos cuarenta terminados en
+  // once años (los tres barrios), algunos emulados y otros con todos los logros.
+  const Y = now.getFullYear();
+  const firstWords = ['Old', 'Blue', 'Salt', 'Quiet', 'Long', 'Hollow', 'Paper', 'Ember', 'Glass'];
+  const lastWords = ['Lighthouse', 'Quarry', 'Road', 'Engine', 'Summer', 'Garden', 'Orbit'];
+  const earlier: [string, number, number, 'emu' | 'gold' | null][] = Array.from(
+    { length: 42 },
+    (_, index) => {
+      const title = `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]}${index >= 21 ? ' II' : ''}`;
+      const year = Y - 1 - (index % 11);
+      const hours = [3, 6, 9, 12, 2, 18, 26, 5, 40, 8, 14, 60, 4, 22][index % 14] as number;
+      return [title, year, hours, index % 6 === 2 ? 'emu' : index % 7 === 3 ? 'gold' : null];
+    },
+  );
   const pinned: [string, number | null][] = [
     ['The Northern Line', 52],
     ['Clockwork Garden', 21],
@@ -2263,12 +2271,14 @@ test('capturas de Home: la estantería', async () => {
         },
       ],
     })),
-    ...earlier.map(([title, year, hours], index): SeedGame => ({
+    ...earlier.map(([title, year, hours, mark], index): SeedGame => ({
       title,
       hltb: { main: hours },
+      ...(mark === 'gold' ? { achievements: { total: 10, unlocked: 10 } } : {}),
       playthroughs: [
         {
-          events: [{ type: 'completed', at: new Date(year, 3 + index, 10), precision: 'day' }],
+          platform: mark === 'emu' ? 'Emulated' : undefined,
+          events: [{ type: 'completed', at: new Date(year, index % 12, 10), precision: 'day' }],
           manualHours: hours,
         },
       ],
@@ -2454,8 +2464,17 @@ test('capturas de Home: la estantería', async () => {
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
-    // Sin la lámpara a medio respirar en las capturas.
+    // Sin la subida de la ciudad ni la estrella fugaz a medias en las capturas.
     await window.emulateMedia({ reducedMotion: 'reduce' });
+
+    // Home con la ciudad ya en la ventana (llega aparte, con Home pintado).
+    const home = async (): Promise<void> => {
+      await goTo(window, '/games');
+      await goTo(window, '/home');
+      await window.locator('[data-shelf]').waitFor();
+      await window.locator('[data-city]').waitFor();
+      await window.waitForTimeout(1500);
+    };
 
     const plan: [string, number, number][] = [
       ['1600', 1600, 1000],
@@ -2470,11 +2489,25 @@ test('capturas de Home: la estantería', async () => {
         },
         { width, height },
       );
-      await goTo(window, '/games');
-      await goTo(window, '/home');
-      await window.locator('[data-shelf]').waitFor();
-      await window.waitForTimeout(1500);
+      await home();
       await window.screenshot({ path: join(OUT, `home-shelf-${size}.png`) });
+
+      // La ventana sola, para ver la ciudad de cerca.
+      const frame = await window.locator('[data-window]').boundingBox();
+      if (frame) {
+        await window.screenshot({
+          path: join(OUT, `home-shelf-${size}-window.png`),
+          clip: frame,
+        });
+      }
+
+      // Un edificio señalado: su ficha.
+      const tall = window.locator('[data-city] [data-building]').last();
+      await tall.hover({ force: true });
+      await window.waitForTimeout(900);
+      await window.screenshot({ path: join(OUT, `home-shelf-${size}-tip.png`) });
+      await window.mouse.move(2, 2);
+
       if (size === '1000') {
         // La mínima tiene scroll vertical: el resto del mueble, más abajo.
         await window.evaluate(() => {
@@ -2499,13 +2532,9 @@ test('capturas de Home: la estantería', async () => {
       await window.keyboard.press('Escape');
       await window.waitForTimeout(400);
 
-      // Un arrastre a medias: de la pila hacia las manos.
-      await goTo(window, '/games');
-      await goTo(window, '/home');
-      await window.locator('[data-shelf]').waitFor();
-      await window.waitForTimeout(800);
+      // Un arrastre a medias: de la pila al cielo (a 1000, dentro de la pila).
+      await home();
       const second = window.locator('[data-pile] [data-slab]').nth(1);
-      const hands = window.locator('[data-zone="hands"]');
       if (size === '1000') {
         await window.evaluate(() => {
           const pile = document.querySelector('[data-pile-wrap]');
@@ -2515,15 +2544,17 @@ test('capturas de Home: la estantería', async () => {
       }
       const from = await second.boundingBox();
       const to = await (
-        size === '1000' ? window.locator('[data-pile] [data-slab]').nth(5) : hands
+        size === '1000'
+          ? window.locator('[data-pile] [data-slab]').nth(5)
+          : window.locator('[data-window]')
       ).boundingBox();
       if (from && to) {
         await window.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await window.mouse.down();
         await window.waitForTimeout(200);
         const goal = {
-          x: to.x + to.width * 0.6,
-          y: to.y + to.height * (size === '1000' ? 0.5 : 0.3),
+          x: to.x + to.width * (size === '1000' ? 0.6 : 0.45),
+          y: to.y + to.height * (size === '1000' ? 0.5 : 0.2),
         };
         for (let step = 1; step <= 14; step++) {
           await window.mouse.move(
@@ -2549,10 +2580,8 @@ test('capturas de Home: la estantería', async () => {
       (id) => globalThis.api.sessions.startForGame(id as never),
       gameIdOf(sandbox, 'Copper Canyon'),
     );
-    await goTo(window, '/games');
-    await goTo(window, '/home');
-    await window.locator('[data-notes]').filter({ hasText: 'Playing now' }).waitFor();
-    await window.waitForTimeout(1200);
+    await home();
+    await window.locator('[data-slip]').filter({ hasText: 'Playing now' }).waitFor();
     await window.screenshot({ path: join(OUT, 'home-shelf-1600-live.png') });
     if (session) {
       await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);

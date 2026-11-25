@@ -171,7 +171,7 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
       celebrate('beaten', { origin: origin ?? null });
       const count = shelf.finished.spines.length + 1;
       return {
-        say: `${title} is on the shelf: ${count} finished this year.`,
+        say: `${title} is on the shelf, and its building has its roof: ${count} finished this year.`,
         undo: () => undoStatus(created),
       };
     }

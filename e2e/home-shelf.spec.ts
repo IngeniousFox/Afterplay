@@ -1,18 +1,22 @@
 import type { Locator, Page } from '@playwright/test';
-import type { SeedGame } from './sandbox';
+import type { SeedGame, SeedPlaythrough } from './sandbox';
 import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fixtures';
 
 // HOME, LA ESTANTERÍA: la caja de delante es el Playing jugado más
-// recientemente; la pila sale en el orden de Up next; arrastrar de la pila a
-// las manos lo empieza de verdad y «Undo» lo devuelve al Plan; «Finished it»
-// desde la caja lo sube a la balda del año; una nota escrita en la página del
-// manual sigue ahí al recargar; lo dejado no sale y «Set it down» lo saca; sin
-// scroll horizontal a 1600 × 1000 ni a 1000 × 700; con movimiento reducido la
-// lámpara no respira.
+// recientemente; la pila sale en el orden de Up next; soltar una losa de la
+// pila sobre el cielo lo empieza de verdad (con su confirmación) y «Undo» lo
+// devuelve al Plan; «Finished it» desde la caja lo sube a la balda del año y
+// levanta su edificio; la ciudad de la ventana tiene un edificio por partida
+// terminada, una obra por juego en las manos y una torre por enchufado, y un
+// edificio señalado enseña su ficha y pulsado abre su caja; una nota escrita
+// en la tira de papel sigue ahí al recargar; lo dejado no sale y «Set it
+// down» lo saca; nada en letra pixelada; sin scroll horizontal a 1600 × 1000
+// ni a 1000 × 700; con movimiento reducido, nada se mueve en la ventana.
 //
 // Biblioteca sintética: tres juegos en Playing (uno sin tocar hace meses), un
-// infinito enchufado, uno terminado este año, uno abandonado y otro dejado
-// cerca del final (que no salen) y tres fijados en Up next.
+// infinito enchufado, cinco partidas terminadas en cuatro años (una emulada,
+// un juego terminado dos veces), uno abandonado y otro dejado cerca del final
+// (que no salen) y tres fijados en Up next.
 
 const now = new Date();
 const daysAgo = (days: number, hour = 20): Date =>
@@ -22,6 +26,25 @@ const earlierThisYear = (): Date => {
   const start = new Date(now.getFullYear(), 0, 1, 12);
   return start.getTime() < now.getTime() ? start : new Date(now.getTime() - 3_600_000);
 };
+
+const Y = now.getFullYear();
+const finishedOn = (
+  year: number,
+  month: number,
+  hours: number,
+  platform?: string,
+): SeedPlaythrough => ({
+  platform,
+  manualHours: hours,
+  events: [
+    { type: 'started' as const, at: new Date(year, month, 1, 20), precision: 'day' as const },
+    {
+      type: 'completed' as const,
+      at: new Date(year, month, 6, 20),
+      precision: 'datetime' as const,
+    },
+  ],
+});
 
 const shelfLibrary = (): SeedGame[] => [
   {
@@ -114,6 +137,18 @@ const shelfLibrary = (): SeedGame[] => [
       },
     ],
   },
+  { title: 'Paper Lighthouse', hltb: { main: 20 }, playthroughs: [finishedOn(Y - 4, 2, 22)] },
+  {
+    title: 'Retro Cartridge',
+    hltb: { main: 9 },
+    playthroughs: [finishedOn(Y - 2, 1, 8, 'Emulated')],
+  },
+  {
+    title: 'Twice Told',
+    hltb: { main: 10 },
+    achievements: { total: 12, unlocked: 12 },
+    playthroughs: [finishedOn(Y - 2, 5, 11), finishedOn(Y - 1, 8, 12)],
+  },
   {
     title: 'Doorstep One',
     planned: true,
@@ -151,7 +186,9 @@ const withApp = async (run: (launched: LaunchedApp) => Promise<void>): Promise<v
   }
 };
 
-const notes = (window: Page): Locator => window.locator('[data-notes]');
+const hero = (window: Page): Locator => window.locator('[data-hero]');
+const slip = (window: Page): Locator => window.locator('[data-slip]');
+const city = (window: Page): Locator => window.locator('[data-city]');
 const statusLine = (window: Page): Locator => window.locator('[data-status-line]');
 const undo = (window: Page): Promise<void> => window.getByRole('button', { name: 'Undo' }).click();
 const stateOf = (window: Page, title: string): Promise<string | null | undefined> =>
@@ -182,9 +219,14 @@ const pileTitles = (window: Page): Promise<string[]> =>
       ),
     );
 
-const dragTo = async (window: Page, from: Locator, to: Locator): Promise<void> => {
+/** Arrastra una pieza hasta el centro de `to`, o hasta un punto de la pantalla. */
+const dragTo = async (
+  window: Page,
+  from: Locator,
+  to: Locator | { x: number; y: number },
+): Promise<void> => {
   const a = await from.boundingBox();
-  const b = await to.boundingBox();
+  const b = 'x' in to ? { ...to, width: 0, height: 0 } : await to.boundingBox();
   if (!a || !b) throw new Error('nothing to drag');
   await window.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await window.mouse.down();
@@ -212,14 +254,21 @@ const setSize = async (launched: LaunchedApp, width: number, height: number): Pr
   await launched.window.waitForFunction((target) => globalThis.innerWidth === target, width);
 };
 
+/** Un punto del cielo de la ventana, lejos de todo lo que hay en el alféizar. */
+const skyPoint = async (window: Page): Promise<{ x: number; y: number }> => {
+  const frame = await window.locator('[data-window]').boundingBox();
+  if (!frame) throw new Error('no window');
+  return { x: frame.x + frame.width * 0.4, y: frame.y + 40 };
+};
+
 test.describe('Home › the shelf', () => {
-  test('front box, pile order, drag to start with Undo, and Finished it', async () => {
+  test('front box, pile order, drop on the sky to start with Undo, and Finished it', async () => {
     await withApp(async (launched) => {
       const { window, sandbox } = launched;
       await setSize(launched, 1600, 1000);
 
-      // La caja de delante: el Playing jugado más recientemente, con su página de notas.
-      await expect(notes(window)).toContainText('Lantern Bay');
+      // La caja de delante: el Playing jugado más recientemente, con su nombre al lado.
+      await expect(hero(window).getByRole('heading', { name: 'Lantern Bay' })).toBeVisible();
       await expect(window.locator('[data-place="hands"][data-cold]')).toHaveAttribute(
         'aria-label',
         /Cold Harbor/,
@@ -230,12 +279,11 @@ test.describe('Home › the shelf', () => {
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
 
-      // Arrastrar de la pila a las manos pregunta antes; «Not now» no escribe nada.
+      // Soltar una losa de la pila sobre el cielo pregunta antes; «Not now» no escribe nada.
       const alphaId = gameIdOf(sandbox, 'Alpha Pinned');
       const alpha = window.locator(`[data-piece="pile:${alphaId}"]`);
-      const hands = window.locator('[data-zone="hands"]');
       const confirm = window.getByRole('alertdialog');
-      await dragTo(window, alpha, hands);
+      await dragTo(window, alpha, await skyPoint(window));
       await expect(confirm.getByRole('heading', { name: 'Start Alpha Pinned?' })).toBeVisible();
       await confirm.getByRole('button', { name: 'Not now' }).click();
       await expect(confirm).toHaveCount(0);
@@ -244,15 +292,16 @@ test.describe('Home › the shelf', () => {
       await expect
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
-      await expect(notes(window)).toContainText('Lantern Bay');
+      await expect(hero(window)).toContainText('Lantern Bay');
 
-      // Con «Start it», empieza el juego de verdad.
-      await dragTo(window, alpha, hands);
+      // Con «Start it», empieza el juego de verdad (y sale en la ciudad, en obras).
+      await dragTo(window, alpha, await skyPoint(window));
       await confirm.getByRole('button', { name: 'Start it' }).click();
-      await expect(notes(window)).toContainText('Alpha Pinned');
+      await expect(hero(window).getByRole('heading', { name: 'Alpha Pinned' })).toBeVisible();
       await expect.poll(() => pileTitles(window)).toEqual(['Beta Pinned', 'Gamma Pinned']);
       expect(await plannedTitles(window)).not.toContain('Alpha Pinned');
       expect(await stateOf(window, 'Alpha Pinned')).toBe('started');
+      await expect(city(window).locator('[data-site]')).toHaveCount(4);
 
       // «Undo» lo devuelve al Plan, fijado y en su sitio, y dice que sus días en
       // el Plan vuelven a contar desde hoy.
@@ -260,14 +309,17 @@ test.describe('Home › the shelf', () => {
       await expect
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
-      await expect(notes(window)).toContainText('Lantern Bay');
+      await expect(hero(window)).toContainText('Lantern Bay');
       await expect(statusLine(window)).toContainText(
         'Its days in your Plan start counting again today.',
       );
+      await expect(city(window).locator('[data-site]')).toHaveCount(3);
 
-      // «Finished it» desde la caja: sube a la balda del año.
+      // «Finished it» desde la caja: sube a la balda del año y su edificio sale
+      // en la ciudad con el tejado puesto.
       await expect(window.locator('[data-place="shelf"]')).toHaveCount(1);
-      await notes(window).getByRole('button', { name: 'Turn the box over' }).click();
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      await hero(window).getByRole('button', { name: 'Turn the box over', exact: true }).click();
       const box = window.getByRole('dialog');
       await expect(box.getByRole('heading', { name: 'Lantern Bay' })).toBeVisible();
       await expect(box).toContainText('In your hands');
@@ -276,14 +328,78 @@ test.describe('Home › the shelf', () => {
         window.locator('[data-place="shelf"][aria-label^="Lantern Bay, finished"]'),
       ).toHaveCount(1);
       await expect(window.locator('[data-place="shelf"]')).toHaveCount(2);
-      await expect(notes(window)).toContainText('Copper Canyon');
+      await expect(statusLine(window)).toContainText(
+        'Lantern Bay is on the shelf, and its building has its roof: 2 finished this year.',
+      );
+      await expect(city(window).locator('[data-building]')).toHaveCount(6);
+      await expect(city(window).locator('[data-site]')).toHaveCount(2);
+      await expect(hero(window)).toContainText('Copper Canyon');
       expect(await stateOf(window, 'Lantern Bay')).toBe('completed');
 
       // Y «Undo» lo baja de la balda y lo devuelve a tus manos, en Playing.
       await undo(window);
       await expect(window.locator('[data-place="shelf"]')).toHaveCount(1);
-      await expect(notes(window)).toContainText('Lantern Bay');
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      await expect(hero(window)).toContainText('Lantern Bay');
       expect(await stateOf(window, 'Lantern Bay')).toBe('started');
+    });
+  });
+
+  test('the city: one building per playthrough, a tip on each, and its box', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+
+      // Cuánto tarda la consulta de la ciudad (los hechos de Stats) con esta biblioteca.
+      const ms = await window.evaluate(async () => {
+        const start = performance.now();
+        await globalThis.api.stats.getInsights();
+        return Math.round(performance.now() - start);
+      });
+      console.log(`stats:getInsights for the city: ${ms} ms`);
+
+      // Un edificio por partida terminada (el terminado dos veces, dos), una
+      // obra por juego en las manos y una torre sin tejado por enchufado.
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      await expect(city(window).locator('[data-site]')).toHaveCount(3);
+      await expect(city(window).locator('[data-endless]')).toHaveCount(1);
+      // Solo para ratón: dentro de una ventana oculta a los lectores y sin paradas de tabulación.
+      await expect(window.locator('[data-window]')).toHaveAttribute('aria-hidden', 'true');
+      expect(
+        await window
+          .locator('[data-window] [tabindex], [data-window] button, [data-window] a')
+          .count(),
+      ).toBe(0);
+      // La grúa está en la obra de delante; sin sesión en vivo, su luz no parpadea.
+      await expect(city(window).locator('[data-beacon="still"]')).toHaveCount(1);
+
+      // Señalar un edificio enseña su ficha; pulsarlo abre la caja del mueble.
+      const twice = city(window).locator('[data-building]').nth(3);
+      await twice.hover();
+      const tip = window.locator('[data-slot="tooltip-content"]');
+      await expect(tip).toContainText('Twice Told');
+      await expect(tip).toContainText(`12h, finished 6 September ${Y - 1}`);
+      await twice.click();
+      const box = window.getByRole('dialog');
+      await expect(box.getByRole('heading', { name: 'Twice Told' })).toBeVisible();
+      await expect(box).toContainText(`On the bookcase, ${Y - 1}`);
+      await window.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+
+      // El de este año abre la caja de su lomo.
+      await city(window).locator('[data-building]').last().click();
+      await expect(box.getByRole('heading', { name: 'Quiet Valley' })).toBeVisible();
+      await expect(box).toContainText(`Finished in ${Y}`);
+      await window.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+
+      // Una obra: la caja de ese juego en tus manos.
+      const site = city(window).locator('[data-site]').first();
+      await site.hover();
+      await expect(tip).toContainText('going up:');
+      await site.click();
+      await expect(box).toContainText('In your hands');
+      await window.keyboard.press('Escape');
     });
   });
 
@@ -302,7 +418,7 @@ test.describe('Home › the shelf', () => {
       await expect(window.locator('[data-zone="dust"], [data-zone="box"]')).toHaveCount(0);
 
       // «Set it down» desde la caja abierta: sale de Home; Undo lo devuelve.
-      await notes(window).getByRole('button', { name: 'Turn the box over' }).click();
+      await hero(window).getByRole('button', { name: 'Turn the box over', exact: true }).click();
       const box = window.getByRole('dialog');
       await expect(box.getByRole('heading', { name: 'Lantern Bay' })).toBeVisible();
       await box.getByRole('button', { name: 'Set it down' }).click();
@@ -316,7 +432,7 @@ test.describe('Home › the shelf', () => {
       await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('resting');
       await undo(window);
       await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('started');
-      await expect(notes(window)).toContainText('Lantern Bay');
+      await expect(hero(window)).toContainText('Lantern Bay');
 
       // Fijar desde la puerta, y deshacerlo.
       const parcel = window.locator('[data-place="door"][aria-label^="Doorstep One,"]');
@@ -346,20 +462,32 @@ test.describe('Home › the shelf', () => {
     });
   });
 
-  test('a note persists, no horizontal scroll, and no lamp under reduced motion', async () => {
+  test('a note persists, no pixel type, no horizontal scroll, and stillness under reduced motion', async () => {
     await withApp(async (launched) => {
       const { window } = launched;
 
-      // La nota va en la última sesión del juego de delante.
-      const field = notes(window).getByRole('textbox', {
+      // La nota va en la última sesión del juego de delante, en la tira de papel.
+      const field = slip(window).getByRole('textbox', {
         name: 'Where did you leave Lantern Bay?',
       });
       await field.fill('Left it at the second lighthouse.');
-      await notes(window).getByRole('button', { name: 'Save' }).click();
-      await expect(notes(window)).toContainText('Left it at the second lighthouse.');
+      await slip(window).getByRole('button', { name: 'Save' }).click();
+      await expect(slip(window)).toContainText('Left it at the second lighthouse.');
       await window.reload();
       await window.waitForLoadState('domcontentloaded');
-      await expect(notes(window)).toContainText('Left it at the second lighthouse.');
+      await expect(slip(window)).toContainText('Left it at the second lighthouse.');
+
+      // Ni una letra pixelada en Home.
+      await expect(city(window)).toHaveCount(1);
+      const pixel = await window.evaluate(
+        () =>
+          [...document.querySelectorAll('[data-shelf] *, [data-status-line] *')].filter(
+            (el) =>
+              el.classList.contains('font-osd') ||
+              getComputedStyle(el).fontFamily.includes('VT323'),
+          ).length,
+      );
+      expect(pixel).toBe(0);
 
       // Sin scroll horizontal, en la ventana de siempre y en la mínima.
       for (const [width, height] of [
@@ -387,27 +515,30 @@ test.describe('Home › the shelf', () => {
       await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
       await expect(window.locator('[data-step-back]')).toBeFocused();
 
-      // La lámpara respira; con movimiento reducido, no.
-      const lamp = window.locator('[data-lamp]');
-      expect(await lamp.evaluate((el) => getComputedStyle(el).animationName)).toBe(
-        'afterplay-shelf-lamp',
-      );
+      // En la ventana algo se mueve (la estrella fugaz espera su turno); con
+      // movimiento reducido, nada: ni subida, ni parpadeo, ni estrella fugaz.
+      const moving = (): Promise<number> =>
+        window
+          .locator('[data-window]')
+          .evaluate((el) => el.getAnimations({ subtree: true }).length);
+      await expect.poll(moving).toBeGreaterThan(0);
       await window.emulateMedia({ reducedMotion: 'reduce' });
-      await expect
-        .poll(() => lamp.evaluate((el) => getComputedStyle(el).animationName))
-        .toBe('none');
+      await expect.poll(moving).toBe(0);
 
       // Con una sesión en vivo, la caja de delante es la de ese juego y lo dice.
       await setSize(launched, 1600, 1000);
+      await window.emulateMedia({ reducedMotion: 'no-preference' });
       const session = await window.evaluate(
         (id) => globalThis.api.sessions.startForGame(id as never),
         gameIdOf(launched.sandbox, 'Copper Canyon'),
       );
       try {
-        await expect(notes(window)).toContainText('Copper Canyon');
-        await expect(notes(window)).toContainText('Playing now');
-        await expect(notes(window)).toContainText('this session');
-        await expect(notes(window).getByRole('button', { name: 'Continue' })).toHaveCount(0);
+        await expect(hero(window)).toContainText('Copper Canyon');
+        await expect(slip(window)).toContainText('Playing now');
+        await expect(slip(window)).toContainText('this session');
+        await expect(hero(window).getByRole('button', { name: 'Continue' })).toHaveCount(0);
+        // La luz de la grúa parpadea solo con una sesión en vivo.
+        await expect(city(window).locator('[data-beacon="live"]')).toHaveCount(1);
       } finally {
         if (session) {
           await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);

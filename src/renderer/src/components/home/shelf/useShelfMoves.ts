@@ -59,10 +59,13 @@ export const useShelfMoves = ({
   shelf,
   say,
   bringToFront,
+  onMoved,
 }: {
   shelf: Shelf;
   say: (text: string) => void;
   bringToFront: (gameId: string | null) => void;
+  /** Tras un movimiento hecho (no al deshacerlo): la ciudad celebra un tejado. */
+  onMoved?: (request: MoveRequest) => void;
 }): { run: (request: MoveRequest) => Promise<void>; busy: boolean } => {
   const queryClient = useQueryClient();
   const context: MoveContext = {
@@ -96,6 +99,7 @@ export const useShelfMoves = ({
       const move = await perform(request, context);
       if (!move) return;
       say(move.say);
+      onMoved?.(request);
       let undone = false;
       toast(move.say, {
         duration: 10_000,

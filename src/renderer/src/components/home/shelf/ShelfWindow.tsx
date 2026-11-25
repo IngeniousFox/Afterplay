@@ -1,0 +1,105 @@
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
+import type { Shelf } from '../../../../../shared/domain/home/shelf';
+import type { CityPick } from './City';
+
+// LA VENTANA, de pared a pared y detrás de todo: el cielo de esta noche, el
+// agua y, al otro lado, la ciudad de lo que has jugado. El horizonte está a
+// 178 px del alféizar. Es un sitio donde soltar: «en tus manos» es toda la
+// ventana.
+//
+// Aquí solo el marco (el degradado del cielo y del agua, y lo que mide); lo de
+// dentro llega aparte: el cielo (WindowSky) en cuanto Home se pinta, y la
+// ciudad (City) cuando además el renderer está ocioso. Nada de eso cuenta en
+// el arranque.
+
+const WindowSky = lazy(() => import('./WindowSky'));
+
+/** Del alféizar al horizonte (px). */
+const HORIZON = 178;
+/** Dónde empieza la ciudad si no hay caja delante (fracción del ancho). */
+const LOOSE_START = 0.02;
+
+export const ShelfWindow = ({
+  shelf,
+  leadId,
+  roof,
+  onPick,
+  className,
+}: {
+  shelf: Shelf;
+  leadId: string | null;
+  roof: { gameId: string; at: number } | null;
+  onPick: (pick: CityPick) => void;
+  className?: string;
+}): React.JSX.Element => {
+  const root = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ width: 0, height: 0, start: LOOSE_START });
+
+  // El ancho y el cielo de la ventana, y dónde acaba la caja de delante (la
+  // ciudad empieza a su derecha).
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const measure = (): void => {
+      const rect = element.getBoundingClientRect();
+      const width = Math.round(rect.width);
+      const hero = element.parentElement?.querySelector<HTMLElement>('[data-hero-case]');
+      const right = hero ? hero.getBoundingClientRect().right - rect.left + 12 : 0;
+      const start = width > 0 && right > 0 ? Math.min(0.6, right / width) : LOOSE_START;
+      const next = {
+        width,
+        height: Math.round(rect.height),
+        start: Math.round(start * 1000) / 1000,
+      };
+      setBox((previous) =>
+        previous.width === next.width &&
+        previous.height === next.height &&
+        previous.start === next.start
+          ? previous
+          : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [leadId, shelf.hands.length]);
+
+  return (
+    <div
+      ref={root}
+      aria-hidden
+      data-zone="hands"
+      data-window
+      className={cn(
+        'group/window relative z-1 overflow-hidden [--hz:178px]',
+        'bg-[linear-gradient(180deg,#04070d_0,#0a1322_28%,#15213a_calc(100%-var(--hz)-96px),#2c2a49_calc(100%-var(--hz)-26px),#4a344b_calc(100%-var(--hz)),#0b1424_calc(100%-var(--hz)),#060a13_100%)]',
+        className,
+      )}
+    >
+      {box.width > 0 && (
+        <Suspense fallback={null}>
+          <WindowSky
+            shelf={shelf}
+            leadId={leadId}
+            width={box.width}
+            sky={Math.max(0, box.height - HORIZON)}
+            start={box.start}
+            roof={roof}
+            onPick={onPick}
+          />
+        </Suspense>
+      )}
+      {/* Mientras se arrastra: el contorno de «se puede soltar aquí» y, encima,
+          el de «soltarás aquí», por encima del cristal. */}
+      <span
+        className={cn(
+          'pointer-events-none absolute inset-0 z-[7100]',
+          'group-data-[can]/window:outline-1 group-data-[can]/window:outline-offset-[-7px] group-data-[can]/window:outline-phosphor/60 group-data-[can]/window:outline-dashed',
+          'group-data-[over]/window:shadow-[inset_0_0_0_2px_rgb(255_179_71/0.85)]',
+        )}
+      />
+    </div>
+  );
+};

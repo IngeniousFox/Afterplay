@@ -3,9 +3,9 @@ import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import { Tip, TipBody } from '../../ui/tip';
 import { subOf, type ShelfPiece } from './piece';
 
-// LAS PIEZAS COMUNES DEL MUEBLE: la balda con sus etiquetas, el Tip de cada
-// juego y lo que hace falta para que una pieza se pueda coger (arrastrar) y
-// abrir (clic o Enter). La escena (ShelfScene) decide qué pasa.
+// LAS PIEZAS COMUNES DEL MUEBLE: el canto de madera de cada balda, el nombre
+// de cada sitio sobre ese canto, el Tip de cada juego y la línea de un sitio
+// vacío. La escena (ShelfScene) decide qué pasa.
 
 /** El Tip del kit con el título y la línea de ese sitio. */
 export const PieceTip = ({
@@ -20,36 +20,48 @@ export const PieceTip = ({
   <Tip label={<TipBody title={piece.item.title} detail={subOf(piece, shelf)} />}>{children}</Tip>
 );
 
-// ── La balda y sus etiquetas ───────────────────────────────────────────────
+// ── La madera ──────────────────────────────────────────────────────────────
 
-export const Board = ({
+/** El canto de una balda: madera con veta, el borde de arriba con luz. */
+export const Board = ({ className }: { className?: string }): React.JSX.Element => (
+  <div
+    aria-hidden
+    className={cn(
+      'relative z-2',
+      'bg-[repeating-linear-gradient(90deg,rgb(255_230_200/0.028)_0_3px,transparent_3px_11px,rgb(0_0_0/0.07)_11px_13px,transparent_13px_31px),linear-gradient(180deg,var(--color-wood-edge)_0_1px,var(--color-wood-hi)_1px_4px,var(--color-wood)_4px,var(--color-wood-lo)_100%)]',
+      className,
+    )}
+  />
+);
+
+/**
+ * El nombre de un sitio, sobre el canto de la balda en la que está, justo
+ * debajo de él: «In your hands» y, más suave, «three on the go».
+ */
+export const PlaceLabel = ({
   children,
+  sub,
+  after,
+  right = false,
   className,
 }: {
   children: React.ReactNode;
+  sub?: React.ReactNode;
+  /** Lo que va detrás, en la misma línea (el botón «Step back»). */
+  after?: React.ReactNode;
+  right?: boolean;
   className?: string;
 }): React.JSX.Element => (
-  <div
+  <span
     className={cn(
-      'relative z-2 flex min-h-[27px] flex-wrap items-center justify-between gap-x-3.5 gap-y-1.5 px-6.5 pt-1.75 pb-0.75',
-      'bg-[linear-gradient(180deg,#303a40_0_5px,#232b30_5px,#1a2125_100%)] shadow-[0_12px_20px_rgb(0_0_0/0.5)]',
+      'pointer-events-none absolute top-[calc(100%+5px)] z-1 flex h-[21px] items-center text-[13.5px] leading-none font-semibold whitespace-nowrap text-bone',
+      right ? 'right-0' : 'left-0',
       className,
     )}
   >
     {children}
-  </div>
-);
-
-export const Label = ({
-  children,
-  sub,
-}: {
-  children: React.ReactNode;
-  sub?: React.ReactNode;
-}): React.JSX.Element => (
-  <span className="rounded-[2px] border border-line-strong bg-[#090c0e] px-2 pt-0.5 pb-px font-osd text-[18px] leading-none text-phosphor">
-    {children}
-    {sub ? <span className="text-dust"> {sub}</span> : null}
+    {sub ? <small className="ml-1.25 text-[13.5px] font-normal text-on-wood">{sub}</small> : null}
+    {after}
   </span>
 );
 

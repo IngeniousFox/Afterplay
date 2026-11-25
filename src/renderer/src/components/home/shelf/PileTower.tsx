@@ -8,15 +8,17 @@ import {
   type ShelfPile,
   type ShelfSlab,
 } from '../../../../../shared/domain/home/shelf';
-import { Board, EmptyLine, Label, PieceTip } from './parts';
-import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
-import { hm, longWord, ordinal, shortDay, weeksWord } from './words';
+import { EmptyLine, PieceTip } from './parts';
+import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
+import { hm, ordinal, shortDay } from './words';
 
-// LA PILA, a toda altura en la columna derecha: lo fijado en tu orden, arriba
-// lo primero, cada losa tan gruesa como sus horas para ti. A la izquierda la
-// regla en semanas de tus tardes con las muescas del día en que llega lo
-// encargado; a la derecha, el nombre de las losas demasiado finas para
-// llevarlo, con su línea guía.
+// LA PILA, de pie en el suelo delante de la vista: lo fijado en tu orden,
+// arriba lo primero, cada losa tan gruesa como sus horas para ti. A la
+// izquierda la regla en semanas de tus tardes con las muescas del día en que
+// llega lo encargado; a la derecha, el nombre de las losas demasiado finas
+// para llevarlo, con su línea guía. Sin columna de texto: su nombre y su total
+// van en el suelo (PileFoot). La torre deja pasar el ratón a la ventana donde
+// no hay pila.
 
 const OFFSET = [0, 5, -3, 2, -2, 4, -4, 6, 0, -5, 3, -2, 4, -6, 2, -3, 5, 0, -4, 3];
 const GAP = 4;
@@ -74,7 +76,7 @@ const Slab = ({
         {thick && slab.yours !== null && (
           <>
             <b className="relative z-1 font-semibold">{slab.title}</b>
-            <em className="relative z-1 font-osd text-[19px] leading-none whitespace-nowrap text-phosphor not-italic">
+            <em className="relative z-1 font-display text-[18px] leading-none font-bold tracking-[.02em] whitespace-nowrap text-phosphor not-italic">
               {Math.round(slab.yours)}h
             </em>
           </>
@@ -95,40 +97,55 @@ type Layout = {
 
 const EMPTY_LAYOUT: Layout = { labels: {}, labelsHeight: 0, leads: [], ticks: [], rulerTop: 0 };
 
-const capLine = (pile: ShelfPile, pace: ShelfPace): React.ReactNode => {
+/** El total de la pila, en el suelo junto a su nombre. */
+const capLine = (pile: ShelfPile, pace: ShelfPace): string => {
   const count = pile.slabs.length;
-  const { timed, hours, weeks } = pile.total;
-  if (timed === 0) {
-    return (
-      <>
-        <b className="font-semibold text-bone">{count} pinned.</b> None of them has a known length
-        yet.
-      </>
-    );
-  }
-  const whose = pace.ratioKnown ? 'for you' : 'at their usual length';
-  const lead =
-    timed === count
-      ? `They come to about ${Math.round(hours)} hours ${whose}`
-      : `The ${timed} with a known length come to about ${Math.round(hours)} hours ${whose}`;
-  return (
-    <>
-      <b className="font-semibold text-bone">{count} pinned.</b> {lead}
-      {weeks !== null
-        ? `: ${weeksWord(weeks)} of evenings, one game after another.`
-        : ', one game after another.'}
-    </>
-  );
+  if (count === 0) return 'nothing pinned yet';
+  const { timed, hours } = pile.total;
+  if (timed === 0) return `${count} pinned, none of them timed yet`;
+  const whose = pace.ratioKnown ? 'for you' : 'at the usual length';
+  return timed === count
+    ? `${count} pinned, about ${Math.round(hours)} hours ${whose}`
+    : `${count} pinned, ${timed} timed: about ${Math.round(hours)} hours ${whose}`;
 };
 
-const restLine = (pile: ShelfPile): string | null => {
-  const { rest } = pile;
-  if (rest.weeks === null || rest.timed === 0) return null;
-  const how = longWord(rest.weeks);
-  return rest.timed === rest.games
-    ? `The other ${rest.games} games in your Plan would carry on below the floor for about ${how}.`
-    : `The other ${rest.timed} games in your Plan with a known length would carry on below the floor for about ${how}.`;
-};
+/**
+ * El suelo bajo la pila: su nombre y su total, y la marca de escala (diez
+ * horas de alto, la misma escala que todo el mueble).
+ */
+export const PileFoot = ({
+  pile,
+  pace,
+}: {
+  pile: ShelfPile;
+  pace: ShelfPace;
+}): React.JSX.Element => (
+  <div
+    data-pile-foot
+    className={cn(
+      'relative z-2 flex min-w-0 items-center justify-between gap-3 pr-3.5 pl-4 text-[13.5px] leading-none font-semibold text-bone',
+      'bg-[repeating-linear-gradient(90deg,rgb(0_0_0/0.45)_0_1px,transparent_1px_152px),linear-gradient(180deg,#7a6850_0_1px,#473b2e_1px_4px,#2c251d_4px,#1e1914)]',
+    )}
+  >
+    <span className="min-w-0">
+      The pile{' '}
+      <small className="ml-1.25 text-[13.5px] font-normal text-[#c0b39d]">
+        {capLine(pile, pace)}
+      </small>
+    </span>
+    <span
+      className="flex flex-none items-center gap-1.5 text-[12.5px] font-normal whitespace-nowrap text-[#c0b39d]"
+      aria-label={pace.ratioKnown ? 'This tall is 10 hours of yours' : 'This tall is 10 hours'}
+    >
+      <i
+        aria-hidden
+        className="w-2.25 border-y border-r-0 border-l-[3px] border-[#c0b39d]"
+        style={{ height: Math.round(10 * SHELF_PX_PER_HOUR) }}
+      />
+      10 h
+    </span>
+  </div>
+);
 
 export const PileTower = ({
   pile,
@@ -282,130 +299,95 @@ export const PileTower = ({
     return () => observer.disconnect();
   }, [measure]);
 
-  const rest = restLine(pile);
-
   return (
     <div
       data-zone="pile"
       data-pile
       className={cn(
-        'relative flex min-w-0 flex-col @min-[1220px]:absolute @min-[1220px]:inset-0',
-        zoneClass,
+        'pointer-events-none relative z-3 flex h-full min-w-0 flex-col pt-6.5 @min-[1220px]:pt-0',
+        'data-[can]:outline-1 data-[can]:outline-offset-[-7px] data-[can]:outline-dashed data-[can]:outline-phosphor/55',
+        'data-[over]:shadow-[inset_0_0_0_2px_rgb(255_179_71/0.85)]',
       )}
     >
-      <div className="flex-none pt-5.5 pr-5 pl-4.5">
-        <h2 className="font-display text-[32px] leading-none font-bold text-bone">The pile</h2>
-        {slabs.length > 0 ? (
-          <p className="mt-2 text-[13.5px] leading-[1.45] text-dust">{capLine(pile, pace)}</p>
-        ) : (
-          <p className="mt-2 text-[13.5px] leading-[1.45] text-dust">
-            Nothing pinned. Pin games in your Plan, or drag one here from the door, and they stack
-            up in your order.
-          </p>
-        )}
-        {rest && <p className="mt-2 text-[13.5px] leading-[1.45] text-[#70777b]">{rest}</p>}
-        <div className="mt-2.5 flex items-center gap-2.25 font-osd text-[17px] leading-none text-dust">
-          <i
-            aria-hidden
-            className="h-6 w-4.5 flex-none border-y border-r-0 border-l-[3px] border-dust"
-          />
-          {pace.ratioKnown
-            ? 'this tall is 10 hours of yours, everywhere on the shelf'
-            : 'this tall is 10 hours, everywhere on the shelf'}
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 @min-[1220px]:overflow-y-auto @min-[1220px]:[scrollbar-width:thin]">
-        <div className="flex min-h-full flex-col justify-end">
-          <div
-            ref={wrap}
-            data-pile-wrap
-            className="relative mt-4.5 grid grid-cols-[50px_minmax(120px,230px)_minmax(0,1fr)] items-end pt-6.5 pr-3 pl-1.5 @min-[1220px]:mt-0 @min-[1220px]:grid-cols-[46px_minmax(120px,178px)_minmax(0,1fr)]"
-          >
-            <div aria-hidden className="relative mr-1.75 self-stretch border-r border-line-strong">
-              {layout.ticks.map((tick) => (
-                <span
-                  key={`${tick.text}-${Math.round(tick.y)}`}
-                  className={cn(
-                    'absolute right-1.5 -translate-y-1/2 font-osd text-[15px] leading-none whitespace-nowrap',
-                    'after:absolute after:top-1/2 after:left-[calc(100%+1px)] after:border-t',
-                    tick.flag
-                      ? 'text-phosphor after:w-3 after:border-t-2'
-                      : 'text-dust after:w-1.25',
-                    'after:border-current',
-                  )}
-                  style={{ top: tick.y - layout.rulerTop }}
-                >
-                  {tick.text}
-                </span>
-              ))}
-            </div>
-            <div ref={stack} className="relative flex flex-col">
-              {slabs.length === 0 && (
-                <EmptyLine className="pb-3 text-small">The pile is empty.</EmptyLine>
+      <div
+        ref={wrap}
+        data-pile-wrap
+        className="pointer-events-auto relative mt-auto grid grid-cols-[52px_minmax(120px,230px)_minmax(0,1fr)] items-end pt-6.5 pr-3 pl-3.5 @min-[1220px]:grid-cols-[52px_minmax(120px,178px)_minmax(0,1fr)]"
+      >
+        <div aria-hidden className="relative mr-1.75 self-stretch border-r border-line-strong">
+          {layout.ticks.map((tick) => (
+            <span
+              key={`${tick.text}-${Math.round(tick.y)}`}
+              className={cn(
+                'absolute right-1.75 -translate-y-1/2 text-[12px] leading-none font-medium whitespace-nowrap tabular-nums',
+                'after:absolute after:top-1/2 after:left-[calc(100%+2px)] after:border-t',
+                tick.flag
+                  ? 'font-semibold text-phosphor after:w-3.25 after:border-t-2'
+                  : 'text-dust after:w-1.25',
+                'after:border-current',
               )}
-              {slabs.map((slab, index) => (
-                <Slab key={slab.id} slab={slab} index={index} handlers={handlers} />
-              ))}
-            </div>
-            <div
-              ref={labelsBox}
-              className="relative self-stretch"
-              style={{ minHeight: layout.labelsHeight }}
+              style={{ top: tick.y - layout.rulerTop }}
             >
-              {labelled.map((slab) => {
-                const index = slabs.indexOf(slab);
-                const piece = { place: 'pile', item: slab, index } as const;
-                return (
-                  <button
-                    key={slab.id}
-                    type="button"
-                    data-label-for={slab.id}
-                    onClick={(event) => handlers.onPiece(piece, event.currentTarget)}
-                    className="group absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12px] leading-[1.2] font-medium text-bone outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor"
-                    style={{ top: layout.labels[slab.id] ?? 0 }}
-                  >
-                    <b className="font-medium group-hover:text-phosphor group-focus-visible:text-phosphor">
-                      {slab.title}
-                    </b>{' '}
-                    <em className="font-osd text-[16px] leading-none whitespace-nowrap text-dust not-italic">
-                      {slab.kind === 'unreleased'
-                        ? 'not out yet'
-                        : slab.yours !== null
-                          ? hm(slab.yours)
-                          : 'not timed'}
-                    </em>
-                  </button>
-                );
-              })}
-            </div>
-            <svg
-              aria-hidden
-              className="pointer-events-none absolute inset-0 size-full overflow-visible"
-            >
-              {layout.leads.map((d, index) => (
-                <path
-                  key={index}
-                  d={d}
-                  fill="none"
-                  stroke="rgb(233 228 216 / 0.32)"
-                  strokeWidth="1"
-                />
-              ))}
-            </svg>
-            {mark !== null && (
-              <div
-                aria-hidden
-                data-pile-mark
-                className="pointer-events-none absolute z-3 -mt-px h-0.5 bg-phosphor shadow-[0_0_8px_var(--color-phosphor)]"
-                style={mark}
-              />
-            )}
-          </div>
+              {tick.text}
+            </span>
+          ))}
         </div>
+        <div ref={stack} className="relative flex flex-col">
+          {slabs.length === 0 && (
+            <EmptyLine className="pb-3 text-small">The pile is empty.</EmptyLine>
+          )}
+          {slabs.map((slab, index) => (
+            <Slab key={slab.id} slab={slab} index={index} handlers={handlers} />
+          ))}
+        </div>
+        <div
+          ref={labelsBox}
+          className="relative self-stretch"
+          style={{ minHeight: layout.labelsHeight }}
+        >
+          {labelled.map((slab) => {
+            const index = slabs.indexOf(slab);
+            const piece = { place: 'pile', item: slab, index } as const;
+            return (
+              <button
+                key={slab.id}
+                type="button"
+                data-label-for={slab.id}
+                onClick={(event) => handlers.onPiece(piece, event.currentTarget)}
+                className="group pointer-events-auto absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.2] font-medium text-bone outline-hidden [text-shadow:0_1px_6px_rgb(0_0_0/0.8)] focus-visible:outline-2 focus-visible:outline-phosphor"
+                style={{ top: layout.labels[slab.id] ?? 0 }}
+              >
+                <b className="font-medium group-hover:text-phosphor group-focus-visible:text-phosphor">
+                  {slab.title}
+                </b>{' '}
+                <em className="text-[12.5px] font-normal whitespace-nowrap text-dust not-italic">
+                  {slab.kind === 'unreleased'
+                    ? 'not out yet'
+                    : slab.yours !== null
+                      ? hm(slab.yours)
+                      : 'not timed'}
+                </em>
+              </button>
+            );
+          })}
+        </div>
+        <svg
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-full overflow-visible"
+        >
+          {layout.leads.map((d, index) => (
+            <path key={index} d={d} fill="none" stroke="rgb(233 228 216 / 0.32)" strokeWidth="1" />
+          ))}
+        </svg>
+        {mark !== null && (
+          <div
+            aria-hidden
+            data-pile-mark
+            className="pointer-events-none absolute z-3 -mt-px h-0.5 bg-phosphor shadow-[0_0_8px_var(--color-phosphor)]"
+            style={mark}
+          />
+        )}
       </div>
-      <Board>
-        <Label sub="your order, top first">The pile</Label>
-      </Board>
     </div>
   );
 };
