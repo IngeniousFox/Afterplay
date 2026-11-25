@@ -123,24 +123,11 @@ export const getMemoryFacts = async (): Promise<MemoryFacts> => {
     eventsByIteration.set(event.iterationId, list);
   }
 
-  // El arranque de la PRIMERA sesión de cada playthrough: la tercera pista de
-  // manualHoursAnchor, la que faltaba aquí. Sale del mismo array de sesiones
-  // que ya está en memoria —no hay que volver a la DB— y se manda UNA sola
-  // fecha porque el helper se queda con la más antigua de las que le pasen.
-  const firstSessionByIteration = new Map<number, Date>();
-  for (const session of sessions) {
-    const known = firstSessionByIteration.get(session.iterationId);
-    if (!known || session.startedAt.getTime() < known.getTime()) {
-      firstSessionByIteration.set(session.iterationId, session.startedAt);
-    }
-  }
-
   const manualBlocks: ManualBlock<number>[] = [];
   const manualHoursByGame = new Map<number, number>();
   for (const row of manualRows) {
     const hours = row.hours ?? 0;
     if (hours <= 0) continue;
-    const firstSessionAt = firstSessionByIteration.get(row.iterationId);
     manualBlocks.push({
       gameId: row.gameId,
       hours,
@@ -149,16 +136,12 @@ export const getMemoryFacts = async (): Promise<MemoryFacts> => {
       // que ese evento no abre capítulo. Si no, el capítulo del mes en curso
       // se llevaba las 200 horas de un juego que llevas años sin tocar.
       //
-      // Y la primera sesión detrás, como en getGames: sin ella el juego que
-      // el watcher detectó solo (sesiones sí, log de estados no) al que le
-      // tecleaste "ya le había echado 50 h en la otra máquina" salía con
-      // anchor null, y chapters.ts descarta los bloques sin ancla — o sea que
-      // Stats fechaba esas 50 h y el Loop no las contaba en ningún mes,
-      // teniendo delante sesiones que gritan de qué año son.
+      // La primera sesión ya no es una pista (ver manualHoursAnchor): unas
+      // horas tecleadas son anteriores a lo medido, y sin fecha en el log no
+      // son de ningún mes.
       anchor: manualHoursAnchor(
         eventsByIteration.get(row.iterationId) ?? [],
         addedAtByGame.get(row.gameId),
-        firstSessionAt ? [firstSessionAt] : undefined,
         promotedAtByGame.get(row.gameId),
       ),
     });

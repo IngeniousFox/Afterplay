@@ -35,16 +35,14 @@ const payload = (headline: string): RecapPayload =>
   ({ headline, narrative: 'Texto inventado.' }) as unknown as RecapPayload;
 
 describe('getMemoryFacts: horas manuales con la misma pista que Stats (1.x)', () => {
-  it('sin log de estados, el ancla es la PRIMERA sesión del playthrough', () => {
+  it('sin log de estados no hay ancla: las sesiones no fechan unas horas tecleadas', () => {
     const juego = seedGame(fx.ctx, { title: 'Detectado por el watcher' });
     const pt = seedPlaythrough(fx.ctx, { gameId: juego, manualHours: 50 });
     seedSession(fx.ctx, { playthroughId: pt, startedAt: new Date('2025-05-10T20:00:00') });
     seedSession(fx.ctx, { playthroughId: pt, startedAt: new Date('2025-03-02T18:00:00') });
 
     const facts = getMemoryFacts(fx.ctx);
-    assert.deepEqual(facts.manualBlocks, [
-      { gameId: juego, hours: 50, anchor: new Date('2025-03-02T18:00:00') },
-    ]);
+    assert.deepEqual(facts.manualBlocks, [{ gameId: juego, hours: 50, anchor: null }]);
     assert.deepEqual([...facts.manualHoursByGame], [[juego, 50]]);
   });
 
@@ -83,8 +81,8 @@ describe('getMemoryFacts: forma 2.0', () => {
     ]);
     assert.equal('addedAt' in (facts.events[0] as object), false);
     assert.equal('promotedAt' in (facts.events[0] as object), false);
-    // Sin el evento de papeleo, el ancla cae a la primera sesión.
-    assert.deepEqual(facts.manualBlocks, [{ gameId: juego, hours: 12, anchor: day(10) }]);
+    // Sin más log que el papeleo no hay ancla: la sesión no fecha esas horas.
+    assert.deepEqual(facts.manualBlocks, [{ gameId: juego, hours: 12, anchor: null }]);
   });
 
   it('sesiones: las de cualquier PC; sin asignar fuera; legacy_manual es isManual', () => {

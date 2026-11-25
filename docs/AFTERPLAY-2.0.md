@@ -1330,6 +1330,7 @@ Se adapta, no se reescribe.
 - Se calculan en SQL donde sea natural y con las funciones de `shared/domain` donde haga falta la regla.
 - El renderer deja de pedir todas las sesiones. `NowPlayingCard` y el overlay usan una consulta de "sesiones abiertas", no la lista completa (F-41).
 - La lógica pura de `renderer/src/lib` (rachas, agrupación) se mueve a `shared` cuando la necesite el main, conservando sus tests.
+- **A qué año van las horas apuntadas a mano** (`manualHoursAnchor`, `shared/playthroughState.ts`): al fin de su partida y, si sigue abierta, a su principio. Sin ninguna de las dos fechas no son de ningún año y solo cuentan en All time; el hero de Overview dice cuántas son. Hasta el 2026-11-25 había una tercera pista, la primera sesión medida, que se quitó: unas horas tecleadas son anteriores a lo medido, y un juego de toda la vida dado de alta sin fechas volcaba cientos de horas en el año de su primera sesión (Stats, Compare, Journey y los hechos de los recaps). En el Journey, esas horas tampoco caen ya en el mes de la última sesión; solo un juego sin ningún rastro fechado conserva un mes con su total, para no desaparecer del viaje. Los recaps generados antes con hechos inflados quedan desfasados hasta que el usuario los regenere.
 
 ### §15.7 Inventario de cambios visibles
 

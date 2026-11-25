@@ -124,6 +124,17 @@ export const OverviewTab = ({
 
   const coverage = measuredCoverageLabel(sessionStats.days);
 
+  // Horas a mano sin fecha: no son de ningún año (manualHoursAnchor).
+  const undatedHours = games.reduce(
+    (sum, game) =>
+      sum +
+      game.manualIterations.reduce(
+        (hours, manual) => hours + (manual.year === null ? manual.hours : 0),
+        0,
+      ),
+    0,
+  );
+
   return (
     <HeadlinesProvider>
       <div className={revealClass} style={revealStyle(0)}>
@@ -139,6 +150,7 @@ export const OverviewTab = ({
           gamesLabel={year === 'all' ? 'Games tracked' : 'Games played'}
           spentLabel={year === 'all' ? 'Total spent' : `Spent in ${year}`}
           measuredSince={firstMeasuredDay(sessionStats.days)}
+          undatedHours={undatedHours}
           headlineGame={headlineGame}
           onOpenGame={onOpenGame}
           comparison={comparison}

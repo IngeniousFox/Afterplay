@@ -22,8 +22,8 @@ import { sessions } from '../../schema';
 //    toda sesión abierta de cualquier PC, como hoy).
 //  · lastSessionAt — cuándo se DEJÓ la última (endedAt; el arranque si sigue
 //    abierta): la base de "Last played".
-//  · firstSessionAt — el arranque más temprano: último recurso para fechar
-//    las horas manuales del playthrough.
+//  · firstSessionAt — el arranque más temprano. Ya no fecha las horas
+//    manuales del playthrough (ver manualHoursAnchor).
 //
 // Las sesiones `legacy_manual` (solo las escribe el importador) cuentan igual
 // que contaban las `isManual` de la 1.x: sus horas y su fecha entran.

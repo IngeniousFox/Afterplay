@@ -157,23 +157,11 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
     eventsByPlaythrough.set(row.playthroughId, list);
   });
 
-  // La primera sesión de cada playthrough, la tercera pista del ancla de las
-  // horas manuales. Cualquier sesión, como en la 1.x (también las abiertas y
-  // las `legacy_manual`): cambiarlo movería anclas y con ellas firmas.
-  const firstSessionByPlaythrough = new Map<string, Date>();
-  for (const row of sessionRows) {
-    const known = firstSessionByPlaythrough.get(row.playthroughId);
-    if (!known || row.startedAt.getTime() < known.getTime()) {
-      firstSessionByPlaythrough.set(row.playthroughId, row.startedAt);
-    }
-  }
-
   const manualBlocks: ManualBlock<string>[] = [];
   const manualHoursByGame = new Map<string, number>();
   for (const row of manualRows) {
     const hours = row.hours ?? 0;
     if (hours <= 0) continue;
-    const firstSessionAt = firstSessionByPlaythrough.get(row.playthroughId);
     manualBlocks.push({
       gameId: row.gameId,
       hours,
@@ -182,7 +170,6 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
       anchor: manualHoursAnchor(
         eventsByPlaythrough.get(row.playthroughId) ?? [],
         undefined,
-        firstSessionAt ? [firstSessionAt] : undefined,
         undefined,
         'datePrecision',
       ),

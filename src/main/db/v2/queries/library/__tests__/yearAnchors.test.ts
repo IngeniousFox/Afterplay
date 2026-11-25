@@ -92,14 +92,16 @@ describe('el año de las horas manuales', () => {
     assert.deepEqual(yearsOf('Silksong'), [null]);
   });
 
-  it('cuando el log calla, fecha la PRIMERA sesión', () => {
+  // Unas horas tecleadas son anteriores a lo medido: la primera sesión dice
+  // cuándo acaban, no cuándo se jugaron (2026-11-25, manualHoursAnchor).
+  it('cuando el log calla, las horas no son de ningún año: las sesiones no las fechan', () => {
     const stardew = juego('Stardew Valley', 50);
     session(fx.ctx, stardew.ptId, '2026-04-10T18:00:00Z', 5);
     const terraria = juego('Terraria', 80);
     session(fx.ctx, terraria.ptId, '2024-07-05T18:00:00Z', 2);
     session(fx.ctx, terraria.ptId, '2026-03-01T18:00:00Z', 3);
-    assert.deepEqual(yearsOf('Stardew Valley'), [2026]);
-    assert.deepEqual(yearsOf('Terraria'), [2024]);
+    assert.deepEqual(yearsOf('Stardew Valley'), [null]);
+    assert.deepEqual(yearsOf('Terraria'), [null]);
   });
 
   it('el log manda sobre las sesiones', () => {
@@ -109,10 +111,10 @@ describe('el año de las horas manuales', () => {
     assert.deepEqual(yearsOf('Elden Ring'), [2026]);
   });
 
-  it('una sesión abierta también fecha las horas manuales', () => {
+  it('una sesión abierta tampoco fecha las horas manuales', () => {
     const { ptId } = juego('Hades', 15);
     openSession(fx.ctx, ptId, '2026-08-13T10:00:00Z');
-    assert.deepEqual(yearsOf('Hades'), [2026]);
+    assert.deepEqual(yearsOf('Hades'), [null]);
   });
 
   it('precisión de año a medianoche LOCAL: "lo terminé en 2019" es 2019', () => {

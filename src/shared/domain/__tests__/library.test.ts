@@ -173,7 +173,7 @@ describe('"Last played"', () => {
 });
 
 describe('el año de las horas manuales', () => {
-  it('manda el fin sobre el principio, y sin log la primera sesión', () => {
+  it('manda el fin sobre el principio, y sin log no hay año aunque haya sesiones', () => {
     const manual = derive({
       games: [game('1')],
       iterations: [
@@ -192,7 +192,7 @@ describe('el año de las horas manuales', () => {
     }).get('1')!.manualIterations;
     assert.deepEqual(manual, [
       { iterationId: '1', hours: 90, year: 2023 },
-      { iterationId: '2', hours: 50, year: 2024 },
+      { iterationId: '2', hours: 50, year: null },
       { iterationId: '3', hours: 3, year: null },
     ]);
   });

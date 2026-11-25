@@ -168,6 +168,35 @@ describe('buildEntries', () => {
     );
   });
 
+  // El caso real (2026-11-25): un juego de toda la vida dado de alta sin fechas,
+  // con cientos de horas a mano y unas pocas sesiones medidas este año.
+  it('las horas a mano sin fecha no caen en el mes de las sesiones', () => {
+    const game = baseGame({
+      endless: true,
+      totalHours: 459,
+      manualIterations: [{ iterationId: '10', hours: 449, year: null }],
+    });
+    const sessions = [baseSession({ startedAt: new Date(2026, 10, 3), durationSec: 36_000 })];
+    const entries = buildEntries([game], sessions, []);
+    assert.deepEqual(
+      entries.map((item) => [item.key, item.hours]),
+      [['endless:1:2026-10', 10]],
+    );
+  });
+
+  it('sin ningún rastro fechado, el juego sigue saliendo en un mes con su total', () => {
+    const game = baseGame({
+      endless: true,
+      totalHours: 300,
+      manualIterations: [{ iterationId: '10', hours: 300, year: null }],
+    });
+    const entries = buildEntries([game], [], []);
+    assert.deepEqual(
+      entries.map((item) => item.hours),
+      [300],
+    );
+  });
+
   it('descarta el evento pegado al alta como hito, pero cuenta uno fechado a mano', () => {
     const addedAt = new Date(2020, 0, 1, 10, 0, 0);
     const game = baseGame({ id: '1', addedAt });

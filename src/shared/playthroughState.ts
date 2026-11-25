@@ -209,29 +209,24 @@ export const isInitialPaperwork = (
 // horas manuales no tienen fecha propia — son un número suelto en la
 // iteración —, así que hay que colgarlas de alguna fecha del playthrough.
 //
-// TRES PISTAS, EN ESTE ORDEN: el FIN del playthrough si lo tuvo, su PRINCIPIO
-// si sigue abierto y, como último recurso, la PRIMERA SESIÓN medida.
+// DOS PISTAS, EN ESTE ORDEN: el FIN del playthrough si lo tuvo y su PRINCIPIO
+// si sigue abierto.
 //
 // El fin manda sobre el principio a propósito: "me pasé Elden Ring en 2023"
 // coloca las 90 horas en 2023 aunque el playthrough arrancara en 2022, que es
-// como lo cuenta uno mismo. Devuelve null si no hay ni log ni sesiones —
-// entonces esas horas solo pueden contar en All Time.
+// como lo cuenta uno mismo. Devuelve null si el log no dice nada — entonces
+// esas horas NO SON DE NINGÚN AÑO y solo cuentan en All Time.
 //
-// Y LAS SESIONES VAN LAS ÚLTIMAS, PERO VAN. Antes no entraban en absoluto y
-// ese era el agujero más corriente que había: un juego que el watcher detectó
-// solo (sesiones sí, log de estados no) al que le tecleas "ya le había echado
-// 50 horas en la otra máquina" dejaba esas 50 horas SIN AÑO, o sea fuera de
-// toda vista por año —Stats y la portada del móvil— aunque sus sesiones
-// dijeran a gritos en qué año se estuvo jugando. El log manda mientras diga
-// algo, porque es lo que contaste tú; cuando calla, lo medido es mejor dato
-// que ninguno. Se toma la PRIMERA sesión por lo mismo que el 'started' manda
-// cuando no hay final: sin desenlace, lo que fecha al playthrough es su
-// principio.
-//
-// Las sesiones llegan ya como fechas de inicio sueltas y no como filas: quien
-// llama tiene que agruparlas por iteración de todas formas, y así este fichero
-// no depende de la forma de una sesión. No se filtran por artefacto del alta
-// como los eventos — una sesión es tiempo medido de verdad, nunca papeleo.
+// LAS SESIONES YA NO SON UNA PISTA (2026-11-25). Hubo una tercera: sin fin ni
+// principio, las horas se colgaban de la PRIMERA SESIÓN medida, para que "ya
+// le había echado 50 h en la otra máquina" no se quedase sin año. Era un error
+// de planteamiento: unas horas tecleadas son, por definición, ANTERIORES a que
+// la app empezara a medir; la primera sesión dice cuándo acaban, no cuándo se
+// jugaron. Con datos reales, un juego de toda la vida dado de alta sin fechas
+// (449 h) aterrizaba entero en el año de su primera sesión y falseaba ese año
+// en Stats, Compare, el Journey y los hechos de los recaps. Una cifra sin
+// fecha es mejor que una fecha inventada: quien quiera darles año, que ponga
+// fecha de inicio o de fin al playthrough.
 //
 // `addedAt` NO sobra aunque la función viva al lado de isAddedAtArtifact: sin
 // él el papeleo del alta pasaba por fecha buena. Das de alta hoy un juego
@@ -257,7 +252,6 @@ export const manualHoursAnchor = <
 >(
   allEvents: readonly T[],
   addedAt?: Date | null,
-  sessionStarts: readonly Date[] = [],
   promotedAt?: Date | null,
   rule: PaperworkRule = 'addedAt',
 ): Date | null => {
@@ -285,13 +279,5 @@ export const manualHoursAnchor = <
       firstStart = event.occurredAt;
     }
   }
-  if (firstStart !== null) return firstStart;
-
-  let firstSession: Date | null = null;
-  for (const startedAt of sessionStarts) {
-    if (firstSession === null || startedAt.getTime() < firstSession.getTime()) {
-      firstSession = startedAt;
-    }
-  }
-  return firstSession;
+  return firstStart;
 };

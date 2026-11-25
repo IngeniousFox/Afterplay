@@ -56,22 +56,20 @@ describe('manualHoursAnchor', () => {
   it('1.x: sigue descartando lo pegado al alta, como antes de existir la regla', () => {
     const log = [sinFin(cerca(ALTA, 200), 'day')];
     assert.equal(manualHoursAnchor(log, ALTA), null);
-    assert.equal(manualHoursAnchor(log, ALTA, [], null, 'addedAt'), null);
+    assert.equal(manualHoursAnchor(log, ALTA, null, 'addedAt'), null);
   });
 
   it("2.0: ancla en el evento real pegado al alta y descarta el 'unknown'", () => {
     const real = sinFin(cerca(ALTA, 200), 'datetime');
     assert.equal(
-      manualHoursAnchor([real], ALTA, [], null, 'datePrecision')?.getTime(),
+      manualHoursAnchor([real], ALTA, null, 'datePrecision')?.getTime(),
       real.occurredAt.getTime(),
     );
 
+    // Sin más log que el papeleo, las horas no son de ningún año: la primera
+    // sesión medida ya no las fecha (son anteriores a lo medido).
     const papeleo = sinFin(ALTA, 'unknown');
-    const sesion = new Date('2026-04-02T20:00:00Z');
-    assert.equal(
-      manualHoursAnchor([papeleo], ALTA, [sesion], null, 'datePrecision')?.getTime(),
-      sesion.getTime(),
-    );
+    assert.equal(manualHoursAnchor([papeleo], ALTA, null, 'datePrecision'), null);
   });
 });
 

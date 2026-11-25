@@ -59,6 +59,11 @@ export type OverviewHeroProps = {
   spentLabel: string;
   /** El primer día medido (ms), para decir desde cuándo cubren las gráficas. */
   measuredSince: number | null;
+  /**
+   * Horas apuntadas a mano SIN fecha (ni inicio ni fin en su partida): no son
+   * de ningún año, así que solo cuentan en All time. Aquí se dice cuántas.
+   */
+  undatedHours?: number;
   headlineGame: HeadlineGame | null;
   onOpenGame: (gameId: GameId) => void;
   comparison?: YearComparisonBaseline;
@@ -115,11 +120,13 @@ const HoursOriginBar = ({
   loggedHours,
   measuredSince,
   deviceName,
+  undatedHours,
 }: {
   measuredHours: number;
   loggedHours: number;
   measuredSince: number | null;
   deviceName: string | null;
+  undatedHours: number;
 }): React.JSX.Element | null => {
   const total = measuredHours + loggedHours;
   if (total <= 0) return null;
@@ -162,6 +169,15 @@ const HoursOriginBar = ({
             ? 'Nothing measured yet: the charts below fill in as Afterplay times your sessions.'
             : `The charts below use measured time only, since ${formatMonthYear(measuredSince)}.`}
       </p>
+      {undatedHours >= 1 && (
+        <p className="mt-1 text-small text-dust" data-undated-hours={Math.round(undatedHours)}>
+          <strong className="font-semibold text-bone tabular-nums">
+            {formatHours(Math.round(undatedHours))}
+          </strong>{' '}
+          of the hand-logged time have no date, so they count here and in no single year. Give a
+          playthrough a start or end date to place its hours.
+        </p>
+      )}
     </div>
   );
 };
@@ -297,6 +313,7 @@ export const OverviewHero = ({
   totalSpent,
   costPerHour,
   gamesLabel,
+  undatedHours,
   spentLabel,
   measuredSince,
   headlineGame,
@@ -389,6 +406,7 @@ export const OverviewHero = ({
           loggedHours={loggedHours}
           measuredSince={measuredSince}
           deviceName={deviceName}
+          undatedHours={year === 'all' && deviceName === null ? (undatedHours ?? 0) : 0}
         />
         <h2 className="mt-4 text-[26px] leading-tight font-semibold text-bone">{headline}</h2>
 

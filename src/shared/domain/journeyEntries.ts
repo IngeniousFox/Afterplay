@@ -333,17 +333,25 @@ export const buildEntries = (
 
     // Las horas manuales no tienen fecha, así que se cuelgan del log de su
     // playthrough con la misma regla que usa getGames para atribuirles año
-    // (manualHoursAnchor). Si el playthrough no tiene ninguna fecha caen a
-    // mitad del año que Stats les asignó, y de ahí a lo último que se sepa
-    // del juego — un mes cualquiera es mejor que perderlas.
+    // (manualHoursAnchor) y, si no, a mitad del año que Stats les asignó.
+    //
+    // Si no hay NINGUNA fecha, no son de ningún mes (2026-11-25). Antes caían
+    // a "lo último que se sepa del juego", y un juego de toda la vida dado de
+    // alta sin fechas volcaba sus cientos de horas en el mes de su última
+    // sesión. Se cuentan aparte para no colarlas tampoco como "resto".
+    let undatedManualHours = 0;
     for (const manual of game.manualIterations) {
       const anchor =
         manualHoursAnchor(meaningfulByIteration.get(manual.iterationId) ?? []) ??
-        (manual.year === null ? null : new Date(manual.year, 6, 1)) ??
-        game.lastPlayedAt ??
-        game.addedAt;
+        (manual.year === null ? null : new Date(manual.year, 6, 1));
+      if (anchor === null) {
+        undatedManualHours += manual.hours;
+        continue;
+      }
       getMonthBucket(anchor).manualHours += manual.hours;
     }
+    // ¿Tiene el juego algún rastro fechado (sesiones, eventos, horas con año)?
+    const hasDatedTrace = monthBuckets.size > 0;
 
     // Un endless con horas pero sin rastro fechado de dónde salieron (todo
     // manual y sin log): se le abre un mes igualmente para que no desaparezca
@@ -368,7 +376,14 @@ export const buildEntries = (
           3600,
       0,
     );
-    const unallocatedHours = Math.max(0, game.totalHours - allocatedHours);
+    // Con rastro fechado, las horas sin fecha se quedan fuera de los meses
+    // (siguen en el total del juego, en Library y en All time). Sin ningún
+    // rastro, el único mes que se le abrió arriba se las lleva todas: es la
+    // única forma de que el juego aparezca en el viaje.
+    const unallocatedHours = Math.max(
+      0,
+      game.totalHours - allocatedHours - (hasDatedTrace ? undatedManualHours : 0),
+    );
 
     for (const [monthKey, bucket] of sortedBuckets) {
       const entry = makeEntry({

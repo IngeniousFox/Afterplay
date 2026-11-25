@@ -56,8 +56,8 @@ export type LibraryGameRow<Id extends EntityIdLike = EntityId> = {
 //  · trackedSeconds — suma de duraciones (la abierta aún no aporta).
 //  · lastSessionAt — cuándo se DEJÓ la última sesión (endedAt, o el arranque
 //    si sigue abierta); null si no tiene sesiones.
-//  · firstSessionAt — el arranque más temprano: último recurso para fechar
-//    sus horas manuales.
+//  · firstSessionAt — el arranque más temprano. Ya no fecha las horas
+//    manuales (ver manualHoursAnchor); se conserva en la fila.
 //
 // `syncCreated` (2.0, F-09): el orden de creación entre dispositivos. Opcional:
 // la 1.x y el Worker no lo tienen y suman por id (domain/creationOrder.ts).
@@ -199,16 +199,13 @@ export const deriveLibrary = <Id extends EntityIdLike>(input: {
 
     // Horas manuales con el año al que atribuirlas para las vistas por año.
     // La regla de a qué fecha se cuelgan es manualHoursAnchor (el fin del
-    // playthrough, si no su principio, si no su primera sesión), con el
-    // artefacto del alta y el del promote descartados. Va UNA sola fecha de
-    // sesión y no todas: manualHoursAnchor se queda con la más antigua, y el
-    // min() de SQL ya es esa respuesta.
+    // playthrough y, si no, su principio), con el artefacto del alta y el del
+    // promote descartados. Sin fecha en el log, `year` es null: esas horas no
+    // son de ningún año y solo cuentan en All time.
     if (row.manualTotalPlayed !== null) {
-      const firstSessionAt = toNumber(row.firstSessionAt);
       const anchor = manualHoursAnchor(
         eventsByIteration.get(row.id) ?? [],
         game?.addedAt,
-        firstSessionAt === null ? [] : [new Date(firstSessionAt)],
         game?.promotedAt,
         paperwork,
       );
