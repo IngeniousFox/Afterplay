@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { A4_MIN_BREAKS, type Returns } from '../../../../../shared/domain/insights';
 import { chartGroup, drawLine, useInView } from '../../fx/chart';
@@ -9,6 +10,15 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
+import { ChartTip, ChartTipBody, Crosshair } from '../kit/chartHover';
+import {
+  chartTipPosition,
+  hoverDim,
+  hoverMark,
+  hoverTransition,
+  nearestIndex,
+  pointerIn,
+} from '../kit/chartHoverMath';
 import { measuredSinceLabel } from './howYouFinishFormat';
 import { a4Point, a4Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { svgLabel, svgLabelStrong, useChartWidth } from './howYouFinishFormat';
@@ -36,8 +46,29 @@ const ReturnChart = ({ r, focus }: { r: Returns; focus: number }): React.JSX.Ele
   const d = known.map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(p.index)} ${y(p.rate!)}`).join(' ');
   // Con poco ancho, una etiqueta de cada dos.
   const every = step < 42 ? 2 : 1;
+  const baseY = PAD.top + plotH;
+
+  // El hover común (kit/chartHover): el punto con cifra más cercano en
+  // horizontal (toda su franja vertical), con su mira a los dos ejes.
+  const [hoveredDays, setHoveredDays] = useState<number | null>(null);
+  const hovered = known.find((p) => p.days === hoveredDays) ?? null;
+  const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
+    const index = nearestIndex(
+      known.map((p) => x(p.index)),
+      pointerIn(event).x,
+    );
+    setHoveredDays(index === null ? null : (known[index]?.days ?? null));
+  };
+  const hx = hovered ? x(hovered.index) : 0;
+  const hy = hovered ? y(hovered.rate!) : 0;
+  const tip = chartTipPosition(hx, hy, {
+    left: PAD.left,
+    right: width - PAD.right,
+    top: 0,
+    bottom: baseY,
+  });
   return (
-    <div ref={measure} className="w-full">
+    <div ref={measure} className="relative w-full" onMouseLeave={() => setHoveredDays(null)}>
       <svg
         ref={observe}
         data-inview={inView || undefined}
@@ -47,6 +78,7 @@ const ReturnChart = ({ r, focus }: { r: Returns; focus: number }): React.JSX.Ele
         role="img"
         aria-label="Chance of coming back after X days without playing"
         className={cn('block overflow-visible', chartGroup)}
+        onMouseMove={pick}
       >
         {[1, 0.5, 0].map((v) => (
           <g key={v}>
@@ -75,6 +107,17 @@ const ReturnChart = ({ r, focus }: { r: Returns; focus: number }): React.JSX.Ele
             </text>
           ) : null,
         )}
+        {hovered && (
+          <Crosshair
+            x={hx}
+            y={hy}
+            axisLeft={PAD.left}
+            axisBottom={baseY}
+            yLabel={formatShare(hovered.rate!)}
+            xLabel={dayLabel(hovered.days)}
+            xLabelY={baseY + 20}
+          />
+        )}
         <path
           d={d}
           pathLength={1}
@@ -83,18 +126,29 @@ const ReturnChart = ({ r, focus }: { r: Returns; focus: number }): React.JSX.Ele
           strokeLinejoin="round"
           className={cn('stroke-phosphor', drawLine)}
         />
-        {known.map((p) => (
-          <circle
-            key={p.days}
-            cx={x(p.index)}
-            cy={y(p.rate!)}
-            r={p.days === focus ? 5 : 3}
-            className={p.days === focus ? 'fill-phosphor' : 'fill-panel stroke-phosphor'}
-            strokeWidth={1.5}
-          >
-            <title>{`${dayLabel(p.days)}: back ${formatShare(p.rate!)} of ${p.atRisk} times`}</title>
-          </circle>
-        ))}
+        {known.map((p) => {
+          const isHovered = p.days === hovered?.days;
+          return (
+            <circle
+              key={p.days}
+              cx={x(p.index)}
+              cy={y(p.rate!)}
+              r={isHovered ? 6 : p.days === focus ? 5 : 3}
+              className={cn(
+                hoverTransition,
+                hovered && !isHovered && hoverDim,
+                isHovered
+                  ? hoverMark
+                  : p.days === focus
+                    ? 'fill-phosphor'
+                    : 'fill-panel stroke-phosphor',
+              )}
+              strokeWidth={1.5}
+            />
+          );
+        })}
+        {/* La cifra destacada, fija; con un punto señalado se apaga para no
+            competir con la ficha. */}
         {known
           .filter((p) => p.days === focus)
           .map((p) => (
@@ -103,12 +157,22 @@ const ReturnChart = ({ r, focus }: { r: Returns; focus: number }): React.JSX.Ele
               x={x(p.index) + (p.index > r.curve.length / 2 ? -10 : 10)}
               y={y(p.rate!) - 10}
               textAnchor={p.index > r.curve.length / 2 ? 'end' : 'start'}
-              className={svgLabelStrong}
+              className={cn(svgLabelStrong, hoverTransition, hovered && hoverDim)}
             >
               {dayLabel(p.days)} away → back {formatShare(p.rate!)}
             </text>
           ))}
       </svg>
+      {hovered && (
+        <ChartTip left={tip.left} top={tip.top}>
+          <ChartTipBody
+            title={`After ${plural(hovered.days, 'day')} away`}
+            value={formatShare(hovered.rate!)}
+            unit=" came back"
+            detail={`${hovered.returned} of ${plural(hovered.atRisk, 'break')} that long`}
+          />
+        </ChartTip>
+      )}
     </div>
   );
 };

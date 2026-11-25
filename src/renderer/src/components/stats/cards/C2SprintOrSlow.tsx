@@ -12,6 +12,15 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { InsightCard, plural, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody, Crosshair } from '../kit/chartHover';
+import {
+  chartTipPosition,
+  hoverDim,
+  hoverMark,
+  hoverTransition,
+  nearestPoint,
+  pointerIn,
+} from '../kit/chartHoverMath';
 import { c2Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { hoursLabel, playthroughItems, svgLabel, useChartWidth } from './howYouFinishFormat';
 import { CoverNote } from './howYouFinishParts';
@@ -116,10 +125,12 @@ const daysLabel = (days: number): string =>
 const PaceChart = ({
   p,
   marked,
+  coverOf,
 }: {
   p: Pace;
   /** Los extremos con portada: llevan un aro. */
   marked: ReadonlySet<string>;
+  coverOf: (gameId: string) => string | null;
 }): React.JSX.Element => {
   const { width, measure } = useChartWidth();
   const { observe, inView } = useInView();
@@ -152,8 +163,31 @@ const PaceChart = ({
   const dayTicks = logTicks(1, maxDays, [1, 7, 30, 90, 365, 730, 1825]);
   const hourTicks = logTicks(minHours, maxHours, [1, 5, 10, 25, 50, 100, 200, 500]);
 
+  // El hover común (kit/chartHover): el punto más cercano al puntero, con su
+  // mira a los dos ejes y su ficha; el resto se apaga.
+  const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
+    const pointer = pointerIn(event);
+    const nearest = nearestPoint(
+      p.points,
+      (point) => ({ x: lx(point.days), y: ly(point.hours) }),
+      pointer.x,
+      pointer.y,
+    );
+    setHovered((current) =>
+      current?.playthroughId === nearest?.playthroughId ? current : nearest,
+    );
+  };
+  const hx = hovered ? lx(hovered.days) : 0;
+  const hy = hovered ? ly(hovered.hours) : 0;
+  const tip = chartTipPosition(hx, hy, {
+    left: PAD.left,
+    right: width - PAD.right,
+    top: PAD.top,
+    bottom: baseY,
+  });
+
   return (
-    <div ref={measure} className="relative w-full">
+    <div ref={measure} className="relative w-full" onMouseLeave={() => setHovered(null)}>
       <svg
         ref={observe}
         data-inview={inView || undefined}
@@ -163,6 +197,7 @@ const PaceChart = ({
         role="img"
         aria-label="Days against hours for each finished playthrough"
         className={cn('block overflow-visible', chartGroup)}
+        onMouseMove={pick}
       >
         <line
           x1={PAD.left}
@@ -200,25 +235,38 @@ const PaceChart = ({
             </g>
           );
         })}
-        {p.points.map((point, index) => (
-          <circle
-            key={point.playthroughId}
-            cx={lx(point.days)}
-            cy={ly(point.hours)}
-            r={hovered?.playthroughId === point.playthroughId ? 7 : 5}
-            className={cn(
-              PACE_FILL[point.pace],
-              'origin-center animate-pop-in stroke-panel [transform-box:fill-box]',
-              chartPaused,
-            )}
-            strokeWidth={1.5}
-            style={{ animationDelay: `${Math.min(index, 20) * 25}ms` }}
-            onMouseEnter={() => setHovered(point)}
-            onMouseLeave={() => setHovered(null)}
-          >
-            <title>{`${point.title}: ${hoursLabel(point.hours)} in ${point.days} days`}</title>
-          </circle>
-        ))}
+        {hovered && (
+          <Crosshair
+            x={hx}
+            y={hy}
+            axisLeft={PAD.left}
+            axisBottom={baseY}
+            yLabel={hoursLabel(hovered.hours)}
+            xLabel={plural(hovered.days, 'day')}
+            xLabelY={baseY + 20}
+          />
+        )}
+        {p.points.map((point, index) => {
+          const isHovered = point.playthroughId === hovered?.playthroughId;
+          return (
+            <circle
+              key={point.playthroughId}
+              cx={lx(point.days)}
+              cy={ly(point.hours)}
+              r={isHovered ? 7 : 5}
+              className={cn(
+                PACE_FILL[point.pace],
+                'origin-center animate-pop-in stroke-panel [transform-box:fill-box]',
+                chartPaused,
+                hoverTransition,
+                hovered && !isHovered && hoverDim,
+                isHovered && hoverMark,
+              )}
+              strokeWidth={1.5}
+              style={{ animationDelay: `${Math.min(index, 20) * 25}ms` }}
+            />
+          );
+        })}
         {p.points
           .filter((point) => marked.has(point.playthroughId))
           .map((point) => (
@@ -229,24 +277,36 @@ const PaceChart = ({
               r={10}
               fill="none"
               strokeWidth={1.5}
-              className="pointer-events-none stroke-bone/80"
+              className={cn(
+                'pointer-events-none stroke-bone/80',
+                hoverTransition,
+                hovered && hovered.playthroughId !== point.playthroughId && hoverDim,
+              )}
             />
           ))}
       </svg>
-      <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-x-5 gap-y-1 text-small text-dust">
-        <ul className="flex flex-wrap gap-x-5 gap-y-1">
-          {(['sprint', 'steady', 'slow'] as PaceClass[]).map((pace) => (
-            <li key={pace} className="flex items-center gap-2">
-              <span aria-hidden className={cn('size-2.5 rounded-full', PACE_DOT[pace])} />
-              {PACE_LABEL[pace]}
-              <span className="font-semibold text-bone tabular-nums">{p.counts[pace]}</span>
-            </li>
-          ))}
-        </ul>
-        <span aria-live="polite" className="text-bone">
-          {hovered ? `${hovered.title}: ${hoursLabel(hovered.hours)} in ${hovered.days} days` : ''}
-        </span>
-      </div>
+      {/* La leyenda, fija: antes el juego señalado salía al final de esta
+          fila y, al envolver, cambiaba su alto. Ahora va en la ficha. */}
+      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-small text-dust">
+        {(['sprint', 'steady', 'slow'] as PaceClass[]).map((pace) => (
+          <li key={pace} className="flex items-center gap-2">
+            <span aria-hidden className={cn('size-2.5 rounded-full', PACE_DOT[pace])} />
+            {PACE_LABEL[pace]}
+            <span className="font-semibold text-bone tabular-nums">{p.counts[pace]}</span>
+          </li>
+        ))}
+      </ul>
+      {hovered && (
+        <ChartTip left={tip.left} top={tip.top}>
+          <ChartTipBody
+            cover={{ title: hovered.title, coverUrl: coverOf(hovered.gameId) }}
+            title={hovered.title}
+            value={hoursLabel(hovered.hours)}
+            unit={` in ${plural(hovered.days, 'day')}`}
+            detail={`${PACE_LABEL[hovered.pace]} · ${perDay(hovered.density)}`}
+          />
+        </ChartTip>
+      )}
     </div>
   );
 };
@@ -301,7 +361,11 @@ export const C2SprintOrSlow = ({ model }: { model: HowYouFinishModel }): React.J
     >
       <div className="@container">
         <div className="grid gap-x-8 gap-y-5 @2xl:grid-cols-[minmax(0,1fr)_13rem]">
-          <PaceChart p={p} marked={marked} />
+          <PaceChart
+            p={p}
+            marked={marked}
+            coverOf={(gameId) => model.games.get(gameId)?.coverUrl ?? null}
+          />
           {extremes && (
             <div className="grid content-start gap-5 @max-2xl:grid-cols-2 @max-sm:grid-cols-1 @2xl:pt-2">
               {(

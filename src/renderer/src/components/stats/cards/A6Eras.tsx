@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   A6_DOMINANCE,
@@ -9,11 +9,14 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { focusRing } from '../../shell/controls';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatShare } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { drilldownItemsOf } from './yourHistoryAdapter';
+import { boxIn, tipIn, type TipAt } from './youChartHover';
 import { CoverArt, CoverFill } from './yourHistoryCovers';
 import { monthRangeLabel, type YourHistoryData } from './yourHistoryData';
 
@@ -22,6 +25,11 @@ import { monthRangeLabel, type YourHistoryData } from './yourHistoryData';
 // cada era se rellena con la portada de su juego, la era que miras (o la más
 // larga) leída encima con su carátula y, debajo, las más largas como fila de
 // portadas.
+//
+// Hover común (kit/chartHover): el tramo bajo el puntero (toda la franja
+// vertical de la tira lo señala) se enciende, el resto se apaga y su ficha
+// flota sobre la tira. La lectura de encima es FIJA, siempre la era más
+// larga: antes cambiaba al señalar y movía la tarjeta.
 //
 // Reconstruido de las fechas de las partidas (horas repartidas entre inicio y
 // fin); los meses con sesiones medidas se deciden solo con sus sesiones y
@@ -61,7 +69,9 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
     () => computeEras(data.playthroughs, data.sessions),
     [data.playthroughs, data.sessions],
   );
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<{ index: number; tip: TipAt } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
 
   const segments = result.segments;
   const totalMonths = segments.reduce((sum, s) => sum + s.months, 0);
@@ -78,8 +88,42 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
   }, [result.eras]);
 
   const longestIndex = result.longest ? segments.indexOf(result.longest) : -1;
-  const shownIndex = activeIndex ?? (longestIndex >= 0 ? longestIndex : null);
-  const shown = shownIndex !== null ? segments[shownIndex] : null;
+  // La lectura de encima no cambia al señalar: siempre la era más larga.
+  const shown = longestIndex >= 0 ? segments[longestIndex] : null;
+  // Lo encendido: el tramo señalado o, en reposo, la era más larga.
+  const markedIndex = hovered?.index ?? (longestIndex >= 0 ? longestIndex : null);
+
+  // Señalar un tramo: la ficha va junto a su centro, a media altura de la tira.
+  const pointAt = (index: number): void => {
+    const stage = stageRef.current;
+    const button = stripRef.current?.children[index];
+    if (!stage || !button || segments[index]?.kind === 'empty') {
+      setHovered(null);
+      return;
+    }
+    if (hovered?.index === index) return;
+    const box = boxIn(button, stage);
+    setHovered({ index, tip: tipIn(stage, box.cx, box.cy) });
+  };
+  // El tramo bajo el puntero, por su parte de los meses: toda la franja
+  // vertical (tira, marca medida y años) lo señala, sin caer en el hueco de 1 px.
+  const onMove = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const strip = stripRef.current;
+    if (!strip || totalMonths <= 0) return;
+    const box = strip.getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * totalMonths;
+    let sum = 0;
+    let index = segments.length - 1;
+    for (let i = 0; i < segments.length; i++) {
+      sum += segments[i]!.months;
+      if (at < sum) {
+        index = i;
+        break;
+      }
+    }
+    pointAt(index);
+  };
+  const hoveredSegment = hovered ? segments[hovered.index] : null;
 
   const ranked = [...result.eras]
     .sort((a, b) => b.months - a.months || a.startMonth - b.startMonth)
@@ -199,10 +243,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
       onDrilldown={eraCount > 0 ? openAll : undefined}
       drilldownLabel="See the eras"
     >
-      <div
-        className="afterplay-eras-readout flex min-h-16 flex-wrap items-end justify-between gap-x-4 gap-y-2"
-        aria-live="polite"
-      >
+      <div className="afterplay-eras-readout flex min-h-16 flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {shown && (
           <>
             <div className="flex min-w-0 items-end gap-3">
@@ -215,9 +256,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                 />
               )}
               <div className="min-w-0">
-                <span className="block text-micro font-semibold text-dust">
-                  {activeIndex === null ? 'Longest era' : 'Inspecting'}
-                </span>
+                <span className="block text-micro font-semibold text-dust">Longest era</span>
                 <strong className="block text-[18px] leading-tight font-semibold break-words text-bone">
                   {segmentLabel(shown)}
                 </strong>
@@ -237,11 +276,17 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
       </div>
 
       <div
-        ref={observe}
+        ref={(node) => {
+          stageRef.current = node;
+          return observe(node);
+        }}
         data-inview={inView || undefined}
         className={cn('afterplay-eras-stage relative mt-4', chartGroup)}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHovered(null)}
       >
         <div
+          ref={stripRef}
           role="list"
           aria-label="Your eras, one stretch per main game"
           className={cn(
@@ -252,7 +297,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
           {segments.map((segment, index) => {
             const tone = segment.gameId ? tones.get(segment.gameId) : undefined;
             const isEra = segment.kind === 'game' && segment.months >= A6_MIN_ERA_MONTHS;
-            const active = shownIndex === index;
+            const active = markedIndex === index;
             const interactive = segment.kind !== 'empty';
             return (
               <button
@@ -265,10 +310,8 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                 data-era-kind={segment.kind}
                 data-active={active || undefined}
                 style={{ flexGrow: segment.months, flexBasis: 0 }}
-                onMouseEnter={() => interactive && setActiveIndex(index)}
-                onMouseLeave={() => setActiveIndex(null)}
-                onFocus={() => setActiveIndex(index)}
-                onBlur={() => setActiveIndex(null)}
+                onFocus={() => pointAt(index)}
+                onBlur={() => setHovered(null)}
                 onClick={() => interactive && openEra(segment)}
                 className={cn(
                   'afterplay-eras-segment relative h-full min-w-px overflow-hidden outline-hidden',
@@ -279,7 +322,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                   segment.kind === 'mixed' && 'bg-bone/12',
                   segment.kind === 'empty' && 'cursor-default bg-inset',
                   interactive && 'cursor-pointer hover:brightness-125',
-                  activeIndex !== null && !active && interactive && 'opacity-55',
+                  hovered && !active && interactive && hoverDim,
                   active && interactive && 'z-[1] brightness-125',
                 )}
               >
@@ -332,6 +375,23 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
             </span>
           ))}
         </div>
+        {hovered && hoveredSegment && (
+          <ChartTip left={hovered.tip.left} top={hovered.tip.top}>
+            <ChartTipBody
+              cover={
+                hoveredSegment.kind === 'game'
+                  ? {
+                      title: segmentLabel(hoveredSegment),
+                      coverUrl: coverOf(data, hoveredSegment.gameId),
+                    }
+                  : undefined
+              }
+              title={segmentLabel(hoveredSegment)}
+              value={plural(hoveredSegment.months, 'month')}
+              detail={`${monthRangeLabel(hoveredSegment.startMonth, hoveredSegment.endMonth)}${hoveredSegment.sources.includes('measured') ? ' · measured' : ''}`}
+            />
+          </ChartTip>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-dust">
@@ -370,10 +430,10 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                   <button
                     type="button"
                     onClick={() => openEra(era)}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onMouseLeave={() => setActiveIndex(null)}
-                    onFocus={() => setActiveIndex(index)}
-                    onBlur={() => setActiveIndex(null)}
+                    onMouseEnter={() => pointAt(index)}
+                    onMouseLeave={() => setHovered(null)}
+                    onFocus={() => pointAt(index)}
+                    onBlur={() => setHovered(null)}
                     className={cn('group/era block w-full rounded-sm text-left', focusRing)}
                   >
                     <CoverArt
@@ -382,7 +442,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                       className={cn(
                         'transition-[translate,border-color] duration-150 group-hover/era:-translate-y-0.5 motion-reduce:transition-none',
                         lead ? 'h-[198px] w-[132px]' : 'h-[150px] w-[100px]',
-                        shownIndex === index && 'border-phosphor',
+                        markedIndex === index && 'border-phosphor',
                       )}
                       iconSize={lead ? 26 : 20}
                     />

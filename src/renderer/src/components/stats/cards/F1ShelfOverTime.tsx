@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   F1_MIN_PLAYTHROUGHS,
@@ -10,10 +10,13 @@ import {
 } from '../../../../../shared/domain/insights/dh';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { focusRing } from '../../shell/controls';
+import { ChartTip } from '../kit/chartHover';
+import { CHART_TIP_WIDTH } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatNumber, formatShare } from '../kit/format';
 import { plural } from '../kit/phrases';
+import { tipIn, type TipAt } from './youChartHover';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { TemplateSentence } from './YourHistorySentence';
 import { type YourHistoryData } from './yourHistoryData';
@@ -22,6 +25,9 @@ import { type YourHistoryData } from './yourHistoryData';
 // apilado al 100 %. Sustituye al Backlog flow. Reconstruido con los cambios
 // de estado fechados (no con la fecha de alta, que es la de la importación).
 // Ver shared/domain/insights/dh/library.ts.
+// Hover común (kit/chartHover): una mira vertical en el mes más cercano al
+// puntero, con un punto en cada capa y el reparto en una ficha flotante. La
+// lectura de encima es fija (hoy).
 
 // De abajo arriba: lo terminado hace de suelo y su crecimiento se lee solo.
 const STACK: readonly ShelfState[] = ['completed', 'playing', 'resting', 'dropped'];
@@ -35,6 +41,8 @@ const STATE_META: Record<ShelfState, { label: string; fill: string; swatch: stri
 
 const W = 1000;
 const H = 100;
+/** La ficha del mes señalado: título y los cuatro estados. */
+const TIP_SIZE = { width: CHART_TIP_WIDTH, height: 116 };
 
 const monthLabel = (month: string): string => {
   const [year, m] = month.split('-').map(Number);
@@ -45,7 +53,9 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
   const result = useMemo(() => shelfOverTime(data.dhPlaythroughs), [data.dhPlaythroughs]);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<{ index: number; tip: TipAt } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const activeIndex = hovered?.index ?? null;
 
   // La gráfica empieza cuando la estantería ya tiene unas cuantas partidas:
   // con una o dos, el 100 % salta de un color a otro sin decir nada.
@@ -75,8 +85,20 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
     .map((p, index) => ({ p, index }))
     .filter(({ p, index }) => p.month.endsWith('-12') || index === points.length - 1);
   const lastIndex = points.length - 1;
-  const shownIndex = activeIndex ?? lastIndex;
-  const shown: F1Point | undefined = points[shownIndex];
+  // La lectura de encima es FIJA (la estantería de hoy): el mes señalado va
+  // en la ficha flotante, así la gráfica no se mueve al pasar el ratón.
+  const shown: F1Point | undefined = points[lastIndex];
+  const pointed: F1Point | undefined = activeIndex !== null ? points[activeIndex] : undefined;
+
+  // La ficha junto a la mira, a media altura de la gráfica.
+  const pointAt = (index: number): void => {
+    const stage = stageRef.current;
+    if (!stage || points.length === 0) return;
+    if (hovered?.index === index) return;
+    const { width, height } = stage.getBoundingClientRect();
+    const x = lastIndex > 0 ? (index / lastIndex) * width : 0;
+    setHovered({ index, tip: tipIn(stage, x, height / 2, TIP_SIZE) });
+  };
 
   const openSnapshot = (point: F1Point): void => {
     const items = STACK.flatMap((state) =>
@@ -97,8 +119,16 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
     if (points.length === 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    setActiveIndex(Math.round(fraction * lastIndex));
+    pointAt(Math.round(fraction * lastIndex));
   };
+  // Dónde corta la mira cada capa (de abajo arriba), en % del alto.
+  const layerTops = pointed
+    ? STACK.reduce<{ state: ShelfState; top: number }[]>((acc, state) => {
+        const below = acc.length > 0 ? 100 - acc[acc.length - 1]!.top : 0;
+        acc.push({ state, top: 100 - (below + pointed.shares[state] * 100) });
+        return acc;
+      }, [])
+    : [];
 
   const s = result.sentence;
   const yearStep = years.length > 9 ? 2 : 1;
@@ -134,16 +164,11 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
       drilldownLabel="See the shelf today"
     >
       <div className="flex h-full flex-col">
-        <div
-          className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-line pb-2.5"
-          aria-live="polite"
-        >
+        <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-line pb-2.5">
           {shown && (
             <>
               <div>
-                <span className="block text-micro font-semibold text-dust">
-                  {activeIndex === null ? 'Now' : 'Inspecting'}
-                </span>
+                <span className="block text-micro font-semibold text-dust">Now</span>
                 <strong className="block text-small font-semibold text-bone">
                   {monthLabel(shown.month)}
                 </strong>
@@ -172,11 +197,14 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
         </div>
 
         <div
-          ref={observe}
+          ref={(node) => {
+            stageRef.current = node;
+            return observe(node);
+          }}
           data-inview={inView || undefined}
           className={cn('afterplay-shelf-stage relative mt-4 min-h-44 flex-1', chartGroup)}
           onMouseMove={onMove}
-          onMouseLeave={() => setActiveIndex(null)}
+          onMouseLeave={() => setHovered(null)}
         >
           <svg
             viewBox={`0 0 ${W} ${H}`}
@@ -191,17 +219,72 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
                 points={path}
                 className={cn(
                   STATE_META[state].fill,
-                  state === 'dropped' ? 'opacity-55' : 'opacity-85',
+                  'transition-opacity duration-150 motion-reduce:transition-none',
+                  // Con un mes señalado, las capas se apagan un poco: la mira
+                  // y sus puntos mandan.
+                  activeIndex !== null
+                    ? state === 'dropped'
+                      ? 'opacity-35'
+                      : 'opacity-55'
+                    : state === 'dropped'
+                      ? 'opacity-55'
+                      : 'opacity-85',
                 )}
               />
             ))}
           </svg>
+          {/* La mira: una línea de fósforo en el mes señalado, con un punto
+              donde corta cada capa. */}
           {activeIndex !== null && lastIndex > 0 && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 w-px bg-bone shadow-[0_0_8px_var(--color-bone)]"
-              style={{ left: `${(activeIndex / lastIndex) * 100}%` }}
-            />
+            <>
+              <span
+                aria-hidden
+                data-chart-crosshair
+                className="pointer-events-none absolute inset-y-0 w-0 border-l border-dashed border-phosphor/70"
+                style={{ left: `${(activeIndex / lastIndex) * 100}%` }}
+              />
+              {layerTops
+                .filter(({ state }) => (pointed?.shares[state] ?? 0) > 0)
+                .map(({ state, top }) => (
+                  <span
+                    key={state}
+                    aria-hidden
+                    className={cn(
+                      'pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-panel',
+                      STATE_META[state].swatch,
+                    )}
+                    style={{ left: `${(activeIndex / lastIndex) * 100}%`, top: `${top}%` }}
+                  />
+                ))}
+            </>
+          )}
+          {hovered && pointed && (
+            <ChartTip left={hovered.tip.left} top={hovered.tip.top} minHeight={TIP_SIZE.height}>
+              <div className="w-full min-w-0">
+                <strong className="block text-small leading-tight font-semibold text-bone">
+                  {monthLabel(pointed.month)}
+                </strong>
+                <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-0.5">
+                  {[...STACK].reverse().map((state) => (
+                    <div key={state} className="col-span-3 grid grid-cols-subgrid items-baseline">
+                      <dt className="inline-flex items-center gap-1.5 text-micro text-dust">
+                        <i
+                          className={cn('size-2 rounded-xs', STATE_META[state].swatch)}
+                          aria-hidden
+                        />
+                        {STATE_META[state].label}
+                      </dt>
+                      <dd className="text-right text-small font-semibold text-phosphor tabular-nums">
+                        {formatShare(pointed.shares[state])}
+                      </dd>
+                      <dd className="text-right text-micro text-dust tabular-nums">
+                        {formatNumber(pointed.counts[state])}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </ChartTip>
           )}
         </div>
 
@@ -220,9 +303,10 @@ export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.
                 <button
                   key={p.month}
                   type="button"
-                  onFocus={() => setActiveIndex(index)}
-                  onBlur={() => setActiveIndex(null)}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  onFocus={() => pointAt(index)}
+                  onBlur={() => setHovered(null)}
+                  onMouseEnter={() => pointAt(index)}
+                  onMouseLeave={() => setHovered(null)}
                   onClick={() => openSnapshot(p)}
                   aria-label={`Your shelf at the end of ${monthLabel(p.month)}. See the games`}
                   className={cn(

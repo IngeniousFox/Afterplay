@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   C4_MIN_CLOSED,
@@ -8,6 +9,9 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { formatShare, InsightCard, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim } from '../kit/chartHoverMath';
+import { boxIn, tipAcross, type TipAt } from './youChartHover';
 import { c4Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { outcomeWord, playthroughItems } from './howYouFinishFormat';
 
@@ -50,8 +54,21 @@ const DropDots = ({ d }: { d: DropRates }): React.JSX.Element => {
     Math.max(0.2, d.meanDropRate, ...groups.map((g) => 1 - g.interval.lo)) * 1.05,
   );
   const pos = (rate: number): string => `${(Math.min(rate, max) / max) * 100}%`;
+  // El hover común (kit/chartHover): toda la fila señala su grupo; la ficha
+  // dice lo que la fila no escribe (cuántos, y el intervalo al 95 %).
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [hovered, setHovered] = useState<{ index: number; tip: TipAt } | null>(null);
+  const pointAt = (index: number, row: Element): void => {
+    const stage = stageRef.current;
+    const dot = row.querySelector('[data-drop-dot]');
+    if (!stage || !dot || hovered?.index === index) return;
+    // Debajo de la fila (o encima), centrada en su punto: a un lado taparía
+    // el rótulo o la cifra de la propia fila.
+    setHovered({ index, tip: tipAcross(stage, boxIn(dot, stage).cx, boxIn(row, stage)) });
+  };
+  const pointed = hovered ? groups[hovered.index] : undefined;
   return (
-    <div>
+    <div ref={stageRef} className="relative" onMouseLeave={() => setHovered(null)}>
       <ul
         ref={observe}
         data-inview={inView || undefined}
@@ -63,10 +80,16 @@ const DropDots = ({ d }: { d: DropRates }): React.JSX.Element => {
       >
         {groups.map((group, index) => {
           const above = group.dropRate > d.meanDropRate;
+          const isHovered = hovered?.index === index;
           return (
             <li
               key={`${group.dimension}-${group.key}`}
-              className="col-span-3 grid grid-cols-subgrid items-center"
+              onMouseEnter={(event) => pointAt(index, event.currentTarget)}
+              className={cn(
+                'col-span-3 grid grid-cols-subgrid items-center',
+                'transition-opacity duration-150 motion-reduce:transition-none',
+                hovered && !isHovered && hoverDim,
+              )}
             >
               <span className="min-w-0 text-small leading-tight text-bone">
                 {group.key}
@@ -88,9 +111,12 @@ const DropDots = ({ d }: { d: DropRates }): React.JSX.Element => {
                   style={{ left: pos(d.meanDropRate) }}
                 />
                 <span
+                  data-drop-dot
                   className={cn(
                     'absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full',
                     above ? 'bg-live' : 'bg-st-beaten',
+                    isHovered &&
+                      'size-3.5 shadow-[0_0_0_2px_var(--color-phosphor),0_0_10px_var(--color-phosphor)]',
                     'animate-pop-in',
                     chartPaused,
                   )}
@@ -104,6 +130,17 @@ const DropDots = ({ d }: { d: DropRates }): React.JSX.Element => {
           );
         })}
       </ul>
+      {hovered && pointed && (
+        <ChartTip left={hovered.tip.left} top={hovered.tip.top}>
+          <ChartTipBody
+            title={`${DIMENSION[pointed.dimension]}: ${pointed.key}`}
+            value={formatShare(pointed.dropRate)}
+            unit=" dropped"
+            detail={`${pointed.dropped} of ${pointed.n} · 95% range ${formatShare(1 - pointed.interval.hi)}–${formatShare(1 - pointed.interval.lo)}`}
+            tone={pointed.dropRate > d.meanDropRate ? 'live' : 'success'}
+          />
+        </ChartTip>
+      )}
       <p className="mt-2 flex items-center gap-2 text-small text-dust">
         <span aria-hidden className="h-3 w-0 border-l border-dashed border-dust" />
         Your average, {formatShare(d.meanDropRate)}. The pale band is the 95% range.
