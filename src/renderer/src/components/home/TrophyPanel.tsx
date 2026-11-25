@@ -12,11 +12,12 @@ import { useOffscreenAnimation } from '../../hooks/useOffscreenAnimation';
 import { requestAchievementFlash } from '../../lib/achievementFlash';
 import { ULTRA_RARE, percentLabel, rarityAccent } from '../../lib/achievements';
 import { DAY_MS, addDays, startOfDay, startOfDayMs } from '../../lib/dateMath';
-import { pluralize } from '../../lib/format';
+import { formatHours, pluralize } from '../../lib/format';
 import { GlowText } from '../fx/GlowText';
 import { Stagger } from '../fx/Stagger';
 import { Ticker } from '../fx/Ticker';
 import { focusRing } from '../shell/controls';
+import { Tip, TipBody } from '../ui/tip';
 import { useShell } from '../shell/shellContext';
 import { useRecentUnlocks, type RecentUnlock } from './useRecentUnlocks';
 
@@ -61,13 +62,21 @@ export const TrophyPanel = ({ games }: { games: GameListItem[] }): React.JSX.Ele
   const streak = useMemo(() => {
     const dayKeys = sessionStats ? playedDayKeysOf(sessionStats) : new Set<number>();
     const today = startOfDay(new Date());
+    const dayByMs = new Map((sessionStats?.days ?? []).map((day) => [day.dayMs, day]));
     return {
       current: currentStreak(dayKeys),
       longest: longestStreak(dayKeys),
       // De más antiguo a hoy.
       strip: Array.from({ length: STRIP_DAYS }, (_, index) => {
         const day = addDays(today, index - (STRIP_DAYS - 1));
-        return { key: day.getTime(), played: dayKeys.has(day.getTime()), day };
+        const stats = dayByMs.get(day.getTime());
+        return {
+          key: day.getTime(),
+          played: dayKeys.has(day.getTime()),
+          day,
+          seconds: stats?.seconds ?? 0,
+          sessions: stats ? stats.closed + stats.opened : 0,
+        };
       }),
     };
   }, [sessionStats]);
@@ -114,22 +123,45 @@ export const TrophyPanel = ({ games }: { games: GameListItem[] }): React.JSX.Ele
       <ol aria-label="Days played in the last two weeks" className="mt-3 grid grid-cols-14 gap-1">
         {streak.strip.map((cell, index) => {
           const today = index === STRIP_DAYS - 1;
-          const label = `${cell.day.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}: ${cell.played ? 'played' : 'not played'}`;
+          const dayLabel = cell.day.toLocaleDateString('en-US', {
+            weekday: 'long',
+            month: 'short',
+            day: 'numeric',
+          });
+          const label = `${dayLabel}: ${cell.played ? 'played' : 'not played'}`;
           return (
-            <li key={cell.key} title={label} className="h-3">
+            <li key={cell.key} className="group/day h-3">
               <span className="sr-only">{label}</span>
-              <span
-                aria-hidden
-                className={cn(
-                  'block h-full rounded-[2px]',
-                  cell.played ? 'bg-phosphor' : 'bg-line-strong',
-                  cell.played &&
-                    active &&
-                    index >= STRIP_DAYS - streak.current &&
-                    'shadow-glow-bar',
-                  today && 'ring-1 ring-bone/50 ring-offset-1 ring-offset-panel',
-                )}
-              />
+              {/* El tooltip de la app (ui/tip), no el cartel gris de `title`. */}
+              <Tip
+                label={
+                  <TipBody
+                    title={today ? `${dayLabel} · Today` : dayLabel}
+                    detail={
+                      cell.played
+                        ? pluralize(cell.sessions, 'session')
+                        : today
+                          ? 'Nothing yet today'
+                          : 'No play'
+                    }
+                    value={cell.played ? formatHours(cell.seconds / 3600) : undefined}
+                    tone="phosphor"
+                  />
+                }
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    'block h-full origin-bottom rounded-[2px] transition-[scale,filter] duration-150 group-hover/day:scale-y-150 group-hover/day:brightness-125 motion-reduce:transition-none motion-reduce:group-hover/day:scale-y-100',
+                    cell.played ? 'bg-phosphor' : 'bg-line-strong',
+                    cell.played &&
+                      active &&
+                      index >= STRIP_DAYS - streak.current &&
+                      'shadow-glow-bar',
+                    today && 'ring-1 ring-bone/50 ring-offset-1 ring-offset-panel',
+                  )}
+                />
+              </Tip>
             </li>
           );
         })}
@@ -221,13 +253,11 @@ const UnlockRow = ({
       </span>
       <span className="flex flex-none flex-col items-end gap-0.5">
         {unlock.globalPercent !== null && (
-          <span
-            className="text-micro font-semibold tabular-nums"
-            style={{ color: accent }}
-            title={`${percentLabel(unlock.globalPercent)} of players have it`}
-          >
-            {percentLabel(unlock.globalPercent)}
-          </span>
+          <Tip label={`${percentLabel(unlock.globalPercent)} of players have it`} side="left">
+            <span className="text-micro font-semibold tabular-nums" style={{ color: accent }}>
+              {percentLabel(unlock.globalPercent)}
+            </span>
+          </Tip>
         )}
         <span className="text-micro text-dust tabular-nums">
           {unlockDateLabel(unlock.unlockedAt)}
