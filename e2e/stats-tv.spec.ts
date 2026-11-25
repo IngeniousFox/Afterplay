@@ -171,7 +171,7 @@ test.describe('Modo TV (Big Picture)', () => {
     const { app, window } = afterplay;
     // La app tiene que haber terminado de arrancar (biblioteca pintada)
     // antes de pedirle que cambie de modo.
-    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
+    await expect(window.getByText('Octopath Traveler').first()).toBeVisible();
 
     await window.evaluate(() => globalThis.api.window.bigPicture.enter());
 
@@ -198,7 +198,7 @@ test.describe('Modo TV (Big Picture)', () => {
 
   test('salir por IPC restaura la ventana y la pantalla de escritorio', async ({ afterplay }) => {
     const { app, window } = afterplay;
-    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
+    await expect(window.getByText('Octopath Traveler').first()).toBeVisible();
 
     await window.evaluate(() => globalThis.api.window.bigPicture.enter());
     await expect(window.getByText('Your library', { exact: true })).toBeVisible({
@@ -210,7 +210,7 @@ test.describe('Modo TV (Big Picture)', () => {
     // ModeBridge (tv/ModeBridge.tsx) devuelve a la última ruta de escritorio
     // pisada — aquí '/home', la que trae el arranque — y RootLayout vuelve
     // a montarse con Home dentro.
-    await expect(window.getByRole('heading', { level: 1, name: 'Tonight' })).toBeVisible({
+    await expect(window.getByRole('region', { name: 'Tonight', exact: true })).toBeVisible({
       timeout: 20_000,
     });
     await expect

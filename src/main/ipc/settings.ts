@@ -96,6 +96,13 @@ export const registerSettingsHandlers = (): void => {
     setConfigValue('libraryCoverSize', clampLibraryCoverSize(size));
   });
 
+  // Home: el modo «Attract» (surfear canales sin nadie delante).
+  handle('settings:getHomeAttract', () => getConfigValue('homeAttract'));
+
+  handle('settings:setHomeAttract', (_event, enabled: boolean) => {
+    setConfigValue('homeAttract', enabled);
+  });
+
   // Modo ambiente: minutos sin tocar la app antes de que entre, 0 = apagado.
   handle('settings:getAmbientIdleMinutes', () => getConfigValue('ambientIdleMinutes'));
 

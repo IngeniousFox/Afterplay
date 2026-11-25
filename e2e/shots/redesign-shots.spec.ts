@@ -11,7 +11,6 @@ import {
 } from '../../src/main/steam/notifications/overlayHtml';
 import { createQueryContext } from '../../src/main/db/v2/queries/common/context';
 import {
-  seedCuriosities,
   seedEmulator,
   seedRadarGame,
   seedSession,
@@ -195,19 +194,6 @@ test('capturas de escritorio', async () => {
       await cover.click();
       await shot('dialog-modal');
       await window.keyboard.press('Escape');
-    }
-
-    // El estado vacío de Memories: sin clave de Anthropic y sin nada generado.
-    await goTo(window, '/home');
-    const memoriesEmpty = window.getByRole('region', { name: 'Memories' });
-    if (await memoriesEmpty.isVisible().catch(() => false)) {
-      await memoriesEmpty.scrollIntoViewIfNeeded();
-      await window.waitForTimeout(500);
-      await window.screenshot({ path: join(OUT, 'home-bottom.png') });
-      await window.evaluate(() => {
-        const scroller = document.querySelector('main .overflow-y-auto');
-        if (scroller) scroller.scrollTop = 0;
-      });
     }
 
     // La paleta de Ctrl K, con resultados y sin ellos.
@@ -2142,24 +2128,124 @@ test('capturas de movimiento de Stats', async () => {
   }
 });
 
-// Home llena (la queja «queda vacío y triste»): la biblioteca de prueba más lo
-// que llena la mitad de abajo, sembrado en la base desechable ANTES de
-// arrancar: sesiones de los últimos días (racha y semana), sesiones del mismo
-// mes del año pasado (la tarjeta «A year ago»), dos recaps, curiosidades del
-// juego del héroe, cuatro entregas del radar con fechas cercanas y logros
-// recientes con icono (uno ultra raro). El arte son SVG escritos en la caché
-// de imágenes del sandbox con el nombre que el main espera para su URL (de un
-// dominio .invalid): nada sale a la red. Tres ventanas: 1600 x 1000,
-// 2000 x 1100 y la mínima de 1000 x 700, arriba y bajando el scroll.
-test('capturas de Home llena', async () => {
+// Home, el televisor (Home 2.0): una biblioteca inventada que llena los siete
+// canales, sembrada en la base desechable ANTES de arrancar. Dos juegos en
+// Playing (uno con nota de sesión y otro con arte CLARO, para comprobar que el
+// OSD y el texto se leen encima), uno infinito, tres fijados en Up next, una
+// entrega del radar que salió hace seis días, el recap del mismo mes del año
+// pasado y sesiones de este mismo día de la semana a lo largo de tres meses
+// (las horas sombreadas de la guía). El arte son SVG escritos en la caché de
+// imágenes del sandbox con el nombre que el main espera para su URL (de un
+// dominio .invalid): nada sale a la red. Capturas a 1600 x 1000 y a la mínima
+// de 1000 x 700, de varios canales, más la sesión en marcha.
+test('capturas de Home: el televisor', async () => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
-  const sandbox = await createSandbox();
+
+  const now = new Date();
+  const daysAgo = (days: number, hour = 20, minute = 0): Date =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, minute, 0);
+
+  const games: SeedGame[] = [
+    {
+      title: 'Neva Lights',
+      hltb: { main: 4 },
+      playthroughs: [
+        {
+          events: [{ type: 'started', at: daysAgo(40), precision: 'datetime' }],
+          sessions: [
+            { at: daysAgo(30), hours: 0.6 },
+            { at: daysAgo(16), hours: 0.9 },
+            { at: daysAgo(9), hours: 0.97 },
+          ],
+        },
+      ],
+    },
+    {
+      title: 'Over the Hill',
+      hltb: { main: 12 },
+      achievements: { total: 12, unlocked: 3 },
+      playthroughs: [
+        {
+          events: [{ type: 'started', at: daysAgo(70), precision: 'datetime' }],
+          sessions: [
+            { at: daysAgo(60), hours: 5 },
+            { at: daysAgo(30), hours: 6.5 },
+            { at: daysAgo(13), hours: 5.5 },
+          ],
+        },
+      ],
+    },
+    {
+      title: 'Moon Sweepers',
+      endless: true,
+      playthroughs: [
+        {
+          events: [{ type: 'resting', at: daysAgo(19), precision: 'day' }],
+          sessions: [{ at: daysAgo(19), hours: 1.2 }],
+        },
+      ],
+    },
+    {
+      title: 'Trails of the Long Road',
+      hltb: { main: 50 },
+      playthroughs: [
+        {
+          events: [
+            {
+              type: 'started',
+              at: new Date(now.getFullYear() - 1, now.getMonth() - 1, 2),
+              precision: 'day',
+            },
+            {
+              type: 'completed',
+              at: new Date(now.getFullYear() - 1, now.getMonth(), 24),
+              precision: 'day',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: 'Behind the Frame: The Finest Scenery',
+      planned: true,
+      pinnedAt: daysAgo(80),
+      hltb: { main: 1 },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+      ],
+    },
+    {
+      title: "If on a Winter's Night, Four Travelers",
+      planned: true,
+      pinnedAt: daysAgo(70),
+      hltb: { main: 2 },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+      ],
+    },
+    {
+      title: 'Intruder in Antiquonia',
+      planned: true,
+      pinnedAt: daysAgo(60),
+      hltb: { main: 1 },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+      ],
+    },
+  ];
+  const sandbox = await createSandbox({ games });
   const { machineId } = JSON.parse(
     readFileSync(join(sandbox.userDataDir, 'machine-saves.json'), 'utf-8'),
   ) as { machineId: string };
 
-  const svgArt = (title: string, width: number, height: number, colors: [string, string]): string =>
+  const svgArt = (
+    title: string,
+    width: number,
+    height: number,
+    colors: [string, string],
+    ink = 'rgba(255,240,220,.94)',
+  ): string =>
     [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
       `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs>`,
@@ -2167,19 +2253,15 @@ test('capturas de Home llena', async () => {
       ...Array.from(
         { length: 9 },
         (_, ring) =>
-          `<circle cx="${width * 0.62}" cy="${height * 0.42}" r="${18 + ring * Math.min(width, height) * 0.07}" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="2"/>`,
+          `<circle cx="${width * 0.62}" cy="${height * 0.42}" r="${18 + ring * Math.min(width, height) * 0.07}" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/>`,
       ),
       `<path d="M${width * 0.18} ${height} L${width * 0.48} 0 L${width * 0.53} 0 L${width * 0.23} ${height} Z" fill="rgba(255,240,220,.55)"/>`,
       title
-        ? `<text x="${width * 0.08}" y="${height * 0.9}" font-family="Impact, 'Arial Narrow', sans-serif" font-size="${Math.round(Math.min(width / 7, height / 4))}" fill="rgba(255,240,220,.94)">${title}</text>`
+        ? `<text x="${width * 0.08}" y="${height * 0.9}" font-family="Impact, 'Arial Narrow', sans-serif" font-size="${Math.round(Math.min(width / 7, height / 4))}" fill="${ink}">${title}</text>`
         : '',
       '</svg>',
     ].join('');
-  const seedArt = (
-    kind: 'covers' | 'heroes' | 'achievements',
-    slug: string,
-    svg: string,
-  ): string => {
+  const seedArt = (kind: 'covers' | 'heroes', slug: string, svg: string): string => {
     const url = `https://images.example.invalid/shots/${kind}/${slug}.svg`;
     const dir = join(sandbox.userDataDir, kind);
     mkdirSync(dir, { recursive: true });
@@ -2187,12 +2269,6 @@ test('capturas de Home llena', async () => {
     return url;
   };
   const slugOf = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-
-  const now = new Date();
-  const daysAgo = (days: number, hour = 20): Date =>
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, 0, 0);
-  const inDays = (days: number): Date =>
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12, 0, 0);
 
   const local = openLocalDatabase({
     path: sandbox.dbPath,
@@ -2209,164 +2285,106 @@ test('capturas de Home llena', async () => {
           .get(gameIdOf(sandbox, title)) as { id: string }
       ).id;
 
-    // La racha: cuatro días seguidos hasta hoy (hoy, unas horas antes).
-    const startToday = new Date(Math.min(now.getTime() - 3 * 3_600_000, daysAgo(0, 18).getTime()));
-    seedSession(ctx, {
-      playthroughId: playthroughOf('007 First Light'),
-      startedAt: startToday,
-      endedAt: new Date(startToday.getTime() + 90 * 60_000),
-    });
-    for (const [days, title, minutes] of [
-      [1, '007 First Light', 120],
-      [2, 'Halls of Torment', 75],
-      [3, 'Terraria', 50],
-      [5, 'Halls of Torment', 40],
-    ] as [number, string, number][]) {
-      const startedAt = daysAgo(days);
+    // Las horas habituales: este mismo día de la semana, doce semanas, de
+    // 18:00 a 22:30 más o menos.
+    for (let week = 2; week <= 13; week++) {
+      const title = week % 2 === 0 ? 'Over the Hill' : 'Moon Sweepers';
+      const startedAt = daysAgo(7 * week, 18 + (week % 2), 30);
       seedSession(ctx, {
         playthroughId: playthroughOf(title),
         startedAt,
-        endedAt: new Date(startedAt.getTime() + minutes * 60_000),
+        endedAt: new Date(startedAt.getTime() + (150 + (week % 4) * 20) * 60_000),
       });
     }
-
-    // Hace un año, el mismo mes: Halls of Torment manda.
-    const lastYear = (day: number): Date =>
-      new Date(now.getFullYear() - 1, now.getMonth(), day, 21);
-    for (const [day, title, minutes] of [
-      [3, 'Halls of Torment', 150],
-      [9, 'Halls of Torment', 200],
-      [14, 'Terraria', 90],
-      [21, 'Halls of Torment', 120],
-    ] as [number, string, number][]) {
-      seedSession(ctx, {
-        playthroughId: playthroughOf(title),
-        startedAt: lastYear(day),
-        endedAt: new Date(lastYear(day).getTime() + minutes * 60_000),
-      });
-    }
-
-    const monthKey = (date: Date): string =>
-      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const recap = (scopeKey: string, headline: string, closingLine: string): void => {
-      ctx.store.create('generated_memories', {
-        id: `month:${scopeKey}`,
-        scopeType: 'month',
-        scopeKey,
-        payload: {
-          headline,
-          narrative: 'Sample recap for the screenshots.',
-          highlights: [],
-          closingLine,
-        },
-        sourceHash: 'shots',
-        model: 'shots',
-        promptVersion: 1,
-        createdAt: now,
-      });
-    };
-    recap(
-      monthKey(lastYear(1)),
-      'The month the horde never stopped coming',
-      'Short nights, long runs.',
-    );
-    recap(
-      monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
-      'A month of quick sessions and one long goodbye',
-      'Sample recap: steady evenings, nothing rushed, and a backlog that finally moved.',
-    );
-
-    seedCuriosities(ctx, {
-      gameId: gameIdOf(sandbox, '007 First Light'),
-      items: [
-        'Sample trivia for the screenshots: this line stands in for a generated fact about the game you are playing.',
-        'Sample trivia: a second fact, so the card can change from one day to the next.',
-      ],
+    // La nota de la última sesión de Neva.
+    seedSession(ctx, {
+      playthroughId: playthroughOf('Neva Lights'),
+      startedAt: daysAgo(9, 21),
+      endedAt: daysAgo(9, 21, 40),
+      note: 'Left off at the frozen lake. The wolf finally trusts me.',
     });
 
-    // El radar: entregas inventadas de sagas inventadas.
-    const radar: [string, string, Date, 'day' | 'month', [string, string]][] = [
-      ['Lantern Road II', 'Lantern Road', inDays(1), 'day', ['#3b2a12', '#120c05']],
-      ['Iron Nest', 'Iron Nest', inDays(5), 'day', ['#14303a', '#061015']],
-      ['Cinder Vale: Embers', 'Cinder Vale', inDays(38), 'day', ['#3a1620', '#12060a']],
-      ['Echo Harbor 3', 'Echo Harbor', inDays(95), 'month', ['#22213a', '#0a0a14']],
-    ];
-    for (const [
-      index,
-      [title, collectionName, releaseDate, precision, colors],
-    ] of radar.entries()) {
-      seedRadarGame(ctx, {
-        igdbId: 990_000 + index,
-        title,
-        collectionName,
-        coverUrl: seedArt(
-          'covers',
-          `radar-${slugOf(title)}`,
-          svgArt(title.split(':')[0], 264, 374, colors),
-        ),
-        releaseDate,
-        releaseDatePrecision: precision,
-        releaseYear: releaseDate.getFullYear(),
-        discoveredAt: daysAgo(4),
+    // El mes de hace un año: Trails manda, y su recap ya está generado.
+    const lastYear = (day: number): Date =>
+      new Date(now.getFullYear() - 1, now.getMonth(), day, 21);
+    for (const day of [3, 6, 9, 13, 17, 20, 24]) {
+      seedSession(ctx, {
+        playthroughId: playthroughOf('Trails of the Long Road'),
+        startedAt: lastYear(day),
+        endedAt: new Date(lastYear(day).getTime() + 180 * 60_000),
       });
     }
+    const scopeKey = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    ctx.store.create('generated_memories', {
+      id: `month:${scopeKey}`,
+      scopeType: 'month',
+      scopeKey,
+      payload: {
+        headline: 'A Long Road to the Last Chapter',
+        narrative: Array.from(
+          { length: 6 },
+          () =>
+            'Sample recap paragraph for the screenshots, standing in for the story of that month.',
+        ).join('\n\n'),
+        highlights: [],
+        closingLine: 'Sample recap: twenty-one hours with one game, and the credits on the 24th.',
+      },
+      sourceHash: 'shots',
+      model: 'shots',
+      promptVersion: 1,
+      createdAt: now,
+    });
 
-    // Logros recientes: los siguientes del catálogo sembrado, con icono y
-    // fecha cercana. Uno ultra raro (1.4 %) para el destello.
-    const recentUnlocks: [string, string, number, number, [string, string]][] = [
-      ['007 First Light', 'E2E_ACH_7', 0, 23, ['#2b4a6a', '#0d1a26']],
-      ['Halls of Torment', 'E2E_ACH_11', 1, 1.4, ['#6a2b6a', '#200d26']],
-      ['Terraria', 'E2E_ACH_12', 2, 7.5, ['#6a4a2b', '#26190d']],
-      ['007 First Light', 'E2E_ACH_8', 1, 31, ['#2b6a5a', '#0d2620']],
-      ['Halls of Torment', 'E2E_ACH_12', 5, 44, ['#4a4a4a', '#141414']],
-    ];
-    for (const [title, apiName, days, percent, colors] of recentUnlocks) {
-      const gameId = gameIdOf(sandbox, title);
-      const catalog = sqlite
-        .prepare("SELECT id, items FROM achievement_catalogs WHERE gameId = ? AND source = 'steam'")
-        .get(gameId) as { id: string; items: string };
-      const items = (JSON.parse(catalog.items) as { apiName: string }[]).map((item) =>
-        item.apiName === apiName
-          ? {
-              ...item,
-              displayName: `Sample feat ${apiName.slice(-2).replace('_', '')}`,
-              globalPercent: percent,
-              iconUrl: seedArt(
-                'achievements',
-                `${slugOf(title)}-${slugOf(apiName)}`,
-                svgArt('', 64, 64, colors),
-              ),
-            }
-          : item,
-      );
-      sqlite
-        .prepare('UPDATE achievement_catalogs SET items = ? WHERE id = ?')
-        .run(JSON.stringify(items), catalog.id);
-      seedUnlock(ctx, { gameId, apiName, unlockedAt: daysAgo(days, 19) });
-    }
+    // El radar: una entrega inventada de una saga inventada, salida hace seis días.
+    const out = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 12);
+    seedRadarGame(ctx, {
+      igdbId: 991_001,
+      title: 'Lantern Road II',
+      collectionName: 'Lantern Road',
+      coverUrl: seedArt(
+        'covers',
+        'radar-lantern-road-ii',
+        svgArt('LANTERN', 264, 374, ['#3b2a12', '#120c05']),
+      ),
+      releaseDate: out,
+      releaseDatePrecision: 'day',
+      releaseYear: out.getFullYear(),
+      discoveredAt: daysAgo(5),
+    });
+
+    // El último logro, con nombre.
+    const hillId = gameIdOf(sandbox, 'Over the Hill');
+    const catalog = sqlite
+      .prepare("SELECT id, items FROM achievement_catalogs WHERE gameId = ? AND source = 'steam'")
+      .get(hillId) as { id: string; items: string };
+    const items = (JSON.parse(catalog.items) as { apiName: string }[]).map((item) =>
+      item.apiName === 'E2E_ACH_7' ? { ...item, displayName: 'Totaled' } : item,
+    );
+    sqlite
+      .prepare('UPDATE achievement_catalogs SET items = ? WHERE id = ?')
+      .run(JSON.stringify(items), catalog.id);
+    seedUnlock(ctx, { gameId: hillId, apiName: 'E2E_ACH_7', unlockedAt: daysAgo(13, 22) });
   } finally {
     local.close();
   }
 
-  // El arte de los juegos que se ven: carátula y banner.
-  const gameArt: [string, [string, string]][] = [
-    ['007 First Light', ['#1d2a3a', '#0b0f16']],
-    ['Halls of Torment', ['#3a1a1a', '#120708']],
-    ['Terraria', ['#1f3a22', '#0a140c']],
-    ['Alan Wake', ['#2a2f3a', '#090b10']],
-    ['Strange Horticulture', ['#2d3a1d', '#0e140a']],
-    ["The Legend of Zelda: Link's Awakening", ['#1d3a35', '#0a1412']],
-    ['Octopath Traveler', ['#3a2f1d', '#14100a']],
-    ['Chrono Trigger', ['#1d243a', '#0a0c14']],
+  // El arte: Over the Hill CLARO a propósito (la legibilidad del OSD y del texto).
+  const gameArt: [string, [string, string], string?][] = [
+    ['Neva Lights', ['#3a2a3f', '#0d0a14']],
+    ['Over the Hill', ['#f4efe2', '#cfd8dc'], 'rgba(40,40,40,.85)'],
+    ['Moon Sweepers', ['#1d2a3a', '#0b0f16']],
+    ['Trails of the Long Road', ['#2b4f7a', '#e9d6a8']],
     ['Behind the Frame: The Finest Scenery', ['#3a1d33', '#140a12']],
+    ["If on a Winter's Night, Four Travelers", ['#22313f', '#0a0f14']],
+    ['Intruder in Antiquonia', ['#3a2f1d', '#14100a']],
   ];
-  const artUrls = gameArt.map(([title, colors]) => {
+  const artUrls = gameArt.map(([title, colors, ink]) => {
     const slug = slugOf(title);
     const short = title.split(':')[0].split(' ').slice(0, 2).join(' ').toUpperCase();
     return {
       title,
-      coverUrl: seedArt('covers', slug, svgArt(short, 264, 374, colors)),
-      heroUrl: seedArt('heroes', slug, svgArt('', 960, 310, colors)),
+      coverUrl: seedArt('covers', slug, svgArt(short, 264, 374, colors, ink)),
+      heroUrl: seedArt('heroes', slug, svgArt('', 1600, 700, colors, ink)),
     };
   });
 
@@ -2396,52 +2414,73 @@ test('capturas de Home llena', async () => {
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    // Sin nieve ni Ken Burns a medias en las capturas.
+    await window.emulateMedia({ reducedMotion: 'reduce' });
 
-    for (const [name, width, height] of [
-      ['home-full-1600', 1600, 1000],
-      ['home-full-2000', 2000, 1100],
-      ['home-full-1000', 1000, 700],
-    ] as [string, number, number][]) {
+    const rows = window.locator('[data-guide-row]');
+    const tuneRow = async (label: string): Promise<void> => {
+      await rows.filter({ hasText: label }).first().click();
+      await window.waitForTimeout(700);
+    };
+
+    // Qué canales se capturan a cada tamaño (la de 1280 x 800 es la mínima
+    // sin scroll; la de 1000 x 700, la ventana mínima, con scroll vertical).
+    const plan: [string, number, number, string[]][] = [
+      ['1600', 1600, 1000, ['Continue', 'Still going', 'Premiere', 'Rerun', 'Lucky dip']],
+      ['1280', 1280, 800, ['Continue']],
+      ['1000', 1000, 700, ['Continue', 'Still going', 'Rerun']],
+    ];
+    const NAMES: Record<string, string> = {
+      Continue: 'continue',
+      'Still going': 'light-art',
+      Premiere: 'premiere',
+      Rerun: 'rerun',
+      'Lucky dip': 'lucky-dip',
+    };
+    for (const [size, width, height, labels] of plan) {
       await app.evaluate(
-        ({ BrowserWindow }, size) => {
+        ({ BrowserWindow }, target) => {
           for (const w of BrowserWindow.getAllWindows()) {
-            if (w.isVisible()) w.setContentSize(size.width, size.height);
+            if (w.isVisible()) w.setContentSize(target.width, target.height);
           }
         },
         { width, height },
       );
       await goTo(window, '/games');
       await goTo(window, '/home');
-      await window.waitForTimeout(600);
-      // Home recuerda su scroll: cada tamaño empieza arriba.
-      await window.evaluate(() => {
-        const scroller = document.querySelector('main .overflow-y-auto');
-        if (scroller) scroller.scrollTop = 0;
-      });
-      await window.waitForTimeout(1400);
-      await window.screenshot({ path: join(OUT, `${name}.png`) });
-      // Bajando el scroll de Home, una pantalla cada vez.
-      const pages = await window.evaluate(() => {
-        const scroller = document.querySelector('main .overflow-y-auto');
-        return scroller ? Math.ceil(scroller.scrollHeight / scroller.clientHeight) : 1;
-      });
-      for (let pageIndex = 1; pageIndex < pages; pageIndex++) {
-        await window.evaluate((index) => {
-          const scroller = document.querySelector('main .overflow-y-auto');
-          if (scroller) scroller.scrollTop = index * (scroller.clientHeight - 80);
-        }, pageIndex);
-        await window.waitForTimeout(900);
-        await window.screenshot({ path: join(OUT, `${name}-${pageIndex + 1}.png`) });
+      await window.locator('[data-tube]').waitFor();
+      await window.waitForTimeout(1200);
+      for (const label of labels) {
+        await tuneRow(label);
+        if (label === 'Lucky dip') {
+          await window.getByRole('button', { name: 'Tune at random' }).click();
+          await window.waitForTimeout(900);
+        }
+        // La fila pulsada pudo desplazar la pantalla (1000 x 700): arriba otra vez.
+        await window.evaluate(() => {
+          const scroller = document.querySelector('[data-tube]')?.parentElement;
+          if (scroller) scroller.scrollTop = 0;
+        });
+        await window.screenshot({ path: join(OUT, `home-tonight-${size}-${NAMES[label]}.png`) });
       }
+      await tuneRow('Continue');
     }
 
-    // Las otras tarjetas de Memories (curiosidad y recap), pasándolas a mano.
-    const memories = window.getByRole('region', { name: 'Memories' });
-    await memories.scrollIntoViewIfNeeded();
-    for (const step of [2, 3]) {
-      await memories.getByRole('button', { name: 'Next memory' }).click();
-      await window.waitForTimeout(700);
-      await memories.screenshot({ path: join(OUT, `home-full-memories-${step}.png`) });
+    // Una sesión en marcha en este PC: el canal 1 pasa a LIVE.
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.isVisible()) w.setContentSize(1600, 1000);
+    });
+    const session = await window.evaluate(
+      (id) => globalThis.api.sessions.startForGame(id as never),
+      gameIdOf(sandbox, 'Neva Lights'),
+    );
+    await goTo(window, '/games');
+    await goTo(window, '/home');
+    await window.waitForTimeout(1500);
+    await window.screenshot({ path: join(OUT, 'home-tonight-1600-live.png') });
+    if (session) {
+      await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
     }
   } finally {
     await app.close().catch(() => {});

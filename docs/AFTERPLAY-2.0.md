@@ -1464,12 +1464,14 @@ La 2.0.0 estrena aspecto en escritorio, TV, overlay y móvil. Se exploraron tres
 | Antes (1.x)                           | Ahora                                                                                          |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Rail lateral + columna fija de juegos | Barra superior de 56 px: Home, Library, Plan, Sessions, Stats; Ctrl K, LED de sync, Add game   |
-| Entrada en la biblioteca              | Home "Tonight" (`/home`): sesión en marcha o último juego, semana, Up next, avisos             |
+| Entrada en la biblioteca              | Home (`/home`): un televisor sintonizado, con canales y la guía de la noche (ver abajo)        |
 | Biblioteca en la columna              | Library a pantalla completa (`/games`) con filtros laterales y rejilla                         |
 | Tarjeta "Now playing" en la columna   | Barra acoplada abajo (72 px), solo con sesión en marcha                                        |
 | Ficha en una página larga             | Cabecera con banda compacta pegajosa y pestañas Overview, Sessions, Achievements, Saves, Notes |
 | Ajustes en un modal                   | Página `/settings/:section` con 9 secciones                                                    |
 | Overlay a pantalla completa           | Panel de 440 px con pestañas Session e History, sin perder nada                                |
+
+**Home, el televisor.** Home es el propio aparato: un tubo con el canal sintonizado (arte, OSD con número y nombre, reloj, una frase que lee los números en hora de reloj y sus acciones), la guía de la noche (una fila por canal sobre la misma escala de 270 minutos, con las horas en que sueles jugar ese día de la semana sombreadas) y un pie con la última sesión, las dos últimas semanas, la racha y el último logro. Los canales, numerados sin huecos y sin repetir juego: Continue (Live con sesión abierta; si no hay nada en Playing, Up next o Last played), Still going, Always on, Short feature, Premiere, Rerun (uno al día entre recaps ya generados, el dato «About you» y una curiosidad) y Lucky dip. Qué canal existe y qué dice lo decide `buildTonight` (`src/shared/domain/home/`), puro y con tests. Se cambia de canal con la guía, las teclas 1-9 y las flechas; tras un minuto sin tocar nada, el modo «Attract» surfea solo (preferencia local `homeAttract`). Con movimiento reducido no hay nieve ni Attract.
 
 **Ajustes.** General, Library (incluye Images), Emulators, Saves, Integrations, Sync, Achievements (antes Journey), Backups y About. Las claves de Turso ya no se ven en Integrations, pero no se borran: `legacyCutover` las lee durante el corte, así que siguen guardadas y viajan en el borrador del formulario (si faltaran ahí, `setCredentials` las borraría al pulsar Save keys). Desaparecen del todo con el resto de Turso (Apéndice C).
 
@@ -1483,7 +1485,7 @@ La 2.0.0 estrena aspecto en escritorio, TV, overlay y móvil. Se exploraron tres
 - Un DTO de solo lectura, `StatsInsights` (`stats:getInsights`, `src/main/db/v2/queries/stats/insights.ts`): una llamada, sin notas ni rutas. Las sesiones sueltas llegan por `cards/useAllSessions.ts`, una sola clave de caché.
 - El kit de tarjetas (`components/stats/kit/`, con su README): cada `InsightCard` lleva frase de plantilla (sin IA), su muestra «n», «How it's calculated» y un desglose. Sin muestra mínima, la tarjeta es una línea; nunca un cero como titular. Lo medido (sesiones) no se mezcla con lo reconstruido (estados, compras, logros) sin decirlo.
 - Las tarjetas viven en `components/stats/cards/<Id><Nombre>.tsx` y cada capítulo (`components/stats/chapters/`) lista sus huecos. Se retiraron el radar de géneros, la racha, el Backlog flow y la lista «You vs HLTB»: las sustituyen B1, A5, F1 y C3.
-- Fuera de Stats (`components/insights/`, `lib/personalInsights.ts`): panel «For you» en la ficha y en la ficha del Plan, una línea en el aviso de sesión cerrada cuando es notable, la franja «About you» de Home y la etiqueta «About Nh for you» en el Plan.
+- Fuera de Stats (`components/insights/`, `lib/personalInsights.ts`): panel «For you» en la ficha y en la ficha del Plan, una línea en el aviso de sesión cerrada cuando es notable, el dato «About you» del canal Rerun de Home y la etiqueta «About Nh for you» en el Plan.
 
 Decisión del usuario: «Del Plan al mando» (B6) enseña solo el embudo, sin tiempos de espera ni acierto de Up next. Recaps y Player DNA no se regeneran solos: gastan la clave de Anthropic del usuario y se lanzan desde Ajustes.
 

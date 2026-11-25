@@ -100,6 +100,20 @@ export const useSetLibraryCoverSize = (): UseMutationResult<void, Error, number,
     queryKeys.settings.libraryCoverSize,
   );
 
+// Home: el modo «Attract» (el televisor surfea solo tras un minuto sin tocarlo).
+export const useHomeAttract = (): UseQueryResult<boolean, Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.homeAttract,
+    queryFn: () => window.api.settings.getHomeAttract(),
+    staleTime: Infinity,
+  });
+
+export const useSetHomeAttract = (): UseMutationResult<void, Error, boolean, unknown> =>
+  useSettingMutation(
+    (enabled: boolean) => window.api.settings.setHomeAttract(enabled),
+    queryKeys.settings.homeAttract,
+  );
+
 // Minutos sin tocar la app antes de que entre el modo ambiente. 0 = apagado
 // del todo, y ese caso lo trata AmbientMode (no monta ni el temporizador).
 export const useAmbientIdleMinutes = (): UseQueryResult<number, Error> =>

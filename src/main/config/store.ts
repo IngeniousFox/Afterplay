@@ -42,6 +42,10 @@ type AppConfig = {
   // elige en minutos y guardar la misma unidad que se enseña evita
   // conversiones repartidas por el código.
   ambientIdleMinutes: number;
+  // Home: el televisor surfea solo sus canales tras un rato sin tocarlo
+  // (modo «Attract»). Preferencia de interfaz de ESTE PC, como el tamaño de
+  // las portadas: no viaja.
+  homeAttract: boolean;
   // Cuándo corrió por última vez el radar de secuelas (PLAN-TO-PLAY.md §4.2),
   // en epoch ms. 0 = nunca — y esa primera pasada SIEMBRA EN SILENCIO, ver
   // radar/pass.ts. Va aquí y no en la DB a propósito: es el reloj de ESTA
@@ -87,6 +91,7 @@ const DEFAULT_CONFIG: AppConfig = {
   windowMaximized: false,
   scanFolders: [],
   ambientIdleMinutes: 3,
+  homeAttract: true,
   radarLastRunAt: 0,
   overlayEnabled: false,
   overlayShortcut: 'CommandOrControl+Shift+Space',

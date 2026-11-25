@@ -17,10 +17,15 @@ test.describe('arranque de la app', () => {
     // Los tres juegos del sandbox, pintados por la app de verdad. Que sus
     // títulos estén ahí demuestra la cadena entera: la base que sembramos
     // desde fuera se abrió, cruzó el IPC y llegó al DOM. La app arranca en
-    // Home, que ya enseña uno (Recently beaten); los otros dos se buscan en
-    // Library, que los tiene todos.
-    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
+    // Home, sintonizada en el primero de Up next (el sembrado no tiene nada en
+    // Playing); los demás se buscan en Library, que los tiene todos.
+    await expect(
+      window.getByRole('region', { name: 'Tonight', exact: true }).getByRole('heading', {
+        name: 'Octopath Traveler',
+      }),
+    ).toBeVisible();
     await goTo(window, '/games');
+    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
     await expect(window.getByText('Terraria').first()).toBeVisible();
     await expect(window.getByText('Alan Wake').first()).toBeVisible();
   });
@@ -36,7 +41,7 @@ test.describe('arranque de la app', () => {
     //
     // Se comprueba en el orden en que importa: cuando la ventana está
     // visible, el contenido YA tiene que estar.
-    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
+    await expect(window.getByText('Octopath Traveler').first()).toBeVisible();
 
     const visible = await app.evaluate(({ BrowserWindow }) => {
       const windows = BrowserWindow.getAllWindows();
@@ -61,7 +66,7 @@ test.describe('arranque de la app', () => {
       if (message.type() === 'error') errors.push(message.text());
     });
 
-    await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
+    await expect(window.getByText('Octopath Traveler').first()).toBeVisible();
     // Un margen para que lo que se dispara tras el primer pintado (avisos,
     // suscripciones, precarga de carátulas) tenga tiempo de fallar si va a
     // fallar.
