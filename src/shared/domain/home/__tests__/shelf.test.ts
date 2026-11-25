@@ -528,6 +528,38 @@ describe('buildShelf: la balda del año', () => {
     assert.equal(finished.daysLeft, 36);
   });
 
+  it('los años de la silueta: del primer terminado a hoy, vacíos incluidos', () => {
+    const games = [
+      game({ id: 'twice', status: 'beaten', hltbMain: 10 }),
+      game({ id: 'old', status: 'beaten', manualHours: [{ playthroughId: 'old:1', hours: 7 }] }),
+      game({ id: 'undated', status: 'beaten' }),
+      game({ id: 'endless', endless: true, status: 'beaten' }),
+    ];
+    const sessions = [session('twice', at(1, 20, 0, 5), 12 * 60, { playthroughId: 'twice:2' })];
+    const events = [
+      event('old', 'completed', at(31, 23, 50, 11, 2023), { precision: 'datetime' }),
+      event('twice', 'completed', at(1, 0, 0, 0, 2025)),
+      event('twice', 'completed', at(3, 20, 0, 5), { playthroughId: 'twice:2' }),
+      event('undated', 'completed', at(3, 20, 0, 4, 2019), { precision: 'unknown' }),
+      event('endless', 'completed', at(3, 20, 0, 4, 2018)),
+    ];
+    const shelf = buildShelf(input({ games, sessions, events }));
+    assert.deepEqual(shelf.years, [
+      { year: 2023, finished: 1, hours: 7 },
+      { year: 2024, finished: 0, hours: 0 },
+      { year: 2025, finished: 1, hours: 0 },
+      { year: 2026, finished: 1, hours: 12 },
+    ]);
+    // El año de hoy cuenta lo mismo que la balda.
+    const today = shelf.years.at(-1);
+    assert.equal(today?.finished, shelf.finished.spines.length);
+    assert.equal(today?.hours, shelf.finished.hours);
+  });
+
+  it('sin nada terminado no hay años', () => {
+    assert.deepEqual(buildShelf(input({})).years, []);
+  });
+
   it('los abandonos del año, uno por partida', () => {
     const events = [
       event('a', 'dropped', at(1, 20, 0, 2)),
