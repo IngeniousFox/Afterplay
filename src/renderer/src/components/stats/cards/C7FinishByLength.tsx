@@ -8,8 +8,8 @@ import {
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
-import { type TipAt } from '../kit/chartHoverMath';
-import { boxIn, tipIn } from '../kit/chartHoverDom';
+import { CHART_TIP_HEIGHT, CHART_TIP_WIDTH, type TipAt } from '../kit/chartHoverMath';
+import { boxIn } from '../kit/chartHoverDom';
 import { c7Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { FigureRow } from './howYouFinishParts';
 import { hoursLabel, outcomeWord, playthroughItems } from './howYouFinishFormat';
@@ -56,7 +56,16 @@ const BandFigures = ({ bands }: { bands: readonly LengthBand[] }): React.JSX.Ele
     const stage = stageRef.current;
     if (!stage || hovered?.index === index) return;
     const box = boxIn(element, stage);
-    setHovered({ index, tip: tipIn(stage, box.right - 12, box.cy) });
+    // Al lado del tramo, nunca encima: a su derecha si cabe y, si no (el
+    // último), a su izquierda. Tapa al vecino, que ya está apagado.
+    const gap = 14;
+    const fitsRight = box.right + gap + CHART_TIP_WIDTH <= stage.clientWidth;
+    const left = fitsRight ? box.right + gap : Math.max(0, box.left - gap - CHART_TIP_WIDTH);
+    const top = Math.max(
+      0,
+      Math.min(box.cy - CHART_TIP_HEIGHT / 2, stage.clientHeight - CHART_TIP_HEIGHT),
+    );
+    setHovered({ index, tip: { left, top } });
   };
   const band = hovered ? bands[hovered.index] : undefined;
   return (
