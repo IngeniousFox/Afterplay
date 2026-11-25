@@ -7,6 +7,15 @@ import {
 } from '../../../../../shared/domain/insights/dh/money';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
+import { ChartTip, ChartTipBody, Crosshair } from '../kit/chartHover';
+import {
+  chartTipPosition,
+  hoverDim,
+  hoverMark,
+  hoverTransition,
+  nearestPoint,
+  pointerIn,
+} from '../kit/chartHoverMath';
 import { CoverThumb } from '../kit/CoverStrip';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
@@ -31,13 +40,6 @@ const diagonalLabel = (rate: number): string => `€${rate}/h`;
 
 const range = (from: number, to: number): number[] =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
-
-// Hasta dónde "agarra" el puntero un punto. Los puntos miden 9 px y hay
-// cientos: se elige el MÁS CERCANO al cursor en vez de exigir pisarlo.
-const HOVER_RADIUS = 28;
-// La ficha flotante: ancho fijo para que no baile con el título.
-const TIP_W = 232;
-const TIP_H = 76;
 
 const Scatter = ({
   result,
@@ -75,28 +77,26 @@ const Scatter = ({
   const points = [...result.points].sort(
     (a, b) => Number(marked.has(a.gameId)) - Number(marked.has(b.gameId)),
   );
-  // El punto más cercano al puntero, dentro de HOVER_RADIUS. Las coordenadas
-  // del SVG son píxeles (viewBox = ancho medido), así que basta el rectángulo.
+  // El hover común de Stats (kit/chartHover): el punto más cercano al puntero.
+  // Las coordenadas del SVG son píxeles (viewBox = ancho medido).
   const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const px = event.clientX - box.left;
-    const py = event.clientY - box.top;
-    let nearest: D1Point | null = null;
-    let nearestDistance = HOVER_RADIUS;
-    for (const point of result.points) {
-      const distance = Math.hypot(x(point.spend) - px, y(point.hours) - py);
-      if (distance < nearestDistance) {
-        nearest = point;
-        nearestDistance = distance;
-      }
-    }
+    const pointer = pointerIn(event);
+    const nearest = nearestPoint(
+      result.points,
+      (point) => ({ x: x(point.spend), y: y(point.hours) }),
+      pointer.x,
+      pointer.y,
+    );
     setHovered((current) => (current?.gameId === nearest?.gameId ? current : nearest));
   };
   const hx = hovered ? x(hovered.spend) : 0;
   const hy = hovered ? y(hovered.hours) : 0;
-  // La ficha se pone al lado del punto que tenga sitio, sin salirse del área.
-  const tipLeft = hx + 14 + TIP_W > width - PAD.right ? hx - 14 - TIP_W : hx + 14;
-  const tipTop = Math.min(Math.max(hy - TIP_H / 2, PAD.top), PAD.top + innerH - TIP_H);
+  const tip = chartTipPosition(hx, hy, {
+    left: PAD.left,
+    right: width - PAD.right,
+    top: PAD.top,
+    bottom: PAD.top + innerH,
+  });
 
   // Cada diagonal €/h: horas = gasto / tarifa. Se recorta al área.
   const diagonals = result.diagonals.map((rate) => {
@@ -192,50 +192,15 @@ const Scatter = ({
               ),
           )}
           {hovered && (
-            <g className="pointer-events-none">
-              <line
-                x1={PAD.left}
-                x2={hx}
-                y1={hy}
-                y2={hy}
-                stroke="var(--color-phosphor)"
-                strokeOpacity={0.55}
-                strokeDasharray="2 4"
-              />
-              <line
-                x1={hx}
-                x2={hx}
-                y1={hy}
-                y2={PAD.top + innerH}
-                stroke="var(--color-phosphor)"
-                strokeOpacity={0.55}
-                strokeDasharray="2 4"
-              />
-              <text
-                x={PAD.left - 8}
-                y={hy + 4}
-                textAnchor="end"
-                stroke="var(--color-panel)"
-                strokeWidth={5}
-                strokeLinejoin="round"
-                paintOrder="stroke"
-                className="fill-phosphor text-[12px] font-semibold tabular-nums"
-              >
-                {formatHours(hovered.hours)}
-              </text>
-              <text
-                x={hx}
-                y={HEIGHT - 12}
-                textAnchor="middle"
-                stroke="var(--color-panel)"
-                strokeWidth={5}
-                strokeLinejoin="round"
-                paintOrder="stroke"
-                className="fill-phosphor text-[12px] font-semibold tabular-nums"
-              >
-                {formatMoney(hovered.spend)}
-              </text>
-            </g>
+            <Crosshair
+              x={hx}
+              y={hy}
+              axisLeft={PAD.left}
+              axisBottom={PAD.top + innerH}
+              yLabel={formatHours(hovered.hours)}
+              xLabel={formatMoney(hovered.spend)}
+              xLabelY={HEIGHT - 12}
+            />
           )}
           {points.map((point, index) => {
             const isBest = point.gameId === best?.gameId;
@@ -250,15 +215,15 @@ const Scatter = ({
                 className={cn(
                   'origin-center animate-pop-in [transform-box:fill-box]',
                   chartPaused,
-                  'transition-[r,opacity] duration-150 motion-reduce:transition-none',
+                  hoverTransition,
                   // Con uno señalado, el resto se apaga para que se lea solo.
-                  hovered && !isHovered && 'opacity-30',
+                  hovered && !isHovered && hoverDim,
                   isBest
                     ? 'fill-success [filter:drop-shadow(0_0_5px_var(--color-success))]'
                     : isPriciest
                       ? 'fill-live [filter:drop-shadow(0_0_5px_var(--color-live))]'
                       : isHovered
-                        ? 'fill-phosphor [filter:drop-shadow(0_0_6px_var(--color-phosphor))]'
+                        ? hoverMark
                         : 'fill-tube/55',
                 )}
                 style={{ animationDelay: `${Math.min(index, 40) * 12}ms` }}
@@ -288,29 +253,15 @@ const Scatter = ({
           )}
         </svg>
         {hovered && (
-          <div
-            role="status"
-            data-d1-tip
-            className="pointer-events-none absolute z-10 flex items-center gap-3 rounded-md border border-line-strong bg-raised px-3 py-2.5 shadow-float"
-            style={{ left: tipLeft, top: tipTop, width: TIP_W, minHeight: TIP_H }}
-          >
-            <CoverThumb
-              item={{ title: hovered.title, coverUrl: covers.get(hovered.gameId) ?? null }}
-              size="sm"
+          <ChartTip left={tip.left} top={tip.top}>
+            <ChartTipBody
+              cover={{ title: hovered.title, coverUrl: covers.get(hovered.gameId) ?? null }}
+              title={hovered.title}
+              value={formatMoney(hovered.costPerHour)}
+              unit="/h"
+              detail={`${formatMoney(hovered.spend)} over ${formatHours(hovered.hours)}`}
             />
-            <div className="min-w-0">
-              <strong className="line-clamp-2 block text-small leading-tight font-semibold text-bone">
-                {hovered.title}
-              </strong>
-              <span className="mt-1 block font-display text-[22px] leading-none font-bold text-phosphor tabular-nums">
-                {formatMoney(hovered.costPerHour)}
-                <span className="text-[14px] text-phosphor/75">/h</span>
-              </span>
-              <span className="mt-0.5 block text-micro text-dust tabular-nums">
-                {formatMoney(hovered.spend)} over {formatHours(hovered.hours)}
-              </span>
-            </div>
-          </div>
+          </ChartTip>
         )}
       </div>
     </div>

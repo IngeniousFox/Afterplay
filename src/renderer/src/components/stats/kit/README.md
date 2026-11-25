@@ -111,3 +111,14 @@ Veinte tarjetas con el mismo molde (título, frase con la cifra en ámbar, gráf
 - **`variant`** de `InsightCard`: `'card'` (el panel, por defecto), `'bare'` (sin caja, sobre el fondo de la página: una cifra suelta, una tira de portadas, una comparación) y `'feature'` (la pieza principal del capítulo, de lado a lado y con el titular en grande; una por capítulo como mucho). Sale en `data-insight-variant`.
 - **`headline`**: un titular de tres a seis palabras en la tipografía de cifras («Archaeologist, not day-one») en lugar de la frase larga. El título pasa a etiqueta pequeña y `conclusion` queda de apoyo, opcional. No todas lo llevan: dentro de un capítulo deben alternar titular corto, frase y cifra sola, y no abrir siempre con «You».
 - **Portadas** (`CoverStrip`, `CoverThumb`): donde una cifra habla de juegos concretos, van sus carátulas. Siempre por estos componentes (usan `GameCover`, el cargador con caché local): una URL de portada en crudo no se pinta en un `<img>`.
+
+## El hover de las gráficas (`chartHover.tsx`, `chartHoverMath.ts`)
+
+Todas las gráficas se comportan igual al señalar un dato, y **ninguna mueve nada al hacerlo**. La referencia es `cards/D1PurchaseValue.tsx`.
+
+- El detalle va en una ficha flotante junto al dato: `ChartTip` + `ChartTipBody` (portada opcional, título, cifra grande, línea de detalle), colocada con `chartTipPosition`. Nunca en una línea encima o debajo que cambie de alto al señalar: empuja la gráfica.
+- Se señala el dato más cercano al puntero (`nearestPoint` para nubes, `nearestIndex` para columnas o meses, con `pointerIn`), no hace falta pisar una marca pequeña.
+- Con ejes, una mira (`Crosshair`) lleva del dato a cada eje y escribe encima el valor exacto.
+- El resto de marcas se apagan (`hoverDim`) y la señalada pasa a fósforo (`hoverMark`), con `hoverTransition`.
+- Sin `<title>` de SVG (el cartel gris del sistema duplica la ficha); lo que una marca dice a un lector de pantalla va en `aria-label`.
+- Una marca que además abre algo sigue siendo un botón con foco visible, y el foco señala igual que el ratón.
