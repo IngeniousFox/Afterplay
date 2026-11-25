@@ -1,0 +1,134 @@
+// LO QUE COMPARTEN LAS PANTALLAS DE HOME, sin depender de ninguna.
+//
+// Nació dentro del televisor (`tonight.ts` y `tonightTime.ts`) y se sacó aquí
+// cuando llegó la estantería (`shelf.ts`): la forma mínima de una sesión, cómo
+// se miden sus segundos, la mediana, los días de calendario y el pie (última
+// sesión, dos semanas, racha y último logro). El televisor lo reexporta con sus
+// nombres de siempre, así que quitarlo no obliga a tocar esto.
+//
+// Puro: sin React, sin IPC, con `now` inyectado y todo en hora LOCAL.
+
+import { DAY_MS, startOfDayMs } from '../../dateMath';
+
+export type Ms = number;
+
+/** Las sesiones más cortas no dicen nada de cuándo ni cuánto juegas. */
+export const MIN_SITTING_SEC = 5 * 60;
+
+/** Una sesión como la ve Home: solo lo que hace falta para medir. */
+export type HomeSession = {
+  gameId: string;
+  startedAt: Ms;
+  endedAt: Ms | null;
+  durationSec: number | null;
+  /** Las manuales de la 1.x no son un momento concreto: no cuentan. */
+  manual: boolean;
+  note: string | null;
+};
+
+/** Cerrada, medida y de 5 minutos o más. */
+export const isSitting = (session: HomeSession): boolean =>
+  !session.manual &&
+  session.endedAt !== null &&
+  session.durationSec !== null &&
+  session.durationSec >= MIN_SITTING_SEC;
+
+/** Segundos medidos de una sesión hasta `now` (una abierta cuenta hasta ahora). */
+export const measuredSeconds = (session: HomeSession, now: Ms): number => {
+  if (session.manual) return 0;
+  if (session.endedAt !== null) return Math.max(0, session.durationSec ?? 0);
+  return Math.max(0, (now - session.startedAt) / 1000);
+};
+
+/** Mediana; 0 con la lista vacía (quien llama decide antes si hay muestra). */
+export const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[middle] ?? 0)
+    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+};
+
+/** Días de calendario locales de `from` a `to` (sobrevive al cambio de hora). */
+export const calendarDays = (from: Ms, to: Ms): number =>
+  Math.round((startOfDayMs(new Date(to)) - startOfDayMs(new Date(from))) / DAY_MS);
+
+/** La medianoche local del día de `at`. */
+export const localDay = (at: Ms): Ms => startOfDayMs(new Date(at));
+
+// ── El pie ──────────────────────────────────────────────────────────────────
+
+export type HomeUnlock = {
+  gameId: string;
+  gameTitle: string;
+  achievementId: string;
+  name: string;
+  at: Ms;
+};
+
+export type HomeFooter = {
+  /** Días de calendario desde la última sesión medida (0 = hoy). */
+  daysSinceLast: number | null;
+  twoWeeks: { seconds: number; games: number } | null;
+  run: { kind: 'current'; days: number } | { kind: 'last'; days: number; from: Ms; to: Ms } | null;
+  achievement: HomeUnlock | null;
+};
+
+const TWO_WEEKS_DAYS = 14;
+
+export const footerOf = (
+  sessions: readonly HomeSession[],
+  unlocks: readonly HomeUnlock[],
+  now: Ms,
+): HomeFooter => {
+  // Sin recortar por `now`: llega redondeado al minuto y una sesión recién abierta
+  // empezó segundos después.
+  const measured = sessions.filter((session) => !session.manual);
+  const last = measured.reduce<Ms | null>(
+    (latest, session) =>
+      latest === null || session.startedAt > latest ? session.startedAt : latest,
+    null,
+  );
+
+  const today = startOfDayMs(new Date(now));
+  const windowStart = new Date(today);
+  windowStart.setDate(windowStart.getDate() - (TWO_WEEKS_DAYS - 1));
+  let seconds = 0;
+  const games = new Set<string>();
+  for (const session of measured) {
+    if (session.startedAt < windowStart.getTime()) continue;
+    const value = measuredSeconds(session, now);
+    if (value <= 0) continue;
+    seconds += value;
+    games.add(session.gameId);
+  }
+
+  // Rachas: días con al menos una sesión medida (abierta incluida), como Stats.
+  const dayKeys = new Set(measured.map((session) => startOfDayMs(new Date(session.startedAt))));
+  const days = [...dayKeys].sort((a, b) => a - b);
+  const runs: { from: Ms; to: Ms; days: number }[] = [];
+  for (const day of days) {
+    const previous = runs[runs.length - 1];
+    if (previous && Math.round((day - previous.to) / DAY_MS) === 1) {
+      previous.to = day;
+      previous.days += 1;
+    } else {
+      runs.push({ from: day, to: day, days: 1 });
+    }
+  }
+  const latestRun = runs[runs.length - 1] ?? null;
+  const yesterday = startOfDayMs(new Date(new Date(today).setDate(new Date(today).getDate() - 1)));
+  let run: HomeFooter['run'] = null;
+  if (latestRun && (latestRun.to === today || latestRun.to === yesterday)) {
+    run = { kind: 'current', days: latestRun.days };
+  } else if (latestRun && latestRun.days >= 2) {
+    run = { kind: 'last', days: latestRun.days, from: latestRun.from, to: latestRun.to };
+  }
+
+  return {
+    daysSinceLast: last === null ? null : calendarDays(last, now),
+    twoWeeks: seconds > 0 ? { seconds, games: games.size } : null,
+    run,
+    achievement: unlocks[0] ?? null,
+  };
+};
