@@ -919,7 +919,7 @@ const rerunChannel = <F extends { id: string }>(
         sub: recap.body ? [recap.body] : null,
         track: {
           kind: 'text',
-          text: `Your recap of ${name}.${recap.readMinutes !== null ? ` A ${recap.readMinutes} minute read.` : ''}`,
+          text: `Your recap of ${name}.${recap.readMinutes !== null ? ` About ${recap.readMinutes} min to read.` : ''}`,
         },
         actions: [
           { kind: 'read-month', scopeKey },

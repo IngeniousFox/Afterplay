@@ -45,8 +45,9 @@ const ATTRACT_STEP_MS = 12_000;
 // Ni teclas ni modo «Attract» con un diálogo (la paleta de Ctrl K incluida)
 // abierto. Estable, a nivel de módulo (useIdle la consulta en cada sondeo).
 const dialogOpen = (): boolean =>
-  document.querySelector('[role="dialog"], [role="alertdialog"], [data-slot="dialog-portal"]') !==
-  null;
+  document.querySelector(
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
+  ) !== null;
 const attractBlocked = (): boolean => !document.hasFocus() || dialogOpen();
 
 const isTypingTarget = (target: EventTarget | null): boolean =>

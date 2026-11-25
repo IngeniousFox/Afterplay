@@ -514,7 +514,7 @@ describe('Rerun: uno al día, determinista por fecha', () => {
     assert.equal(yearAgo.rowTitle, 'trails');
     assert.equal(
       yearAgo.track.kind === 'text' && yearAgo.track.text,
-      'Your recap of November 2025. A 2 minute read.',
+      'Your recap of November 2025. About 2 min to read.',
     );
     assert.deepEqual(yearAgo.actions[0], { kind: 'read-month', scopeKey: '2025-11' });
   });
