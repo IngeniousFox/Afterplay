@@ -1,13 +1,16 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { endlessGames, F5_MIN_GAMES } from '../../../../../shared/domain/insights/dh';
 import { chartGroup, growY, useInView } from '../../fx/chart';
 import { GlowText } from '../../fx/GlowText';
 import { Ticker } from '../../fx/Ticker';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatNumber, formatWholeHours } from '../kit/format';
 import { plural } from '../kit/phrases';
+import { boxIn, tipIn, type TipAt } from './youChartHover';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { CoverArt } from './yourHistoryCovers';
 
@@ -39,6 +42,36 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
     return out;
   })();
   const maxReturns = Math.max(0, ...returns.map((r) => r.count));
+
+  const [hovered, setHovered] = useState<{ index: number; tip: TipAt } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const barsRef = useRef<HTMLDivElement | null>(null);
+  const hoveredYear = hovered ? returns[hovered.index] : undefined;
+  // La ficha, encima de la columna señalada (los años sin vuelta no tienen nada que decir).
+  const pointAt = (index: number | null): void => {
+    const stage = stageRef.current;
+    const bar = index === null ? null : barsRef.current?.children[index];
+    if (index === null || !stage || !bar || (returns[index]?.count ?? 0) === 0) {
+      setHovered(null);
+      return;
+    }
+    if (hovered?.index === index) return;
+    const box = boxIn(bar, stage);
+    setHovered({ index, tip: tipIn(stage, box.cx, box.top) });
+  };
+  const onMove = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const bars = barsRef.current;
+    if (!bars) return;
+    const stage = event.currentTarget;
+    const centers = [...bars.children].map((bar) => boxIn(bar, stage).cx);
+    pointAt(nearestIndex(centers, pointerIn(event).x));
+  };
+  const titlesOf = (gameIds: readonly string[]): string => {
+    const titles = gameIds.map((gameId) => data.games.get(gameId)?.title ?? 'A game');
+    return titles.length <= 2
+      ? titles.join(' and ')
+      : `${titles.slice(0, 2).join(', ')} and ${titles.length - 2} more`;
+  };
 
   const openAll = (): void =>
     drilldown.open({
@@ -154,44 +187,74 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
                   </>
                 )}
               </p>
-              <div className="mt-2 flex h-16 items-end gap-1 border-b border-line-strong">
-                {returns.map((r, index) => (
-                  <button
-                    key={r.year}
-                    type="button"
-                    onClick={() => openYear(r.year, r.gameIds)}
-                    disabled={r.count === 0}
-                    aria-label={`${r.year}: ${plural(r.count, 'endless game')}. See the games`}
-                    className={cn(
-                      'group/bar relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-xs outline-hidden',
-                      'transition-colors duration-150 enabled:hover:bg-raised/60',
-                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
-                    )}
-                  >
-                    <span
+              {/* El hover común (kit/chartHover): la columna más cercana al
+                  puntero (toda su franja) se enciende y su ficha flota encima;
+                  las demás se apagan. */}
+              <div
+                ref={stageRef}
+                className="afterplay-endless-returns relative"
+                onMouseMove={onMove}
+                onMouseLeave={() => setHovered(null)}
+              >
+                <div
+                  ref={barsRef}
+                  className="mt-2 flex h-16 items-end gap-1 border-b border-line-strong"
+                >
+                  {returns.map((r, index) => (
+                    <button
+                      key={r.year}
+                      type="button"
+                      onClick={() => openYear(r.year, r.gameIds)}
+                      onFocus={() => pointAt(index)}
+                      onBlur={() => setHovered(null)}
+                      disabled={r.count === 0}
+                      aria-label={`${r.year}: ${plural(r.count, 'endless game')}. See the games`}
                       className={cn(
-                        'block w-[70%] max-w-6 rounded-t-[2px] bg-tube/60 group-hover/bar:bg-tube',
-                        growY,
+                        'group/bar relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-xs outline-hidden',
+                        'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
+                        hovered?.index === index && 'bg-raised/60',
+                        hovered && hovered.index !== index && hoverDim,
+                        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                       )}
-                      style={{
-                        height: `${maxReturns > 0 && r.count > 0 ? Math.max(6, (r.count / maxReturns) * 100) : 0}%`,
-                        animationDelay: `${index * 40}ms`,
-                      }}
+                    >
+                      <span
+                        className={cn(
+                          'block w-[70%] max-w-6 rounded-t-[2px]',
+                          hovered?.index === index
+                            ? 'bg-phosphor shadow-[0_0_8px_var(--color-phosphor)]'
+                            : 'bg-tube/60',
+                          growY,
+                        )}
+                        style={{
+                          height: `${maxReturns > 0 && r.count > 0 ? Math.max(6, (r.count / maxReturns) * 100) : 0}%`,
+                          animationDelay: `${index * 40}ms`,
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1 flex gap-1 text-micro text-dust tabular-nums" aria-hidden>
+                  {returns.map((r, index) => (
+                    <span key={r.year} className="min-w-0 flex-1 text-center">
+                      {index === 0 ||
+                      index === returns.length - 1 ||
+                      returns.length <= 14 ||
+                      index % 2 === 0
+                        ? `'${String(r.year).slice(2)}`
+                        : ''}
+                    </span>
+                  ))}
+                </div>
+                {hovered && hoveredYear && (
+                  <ChartTip left={hovered.tip.left} top={hovered.tip.top}>
+                    <ChartTipBody
+                      title={`Came back in ${hoveredYear.year}`}
+                      value={formatNumber(hoveredYear.count)}
+                      unit={hoveredYear.count === 1 ? ' endless game' : ' endless games'}
+                      detail={titlesOf(hoveredYear.gameIds)}
                     />
-                  </button>
-                ))}
-              </div>
-              <div className="mt-1 flex gap-1 text-micro text-dust tabular-nums" aria-hidden>
-                {returns.map((r, index) => (
-                  <span key={r.year} className="min-w-0 flex-1 text-center">
-                    {index === 0 ||
-                    index === returns.length - 1 ||
-                    returns.length <= 14 ||
-                    index % 2 === 0
-                      ? `'${String(r.year).slice(2)}`
-                      : ''}
-                  </span>
-                ))}
+                  </ChartTip>
+                )}
               </div>
             </div>
           )}

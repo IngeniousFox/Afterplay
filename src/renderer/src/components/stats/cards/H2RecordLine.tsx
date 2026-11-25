@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   fmtDayKey,
@@ -8,10 +8,13 @@ import {
   type H2Step,
 } from '../../../../../shared/domain/insights/dh';
 import { chartGroup, useInView } from '../../fx/chart';
+import { ChartTip, ChartTipBody, Crosshair } from '../kit/chartHover';
+import { hoverDim, nearestPoint, pointerIn } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { measuredCoverageLabel } from '../kit/format';
 import { plural } from '../kit/phrases';
+import { tipIn, type TipAt } from './youChartHover';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { CoverArt } from './yourHistoryCovers';
 import { TemplateSentence } from './YourHistorySentence';
@@ -20,6 +23,9 @@ import { type YourHistoryData } from './yourHistoryData';
 // H2 «Your records and when you broke them»: escalones de cada récord nuevo
 // de sesión más larga (fósforo) y de día con más horas (tube). Solo sesiones
 // medidas y cerradas: lleva su cobertura. Ver shared/domain/insights/dh/records.ts.
+// Hover común (kit/chartHover): el escalón más cercano al puntero, con su mira
+// al eje de fechas y su ficha; el resto se apaga. La lectura de encima es fija
+// (el récord vigente). Cada escalón conserva su color de serie.
 
 type Series = 'session' | 'day';
 
@@ -61,7 +67,15 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
   const result = useMemo(() => recordLine(data.dhSessions), [data.dhSessions]);
-  const [active, setActive] = useState<{ series: Series; index: number } | null>(null);
+  const [hover, setHover] = useState<{
+    series: Series;
+    index: number;
+    tip: TipAt;
+    /** El punto y el tamaño de la gráfica, en px, para la mira. */
+    at: { x: number; y: number; width: number; height: number };
+  } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const active = hover ? { series: hover.series, index: hover.index } : null;
 
   const lines: Record<Series, H2Step[]> = {
     session: result.longestSession,
@@ -89,8 +103,42 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
   };
 
   const record = result.longestSession[result.longestSession.length - 1];
-  const shown = active !== null ? lines[active.series][active.index] : (record ?? undefined);
-  const shownSeries: Series = active?.series ?? 'session';
+  // La lectura de encima es FIJA (el récord vigente); el escalón señalado va
+  // en la ficha flotante.
+  const shown = record ?? undefined;
+  const pointed = hover ? lines[hover.series][hover.index] : undefined;
+
+  // Todos los escalones de las dos series, para buscar el más cercano.
+  const marks = (['day', 'session'] as const).flatMap((series) =>
+    lines[series].map((step, index) => ({ series, index, step })),
+  );
+  const pointAt = (series: Series, index: number): void => {
+    const stage = stageRef.current;
+    const step = lines[series][index];
+    if (!stage || !step) return;
+    if (hover?.series === series && hover.index === index) return;
+    const { width, height } = stage.getBoundingClientRect();
+    const px = (x(step.at.getTime()) / 100) * width;
+    const py = (y(step.seconds) / 100) * height;
+    setHover({ series, index, tip: tipIn(stage, px, py), at: { x: px, y: py, width, height } });
+  };
+  // El escalón más cercano al puntero (no hace falta pisar el punto de 8 px).
+  const onMove = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const { width, height } = event.currentTarget.getBoundingClientRect();
+    const pointer = pointerIn(event);
+    const nearest = nearestPoint(
+      marks,
+      (mark) => ({
+        x: (x(mark.step.at.getTime()) / 100) * width,
+        y: (y(mark.step.seconds) / 100) * height,
+      }),
+      pointer.x,
+      pointer.y,
+      48,
+    );
+    if (nearest) pointAt(nearest.series, nearest.index);
+    else setHover(null);
+  };
 
   const openRecords = (): void => {
     const steps = [...result.longestSession].reverse();
@@ -132,10 +180,7 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
       drilldownLabel="See the records"
     >
       <div className="flex h-full flex-col">
-        <div
-          className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5"
-          aria-live="polite"
-        >
+        <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5">
           {shown && (
             <>
               <div className="flex min-w-0 items-end gap-2.5">
@@ -149,9 +194,7 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
                   iconSize={12}
                 />
                 <div className="min-w-0">
-                  <span className="block text-micro font-semibold text-dust">
-                    {active === null ? 'Current record' : SERIES_META[shownSeries].label}
-                  </span>
+                  <span className="block text-micro font-semibold text-dust">Current record</span>
                   <strong className="block text-small font-semibold break-words text-bone">
                     {shown.gameTitles.slice(0, 2).join(' and ')}
                   </strong>
@@ -161,7 +204,7 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
                 <strong
                   className={cn(
                     'block font-display text-[20px] leading-none font-bold tabular-nums',
-                    SERIES_META[shownSeries].text,
+                    SERIES_META.session.text,
                   )}
                 >
                   {fmtDuration(shown.seconds)}
@@ -175,11 +218,35 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
         </div>
 
         <div
-          ref={observe}
+          ref={(node) => {
+            stageRef.current = node;
+            return observe(node);
+          }}
           data-inview={inView || undefined}
-          className={cn('relative mt-5 min-h-36 flex-1 border-b border-line-strong', chartGroup)}
-          onMouseLeave={() => setActive(null)}
+          className={cn(
+            'afterplay-records-stage relative mt-5 min-h-36 flex-1 border-b border-line-strong',
+            chartGroup,
+          )}
+          onMouseMove={onMove}
+          onMouseLeave={() => setHover(null)}
         >
+          {/* La mira, en px de la gráfica: baja del escalón al eje de fechas
+              y escribe allí su día. */}
+          {hover && pointed && (
+            <svg
+              aria-hidden
+              viewBox={`0 0 ${hover.at.width} ${hover.at.height}`}
+              className="pointer-events-none absolute inset-0 size-full overflow-visible"
+            >
+              <Crosshair
+                x={hover.at.x}
+                y={hover.at.y}
+                axisBottom={hover.at.height}
+                xLabel={fmtDayKey(pointed.dayKey)}
+                xLabelY={hover.at.height + 20}
+              />
+            </svg>
+          )}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
@@ -210,9 +277,8 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
                 <button
                   key={`${series}-${index}`}
                   type="button"
-                  onMouseEnter={() => setActive({ series, index })}
-                  onFocus={() => setActive({ series, index })}
-                  onBlur={() => setActive(null)}
+                  onFocus={() => pointAt(series, index)}
+                  onBlur={() => setHover(null)}
                   onClick={openRecords}
                   aria-label={`${SERIES_META[series].label}: ${fmtDuration(step.seconds)}, ${step.gameTitles.slice(0, 2).join(' and ')}, ${fmtDayKey(step.dayKey)}`}
                   className={cn(
@@ -224,15 +290,32 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
                 >
                   <span
                     className={cn(
-                      'block size-2 rounded-full transition-[scale,box-shadow] duration-150 motion-reduce:transition-none',
+                      'block size-2 rounded-full transition-[scale,box-shadow,opacity] duration-150 motion-reduce:transition-none',
                       SERIES_META[series].dot,
                       (isActive || isRecord) && 'scale-150 shadow-[0_0_10px_currentColor]',
+                      active !== null && !isActive && hoverDim,
                       SERIES_META[series].text,
                     )}
                   />
                 </button>
               );
             }),
+          )}
+          {hover && pointed && (
+            <ChartTip left={hover.tip.left} top={hover.tip.top}>
+              <ChartTipBody
+                cover={{
+                  title: pointed.gameTitles[0] ?? '',
+                  coverUrl:
+                    data.games.get(data.sessionGame.get(pointed.sessionIds[0] ?? '') ?? '')
+                      ?.coverUrl ?? null,
+                }}
+                title={pointed.gameTitles.slice(0, 2).join(' and ')}
+                value={fmtDuration(pointed.seconds)}
+                detail={`${SERIES_META[hover.series].label} · ${fmtDayKey(pointed.dayKey)}`}
+                tone={hover.series === 'session' ? 'phosphor' : 'tube'}
+              />
+            </ChartTip>
           )}
         </div>
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   A2_MIN_YEARS,
@@ -7,10 +7,13 @@ import {
   typicalYear,
 } from '../../../../../shared/domain/insights';
 import { chartGroup, growY, useInView } from '../../fx/chart';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHours, formatNumber, measuredCoverageLabel } from '../kit/format';
 import { plural } from '../kit/phrases';
+import { tipIn, type TipAt } from './youChartHover';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { type YourHistoryData } from './yourHistoryData';
 
@@ -18,6 +21,9 @@ import { type YourHistoryData } from './yourHistoryData';
 // años (barras) con el año en curso encima (línea). Con años de sesiones usa
 // horas medidas; si no, la actividad reconstruida de A9, y lo dice.
 // Ver shared/domain/insights/typicalYear.ts.
+// Hover común (kit/chartHover): la columna del mes más cercano al puntero se
+// enciende, el resto se apaga y el mes va en una ficha flotante. La lectura de
+// encima es fija (tu mes).
 
 const MONTH_SHORT = MONTHS.map((m) => m.slice(0, 3));
 const STAGE_PX = 132;
@@ -35,7 +41,9 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
     const activity = activityMonths(data.playthroughs, data.unlocks);
     return typicalYear(data.sessions, activity, year);
   }, [data.playthroughs, data.unlocks, data.sessions, year]);
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ month: number; tip: TipAt } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const hovered = hover?.month ?? null;
 
   const isHours = result.unit === 'hours';
   // La actividad media de un mes es pequeña (1,3 eventos): con un decimal.
@@ -47,7 +55,31 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
   const max = capped ? averageMax * SCALE_CAP : Math.max(averageMax, selectedMax);
   const y = (v: number): number => (max > 0 ? 100 - Math.min(1, v / max) * 100 : 100);
   const peak = result.peak;
+  // Lo encendido: el mes señalado o, en reposo, tu mes. La lectura de encima
+  // es FIJA (tu mes): el señalado va en la ficha flotante.
   const active = hovered ?? peak?.month ?? null;
+  const readout = peak?.month ?? null;
+
+  // La ficha, sobre la columna del mes (a la altura de la barra o del punto,
+  // lo que quede más arriba).
+  const pointAt = (m: number): void => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (hover?.month === m) return;
+    const { width, height } = stage.getBoundingClientRect();
+    const top = Math.min(
+      y(result.average[m] ?? 0),
+      result.selected[m] !== null ? y(result.selected[m] ?? 0) : 100,
+    );
+    setHover({ month: m, tip: tipIn(stage, ((m + 0.5) / 12) * width, (top / 100) * height) });
+  };
+  // Toda la franja del mes lo señala (las columnas ya ocupan todo el alto).
+  const onMove = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const { width } = event.currentTarget.getBoundingClientRect();
+    const centers = MONTH_SHORT.map((_, m) => ((m + 0.5) / 12) * width);
+    const m = nearestIndex(centers, pointerIn(event).x);
+    if (m !== null) pointAt(m);
+  };
 
   const linePoints = result.selected
     .map((v, m) =>
@@ -68,6 +100,12 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
       : firstYear === lastYear
         ? `Your ${firstYear}`
         : `Your average, ${firstYear}–${lastYear}`;
+  const averageRange =
+    firstYear === undefined
+      ? 'Average'
+      : firstYear === lastYear
+        ? `In ${firstYear}`
+        : `Average ${firstYear}–${lastYear}`;
 
   const openMonth = (m: number): void => {
     const ids = result.ids[m] ?? [];
@@ -131,32 +169,27 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
       drilldownLabel={peak ? `See ${MONTHS[peak.month]} games` : undefined}
     >
       <div className="flex h-full flex-col">
-        <div
-          className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5"
-          aria-live="polite"
-        >
-          {active !== null && (
+        <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5">
+          {readout !== null && (
             <>
               <div>
-                <span className="block text-micro font-semibold text-dust">
-                  {hovered === null ? 'Your month' : 'Inspecting'}
-                </span>
+                <span className="block text-micro font-semibold text-dust">Your month</span>
                 <strong className="block text-small font-semibold text-bone">
-                  {MONTHS[active]}
+                  {MONTHS[readout]}
                 </strong>
               </div>
               <div className="text-right">
                 <strong className="block font-display text-[20px] leading-none font-bold text-bone tabular-nums">
-                  {fmt(result.average[active] ?? 0)}
+                  {fmt(result.average[readout] ?? 0)}
                 </strong>
                 <small className="mt-0.5 block text-micro text-dust">
                   average
-                  {result.selected[active] !== null && (
+                  {result.selected[readout] !== null && (
                     <>
                       {' · '}
                       <span className="font-semibold text-phosphor">
-                        {(result.selected[active] ?? 0) > 0
-                          ? `${fmt(result.selected[active] ?? 0)} in ${year}`
+                        {(result.selected[readout] ?? 0) > 0
+                          ? `${fmt(result.selected[readout] ?? 0)} in ${year}`
                           : `nothing yet in ${year}`}
                       </span>
                     </>
@@ -168,25 +201,33 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
         </div>
 
         <div
-          ref={observe}
+          ref={(node) => {
+            stageRef.current = node;
+            return observe(node);
+          }}
           data-inview={inView || undefined}
-          className={cn('relative mt-6 flex-1 border-b border-line-strong', chartGroup)}
+          className={cn(
+            'afterplay-typical-year-stage relative mt-6 flex-1 border-b border-line-strong',
+            chartGroup,
+          )}
           style={{ minHeight: STAGE_PX }}
-          onMouseLeave={() => setHovered(null)}
+          onMouseMove={onMove}
+          onMouseLeave={() => setHover(null)}
         >
           <div className="absolute inset-0 flex items-stretch gap-1">
             {result.average.map((v, m) => (
               <button
                 key={m}
                 type="button"
-                onMouseEnter={() => setHovered(m)}
-                onFocus={() => setHovered(m)}
-                onBlur={() => setHovered(null)}
+                onFocus={() => pointAt(m)}
+                onBlur={() => setHover(null)}
                 onClick={() => openMonth(m)}
                 aria-label={`${MONTHS[m]}: average ${fmt(v ?? 0)}${result.selected[m] !== null ? `, ${fmt(result.selected[m] ?? 0)} in ${year}` : ''}. See the games`}
                 className={cn(
                   'relative h-full min-w-0 flex-1 rounded-t-xs outline-hidden',
-                  'transition-colors duration-150 hover:bg-raised/60',
+                  'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
+                  hovered === m && 'bg-raised/60',
+                  hovered !== null && hovered !== m && hoverDim,
                   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                 )}
               >
@@ -194,8 +235,8 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
                   <span
                     className={cn(
                       'absolute bottom-0 left-1/2 w-[78%] max-w-9 -translate-x-1/2 rounded-t-[2px]',
-                      'transition-colors duration-150',
-                      active === m ? 'bg-bone/35' : 'bg-bone/16',
+                      'transition-colors duration-150 motion-reduce:transition-none',
+                      hovered === m ? 'bg-phosphor/45' : active === m ? 'bg-bone/35' : 'bg-bone/16',
                       growY,
                     )}
                     style={{ height: `${100 - y(v)}%`, animationDelay: `${m * 40}ms` }}
@@ -229,6 +270,8 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
               aria-hidden
               className={cn(
                 'pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-phosphor',
+                'transition-opacity duration-150 motion-reduce:transition-none',
+                hovered !== null && hovered !== p.m && hoverDim,
                 active === p.m && 'size-2.5 shadow-[0_0_10px_var(--color-phosphor)]',
                 p.over && 'size-2.5 ring-2 ring-phosphor/40',
               )}
@@ -248,6 +291,22 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
                 ▲ {fmt(p.v)}
               </span>
             ))}
+          {hover && (
+            <ChartTip left={hover.tip.left} top={hover.tip.top}>
+              <ChartTipBody
+                title={MONTHS[hover.month]}
+                value={fmt(result.average[hover.month] ?? 0)}
+                unit={isHours ? undefined : ' on average'}
+                detail={`${averageRange} · ${
+                  result.selected[hover.month] === null
+                    ? `${year} not there yet`
+                    : (result.selected[hover.month] ?? 0) > 0
+                      ? `${fmt(result.selected[hover.month] ?? 0)} in ${year}`
+                      : `nothing yet in ${year}`
+                }`}
+              />
+            </ChartTip>
+          )}
         </div>
 
         <div className="mt-2 flex gap-1" aria-hidden>

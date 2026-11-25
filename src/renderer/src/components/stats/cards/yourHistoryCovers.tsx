@@ -19,14 +19,20 @@ export const CoverArt = ({
   className,
   imgClassName,
   iconSize = 18,
+  tooltip = true,
 }: {
   url: string | null;
   title: string;
   className: string;
   imgClassName?: string;
   iconSize?: number;
+  /**
+   * El cartel del sistema con el título. Fuera (`false`) cuando la portada es
+   * una marca de una gráfica con ficha flotante: los dos se pisarían.
+   */
+  tooltip?: boolean;
 }): React.JSX.Element => (
-  <span title={title} className="block flex-none">
+  <span title={tooltip ? title : undefined} className="block flex-none">
     <GameCover
       url={url}
       className={cn('overflow-hidden rounded-sm border border-line-strong bg-raised', className)}

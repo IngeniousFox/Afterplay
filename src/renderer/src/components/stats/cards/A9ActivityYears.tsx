@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   A9_MIN_ACTIVE_MONTHS,
@@ -8,16 +8,21 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { focusRing } from '../../shell/controls';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatNumber } from '../kit/format';
 import { listPhrase, plural } from '../kit/phrases';
+import { boxIn, tipIn, type TipAt } from './youChartHover';
 import { drilldownItemsOf } from './yourHistoryAdapter';
 import { type YourHistoryData } from './yourHistoryData';
 
 // A9 «Years at a glance»: una celda por mes con la ACTIVIDAD reconstruida
 // (cambios de estado, compras y días con logro). Es actividad, no horas:
 // nunca se mezcla con lo medido. A la derecha, la barra de cada año.
+// Hover común (kit/chartHover): la celda o el año señalado, en una ficha
+// flotante; el resto se apaga. La lectura de encima es fija (el mes más movido).
 // Ver shared/domain/insights/activityMonths.ts.
 
 const MONTH_INITIALS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
@@ -55,12 +60,33 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
     [data.playthroughs, data.unlocks],
   );
   const [hover, setHover] = useState<
-    { kind: 'month'; month: ActivityMonth } | { kind: 'year'; year: number } | null
+    | { kind: 'month'; month: ActivityMonth; tip: TipAt }
+    | { kind: 'year'; year: number; tip: TipAt }
+    | null
   >(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   const yearTotals = result.grid.map((row) => row.reduce((sum, m) => sum + m.score, 0));
   const maxYear = Math.max(0, ...yearTotals);
   const busiest = result.busiestMonth;
+
+  // La ficha, junto a la celda (o al rótulo del año) señalada.
+  const tipBeside = (target: Element): TipAt | null => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const box = boxIn(target, stage);
+    return tipIn(stage, box.right - 4, box.cy);
+  };
+  const pointMonth = (month: ActivityMonth, target: Element): void => {
+    if (hover?.kind === 'month' && hover.month.monthKey === month.monthKey) return;
+    const tip = tipBeside(target);
+    if (tip) setHover({ kind: 'month', month, tip });
+  };
+  const pointYear = (year: number, target: Element): void => {
+    if (hover?.kind === 'year' && hover.year === year) return;
+    const tip = tipBeside(target);
+    if (tip) setHover({ kind: 'year', year, tip });
+  };
 
   const openMonth = (m: ActivityMonth): void =>
     drilldown.open({
@@ -88,24 +114,31 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
     });
   };
 
-  const readout = (() => {
+  // La lectura de encima es FIJA (el mes más movido): lo señalado va en la
+  // ficha flotante, así nada cambia de alto al pasar el ratón.
+  const readout = busiest
+    ? {
+        title: `${MONTHS[busiest.month]} ${busiest.year}`,
+        value: formatNumber(busiest.score),
+        note: monthBreakdown(busiest),
+      }
+    : null;
+  const tipBody = (() => {
     if (hover?.kind === 'year') {
       const i = result.years.indexOf(hover.year);
       return {
-        label: 'Inspecting',
         title: String(hover.year),
         value: formatNumber(yearTotals[i] ?? 0),
-        note: 'activity that year',
+        detail: 'Activity that year',
       };
     }
-    const m = hover?.kind === 'month' ? hover.month : busiest;
-    if (!m) return null;
-    return {
-      label: hover ? 'Inspecting' : 'Busiest month',
-      title: `${MONTHS[m.month]} ${m.year}`,
-      value: formatNumber(m.score),
-      note: monthBreakdown(m),
-    };
+    if (hover?.kind === 'month')
+      return {
+        title: `${MONTHS[hover.month.month]} ${hover.month.year}`,
+        value: formatNumber(hover.month.score),
+        detail: monthBreakdown(hover.month),
+      };
+    return null;
   })();
 
   return (
@@ -153,14 +186,11 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
       onDrilldown={result.busiestYear ? () => openYear(result.busiestYear!.year) : undefined}
       drilldownLabel="See the busiest year"
     >
-      <div
-        className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5"
-        aria-live="polite"
-      >
+      <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2.5">
         {readout && (
           <>
             <div className="min-w-0">
-              <span className="block text-micro font-semibold text-dust">{readout.label}</span>
+              <span className="block text-micro font-semibold text-dust">Busiest month</span>
               <strong className="block text-small font-semibold text-bone">{readout.title}</strong>
             </div>
             <div className="min-w-0 text-right">
@@ -176,52 +206,62 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
       </div>
 
       <div
-        ref={observe}
+        ref={(node) => {
+          stageRef.current = node;
+          return observe(node);
+        }}
         data-inview={inView || undefined}
-        className={cn('afterplay-activity-grid mt-4 flex flex-col gap-[3px]', chartGroup)}
+        className={cn('afterplay-activity-grid relative mt-4 flex flex-col gap-[3px]', chartGroup)}
         onMouseLeave={() => setHover(null)}
       >
         {result.grid.map((row, rowIndex) => {
           const year = result.years[rowIndex];
           const total = yearTotals[rowIndex] ?? 0;
           const isBusiest = result.busiestYear?.year === year;
+          const yearMarked = hover?.kind === 'year' && hover.year === year;
           return (
             <div key={year} className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => openYear(year)}
-                onFocus={() => setHover({ kind: 'year', year })}
+                onFocus={(event) => pointYear(year, event.currentTarget)}
                 onBlur={() => setHover(null)}
-                onMouseEnter={() => setHover({ kind: 'year', year })}
+                onMouseEnter={(event) => pointYear(year, event.currentTarget)}
                 aria-label={`${year}: ${formatNumber(total)} activity. See the games`}
                 className={cn(
                   'w-10 flex-none rounded-xs text-left text-micro tabular-nums',
                   'transition-colors duration-150 hover:text-bone',
-                  isBusiest ? 'font-semibold text-phosphor' : 'text-dust',
+                  isBusiest || yearMarked ? 'font-semibold text-phosphor' : 'text-dust',
                   focusRing,
                 )}
               >
                 {year}
               </button>
               <div className="grid min-w-0 flex-1 grid-cols-12 gap-[3px]">
-                {row.map((m) => (
-                  <span
-                    key={m.monthKey}
-                    role="presentation"
-                    data-score={m.score}
-                    onMouseEnter={() => setHover({ kind: 'month', month: m })}
-                    onClick={m.score > 0 ? () => openMonth(m) : undefined}
-                    className={cn(
-                      'h-3.5 rounded-[2px] transition-[filter,box-shadow] duration-150 motion-reduce:transition-none',
-                      heatClass(m.score, result.maxScore),
-                      m.score > 0 && 'cursor-pointer hover:brightness-125',
-                      hover?.kind === 'month' &&
-                        hover.month.monthKey === m.monthKey &&
-                        'shadow-[0_0_0_1.5px_var(--color-bone)]',
-                      hover?.kind === 'year' && hover.year === year && 'brightness-125',
-                    )}
-                  />
-                ))}
+                {row.map((m) => {
+                  const marked =
+                    (hover?.kind === 'month' && hover.month.monthKey === m.monthKey) || yearMarked;
+                  return (
+                    <span
+                      key={m.monthKey}
+                      role="presentation"
+                      data-score={m.score}
+                      onMouseEnter={(event) => pointMonth(m, event.currentTarget)}
+                      onClick={m.score > 0 ? () => openMonth(m) : undefined}
+                      className={cn(
+                        'h-3.5 rounded-[2px] transition-[filter,box-shadow,opacity] duration-150 motion-reduce:transition-none',
+                        heatClass(m.score, result.maxScore),
+                        m.score > 0 && 'cursor-pointer',
+                        // Con algo señalado, el resto se apaga; lo señalado,
+                        // con su aro de fósforo.
+                        hover && !marked && hoverDim,
+                        hover?.kind === 'month' &&
+                          marked &&
+                          'shadow-[0_0_0_1.5px_var(--color-phosphor),0_0_8px_var(--color-phosphor)] brightness-125',
+                      )}
+                    />
+                  );
+                })}
               </div>
               <div className="h-2 w-16 flex-none overflow-hidden rounded-full bg-inset min-[1180px]:w-20">
                 <span
@@ -250,6 +290,11 @@ export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.
             Year
           </span>
         </div>
+        {hover && tipBody && (
+          <ChartTip left={hover.tip.left} top={hover.tip.top}>
+            <ChartTipBody title={tipBody.title} value={tipBody.value} detail={tipBody.detail} />
+          </ChartTip>
+        )}
       </div>
 
       <div className="mt-3 flex items-center gap-1.5 text-micro text-dust" aria-hidden>

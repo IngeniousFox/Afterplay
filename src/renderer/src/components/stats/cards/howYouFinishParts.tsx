@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { CoverThumb, type CoverSize } from '../kit';
+import { hoverDim } from '../kit/chartHoverMath';
 
 // PIEZAS COMUNES de las tarjetas de «How you finish»: las cifras en fila
 // (C7, C10, C9), la cifra enorme sin caja (C9), la portada con su dato (C1,
@@ -33,12 +34,18 @@ export const FigureRow = ({
   size = 'lg',
   label,
   className,
+  pointed = null,
+  onPoint,
 }: {
   items: readonly FigureItem[];
   size?: keyof typeof FIGURE_SIZE;
   /** Nombre accesible de la lista. */
   label: string;
   className?: string;
+  /** La cifra señalada (hover común): las demás se apagan. */
+  pointed?: number | null;
+  /** Al pasar el ratón por una cifra, con su elemento para colocar la ficha. */
+  onPoint?: (index: number, element: Element) => void;
 }): React.JSX.Element => (
   <ul
     aria-label={label}
@@ -50,8 +57,16 @@ export const FigureRow = ({
       className,
     )}
   >
-    {items.map((item) => (
-      <li key={item.key} className="min-w-0">
+    {items.map((item, index) => (
+      <li
+        key={item.key}
+        onMouseEnter={onPoint ? (event) => onPoint(index, event.currentTarget) : undefined}
+        className={cn(
+          'min-w-0',
+          onPoint && 'transition-opacity duration-150 motion-reduce:transition-none',
+          pointed !== null && pointed !== index && hoverDim,
+        )}
+      >
         <span className="block text-small leading-tight text-dust">{item.label}</span>
         <span
           className={cn(

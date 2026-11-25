@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   C7_MIN_CLOSED,
@@ -6,6 +7,8 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 import { formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { boxIn, tipIn, type TipAt } from './youChartHover';
 import { c7Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { FigureRow } from './howYouFinishParts';
 import { hoursLabel, outcomeWord, playthroughItems } from './howYouFinishFormat';
@@ -44,10 +47,41 @@ const BandBar = ({ band, index }: { band: LengthBand; index: number }): React.JS
 
 const BandFigures = ({ bands }: { bands: readonly LengthBand[] }): React.JSX.Element => {
   const { observe, inView } = useInView();
+  // El hover común (kit/chartHover): el tramo señalado dice en una ficha cómo
+  // se reparte su barra (terminadas, dejadas, en curso); los demás se apagan.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [hovered, setHovered] = useState<{ index: number; tip: TipAt } | null>(null);
+  const pointAt = (index: number, element: Element): void => {
+    const stage = stageRef.current;
+    if (!stage || hovered?.index === index) return;
+    const box = boxIn(element, stage);
+    setHovered({ index, tip: tipIn(stage, box.right - 12, box.cy) });
+  };
+  const band = hovered ? bands[hovered.index] : undefined;
   return (
-    <div ref={observe} data-inview={inView || undefined} className={chartGroup}>
+    <div
+      ref={(node) => {
+        stageRef.current = node;
+        return observe(node);
+      }}
+      data-inview={inView || undefined}
+      className={cn('relative', chartGroup)}
+      onMouseLeave={() => setHovered(null)}
+    >
+      {hovered && band && (
+        <ChartTip left={hovered.tip.left} top={hovered.tip.top}>
+          <ChartTipBody
+            title={`Games ${band.label.toLowerCase()}`}
+            value={band.enough ? formatShare(band.finishRate) : 'Too few'}
+            unit={band.enough ? ' finished' : undefined}
+            detail={`${band.completed} finished · ${band.dropped} dropped · ${band.ongoing} still playing`}
+          />
+        </ChartTip>
+      )}
       <FigureRow
         label="Finish rate by HowLongToBeat length"
+        pointed={hovered?.index ?? null}
+        onPoint={pointAt}
         items={bands.map((band, index) => ({
           key: band.key,
           label: band.label,

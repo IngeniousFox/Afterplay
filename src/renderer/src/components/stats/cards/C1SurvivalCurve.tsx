@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   C1_MIN_CLOSED,
@@ -6,6 +7,15 @@ import {
 } from '../../../../../shared/domain/insights';
 import { chartGroup, drawLine, useInView } from '../../fx/chart';
 import { formatShare, InsightCard, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody, Crosshair } from '../kit/chartHover';
+import {
+  chartTipPosition,
+  hoverDim,
+  hoverMark,
+  hoverTransition,
+  nearestIndex,
+  pointerIn,
+} from '../kit/chartHoverMath';
 import { c1Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import {
   hoursLabel,
@@ -61,20 +71,68 @@ const conclusionOf = (c: SurvivalCurve): React.ReactNode => (
   </>
 );
 
+/** Lo que sigue vivo a un avance dado: el último escalón a su izquierda. */
+const survivalAt = (c: SurvivalCurve, progress: number): number => {
+  let survival = 1;
+  for (const step of c.steps) {
+    if (step.progress > progress) break;
+    survival = step.survival;
+  }
+  return survival;
+};
+
+type Hover = { kind: 'curve'; progress: number; survival: number } | { kind: 'drop'; drop: Drop };
+
 const SurvivalChart = ({
   c,
   marked,
+  coverOf,
 }: {
   c: SurvivalCurve;
   /** Abandonos con portada al lado: su marca sale más alta. */
   marked: ReadonlySet<string>;
+  coverOf: (gameId: string) => string | null;
 }): React.JSX.Element => {
   const { width, measure } = useChartWidth();
   const { observe, inView } = useInView();
+  const [hovered, setHovered] = useState<Hover | null>(null);
   const plotW = Math.max(120, width - PAD.left - PAD.right);
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const x = (progress: number): number => PAD.left + (Math.min(progress, X_MAX) / X_MAX) * plotW;
   const y = (survival: number): number => PAD.top + (1 - survival) * plotH;
+
+  // El hover común (kit/chartHover). Sobre la curva, el avance bajo el
+  // puntero (toda la franja vertical), con su mira a los dos ejes; sobre la
+  // fila de marcas del eje, el abandono más cercano, con su portada.
+  const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
+    const pointer = pointerIn(event);
+    const plotBottom = PAD.top + plotH;
+    if (pointer.y > plotBottom + 2) {
+      const index = nearestIndex(
+        c.drops.map((drop) => x(drop.progress)),
+        pointer.x,
+      );
+      const drop = index === null ? undefined : c.drops[index];
+      if (!drop || Math.abs(x(drop.progress) - pointer.x) > 24) {
+        setHovered(null);
+        return;
+      }
+      setHovered((current) =>
+        current?.kind === 'drop' && current.drop.playthroughId === drop.playthroughId
+          ? current
+          : { kind: 'drop', drop },
+      );
+      return;
+    }
+    const progress = Math.round(
+      Math.min(X_MAX, Math.max(0, ((pointer.x - PAD.left) / plotW) * X_MAX)),
+    );
+    setHovered((current) =>
+      current?.kind === 'curve' && current.progress === progress
+        ? current
+        : { kind: 'curve', progress, survival: survivalAt(c, progress) },
+    );
+  };
 
   let d = `M ${x(0)} ${y(1)}`;
   let previous = 1;
@@ -87,9 +145,23 @@ const SurvivalChart = ({
   const last = previous;
   const median = c.medianDropProgress;
   const baseY = PAD.top + plotH;
+  const hx =
+    hovered?.kind === 'curve'
+      ? x(hovered.progress)
+      : hovered?.kind === 'drop'
+        ? x(hovered.drop.progress)
+        : 0;
+  const hy = hovered?.kind === 'curve' ? y(hovered.survival) : baseY;
+  const tip = chartTipPosition(hx, hy, {
+    left: PAD.left,
+    right: width - PAD.right,
+    top: PAD.top,
+    bottom: baseY,
+  });
+  const progressLabel = (progress: number): string => `${Math.round(progress)}%`;
 
   return (
-    <div ref={measure} className="relative w-full min-w-0">
+    <div ref={measure} className="relative w-full min-w-0" onMouseLeave={() => setHovered(null)}>
       <svg
         ref={observe}
         data-inview={inView || undefined}
@@ -99,6 +171,7 @@ const SurvivalChart = ({
         role="img"
         aria-label={`Survival curve: ${formatShare(last)} of your playthroughs never get dropped`}
         className={cn('block overflow-visible', chartGroup)}
+        onMouseMove={pick}
       >
         {[1, 0.5, 0].map((v) => (
           <g key={v}>
@@ -128,18 +201,22 @@ const SurvivalChart = ({
         {/* Tus abandonos, uno por marca, en el eje; los que tienen portada, más altos. */}
         {c.drops.map((drop) => {
           const hot = marked.has(drop.playthroughId);
+          const isHovered =
+            hovered?.kind === 'drop' && hovered.drop.playthroughId === drop.playthroughId;
           return (
             <rect
               key={drop.playthroughId}
-              x={x(drop.progress) - 1.5}
-              y={baseY + (hot ? 4 : 6)}
-              width={3}
-              height={hot ? 16 : 10}
+              x={x(drop.progress) - (isHovered ? 2 : 1.5)}
+              y={baseY + (hot || isHovered ? 4 : 6)}
+              width={isHovered ? 4 : 3}
+              height={hot || isHovered ? 16 : 10}
               rx={1}
-              className={hot ? 'fill-bone' : 'fill-st-dropped/80'}
-            >
-              <title>{`${drop.title}: dropped at ${Math.round(drop.progress)}%`}</title>
-            </rect>
+              className={cn(
+                hoverTransition,
+                hovered?.kind === 'drop' && !isHovered && hoverDim,
+                isHovered ? hoverMark : hot ? 'fill-bone' : 'fill-st-dropped/80',
+              )}
+            />
           );
         })}
         {c.safePoint !== null && (
@@ -162,6 +239,17 @@ const SurvivalChart = ({
             strokeDasharray="4 4"
           />
         )}
+        {hovered?.kind === 'curve' && (
+          <Crosshair
+            x={hx}
+            y={hy}
+            axisLeft={PAD.left}
+            axisBottom={baseY}
+            yLabel={formatShare(hovered.survival)}
+            xLabel={progressLabel(hovered.progress)}
+            xLabelY={baseY + 34}
+          />
+        )}
         <path
           d={d}
           pathLength={1}
@@ -170,10 +258,35 @@ const SurvivalChart = ({
           strokeLinejoin="round"
           className={cn('stroke-phosphor', drawLine)}
         />
+        {hovered?.kind === 'curve' && (
+          <circle cx={hx} cy={hy} r={5} className={cn('pointer-events-none', hoverMark)} />
+        )}
         <text x={x(X_MAX)} y={y(last) - 8} textAnchor="end" className={svgLabelStrong}>
           {formatShare(last)} never dropped
         </text>
       </svg>
+      {hovered?.kind === 'curve' && (
+        <ChartTip left={tip.left} top={tip.top}>
+          <ChartTipBody
+            title={`At ${progressLabel(hovered.progress)} of the main story`}
+            value={formatShare(hovered.survival)}
+            unit=" still going"
+            detail={`${c.drops.filter((drop) => drop.progress <= hovered.progress).length} of ${c.drops.length} drops happen by here`}
+          />
+        </ChartTip>
+      )}
+      {hovered?.kind === 'drop' && (
+        <ChartTip left={tip.left} top={tip.top}>
+          <ChartTipBody
+            cover={{ title: hovered.drop.title, coverUrl: coverOf(hovered.drop.gameId) }}
+            title={hovered.drop.title}
+            value={progressLabel(hovered.drop.progress)}
+            unit=" of HLTB"
+            detail="Dropped at this point of the main story"
+            tone="live"
+          />
+        </ChartTip>
+      )}
       <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-small text-dust">
         {median !== null && (
           <li className="flex items-center gap-2">
@@ -283,7 +396,11 @@ export const C1SurvivalCurve = ({ model }: { model: HowYouFinishModel }): React.
       }
     >
       <div className="grid gap-x-10 gap-y-6 min-[1180px]:grid-cols-[minmax(0,1fr)_16rem]">
-        <SurvivalChart c={c} marked={marked} />
+        <SurvivalChart
+          c={c}
+          marked={marked}
+          coverOf={(gameId) => model.games.get(gameId)?.coverUrl ?? null}
+        />
         {earliest.length > 0 && (
           <div className="grid content-start gap-6 max-[1179px]:grid-cols-2 max-[640px]:grid-cols-1">
             <DropList

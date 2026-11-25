@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   B4_MIN_ENTRIES,
   sagas as computeSagas,
@@ -17,6 +17,9 @@ import {
   useDrilldown,
 } from '../kit';
 import { focusRing } from '../../shell/controls';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim } from '../kit/chartHoverMath';
+import { boxIn, tipIn, type TipAt } from './youChartHover';
 import { gameIndexOf, libraryOf, playthroughsOf, upcomingOf } from './whatDrawsYouAdapter';
 import { CoverArt } from './yourHistoryCovers';
 
@@ -67,6 +70,15 @@ const LEGEND: Record<EntryState, string> = {
   'not played': 'Not played yet (faded)',
 };
 
+/** La línea de la ficha de una entrega. */
+const STATE_WORD: Record<EntryState | 'none', string> = {
+  finished: 'Finished',
+  played: 'Played, not finished',
+  dropped: 'Dropped',
+  'not played': 'Not played yet',
+  none: 'No hours',
+};
+
 const summaryOf = (saga: Saga): string => {
   const parts = [`${saga.played} of ${saga.entries.length} played`];
   if (saga.completed > 0) parts.push(`${saga.completed} finished`);
@@ -83,6 +95,28 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
     [insights, radar],
   );
   const index = useMemo(() => gameIndexOf(insights), [insights]);
+
+  // La entrega señalada de una estantería: su ficha flota junto a la portada
+  // y las demás de la misma saga se apagan. Las portadas no son enfocables (el
+  // botón es la saga entera), así que solo el ratón las señala.
+  const [hovered, setHovered] = useState<{
+    key: string;
+    collection: string;
+    entry: SagaEntry;
+    tip: TipAt;
+  } | null>(null);
+  const pointAt = (saga: Saga, entry: SagaEntry, target: Element): void => {
+    const key = `${saga.collection}:${entry.gameId}`;
+    const shelf = target.closest('li');
+    if (!shelf || hovered?.key === key) return;
+    const box = boxIn(target, shelf);
+    setHovered({
+      key,
+      collection: saga.collection,
+      entry,
+      tip: tipIn(shelf, box.right - 8, box.cy),
+    });
+  };
 
   const loyal = result.mostLoyal;
   const halfway = result.halfway.find((saga) => saga.collection !== loyal?.collection);
@@ -171,9 +205,13 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
     >
       {/* Una estantería por saga: sus entregas por fecha de salida, cada
           portada tratada según lo que hiciste con ella y con su LED. */}
-      <ul className="grid gap-x-10 gap-y-6 min-[980px]:grid-cols-2">
+      <ul className="afterplay-saga-shelves grid gap-x-10 gap-y-6 min-[980px]:grid-cols-2">
         {result.sagas.slice(0, VISIBLE).map((saga) => (
-          <li key={saga.collection} className="min-w-0">
+          <li
+            key={saga.collection}
+            className="relative min-w-0"
+            onMouseLeave={() => setHovered(null)}
+          >
             <button
               type="button"
               onClick={() => openSagas([saga], saga.collection)}
@@ -198,16 +236,27 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
               <span className="flex flex-wrap items-end gap-x-2.5 gap-y-3 border-b border-line-strong pb-2">
                 {saga.entries.map((entry) => {
                   const state = entryState(entry);
+                  const key = `${saga.collection}:${entry.gameId}`;
+                  const marked = hovered?.key === key;
                   return (
                     <span
                       key={entry.gameId}
-                      title={`${entry.title}: ${state}`}
-                      className="relative block flex-none"
+                      data-saga-entry
+                      onMouseEnter={(event) => pointAt(saga, entry, event.currentTarget)}
+                      className={cn(
+                        'relative block flex-none transition-opacity duration-150 motion-reduce:transition-none',
+                        hovered?.collection === saga.collection && !marked && hoverDim,
+                      )}
                     >
                       <CoverArt
                         url={index.get(entry.gameId)?.coverUrl ?? null}
                         title={`${entry.title}: ${state}`}
-                        className={cn('h-[105px] w-[70px]', COVER_CLASS[state])}
+                        tooltip={false}
+                        className={cn(
+                          'h-[105px] w-[70px]',
+                          COVER_CLASS[state],
+                          marked && 'border-phosphor shadow-[0_0_10px_var(--color-phosphor)]',
+                        )}
                         imgClassName={IMG_CLASS[state]}
                         iconSize={16}
                       />
@@ -234,6 +283,28 @@ export const B4Sagas = ({ insights }: { insights: StatsInsights }): React.JSX.El
                 </span>
               )}
             </button>
+            {hovered?.collection === saga.collection && (
+              <ChartTip left={hovered.tip.left} top={hovered.tip.top}>
+                <ChartTipBody
+                  cover={{
+                    title: hovered.entry.title,
+                    coverUrl: index.get(hovered.entry.gameId)?.coverUrl ?? null,
+                  }}
+                  title={hovered.entry.title}
+                  value={
+                    hovered.entry.hours > 0
+                      ? formatHours(hovered.entry.hours)
+                      : STATE_WORD[entryState(hovered.entry)]
+                  }
+                  detail={
+                    hovered.entry.hours > 0
+                      ? `${saga.collection} · ${STATE_WORD[entryState(hovered.entry)]}`
+                      : `${saga.collection} · ${STATE_WORD.none}`
+                  }
+                  tone={entryState(hovered.entry) === 'finished' ? 'success' : 'phosphor'}
+                />
+              </ChartTip>
+            )}
           </li>
         ))}
       </ul>
