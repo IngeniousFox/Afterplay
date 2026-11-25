@@ -35,7 +35,10 @@ const BUDGETS: { match: RegExp; maxKB: number; what: string }[] = [
 // Medido 915,37 KB: index 253,92 + Afterplay 587,09 + useLiveTimer 74,36.
 // Medir solo Afterplay permitiría esconder una regresión en un chunk común.
 // Los imports dinámicos quedan fuera: se pagan al usar su pantalla/editor.
-const DESKTOP_STARTUP_MAX_KB = 1000;
+// 998,64 KB antes de cambiar los `title` nativos por el tooltip de la app;
+// 1000,52 KB después (base-ui ya estaba dentro: lo que entra son los <Tip> y
+// sus textos). Tope subido a 1010 por eso, no por una librería nueva.
+const DESKTOP_STARTUP_MAX_KB = 1010;
 const AFTERPLAY_MODULE = resolve('src/renderer/src/Afterplay.tsx');
 
 const bundleBudget = (): Plugin => ({
