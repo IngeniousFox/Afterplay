@@ -9,12 +9,15 @@
 @import '@fontsource/big-shoulders-display/600';
 @import '@fontsource/big-shoulders-display/700';
 @import '@fontsource/big-shoulders-display/800';
+@import '@fontsource/vt323/400';
 @plugin '@tailwindcss/typography';
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-heading: var(--font-display);
+  /* El OSD del televisor de Home y las horas de su guía. */
+  --font-osd: 'VT323', 'Consolas', 'Courier New', monospace;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

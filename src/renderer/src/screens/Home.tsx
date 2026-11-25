@@ -1,234 +1,242 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
-import { isLiveElsewhere } from '../../../shared/liveSession';
-import { sortUpNext, type PlanShelfReaders } from '../../../shared/planShelves';
-import { AboutYouStrip } from '../components/home/AboutYouStrip';
-import { ComingSoonStrip } from '../components/home/ComingSoonStrip';
-import { ContinueCard } from '../components/home/ContinueCard';
+import {
+  landLuckyDip,
+  type ChannelKind,
+  type TonightAction,
+} from '../../../shared/domain/home/tonight';
 import { HomeNotices } from '../components/home/HomeNotices';
-import { MemoriesPanel } from '../components/home/MemoriesPanel';
-import { Shelf, type ShelfItem } from '../components/home/Shelf';
-import { TrophyPanel } from '../components/home/TrophyPanel';
-import { WeekPanel } from '../components/home/WeekPanel';
+import { Crawl } from '../components/home/tonight/Crawl';
+import { Guide } from '../components/home/tonight/Guide';
+import { DIP_ZAP_MS, useSnow } from '../components/home/tonight/snow';
+import { Tube } from '../components/home/tonight/Tube';
+import { useTonight } from '../components/home/tonight/useTonight';
+import { useReducedMotion } from '../components/fx/motion';
+import { useOpenStatsChapter } from '../components/insights/useOpenStatsChapter';
 import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
-import { statusKeyOf as gameStatusKey } from '../lib/gameFilters';
 import { textLinkClass } from '../components/shell/controls';
-import { useShell } from '../components/shell/shellContext';
-import { useDeviceContext } from '../hooks/devices';
-import { useGames, usePlannedGames } from '../hooks/games';
-import { useTimeFormat } from '../hooks/settings';
+import { useDismissRadarGame } from '../hooks/radar';
+import { useHomeAttract, useSetHomeAttract, useTimeFormat } from '../hooks/settings';
+import { useIdle } from '../hooks/useIdle';
 import { useNow } from '../hooks/useNow';
-import { useScrollMemory } from '../hooks/useScrollMemory';
-import { formatHours, formatTime } from '../lib/format';
-import type { StatusKey } from '../lib/gameStatus';
 
-// HOME, "TONIGHT" (Fósforo, home.png): la pantalla de entrada.
+// HOME 2.0: EL TELEVISOR (Fósforo). Afterplay es una pantalla de fósforo en un
+// mueble y Home es el propio aparato, ya encendido:
 //
-//   · El juego en marcha o, sin sesión, el último jugado, con Play.
-//   · La semana: horas, sesiones y juegos, con una barra por día.
-//   · Los avisos que vivían en el rail (sesiones pendientes, claves).
-//   · Dos estanterías: lo que estás jugando y el Up next del Plan.
-//   · Coming soon: lo que el radar encontró de tus sagas, con cuenta atrás.
-//   · About you: un dato sobre ti al día, de lo que calcula Stats.
-//   · Memories (hace un año, una curiosidad, el último recap) junto a la
-//     racha y los últimos logros.
-//   · Lo último que terminaste.
+//   · El tubo: el canal sintonizado a pantalla, con su número y su nombre en
+//     el OSD, el reloj, y una frase que lee los números (en hora de reloj
+//     cuando puede) con sus acciones.
+//   · La guía de la noche: una fila por canal sobre la misma escala de tiempo.
+//   · El pie: la última sesión, las dos últimas semanas, la racha y el último
+//     logro.
 //
-// Lo vivo y lo que invita a jugar va arriba; lo que se recuerda, abajo.
-// Todo sale de datos que la app ya tenía (useGames, usePlannedGames, las
-// sesiones, el radar, los recaps, las curiosidades, los logros); no hay
-// cifras nuevas.
+// Qué canal existe y qué dice lo decide `buildTonight`
+// (shared/domain/home/tonight.ts), puro y con tests. Aquí: sintonizar
+// (clic en la guía, teclas 1-9 y flechas), la nieve entre canales, el modo
+// «Attract» y el canal que se recuerda al volver.
 
-const byLastPlayed = (a: GameListItem, b: GameListItem): number =>
-  (b.lastPlayedAt?.getTime() ?? -Infinity) - (a.lastPlayedAt?.getTime() ?? -Infinity);
+// El canal sintonizado sobrevive a salir de Home y volver, no al reinicio de
+// la app (memoria de sesión, como el scroll de las pantallas).
+let rememberedKind: ChannelKind | null = null;
 
-// Up next solo mira la marca del fijado (shared/planShelves): el resto de
-// lectores no intervienen en esa estantería.
-const UP_NEXT_READERS: PlanShelfReaders<PlannedGameListItem> = {
-  pinnedAt: (game) => game.planPinnedAt?.getTime() ?? null,
-  title: (game) => game.title,
-  unreleased: () => false,
-  releaseSortKey: () => 0,
-};
+const ATTRACT_IDLE_SECONDS = 60;
+const ATTRACT_STEP_MS = 12_000;
 
-// Entrada de pantalla: bloques con 40 ms de desfase, máximo ocho.
-const enter = (index: number): React.CSSProperties => ({
-  animationDelay: `${Math.min(index, 7) * 40}ms`,
-});
+// Ni teclas ni modo «Attract» con un diálogo (la paleta de Ctrl K incluida)
+// abierto. Estable, a nivel de módulo (useIdle la consulta en cada sondeo).
+const dialogOpen = (): boolean =>
+  document.querySelector('[role="dialog"], [role="alertdialog"], [data-slot="dialog-portal"]') !==
+  null;
+const attractBlocked = (): boolean => !document.hasFocus() || dialogOpen();
 
-const todayLabel = (now: number, timeFormat: '12h' | '24h'): string => {
-  const date = new Date(now);
-  const day = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  return `${day} · ${formatTime(date, timeFormat)}`;
-};
+const isTypingTarget = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 export const Home = (): React.JSX.Element => {
   const navigate = useNavigate();
-  const shell = useShell();
-  const { data: games = [], isLoading } = useGames();
-  const { data: planned = [] } = usePlannedGames();
-  const { thisDeviceId } = useDeviceContext();
-  const { data: timeFormat = '24h' } = useTimeFormat();
   const now = useNow(true, 15_000);
-  const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>('home');
+  const { data: timeFormat = '24h' } = useTimeFormat();
+  const { tonight, games, isLoading } = useTonight(now);
+  const reduced = useReducedMotion();
+  const { data: attract = true } = useHomeAttract();
+  const setAttract = useSetHomeAttract();
+  const dismissRadar = useDismissRadarGame();
+  const openStats = useOpenStatsChapter();
+  const { canvasRef, snowing, zap } = useSnow();
 
-  // El protagonista: la sesión de este PC, si no la de otro, y si no hay
-  // ninguna el último juego tocado.
-  const live = games.filter((game) => game.isLive);
-  const recent = games.filter((game) => game.lastPlayedAt !== null).sort(byLastPlayed);
-  const hero =
-    live.find((game) => !isLiveElsewhere(game, thisDeviceId)) ?? live[0] ?? recent[0] ?? null;
+  const { channels } = tonight;
+  const [selectedKind, setSelectedKind] = useState<ChannelKind | null>(() => rememberedKind);
+  const found = channels.findIndex((channel) => channel.kind === selectedKind);
+  const selectedIndex = found >= 0 ? found : 0;
+  const tuned = channels[selectedIndex] ?? null;
 
-  const toItem = (game: GameListItem, meta: string | null): ShelfItem => ({
-    key: String(game.id),
-    title: game.title,
-    coverUrl: game.coverUrl,
-    status: gameStatusKey(game),
-    meta,
-    onOpen: () => navigate(`/games/${game.id}`),
-  });
-  const hoursMeta = (game: GameListItem): string =>
-    game.totalHours > 0 ? formatHours(game.totalHours) : 'Not played';
+  // El Lucky dip, cuando ya giró: el juego en que aterrizó.
+  const [dipId, setDipId] = useState<string | null>(null);
+  const dipGame =
+    tuned?.kind === 'lucky-dip' && dipId !== null
+      ? (tuned.pool?.find((game) => game.id === dipId) ?? null)
+      : null;
+  const channel = tuned && dipGame ? landLuckyDip(tonight, tuned, dipGame) : tuned;
 
-  const seeInLibrary = (statuses: StatusKey[]): void => {
-    shell.updateLibrary({ search: '', filters: { ...shell.library.filters, statuses } });
-    navigate('/games');
+  const select = useCallback(
+    (index: number, instant = false): void => {
+      if (channels.length === 0) return;
+      const target = channels[(index + channels.length) % channels.length];
+      if (!target) return;
+      const apply = (): void => {
+        rememberedKind = target.kind;
+        setSelectedKind(target.kind);
+        setDipId(null);
+      };
+      if (instant) apply();
+      else zap(apply);
+    },
+    [channels, zap],
+  );
+
+  const tuneRandom = (): void => {
+    const pool = tuned?.pool ?? [];
+    const options = pool.filter((game) => game.id !== dipId);
+    const pick = options[Math.floor(Math.random() * options.length)];
+    if (!pick) return;
+    zap(() => setDipId(pick.id), DIP_ZAP_MS);
   };
 
-  const playing = games.filter((game) => gameStatusKey(game) === 'playing').sort(byLastPlayed);
-  // Sin nada en Playing, la primera estantería enseña lo último jugado: así
-  // Home no estrena un hueco vacío para quien acaba de terminar algo.
-  const firstShelf =
-    playing.length > 0
-      ? {
-          title: 'Playing',
-          sub: `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`,
-          items: playing.map((game) => toItem(game, hoursMeta(game))),
-          action: { label: 'See all', onClick: () => seeInLibrary(['playing']) },
+  const onAction = (action: TonightAction): void => {
+    switch (action.kind) {
+      case 'open-game':
+        navigate(`/games/${action.gameId}`);
+        return;
+      case 'open-plan':
+        navigate(`/plan/${action.plannedId}`);
+        return;
+      case 'see-plan':
+        navigate('/plan');
+        return;
+      case 'dismiss-radar':
+        dismissRadar.mutate(action.igdbId);
+        return;
+      case 'open-upcoming':
+        navigate('/plan?tab=upcoming');
+        return;
+      case 'read-month':
+        navigate(`/stats?view=journey&month=${action.scopeKey}`);
+        return;
+      case 'see-stats':
+        if (channel?.fact) openStats(channel.fact.link);
+        return;
+      case 'tune-random':
+      case 'tune-again':
+        tuneRandom();
+        return;
+      case 'play':
+        // Lo resuelve el propio botón (Tube), que lanza y abre la sesión.
+        return;
+    }
+  };
+
+  // Teclado: 1-9 sintoniza ese canal; las flechas, el anterior o el
+  // siguiente (cíclico). Nada si se escribe en un campo o hay un diálogo.
+  const selectRef = useRef({ select, selectedIndex, count: channels.length });
+  useEffect(() => {
+    selectRef.current = { select, selectedIndex, count: channels.length };
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target) || dialogOpen()) return;
+      const { select: tune, selectedIndex: current, count } = selectRef.current;
+      if (count === 0) return;
+      if (/^[1-9]$/.test(event.key)) {
+        const index = Number(event.key) - 1;
+        if (index < count) {
+          event.preventDefault();
+          tune(index);
         }
-      : {
-          title: 'Recently played',
-          sub: undefined,
-          items: recent.map((game) => toItem(game, hoursMeta(game))),
-          action: { label: 'Open library', onClick: () => seeInLibrary([]) },
-        };
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        tune(current + 1);
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        tune(current - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  const upNext = sortUpNext(planned, UP_NEXT_READERS).map((game, index): ShelfItem => ({
-    key: `plan-${game.id}`,
-    title: game.title,
-    coverUrl: game.coverUrl,
-    status: 'plan',
-    meta: game.hltbMain !== null && game.hltbMain > 0 ? `HLTB ${formatHours(game.hltbMain)}` : null,
-    rank: index + 1,
-    onOpen: () => navigate(`/plan/${game.id}`),
-  }));
+  // Modo «Attract»: tras un minuto sin tocar nada (con la ventana enfocada)
+  // el aparato surfea solo, un canal cada 12 s y sin entrar en el Lucky dip.
+  // Tocar cualquier cosa lo para donde esté. Ni con movimiento reducido ni
+  // con una sesión en marcha en este PC.
+  const liveHere = channels.some((item) => item.live !== null && !item.live.remote);
+  const surfable = channels.filter((item) => item.kind !== 'lucky-dip').length > 1;
+  const idle = useIdle(
+    ATTRACT_IDLE_SECONDS,
+    attract && !reduced && !liveHere && surfable,
+    attractBlocked,
+  );
+  useEffect(() => {
+    if (!idle) return;
+    const timer = window.setInterval(() => {
+      const { select: tune, selectedIndex: current, count } = selectRef.current;
+      let next = (current + 1) % count;
+      if (channels[next]?.kind === 'lucky-dip') next = (next + 1) % count;
+      tune(next);
+    }, ATTRACT_STEP_MS);
+    return () => window.clearInterval(timer);
+  }, [idle, channels]);
 
-  const beaten = games.filter((game) => gameStatusKey(game) === 'beaten').sort(byLastPlayed);
+  const emptyLibrary = !isLoading && games.length === 0;
 
   return (
-    <div ref={attachRef} onScroll={onScroll} className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1600px] flex-col gap-6 px-7 pt-5 pb-10">
-        <header
-          className="flex animate-screen-in flex-wrap items-baseline gap-x-4 gap-y-1"
-          style={enter(0)}
-        >
-          <h1 className="font-display text-page font-bold text-bone">Tonight</h1>
-          <span className="text-small text-dust">{todayLabel(now, timeFormat)}</span>
-        </header>
-
-        {!isLoading && games.length === 0 ? (
-          <div className="animate-screen-in py-6" style={enter(1)}>
-            <LibraryOnboarding />
-          </div>
-        ) : (
-          <>
+    <div className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
+      {emptyLibrary ? (
+        <div className="mx-auto w-full max-w-[1600px] animate-screen-in px-7 py-8">
+          <LibraryOnboarding />
+        </div>
+      ) : (
+        <>
+          <div className="flex-none px-5 pt-3 empty:hidden">
             <HomeNotices />
-
-            <div
-              className="grid animate-screen-in gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
-              style={enter(2)}
-            >
-              {hero ? <ContinueCard game={hero} /> : <NothingPlayedYet />}
-              <WeekPanel />
-            </div>
-
-            <div className="grid animate-screen-in gap-x-8 gap-y-7 xl:grid-cols-2" style={enter(3)}>
-              <Shelf
-                title={firstShelf.title}
-                sub={firstShelf.sub}
-                action={firstShelf.action}
-                items={firstShelf.items}
-                minWidth={124}
-                empty={<p className="text-small text-dust">Nothing played yet.</p>}
-              />
-              <Shelf
-                title="Up next"
-                sub="from your plan"
-                action={{ label: 'Open plan', onClick: () => navigate('/plan') }}
-                items={upNext}
-                minWidth={124}
-                empty={
-                  <p className="text-small text-dust">
-                    Pin games in your{' '}
-                    <button
-                      type="button"
-                      onClick={() => navigate('/plan')}
-                      className={textLinkClass}
-                    >
-                      Plan
-                    </button>{' '}
-                    to line them up here.
-                  </p>
-                }
-              />
-            </div>
-
-            <div className="animate-screen-in empty:hidden" style={enter(4)}>
-              <ComingSoonStrip />
-            </div>
-
-            {/* Un dato sobre ti al día, de Stats; sin muestra se pliega. */}
-            <div className="animate-screen-in empty:hidden" style={enter(5)}>
-              <AboutYouStrip />
-            </div>
-
-            {/* Flex y no rejilla: sin tarjetas de recuerdos (MemoriesPanel
-                devuelve null) la racha se queda con todo el ancho. */}
-            <div className="flex animate-screen-in flex-wrap gap-5" style={enter(6)}>
-              <div className="flex min-w-0 flex-[3_1_480px] flex-col empty:hidden">
-                <MemoriesPanel games={games} hero={hero} />
-              </div>
-              <div className="flex min-w-0 flex-[2_1_340px] flex-col">
-                <TrophyPanel games={games} />
-              </div>
-            </div>
-
-            {beaten.length > 0 && (
-              <div className="animate-screen-in" style={enter(7)}>
-                <Shelf
-                  title="Recently beaten"
-                  sub={`${beaten.length} in total`}
-                  action={{ label: 'See all', onClick: () => seeInLibrary(['beaten']) }}
-                  items={beaten.map((game) => toItem(game, hoursMeta(game)))}
-                  minWidth={112}
-                />
-              </div>
-            )}
-          </>
-        )}
-      </div>
+          </div>
+          <Tube
+            channel={channel}
+            now={now}
+            timeFormat={timeFormat}
+            attract={attract}
+            onToggleAttract={() => setAttract.mutate(!attract)}
+            onAction={onAction}
+            canvasRef={canvasRef}
+            snowing={snowing}
+          >
+            {!isLoading && channels.length === 0 && <NothingPlayedYet />}
+          </Tube>
+          {channels.length > 0 && (
+            <Guide
+              channels={channels}
+              guide={tonight.guide}
+              selectedIndex={selectedIndex}
+              timeFormat={timeFormat}
+              onSelect={(index) => select(index)}
+            />
+          )}
+          <Crawl footer={tonight.footer} />
+        </>
+      )}
     </div>
   );
 };
 
-// Hay juegos pero ninguno se ha jugado todavía: la tarjeta grande no tiene a
-// quién enseñar.
+// Hay juegos pero ninguno se ha jugado todavía y el Plan está vacío: el tubo
+// no tiene canal que enseñar.
 const NothingPlayedYet = (): React.JSX.Element => {
   const navigate = useNavigate();
   return (
-    <section className="flex min-h-65 flex-col justify-center rounded-md border border-line bg-panel px-7 py-6">
-      <h2 className="font-display text-title font-bold text-bone">Nothing played yet</h2>
-      <p className="mt-2 max-w-110 text-body text-dust">
+    <div className="max-w-[620px]">
+      <h2 className="font-display text-page font-bold text-bone">Nothing played yet</h2>
+      <p className="mt-2 max-w-110 text-body text-bone/80">
         Launch a game from its page and Afterplay starts timing it. It will show up here next time.
       </p>
       <div className="mt-4">
@@ -236,6 +244,6 @@ const NothingPlayedYet = (): React.JSX.Element => {
           Browse your library
         </button>
       </div>
-    </section>
+    </div>
   );
 };

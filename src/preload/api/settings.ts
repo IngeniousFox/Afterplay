@@ -21,6 +21,9 @@ export const settingsApi = {
   getLibraryCoverSize: (): Promise<number> => invoke('settings:getLibraryCoverSize'),
   setLibraryCoverSize: (size: number): Promise<void> =>
     invoke('settings:setLibraryCoverSize', size),
+  // Home: el modo «Attract».
+  getHomeAttract: (): Promise<boolean> => invoke('settings:getHomeAttract'),
+  setHomeAttract: (enabled: boolean): Promise<void> => invoke('settings:setHomeAttract', enabled),
   // Modo ambiente: minutos de inactividad antes de entrar, 0 = apagado.
   getAmbientIdleMinutes: (): Promise<number> => invoke('settings:getAmbientIdleMinutes'),
   setAmbientIdleMinutes: (minutes: number): Promise<void> =>

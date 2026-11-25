@@ -227,6 +227,7 @@ export const queryKeys = {
     recapVoice: ['settings', 'recapVoice'] as const,
     libraryCoverSize: ['settings', 'libraryCoverSize'] as const,
     ambientIdleMinutes: ['settings', 'ambientIdleMinutes'] as const,
+    homeAttract: ['settings', 'homeAttract'] as const,
     overlayEnabled: ['settings', 'overlayEnabled'] as const,
     overlayShortcut: ['settings', 'overlayShortcut'] as const,
     overlayShortcutStatus: ['settings', 'overlayShortcutStatus'] as const,
