@@ -98,7 +98,13 @@ export const A1SessionHourMap = ({
             ? `Measured time by weekday and hour. Busiest: ${peakLabel(peak)}.`
             : 'Measured time by weekday and hour.'
         }
-        describeCell={(seconds) => formatHours(seconds / 3600)}
+        describeCell={(seconds) => ({
+          value: formatHours(seconds / 3600),
+          detail:
+            seconds > 0 && grid.totalSeconds > 0
+              ? `${formatShare(seconds / grid.totalSeconds)} of the measured time`
+              : 'Nothing measured in this hour',
+        })}
         size={feature ? 'lg' : 'md'}
       />
       <p className="mt-3 text-small text-dust">

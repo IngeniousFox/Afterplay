@@ -230,7 +230,10 @@ test.describe('Backlog debt and game age readability', () => {
       const newEra = age.getByRole('button', { name: /New releases/ });
       await newEra.focus();
       await expect(newEra).toHaveAttribute('aria-pressed', 'true');
-      await expect(age.locator('.afterplay-age-core > strong')).toHaveText('2%');
+      // El foco señala como el ratón: la era va en la ficha flotante y el
+      // centro sigue diciendo la era más grande.
+      await expect(age.locator('[data-chart-tip]')).toContainText('2%');
+      await expect(age.locator('.afterplay-age-core > strong')).toHaveText('43%');
       const arcs = await readArcs(age);
       expectSeparateSectors(arcs);
       const smallest = arcs.find((arc) => arc.key === 'new')!;

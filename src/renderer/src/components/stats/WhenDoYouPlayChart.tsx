@@ -19,6 +19,7 @@ type WhenDoYouPlayChartProps = {
 // Lunes primero, como el heatmap (SPEC: etiquetas Mon/Wed/Fri) — getDay()
 // de JS empieza en domingo, de ahí el (getDay()+6)%7 de abajo.
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 // ¿Qué días de la semana juegas? — 7 barras con las horas totales por día,
 // mismas reglas de datos que el heatmap y Hours per month: solo sesiones
@@ -34,7 +35,11 @@ export const WhenDoYouPlayChart = ({
   const bars = useMemo(() => {
     const secondsByDay = secondsByWeekdayOf(stats, year);
 
-    return DAY_LABELS.map((label, index) => ({ label, value: secondsByDay[index] }));
+    return DAY_LABELS.map((label, index) => ({
+      label,
+      title: `${DAY_NAMES[index]}s`,
+      value: secondsByDay[index],
+    }));
   }, [stats, year]);
 
   return (

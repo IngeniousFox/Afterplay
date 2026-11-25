@@ -299,9 +299,12 @@ test.describe('Stats de escritorio', () => {
       await expect(sessionLength.getByText('2h 30m', { exact: true })).toBeVisible();
 
       const longSessions = sessionLength.getByRole('group', { name: /2–4h, 4 sessions/ });
+      const focusLine = await sessionLength.locator('.afterplay-session-focus').textContent();
       await longSessions.hover();
-      await expect(sessionLength.locator('.afterplay-session-focus')).toContainText('Inspecting');
-      await expect(sessionLength.locator('.afterplay-session-focus')).toContainText('2–4h');
+      // El hover común de Stats: el tramo va en una ficha flotante y la línea
+      // de lectura de encima no cambia (si cambiara, movería la gráfica).
+      await expect(sessionLength.locator('[data-chart-tip]')).toContainText('2–4h sessions');
+      await expect(sessionLength.locator('.afterplay-session-focus')).toHaveText(focusLine ?? '');
       await expect(longSessions).toHaveClass(/is-active/);
 
       const geometry = await sessionLength.evaluate((card) => {

@@ -1,7 +1,9 @@
 import { cn } from '../../lib/utils';
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { chartGroup, drawLine, spinIn, useInView } from '../fx/chart';
 import { formatHours, pluralize } from '../../lib/format';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, hoverDim, pointerIn } from './kit/chartHoverMath';
 import { StatCard } from './StatCard';
 import { StatCardEmpty } from './StatCardEmpty';
 import type { Year } from './YearPicker';
@@ -69,12 +71,28 @@ const BUCKETS: Bucket[] = [
 // títulos, deciden el tamaño de cada era.
 export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.Element => {
   const referenceYear = year === 'all' ? new Date().getFullYear() : year;
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  // La era señalada (anillo o fila) y dónde va su ficha, en px del escenario.
+  const [hover, setHover] = useState<{
+    key: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const orbitRef = useRef<HTMLDivElement | null>(null);
   // Al entrar en vista la donut gira hasta su sitio (spinIn) mientras una
   // máscara la va rellenando en el sentido de las agujas del reloj. La
   // máscara no toca los arcos: su dash (lo que leen los e2e) no cambia.
   const { observe, inView } = useInView();
   const fillMaskId = `afterplay-age-fill-${useId().replace(/:/g, '')}`;
+  const measureOrbit = useCallback(
+    (node: HTMLDivElement | null) => {
+      orbitRef.current = node;
+      return observe(node);
+    },
+    [observe],
+  );
 
   const { slices, biggest, totalHours, unknownCount, datedCount } = useMemo(() => {
     const played = entries.filter((entry) => entry.hours > 0);
@@ -112,9 +130,54 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
     };
   }, [entries, referenceYear]);
 
-  const active = slices.find((slice) => slice.key === hoveredKey) ?? biggest;
-  const activePercent = Math.round(active.fraction * 100);
+  const hoveredKey = hover?.key ?? null;
+  const hovered = slices.find((slice) => slice.key === hoveredKey);
+  const active = hovered ?? biggest;
+  // El centro y la línea de abajo dicen SIEMPRE la era más grande (el dato
+  // en reposo): si cambiaran al señalar, la línea cambiaría de alto y movería
+  // la tarjeta. La era señalada va en la ficha flotante.
+  const biggestPercent = Math.round(biggest.fraction * 100);
   const visibleSlices = slices.filter((slice) => slice.fraction > 0);
+
+  // La ficha, junto al punto medio del arco de la era (px del escenario).
+  const show = (key: string): void => {
+    const stage = stageRef.current?.getBoundingClientRect();
+    const orbit = orbitRef.current?.getBoundingClientRect();
+    const slice = slices.find((candidate) => candidate.key === key);
+    if (!stage || !orbit || !slice) return;
+    const angle = (slice.offset + slice.fraction / 2) * 2 * Math.PI;
+    setHover({
+      key,
+      x: orbit.left - stage.left + CENTER + RADIUS * Math.sin(angle),
+      y: orbit.top - stage.top + CENTER - RADIUS * Math.cos(angle),
+      width: stage.width,
+      height: stage.height,
+    });
+  };
+  // Sobre el anillo, la era del ángulo del puntero (el hueco del centro no
+  // señala nada).
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const pointer = pointerIn(event);
+    const dx = pointer.x - CENTER;
+    const dy = pointer.y - CENTER;
+    if (Math.hypot(dx, dy) < RADIUS - STROKE) {
+      if (hover) setHover(null);
+      return;
+    }
+    const turn = (((Math.atan2(dx, -dy) / (2 * Math.PI)) % 1) + 1) % 1;
+    const slice =
+      visibleSlices.find((candidate) => turn < candidate.offset + candidate.fraction) ??
+      visibleSlices[visibleSlices.length - 1];
+    if (slice && slice.key !== hover?.key) show(slice.key);
+  };
+  const tip = hover
+    ? chartTipPosition(hover.x, hover.y, {
+        left: 0,
+        right: hover.width,
+        top: 0,
+        bottom: hover.height,
+      })
+    : null;
 
   return (
     <StatCard className="afterplay-age-card relative flex h-full flex-col overflow-hidden">
@@ -146,14 +209,16 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
           </div>
         ) : (
           <div className="afterplay-age-stage mt-3 flex flex-1 flex-col">
-            <div className="flex flex-wrap items-center gap-6">
+            <div ref={stageRef} className="relative flex flex-wrap items-center gap-6">
               <div
-                ref={observe}
+                ref={measureOrbit}
                 data-inview={inView || undefined}
                 className={cn(
                   'afterplay-age-orbit-wrap relative mx-auto size-59 flex-none',
                   chartGroup,
                 )}
+                onMouseMove={pick}
+                onMouseLeave={() => setHover(null)}
               >
                 <svg
                   className={cn('afterplay-age-orbit relative z-1 block overflow-visible', spinIn)}
@@ -161,7 +226,7 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                   height={SIZE}
                   viewBox={`0 0 ${SIZE} ${SIZE}`}
                   role="img"
-                  aria-label={`Game age distribution. ${active.label}: ${activePercent}%`}
+                  aria-label={`Game age distribution. ${biggest.label}: ${biggestPercent}%`}
                 >
                   <circle
                     cx={CENTER}
@@ -210,15 +275,14 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                           strokeDashoffset={dashOffset}
                           strokeLinecap="butt"
                           className={cn(
-                            'afterplay-age-slice cursor-pointer',
-                            'transition-[stroke-width,filter] duration-200 hover:brightness-110',
-                            // Bloom en el sector señalado.
+                            'afterplay-age-slice',
+                            'transition-[stroke-width,filter,opacity] duration-200',
+                            // Bloom en el sector activo; con otro señalado, se apaga.
                             isActive && '[filter:drop-shadow(0_0_6px_rgb(255_179_71/0.45))]',
+                            hoveredKey !== null && !isActive && hoverDim,
                             'motion-reduce:transition-none',
                           )}
                           data-age-slice={slice.key}
-                          onMouseEnter={() => setHoveredKey(slice.key)}
-                          onMouseLeave={() => setHoveredKey(null)}
                         />
                       );
                     })}
@@ -228,9 +292,9 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                 <div className="afterplay-age-core pointer-events-none absolute top-1/2 left-1/2 z-2 flex size-29.5 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full">
                   <span className="text-micro text-dust">Share of time</span>
                   <strong className="font-display text-[40px] leading-none font-bold text-bone tabular-nums">
-                    {activePercent}%
+                    {biggestPercent}%
                   </strong>
-                  <small className="mt-0.5 text-micro text-dust">{active.shortLabel}</small>
+                  <small className="mt-0.5 text-micro text-dust">{biggest.shortLabel}</small>
                 </div>
               </div>
 
@@ -249,10 +313,10 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                       )}
                       data-active={isActive ? 'true' : 'false'}
                       aria-pressed={isActive}
-                      onMouseEnter={() => setHoveredKey(slice.key)}
-                      onMouseLeave={() => setHoveredKey(null)}
-                      onFocus={() => setHoveredKey(slice.key)}
-                      onBlur={() => setHoveredKey(null)}
+                      onMouseEnter={() => show(slice.key)}
+                      onMouseLeave={() => setHover(null)}
+                      onFocus={() => show(slice.key)}
+                      onBlur={() => setHover(null)}
                     >
                       <span
                         className="afterplay-age-era-stripe size-3 rounded-[2px]"
@@ -276,15 +340,25 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                   );
                 })}
               </div>
+              {hover && tip && hovered && hovered.fraction > 0 && (
+                <ChartTip left={tip.left} top={tip.top}>
+                  <ChartTipBody
+                    title={`Games ${hovered.description(referenceYear)}`}
+                    value={`${Math.round(hovered.fraction * 100)}%`}
+                    unit=" of the time"
+                    detail={`${formatHours(hovered.hours)} · ${pluralize(hovered.gameCount, 'game')}`}
+                  />
+                </ChartTip>
+              )}
             </div>
 
             <div className="afterplay-age-focus mt-auto border-t border-line pt-3">
               <div>
-                <span className="block text-micro text-dust">Active era</span>
-                <strong className="block text-body font-semibold text-bone">{active.label}</strong>
+                <span className="block text-micro text-dust">Biggest era</span>
+                <strong className="block text-body font-semibold text-bone">{biggest.label}</strong>
                 <p className="text-small text-dust">
-                  {activePercent}% of your {year === 'all' ? 'all-time' : year} hours went to games{' '}
-                  {active.description(referenceYear)}.
+                  {biggestPercent}% of your {year === 'all' ? 'all-time' : year} hours went to games{' '}
+                  {biggest.description(referenceYear)}.
                 </p>
               </div>
             </div>

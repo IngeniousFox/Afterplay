@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { chartGroup, growX, growY, useInView } from '../../fx/chart';
 import { focusRingInset } from '../../shell/controls';
+import { columnCenters } from '../chartHoverPlace';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 
 // LAS FILAS DE BARRAS de las tarjetas de «What you played» (B1, F2, D3):
 // rótulo, pista con su barra (crece al entrar en vista) y cifra. Con
@@ -132,6 +136,7 @@ export const StackedYears = ({
   columns,
   label,
   formatTotal,
+  formatSegment = formatTotal,
 }: {
   columns: readonly {
     year: number;
@@ -139,14 +144,39 @@ export const StackedYears = ({
   }[];
   label: string;
   formatTotal: (value: number) => string;
+  /** Cada tramo en el detalle de la ficha (por defecto, como el total). */
+  formatSegment?: (value: number) => string;
 }): React.JSX.Element => {
   const { observe, inView } = useInView();
+  // El hover común de Stats (kit/chartHover): el año más cercano al puntero
+  // (toda su franja) se enciende, el resto se apaga y su reparto va en una
+  // ficha flotante.
+  const [hovered, setHovered] = useState<{
+    index: number;
+    centers: number[];
+    width: number;
+    height: number;
+  } | null>(null);
   const totals = columns.map((column) =>
     column.segments.reduce((sum, segment) => sum + segment.value, 0),
   );
   const max = Math.max(1, ...totals);
+  const heightOf = (index: number): number => Math.max(2, (totals[index] / max) * 100);
   // Con muchos años, el rótulo va abreviado («’19»).
   const short = columns.length > 9;
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const centers = columnCenters(event.currentTarget, '[data-year-column]');
+    const index = nearestIndex(centers, pointerIn(event).x);
+    const box = event.currentTarget.getBoundingClientRect();
+    setHovered((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === box.width
+          ? current
+          : { index, centers, width: box.width, height: box.height },
+    );
+  };
+  const hoveredColumn = hovered ? columns[hovered.index] : undefined;
   return (
     <div role="group" aria-label={label}>
       <div
@@ -156,24 +186,32 @@ export const StackedYears = ({
           'relative flex h-32 items-end gap-1.5 border-b border-line-strong',
           chartGroup,
         )}
+        onMouseMove={pick}
+        onMouseLeave={() => setHovered(null)}
       >
         {columns.map((column, index) => (
           <div
             key={column.year}
+            data-year-column
             role="img"
             aria-label={`${column.year}: ${formatTotal(totals[index])}, ${column.segments
               .filter((segment) => segment.value > 0)
               .map((segment) => `${segment.label} ${formatTotal(segment.value)}`)
               .join(', ')}`}
-            className="flex h-full min-w-0 flex-1 flex-col justify-end"
+            className={cn(
+              'flex h-full min-w-0 flex-1 flex-col justify-end transition-opacity duration-150 motion-reduce:transition-none',
+              hovered && hovered.index !== index && hoverDim,
+            )}
           >
             <div
               className={cn(
                 'mx-auto flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-[2px]',
                 growY,
+                hovered?.index === index &&
+                  'shadow-[0_0_0_1.5px_var(--color-phosphor),0_0_12px_rgb(255_179_71/0.35)]',
               )}
               style={{
-                height: `${Math.max(2, (totals[index] / max) * 100)}%`,
+                height: `${heightOf(index)}%`,
                 animationDelay: `${index * 40}ms`,
               }}
             >
@@ -189,6 +227,26 @@ export const StackedYears = ({
             </div>
           </div>
         ))}
+        {hovered && hoveredColumn && (
+          <ChartTip
+            {...chartTipPosition(
+              hovered.centers[hovered.index] ?? 0,
+              hovered.height * (1 - heightOf(hovered.index) / 100),
+              { left: 0, right: hovered.width, top: 0, bottom: hovered.height },
+            )}
+          >
+            <ChartTipBody
+              title={String(hoveredColumn.year)}
+              value={formatTotal(totals[hovered.index] ?? 0)}
+              detail={
+                hoveredColumn.segments
+                  .filter((segment) => segment.value > 0)
+                  .map((segment) => `${segment.label} ${formatSegment(segment.value)}`)
+                  .join(' · ') || 'Nothing that year'
+              }
+            />
+          </ChartTip>
+        )}
       </div>
       <div className="mt-1.5 flex gap-1.5" aria-hidden>
         {columns.map((column) => (

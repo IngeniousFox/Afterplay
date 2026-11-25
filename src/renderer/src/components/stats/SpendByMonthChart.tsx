@@ -37,6 +37,7 @@ export const SpendByMonthChart = ({
         label: String(first + index)
           .slice(-2)
           .padStart(3, "'"),
+        title: String(first + index),
         value: byYear.get(first + index) ?? 0,
       }));
       return { bars, totalAmount: bars.reduce((sum, bar) => sum + bar.value, 0) };
@@ -49,6 +50,7 @@ export const SpendByMonthChart = ({
     }
     const bars = twelveMonthWindow(year).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
+      title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       value: amountByKey.get(monthKey(date)) ?? 0,
     }));
     return { bars, totalAmount: bars.reduce((sum, bar) => sum + bar.value, 0) };
@@ -67,6 +69,7 @@ export const SpendByMonthChart = ({
       bars={bars}
       formatValue={formatMoney}
       accent="var(--color-tube)"
+      tone="tube"
     />
   );
 };

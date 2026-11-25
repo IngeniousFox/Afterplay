@@ -3,10 +3,10 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, DAY_MS, startOfDay, startOfDayMs } from '../../lib/dateMath';
 import { formatElapsed, formatHours, formatTime, pluralize } from '../../lib/format';
 import { isMeasuredSession } from '../../../../shared/domain/sessionMeasure';
-import { floatingPanelClass } from '../../lib/styles';
 import { useTimeFormat } from '../../hooks/settings';
 import { chartGroup, chartPaused, useInView } from '../fx/chart';
-import { tooltipPopClass } from './chartMotion';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, pointerIn } from './kit/chartHoverMath';
 import { ChartHeading, StatCard } from './StatCard';
 
 type HeatmapSession = {
@@ -55,7 +55,12 @@ const DAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', ''];
 // de fósforo barre la rejilla de izquierda a derecha al mismo paso. Solo
 // opacidad en las celdas (371 nodos): nada de filtros ni sombras por celda.
 const HEAT_STEP_MS = 12;
-const heatCellClass = `afterplay-heat-cell rounded-[2px] animate-[afterplay-heat-on_380ms_var(--ease-out)_backwards] ${chartPaused}`;
+// Con un día señalado, el resto se apaga (hoverDim) desde el contenedor.
+const heatCellClass = `afterplay-heat-cell rounded-[2px] animate-[afterplay-heat-on_380ms_var(--ease-out)_backwards] transition-opacity duration-150 group-data-[hovering]/heat:opacity-30 motion-reduce:transition-none ${chartPaused}`;
+// La ficha: la cabecera habitual y hasta dos sesiones del día debajo.
+const TIP_WIDTH = 248;
+const TIP_SESSIONS = 2;
+const tipHeightFor = (rows: number): number => 80 + (rows > 0 ? 9 + rows * 18 : 0);
 
 // Lunes de la semana de `date` — semanas empiezan en lunes (SPEC: etiquetas
 // Mon/Wed/Fri), a diferencia de getDay() de JS que empieza en domingo.
@@ -85,15 +90,16 @@ export const ActivityHeatmap = ({
   // desbordaba la tarjeta.
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  // Celda bajo el ratón + dónde anclar su tooltip (coordenadas relativas al
-  // contenedor de la rejilla, calculadas al entrar en la celda). `x` va
-  // acotado para que el tooltip no se salga de la tarjeta; `cellLeft`/`y` son
-  // la esquina REAL de la celda, que es lo que necesita el aro de resalte.
+  // El día señalado (el hover común de Stats, kit/chartHover): la celda más
+  // cercana al puntero, con su esquina y su nivel en px del contenedor. Las
+  // demás se apagan desde el contenedor (data-hovering), sin volver a crear
+  // las 371 celdas (ver el comentario de `grid`).
   const [hovered, setHovered] = useState<{
     dayMs: number;
-    x: number;
-    y: number;
+    level: number;
     cellLeft: number;
+    cellTop: number;
+    gridBottom: number;
   } | null>(null);
   const { data: timeFormat = '24h' } = useTimeFormat();
   // La primera vez que la tarjeta entra en vista (fx/chart); no se repite.
@@ -235,6 +241,41 @@ export const ActivityHeatmap = ({
       ? Math.max(4, (containerWidth - DAY_LABEL_WIDTH_PX - weeks * GAP_PX) / weeks)
       : 0;
 
+  // La celda más cercana al puntero, sacada de la geometría de la rejilla
+  // (la primera celda y el paso), sin un manejador por celda: así no hay
+  // parpadeo al cruzar el hueco de 3 px entre dos días. Solo días reales del
+  // rango: el futuro y los restos de diciembre anterior no cuentan nada.
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const container = event.currentTarget;
+    const first = container.querySelector('.afterplay-heat-cell');
+    if (!first || cellPx <= 0) return;
+    const box = container.getBoundingClientRect();
+    const firstBox = first.getBoundingClientRect();
+    const left = firstBox.left - box.left;
+    const top = firstBox.top - box.top;
+    const step = cellPx + GAP_PX;
+    const pointer = pointerIn(event);
+    const column = Math.floor((pointer.x - left + GAP_PX / 2) / step);
+    const row = Math.floor((pointer.y - top + GAP_PX / 2) / step);
+    const cell =
+      column >= 0 && column < weeks && row >= 0 && row < 7 ? cells[column * 7 + row] : undefined;
+    if (!cell?.inRange) {
+      setHovered(null);
+      return;
+    }
+    setHovered((current) =>
+      current?.dayMs === cell.dayMs
+        ? current
+        : {
+            dayMs: cell.dayMs,
+            level: cell.level,
+            cellLeft: left + column * step,
+            cellTop: top + row * step,
+            gridBottom: top + 7 * step - GAP_PX,
+          },
+    );
+  };
+
   // La rejilla, FUERA del JSX de abajo y sin mirar `hovered` ni una vez.
   //
   // Esta separación es la optimización, no el orden: el compilador de React
@@ -294,33 +335,6 @@ export const ActivityHeatmap = ({
               background: LEVEL_COLORS[cell.level],
               animationDelay: `${(Math.floor(index / 7) + (index % 7)) * HEAT_STEP_MS}ms`,
             }}
-            // Solo días reales del rango — el futuro y los restos de
-            // diciembre anterior no tienen nada que contar.
-            onMouseEnter={
-              cell.inRange
-                ? (event) => {
-                    const container = containerRef.current;
-                    if (!container) return;
-                    const cellRect = event.currentTarget.getBoundingClientRect();
-                    const containerRect = container.getBoundingClientRect();
-                    const cellLeft = cellRect.left - containerRect.left;
-                    // Anclado al centro-arriba de la celda, con la X
-                    // acotada para que el tooltip no se salga de la
-                    // tarjeta en las columnas de los extremos.
-                    const x = Math.min(
-                      Math.max(cellLeft + cellRect.width / 2, 110),
-                      containerRect.width - 110,
-                    );
-                    setHovered({
-                      dayMs: cell.dayMs,
-                      x,
-                      y: cellRect.top - containerRect.top,
-                      cellLeft,
-                    });
-                  }
-                : undefined
-            }
-            onMouseLeave={cell.inRange ? () => setHovered(null) : undefined}
           />
         ))}
       </div>
@@ -349,7 +363,10 @@ export const ActivityHeatmap = ({
       <div
         ref={measureAndObserve}
         data-inview={inView || undefined}
-        className={cn('relative', chartGroup)}
+        data-hovering={hovered ? '' : undefined}
+        className={cn('group/heat relative', chartGroup)}
+        onMouseMove={pick}
+        onMouseLeave={() => setHovered(null)}
       >
         {cellPx > 0 && (
           <>
@@ -379,20 +396,21 @@ export const ActivityHeatmap = ({
                 desincronizaban fila a fila según avanzaba hacia abajo. */}
             {grid}
 
-            {/* El aro de la celda señalada, superpuesto en vez de dentro de
-                la celda: mismo dibujo (box-shadow de 1,5 px sobre el hueco
-                vacío de la rejilla) sin meter `hovered` en el bloque de las
-                371 celdas — ver el comentario de `grid` arriba. */}
+            {/* La celda señalada, superpuesta en vez de dentro de la celda
+                (sin meter `hovered` en el bloque de las 371 celdas, ver
+                `grid` arriba): su color a plena luz, con aro de fósforo,
+                sobre las demás apagadas. */}
             {hovered && (
               <div
                 aria-hidden
                 className="pointer-events-none absolute rounded-[2px]"
                 style={{
                   left: hovered.cellLeft,
-                  top: hovered.y,
+                  top: hovered.cellTop,
                   width: cellPx,
                   height: cellPx,
-                  boxShadow: '0 0 0 2px var(--color-bone)',
+                  background: LEVEL_COLORS[hovered.level],
+                  boxShadow: '0 0 0 2px var(--color-phosphor), 0 0 8px var(--color-phosphor)',
                 }}
               />
             )}
@@ -401,44 +419,45 @@ export const ActivityHeatmap = ({
               (() => {
                 const daySessions = sessionsByDay.get(hovered.dayMs) ?? [];
                 const totalSeconds = secondsByDay.get(hovered.dayMs) ?? 0;
-                const shown = daySessions.slice(0, 6);
+                const shown = daySessions.slice(0, TIP_SESSIONS);
                 const hiddenCount = daySessions.length - shown.length;
+                const height = tipHeightFor(shown.length);
+                const position = chartTipPosition(
+                  hovered.cellLeft + cellPx / 2,
+                  hovered.cellTop + cellPx / 2,
+                  { left: 0, right: containerWidth, top: 0, bottom: hovered.gridBottom },
+                  { width: TIP_WIDTH, height },
+                );
                 const dateLabel = new Date(hovered.dayMs).toLocaleDateString('en-US', {
                   weekday: 'short',
                   month: 'short',
                   day: 'numeric',
                 });
                 return (
-                  <div
-                    className={cn(
-                      'pointer-events-none absolute z-10 w-60 origin-bottom rounded-md border px-3.5 py-3',
-                      floatingPanelClass,
-                      tooltipPopClass,
-                    )}
-                    style={{
-                      left: hovered.x,
-                      top: hovered.y - 9,
-                      translate: '-50% -100%',
-                    }}
+                  <ChartTip
+                    left={position.left}
+                    top={position.top}
+                    width={TIP_WIDTH}
+                    minHeight={height}
+                    className="flex-col items-stretch justify-center gap-2"
                   >
-                    <span className="block text-small font-semibold text-bone">{dateLabel}</span>
-                    {totalSeconds > 0 && (
-                      <span className="mt-1 block font-display text-[30px] leading-none font-bold text-phosphor tabular-nums">
-                        {formatHours(totalSeconds / 3600)}
-                      </span>
-                    )}
-                    {daySessions.length > 0 && (
-                      <span className="mt-1 block text-micro text-dust">
-                        {pluralize(daySessions.length, 'session')}
-                      </span>
-                    )}
-
-                    {daySessions.length === 0 ? (
-                      <div className="mt-1 text-micro text-dust">No sessions</div>
-                    ) : (
-                      <div className="mt-2 flex flex-col gap-1 border-t border-line pt-2">
+                    <div className="flex items-center gap-3">
+                      <ChartTipBody
+                        title={dateLabel}
+                        value={totalSeconds > 0 ? formatHours(totalSeconds / 3600) : '0h'}
+                        detail={
+                          daySessions.length === 0
+                            ? 'No sessions'
+                            : hiddenCount > 0
+                              ? `${pluralize(daySessions.length, 'session')}, the first ${shown.length}:`
+                              : pluralize(daySessions.length, 'session')
+                        }
+                      />
+                    </div>
+                    {shown.length > 0 && (
+                      <div className="flex flex-col gap-0.5 border-t border-line pt-2">
                         {shown.map((session, index) => (
-                          <div key={index} className="flex items-center gap-1.75 text-micro">
+                          <div key={index} className="flex h-4 items-center gap-1.75 text-micro">
                             <span className="h-1.5 w-1.5 flex-none rounded-full bg-phosphor" />
                             <span className="flex-none text-dust tabular-nums">
                               {formatTime(session.startedAt, timeFormat)}
@@ -451,18 +470,13 @@ export const ActivityHeatmap = ({
                               )}
                             </span>
                             {session.gameTitle && (
-                              <span className="truncate text-dust">— {session.gameTitle}</span>
+                              <span className="truncate text-dust">{session.gameTitle}</span>
                             )}
                           </div>
                         ))}
-                        {hiddenCount > 0 && (
-                          <div className="text-micro text-dust">
-                            +{pluralize(hiddenCount, 'more session')}
-                          </div>
-                        )}
                       </div>
                     )}
-                  </div>
+                  </ChartTip>
                 );
               })()}
           </>
