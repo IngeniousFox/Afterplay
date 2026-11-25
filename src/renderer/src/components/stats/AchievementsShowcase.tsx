@@ -1,6 +1,6 @@
 import { cn } from '../../lib/utils';
 import { ChevronRight, Crown, Medal, Sparkles, Target, Trophy } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useRef, useState } from 'react';
 import type { AchievementsOverview, TimeFormat } from '../../../../shared/types';
 import { useAchievementsOverview } from '../../hooks/achievements';
 import { useTimeFormat } from '../../hooks/settings';
@@ -29,6 +29,9 @@ const rarityAccent = (percent: number | null): string =>
 import { formatByPrecision } from '../../lib/format';
 import { floatingPanelClass } from '../../lib/styles';
 import { GameCover } from '../GameCover';
+import { columnCenters } from './chartHoverPlace';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 import { StatsPager } from './StatsPager';
 import { usePagedYear } from './usePagedYear';
 import type { GameId } from '../../../../shared/entityIds';
@@ -70,6 +73,31 @@ const PERFECT_PER_PAGE = 8;
 const MONTH_BAR_AREA = 104;
 const MONTH_LABEL_SPACE = 18;
 
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** «12 common · 3 rare · 1 ultra», sin los cubos a cero salvo el común. */
+const rarityBreakdown = (entry: { total: number; rare: number; ultra: number }): string =>
+  [
+    `${entry.total - entry.rare - entry.ultra} common`,
+    entry.rare > 0 ? `${entry.rare} rare` : null,
+    entry.ultra > 0 ? `${entry.ultra} ultra` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 const RarityMonthChart = ({
   months,
   year,
@@ -79,51 +107,71 @@ const RarityMonthChart = ({
   year: number;
   yearTotal: number;
 }): React.JSX.Element => {
-  const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
+  // El hover común de Stats (kit/chartHover): el mes más cercano al puntero
+  // (toda su franja) se enciende, el resto se apaga y su desglose va en una
+  // ficha flotante. La cabecera es FIJA: antes cambiaba al desglose del mes.
+  const [hover, setHover] = useState<{ index: number; centers: number[]; width: number } | null>(
+    null,
+  );
+  const hoveredMonth = hover?.index ?? null;
   const maxTotal = Math.max(0, ...months.map((month) => month.total));
   const peakMonth = maxTotal > 0 ? months.findIndex((month) => month.total === maxTotal) : -1;
-  const hovered = hoveredMonth !== null ? months[hoveredMonth] : null;
+  const barPxOf = (total: number): number =>
+    maxTotal > 0 && total > 0
+      ? Math.max(5, (total / maxTotal) * (MONTH_BAR_AREA - MONTH_LABEL_SPACE))
+      : 0;
+
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const centers = columnCenters(event.currentTarget, '[data-month]');
+    const index = nearestIndex(centers, pointerIn(event).x);
+    const width = event.currentTarget.getBoundingClientRect().width;
+    setHover((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === width
+          ? current
+          : { index, centers, width },
+    );
+  };
+  const hovered = hover ? months[hover.index] : undefined;
+  const tip =
+    hover && hovered
+      ? chartTipPosition(hover.centers[hover.index] ?? 0, MONTH_BAR_AREA - barPxOf(hovered.total), {
+          left: 0,
+          right: hover.width,
+          top: 0,
+          bottom: MONTH_BAR_AREA,
+        })
+      : null;
 
   return (
     <div className={`${CARD_CLASS} flex h-full flex-col`} data-testid="achievement-month-card">
       <div className="flex items-baseline justify-between gap-3">
         <div className="text-[16px] leading-tight font-semibold text-bone">Unlocks by month</div>
-        {/* Con un mes bajo el ratón, la cabecera es SU detalle con los
-            colores de cada cubo; si no, el total del año. */}
-        {hovered && hovered.total > 0 ? (
-          <div className="text-micro font-semibold tabular-nums">
-            <span className="text-bone">
-              {MONTH_LABELS[hovered.month]} · {hovered.total}
-            </span>
-            {hovered.rare > 0 && <span style={{ color: RARE_COLOR }}> · {hovered.rare} rare</span>}
-            {hovered.ultra > 0 && (
-              <span style={{ color: ULTRA_COLOR }}> · {hovered.ultra} ultra</span>
-            )}
-          </div>
-        ) : (
-          <div className="text-micro font-semibold text-dust tabular-nums">
-            {yearTotal} in {year}
-          </div>
-        )}
+        <div className="text-micro font-semibold text-dust tabular-nums">
+          {yearTotal} in {year}
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col justify-center">
-        <div className="mt-3.5 flex flex-none items-end gap-1.5" style={{ height: MONTH_BAR_AREA }}>
+        <div
+          className="afterplay-month-stage relative mt-3.5 flex flex-none items-end gap-1.5"
+          style={{ height: MONTH_BAR_AREA }}
+          onMouseMove={pick}
+          onMouseLeave={() => setHover(null)}
+        >
           {months.map((entry, index) => {
             const isHovered = hoveredMonth === index;
-            const barPx =
-              maxTotal > 0 && entry.total > 0
-                ? Math.max(5, (entry.total / maxTotal) * (MONTH_BAR_AREA - MONTH_LABEL_SPACE))
-                : 0;
-            const showLabel = entry.total > 0 && (isHovered || index === peakMonth);
+            const barPx = barPxOf(entry.total);
+            // La cifra del pico, en reposo; al señalar la dice la ficha.
+            const showLabel = entry.total > 0 && hoveredMonth === null && index === peakMonth;
             const segmentPx = (count: number): number =>
               entry.total > 0 ? (count / entry.total) * barPx : 0;
 
             return (
               <div
                 key={entry.month}
-                onMouseEnter={() => setHoveredMonth(index)}
-                onMouseLeave={() => setHoveredMonth(null)}
+                data-month
                 className="relative flex h-full flex-1 items-end justify-center"
               >
                 {/* La pista de fondo, tenue — presencia del mes vacío sin
@@ -138,10 +186,7 @@ const RarityMonthChart = ({
                 {showLabel && (
                   <span
                     className="absolute left-1/2 -translate-x-1/2 text-micro font-bold whitespace-nowrap tabular-nums"
-                    style={{
-                      bottom: barPx + 4,
-                      color: isHovered ? 'var(--color-bone)' : ACCENT,
-                    }}
+                    style={{ bottom: barPx + 4, color: ACCENT }}
                   >
                     {entry.total}
                   </span>
@@ -151,14 +196,16 @@ const RarityMonthChart = ({
                   perfil de rareza de la vitrina. */}
                 {barPx > 0 && (
                   <div
-                    className="relative flex w-full max-w-7 flex-col justify-end overflow-hidden rounded-sm transition-[filter] duration-150"
+                    className={cn(
+                      'relative flex w-full max-w-7 flex-col justify-end overflow-hidden rounded-sm',
+                      'transition-[opacity,box-shadow] duration-150 motion-reduce:transition-none',
+                      hoveredMonth !== null && !isHovered && hoverDim,
+                    )}
                     style={{
                       height: barPx,
-                      filter:
-                        hoveredMonth !== null && !isHovered
-                          ? 'saturate(.45) brightness(.7)'
-                          : 'none',
-                      boxShadow: isHovered ? '0 0 18px rgba(255,179,71,.28)' : 'none',
+                      boxShadow: isHovered
+                        ? '0 0 0 1.5px var(--color-phosphor), 0 0 14px rgba(255,179,71,.35)'
+                        : 'none',
                     }}
                   >
                     <div style={{ height: segmentPx(entry.ultra), background: ULTRA_COLOR }} />
@@ -174,6 +221,16 @@ const RarityMonthChart = ({
               </div>
             );
           })}
+          {tip && hovered && (
+            <ChartTip left={tip.left} top={tip.top}>
+              <ChartTipBody
+                title={`${MONTH_NAMES[hovered.month]} ${year}`}
+                value={hovered.total}
+                unit={hovered.total === 1 ? ' unlock' : ' unlocks'}
+                detail={hovered.total > 0 ? rarityBreakdown(hovered) : 'Nothing unlocked'}
+              />
+            </ChartTip>
+          )}
         </div>
 
         <div className="mt-2 flex flex-none gap-1.5 border-t border-line pt-1.75">
@@ -181,9 +238,9 @@ const RarityMonthChart = ({
             <div
               key={entry.month}
               className="flex-1 text-center text-micro"
+              // Solo el color: la negrita cambiaría el ancho del rótulo.
               style={{
                 color: hoveredMonth === index ? 'var(--color-bone)' : 'var(--color-dust)',
-                fontWeight: hoveredMonth === index ? 700 : 400,
               }}
             >
               {MONTH_LABELS[entry.month]}
@@ -451,12 +508,43 @@ const DONUT_HOVER = 25;
 const DONUT_RADIUS = (DONUT_SIZE - DONUT_HOVER - 6) / 2;
 const DONUT_C = 2 * Math.PI * DONUT_RADIUS;
 
+type RaritySegment = { key: RarityKey; label: string; count: number; color: string };
+
+/** Fracciones del anillo: dónde empieza (0-1, desde arriba) y cuánto ocupa cada tramo. */
+const rarityTurns = (
+  segments: readonly RaritySegment[],
+): { key: RarityKey; start: number; fraction: number }[] => {
+  const total = segments.reduce((sum, segment) => sum + segment.count, 0) || 1;
+  const turns: { key: RarityKey; start: number; fraction: number }[] = [];
+  let accumulated = 0;
+  for (const segment of segments) {
+    if (segment.count === 0) continue;
+    turns.push({ key: segment.key, start: accumulated, fraction: segment.count / total });
+    accumulated += segment.count / total;
+  }
+  return turns;
+};
+
+/** El punto medio del arco de un tramo, en px del anillo. */
+const rarityArcMid = (
+  segments: readonly RaritySegment[],
+  key: RarityKey,
+): { x: number; y: number } | null => {
+  const turn = rarityTurns(segments).find((candidate) => candidate.key === key);
+  if (!turn) return null;
+  const angle = (turn.start + turn.fraction / 2) * 2 * Math.PI;
+  return {
+    x: DONUT_SIZE / 2 + DONUT_RADIUS * Math.sin(angle),
+    y: DONUT_SIZE / 2 - DONUT_RADIUS * Math.cos(angle),
+  };
+};
+
 const RarityDonut = ({
   segments,
   hovered,
   onHover,
 }: {
-  segments: { key: RarityKey; label: string; count: number; color: string }[];
+  segments: RaritySegment[];
   hovered: RarityKey | null;
   onHover: (key: RarityKey | null) => void;
 }): React.JSX.Element => {
@@ -464,7 +552,6 @@ const RarityDonut = ({
   // El hueco entre arcos solo existe con más de un tramo: un anillo de un
   // solo color con muesca parecería un dato que falta.
   const gap = segments.filter((segment) => segment.count > 0).length > 1 ? 3.5 : 0;
-  const hoveredSegment = segments.find((segment) => segment.key === hovered) ?? null;
   // Los arcos se PREcalculan (cada uno arranca donde acabó el anterior): el
   // acumulador no puede vivir dentro del map del JSX — mutar una variable en
   // pleno render es justo lo que el compilador de React prohíbe.
@@ -485,12 +572,32 @@ const RarityDonut = ({
   // vista (fx/chart); hasta entonces esperan en su primer fotograma.
   const { observe, inView } = useInView();
 
+  // El hover común de Stats: sobre el anillo, el tramo del ángulo del
+  // puntero (el hueco del centro no señala nada).
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const pointer = pointerIn(event);
+    const dx = pointer.x - DONUT_SIZE / 2;
+    const dy = pointer.y - DONUT_SIZE / 2;
+    if (Math.hypot(dx, dy) < DONUT_RADIUS - DONUT_HOVER) {
+      if (hovered !== null) onHover(null);
+      return;
+    }
+    const turn = (((Math.atan2(dx, -dy) / (2 * Math.PI)) % 1) + 1) % 1;
+    const turns = rarityTurns(segments);
+    const found =
+      turns.find((candidate) => turn < candidate.start + candidate.fraction) ??
+      turns[turns.length - 1];
+    if (found && found.key !== hovered) onHover(found.key);
+  };
+
   return (
     <div
       ref={observe}
       data-inview={inView || undefined}
       className={cn('relative flex-none', chartGroup)}
       style={{ width: DONUT_SIZE, height: DONUT_SIZE }}
+      onMouseMove={pick}
+      onMouseLeave={() => onHover(null)}
     >
       <svg width={DONUT_SIZE} height={DONUT_SIZE} className="-rotate-90 overflow-visible">
         <circle
@@ -516,15 +623,13 @@ const RarityDonut = ({
               strokeLinecap="butt"
               className={cn(
                 'animate-[afterplay-ring-in_950ms_cubic-bezier(.22,1,.36,1)_backwards]',
+                'motion-reduce:transition-none!',
                 chartPaused,
               )}
-              onMouseEnter={() => onHover(segment.key)}
-              onMouseLeave={() => onHover(null)}
               style={{
                 strokeDasharray: `${length} ${DONUT_C - length}`,
                 strokeDashoffset: offset,
-                cursor: 'default',
-                opacity: dimmed ? 0.28 : 1,
+                opacity: dimmed ? 0.3 : 1,
                 filter: isHovered ? `drop-shadow(0 0 9px ${tint(segment.color, 67)})` : 'none',
                 transition:
                   'stroke-width .22s cubic-bezier(.2,.7,.3,1), opacity .22s ease, filter .22s ease',
@@ -535,22 +640,13 @@ const RarityDonut = ({
           );
         })}
       </svg>
+      {/* El centro dice SIEMPRE el total (el dato en reposo); el tramo
+          señalado va en la ficha flotante. */}
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5">
-        <span
-          className="text-[32px] leading-none font-display font-bold tabular-nums transition-colors duration-200"
-          style={{ color: hoveredSegment ? hoveredSegment.color : 'var(--color-bone)' }}
-        >
-          {(hoveredSegment ? hoveredSegment.count : total).toLocaleString('en-US')}
+        <span className="text-[32px] leading-none font-display font-bold text-bone tabular-nums">
+          {total.toLocaleString('en-US')}
         </span>
-        <span
-          className="text-micro font-bold transition-colors duration-200"
-          style={{
-            color: hoveredSegment ? hoveredSegment.color : 'var(--color-dust)',
-            opacity: hoveredSegment ? 0.9 : 0.75,
-          }}
-        >
-          {hoveredSegment ? hoveredSegment.label : 'unlocked'}
-        </span>
+        <span className="text-micro font-bold text-dust opacity-75">unlocked</span>
       </div>
     </div>
   );
@@ -804,13 +900,27 @@ export const AchievementsShowcase = ({
 }): React.JSX.Element | null => {
   const { data } = useAchievementsOverview(year);
   const { data: timeFormat = '24h' } = useTimeFormat();
-  // El hover sincronizado del perfil de rareza — el MISMO lenguaje que el
-  // Status Breakdown: tramo y leyenda se señalan mutuamente, el resto se
-  // atenúa y la cabecera enseña el detalle del señalado.
+  // El hover común de Stats (kit/chartHover) en el perfil de rareza: tramo y
+  // leyenda se señalan mutuamente, el resto se atenúa y el detalle va en una
+  // ficha flotante junto al arco (el centro del anillo no cambia).
   const [hoveredRarity, setHoveredRarity] = useState<RarityKey | null>(null);
-  // El hover de la cosecha por año — mismo lenguaje: señalar apaga el resto
-  // y la cabecera cambia al desglose del año señalado.
-  const [hoveredYear, setHoveredYear] = useState<number | null>(null);
+  const [rarityTip, setRarityTip] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const rarityCardRef = useRef<HTMLDivElement | null>(null);
+  // El de la cosecha por año: señalar un año apaga el resto y su desglose va
+  // en la ficha (la cabecera ya no cambia).
+  const [harvestTip, setHarvestTip] = useState<{
+    year: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const hoveredYear = harvestTip?.year ?? null;
   // Página del muro de 100% (el mismo pager del Completed) — el hook vive
   // aquí y no tras el early-return: las reglas de hooks mandan.
   const { page, direction, goToPage } = usePagedYear(year);
@@ -829,6 +939,30 @@ export const AchievementsShowcase = ({
     { key: 'rare', label: 'Rare', count: rarityProfile.rare, color: RARE_COLOR },
     { key: 'ultra', label: 'Ultra rare', count: rarityProfile.ultra, color: ULTRA_COLOR },
   ];
+  const rarityThreshold: Record<RarityKey, string> = {
+    common: '10%+ of players',
+    rare: 'under 10%',
+    ultra: 'under 5%',
+  };
+  const showRarity = (key: RarityKey | null): void => {
+    setHoveredRarity(key);
+    const card = rarityCardRef.current;
+    const ring = card?.querySelector('[data-rarity-ring] > div');
+    const mid = key === null ? null : rarityArcMid(raritySegments, key);
+    if (!card || !ring || !mid) {
+      setRarityTip(null);
+      return;
+    }
+    const box = card.getBoundingClientRect();
+    const ringBox = ring.getBoundingClientRect();
+    setRarityTip({
+      x: ringBox.left - box.left + mid.x,
+      y: ringBox.top - box.top + mid.y,
+      width: box.width,
+      height: box.height,
+    });
+  };
+  const hoveredSegment = raritySegments.find((segment) => segment.key === hoveredRarity);
 
   // La escala de las barras de año, sobre TODOS (todos se pintan — la lista
   // se desplaza, no se recorta).
@@ -867,7 +1001,7 @@ export const AchievementsShowcase = ({
           )}
 
           {/* El reparto de rareza, como anillo (ver RarityDonut). */}
-          <div className={`${CARD_CLASS} flex flex-col`}>
+          <div ref={rarityCardRef} className={`${CARD_CLASS} relative flex flex-col`}>
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Trophy size={15} className="text-dust" />
@@ -879,12 +1013,8 @@ export const AchievementsShowcase = ({
                 {year === 'all' ? 'all time' : String(year)}
               </span>
             </div>
-            <div className="mt-3 flex min-h-42 flex-1 items-center justify-center">
-              <RarityDonut
-                segments={raritySegments}
-                hovered={hoveredRarity}
-                onHover={setHoveredRarity}
-              />
+            <div data-rarity-ring className="mt-3 flex min-h-42 flex-1 items-center justify-center">
+              <RarityDonut segments={raritySegments} hovered={hoveredRarity} onHover={showRarity} />
             </div>
             <div className="mt-3 flex flex-col gap-0.5">
               {raritySegments.map((segment) => {
@@ -893,13 +1023,13 @@ export const AchievementsShowcase = ({
                 return (
                   <div
                     key={segment.key}
-                    onMouseEnter={() => setHoveredRarity(segment.key)}
-                    onMouseLeave={() => setHoveredRarity(null)}
-                    className="flex cursor-default items-center gap-2.5 rounded-md px-2.5 py-1.75 transition-[background,opacity,box-shadow] duration-200"
+                    onMouseEnter={() => showRarity(segment.count > 0 ? segment.key : null)}
+                    onMouseLeave={() => showRarity(null)}
+                    className="flex cursor-default items-center gap-2.5 rounded-md px-2.5 py-1.75 transition-[background,opacity,box-shadow] duration-200 motion-reduce:transition-none"
                     style={{
                       background: isHovered ? `${tint(segment.color, 7)}` : 'transparent',
                       boxShadow: isHovered ? `inset 0 0 0 1px ${tint(segment.color, 25)}` : 'none',
-                      opacity: dimmed ? 0.35 : 1,
+                      opacity: dimmed ? 0.3 : 1,
                     }}
                   >
                     <span
@@ -913,13 +1043,7 @@ export const AchievementsShowcase = ({
                     >
                       {segment.label}
                     </span>
-                    <span className="text-micro text-dust">
-                      {segment.key === 'common'
-                        ? '10%+ of players'
-                        : segment.key === 'rare'
-                          ? 'under 10%'
-                          : 'under 5%'}
-                    </span>
+                    <span className="text-micro text-dust">{rarityThreshold[segment.key]}</span>
                     <span className="w-8 text-right text-small font-semibold text-bone tabular-nums">
                       {segment.count}
                     </span>
@@ -930,6 +1054,30 @@ export const AchievementsShowcase = ({
                 );
               })}
             </div>
+            {rarityTip && hoveredSegment && (
+              <ChartTip
+                {...chartTipPosition(rarityTip.x, rarityTip.y, {
+                  left: 8,
+                  right: rarityTip.width - 8,
+                  top: 8,
+                  bottom: rarityTip.height - 8,
+                })}
+              >
+                <ChartTipBody
+                  title={`${hoveredSegment.label}, ${rarityThreshold[hoveredSegment.key]}`}
+                  value={hoveredSegment.count.toLocaleString('en-US')}
+                  unit=" unlocked"
+                  detail={`${rarityTotal > 0 ? Math.round((hoveredSegment.count / rarityTotal) * 100) : 0}% of ${rarityTotal.toLocaleString('en-US')}`}
+                  tone={
+                    hoveredSegment.key === 'ultra'
+                      ? 'phosphor'
+                      : hoveredSegment.key === 'rare'
+                        ? 'tube'
+                        : 'bone'
+                  }
+                />
+              </ChartTip>
+            )}
           </div>
         </div>
       )}
@@ -968,10 +1116,11 @@ export const AchievementsShowcase = ({
 
       {/* La cosecha por año: cada año es una barra gruesa PARTIDA por rareza
           — no solo cuántos cazaste, sino de qué calidad. El mejor año lleva
-          corona; señalar uno apaga los demás y la cabecera cambia a su
-          desglose. Solo fechas fiables, y solo en All Time. */}
+          corona; señalar uno apaga los demás y su desglose va en una ficha
+          flotante (la cabecera es fija). Solo fechas fiables, y solo en All
+          Time. */}
       {year === 'all' && data.unlockedByYear.length > 0 && (
-        <div className={CARD_CLASS}>
+        <div data-harvest-card className={`${CARD_CLASS} relative`}>
           <div className="mb-3.5 flex items-baseline justify-between gap-3">
             <div className="flex items-center gap-2">
               <Trophy size={15} className="text-dust" />
@@ -979,31 +1128,14 @@ export const AchievementsShowcase = ({
                 Harvest by year
               </span>
             </div>
-            {(() => {
-              const hovered = data.unlockedByYear.find((entry) => entry.year === hoveredYear);
-              if (hovered) {
-                const common = hovered.total - hovered.rare - hovered.ultra;
-                return (
-                  <span className="text-micro font-semibold text-bone tabular-nums">
-                    {common} common
-                    {hovered.rare > 0 && (
-                      <span style={{ color: RARE_COLOR }}> · {hovered.rare} rare</span>
-                    )}
-                    {hovered.ultra > 0 && (
-                      <span style={{ color: ULTRA_COLOR }}> · {hovered.ultra} ultra</span>
-                    )}
-                  </span>
-                );
-              }
-              const total = data.unlockedByYear.reduce((sum, entry) => sum + entry.total, 0);
-              return (
-                <span className="text-micro font-semibold text-dust tabular-nums">
-                  {total.toLocaleString('en-US')} dated in total
-                </span>
-              );
-            })()}
+            <span className="text-micro font-semibold text-dust tabular-nums">
+              {data.unlockedByYear
+                .reduce((sum, entry) => sum + entry.total, 0)
+                .toLocaleString('en-US')}{' '}
+              dated in total
+            </span>
           </div>
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col gap-0.5" onMouseLeave={() => setHarvestTip(null)}>
             {[...data.unlockedByYear]
               .sort((a, b) => b.year - a.year)
               .map((entry) => {
@@ -1017,12 +1149,26 @@ export const AchievementsShowcase = ({
                 return (
                   <div
                     key={entry.year}
-                    onMouseEnter={() => setHoveredYear(entry.year)}
-                    onMouseLeave={() => setHoveredYear(null)}
-                    className="flex cursor-default items-center gap-3.25 rounded-md px-2.25 py-1.5 transition-[background,opacity] duration-200"
+                    // Las filas van pegadas: pasar de una a otra no deja
+                    // hueco sin año señalado.
+                    onMouseEnter={(event) => {
+                      const card = event.currentTarget.closest('[data-harvest-card]');
+                      const bar = event.currentTarget.querySelector('[data-harvest-bar]');
+                      if (!card || !bar) return;
+                      const box = card.getBoundingClientRect();
+                      const row = event.currentTarget.getBoundingClientRect();
+                      setHarvestTip({
+                        year: entry.year,
+                        x: bar.getBoundingClientRect().right - box.left,
+                        y: row.top - box.top + row.height / 2,
+                        width: box.width,
+                        height: box.height,
+                      });
+                    }}
+                    className="flex cursor-default items-center gap-3.25 rounded-md px-2.25 py-1.5 transition-[background,opacity] duration-200 motion-reduce:transition-none"
                     style={{
                       background: isHovered ? 'rgba(233,228,216,.045)' : 'transparent',
-                      opacity: dimmed ? 0.32 : 1,
+                      opacity: dimmed ? 0.3 : 1,
                     }}
                   >
                     <div className="flex w-13 flex-none items-center gap-1.25">
@@ -1040,10 +1186,13 @@ export const AchievementsShowcase = ({
                     </div>
                     <div className="flex h-3.5 min-w-0 flex-1 items-center">
                       <div
-                        className="flex h-full gap-[1.5px] overflow-hidden rounded-sm transition-shadow duration-200"
+                        data-harvest-bar
+                        className="flex h-full gap-[1.5px] overflow-hidden rounded-sm transition-shadow duration-200 motion-reduce:transition-none"
                         style={{
                           width: `${widthPct}%`,
-                          boxShadow: isHovered ? '0 3px 14px rgba(3,6,7,.5)' : 'none',
+                          boxShadow: isHovered
+                            ? '0 0 0 1.5px var(--color-phosphor), 0 0 12px rgba(255,179,71,.3)'
+                            : 'none',
                         }}
                       >
                         <div
@@ -1092,6 +1241,28 @@ export const AchievementsShowcase = ({
                   </div>
                 );
               })}
+            {harvestTip &&
+              (() => {
+                const entry = data.unlockedByYear.find((item) => item.year === harvestTip.year);
+                if (!entry) return null;
+                return (
+                  <ChartTip
+                    {...chartTipPosition(harvestTip.x, harvestTip.y, {
+                      left: 8,
+                      right: harvestTip.width - 8,
+                      top: 8,
+                      bottom: harvestTip.height - 8,
+                    })}
+                  >
+                    <ChartTipBody
+                      title={String(entry.year)}
+                      value={entry.total.toLocaleString('en-US')}
+                      unit={entry.total === 1 ? ' unlock' : ' unlocks'}
+                      detail={rarityBreakdown(entry)}
+                    />
+                  </ChartTip>
+                );
+              })()}
           </div>
         </div>
       )}

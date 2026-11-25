@@ -3,8 +3,16 @@ import { type CSSProperties, useState } from 'react';
 import { chartGroup, growY, useInView } from '../fx/chart';
 import { ChartHeading, StatCard } from './StatCard';
 import { barValueClass, barValueStyle } from './chartMotion';
+import { columnCenters } from './chartHoverPlace';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 
-export type CategoryBar = { label: string; value: number };
+export type CategoryBar = {
+  label: string;
+  value: number;
+  /** El título de la ficha flotante («March 2026»); por defecto, `label`. */
+  title?: string;
+};
 
 type CategoryBarChartProps = {
   title: string;
@@ -23,14 +31,23 @@ type CategoryBarChartProps = {
   maxBarWidthClass?: string;
   // Qué cubre la gráfica (ChartHeading coverage).
   coverage?: string;
+  // Color de la cifra de la ficha flotante (el mismo de la serie).
+  tone?: 'phosphor' | 'tube';
 };
 
 const BAR_AREA_PX = 140;
 
-// Barras con pico persistente y lectura al pasar el ratón — compartido por
-// Hours per month, Spent per month y When do you play?. Fósforo: la serie a
-// media intensidad y la barra activa (el pico, o la que estás mirando) a
-// opacidad total con su valor encima en Bone.
+/** La columna señalada, con los centros de todas y el ancho del escenario (px). */
+type Hover = { index: number; centers: number[]; width: number };
+
+// Barras con pico persistente — compartido por Hours per month, Spent per
+// month y When do you play?. Fósforo: la serie a media intensidad y la barra
+// activa (el pico) a opacidad total con su valor encima en Bone.
+//
+// El hover común de Stats (kit/chartHover): la columna más cercana al puntero
+// (toda su franja vertical, no solo la barra) se enciende, el resto se apaga
+// y el dato va en una ficha flotante. La línea de lectura de encima es FIJA
+// (el pico): si cambiara al señalar, cambiaría de alto y movería la gráfica.
 export const CategoryBarChart = ({
   title,
   subtitle,
@@ -40,22 +57,57 @@ export const CategoryBarChart = ({
   accent = 'var(--color-phosphor)',
   maxBarWidthClass = 'max-w-8',
   coverage,
+  tone = 'phosphor',
 }: CategoryBarChartProps): React.JSX.Element => {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hover, setHover] = useState<Hover | null>(null);
   // Las barras crecen desde la base, escalonadas, la primera vez que la
   // gráfica entra en vista (fx/chart). Cambiar de año ya no las repite.
   const { observe, inView } = useInView();
 
   const maxValue = Math.max(0, ...bars.map((bar) => bar.value));
   const peakIndex = maxValue > 0 ? bars.findIndex((bar) => bar.value === maxValue) : -1;
+  const hoveredIndex = hover?.index ?? null;
   const activeIndex = hoveredIndex ?? peakIndex;
-  const activeBar = activeIndex >= 0 ? bars[activeIndex] : undefined;
+  const peakBar = peakIndex >= 0 ? bars[peakIndex] : undefined;
   const totalValue = bars.reduce((sum, bar) => sum + bar.value, 0);
-  const activeShare =
-    activeBar !== undefined && totalValue > 0
-      ? Math.round((activeBar.value / totalValue) * 100)
-      : 0;
+  const shareOf = (value: number): number =>
+    totalValue > 0 ? Math.round((value / totalValue) * 100) : 0;
+  const fillOf = (value: number): number =>
+    maxValue > 0 && value > 0 ? Math.max(3, (value / maxValue) * 100) : 0;
   const headerRightContent = headerRight?.(peakIndex, maxValue);
+
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const centers = columnCenters(event.currentTarget, '.afterplay-category-column');
+    const index = nearestIndex(centers, pointerIn(event).x);
+    const width = event.currentTarget.getBoundingClientRect().width;
+    setHover((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === width
+          ? current
+          : { index, centers, width },
+    );
+  };
+  // Con teclado, el foco señala igual que el ratón.
+  const focusColumn = (event: React.FocusEvent<HTMLDivElement>, index: number): void => {
+    const stage = event.currentTarget.parentElement;
+    if (!stage) return;
+    setHover({
+      index,
+      centers: columnCenters(stage, '.afterplay-category-column'),
+      width: stage.getBoundingClientRect().width,
+    });
+  };
+
+  const hoveredBar = hover ? bars[hover.index] : undefined;
+  const tip =
+    hover && hoveredBar
+      ? chartTipPosition(
+          hover.centers[hover.index] ?? 0,
+          BAR_AREA_PX * (1 - fillOf(hoveredBar.value) / 100),
+          { left: 0, right: hover.width, top: 0, bottom: BAR_AREA_PX },
+        )
+      : null;
 
   return (
     <StatCard
@@ -74,24 +126,21 @@ export const CategoryBarChart = ({
           'afterplay-category-focus mt-3 flex min-h-10 items-end justify-between gap-4 border-b border-line pb-2.5',
           '[&>div:last-child]:flex-none [&>div:last-child]:text-right',
         )}
-        aria-live="polite"
       >
-        {activeBar ? (
+        {peakBar ? (
           <>
             <div>
-              <span className="block text-micro font-semibold text-dust">
-                {hoveredIndex === null ? 'Peak' : 'Inspecting'}
-              </span>
+              <span className="block text-micro font-semibold text-dust">Peak</span>
               <strong className="block text-small font-semibold text-bone tabular-nums">
-                {activeBar.label}
+                {peakBar.label}
               </strong>
             </div>
             <div>
               <strong className="block font-display text-[20px] leading-none font-bold text-(--chart-accent) tabular-nums">
-                {formatValue(activeBar.value)}
+                {formatValue(peakBar.value)}
               </strong>
               <small className="mt-0.5 block text-micro text-dust">
-                {activeShare}% of this view
+                {shareOf(peakBar.value)}% of this view
               </small>
             </div>
           </>
@@ -114,6 +163,8 @@ export const CategoryBarChart = ({
           chartGroup,
         )}
         style={{ height: BAR_AREA_PX }}
+        onMouseMove={pick}
+        onMouseLeave={() => setHover(null)}
       >
         <span
           className="afterplay-category-grid pointer-events-none absolute inset-0 -z-1 grid grid-rows-[repeat(3,_1fr)]"
@@ -126,30 +177,25 @@ export const CategoryBarChart = ({
         {bars.map((bar, index) => {
           const isHovered = hoveredIndex === index;
           const isActive = activeIndex === index;
-          const fillPct =
-            maxValue > 0 && bar.value > 0 ? Math.max(3, (bar.value / maxValue) * 100) : 0;
+          const fillPct = fillOf(bar.value);
 
           return (
             <div
               key={index}
               tabIndex={bar.value > 0 ? 0 : -1}
               role="group"
-              aria-label={`${bar.label}, ${formatValue(bar.value)}${totalValue > 0 ? `, ${Math.round((bar.value / totalValue) * 100)}% of this view` : ''}`}
+              aria-label={`${bar.title ?? bar.label}, ${formatValue(bar.value)}${totalValue > 0 ? `, ${shareOf(bar.value)}% of this view` : ''}`}
               data-active={isActive}
               style={{ '--bar-height': `${fillPct}%` } as CSSProperties}
-              onMouseEnter={() => {
-                if (bar.value > 0) setHoveredIndex(index);
-              }}
-              onMouseLeave={() => setHoveredIndex(null)}
-              onFocus={() => setHoveredIndex(index)}
-              onBlur={() => setHoveredIndex(null)}
+              onFocus={(event) => focusColumn(event, index)}
+              onBlur={() => setHover(null)}
               className={cn(
                 'afterplay-category-column relative h-full min-w-0 flex-1 rounded-t-sm outline-hidden',
-                'transition-[background-color,opacity] duration-150 hover:bg-raised/60',
+                'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
-                '[&.is-dimmed]:opacity-60',
+                isHovered && 'bg-raised/60',
                 isActive ? 'is-active' : '',
-                hoveredIndex !== null && !isHovered ? 'is-dimmed' : '',
+                hoveredIndex !== null && !isHovered && hoverDim,
                 bar.value === 0 ? 'is-empty' : '',
               )}
             >
@@ -162,7 +208,7 @@ export const CategoryBarChart = ({
                     growY,
                     'transition-[background-color,box-shadow] duration-150',
                     '[.afterplay-category-column.is-active_&]:bg-(--chart-accent)',
-                    // Bloom de fósforo en la barra que estás mirando.
+                    // Bloom en la barra activa (el pico o la señalada).
                     '[.afterplay-category-column.is-active_&]:shadow-[0_0_14px_color-mix(in_srgb,var(--chart-accent)_55%,transparent),0_0_3px_var(--chart-accent)]',
                     'motion-reduce:transition-none',
                     maxBarWidthClass,
@@ -170,7 +216,8 @@ export const CategoryBarChart = ({
                   style={{ animationDelay: `${index * 40}ms` }}
                 />
               )}
-              {bar.value > 0 && isActive && (
+              {/* La cifra del pico, en reposo; al señalar la dice la ficha. */}
+              {bar.value > 0 && isActive && hoveredIndex === null && (
                 <span
                   className={cn(
                     'text-micro font-semibold whitespace-nowrap text-bone tabular-nums',
@@ -184,6 +231,18 @@ export const CategoryBarChart = ({
             </div>
           );
         })}
+        {tip && hoveredBar && (
+          <ChartTip left={tip.left} top={tip.top}>
+            <ChartTipBody
+              title={hoveredBar.title ?? hoveredBar.label}
+              value={formatValue(hoveredBar.value)}
+              detail={
+                hoveredBar.value > 0 ? `${shareOf(hoveredBar.value)}% of this view` : 'Nothing here'
+              }
+              tone={tone}
+            />
+          </ChartTip>
+        )}
       </div>
 
       <div className="afterplay-category-axis mt-2 flex gap-2">
@@ -192,8 +251,9 @@ export const CategoryBarChart = ({
             key={index}
             className={cn(
               activeIndex === index ? 'is-active' : '',
+              // Solo el color: la negrita cambiaría el ancho del rótulo.
               'min-w-0 flex-1 text-center text-micro break-words whitespace-normal text-dust',
-              '[&.is-active]:font-semibold [&.is-active]:text-bone',
+              '[&.is-active]:text-bone',
             )}
           >
             {bar.label}

@@ -291,6 +291,7 @@ export const F2Platforms = ({
           <StackedYears
             label="Playthroughs started per year, by platform"
             formatTotal={(value) => plural(value, 'playthrough')}
+            formatSegment={formatNumber}
             columns={result.years.map((bucket) => {
               const other = Object.entries(bucket.byPlatform)
                 .filter(([category]) => !stacked.includes(category))

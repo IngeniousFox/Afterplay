@@ -1,8 +1,10 @@
 import { cn } from '../../lib/utils';
 import { Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useRef, useState } from 'react';
 import { formatHours } from '../../lib/format';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, pointerIn } from './kit/chartHoverMath';
 import { hasMeasuredDuration } from '../../../../shared/domain/sessionMeasure';
 import { StatCard } from './StatCard';
 import { StatCardEmpty } from './StatCardEmpty';
@@ -59,7 +61,17 @@ const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
 
 // Match the game-age ring: proportional sectors with flat ends and a quiet center.
 export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Element => {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  // La franja señalada (arco o ficha de la leyenda) y dónde va su ficha
+  // flotante, en px del escenario del dial.
+  const [hover, setHover] = useState<{
+    index: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const seconds = DAYPARTS.map(() => 0);
   for (const session of sessions) {
@@ -76,8 +88,14 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
   }
   const total = seconds.reduce((sum, value) => sum + value, 0);
   const peakIndex = total > 0 ? seconds.indexOf(Math.max(...seconds)) : null;
+  const hoveredIndex = hover?.index ?? null;
   const activeIndex = hoveredIndex ?? peakIndex;
+  // El centro del dial dice SIEMPRE la franja dominante (el dato en reposo);
+  // la señalada va en la ficha flotante.
+  const centerIndex = peakIndex ?? 0;
   const visibleCount = seconds.filter((value) => value > 0).length;
+  const shareOf = (index: number): number =>
+    total > 0 ? Math.round((seconds[index] / total) * 100) : 0;
 
   const arcs = DAYPARTS.map((part, index) => {
     const share = total > 0 ? seconds[index] / total : 0;
@@ -93,8 +111,52 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
       share,
       length: fullLength - gap,
       offset: offset + gap / 2,
+      start: total > 0 ? offset / DIAL_CIRCUMFERENCE : 0,
     };
   });
+
+  // El hover común de Stats (kit/chartHover): la ficha va junto al punto
+  // medio del arco de la franja.
+  const show = (index: number): void => {
+    const stage = stageRef.current?.getBoundingClientRect();
+    const dial = svgRef.current?.getBoundingClientRect();
+    const arc = arcs[index];
+    if (!stage || !dial || !arc || arc.share === 0) {
+      setHover(null);
+      return;
+    }
+    const angle = (arc.start + arc.share / 2) * 2 * Math.PI;
+    setHover({
+      index,
+      x: dial.left - stage.left + DIAL_SIZE / 2 + DIAL_RADIUS * Math.sin(angle),
+      y: dial.top - stage.top + DIAL_SIZE / 2 - DIAL_RADIUS * Math.cos(angle),
+      width: stage.width,
+      height: stage.height,
+    });
+  };
+  // Sobre el dial, la franja del ángulo del puntero (el centro no señala).
+  const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
+    const pointer = pointerIn(event);
+    const dx = pointer.x - DIAL_SIZE / 2;
+    const dy = pointer.y - DIAL_SIZE / 2;
+    if (Math.hypot(dx, dy) < DIAL_RADIUS - DIAL_STROKE) {
+      if (hover) setHover(null);
+      return;
+    }
+    const turn = (((Math.atan2(dx, -dy) / (2 * Math.PI)) % 1) + 1) % 1;
+    const visible = arcs.map((arc, index) => ({ arc, index })).filter(({ arc }) => arc.share > 0);
+    const found =
+      visible.find(({ arc }) => turn < arc.start + arc.share) ?? visible[visible.length - 1];
+    if (found && found.index !== hover?.index) show(found.index);
+  };
+  const tip = hover
+    ? chartTipPosition(hover.x, hover.y, {
+        left: 0,
+        right: hover.width,
+        top: 0,
+        bottom: hover.height,
+      })
+    : null;
 
   return (
     <StatCard
@@ -139,7 +201,10 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
         <StatCardEmpty>No tracked sessions yet.</StatCardEmpty>
       ) : (
         <>
-          <div className="afterplay-game-daypart-stage [@media(760px<width<=1040px)]:mt-[0] [@media(width<=760px)]:mt-[0] -mt-0.75 grid min-h-41.5 place-items-center">
+          <div
+            ref={stageRef}
+            className="afterplay-game-daypart-stage [@media(760px<width<=1040px)]:mt-[0] [@media(width<=760px)]:mt-[0] relative -mt-0.75 grid min-h-41.5 place-items-center"
+          >
             <div
               className={cn(
                 'afterplay-game-daypart-dial',
@@ -148,12 +213,15 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
               )}
             >
               <svg
+                ref={svgRef}
+                onMouseMove={pick}
+                onMouseLeave={() => setHover(null)}
                 className="overflow-visible origin-center animate-[afterplay-age-orbit-in_720ms_cubic-bezier(0.22,1,0.36,1)_backwards] motion-reduce:animate-none"
                 width={DIAL_SIZE}
                 height={DIAL_SIZE}
                 viewBox={`0 0 ${DIAL_SIZE} ${DIAL_SIZE}`}
                 role="img"
-                aria-label={`Time of day distribution. ${DAYPARTS[activeIndex ?? 0].label}: ${Math.round((seconds[activeIndex ?? 0] / total) * 100)}%`}
+                aria-label={`Time of day distribution. ${DAYPARTS[centerIndex].label}: ${shareOf(centerIndex)}%`}
               >
                 <circle
                   cx={DIAL_SIZE / 2}
@@ -184,7 +252,6 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                         data-daypart={arc.label.toLowerCase()}
                         className={cn(
                           'afterplay-game-daypart-arc',
-                          'cursor-pointer',
                           '[&.is-active]:filter-[drop-shadow(0_0_3px_color-mix(in_srgb,var(--daypart-color)_38%,transparent))_brightness(1.035)]',
                           '[&.is-active]:stroke-[24px]',
                           '[transition:opacity_180ms_ease,filter_220ms_ease,stroke-width_250ms_cubic-bezier(0.22,1,0.36,1)]',
@@ -203,11 +270,9 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                         style={
                           {
                             '--daypart-color': arc.color,
-                            opacity: activeIndex === index ? 1 : 0.42,
+                            opacity: activeIndex === index ? 1 : hoveredIndex !== null ? 0.3 : 0.42,
                           } as CSSProperties
                         }
-                        onMouseEnter={() => setHoveredIndex(index)}
-                        onMouseLeave={() => setHoveredIndex(null)}
                       />
                     );
                   })}
@@ -222,19 +287,29 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                   '[&_strong]:[transition:color_180ms_ease]',
                   'motion-reduce:[&_strong]:animate-none motion-reduce:[&_strong]:transition-none',
                 )}
-                style={{ '--daypart-color': DAYPARTS[activeIndex ?? 0].color } as CSSProperties}
+                style={{ '--daypart-color': DAYPARTS[centerIndex].color } as CSSProperties}
               >
                 <strong
                   className="text-[29px] leading-none font-display font-bold tabular-nums"
-                  style={{ color: DAYPARTS[activeIndex ?? 0].color }}
+                  style={{ color: DAYPARTS[centerIndex].color }}
                 >
-                  {Math.round((seconds[activeIndex ?? 0] / total) * 100)}%
+                  {shareOf(centerIndex)}%
                 </strong>
                 <small className="mt-1.25 text-micro font-semibold text-dust">
-                  {DAYPARTS[activeIndex ?? 0].label}
+                  {DAYPARTS[centerIndex].label}
                 </small>
               </span>
             </div>
+            {hover && tip && (
+              <ChartTip left={tip.left} top={tip.top}>
+                <ChartTipBody
+                  title={`${DAYPARTS[hover.index].label}, ${DAYPARTS[hover.index].range}`}
+                  value={`${shareOf(hover.index)}%`}
+                  unit=" of the time"
+                  detail={`${formatHours(seconds[hover.index] / 3600)} started then`}
+                />
+              </ChartTip>
+            )}
           </div>
 
           <div className="afterplay-game-daypart-grid [@media(760px<width<=1040px)]:mt-[0] [@media(width<=760px)]:mt-[0] mt-2 grid grid-cols-2 gap-2">
@@ -248,10 +323,10 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                   tabIndex={0}
                   role="group"
                   aria-label={`${part.label}, ${formatHours(seconds[index] / 3600)}, ${Math.round((seconds[index] / total) * 100)}%`}
-                  onMouseEnter={() => setHoveredIndex(index)}
-                  onMouseLeave={() => setHoveredIndex(null)}
-                  onFocus={() => setHoveredIndex(index)}
-                  onBlur={() => setHoveredIndex(null)}
+                  onMouseEnter={() => show(index)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => show(index)}
+                  onBlur={() => setHover(null)}
                   className={cn(
                     'afterplay-game-daypart',
                     'grid min-w-0 grid-cols-[30px_minmax(0,_1fr)] grid-rows-[auto_auto] items-center gap-2 rounded-md',
@@ -259,18 +334,17 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                     '[--daypart-color:var(--primary)] border border-line outline-hidden bg-bone/[0.018]',
                     '[&.is-active]:border-[color-mix(in_srgb,var(--daypart-color)_28%,rgba(233,228,216,0.04))]',
                     '[&.is-active]:bg-[color-mix(in_srgb,var(--daypart-color)_7%,rgba(233,228,216,0.015))]',
-                    '[&.is-active]:transform-[translateY(-2px)]',
                     '[&:is(:hover,:focus-visible)]:border-[color-mix(in_srgb,var(--daypart-color)_28%,rgba(233,228,216,0.04))]',
                     '[&:is(:hover,:focus-visible)]:bg-[color-mix(in_srgb,var(--daypart-color)_7%,rgba(233,228,216,0.015))]',
-                    '[&:is(:hover,:focus-visible)]:transform-[translateY(-2px)]',
-                    '[transition:opacity_180ms_ease,transform_240ms_cubic-bezier(0.22,1,0.36,1),border-color_180ms_ease,background-color_180ms_ease]',
+                    // Señalar no la mueve: solo cambian borde, fondo y opacidad.
+                    '[transition:opacity_180ms_ease,border-color_180ms_ease,background-color_180ms_ease]',
                     'motion-reduce:animate-none motion-reduce:transition-none',
                     activeIndex === index ? 'is-active' : '',
                   )}
                   style={
                     {
                       '--daypart-color': part.color,
-                      opacity: isDimmed ? 0.5 : seconds[index] === 0 ? 0.68 : 1,
+                      opacity: isDimmed ? 0.3 : seconds[index] === 0 ? 0.68 : 1,
                     } as CSSProperties
                   }
                 >

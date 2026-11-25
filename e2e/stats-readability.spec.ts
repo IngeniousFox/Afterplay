@@ -130,7 +130,9 @@ test('the selected-game ring preserves tiny, full and empty shares without overl
       else {
         expect(geometry[0].length).toBeLessThanOrEqual(geometry[0].total * 0.02);
         await card.locator('.afterplay-game-daypart').first().focus();
-        await expect(card.locator('.afterplay-game-daypart-center strong')).toHaveText('2%');
+        // El foco señala como el ratón: la franja va en la ficha flotante y
+        // el centro del dial sigue diciendo la dominante.
+        await expect(card.locator('[data-chart-tip]')).toContainText('2%');
         await card.locator('.afterplay-game-daypart').nth(2).focus();
         await card.screenshot({
           path: testInfo.outputPath('time-of-day-matched.png'),

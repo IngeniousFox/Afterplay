@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   B1_MIN_TAG_GAMES,
   B1_UNPLAYED_HOURS,
@@ -16,9 +16,12 @@ import {
   formatHours,
   formatRatio,
   InsightCard,
+  plural,
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { CHART_TIP_HEIGHT, chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { gameIndexOf, toInsightLibrary, toInsightPlaythroughs } from './whatYouPlayedAdapter';
 
 // B1 «TU HUELLA DE ETIQUETAS» (sustituye al radar de géneros). Las etiquetas
@@ -49,80 +52,136 @@ const Dumbbells = ({
   onSelect: (score: TagScore) => void;
 }): React.JSX.Element => {
   const { observe, inView } = useInView();
+  // El hover común de Stats (kit/chartHover): la fila señalada (o enfocada)
+  // enciende su pesa y apaga las demás; las dos cuotas, que la fila no
+  // escribe, van en una ficha junto al punto lleno.
+  const [hovered, setHovered] = useState<{
+    index: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const max = Math.max(0.01, ...scores.flatMap((score) => [score.share, score.libraryShare]));
   const at = (share: number): string => `${(share / max) * 100}%`;
+  const show = (event: React.SyntheticEvent<HTMLButtonElement>, index: number): void => {
+    const list = event.currentTarget.closest('ul');
+    const dot = event.currentTarget.querySelector('[data-bell-hours]');
+    if (!list || !dot) return;
+    const box = list.getBoundingClientRect();
+    const mark = dot.getBoundingClientRect();
+    setHovered({
+      index,
+      x: mark.left - box.left + mark.width / 2,
+      y: mark.top - box.top + mark.height / 2,
+      width: box.width,
+      height: box.height,
+    });
+  };
+  const hoveredScore = hovered ? scores[hovered.index] : undefined;
   return (
-    <ul
-      ref={observe}
-      data-inview={inView || undefined}
-      aria-label="Tags you play most"
-      className={cn('flex flex-col', chartGroup)}
-    >
-      {scores.map((score, index) => {
-        const lead = index === 0;
-        const low = Math.min(score.share, score.libraryShare);
-        const high = Math.max(score.share, score.libraryShare);
-        return (
-          <li key={score.tag}>
-            <button
-              type="button"
-              onClick={() => onSelect(score)}
-              aria-label={`${score.tag}: ${pct(score.share)} of your hours, ${pct(score.libraryShare)} of your library, ${formatRatio(score.lift)}, ${score.gameIds.length} games. See the games`}
+    <div className="relative" onMouseLeave={() => setHovered(null)}>
+      <ul
+        ref={observe}
+        data-inview={inView || undefined}
+        aria-label="Tags you play most"
+        className={cn('flex flex-col', chartGroup)}
+      >
+        {scores.map((score, index) => {
+          const lead = index === 0;
+          const low = Math.min(score.share, score.libraryShare);
+          const high = Math.max(score.share, score.libraryShare);
+          const isHovered = hovered?.index === index;
+          return (
+            <li
+              key={score.tag}
               className={cn(
-                'group/bell grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_auto] items-center gap-4 rounded-sm px-1.5 text-left',
-                'transition-colors duration-150 hover:bg-raised',
-                lead ? 'py-2.5' : 'py-1.5',
-                focusRingInset,
+                'transition-opacity duration-150 motion-reduce:transition-none',
+                hovered && !isHovered && hoverDim,
               )}
             >
-              <span
+              <button
+                type="button"
+                onClick={() => onSelect(score)}
+                onMouseEnter={(event) => show(event, index)}
+                onFocus={(event) => show(event, index)}
+                onBlur={() => setHovered(null)}
+                aria-label={`${score.tag}: ${pct(score.share)} of your hours, ${pct(score.libraryShare)} of your library, ${formatRatio(score.lift)}, ${score.gameIds.length} games. See the games`}
                 className={cn(
-                  'leading-snug break-words text-bone',
-                  lead ? 'text-lead font-semibold' : 'text-body',
+                  'group/bell grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_auto] items-center gap-4 rounded-sm px-1.5 text-left',
+                  'transition-colors duration-150 hover:bg-raised',
+                  lead ? 'py-2.5' : 'py-1.5',
+                  focusRingInset,
                 )}
               >
-                {score.tag}
-              </span>
-              <span className="relative h-4">
-                <span aria-hidden className="absolute inset-x-0 top-1/2 border-t border-line" />
                 <span
-                  aria-hidden
-                  className={cn('absolute top-1/2 h-0.5 -translate-y-1/2 bg-phosphor/60', growX)}
-                  style={{
-                    left: at(low),
-                    width: `${((high - low) / max) * 100}%`,
-                    animationDelay: `${index * 50}ms`,
-                  }}
-                />
-                <span
-                  aria-hidden
-                  className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-dust bg-cabinet"
-                  style={{ left: at(score.libraryShare) }}
-                />
-                <span
-                  aria-hidden
                   className={cn(
-                    'absolute top-1/2 -translate-1/2 rounded-full bg-phosphor transition-shadow duration-150 group-hover/bell:shadow-glow-bar',
-                    lead ? 'size-4 shadow-glow-bar' : 'size-3',
+                    'leading-snug break-words text-bone',
+                    lead ? 'text-lead font-semibold' : 'text-body',
                   )}
-                  style={{ left: at(score.share) }}
-                />
-              </span>
-              <span
-                className={cn(
-                  'min-w-12 text-right font-semibold tabular-nums',
-                  lead
-                    ? 'font-display text-[26px] leading-none text-phosphor'
-                    : 'text-body text-bone',
-                )}
-              >
-                {formatRatio(score.lift)}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+                >
+                  {score.tag}
+                </span>
+                <span className="relative h-4">
+                  <span aria-hidden className="absolute inset-x-0 top-1/2 border-t border-line" />
+                  <span
+                    aria-hidden
+                    className={cn('absolute top-1/2 h-0.5 -translate-y-1/2 bg-phosphor/60', growX)}
+                    style={{
+                      left: at(low),
+                      width: `${((high - low) / max) * 100}%`,
+                      animationDelay: `${index * 50}ms`,
+                    }}
+                  />
+                  <span
+                    aria-hidden
+                    className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-dust bg-cabinet"
+                    style={{ left: at(score.libraryShare) }}
+                  />
+                  <span
+                    aria-hidden
+                    data-bell-hours
+                    className={cn(
+                      'absolute top-1/2 -translate-1/2 rounded-full bg-phosphor transition-shadow duration-150 group-hover/bell:shadow-glow-bar',
+                      lead ? 'size-4 shadow-glow-bar' : 'size-3',
+                      isHovered && 'shadow-[0_0_8px_var(--color-phosphor)]',
+                    )}
+                    style={{ left: at(score.share) }}
+                  />
+                </span>
+                <span
+                  className={cn(
+                    'min-w-12 text-right font-semibold tabular-nums',
+                    lead
+                      ? 'font-display text-[26px] leading-none text-phosphor'
+                      : 'text-body text-bone',
+                  )}
+                >
+                  {formatRatio(score.lift)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {hovered && hoveredScore && (
+        <ChartTip
+          {...chartTipPosition(hovered.x, hovered.y, {
+            left: 0,
+            right: hovered.width,
+            top: 0,
+            bottom: Math.max(hovered.height, CHART_TIP_HEIGHT),
+          })}
+        >
+          <ChartTipBody
+            title={hoveredScore.tag}
+            value={pct(hoveredScore.share)}
+            unit=" of your hours"
+            detail={`${pct(hoveredScore.libraryShare)} of your library · ${plural(hoveredScore.gameIds.length, 'game')}`}
+          />
+        </ChartTip>
+      )}
+    </div>
   );
 };
 

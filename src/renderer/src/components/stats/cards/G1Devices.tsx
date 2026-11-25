@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Laptop, Monitor } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -21,6 +21,15 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
+import { columnCenters } from '../chartHoverPlace';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import {
+  CHART_TIP_HEIGHT,
+  chartTipPosition,
+  hoverDim,
+  nearestIndex,
+  pointerIn,
+} from '../kit/chartHoverMath';
 import { gameIndexOf, toDhSessions } from './whatYouPlayedAdapter';
 import { useAllSessionsList } from './whatYouPlayedData';
 
@@ -46,42 +55,101 @@ const BAND_PHRASE: Record<DayBand, string> = {
   evening: 'in the evening',
 };
 
+// La ficha de una franja, más estrecha que la común: la tarjeta de cada PC
+// es un tercio de la fila.
+const BAND_TIP_WIDTH = 168;
+
 const BandBars = ({ device }: { device: G1Device }): React.JSX.Element => {
   const { observe, inView } = useInView();
+  // El hover común de Stats (kit/chartHover): la franja más cercana al
+  // puntero se enciende, el resto se apaga y sus horas van en una ficha.
+  const [hovered, setHovered] = useState<{
+    index: number;
+    centers: number[];
+    width: number;
+    height: number;
+  } | null>(null);
   const max = Math.max(1, ...DAY_BANDS.map((band) => device.bandSeconds[band]));
+  const total = DAY_BANDS.reduce((sum, band) => sum + device.bandSeconds[band], 0);
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const centers = columnCenters(event.currentTarget, '[data-band]');
+    const index = nearestIndex(centers, pointerIn(event).x);
+    const box = event.currentTarget.getBoundingClientRect();
+    setHovered((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === box.width
+          ? current
+          : { index, centers, width: box.width, height: box.height },
+    );
+  };
+  const hoveredBand = hovered ? DAY_BANDS[hovered.index] : undefined;
   return (
-    <div
-      ref={observe}
-      data-inview={inView || undefined}
-      role="img"
-      aria-label={DAY_BANDS.map(
-        (band) => `${BAND_LABEL[band]} ${formatHours(device.bandSeconds[band] / 3600)}`,
-      ).join(', ')}
-      className={cn('grid grid-cols-4 gap-2', chartGroup)}
-    >
-      {DAY_BANDS.map((band, index) => {
-        const favourite = band === device.favouriteBand;
-        return (
-          <div key={band} className="flex min-w-0 flex-col items-center gap-1">
-            <div className="flex h-14 w-full items-end justify-center">
+    <div className="relative">
+      <div
+        ref={observe}
+        data-inview={inView || undefined}
+        role="img"
+        aria-label={DAY_BANDS.map(
+          (band) => `${BAND_LABEL[band]} ${formatHours(device.bandSeconds[band] / 3600)}`,
+        ).join(', ')}
+        className={cn('grid grid-cols-4 gap-2', chartGroup)}
+        onMouseMove={pick}
+        onMouseLeave={() => setHovered(null)}
+      >
+        {DAY_BANDS.map((band, index) => {
+          const favourite = band === device.favouriteBand;
+          const isHovered = hovered?.index === index;
+          return (
+            <div
+              key={band}
+              data-band
+              className={cn(
+                'flex min-w-0 flex-col items-center gap-1 transition-opacity duration-150 motion-reduce:transition-none',
+                hovered && !isHovered && hoverDim,
+              )}
+            >
+              <div className="flex h-14 w-full items-end justify-center">
+                <span
+                  className={cn(
+                    'block w-full max-w-9 rounded-t-[2px]',
+                    favourite || isHovered ? 'bg-phosphor shadow-glow-bar' : 'bg-raised-hover',
+                    growY,
+                  )}
+                  style={{
+                    height: `${Math.max(4, (device.bandSeconds[band] / max) * 100)}%`,
+                    animationDelay: `${index * 50}ms`,
+                  }}
+                />
+              </div>
               <span
-                className={cn(
-                  'block w-full max-w-9 rounded-t-[2px]',
-                  favourite ? 'bg-phosphor shadow-glow-bar' : 'bg-raised-hover',
-                  growY,
-                )}
-                style={{
-                  height: `${Math.max(4, (device.bandSeconds[band] / max) * 100)}%`,
-                  animationDelay: `${index * 50}ms`,
-                }}
-              />
+                className={cn('text-micro', favourite || isHovered ? 'text-bone' : 'text-dust')}
+              >
+                {BAND_LABEL[band]}
+              </span>
             </div>
-            <span className={cn('text-micro', favourite ? 'text-bone' : 'text-dust')}>
-              {BAND_LABEL[band]}
-            </span>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+      {hovered && hoveredBand && (
+        <ChartTip
+          width={BAND_TIP_WIDTH}
+          {...chartTipPosition(
+            hovered.centers[hovered.index] ?? 0,
+            hovered.height / 2,
+            { left: 0, right: hovered.width, top: 0, bottom: hovered.height },
+            { width: BAND_TIP_WIDTH, height: CHART_TIP_HEIGHT },
+            // Media barra (max-w-9) más aire: la ficha no la tapa.
+            24,
+          )}
+        >
+          <ChartTipBody
+            title={BAND_LABEL[hoveredBand]}
+            value={formatHours(device.bandSeconds[hoveredBand] / 3600)}
+            detail={`${total > 0 ? formatShare(device.bandSeconds[hoveredBand] / total) : '0%'} of its time`}
+          />
+        </ChartTip>
+      )}
     </div>
   );
 };

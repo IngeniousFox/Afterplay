@@ -1,7 +1,11 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { Focus } from '../../../../../shared/domain/insights/focus';
 import { chartGroup, growY, useInView } from '../../fx/chart';
 import { formatDay, formatHours, formatShare, InsightCard, plural, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
+import { tipBesideOrAbove } from '../chartHoverPlace';
 import {
   noSessionsLine,
   dominatedWeeksByGame,
@@ -53,6 +57,31 @@ export const A3FocusWeeks = ({
   const strip = focusStrip(result.weeks);
   const medianGames = result.medianGames ?? 0;
   const medianShare = result.medianConcentration ?? 0;
+
+  // El hover común de Stats (kit/chartHover): la semana bajo el puntero (o
+  // la más cercana, sin pisar el hueco de 1 px) se enciende con aro de
+  // fósforo, sin perder el color de cuántos juegos tuvo; el resto se apaga.
+  const [hovered, setHovered] = useState<{
+    index: number;
+    center: number;
+    width: number;
+  } | null>(null);
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const centers = [...event.currentTarget.querySelectorAll('[data-week]')].map((week) => {
+      const rect = week.getBoundingClientRect();
+      return rect.left - box.left + rect.width / 2;
+    });
+    const index = nearestIndex(centers, pointerIn(event).x);
+    setHovered((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === box.width
+          ? current
+          : { index, center: centers[index] ?? 0, width: box.width },
+    );
+  };
+  const hoveredWeek = hovered ? strip.weeks[hovered.index] : undefined;
 
   const openDrilldown = (): void => {
     const dominated = dominatedWeeksByGame(result.weeks);
@@ -129,15 +158,49 @@ export const A3FocusWeeks = ({
         role="img"
         aria-label={`${strip.weeks.length} weeks, each as wide as its hours and coloured by how many games it had.`}
       >
-        <div className="afterplay-focus-strip flex h-10 items-stretch gap-px">
-          {strip.weeks.map((week, index) => (
-            <span
-              key={week.weekStart}
-              title={`Week of ${formatDay(week.weekStart)} · ${plural(week.games, 'game')} · ${formatHours(week.seconds / 3600)}`}
-              className={cn('min-w-[2px] rounded-[1px]', swatchFor(week.games), growY)}
-              style={{ flexGrow: week.seconds, flexBasis: 0, animationDelay: `${index * 18}ms` }}
-            />
-          ))}
+        <div className="relative">
+          <div
+            className="afterplay-focus-strip flex h-10 items-stretch gap-px"
+            onMouseMove={pick}
+            onMouseLeave={() => setHovered(null)}
+          >
+            {strip.weeks.map((week, index) => (
+              <span
+                key={week.weekStart}
+                data-week
+                className={cn(
+                  'min-w-[2px] rounded-[1px] transition-[opacity,box-shadow] duration-150 motion-reduce:transition-none',
+                  swatchFor(week.games),
+                  growY,
+                  hovered &&
+                    (hovered.index === index
+                      ? 'relative z-1 shadow-[0_0_0_1.5px_var(--color-phosphor),0_0_10px_var(--color-phosphor)]'
+                      : hoverDim),
+                )}
+                style={{ flexGrow: week.seconds, flexBasis: 0, animationDelay: `${index * 18}ms` }}
+              />
+            ))}
+          </div>
+          {hovered && hoveredWeek && (
+            <ChartTip
+              {...tipBesideOrAbove(hovered.center, 6, {
+                left: 0,
+                right: hovered.width,
+                top: -130,
+                bottom: 76,
+              })}
+            >
+              <ChartTipBody
+                title={`Week of ${formatDay(hoveredWeek.weekStart)}`}
+                value={formatHours(hoveredWeek.seconds / 3600)}
+                detail={
+                  hoveredWeek.games <= 1
+                    ? `All on ${games.get(hoveredWeek.dominantGameId)?.title ?? 'one game'}`
+                    : `${plural(hoveredWeek.games, 'game')}, the main one ${formatShare(hoveredWeek.dominantShare)}`
+                }
+              />
+            </ChartTip>
+          )}
         </div>
         <div aria-hidden className="relative mt-1.5 h-4 text-micro leading-none text-dust">
           {strip.months.map((month) => (

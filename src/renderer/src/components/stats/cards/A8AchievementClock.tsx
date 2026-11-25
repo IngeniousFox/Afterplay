@@ -116,9 +116,11 @@ export const A8AchievementClock = ({
                 ? `Achievement hours by weekday and hour. Busiest: ${peakLabel(peak)}.`
                 : 'Achievement hours by weekday and hour.'
             }
-            describeCell={(value) =>
-              plural(value, 'hour with achievements', 'hours with achievements')
-            }
+            describeCell={(value) => ({
+              value: formatNumber(value),
+              unit: value === 1 ? ' hour' : ' hours',
+              detail: value > 0 ? 'with at least one unlock' : 'No unlocks in this hour',
+            })}
             size={feature ? 'lg' : 'md'}
           />
           {peak && (

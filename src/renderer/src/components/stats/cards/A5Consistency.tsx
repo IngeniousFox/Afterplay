@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { Consistency } from '../../../../../shared/domain/insights/consistency';
 import {
@@ -6,6 +7,9 @@ import {
 } from '../../../../../shared/domain/insights/consistency';
 import { chartGroup, chartPaused, useInView } from '../../fx/chart';
 import { formatDay, formatNumber, formatShare, InsightCard, plural, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { hoverDim, hoverTransition, nearestIndex, pointerIn } from '../kit/chartHoverMath';
+import { tipBesideOrAbove } from '../chartHoverPlace';
 import {
   noSessionsLine,
   activeDaysByGame,
@@ -46,6 +50,28 @@ export const A5Consistency = ({
   const ticks = monthTicks(result.weeks.map((week) => week.weekStart));
   const perWeek = (Math.round(result.perWeek * 10) / 10).toFixed(1);
   const streak = result.longestStreak;
+
+  // El hover común de Stats (kit/chartHover): la semana más cercana al
+  // puntero, con su punto, una mira al eje y la ficha flotante.
+  const [hovered, setHovered] = useState<{ index: number; width: number; height: number } | null>(
+    null,
+  );
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const index = nearestIndex(
+      points.map((point) => point.x * box.width),
+      pointerIn(event).x,
+    );
+    setHovered((current) =>
+      index === null
+        ? null
+        : current?.index === index && current.width === box.width
+          ? current
+          : { index, width: box.width, height: box.height },
+    );
+  };
+  const hoveredPoint = hovered ? points[hovered.index] : undefined;
+  const hoveredWeek = hovered ? result.weeks[hovered.index] : undefined;
 
   const line = points.map((p) => `${(p.x * CHART_W).toFixed(1)},${(p.y * CHART_H).toFixed(1)}`);
   const linePath = line.length > 0 ? `M${line.join(' L')}` : '';
@@ -128,7 +154,11 @@ export const A5Consistency = ({
           role="img"
           aria-label={`Active days per week, ${A5_ROLLING_WEEKS}-week average, over ${points.length} weeks.`}
         >
-          <div className="relative h-24">
+          <div
+            className="afterplay-consistency-chart relative h-24"
+            onMouseMove={pick}
+            onMouseLeave={() => setHovered(null)}
+          >
             <span
               aria-hidden
               className="absolute inset-x-0 top-0 border-t border-dashed border-line"
@@ -136,10 +166,25 @@ export const A5Consistency = ({
             <span aria-hidden className="absolute top-1 right-0 text-micro leading-none text-dust">
               7 days
             </span>
+            {/* La mira: del punto señalado al eje de las semanas. */}
+            {hoveredPoint && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute bottom-0 border-l border-dashed border-phosphor/55"
+                style={{
+                  left: `${hoveredPoint.x * 100}%`,
+                  top: `${hoveredPoint.y * 100}%`,
+                }}
+              />
+            )}
             <svg
               viewBox={`0 0 ${CHART_W} ${CHART_H}`}
               preserveAspectRatio="none"
-              className="absolute inset-0 size-full overflow-visible"
+              className={cn(
+                'absolute inset-0 size-full overflow-visible',
+                hoverTransition,
+                hoveredPoint && hoverDim,
+              )}
               aria-hidden
             >
               <path
@@ -162,6 +207,34 @@ export const A5Consistency = ({
               />
             </svg>
             <span aria-hidden className="absolute inset-x-0 bottom-0 border-t border-line" />
+            {hoveredPoint && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute size-2.5 -translate-1/2 rounded-full bg-phosphor shadow-[0_0_8px_var(--color-phosphor)]"
+                style={{ left: `${hoveredPoint.x * 100}%`, top: `${hoveredPoint.y * 100}%` }}
+              />
+            )}
+            {hovered && hoveredPoint && hoveredWeek && (
+              <ChartTip
+                {...tipBesideOrAbove(
+                  hoveredPoint.x * hovered.width,
+                  hoveredPoint.y * hovered.height,
+                  {
+                    left: 0,
+                    right: hovered.width,
+                    top: -130,
+                    bottom: hovered.height,
+                  },
+                )}
+              >
+                <ChartTipBody
+                  title={`Week of ${formatDay(hoveredPoint.weekStart)}`}
+                  value={(Math.round(hoveredPoint.rolling * 10) / 10).toFixed(1)}
+                  unit=" days a week"
+                  detail={`${plural(hoveredWeek.activeDays, 'day')} that week · ${A5_ROLLING_WEEKS}-week avg`}
+                />
+              </ChartTip>
+            )}
           </div>
           <div aria-hidden className="relative mt-1.5 h-4 text-micro leading-none text-dust">
             {ticks

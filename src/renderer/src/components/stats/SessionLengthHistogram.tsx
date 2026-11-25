@@ -4,6 +4,9 @@ import { formatHours, pluralize } from '../../lib/format';
 import { lengthSummaryFor, type SessionStats } from '../../../../shared/domain/sessionStats';
 import { chartGroup, growY, useInView } from '../fx/chart';
 import { barValueClass, barValueStyle } from './chartMotion';
+import { columnCenters } from './chartHoverPlace';
+import { ChartTip, ChartTipBody } from './kit/chartHover';
+import { chartTipPosition, hoverDim, nearestIndex, pointerIn } from './kit/chartHoverMath';
 import { ChartHeading, StatCard } from './StatCard';
 import { StatCardEmpty } from './StatCardEmpty';
 import type { Year } from './YearPicker';
@@ -45,13 +48,23 @@ const PROFILE_LABELS = [
 // Mismas reglas de datos que el
 // resto de gráficos de sesiones: solo medidas y cerradas.
 // "All Time" = histórico completo (es un perfil, no actividad reciente).
+//
+// El hover común de Stats (kit/chartHover): el tramo más cercano al puntero
+// (toda su franja) se enciende y su dato va en una ficha flotante. La línea
+// de lectura de encima es FIJA (el perfil y su tramo más frecuente).
 export const SessionLengthHistogram = ({
   stats,
   year,
   variant = 'compact',
   coverage,
 }: SessionLengthHistogramProps): React.JSX.Element => {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hover, setHover] = useState<{
+    index: number;
+    centers: number[];
+    width: number;
+    height: number;
+  } | null>(null);
+  const hoveredIndex = hover?.index ?? null;
   // El histograma crece desde la base la primera vez que entra en vista.
   const { observe, inView } = useInView();
 
@@ -71,8 +84,39 @@ export const SessionLengthHistogram = ({
 
   const maxCount = Math.max(1, ...counts);
   const activeIndex = hoveredIndex ?? peakIndex;
-  const activeCount = activeIndex >= 0 ? counts[activeIndex] : 0;
-  const activeShare = total > 0 ? Math.round((activeCount / total) * 100) : 0;
+  const peakCount = peakIndex >= 0 ? counts[peakIndex] : 0;
+  const shareOf = (count: number): number => (total > 0 ? Math.round((count / total) * 100) : 0);
+  const fillOf = (count: number): number => (count > 0 ? Math.max(3, (count / maxCount) * 100) : 0);
+
+  const hoverAt = (stage: Element, index: number): void => {
+    const box = stage.getBoundingClientRect();
+    setHover((current) =>
+      current?.index === index && current.width === box.width
+        ? current
+        : {
+            index,
+            centers: columnCenters(stage, '.afterplay-session-column'),
+            width: box.width,
+            height: box.height,
+          },
+    );
+  };
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const index = nearestIndex(
+      columnCenters(event.currentTarget, '.afterplay-session-column'),
+      pointerIn(event).x,
+    );
+    if (index === null) setHover(null);
+    else hoverAt(event.currentTarget, index);
+  };
+  const hoveredCount = hover ? counts[hover.index] : 0;
+  const tip = hover
+    ? chartTipPosition(
+        hover.centers[hover.index] ?? 0,
+        hover.height * (1 - fillOf(hoveredCount) / 100),
+        { left: 0, right: hover.width, top: 0, bottom: hover.height },
+      )
+    : null;
   const underHourShare = total > 0 ? Math.round((underHour / total) * 100) : 0;
   const profile = PROFILE_LABELS[Math.max(0, peakIndex)];
 
@@ -111,22 +155,19 @@ export const SessionLengthHistogram = ({
               'afterplay-session-focus mt-3 flex min-h-10 items-end justify-between gap-4 border-b border-line pb-2.5',
               '[&>div:last-child]:flex-none [&>div:last-child]:text-right',
             )}
-            aria-live="polite"
           >
             <div>
-              <span className="block text-micro font-semibold text-dust">
-                {hoveredIndex === null ? profile.eyebrow : 'Inspecting'}
-              </span>
+              <span className="block text-micro font-semibold text-dust">{profile.eyebrow}</span>
               <strong className="block text-small font-semibold text-bone tabular-nums">
-                {hoveredIndex === null ? profile.title : BUCKETS[activeIndex].label}
+                {profile.title}
               </strong>
             </div>
             <div>
               <strong className="block font-display text-[20px] leading-none font-bold text-phosphor tabular-nums">
-                {activeCount}
+                {peakCount}
               </strong>
               <small className="mt-0.5 block text-micro text-dust">
-                {activeShare}% of sessions
+                {shareOf(peakCount)}% of sessions
               </small>
             </div>
           </div>
@@ -140,6 +181,8 @@ export const SessionLengthHistogram = ({
                 'afterplay-session-stage relative mt-6 flex h-34 w-full flex-none items-stretch gap-2 border-b border-line-strong',
                 '[.afterplay-session-length-card.is-overview_&]:h-37.5 [.afterplay-session-length-card.is-overview_&]:max-h-37.5',
               )}
+              onMouseMove={pick}
+              onMouseLeave={() => setHover(null)}
             >
               <span
                 className="afterplay-session-grid absolute -z-1 inset-0 grid grid-rows-[repeat(3,_1fr)] pointer-events-none"
@@ -152,30 +195,32 @@ export const SessionLengthHistogram = ({
               {BUCKETS.map((bucket, index) => {
                 const count = counts[index];
                 const isActive = activeIndex === index;
-                const isDimmed = hoveredIndex !== null && hoveredIndex !== index;
-                const fillPct = count > 0 ? Math.max(3, (count / maxCount) * 100) : 0;
+                const isHovered = hoveredIndex === index;
+                const isDimmed = hoveredIndex !== null && !isHovered;
+                const fillPct = fillOf(count);
 
                 return (
                   <div
                     key={bucket.label}
                     tabIndex={count > 0 ? 0 : -1}
                     role="group"
-                    aria-label={`${bucket.label}, ${pluralize(count, 'session')}, ${Math.round((count / total) * 100)}% of sessions`}
+                    aria-label={`${bucket.label}, ${pluralize(count, 'session')}, ${shareOf(count)}% of sessions`}
                     className={cn(
                       'afterplay-session-column relative h-full min-w-0 flex-1 rounded-t-sm outline-hidden',
-                      'transition-[background-color,opacity] duration-150 hover:bg-raised/60 [&.is-dimmed]:opacity-60',
+                      'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
                       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                      isHovered && 'bg-raised/60',
                       isActive ? 'is-active' : '',
-                      isDimmed ? 'is-dimmed' : '',
+                      isDimmed ? cn('is-dimmed', hoverDim) : '',
                       count === 0 ? 'is-empty' : '',
                     )}
                     style={{ '--bar-height': `${fillPct}%` } as CSSProperties}
-                    onMouseEnter={() => {
-                      if (count > 0) setHoveredIndex(index);
+                    // Con teclado, el foco señala igual que el ratón.
+                    onFocus={(event) => {
+                      if (event.currentTarget.parentElement)
+                        hoverAt(event.currentTarget.parentElement, index);
                     }}
-                    onMouseLeave={() => setHoveredIndex(null)}
-                    onFocus={() => setHoveredIndex(index)}
-                    onBlur={() => setHoveredIndex(null)}
+                    onBlur={() => setHover(null)}
                   >
                     {count > 0 && (
                       <span
@@ -191,7 +236,9 @@ export const SessionLengthHistogram = ({
                         style={{ animationDelay: `${index * 55}ms` }}
                       />
                     )}
-                    {count > 0 && isActive && (
+                    {/* La cifra del tramo más frecuente, en reposo; al señalar
+                        la dice la ficha. */}
+                    {count > 0 && isActive && hoveredIndex === null && (
                       <span
                         className={cn(
                           'text-micro font-semibold text-bone tabular-nums',
@@ -205,6 +252,16 @@ export const SessionLengthHistogram = ({
                   </div>
                 );
               })}
+              {hover && tip && (
+                <ChartTip left={tip.left} top={tip.top}>
+                  <ChartTipBody
+                    title={`${BUCKETS[hover.index].label} sessions`}
+                    value={hoveredCount}
+                    unit={hoveredCount === 1 ? ' session' : ' sessions'}
+                    detail={`${shareOf(hoveredCount)}% of sessions`}
+                  />
+                </ChartTip>
+              )}
             </div>
 
             <div className="afterplay-session-axis mt-2 flex gap-2">
@@ -213,8 +270,9 @@ export const SessionLengthHistogram = ({
                   key={bucket.label}
                   className={cn(
                     activeIndex === index ? 'is-active' : '',
+                    // Solo el color: la negrita cambiaría el ancho del rótulo.
                     'min-w-0 flex-1 text-center text-micro break-words whitespace-normal text-dust',
-                    '[&.is-active]:font-semibold [&.is-active]:text-bone',
+                    '[&.is-active]:text-bone',
                   )}
                 >
                   {bucket.label}

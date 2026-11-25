@@ -113,7 +113,11 @@ test.describe('Estadísticas de un juego', () => {
       has: window.getByText('Afternoon', { exact: true }),
     });
     await afternoon.hover();
-    await expect(window.locator('.afterplay-game-daypart-center')).toContainText('Afternoon');
+    // La franja señalada va en la ficha flotante; el centro del dial dice
+    // siempre la dominante.
+    await expect(window.locator('.afterplay-game-time-of-day [data-chart-tip]')).toContainText(
+      'Afternoon',
+    );
 
     const hltb = window.locator('.afterplay-game-hltb-dossier');
     await hltb.scrollIntoViewIfNeeded();

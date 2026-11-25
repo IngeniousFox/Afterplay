@@ -26,6 +26,7 @@ export const HoursByMonthChart = ({
 
     const bars = twelveMonthWindow(year).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
+      title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       value: secondsByKey.get(monthKey(date)) ?? 0,
     }));
 

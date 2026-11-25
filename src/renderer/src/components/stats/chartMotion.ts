@@ -19,11 +19,6 @@ export const barValueStyle = (index: number, step: number): CSSProperties => ({
   transitionDelay: `${index * step + 480}ms`,
 });
 
-// Los bocadillos de las gráficas salen con un pop-in desde su ancla. Su
-// posición va con la propiedad `translate` (no `transform`), que se compone
-// con la escala del keyframe en vez de pisarla.
-export const tooltipPopClass = 'animate-pop-in motion-reduce:animate-fade-in';
-
 // Bloom para una marca SVG señalada (vértice, punto de una línea): el halo
 // toma el color de texto (currentColor), así que ponle text-* o style.color.
 export const markBloomClass =
