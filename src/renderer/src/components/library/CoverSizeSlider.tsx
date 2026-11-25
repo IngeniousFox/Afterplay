@@ -5,7 +5,7 @@ import {
   LIBRARY_COVER_SIZE_MIN,
   LIBRARY_COVER_SIZE_STEP,
 } from '../../../../shared/libraryCoverSize';
-import { Tip } from '../ui/tip';
+import { Tip, TipBody } from '../ui/tip';
 
 export const CoverSizeSlider = ({
   value,
@@ -14,7 +14,7 @@ export const CoverSizeSlider = ({
   value: number;
   onChange: (next: number) => void;
 }): React.JSX.Element => (
-  <Tip label="Cover size">
+  <Tip label={<TipBody title="Cover size" detail="Double-click to reset" />}>
     <label className="flex items-center gap-2 text-dust">
       <ImageMinus aria-hidden size={15} />
       <input
