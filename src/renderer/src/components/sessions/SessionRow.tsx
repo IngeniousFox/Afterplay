@@ -30,6 +30,7 @@ import {
 } from '../fx';
 import { GameCover } from '../GameCover';
 import { iconButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { Figure } from './Figure';
 import { SessionAchievements, type SessionAchievementEntry } from './SessionAchievements';
 import { useSessionDevice } from '../../hooks/sessionDevice';
@@ -174,13 +175,12 @@ export const SessionRow = ({
             {/* Más de la mitad con mando (§10.9): un icono discreto, con su
                 texto para lectores y al pasar el ratón. */}
             {mostlyOnController(session) && (
-              <span
-                className="afterplay-session-controller inline-flex items-center text-dust"
-                title="Mostly on controller"
-              >
-                <Gamepad2 aria-hidden size={13} className="flex-none" />
-                <span className="sr-only">Mostly on controller</span>
-              </span>
+              <Tip label="Mostly on controller">
+                <span className="afterplay-session-controller inline-flex items-center text-dust transition-colors duration-150 hover:text-bone motion-reduce:transition-none">
+                  <Gamepad2 aria-hidden size={13} className="flex-none" />
+                  <span className="sr-only">Mostly on controller</span>
+                </span>
+              </Tip>
             )}
           </div>
           {/* Abierta en OTRO PC: anillo Tube hueco y su nombre; sin señal, todo
@@ -295,18 +295,19 @@ export const SessionRow = ({
 
       <div className="w-8 flex-none">
         {onDelete && !isLive && (
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label="Delete session"
-            title="Delete session"
-            className={cn(
-              iconButtonClass,
-              'size-8 opacity-0 group-hover/session:opacity-100 hover:bg-live/10 hover:text-live focus-visible:opacity-100',
-            )}
-          >
-            <Trash2 aria-hidden size={15} />
-          </button>
+          <Tip label="Delete session">
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="Delete session"
+              className={cn(
+                iconButtonClass,
+                'size-8 opacity-0 group-hover/session:opacity-100 hover:bg-live/10 hover:text-live focus-visible:opacity-100',
+              )}
+            >
+              <Trash2 aria-hidden size={15} />
+            </button>
+          </Tip>
         )}
       </div>
     </div>

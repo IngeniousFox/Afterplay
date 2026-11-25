@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../../../../shared/upcoming';
+import { Tip } from '../../ui/tip';
 import { platformLabel } from './upcomingView';
 
 // Los filtros de Upcoming: una chip por plataforma (todas encendidas de serie;
@@ -50,30 +51,31 @@ export const UpcomingFilters = ({
         const on = platforms.includes(platform);
         const last = on && platforms.length === 1;
         return (
-          <button
-            key={platform}
-            type="button"
-            aria-pressed={on}
-            aria-disabled={last || undefined}
-            title={last ? 'At least one platform stays on' : undefined}
-            onClick={() => toggle(platform)}
-            className={chipClass(on, false)}
-          >
-            {platformLabel(platform)}
-          </button>
+          <Tip key={platform} label={last ? 'At least one platform stays on' : undefined}>
+            <button
+              type="button"
+              aria-pressed={on}
+              aria-disabled={last || undefined}
+              onClick={() => toggle(platform)}
+              className={chipClass(on, false)}
+            >
+              {platformLabel(platform)}
+            </button>
+          </Tip>
         );
       })}
       <span aria-hidden className="w-3" />
       {showForYou && (
-        <button
-          type="button"
-          aria-pressed={forYou}
-          title="Fade what shares none of the tags that weigh most in your hours"
-          onClick={() => onForYou(!forYou)}
-          className={chipClass(forYou, true)}
-        >
-          For you
-        </button>
+        <Tip label="Fade what shares none of the tags that weigh most in your hours">
+          <button
+            type="button"
+            aria-pressed={forYou}
+            onClick={() => onForYou(!forYou)}
+            className={chipClass(forYou, true)}
+          >
+            For you
+          </button>
+        </Tip>
       )}
       <button
         type="button"

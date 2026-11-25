@@ -25,6 +25,7 @@ import { RefreshGameButton } from '../RefreshGameButton';
 import { GlowText, TiltCover, TiltGlare } from '../fx';
 import { Figure } from '../sessions/Figure';
 import { focusRing, focusRingInset, iconButtonClass } from '../shell/controls';
+import { Tip, TipBody } from '../ui/tip';
 import { RatingChip } from './RatingChip';
 import { ReleaseBadge } from './ReleaseBadge';
 
@@ -126,37 +127,41 @@ export const PlanRow = ({
           flechas suben y bajan el juego un puesto. touch-none deja arrastrar
           con el dedo sin que la lista haga scroll debajo. */}
       {reorder && (
-        <div
-          ref={gripRef}
-          role="button"
-          tabIndex={0}
-          aria-label={`Reorder ${game.title}. Use the arrow keys to move it.`}
-          title="Drag to reorder (or focus and use ↑ ↓)"
-          onPointerDown={reorder.onPointerDown}
-          onPointerMove={reorder.onPointerMove}
-          onPointerUp={reorder.onPointerUp}
-          onPointerCancel={reorder.onPointerUp}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowUp' && reorder.canMoveUp) {
-              event.preventDefault();
-              reorder.onMove(-1);
-            } else if (event.key === 'ArrowDown' && reorder.canMoveDown) {
-              event.preventDefault();
-              reorder.onMove(1);
-            }
-          }}
-          className={cn(
-            '-my-3 -ml-2 flex w-6 flex-none touch-none items-center justify-center self-stretch rounded-sm text-dust/60',
-            'transition-[opacity,color] duration-150 hover:text-bone focus-visible:opacity-100',
-            focusRingInset,
-            reorder.dragging
-              ? 'cursor-grabbing text-bone opacity-100'
-              : 'cursor-grab opacity-0 group-hover:opacity-100',
-          )}
+        <Tip
+          label={<TipBody title="Drag to reorder" detail="Or focus it and use ↑ ↓" />}
+          side="right"
         >
-          <GripVertical aria-hidden size={16} />
-        </div>
+          <div
+            ref={gripRef}
+            role="button"
+            tabIndex={0}
+            aria-label={`Reorder ${game.title}. Use the arrow keys to move it.`}
+            onPointerDown={reorder.onPointerDown}
+            onPointerMove={reorder.onPointerMove}
+            onPointerUp={reorder.onPointerUp}
+            onPointerCancel={reorder.onPointerUp}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowUp' && reorder.canMoveUp) {
+                event.preventDefault();
+                reorder.onMove(-1);
+              } else if (event.key === 'ArrowDown' && reorder.canMoveDown) {
+                event.preventDefault();
+                reorder.onMove(1);
+              }
+            }}
+            className={cn(
+              '-my-3 -ml-2 flex w-6 flex-none touch-none items-center justify-center self-stretch rounded-sm text-dust/60',
+              'transition-[opacity,color] duration-150 hover:text-bone focus-visible:opacity-100',
+              focusRingInset,
+              reorder.dragging
+                ? 'cursor-grabbing text-bone opacity-100'
+                : 'cursor-grab opacity-0 group-hover:opacity-100',
+            )}
+          >
+            <GripVertical aria-hidden size={16} />
+          </div>
+        </Tip>
       )}
 
       {/* El número de pista se ENCIENDE al montar, escalonado por puesto
@@ -233,38 +238,58 @@ export const PlanRow = ({
             donde la columna se esconde, baja aquí como chip. */}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {game.hltbMain !== null && (
-            <span
-              className="inline-flex flex-none items-center rounded-sm border border-tube/25 bg-tube/8 px-1.5 py-0.5 text-micro font-semibold text-tube tabular-nums lg:hidden"
-              title="Main Story, from HowLongToBeat"
+            <Tip
+              label={
+                <TipBody
+                  title="Main Story"
+                  detail="From HowLongToBeat"
+                  value={formatHours(game.hltbMain)}
+                  tone="tube"
+                />
+              }
             >
-              HLTB {formatHours(game.hltbMain)}
-            </span>
+              <span className="inline-flex flex-none items-center rounded-sm border border-tube/25 bg-tube/8 px-1.5 py-0.5 text-micro font-semibold text-tube tabular-nums transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none lg:hidden">
+                HLTB {formatHours(game.hltbMain)}
+              </span>
+            </Tip>
           )}
 
           {/* «About 37h for you»: el HLTB pasado por TU ritmo en su género.
               El porqué y, si hay muestra, tu tasa en su duración, al pasar
               el ratón (la ficha del Plan los enseña enteros). */}
           {forYou && (
-            <span
-              data-plan-for-you
-              className="inline-flex flex-none items-center gap-1 rounded-sm border border-phosphor/25 bg-phosphor-tint px-1.5 py-0.5 text-micro font-semibold text-phosphor tabular-nums"
-              title={forYou.finishLine ? `${forYou.detail}\n${forYou.finishLine}` : forYou.detail}
-            >
-              <Fingerprint aria-hidden size={11} className="flex-none" />
-              {forYou.label}
-            </span>
+            <Tip label={<TipBody title={forYou.detail} detail={forYou.finishLine ?? undefined} />}>
+              <span
+                data-plan-for-you
+                className="inline-flex flex-none items-center gap-1 rounded-sm border border-phosphor/25 bg-phosphor-tint px-1.5 py-0.5 text-micro font-semibold text-phosphor tabular-nums transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none"
+              >
+                <Fingerprint aria-hidden size={11} className="flex-none" />
+                {forYou.label}
+              </span>
+            </Tip>
           )}
 
           {/* De un juego sin salir no se dice cuánto lleva esperando: lo que
               importa es cuánto QUEDA, y eso ya lo dice su badge. */}
           {!unreleased && (
-            <span
-              className="inline-flex flex-none items-center gap-1 rounded-sm border border-line bg-bone/3 px-1.5 py-0.5 text-micro font-medium text-dust"
-              title={`On your plan since ${game.addedAt.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`}
+            <Tip
+              label={
+                <TipBody
+                  title="On your plan since"
+                  detail={game.addedAt.toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                />
+              }
             >
-              <Hourglass aria-hidden size={11} className="flex-none" />
-              waiting {waiting}
-            </span>
+              <span className="inline-flex flex-none items-center gap-1 rounded-sm border border-line bg-bone/3 px-1.5 py-0.5 text-micro font-medium text-dust transition-colors duration-150 hover:text-bone motion-reduce:transition-none">
+                <Hourglass aria-hidden size={11} className="flex-none" />
+                waiting {waiting}
+              </span>
+            </Tip>
           )}
 
           {ratings.critics !== null && (
@@ -272,7 +297,8 @@ export const PlanRow = ({
               Icon={Newspaper}
               color={CRITICS_COLOR}
               value={ratings.critics}
-              title={`Critics: ${ratings.critics}/100 from ${ratings.criticsCount.toLocaleString()} reviews (IGDB)`}
+              source="Critics · IGDB"
+              detail={`From ${ratings.criticsCount.toLocaleString()} reviews`}
             />
           )}
           {ratings.players !== null && (
@@ -280,7 +306,8 @@ export const PlanRow = ({
               Icon={Users}
               color={PLAYERS_COLOR}
               value={ratings.players}
-              title={`Players: ${ratings.players}/100 from ${ratings.playersCount.toLocaleString()} ratings (IGDB)`}
+              source="Players · IGDB"
+              detail={`From ${ratings.playersCount.toLocaleString()} ratings`}
             />
           )}
           {ratings.steam !== null && (
@@ -289,7 +316,8 @@ export const PlanRow = ({
               color={STEAM_BLUE}
               value={ratings.steam}
               suffix="%"
-              title={`Steam: ${ratings.steam}% positive out of ${ratings.steamCount.toLocaleString()} reviews`}
+              source="Steam reviews"
+              detail={`Positive, out of ${ratings.steamCount.toLocaleString()} reviews`}
             />
           )}
           {!hasRatings && game.hltbMain === null && !unreleased && (
@@ -303,13 +331,11 @@ export const PlanRow = ({
         {game.steamTags && game.steamTags.length > 0 && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
             {game.steamTags.map((tag) => (
-              <span
-                key={tag.name}
-                title="Player tag on Steam"
-                className="flex-none rounded-sm bg-bone/5 px-1.5 py-px text-micro text-dust"
-              >
-                {tag.name}
-              </span>
+              <Tip key={tag.name} label="Player tag on Steam">
+                <span className="flex-none rounded-sm bg-bone/5 px-1.5 py-px text-micro text-dust transition-colors duration-150 hover:text-bone motion-reduce:transition-none">
+                  {tag.name}
+                </span>
+              </Tip>
             ))}
           </div>
         )}
@@ -331,55 +357,65 @@ export const PlanRow = ({
       </div>
 
       {/* HLTB Main en cifra grande: la columna que se compara de un vistazo. */}
-      <div
-        className="hidden w-22 flex-none flex-col items-end justify-center lg:flex"
-        title="Main Story, from HowLongToBeat"
+      <Tip
+        label={
+          <TipBody
+            title="Main Story"
+            detail="From HowLongToBeat"
+            value={game.hltbMain !== null ? formatHours(game.hltbMain) : undefined}
+            tone="tube"
+          />
+        }
       >
-        {game.hltbMain !== null ? (
-          <Figure value={formatHours(game.hltbMain)} className="text-[30px] text-bone" />
-        ) : (
-          <span className="font-display text-[30px] leading-none font-bold text-dust/40">—</span>
-        )}
-        <span className="mt-1 text-micro text-dust">HLTB Main</span>
-      </div>
+        <div className="hidden w-22 flex-none flex-col items-end justify-center lg:flex">
+          {game.hltbMain !== null ? (
+            <Figure value={formatHours(game.hltbMain)} className="text-[30px] text-bone" />
+          ) : (
+            <span className="font-display text-[30px] leading-none font-bold text-dust/40">—</span>
+          )}
+          <span className="mt-1 text-micro text-dust">HLTB Main</span>
+        </div>
+      </Tip>
 
       <div className="flex flex-none items-start gap-0.5 self-start">
         {/* El "actualízalo todo" de ESTE juego, sin salir de la lista. */}
         <RefreshGameButton gameId={game.id} title={game.title} />
         {reorder && (
           <>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                reorder.onMove(-1);
-              }}
-              disabled={!reorder.canMoveUp}
-              aria-label={`Move ${game.title} up`}
-              title="Move up"
-              className={cn(
-                iconButtonClass,
-                'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
-              )}
-            >
-              <ChevronUp aria-hidden size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                reorder.onMove(1);
-              }}
-              disabled={!reorder.canMoveDown}
-              aria-label={`Move ${game.title} down`}
-              title="Move down"
-              className={cn(
-                iconButtonClass,
-                'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
-              )}
-            >
-              <ChevronDown aria-hidden size={15} />
-            </button>
+            <Tip label="Move up">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  reorder.onMove(-1);
+                }}
+                disabled={!reorder.canMoveUp}
+                aria-label={`Move ${game.title} up`}
+                className={cn(
+                  iconButtonClass,
+                  'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
+                )}
+              >
+                <ChevronUp aria-hidden size={15} />
+              </button>
+            </Tip>
+            <Tip label="Move down">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  reorder.onMove(1);
+                }}
+                disabled={!reorder.canMoveDown}
+                aria-label={`Move ${game.title} down`}
+                className={cn(
+                  iconButtonClass,
+                  'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
+                )}
+              >
+                <ChevronDown aria-hidden size={15} />
+              </button>
+            </Tip>
           </>
         )}
         <PinButton pinned={pinned} onToggle={onTogglePin} />
@@ -398,22 +434,23 @@ const PinButton = ({
   pinned: boolean;
   onToggle: () => void;
 }): React.JSX.Element => (
-  <button
-    type="button"
-    onClick={(event) => {
-      event.stopPropagation();
-      onToggle();
-    }}
-    title={pinned ? 'Remove from Up next' : 'Pin to Up next'}
-    aria-label={pinned ? 'Remove from Up next' : 'Pin to Up next'}
-    className={cn(
-      iconButtonClass,
-      'size-7.5',
-      pinned
-        ? 'text-phosphor hover:text-phosphor-hi'
-        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-    )}
-  >
-    {pinned ? <PinOff aria-hidden size={14} /> : <Pin aria-hidden size={14} />}
-  </button>
+  <Tip label={pinned ? 'Remove from Up next' : 'Pin to Up next'}>
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      aria-label={pinned ? 'Remove from Up next' : 'Pin to Up next'}
+      className={cn(
+        iconButtonClass,
+        'size-7.5',
+        pinned
+          ? 'text-phosphor hover:text-phosphor-hi'
+          : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+      )}
+    >
+      {pinned ? <PinOff aria-hidden size={14} /> : <Pin aria-hidden size={14} />}
+    </button>
+  </Tip>
 );

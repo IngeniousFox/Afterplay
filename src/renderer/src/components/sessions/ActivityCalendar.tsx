@@ -6,6 +6,7 @@ import { useImageSrc } from '../../hooks/useImageSrc';
 import { formatHours, pluralize } from '../../lib/format';
 import { chartGroup, chartPaused, useInView } from '../fx';
 import { focusRingInset, iconButtonClass } from '../shell/controls';
+import { Tip, TipBody } from '../ui/tip';
 import { startOfWeek } from './journalFilters';
 
 // EL CALENDARIO DE ACTIVIDAD: un mes en rejilla (lunes primero). Cada día con
@@ -112,25 +113,27 @@ export const ActivityCalendar = ({
                 : 'No sessions this month'}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="Previous month"
-          title="Previous month"
-          onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-          className={iconButtonClass}
-        >
-          <ChevronLeft aria-hidden size={17} />
-        </button>
-        <button
-          type="button"
-          aria-label="Next month"
-          title="Next month"
-          disabled={isCurrentMonth}
-          onClick={() => onMonthChange(nextMonth)}
-          className={iconButtonClass}
-        >
-          <ChevronRight aria-hidden size={17} />
-        </button>
+        <Tip label="Previous month">
+          <button
+            type="button"
+            aria-label="Previous month"
+            onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+            className={iconButtonClass}
+          >
+            <ChevronLeft aria-hidden size={17} />
+          </button>
+        </Tip>
+        <Tip label="Next month">
+          <button
+            type="button"
+            aria-label="Next month"
+            disabled={isCurrentMonth}
+            onClick={() => onMonthChange(nextMonth)}
+            className={iconButtonClass}
+          >
+            <ChevronRight aria-hidden size={17} />
+          </button>
+        </Tip>
       </header>
 
       <div
@@ -150,45 +153,58 @@ export const ActivityCalendar = ({
           const level = day ? levelOf(day.seconds, max) : 0;
           const selected = ms === selectedMs;
           const isToday = ms === todayMs;
-          const label = `${date.toLocaleDateString('en-US', {
+          const dateLabel = date.toLocaleDateString('en-US', {
             weekday: 'long',
             month: 'long',
             day: 'numeric',
-          })}${day ? `: ${formatHours(day.seconds / 3600)}, ${pluralize(day.sessions, 'session')}, mostly ${day.top.gameTitle}` : ''}`;
+          });
+          const label = `${dateLabel}${day ? `: ${formatHours(day.seconds / 3600)}, ${pluralize(day.sessions, 'session')}, mostly ${day.top.gameTitle}` : ''}`;
           if (!inMonth) return <span key={ms} aria-hidden className="aspect-square" />;
           return (
-            <button
+            <Tip
               key={ms}
-              type="button"
-              disabled={!day}
-              aria-pressed={selected}
-              aria-label={label}
-              title={day ? label : undefined}
-              onClick={() => onSelectDay(selected ? null : date)}
-              className={cn(
-                'relative aspect-square min-h-9 overflow-hidden rounded-sm text-left',
-                'transition-[scale,box-shadow,background-color] duration-150 ease-out',
-                'enabled:hover:scale-[1.06] enabled:hover:ring-1 enabled:hover:ring-bone/40 motion-reduce:enabled:hover:scale-100',
-                'disabled:cursor-default',
-                'animate-[afterplay-heat-on_380ms_var(--ease-out)_backwards]',
-                chartPaused,
-                LEVEL_CLASS[level],
-                isToday && 'outline-1 -outline-offset-1 outline-phosphor',
-                selected && 'ring-2 ring-bone ring-offset-2 ring-offset-panel',
-                focusRingInset,
-              )}
-              style={{ animationDelay: `${index * 10}ms` }}
+              label={
+                day && (
+                  <TipBody
+                    title={isToday ? `${dateLabel} · Today` : dateLabel}
+                    detail={`${pluralize(day.sessions, 'session')}, mostly ${day.top.gameTitle}`}
+                    value={formatHours(day.seconds / 3600)}
+                    tone="phosphor"
+                  />
+                )
+              }
             >
-              <span
+              <button
+                type="button"
+                disabled={!day}
+                aria-pressed={selected}
+                aria-label={label}
+                onClick={() => onSelectDay(selected ? null : date)}
                 className={cn(
-                  'absolute top-1 left-1.5 text-micro font-semibold tabular-nums',
-                  level === 4 ? 'text-ink' : day ? 'text-bone' : 'text-dust/70',
+                  'relative aspect-square min-h-9 overflow-hidden rounded-sm text-left',
+                  'transition-[scale,box-shadow,background-color] duration-150 ease-out',
+                  'enabled:hover:scale-[1.06] enabled:hover:ring-1 enabled:hover:ring-bone/40 motion-reduce:enabled:hover:scale-100',
+                  'disabled:cursor-default',
+                  'animate-[afterplay-heat-on_380ms_var(--ease-out)_backwards]',
+                  chartPaused,
+                  LEVEL_CLASS[level],
+                  isToday && 'outline-1 -outline-offset-1 outline-phosphor',
+                  selected && 'ring-2 ring-bone ring-offset-2 ring-offset-panel',
+                  focusRingInset,
                 )}
+                style={{ animationDelay: `${index * 10}ms` }}
               >
-                {date.getDate()}
-              </span>
-              {day && <DayCover url={day.top.coverUrl} bright={level === 4} />}
-            </button>
+                <span
+                  className={cn(
+                    'absolute top-1 left-1.5 text-micro font-semibold tabular-nums',
+                    level === 4 ? 'text-ink' : day ? 'text-bone' : 'text-dust/70',
+                  )}
+                >
+                  {date.getDate()}
+                </span>
+                {day && <DayCover url={day.top.coverUrl} bright={level === 4} />}
+              </button>
+            </Tip>
           );
         })}
       </div>

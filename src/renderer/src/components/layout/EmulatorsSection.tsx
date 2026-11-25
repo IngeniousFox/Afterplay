@@ -11,6 +11,7 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
 // EMULADORES.md §8 — "UI sencilla para registrar un emulador (nombre + ruta
@@ -79,16 +80,17 @@ export const EmulatorsSection = (): React.JSX.Element => {
                     {emulator.executablePath}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => deleteEmulator.mutate(emulator.id)}
-                  disabled={deleteEmulator.isPending}
-                  aria-label={`Remove ${emulator.name}`}
-                  title="Remove emulator"
-                  className={cn(iconButtonClass, 'hover:text-live')}
-                >
-                  <X aria-hidden size={16} />
-                </button>
+                <Tip label="Remove emulator">
+                  <button
+                    type="button"
+                    onClick={() => deleteEmulator.mutate(emulator.id)}
+                    disabled={deleteEmulator.isPending}
+                    aria-label={`Remove ${emulator.name}`}
+                    className={cn(iconButtonClass, 'hover:text-live')}
+                  >
+                    <X aria-hidden size={16} />
+                  </button>
+                </Tip>
               </li>
             ))}
           </ul>

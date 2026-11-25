@@ -14,9 +14,12 @@ test.describe('identidad de Afterplay', () => {
     await expect(logo).toHaveAttribute('href', '#/home');
     const settings = window.getByRole('link', { name: 'Settings', exact: true });
     await expect(settings).toBeVisible();
-    await expect(settings).toHaveAttribute('title', 'Settings');
     await expect(settings).not.toHaveAttribute('aria-current', 'page');
     await window.getByTestId('app-topbar').screenshot({ path: testInfo.outputPath('top-bar.png') });
+    // El rótulo al pasar el ratón es el tooltip de la app, no el `title` nativo.
+    await expect(settings).not.toHaveAttribute('title');
+    await settings.hover();
+    await expect(window.locator('[data-slot=tooltip-content]')).toHaveText('Settings');
 
     await settings.click();
     const page = window.getByTestId('settings-page');

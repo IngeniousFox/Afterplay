@@ -10,6 +10,7 @@ import { PressButton } from '../fx';
 import { formatByPrecision, formatElapsed, formatHours, formatTime } from '../../lib/format';
 import { AddGameModal } from '../library/AddGameModal';
 import { buttonSize, iconButtonClass, primaryButtonClass } from '../shell/controls';
+import { Tip, TipBody } from '../ui/tip';
 import { AssignSessionModal } from './AssignSessionModal';
 import { DeleteSessionDialog } from './DeleteSessionDialog';
 
@@ -80,15 +81,24 @@ const PendingSessionCard = ({
             los Assign queden alineados. */}
         <span className="size-8.5 flex-none">
           {!isLive && (
-            <button
-              type="button"
-              onClick={onDiscard}
-              aria-label="Discard session"
-              title="Discard (e.g. you only opened the emulator to configure it)"
-              className={cn(iconButtonClass, 'hover:bg-live/10 hover:text-live')}
+            <Tip
+              label={
+                <TipBody
+                  title="Discard"
+                  detail="E.g. you only opened the emulator to configure it"
+                />
+              }
+              side="left"
             >
-              <Trash2 aria-hidden size={15} />
-            </button>
+              <button
+                type="button"
+                onClick={onDiscard}
+                aria-label="Discard session"
+                className={cn(iconButtonClass, 'hover:bg-live/10 hover:text-live')}
+              >
+                <Trash2 aria-hidden size={15} />
+              </button>
+            </Tip>
           )}
         </span>
       </div>

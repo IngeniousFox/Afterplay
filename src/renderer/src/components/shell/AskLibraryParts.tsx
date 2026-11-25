@@ -5,6 +5,7 @@ import type { QueryChip } from '../../lib/askLibrary';
 import { ScanBeam, ScanLines } from '../fx/Backdrop';
 import { Glitch } from '../fx/Glitch';
 import { GlowText } from '../fx/GlowText';
+import { Tip } from '../ui/tip';
 import { buttonSize, focusRing, kbdClass, secondaryButtonClass, textLinkClass } from './controls';
 
 // Las piezas de «Ask your library» dentro de la paleta de Ctrl K: la fila que
@@ -196,15 +197,16 @@ export const AskResultsHeader = ({
           {chips.map((chip) => (
             <li key={chip.id} className={chipClass}>
               {chip.label}
-              <button
-                type="button"
-                onClick={() => onRemoveChip(chip)}
-                aria-label={`Remove ${chip.label}`}
-                title={`Remove ${chip.label}`}
-                className={chipRemoveClass}
-              >
-                <X aria-hidden size={12} />
-              </button>
+              <Tip label={`Remove ${chip.label}`}>
+                <button
+                  type="button"
+                  onClick={() => onRemoveChip(chip)}
+                  aria-label={`Remove ${chip.label}`}
+                  className={chipRemoveClass}
+                >
+                  <X aria-hidden size={12} />
+                </button>
+              </Tip>
             </li>
           ))}
         </ul>

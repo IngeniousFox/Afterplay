@@ -1,9 +1,13 @@
 import { Copy, Minus, Square, Tv2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 
 import { useFullscreen } from '../hooks/useFullscreen';
 import { requestEnterBigPicture } from '../hooks/useBigPicture';
 import { cn } from '@/lib/utils';
+
+// El tooltip de Big Picture llega con el chunk de la app (base-ui no cabe en el
+// de entrada); hasta entonces, el botón sale igual pero sin tooltip.
+const TitleBarTip = lazy(() => import('./TitleBarTip'));
 
 const controlButtonClass = cn(
   'flex h-full w-11 items-center justify-center text-dust outline-hidden transition-colors duration-150',
@@ -27,6 +31,17 @@ const TitleBar = (): React.JSX.Element | null => {
 
   if (fullscreen) return null;
 
+  const bigPictureButton = (
+    <button
+      type="button"
+      aria-label="Big Picture mode"
+      onClick={() => requestEnterBigPicture()}
+      className={controlButtonClass}
+    >
+      <Tv2 className="size-3.5" strokeWidth={2.25} />
+    </button>
+  );
+
   return (
     <div
       className="fixed inset-x-0 top-0 z-60 flex h-(--titlebar-height) items-center justify-between bg-inset pl-3 text-dust select-none"
@@ -40,15 +55,9 @@ const TitleBar = (): React.JSX.Element | null => {
         {/* Big Picture (BIG-PICTURE.md §2): el disparador descubrible sin
             leer ningún manual — los otros tres (F11, --bigpicture, segunda
             instancia) hay que conocerlos. */}
-        <button
-          type="button"
-          aria-label="Big Picture mode"
-          title="Big Picture (F11)"
-          onClick={() => requestEnterBigPicture()}
-          className={controlButtonClass}
-        >
-          <Tv2 className="size-3.5" strokeWidth={2.25} />
-        </button>
+        <Suspense fallback={bigPictureButton}>
+          <TitleBarTip>{bigPictureButton}</TitleBarTip>
+        </Suspense>
         <button
           type="button"
           aria-label="Minimize"

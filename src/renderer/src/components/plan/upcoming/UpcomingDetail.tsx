@@ -8,6 +8,7 @@ import {
 import { GameCover } from '../../GameCover';
 import { TiltCover, TiltGlare } from '../../fx/TiltCover';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
+import { Tip } from '../../ui/tip';
 import {
   detailHeadline,
   platformLabel,
@@ -165,16 +166,20 @@ export const UpcomingDetail = ({
             {ownership === 'plan' ? 'In your Plan' : 'In your library'}
           </span>
         ) : (
-          <button
-            type="button"
-            onClick={onAdd}
-            disabled={canAdd !== null}
-            title={canAdd ?? undefined}
-            className={cn(primaryButtonClass, buttonSize.md)}
-          >
-            <Plus aria-hidden size={15} />
-            Add to Plan
-          </button>
+          // Deshabilitado no recibe el ratón: el porqué va en un envoltorio.
+          <Tip label={canAdd}>
+            <span className="inline-flex">
+              <button
+                type="button"
+                onClick={onAdd}
+                disabled={canAdd !== null}
+                className={cn(primaryButtonClass, buttonSize.md)}
+              >
+                <Plus aria-hidden size={15} />
+                Add to Plan
+              </button>
+            </span>
+          </Tip>
         )}
         {release.trailerVideoId && (
           <button

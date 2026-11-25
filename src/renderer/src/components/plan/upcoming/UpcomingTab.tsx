@@ -18,6 +18,7 @@ import { AddGameModal } from '../../library/AddGameModal';
 import { ScreenshotLightbox } from '../../library/detail/ScreenshotLightbox';
 import { trailerPoster } from '../../library/detail/carouselSlides';
 import { buttonSize, ghostButtonClass, secondaryButtonClass } from '../../shell/controls';
+import { Tip } from '../../ui/tip';
 import { UpcomingDetail } from './UpcomingDetail';
 import { UpcomingFilters } from './UpcomingFilters';
 import { UpcomingRail } from './UpcomingRail';
@@ -141,27 +142,28 @@ export const UpcomingTab = (): React.JSX.Element => {
         <span />
       )}
       {!status?.missingCredentials && (
-        <button
-          type="button"
-          onClick={runRefresh}
-          disabled={running}
-          aria-busy={running}
-          title="Ask IGDB and the Steam store again"
-          className={cn(ghostButtonClass, buttonSize.sm, 'disabled:opacity-100')}
-        >
-          <RefreshCw
-            aria-hidden
-            size={13}
-            className={cn(running && 'animate-spin motion-reduce:animate-none')}
-          />
-          <span className="tabular-nums">
-            {running
-              ? 'Refreshing…'
-              : lastLoad !== null
-                ? `Refresh · loaded ${describeAgo(lastLoad, now)}`
-                : 'Refresh'}
-          </span>
-        </button>
+        <Tip label="Ask IGDB and the Steam store again">
+          <button
+            type="button"
+            onClick={runRefresh}
+            disabled={running}
+            aria-busy={running}
+            className={cn(ghostButtonClass, buttonSize.sm, 'disabled:opacity-100')}
+          >
+            <RefreshCw
+              aria-hidden
+              size={13}
+              className={cn(running && 'animate-spin motion-reduce:animate-none')}
+            />
+            <span className="tabular-nums">
+              {running
+                ? 'Refreshing…'
+                : lastLoad !== null
+                  ? `Refresh · loaded ${describeAgo(lastLoad, now)}`
+                  : 'Refresh'}
+            </span>
+          </button>
+        </Tip>
       )}
     </div>
   );

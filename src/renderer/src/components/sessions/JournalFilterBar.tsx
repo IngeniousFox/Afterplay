@@ -4,10 +4,12 @@ import { cn } from '@/lib/utils';
 import type { DeviceInfo } from '../../../../shared/devices';
 import type { GameId } from '../../../../shared/entityIds';
 import type { GameListItem } from '../../../../shared/types';
+import { pluralize } from '../../lib/format';
 import { filterByTitle } from '../../lib/search';
 import { floatingPanelClass } from '../../lib/styles';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { SegmentedControl } from '../ui/segmented-control';
+import { Tip } from '../ui/tip';
 import { GameCover } from '../GameCover';
 import { focusRing, focusRingInset } from '../shell/controls';
 import { PERIODS, type JournalPeriod } from './journalFilters';
@@ -57,9 +59,11 @@ const GamePicker = ({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={cn(chipClass, chipState(selected !== null))}>
         <Gamepad2 aria-hidden size={15} className="flex-none" />
-        <span className="max-w-64 truncate" title={selected?.title}>
-          {selected ? selected.title : 'All games'}
-        </span>
+        {/* Un título larguísimo no puede ensanchar el chip sin límite: se corta
+            y, entero, sale en el tooltip. */}
+        <Tip label={selected?.title} side="bottom">
+          <span className="max-w-64 truncate">{selected ? selected.title : 'All games'}</span>
+        </Tip>
         <ChevronDown aria-hidden size={14} className="flex-none opacity-70" />
       </PopoverTrigger>
       <PopoverContent align="start" className={cn('w-80 p-0', floatingPanelClass)}>
@@ -113,12 +117,11 @@ const GamePicker = ({
                   iconSize={11}
                 />
                 <span className="min-w-0 flex-1">{game.title}</span>
-                <span
-                  className="flex-none text-micro text-dust tabular-nums"
-                  title={`${game.sessionCount} sessions`}
-                >
-                  {game.sessionCount}
-                </span>
+                <Tip label={pluralize(game.sessionCount, 'session')} side="left">
+                  <span className="flex-none text-micro text-dust tabular-nums">
+                    {game.sessionCount}
+                  </span>
+                </Tip>
               </button>
             </li>
           ))}

@@ -4,6 +4,7 @@ import { useImageSrc } from '../../hooks/useImageSrc';
 import { useNow } from '../../hooks/useNow';
 import { formatHours } from '../../lib/format';
 import { chartGroup, growX, useInView } from '../fx';
+import { Tip, TipBody } from '../ui/tip';
 
 // LA REGLA DE 24 H DE UN DÍA del diario: cada sesión es una barra colocada a
 // su hora real, con la portada del juego dentro y un filo ámbar (rojo si está
@@ -28,40 +29,50 @@ const RulerBar = ({ bar, index }: { bar: Bar; index: number }): React.JSX.Elemen
   const coverSrc = useImageSrc(bar.session.coverUrl, 'covers');
   const minutes = Math.round((bar.width / 100) * 24 * 60);
   return (
-    <span
-      className="absolute inset-y-1 block"
-      style={{ left: `${bar.left}%`, width: `max(6px, ${bar.width}%)` }}
-      title={`${bar.session.gameTitle} · ${formatHours(minutes / 60)}`}
+    <Tip
+      label={
+        <TipBody
+          title={bar.session.gameTitle}
+          detail={bar.live ? 'Playing now' : undefined}
+          value={formatHours(minutes / 60)}
+          tone={bar.live ? 'bone' : 'phosphor'}
+        />
+      }
     >
       <span
-        className={cn(
-          'relative block h-full overflow-hidden rounded-[3px] border-l-2',
-          bar.live
-            ? 'border-live bg-live/35 shadow-[0_0_10px_rgb(255_94_87/0.45)]'
-            : 'border-phosphor bg-phosphor/30 shadow-[0_0_8px_rgb(255_179_71/0.22)]',
-          growX,
-        )}
-        style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
+        className="absolute inset-y-1 block transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none"
+        style={{ left: `${bar.left}%`, width: `max(6px, ${bar.width}%)` }}
       >
-        {coverSrc && (
-          <img
-            src={coverSrc}
-            alt=""
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover opacity-45 mix-blend-luminosity"
-          />
-        )}
         <span
-          aria-hidden
           className={cn(
-            'absolute inset-0',
+            'relative block h-full overflow-hidden rounded-[3px] border-l-2',
             bar.live
-              ? 'bg-linear-to-r from-live/45 to-live/10'
-              : 'bg-linear-to-r from-phosphor/40 to-phosphor/5',
+              ? 'border-live bg-live/35 shadow-[0_0_10px_rgb(255_94_87/0.45)]'
+              : 'border-phosphor bg-phosphor/30 shadow-[0_0_8px_rgb(255_179_71/0.22)]',
+            growX,
           )}
-        />
+          style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
+        >
+          {coverSrc && (
+            <img
+              src={coverSrc}
+              alt=""
+              loading="lazy"
+              className="absolute inset-0 h-full w-full object-cover opacity-45 mix-blend-luminosity"
+            />
+          )}
+          <span
+            aria-hidden
+            className={cn(
+              'absolute inset-0',
+              bar.live
+                ? 'bg-linear-to-r from-live/45 to-live/10'
+                : 'bg-linear-to-r from-phosphor/40 to-phosphor/5',
+            )}
+          />
+        </span>
       </span>
-    </span>
+    </Tip>
   );
 };
 

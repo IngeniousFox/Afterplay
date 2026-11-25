@@ -4,6 +4,7 @@ import type { IgdbSearchResult, RadarGame } from '../../../../shared/types';
 import { useImageSrc } from '../../hooks/useImageSrc';
 import { DAY_MS, startOfDayMs } from '../../lib/dateMath';
 import { focusRing, iconButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { ReleaseBadge } from './ReleaseBadge';
 
 // Cuánto tiempo un descubrimiento sigue siendo "nuevo". Una semana: el radar
@@ -98,21 +99,22 @@ export const RadarRow = ({ game, onAdd, onDismiss }: RadarRowProps): React.JSX.E
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onDismiss();
-        }}
-        title="Not interested — hide this one"
-        aria-label="Dismiss"
-        className={cn(
-          iconButtonClass,
-          'size-7.5 self-start opacity-0 group-hover/radar:opacity-100 focus-visible:opacity-100',
-        )}
-      >
-        <X aria-hidden size={15} />
-      </button>
+      <Tip label="Not interested — hide this one">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDismiss();
+          }}
+          aria-label="Dismiss"
+          className={cn(
+            iconButtonClass,
+            'size-7.5 self-start opacity-0 group-hover/radar:opacity-100 focus-visible:opacity-100',
+          )}
+        >
+          <X aria-hidden size={15} />
+        </button>
+      </Tip>
     </div>
   );
 };

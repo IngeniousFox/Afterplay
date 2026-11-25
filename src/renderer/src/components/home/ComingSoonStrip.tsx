@@ -17,6 +17,7 @@ import { Stagger } from '../fx/Stagger';
 import { Ticker } from '../fx/Ticker';
 import { TiltCover, TiltGlare } from '../fx/TiltCover';
 import { focusRing, iconButtonClass, textLinkClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { useFitCount } from './useFitCount';
 
 // "Coming soon" de Home: las entregas anunciadas de tus sagas que encontró el
@@ -159,18 +160,19 @@ const ReleaseCard = ({
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onDismiss}
-        title="Not interested — hide this one"
-        aria-label={`Dismiss ${game.title}`}
-        className={cn(
-          iconButtonClass,
-          'absolute top-2 right-2 size-7 opacity-0 group-hover/release:opacity-100 focus-visible:opacity-100',
-        )}
-      >
-        <X aria-hidden size={14} />
-      </button>
+      <Tip label="Not interested — hide this one">
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={`Dismiss ${game.title}`}
+          className={cn(
+            iconButtonClass,
+            'absolute top-2 right-2 size-7 opacity-0 group-hover/release:opacity-100 focus-visible:opacity-100',
+          )}
+        >
+          <X aria-hidden size={14} />
+        </button>
+      </Tip>
     </div>
   );
 };

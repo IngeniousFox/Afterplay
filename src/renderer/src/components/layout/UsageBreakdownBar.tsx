@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatBytes } from '../../lib/format';
+import { Tip, TipBody } from '../ui/tip';
 
 export type UsageSegment = { key: string; label: string; color: string; bytes: number };
 
@@ -27,18 +28,27 @@ export const UsageBreakdownBar = ({
     <div className="flex flex-col gap-2.5">
       <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">
         {segments.map((segment) => (
-          <div
+          <Tip
             key={segment.key}
-            onMouseEnter={() => setHoveredKey(segment.key)}
-            onMouseLeave={() => setHoveredKey(null)}
-            title={`${segment.label} · ${formatBytes(segment.bytes)} · ${Math.round((segment.bytes / Math.max(1, total)) * 100)}%`}
-            className="transition-opacity duration-200"
-            style={{
-              width: `${Math.max(MIN_SEGMENT_PERCENT, (segment.bytes / Math.max(1, total)) * 100)}%`,
-              background: segment.color,
-              opacity: hoveredKey !== null && hoveredKey !== segment.key ? 0.35 : 1,
-            }}
-          />
+            label={
+              <TipBody
+                title={segment.label}
+                detail={`${Math.round((segment.bytes / Math.max(1, total)) * 100)}% of ${formatBytes(total)}`}
+                value={formatBytes(segment.bytes)}
+              />
+            }
+          >
+            <div
+              onMouseEnter={() => setHoveredKey(segment.key)}
+              onMouseLeave={() => setHoveredKey(null)}
+              className="transition-opacity duration-200"
+              style={{
+                width: `${Math.max(MIN_SEGMENT_PERCENT, (segment.bytes / Math.max(1, total)) * 100)}%`,
+                background: segment.color,
+                opacity: hoveredKey !== null && hoveredKey !== segment.key ? 0.35 : 1,
+              }}
+            />
+          </Tip>
         ))}
       </div>
       {/* Leyenda en rejilla de dos columnas con el tamaño alineado a la

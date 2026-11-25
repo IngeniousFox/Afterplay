@@ -27,6 +27,7 @@ import { GameCover } from './GameCover';
 import { SessionNotableLine } from './insights/SessionNotableLine';
 import { useNotableSession } from './insights/useNotableSession';
 import { AchievementMiniIcon } from './sessions/SessionAchievements';
+import { Tip, TipBody } from './ui/tip';
 
 // El aviso de "acabas de cerrar X": duración, total acumulado y —lo que de
 // verdad importa— el sitio donde escribir el diario de sesión EN CALIENTE.
@@ -192,22 +193,23 @@ export const SessionClosedToast = ({
 
       <div className="relative flex flex-col gap-3 px-4 pt-4 pb-4.5">
         <div className="flex items-start gap-3.5">
-          <button
-            type="button"
-            onClick={onOpenGame}
-            title="Open game"
-            aria-label={`Open ${event.gameTitle}`}
-            className={cn(
-              'flex-none rounded-sm transition-transform duration-200 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-              focusRing,
-            )}
-          >
-            <GameCover
-              url={event.coverUrl}
-              className="h-17 w-12.5 overflow-hidden rounded-sm border border-line-strong shadow-lift"
-              iconSize={16}
-            />
-          </button>
+          <Tip label="Open game">
+            <button
+              type="button"
+              onClick={onOpenGame}
+              aria-label={`Open ${event.gameTitle}`}
+              className={cn(
+                'flex-none rounded-sm transition-transform duration-200 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                focusRing,
+              )}
+            >
+              <GameCover
+                url={event.coverUrl}
+                className="h-17 w-12.5 overflow-hidden rounded-sm border border-line-strong shadow-lift"
+                iconSize={16}
+              />
+            </button>
+          </Tip>
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-small text-dust">
@@ -243,15 +245,16 @@ export const SessionClosedToast = ({
             <SessionNotableLine notable={widerRecord ? null : notable} />
           </div>
 
-          <button
-            type="button"
-            onClick={() => toast.dismiss(toastId)}
-            aria-label="Dismiss"
-            title="Dismiss"
-            className={cn(iconButtonClass, 'size-7.5 -mt-1 -mr-1.5')}
-          >
-            <X aria-hidden size={15} />
-          </button>
+          <Tip label="Dismiss">
+            <button
+              type="button"
+              onClick={() => toast.dismiss(toastId)}
+              aria-label="Dismiss"
+              className={cn(iconButtonClass, 'size-7.5 -mt-1 -mr-1.5')}
+            >
+              <X aria-hidden size={15} />
+            </button>
+          </Tip>
         </div>
 
         {/* El récord es LA noticia cuando pasa: se lleva su propia banda. */}
@@ -292,18 +295,28 @@ export const SessionClosedToast = ({
               'flex items-center gap-2 rounded-sm border border-tube/25 bg-tube/8 px-3 py-1.5 text-tube',
               expandClass,
             )}
-            title={
-              rarestPercent !== null
-                ? `Rarest: ${percentLabel(rarestPercent)} of players`
-                : undefined
-            }
           >
             <Trophy aria-hidden size={14} className="flex-none" />
-            <span className="flex-none text-small font-semibold">
-              {sessionAchievements.length === 1
-                ? 'Achievement unlocked'
-                : `${sessionAchievements.length} achievements`}
-            </span>
+            {/* El tooltip va en el rótulo y no en toda la banda: cada icono
+                lleva ya el suyo y dos a la vez se pisarían. */}
+            <Tip
+              label={
+                rarestPercent !== null && (
+                  <TipBody
+                    title="Rarest"
+                    detail="of players have it"
+                    value={percentLabel(rarestPercent)}
+                    tone="tube"
+                  />
+                )
+              }
+            >
+              <span className="flex-none text-small font-semibold">
+                {sessionAchievements.length === 1
+                  ? 'Achievement unlocked'
+                  : `${sessionAchievements.length} achievements`}
+              </span>
+            </Tip>
             {/* Llegan uno a uno, saltando a su sitio con un brillo Tube que
                 se apaga. Se reparte otra vez si la sync trae más. */}
             <Stagger

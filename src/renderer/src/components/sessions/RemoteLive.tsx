@@ -2,6 +2,7 @@ import { Square, TriangleAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNoSignalText } from '../../hooks/sessionDevice';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import type { LiveSessionSignal } from '../../../../shared/liveSession';
 
 // UNA SESIÓN EN VIVO EN OTRO DISPOSITIVO (AFTERPLAY-2.0.md §10.8): "Playing on
@@ -56,20 +57,21 @@ export const PlayingOnNotice = ({
         </span>
       )}
       {onStop && (
-        <button
-          type="button"
-          onClick={onStop}
-          disabled={stopping}
-          title="Stop this timer"
-          className={cn(
-            secondaryButtonClass,
-            buttonSize.sm,
-            'ml-auto hover:border-live/50 hover:text-live',
-          )}
-        >
-          <Square aria-hidden size={11} fill="currentColor" />
-          {stopping ? 'Stopping…' : 'Stop timer'}
-        </button>
+        <Tip label="Stop this timer">
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={stopping}
+            className={cn(
+              secondaryButtonClass,
+              buttonSize.sm,
+              'ml-auto hover:border-live/50 hover:text-live',
+            )}
+          >
+            <Square aria-hidden size={11} fill="currentColor" />
+            {stopping ? 'Stopping…' : 'Stop timer'}
+          </button>
+        </Tip>
       )}
     </div>
   );
