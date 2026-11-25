@@ -1,11 +1,12 @@
 import { Gamepad2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEntries';
 import type { JourneyMonthGame } from '../../../../../shared/memory/journeyMonths';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { formatHours } from '../../../lib/format';
 import { getGameStatusMeta } from '../../../lib/gameStatus';
 import { cn } from '../../../lib/utils';
+import { nearestIndex, hoverDim } from '../kit/chartHoverMath';
 import type { GameArt } from './useGameArt';
 
 // El mosaico de portadas del mes (J2): cada juego ocupa un ancho
@@ -16,21 +17,30 @@ import type { GameArt } from './useGameArt';
 const MAX_TILES = 6;
 
 const MosaicTile = ({
+  index,
   game,
   art,
   share,
   entry,
   dimmed,
+  faded,
+  hovered,
   onOpen,
-  onHover,
+  onFocusTile,
+  onBlurTile,
 }: {
+  index: number;
   game: JourneyMonthGame;
   art: GameArt | undefined;
   share: number;
   entry: JourneyEntrySummary | undefined;
   dimmed: boolean;
+  /** Hay otra tesela señalada: esta se apaga. */
+  faded: boolean;
+  hovered: boolean;
   onOpen: () => void;
-  onHover?: (anchor: DOMRect | null) => void;
+  onFocusTile?: (anchor: DOMRect) => void;
+  onBlurTile?: () => void;
 }): React.JSX.Element => {
   const wide = share >= 0.3;
   const coverSrc = useImageSrc(art?.coverUrl ?? entry?.coverUrl ?? null, 'covers');
@@ -42,17 +52,19 @@ const MosaicTile = ({
     <button
       type="button"
       aria-label={`Open ${title}`}
+      data-hover-mark={onFocusTile ? index : undefined}
       onClick={onOpen}
-      onMouseEnter={(event) => onHover?.(event.currentTarget.getBoundingClientRect())}
-      onMouseLeave={() => onHover?.(null)}
-      onFocus={(event) => onHover?.(event.currentTarget.getBoundingClientRect())}
-      onBlur={() => onHover?.(null)}
+      onFocus={(event) => onFocusTile?.(event.currentTarget.getBoundingClientRect())}
+      onBlur={() => onBlurTile?.()}
       style={{ flexGrow: Math.max(0.55, share * 10), flexBasis: 0 }}
       className={cn(
-        'group/tile relative min-w-16 cursor-pointer overflow-hidden rounded-sm border border-line bg-raised text-left',
-        'transition-[translate,border-color,box-shadow,opacity] duration-200 ease-out hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lift',
-        'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor motion-reduce:transition-none',
+        'group/tile relative min-w-16 cursor-pointer overflow-hidden rounded-sm border bg-raised text-left',
+        'transition-[border-color,box-shadow,opacity] duration-200 ease-out motion-reduce:transition-none',
+        'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+        // El hover común de Stats: la tesela señalada en fósforo, sin moverse.
+        hovered ? 'border-phosphor shadow-glow-bar' : 'border-line hover:border-line-strong',
         dimmed && 'opacity-40',
+        faded && hoverDim,
       )}
     >
       {src ? (
@@ -128,30 +140,58 @@ export const MonthMosaic = ({
     }
     return list.slice(0, MAX_TILES);
   }, [games, entries]);
+  const [hovered, setHovered] = useState<number | null>(null);
   if (tiles.length === 0) return null;
   const anyHours = tiles.some((tile) => tile.hours > 0);
   const weightOf = (tile: JourneyMonthGame): number => (anyHours ? tile.hours : tile.weight) || 0.5;
   const total = tiles.reduce((sum, tile) => sum + weightOf(tile), 0) || 1;
   const entryFor = (gameId: string): JourneyEntrySummary | undefined =>
     entries.find((entry) => entry.gameId === gameId);
+  const show = (index: number | null, anchor: DOMRect | null): void => {
+    setHovered(index);
+    const entry = index !== null ? entryFor(tiles[index].gameId) : undefined;
+    onHoverEntry?.(entry && anchor ? entry : null, entry ? anchor : null);
+  };
+  // El hover común de Stats: la tesela más cercana al puntero (los huecos
+  // entre teselas no apagan la ficha), y solo las que tienen ficha que abrir.
+  const pick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (!onHoverEntry) return;
+    const marks = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-hover-mark]')];
+    const index = nearestIndex(
+      marks.map((mark) => {
+        const box = mark.getBoundingClientRect();
+        return box.left + box.width / 2;
+      }),
+      event.clientX,
+    );
+    const mark = index !== null ? marks[index] : null;
+    const tile = mark ? Number(mark.dataset.hoverMark) : null;
+    if (tile === hovered) return;
+    show(tile, mark?.getBoundingClientRect() ?? null);
+  };
   return (
-    <div className={cn('flex gap-1.5', height)}>
-      {tiles.map((tile) => {
+    <div
+      className={cn('flex gap-1.5', height)}
+      onMouseMove={pick}
+      onMouseLeave={() => hovered !== null && show(null, null)}
+    >
+      {tiles.map((tile, index) => {
         const entry = entryFor(tile.gameId);
+        const pointable = Boolean(onHoverEntry && entry);
         return (
           <MosaicTile
             key={tile.gameId}
+            index={index}
             game={tile}
             art={art.get(tile.gameId)}
             share={tiles.length === 1 ? 1 : weightOf(tile) / total}
             entry={entry}
             dimmed={Boolean(focusGameId) && focusGameId !== tile.gameId}
+            faded={hovered !== null && hovered !== index}
+            hovered={hovered === index}
             onOpen={() => onOpenGame(tile.gameId)}
-            onHover={
-              onHoverEntry && entry
-                ? (anchor) => onHoverEntry(anchor ? entry : null, anchor)
-                : undefined
-            }
+            onFocusTile={pointable ? (anchor) => show(index, anchor) : undefined}
+            onBlurTile={pointable ? () => show(null, null) : undefined}
           />
         );
       })}

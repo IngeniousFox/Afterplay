@@ -10,6 +10,10 @@ import {
   plural,
   useDrilldown,
 } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { CHART_TIP_WIDTH, hoverDim } from '../kit/chartHoverMath';
+import { formatShare } from '../kit/format';
+import { hoverTransitionHtml, tipBeside, useHoverMarks } from './useHoverMarks';
 import { humanizeWeeks, type WaitingSummary } from './whatsNextAdapter';
 
 // LO QUE ESPERA: la previsión de «Backlog debt» resumida junto al simulador
@@ -39,6 +43,8 @@ export const H3WaitingSummary = ({
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
+  const hover = useHoverMarks('x');
+  const hoveredSource = hover.index !== null ? SOURCES[hover.index] : null;
   const weeks =
     recentPerWeek !== null && summary.totalHours > 0 ? summary.totalHours / recentPerWeek : null;
   const total = Math.round(summary.totalHours).toLocaleString('en-US');
@@ -137,24 +143,53 @@ export const H3WaitingSummary = ({
               : 'Play for a week with Afterplay running and this turns into a time'}
           </span>
         </div>
-        <div
-          ref={observe}
-          data-inview={inView || undefined}
-          className={cn(
-            'afterplay-debt-composition flex h-2 gap-0.5 overflow-hidden rounded-[2px] bg-inset',
-            chartGroup,
+        {/* La barra de reparto con el hover común de Stats: la franja que la
+            rodea (más alta que la barra) señala el tramo más cercano, y la
+            ficha sale debajo, sobre las dos cifras. */}
+        <div {...hover.bind} className="relative -my-2 py-2" aria-hidden>
+          <div
+            ref={observe}
+            data-inview={inView || undefined}
+            className={cn(
+              'afterplay-debt-composition flex h-2 gap-0.5 overflow-hidden rounded-[2px] bg-inset',
+              chartGroup,
+            )}
+          >
+            {SOURCES.map((source, index) => (
+              <span
+                key={source.key}
+                data-hover-mark={hours[source.key] > 0 ? index : undefined}
+                className={cn(
+                  'h-full min-w-0',
+                  growX,
+                  hoverTransitionHtml,
+                  source.dot,
+                  hover.index === index && 'shadow-glow-bar',
+                  hover.index !== null && hover.index !== index && hoverDim,
+                )}
+                style={{
+                  width: `${summary.totalHours > 0 ? (hours[source.key] / summary.totalHours) * 100 : 0}%`,
+                }}
+              />
+            ))}
+          </div>
+          {hoveredSource && hover.mark && (
+            <ChartTip
+              {...tipBeside(hover.mark, hover.mark.x + hover.mark.width / 2, {
+                width: hover.box.width,
+                top: 0,
+                bottom: Infinity,
+              })}
+              width={Math.min(CHART_TIP_WIDTH, hover.box.width)}
+            >
+              <ChartTipBody
+                title={hoveredSource.label}
+                value={formatWholeHours(hours[hoveredSource.key])}
+                tone={hoveredSource.key === 'planned' ? 'phosphor' : 'tube'}
+                detail={`${formatShare(summary.totalHours > 0 ? hours[hoveredSource.key] / summary.totalHours : 0)} of the total · ${plural(counts[hoveredSource.key], 'game')}`}
+              />
+            </ChartTip>
           )}
-          aria-hidden
-        >
-          {SOURCES.map((source) => (
-            <span
-              key={source.key}
-              className={cn('h-full min-w-0', growX, source.dot)}
-              style={{
-                width: `${summary.totalHours > 0 ? (hours[source.key] / summary.totalHours) * 100 : 0}%`,
-              }}
-            />
-          ))}
         </div>
         <div className="grid grid-cols-2 gap-4">
           {SOURCES.map((source) => (

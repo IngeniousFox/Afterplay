@@ -1,15 +1,18 @@
 import { Check } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import type { AchievementId, GameId } from '../../../../../shared/entityIds';
 import { rarestPerYear, type E3Year } from '../../../../../shared/domain/insights/dh/achievements';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
-import { CoverThumb } from '../kit/CoverStrip';
+import { GameCover } from '../../GameCover';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber } from '../kit/format';
 import { toFeatCandidates } from './cabinetAdapter';
+import { hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 
 // E3 «LA LÍNEA DE TUS HAZAÑAS»: un logro por año, el más raro (menor % de
 // jugadores) con fecha fiable. Una fila de medallas por año con su rareza
@@ -28,6 +31,10 @@ const TITLE = 'The line of your feats';
 const percentLabel = (percent: number): string =>
   `${percent < 10 ? percent.toFixed(1) : formatNumber(percent)}%`;
 
+// Las portadas de la línea van por GameCover y no por CoverThumb: el `title`
+// de CoverThumb sacaba el cartel gris del sistema encima de la ficha.
+const COVER_SIZE = { sm: 'h-14 w-[38px]', md: 'h-[84px] w-14' } as const;
+
 const Timeline = ({
   years,
   rarest,
@@ -39,22 +46,31 @@ const Timeline = ({
   covers: ReadonlyMap<string, string | null>;
   onOpen: (year: E3Year) => void;
 }): React.JSX.Element => {
-  const [selected, setSelected] = useState<number | null>(null);
-  const shown = years.find((year) => year.year === selected) ?? rarest ?? years[years.length - 1];
+  // El hover común de Stats: la medalla más cercana al puntero (con muchos
+  // años la línea se parte en filas, así que se mide en el plano).
+  const hover = useHoverMarks('xy', 90);
+  const hovered = hover.index !== null ? years[hover.index] : null;
+  // Una línea FIJA: la hazaña más rara de todas. Antes cambiaba al señalar
+  // otro año («Rarest of 2019»); el año señalado va ahora en la ficha.
+  const shown = rarest ?? years[years.length - 1];
   // Con muchos años, portadas más pequeñas para que la línea quepa.
   const compact = years.length > 9;
+  const tip = hover.mark
+    ? chartTipPosition(
+        hover.mark.x + hover.mark.width / 2,
+        hover.mark.y + hover.mark.height / 2,
+        { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
+        undefined,
+        hover.mark.width / 2 + 4,
+      )
+    : { left: 0, top: 0 };
   return (
     <div className="min-w-0">
-      <div
-        className="mb-5 flex min-h-11 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2"
-        aria-live="polite"
-      >
+      <div className="mb-5 flex min-h-11 flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line pb-2">
         {shown && (
           <>
             <div className="min-w-0">
-              <span className="block text-micro font-semibold text-dust">
-                {selected === null ? 'Rarest of all' : `Rarest of ${shown.year}`}
-              </span>
+              <span className="block text-micro font-semibold text-dust">Rarest of all</span>
               <strong className="block text-small font-semibold break-words text-bone">
                 {shown.name} <span className="font-normal text-dust">· {shown.gameTitle}</span>
               </strong>
@@ -70,82 +86,98 @@ const Timeline = ({
           </>
         )}
       </div>
-      <ol className="relative flex flex-wrap gap-y-4" onMouseLeave={() => setSelected(null)}>
-        {/* El hilo que une las hazañas, a la altura de las medallas (bajo la
-            portada: 56 o 84 px, más el hueco). */}
-        <span
-          aria-hidden
-          className={cn(
-            'pointer-events-none absolute right-[28px] left-[28px] h-px bg-line-strong',
-            compact ? 'top-[74px]' : 'top-[102px]',
-          )}
-        />
-        {years.map((year, index) => {
-          const isRarest =
-            year.achievementId === rarest?.achievementId && year.year === rarest.year;
-          const isSelected = selected === year.year;
-          return (
-            <li key={year.year} className="flex min-w-16 flex-1 justify-center">
-              <button
-                type="button"
-                onClick={() => onOpen(year)}
-                onMouseEnter={() => setSelected(year.year)}
-                onFocus={() => setSelected(year.year)}
-                onBlur={() => setSelected(null)}
-                aria-label={`${year.year}: ${year.name} in ${year.gameTitle}, ${percentLabel(year.globalPercent)} of players`}
-                className={cn(
-                  'group/feat flex flex-col items-center gap-2 rounded-sm px-1 pt-0.5 pb-1 outline-hidden',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
-                )}
-              >
-                <CoverThumb
-                  item={{ title: year.gameTitle, coverUrl: covers.get(year.gameId) ?? null }}
-                  size={compact ? 'sm' : 'md'}
+      <div {...hover.bind} className="relative">
+        <ol className="relative flex flex-wrap gap-y-4">
+          {/* El hilo que une las hazañas, a la altura de las medallas (bajo la
+              portada: 56 o 84 px, más el hueco). */}
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute right-[28px] left-[28px] h-px bg-line-strong',
+              compact ? 'top-[74px]' : 'top-[102px]',
+            )}
+          />
+          {years.map((year, index) => {
+            const isRarest =
+              year.achievementId === rarest?.achievementId && year.year === rarest.year;
+            const isHovered = hover.index === index;
+            const dimmed = hover.index !== null && !isHovered;
+            return (
+              <li key={year.year} className="flex min-w-16 flex-1 justify-center">
+                <button
+                  type="button"
+                  data-hover-mark={index}
+                  onClick={() => onOpen(year)}
+                  onFocus={() => hover.focus(index)}
+                  onBlur={hover.clear}
+                  aria-label={`${year.year}: ${year.name} in ${year.gameTitle}, ${percentLabel(year.globalPercent)} of players`}
                   className={cn(
-                    'rounded-sm transition-[translate] duration-150 group-hover/feat:-translate-y-0.5 motion-reduce:transition-none',
-                    isRarest && 'ring-2 ring-phosphor',
-                    !isRarest && !isSelected && 'opacity-80 group-hover/feat:opacity-100',
+                    'flex flex-col items-center gap-2 rounded-sm px-1 pt-0.5 pb-1 outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                    hoverTransitionHtml,
+                    dimmed && hoverDim,
                   )}
-                />
-                <span
-                  className={cn(
-                    'relative flex size-4 items-center justify-center rounded-full border',
-                    'animate-pop-in motion-reduce:animate-none',
-                    isRarest
-                      ? 'border-phosphor bg-phosphor text-ink shadow-[0_0_14px_rgb(255_179_71/0.6)]'
-                      : isSelected
-                        ? 'border-bone bg-raised text-bone'
-                        : 'border-line-strong bg-raised text-dust',
-                  )}
-                  style={{ animationDelay: `${index * 45}ms` }}
                 >
-                  <Check size={10} strokeWidth={3} aria-hidden />
-                </span>
-                <span className="flex flex-col items-center">
+                  <GameCover
+                    url={covers.get(year.gameId) ?? null}
+                    className={cn(
+                      'flex-none overflow-hidden rounded-sm border bg-raised',
+                      compact ? COVER_SIZE.sm : COVER_SIZE.md,
+                      hoverTransitionHtml,
+                      isHovered
+                        ? 'border-phosphor shadow-glow-bar'
+                        : isRarest
+                          ? 'border-line-strong ring-2 ring-phosphor'
+                          : 'border-line-strong opacity-80',
+                    )}
+                    iconSize={14}
+                  />
                   <span
                     className={cn(
-                      'text-micro tabular-nums',
-                      isRarest || isSelected ? 'font-semibold text-bone' : 'text-dust',
+                      'relative flex size-4 items-center justify-center rounded-full border',
+                      'animate-pop-in motion-reduce:animate-none',
+                      isRarest || isHovered
+                        ? 'border-phosphor bg-phosphor text-ink shadow-[0_0_14px_rgb(255_179_71/0.6)]'
+                        : 'border-line-strong bg-raised text-dust',
                     )}
+                    style={{ animationDelay: `${index * 45}ms` }}
                   >
-                    {year.year}
+                    <Check size={10} strokeWidth={3} aria-hidden />
                   </span>
-                  <span
-                    className={cn(
-                      'text-micro tabular-nums',
-                      isRarest
-                        ? 'font-semibold text-phosphor'
-                        : 'text-dust group-hover/feat:text-bone',
-                    )}
-                  >
-                    {percentLabel(year.globalPercent)}
+                  <span className="flex flex-col items-center">
+                    <span
+                      className={cn(
+                        'text-micro tabular-nums',
+                        isRarest || isHovered ? 'font-semibold text-bone' : 'text-dust',
+                      )}
+                    >
+                      {year.year}
+                    </span>
+                    <span
+                      className={cn(
+                        'text-micro tabular-nums',
+                        isRarest || isHovered ? 'font-semibold text-phosphor' : 'text-dust',
+                      )}
+                    >
+                      {percentLabel(year.globalPercent)}
+                    </span>
                   </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {hovered && hover.mark && (
+          <ChartTip left={tip.left} top={tip.top}>
+            <ChartTipBody
+              title={hovered.name}
+              value={percentLabel(hovered.globalPercent)}
+              unit=" of players"
+              detail={`${hovered.year} · ${hovered.gameTitle} · ${formatDay(hovered.unlockedAt)}`}
+            />
+          </ChartTip>
+        )}
+      </div>
     </div>
   );
 };

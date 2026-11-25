@@ -10,10 +10,13 @@ import {
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { useAllSessions } from './useAllSessions';
 import { chartGroup, growY, useInView } from '../../fx/chart';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
-import { formatMonthYear, formatNumber } from '../kit/format';
+import { formatMonthYear, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
+import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 import {
   firstMeasuredAtOf,
   gameIdOfAchievement,
@@ -34,77 +37,120 @@ const BAR_AREA_PX = 96;
 
 const Histogram = ({
   title,
+  tipSuffix,
   histogram,
   tone,
 }: {
   title: string;
+  /** Lo que sigue al tramo en la ficha («into the session»). */
+  tipSuffix: string;
   histogram: E1Histogram;
   tone: 'phosphor' | 'tube';
 }): React.JSX.Element => {
   const { observe, inView } = useInView();
   const max = Math.max(0, ...histogram.buckets.map((bucket) => bucket.count));
   const peak = histogram.buckets.findIndex((bucket) => bucket.count === max);
+  // El hover común de Stats: la columna más cercana al puntero.
+  const hover = useHoverMarks('x');
+  const hovered = hover.index !== null ? histogram.buckets[hover.index] : null;
   return (
     <div className="min-w-0">
       <h4 className="text-small font-semibold text-dust">{title}</h4>
-      <div
-        ref={observe}
-        data-inview={inView || undefined}
-        className={cn(
-          'relative mt-3 flex items-stretch gap-2 border-b border-line-strong',
-          chartGroup,
-        )}
-        style={{ height: BAR_AREA_PX }}
-        role="img"
-        aria-label={`${title}: ${histogram.buckets.map((bucket) => `${bucket.label} ${bucket.count}`).join(', ')}`}
-      >
-        {histogram.buckets.map((bucket, index) => {
-          const pct = max > 0 && bucket.count > 0 ? Math.max(4, (bucket.count / max) * 78) : 0;
-          const isPeak = index === peak;
-          return (
-            <div key={bucket.label} className="flex h-full min-w-0 flex-1 flex-col justify-end">
-              {bucket.count > 0 && (
-                <span
-                  className={cn(
-                    'mb-1 text-center text-micro font-semibold tabular-nums',
-                    isPeak ? 'text-bone' : 'text-dust',
-                  )}
-                >
-                  {formatNumber(bucket.count)}
-                </span>
+      <div {...hover.bind} className="relative mt-3">
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn(
+            'relative flex items-stretch gap-2 border-b border-line-strong',
+            chartGroup,
+          )}
+          style={{ height: BAR_AREA_PX }}
+          role="img"
+          aria-label={`${title}: ${histogram.buckets.map((bucket) => `${bucket.label} ${bucket.count}`).join(', ')}`}
+        >
+          {histogram.buckets.map((bucket, index) => {
+            const pct = max > 0 && bucket.count > 0 ? Math.max(4, (bucket.count / max) * 78) : 0;
+            const isPeak = index === peak;
+            const isHovered = hover.index === index;
+            const dimmed = hover.index !== null && !isHovered;
+            return (
+              <div
+                key={bucket.label}
+                data-hover-mark={index}
+                className="flex h-full min-w-0 flex-1 flex-col justify-end"
+              >
+                {bucket.count > 0 && (
+                  <span
+                    className={cn(
+                      'mb-1 text-center text-micro font-semibold tabular-nums',
+                      hoverTransitionHtml,
+                      isPeak || isHovered ? 'text-bone' : 'text-dust',
+                      dimmed && hoverDim,
+                    )}
+                  >
+                    {formatNumber(bucket.count)}
+                  </span>
+                )}
+                {bucket.count > 0 && (
+                  <span
+                    className={cn(
+                      'mx-auto block w-[76%] max-w-12 rounded-t-[2px]',
+                      hoverTransitionHtml,
+                      isHovered
+                        ? hoverMarkBar
+                        : tone === 'phosphor'
+                          ? isPeak
+                            ? 'bg-phosphor shadow-[0_0_14px_rgb(255_179_71/0.45)]'
+                            : 'bg-phosphor/45'
+                          : isPeak
+                            ? 'bg-tube shadow-[0_0_14px_rgb(95_211_224/0.45)]'
+                            : 'bg-tube/45',
+                      dimmed && hoverDim,
+                      growY,
+                    )}
+                    style={{ height: `${pct}%`, animationDelay: `${index * 50}ms` }}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-2 flex gap-2">
+          {histogram.buckets.map((bucket, index) => (
+            <span
+              key={bucket.label}
+              className={cn(
+                'min-w-0 flex-1 text-center text-micro break-words tabular-nums',
+                hover.index === index
+                  ? 'font-semibold text-phosphor'
+                  : index === peak
+                    ? 'font-semibold text-bone'
+                    : 'text-dust',
               )}
-              {bucket.count > 0 && (
-                <span
-                  className={cn(
-                    'mx-auto block w-[76%] max-w-12 rounded-t-[2px]',
-                    tone === 'phosphor'
-                      ? isPeak
-                        ? 'bg-phosphor shadow-[0_0_14px_rgb(255_179_71/0.45)]'
-                        : 'bg-phosphor/45'
-                      : isPeak
-                        ? 'bg-tube shadow-[0_0_14px_rgb(95_211_224/0.45)]'
-                        : 'bg-tube/45',
-                    growY,
-                  )}
-                  style={{ height: `${pct}%`, animationDelay: `${index * 50}ms` }}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-2 flex gap-2">
-        {histogram.buckets.map((bucket, index) => (
-          <span
-            key={bucket.label}
-            className={cn(
-              'min-w-0 flex-1 text-center text-micro break-words tabular-nums',
-              index === peak ? 'font-semibold text-bone' : 'text-dust',
+            >
+              {bucket.label}
+            </span>
+          ))}
+        </div>
+        {hovered && hover.mark && (
+          <ChartTip
+            {...chartTipPosition(
+              hover.mark.x + hover.mark.width / 2,
+              hover.mark.y + hover.mark.height / 2,
+              { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
             )}
           >
-            {bucket.label}
-          </span>
-        ))}
+            <ChartTipBody
+              title={`${hovered.label} ${tipSuffix}`}
+              value={formatNumber(hovered.count)}
+              unit={hovered.count === 1 ? ' achievement' : ' achievements'}
+              tone={tone}
+              detail={
+                histogram.n > 0 ? `${formatShare(hovered.count / histogram.n)} of them` : undefined
+              }
+            />
+          </ChartTip>
+        )}
       </div>
       <p className="mt-2 text-micro text-dust tabular-nums">
         n = {formatNumber(histogram.n)} {histogram.n === 1 ? 'achievement' : 'achievements'}
@@ -235,7 +281,12 @@ export const E1AchievementTiming = ({
       <div className="@container">
         <div className="grid gap-6 @min-[620px]:grid-cols-2">
           {inSession.enough ? (
-            <Histogram title={sessionTitle} histogram={inSession} tone="phosphor" />
+            <Histogram
+              title={sessionTitle}
+              tipSuffix="into the session"
+              histogram={inSession}
+              tone="phosphor"
+            />
           ) : (
             <MissingLine
               title={sessionTitle}
@@ -244,7 +295,12 @@ export const E1AchievementTiming = ({
             />
           )}
           {inLife.enough ? (
-            <Histogram title={lifeTitle} histogram={inLife} tone="tube" />
+            <Histogram
+              title={lifeTitle}
+              tipSuffix="through the game"
+              histogram={inLife}
+              tone="tube"
+            />
           ) : (
             <MissingLine
               title="In the life of a game"
