@@ -135,16 +135,6 @@
 
 /* Custom motion used by Tailwind animate-[...] utilities; durations and reduced-motion variants live in JSX. */
 
-/* Home, la estantería: la lámpara sobre lo que tienes en las manos respira. */
-@keyframes afterplay-shelf-lamp {
-  from {
-    opacity: 0.82;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 /* Home, la ciudad de la ventana: los edificios suben desde el horizonte (una vez), la luz de la
    grúa parpadea con una sesión en vivo, una estrella fugaz muy de vez en cuando y chispas sobre
    el tejado de lo que acabas de terminar. */
