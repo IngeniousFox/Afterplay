@@ -119,7 +119,12 @@ test.describe('biblioteca', () => {
 
     const playButton = page.getByRole('button', { name: 'Play' });
     await expect(playButton).toBeDisabled();
-    await expect(playButton).toHaveAttribute('title', 'Not installed on this PC');
+    // El porqué va en el tooltip de la app: el botón deshabilitado no recibe
+    // el ratón, así que el disparador es el span que lo envuelve.
+    await playButton.locator('..').hover();
+    await expect(page.locator('[data-slot=tooltip-content]')).toHaveText(
+      'Not installed on this PC',
+    );
   });
 
   test('borrar exige teclear el nombre exacto (sin distinguir mayúsculas) y el juego desaparece', async ({
