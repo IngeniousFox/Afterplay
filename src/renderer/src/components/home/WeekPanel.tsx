@@ -3,10 +3,11 @@ import { cn } from '@/lib/utils';
 import { useSessionsInRange } from '../../hooks/sessions';
 import { useNow } from '../../hooks/useNow';
 import { addDays, startOfDay } from '../../lib/dateMath';
-import { formatHours } from '../../lib/format';
+import { formatHours, pluralize } from '../../lib/format';
 import { chartGroup, growY, useInView } from '../fx/chart';
 import { GlowText } from '../fx/GlowText';
 import { Ticker } from '../fx/Ticker';
+import { Tip, TipBody } from '../ui/tip';
 
 // "This week" de Home: horas, sesiones y juegos de la semana en curso (de
 // lunes a domingo), con una barra por día. Sale de las sesiones que
@@ -45,6 +46,7 @@ export const WeekPanel = (): React.JSX.Element => {
   const { data: sessions = [], isLoading } = useSessionsInRange(range);
 
   const days = DAY_LABELS.map(() => 0);
+  const daySessions = DAY_LABELS.map(() => 0);
   const games = new Set<string>();
   for (const session of sessions) {
     const index = Math.round(
@@ -55,6 +57,7 @@ export const WeekPanel = (): React.JSX.Element => {
       session.durationSec ??
       Math.max(0, ((session.endedAt?.getTime() ?? now) - session.startedAt.getTime()) / 1000);
     days[index] += seconds;
+    daySessions[index] += 1;
     games.add(String(session.gameId));
   }
   const total = days.reduce((sum, value) => sum + value, 0);
@@ -135,29 +138,39 @@ export const WeekPanel = (): React.JSX.Element => {
           const height = longest > 0 ? Math.max(3, Math.round((seconds / longest) * 64)) : 3;
           const label = `${DAY_NAMES[index]}: ${seconds > 0 ? formatHours(seconds / 3600) : 'nothing'}`;
           return (
-            <li
+            <Tip
               key={DAY_LABELS[index]}
-              className="flex flex-col items-center gap-1.5"
-              title={label}
-            >
-              <span className="sr-only">{label}</span>
-              <span aria-hidden className="flex h-16 w-full items-end">
-                <span
-                  className={cn(
-                    'w-full rounded-xs',
-                    growY,
-                    today ? 'bg-phosphor shadow-glow-bar' : 'bg-raised-hover',
-                  )}
-                  style={{ height, animationDelay: `${120 + index * 45}ms` }}
+              label={
+                <TipBody
+                  title={`${DAY_NAMES[index]}, ${shortDate(addDays(range.from, index))}${today ? ' · Today' : ''}`}
+                  detail={
+                    daySessions[index] > 0 ? pluralize(daySessions[index], 'session') : 'No play'
+                  }
+                  value={seconds > 0 ? formatHours(seconds / 3600) : undefined}
+                  tone="phosphor"
                 />
-              </span>
-              <span
-                aria-hidden
-                className={cn('text-micro', today ? 'font-semibold text-phosphor' : 'text-dust')}
-              >
-                {DAY_LABELS[index]}
-              </span>
-            </li>
+              }
+            >
+              <li className="group/day flex flex-col items-center gap-1.5">
+                <span className="sr-only">{label}</span>
+                <span aria-hidden className="flex h-16 w-full items-end">
+                  <span
+                    className={cn(
+                      'w-full rounded-xs transition-[filter] duration-150 group-hover/day:brightness-125 motion-reduce:transition-none',
+                      growY,
+                      today ? 'bg-phosphor shadow-glow-bar' : 'bg-raised-hover',
+                    )}
+                    style={{ height, animationDelay: `${120 + index * 45}ms` }}
+                  />
+                </span>
+                <span
+                  aria-hidden
+                  className={cn('text-micro', today ? 'font-semibold text-phosphor' : 'text-dust')}
+                >
+                  {DAY_LABELS[index]}
+                </span>
+              </li>
+            </Tip>
           );
         })}
       </ol>

@@ -16,6 +16,7 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { CloudConfirmDialog } from './CloudConfirmDialog';
 import { SettingsCard, SettingsNotice, StatusLine } from './SettingsCard';
 
@@ -236,16 +237,17 @@ const Inventory = ({
             {/* La propia máquina no se ofrece borrar: sería tirar tus backups
                 actuales desde un botón pensado para limpiar los de otros. */}
             {!machine.isCurrent && (
-              <button
-                type="button"
-                onClick={() => onDelete(machine.machineId)}
-                disabled={busy}
-                className={cn(iconButtonClass, 'hover:text-live')}
-                aria-label="Delete this PC's backups from the bucket"
-                title="Delete this PC's backups from the bucket"
-              >
-                <Trash2 aria-hidden size={15} />
-              </button>
+              <Tip label="Delete this PC's backups from the bucket" side="left">
+                <button
+                  type="button"
+                  onClick={() => onDelete(machine.machineId)}
+                  disabled={busy}
+                  className={cn(iconButtonClass, 'hover:text-live')}
+                  aria-label="Delete this PC's backups from the bucket"
+                >
+                  <Trash2 aria-hidden size={15} />
+                </button>
+              </Tip>
             )}
           </li>
         ))}

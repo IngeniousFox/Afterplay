@@ -28,6 +28,7 @@ import { PressButton } from '../components/fx/PressButton';
 import { pressClass } from '../components/fx/press';
 import { primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
 import type { TabItem } from '../components/ui/tabs';
+import { Tip } from '../components/ui/tip';
 import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
 import { useRefreshGame } from '../hooks/useRefreshGame';
@@ -132,35 +133,39 @@ const PlanGameDetailView = ({
             {/* "Up next" (PLAN-TO-PLAY.md §2.2) también desde la ficha: el
                 estado del botón ES la respuesta a "¿está en Up next?", así que
                 va encendido (Tube, el color del Plan) mientras está fijado. */}
-            <button
-              type="button"
-              onClick={togglePinned}
-              disabled={setPinned.isPending}
-              aria-pressed={Boolean(game.planPinnedAt)}
-              title={game.planPinnedAt ? 'Remove from Up next' : 'Pin to Up next'}
-              className={cn(
-                secondaryButtonClass,
-                size,
-                game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
-                pressClass,
-              )}
-            >
-              {game.planPinnedAt ? (
-                <PinOff size={compact ? 14 : 16} />
-              ) : (
-                <Pin size={compact ? 14 : 16} />
-              )}
-              {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditNotesOpen(true)}
-              title="Edit notes"
-              className={cn(secondaryButtonClass, size)}
-            >
-              <NotebookPen size={compact ? 14 : 16} />
-              Notes
-            </button>
+            {/* Sin fijar, el botón ya dice «Pin to Up next»: el tooltip solo
+                hace falta cuando el rótulo es el estado («Up next»). */}
+            <Tip label={game.planPinnedAt ? 'Remove from Up next' : undefined}>
+              <button
+                type="button"
+                onClick={togglePinned}
+                disabled={setPinned.isPending}
+                aria-pressed={Boolean(game.planPinnedAt)}
+                className={cn(
+                  secondaryButtonClass,
+                  size,
+                  game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
+                  pressClass,
+                )}
+              >
+                {game.planPinnedAt ? (
+                  <PinOff size={compact ? 14 : 16} />
+                ) : (
+                  <Pin size={compact ? 14 : 16} />
+                )}
+                {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
+              </button>
+            </Tip>
+            <Tip label="Edit notes">
+              <button
+                type="button"
+                onClick={() => setEditNotesOpen(true)}
+                className={cn(secondaryButtonClass, size)}
+              >
+                <NotebookPen size={compact ? 14 : 16} />
+                Notes
+              </button>
+            </Tip>
           </>
         );
       }}

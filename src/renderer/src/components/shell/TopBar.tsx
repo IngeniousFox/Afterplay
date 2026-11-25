@@ -15,6 +15,7 @@ import {
   kbdClass,
   primaryButtonClass,
 } from './controls';
+import { Tip } from '../ui/tip';
 import { SyncLed } from './SyncLed';
 
 // LA BARRA SUPERIOR DE 56 PX (Fósforo: home.png, library.png).
@@ -108,13 +109,15 @@ export const TopBar = ({
           >
             {label}
             {to === '/sessions' && pendingCount > 0 && (
-              <span
-                title={`${pendingCount} pending ${pendingCount === 1 ? 'session' : 'sessions'}`}
-                className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-phosphor px-1 font-display text-micro font-bold text-ink"
+              <Tip
+                label={`${pendingCount} pending ${pendingCount === 1 ? 'session' : 'sessions'}`}
+                side="bottom"
               >
-                <span className="sr-only">, pending: </span>
-                {pendingCount}
-              </span>
+                <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-phosphor px-1 font-display text-micro font-bold text-ink">
+                  <span className="sr-only">, pending: </span>
+                  {pendingCount}
+                </span>
+              </Tip>
             )}
           </NavLink>
         ))}
@@ -146,30 +149,32 @@ export const TopBar = ({
 
       <SyncLed onOpenSettings={onOpenSyncSettings} />
 
-      <button
-        type="button"
-        onClick={onAddGame}
-        aria-label="Add game"
-        title="Add game"
-        className={cn(primaryButtonClass, buttonSize.md, 'max-xl:w-8.5 max-xl:px-0', pressClass)}
-      >
-        <Plus aria-hidden size={16} />
-        <span className="max-xl:hidden">Add game</span>
-      </button>
+      <Tip label="Add game" side="bottom">
+        <button
+          type="button"
+          onClick={onAddGame}
+          aria-label="Add game"
+          className={cn(primaryButtonClass, buttonSize.md, 'max-xl:w-8.5 max-xl:px-0', pressClass)}
+        >
+          <Plus aria-hidden size={16} />
+          <span className="max-xl:hidden">Add game</span>
+        </button>
+      </Tip>
 
       {/* Ajustes es una página (/settings): el engranaje es un enlace y se
           queda encendido mientras estás en cualquiera de sus secciones. */}
-      <NavLink
-        to="/settings"
-        aria-label="Settings"
-        title="Settings"
-        className={cn(
-          iconButtonClass,
-          'aria-[current=page]:bg-raised aria-[current=page]:text-phosphor',
-        )}
-      >
-        <Settings aria-hidden size={18} />
-      </NavLink>
+      <Tip label="Settings" side="bottom" align="end">
+        <NavLink
+          to="/settings"
+          aria-label="Settings"
+          className={cn(
+            iconButtonClass,
+            'aria-[current=page]:bg-raised aria-[current=page]:text-phosphor',
+          )}
+        >
+          <Settings aria-hidden size={18} />
+        </NavLink>
+      </Tip>
     </header>
   );
 };

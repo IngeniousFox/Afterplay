@@ -4,6 +4,7 @@ import { useSetSessionNote } from '../../hooks/sessions';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { focusRing, iconButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import type { SessionId } from '../../../../shared/entityIds';
 
 type SessionNoteProps = {
@@ -109,18 +110,19 @@ export const SessionNote = ({ sessionId, note }: SessionNoteProps): React.JSX.El
       // extremo derecho de la fila y quedaba flotando lejísimos del texto.
       // Pegado al final de la nota se lee como lo que es — el gesto de editar
       // ESA nota. La nota envuelve entera: es lo que escribiste.
-      <button
-        type="button"
-        onClick={startEditing}
-        title="Edit note"
-        className={cn(
-          'mt-1.5 flex w-fit max-w-full items-start gap-1.5 rounded-xs border-l-2 border-phosphor/50 pl-2.5 text-left text-small text-bone hover:text-bone/80',
-          focusRing,
-        )}
-      >
-        <span className="min-w-0">{note}</span>
-        <NotebookPen aria-hidden size={12} className="mt-0.75 flex-none text-dust" />
-      </button>
+      <Tip label="Edit note" align="start">
+        <button
+          type="button"
+          onClick={startEditing}
+          className={cn(
+            'mt-1.5 flex w-fit max-w-full items-start gap-1.5 rounded-xs border-l-2 border-phosphor/50 pl-2.5 text-left text-small text-bone hover:text-bone/80',
+            focusRing,
+          )}
+        >
+          <span className="min-w-0">{note}</span>
+          <NotebookPen aria-hidden size={12} className="mt-0.75 flex-none text-dust" />
+        </button>
+      </Tip>
     );
   }
 

@@ -7,6 +7,7 @@ import { AddGameModal } from '../components/library/AddGameModal';
 import { computePlanDebt } from '../../../shared/planShelves';
 import type { IgdbSearchResult } from '../../../shared/types';
 import { NextUpCard } from '../components/plan/NextUpCard';
+import { Tip } from '../components/ui/tip';
 import { PlanDebtHeader } from '../components/plan/PlanDebtHeader';
 import { PlanLensChips } from '../components/plan/PlanLensChips';
 import { PlanRow } from '../components/plan/PlanRow';
@@ -371,40 +372,41 @@ export const PlanToPlay = (): React.JSX.Element => {
                 etiquetas de Steam — justo los datos que esta pantalla usa
                 para decidir. */}
                 {!isEmpty && (
-                  <button
-                    type="button"
-                    onClick={runRefresh}
-                    disabled={refreshing}
-                    aria-busy={refreshing}
-                    title="Re-fetch ratings, summaries, release dates and Steam tags for your plan"
-                    className={cn(
-                      secondaryButtonClass,
-                      buttonSize.md,
-                      'relative overflow-hidden disabled:cursor-default disabled:opacity-100',
-                    )}
-                  >
-                    <RefreshCw
-                      aria-hidden
-                      size={14}
-                      className={cn(refreshing && 'animate-spin motion-reduce:animate-none')}
-                    />
-                    <span className="tabular-nums">{refreshLabel}</span>
-                    {/* La barra DENTRO del propio botón, pegada a su borde
+                  <Tip label="Re-fetch ratings, summaries, release dates and Steam tags for your plan">
+                    <button
+                      type="button"
+                      onClick={runRefresh}
+                      disabled={refreshing}
+                      aria-busy={refreshing}
+                      className={cn(
+                        secondaryButtonClass,
+                        buttonSize.md,
+                        'relative overflow-hidden disabled:cursor-default disabled:opacity-100',
+                      )}
+                    >
+                      <RefreshCw
+                        aria-hidden
+                        size={14}
+                        className={cn(refreshing && 'animate-spin motion-reduce:animate-none')}
+                      />
+                      <span className="tabular-nums">{refreshLabel}</span>
+                      {/* La barra DENTRO del propio botón, pegada a su borde
                     inferior: es donde el ojo ya está mirando. En las fases sin
                     porcentaje medible late a lo ancho en vez de mentir con un
                     avance. */}
-                    {refreshing && (
-                      <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-bone/8">
-                        <span
-                          className={cn(
-                            'block h-full bg-tube transition-[width] duration-500 ease-out',
-                            !measurable && 'animate-pulse-soft motion-reduce:animate-none',
-                          )}
-                          style={{ width: measurable ? `${refreshPercent}%` : '100%' }}
-                        />
-                      </span>
-                    )}
-                  </button>
+                      {refreshing && (
+                        <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-bone/8">
+                          <span
+                            className={cn(
+                              'block h-full bg-tube transition-[width] duration-500 ease-out',
+                              !measurable && 'animate-pulse-soft motion-reduce:animate-none',
+                            )}
+                            style={{ width: measurable ? `${refreshPercent}%` : '100%' }}
+                          />
+                        </span>
+                      )}
+                    </button>
+                  </Tip>
                 )}
                 <button
                   type="button"

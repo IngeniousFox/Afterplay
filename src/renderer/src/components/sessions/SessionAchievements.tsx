@@ -2,6 +2,7 @@ import { Trophy } from 'lucide-react';
 import { useImageSrc } from '../../hooks/useImageSrc';
 import { isRare, percentLabel, rarityAccent } from '../../lib/achievements';
 import type { AchievementId } from '../../../../shared/entityIds';
+import { Tip, TipBody } from '../ui/tip';
 
 // Los trofeos de UNA sesión, como pieza compartida (LOGROS-IDEAS.md §2.1):
 // la píldora con la cuenta —teñida del más raro de la tanda, el mismo
@@ -55,9 +56,13 @@ export const AchievementMiniIcon = ({
     </div>
   );
 
-  const title = `${entry.displayName}${
-    entry.globalPercent !== null ? ` · ${percentLabel(entry.globalPercent)} of players` : ''
-  }${canOpen ? ' — click to open' : ''}`;
+  const detail = [
+    entry.globalPercent !== null ? `${percentLabel(entry.globalPercent)} of players have it` : null,
+    canOpen ? 'Click to open' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const tip = <TipBody title={entry.displayName} detail={detail || undefined} />;
 
   // El aro de color solo en los raros — el mismo "se gana, no se regala"
   // de la vitrina.
@@ -65,37 +70,39 @@ export const AchievementMiniIcon = ({
 
   if (!canOpen) {
     return (
-      <div
-        title={title}
-        className="h-5.5 w-5.5 flex-none overflow-hidden rounded-[5px]"
-        style={{ boxShadow: ring }}
-      >
-        {face}
-      </div>
+      <Tip label={tip}>
+        <div
+          className="h-5.5 w-5.5 flex-none overflow-hidden rounded-[5px] transition-[scale] duration-150 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100"
+          style={{ boxShadow: ring }}
+        >
+          {face}
+        </div>
+      </Tip>
     );
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(entry.achievementId as AchievementId)}
-      title={title}
-      aria-label={`Open achievement: ${entry.displayName}`}
-      // La crecida y la sombra al pasar son lo que dice "esto se pulsa" sin
-      // añadir un solo pixel en reposo: quieta, es idéntica a la decorativa.
-      className="h-5.5 w-5.5 flex-none cursor-pointer overflow-hidden rounded-[5px] border-0 bg-transparent p-0 transition-[transform,scale,box-shadow] duration-150 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-0.5 hover:scale-110"
-      style={{ boxShadow: ring }}
-      onMouseEnter={(event) => {
-        // El aro sube a pleno color bajo el ratón — también en los comunes,
-        // que en reposo van neutros: la invitación es del gesto, no del rango.
-        event.currentTarget.style.boxShadow = `inset 0 0 0 1px ${accent}, 0 5px 12px rgba(3,6,7,.5)`;
-      }}
-      onMouseLeave={(event) => {
-        event.currentTarget.style.boxShadow = ring;
-      }}
-    >
-      {face}
-    </button>
+    <Tip label={tip}>
+      <button
+        type="button"
+        onClick={() => onOpen(entry.achievementId as AchievementId)}
+        aria-label={`Open achievement: ${entry.displayName}`}
+        // La crecida y la sombra al pasar son lo que dice "esto se pulsa" sin
+        // añadir un solo pixel en reposo: quieta, es idéntica a la decorativa.
+        className="h-5.5 w-5.5 flex-none cursor-pointer overflow-hidden rounded-[5px] border-0 bg-transparent p-0 transition-[transform,scale,box-shadow] duration-150 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-0.5 hover:scale-110"
+        style={{ boxShadow: ring }}
+        onMouseEnter={(event) => {
+          // El aro sube a pleno color bajo el ratón — también en los comunes,
+          // que en reposo van neutros: la invitación es del gesto, no del rango.
+          event.currentTarget.style.boxShadow = `inset 0 0 0 1px ${accent}, 0 5px 12px rgba(3,6,7,.5)`;
+        }}
+        onMouseLeave={(event) => {
+          event.currentTarget.style.boxShadow = ring;
+        }}
+      >
+        {face}
+      </button>
+    </Tip>
   );
 };
 
@@ -119,18 +126,27 @@ export const SessionAchievements = ({
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      <span
-        className="flex items-center gap-1 rounded-sm px-1.5 py-px text-micro font-semibold"
-        style={{
-          color: accent,
-          background: `${accent}14`,
-          boxShadow: `inset 0 0 0 1px ${accent}33`,
-        }}
-        title={sorted.map((entry) => entry.displayName).join(' · ')}
+      <Tip
+        label={
+          <span className="flex flex-col gap-0.5 py-0.5">
+            {sorted.map((entry) => (
+              <span key={entry.displayName}>{entry.displayName}</span>
+            ))}
+          </span>
+        }
       >
-        <Trophy aria-hidden size={11} className="flex-none" />
-        {entries.length === 1 ? 'Achievement' : `${entries.length} achievements`}
-      </span>
+        <span
+          className="flex items-center gap-1 rounded-sm px-1.5 py-px text-micro font-semibold"
+          style={{
+            color: accent,
+            background: `${accent}14`,
+            boxShadow: `inset 0 0 0 1px ${accent}33`,
+          }}
+        >
+          <Trophy aria-hidden size={11} className="flex-none" />
+          {entries.length === 1 ? 'Achievement' : `${entries.length} achievements`}
+        </span>
+      </Tip>
       {shown.map((entry) => (
         <AchievementMiniIcon key={entry.displayName} entry={entry} onOpen={onOpen} />
       ))}

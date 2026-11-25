@@ -160,7 +160,8 @@ export const NextUpCard = ({
                   Icon={Newspaper}
                   color={CRITICS_COLOR}
                   value={ratings.critics}
-                  title={`Critics: ${ratings.critics}/100 from ${ratings.criticsCount.toLocaleString()} reviews (IGDB)`}
+                  source="Critics · IGDB"
+                  detail={`From ${ratings.criticsCount.toLocaleString()} reviews`}
                 />
               )}
               {ratings.players !== null && (
@@ -168,7 +169,8 @@ export const NextUpCard = ({
                   Icon={Users}
                   color={PLAYERS_COLOR}
                   value={ratings.players}
-                  title={`Players: ${ratings.players}/100 from ${ratings.playersCount.toLocaleString()} ratings (IGDB)`}
+                  source="Players · IGDB"
+                  detail={`From ${ratings.playersCount.toLocaleString()} ratings`}
                 />
               )}
               {ratings.steam !== null && (
@@ -177,7 +179,8 @@ export const NextUpCard = ({
                   color={STEAM_BLUE}
                   value={ratings.steam}
                   suffix="%"
-                  title={`Steam: ${ratings.steam}% positive out of ${ratings.steamCount.toLocaleString()} reviews`}
+                  source="Steam reviews"
+                  detail={`Positive, out of ${ratings.steamCount.toLocaleString()} reviews`}
                 />
               )}
             </div>
@@ -215,7 +218,6 @@ export const NextUpCard = ({
             <button
               type="button"
               onClick={onRemove}
-              title="Remove from Up next"
               className={cn(secondaryButtonClass, buttonSize.md, pressClass)}
             >
               <PinOff aria-hidden size={14} />

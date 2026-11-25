@@ -26,6 +26,7 @@ import {
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import { expandClass, floatingPanelClass } from '../../lib/styles';
 import { cn } from '../../lib/utils';
+import { Tip } from '../ui/tip';
 import {
   buttonSize,
   focusRingInset,
@@ -361,16 +362,17 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
         title="API keys"
         description="Each service unlocks one feature. The app works without any of them; add only the ones you want. Open a service to add its keys: they save encrypted on this PC and apply right away."
         action={
-          <button
-            type="button"
-            onClick={() => setShowValues((current) => !current)}
-            aria-label={showValues ? 'Hide values' : 'Show values'}
-            title={showValues ? 'Hide values' : 'Show values'}
-            aria-pressed={showValues}
-            className={iconButtonClass}
-          >
-            {showValues ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
-          </button>
+          <Tip label={showValues ? 'Hide values' : 'Show values'}>
+            <button
+              type="button"
+              onClick={() => setShowValues((current) => !current)}
+              aria-label={showValues ? 'Hide values' : 'Show values'}
+              aria-pressed={showValues}
+              className={iconButtonClass}
+            >
+              {showValues ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
+            </button>
+          </Tip>
         }
         flush
       >

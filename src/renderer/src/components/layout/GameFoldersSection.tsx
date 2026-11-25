@@ -2,6 +2,7 @@ import { Folder, FolderPlus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useScanFolders, useSetScanFolders } from '../../hooks/scan';
 import { buttonSize, iconButtonClass, secondaryButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
 // Las carpetas del modo "Scan my game folders" de Add Game. La MISMA lista
@@ -71,20 +72,21 @@ export const GameFoldersSection = (): React.JSX.Element => {
               <span className="min-w-0 flex-1 font-mono text-small break-all text-bone">
                 {folder}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setFolders
-                    .mutateAsync(folders.filter((current) => current !== folder))
-                    .catch(() => undefined)
-                }
-                disabled={setFolders.isPending}
-                aria-label={`Stop scanning ${folder}`}
-                title="Stop scanning this folder"
-                className={cn(iconButtonClass, 'hover:text-live')}
-              >
-                <X aria-hidden size={15} />
-              </button>
+              <Tip label="Stop scanning this folder">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFolders
+                      .mutateAsync(folders.filter((current) => current !== folder))
+                      .catch(() => undefined)
+                  }
+                  disabled={setFolders.isPending}
+                  aria-label={`Stop scanning ${folder}`}
+                  className={cn(iconButtonClass, 'hover:text-live')}
+                >
+                  <X aria-hidden size={15} />
+                </button>
+              </Tip>
             </li>
           ))}
         </ul>

@@ -23,6 +23,7 @@ import { celebrate } from '../fx/sparks';
 import { Odometer } from '../fx/Ticker';
 import { VuMeter } from '../fx/VuMeter';
 import { AssignSessionModal } from '../sessions/AssignSessionModal';
+import { Tip } from '../ui/tip';
 import {
   buttonSize,
   focusRing,
@@ -241,16 +242,18 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
 
   return (
     <div className="flex h-18 items-center gap-4 px-5">
-      <button type="button" onClick={open} title="Open game" className={coverButtonClass}>
-        <GameCover
-          url={entry.game.coverUrl}
-          className={cn(
-            'h-14 w-10.5 overflow-hidden rounded-xs border border-line-strong bg-raised',
-            silent && 'opacity-50 grayscale',
-          )}
-          iconSize={14}
-        />
-      </button>
+      <Tip label="Open game">
+        <button type="button" onClick={open} aria-label="Open game" className={coverButtonClass}>
+          <GameCover
+            url={entry.game.coverUrl}
+            className={cn(
+              'h-14 w-10.5 overflow-hidden rounded-xs border border-line-strong bg-raised',
+              silent && 'opacity-50 grayscale',
+            )}
+            iconSize={14}
+          />
+        </button>
+      </Tip>
 
       <div className="min-w-0 flex-[0_1_auto]">
         <button
@@ -304,17 +307,18 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
       )}
 
       {session !== null && canStop ? (
-        <PressButton
-          burst="live"
-          onClick={(event) => stop(session, event.currentTarget)}
-          disabled={closeSession.isPending}
-          aria-label="Stop session"
-          title="Stop session"
-          className={cn(liveButtonClass, buttonSize.md)}
-        >
-          <Square aria-hidden size={12} fill="currentColor" />
-          Stop
-        </PressButton>
+        <Tip label="Stop session">
+          <PressButton
+            burst="live"
+            onClick={(event) => stop(session, event.currentTarget)}
+            disabled={closeSession.isPending}
+            aria-label="Stop session"
+            className={cn(liveButtonClass, buttonSize.md)}
+          >
+            <Square aria-hidden size={12} fill="currentColor" />
+            Stop
+          </PressButton>
+        </Tip>
       ) : device.remote ? (
         <span className="flex min-w-0 items-center gap-1.5 text-small text-dust">
           <Lock aria-hidden size={13} className="flex-none" />
