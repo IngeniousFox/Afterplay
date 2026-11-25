@@ -161,6 +161,7 @@ export const PileTower = ({
   /** La marca de inserción mientras se arrastra, medida dentro de la pila. */
   mark: { top: number; left: number; width: number } | null;
 }): React.JSX.Element => {
+  const root = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const stack = useRef<HTMLDivElement>(null);
   const labelsBox = useRef<HTMLDivElement>(null);
@@ -299,16 +300,48 @@ export const PileTower = ({
     return () => observer.disconnect();
   }, [measure]);
 
+  // El contorno de «se puede soltar en la pila» dice la verdad: rodea solo lo
+  // que recibe la suelta (la pared de debajo del alféizar y, si sube más, las
+  // losas), nunca el cielo de la columna, donde soltar es empezar el juego.
+  const [frameTop, setFrameTop] = useState(0);
+  useLayoutEffect(() => {
+    const tower = root.current;
+    const box = wrap.current;
+    if (!tower || !box) return;
+    const place = (): void => {
+      const wall = tower.closest('[data-shelf]')?.querySelector('[data-pile-wall]');
+      const top = tower.getBoundingClientRect().top;
+      const from = Math.min(
+        box.getBoundingClientRect().top,
+        wall ? wall.getBoundingClientRect().top : Infinity,
+      );
+      const next = Math.max(0, Math.round(from - top));
+      setFrameTop((previous) => (previous === next ? previous : next));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(tower);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div
+      ref={root}
       data-zone="pile"
       data-pile
-      className={cn(
-        'pointer-events-none relative z-3 flex h-full min-w-0 flex-col pt-6.5 @min-[1220px]:pt-0',
-        'data-[can]:outline-1 data-[can]:outline-offset-[-7px] data-[can]:outline-dashed data-[can]:outline-phosphor/55',
-        'data-[over]:shadow-[inset_0_0_0_2px_rgb(255_179_71/0.85)]',
-      )}
+      className="group/pile pointer-events-none relative z-3 flex h-full min-w-0 flex-col pt-6.5 @min-[1220px]:pt-0"
     >
+      <span
+        aria-hidden
+        data-pile-frame
+        className={cn(
+          'pointer-events-none absolute inset-x-0 bottom-0 z-4',
+          'group-data-[can]/pile:outline-1 group-data-[can]/pile:outline-offset-[-7px] group-data-[can]/pile:outline-phosphor/55 group-data-[can]/pile:outline-dashed',
+          'group-data-[over]/pile:shadow-[inset_0_0_0_2px_rgb(255_179_71/0.85)]',
+        )}
+        style={{ top: frameTop }}
+      />
       <div
         ref={wrap}
         data-pile-wrap
