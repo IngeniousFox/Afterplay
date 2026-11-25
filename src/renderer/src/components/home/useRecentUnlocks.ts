@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
-import type { AchievementId, GameId } from '../../../../../shared/entityIds';
-import type { GameListItem } from '../../../../../shared/types';
-import { queryKeys } from '../../../hooks/queryKeys';
+import type { AchievementId, GameId } from '../../../../shared/entityIds';
+import type { GameListItem } from '../../../../shared/types';
+import { queryKeys } from '../../hooks/queryKeys';
 
 // Los últimos logros desbloqueados de la biblioteca, para Home.
 //

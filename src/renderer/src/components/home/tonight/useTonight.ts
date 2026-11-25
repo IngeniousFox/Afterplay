@@ -18,7 +18,7 @@ import { useUpcomingFeed } from '../../../hooks/upcoming';
 import { statusKeyOf } from '../../../lib/gameFilters';
 import type { HomeFact } from '../../../lib/personalInsights';
 import { useAllSessions } from '../../stats/cards/useAllSessions';
-import { useRecentUnlocks } from './useRecentUnlocks';
+import { useRecentUnlocks } from '../useRecentUnlocks';
 
 // LOS DATOS DEL TELEVISOR DE HOME. Solo junta lo que ya leían los paneles del
 // Home anterior (juegos, Plan, sesiones, radar, recaps, curiosidades, el dato

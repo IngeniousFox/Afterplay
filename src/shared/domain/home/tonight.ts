@@ -38,7 +38,10 @@ import {
   type UsualHours,
 } from './tonightTime';
 
+import { calendarDays, footerOf, type HomeFooter, type HomeUnlock } from './homeCommon';
+
 export type { Ms, TonightSession } from './tonightTime';
+export { footerOf };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -103,13 +106,8 @@ export type TonightRecap = {
   readMinutes: number | null;
 };
 
-export type TonightUnlock = {
-  gameId: string;
-  gameTitle: string;
-  achievementId: string;
-  name: string;
-  at: Ms;
-};
+/** Un logro reciente (vive en `homeCommon.ts`, con el pie). */
+export type TonightUnlock = HomeUnlock;
 
 export type TonightInput<F extends { id: string } = { id: string }> = {
   now: Ms;
@@ -198,13 +196,7 @@ export type TonightChannel<F extends { id: string } = { id: string }> = {
   pool: TonightPlanned[] | null;
 };
 
-export type TonightFooter = {
-  /** Días de calendario desde la última sesión medida (0 = hoy). */
-  daysSinceLast: number | null;
-  twoWeeks: { seconds: number; games: number } | null;
-  run: { kind: 'current'; days: number } | { kind: 'last'; days: number; from: Ms; to: Ms } | null;
-  achievement: TonightUnlock | null;
-};
+export type TonightFooter = HomeFooter;
 
 export type TonightGuide = {
   start: Ms;
@@ -255,9 +247,6 @@ const shortDate = (at: Ms): string =>
 
 const monthYear = (year: number, month: number): string =>
   new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-
-const calendarDays = (from: Ms, to: Ms): number =>
-  Math.round((startOfDayMs(new Date(to)) - startOfDayMs(new Date(from))) / DAY_MS);
 
 const lastPlayedText = (at: Ms, now: Ms): string => {
   const days = calendarDays(at, now);
@@ -1065,67 +1054,6 @@ export const landLuckyDip = <F extends { id: string }>(
     ],
     track: reading.track,
     actions: [{ kind: 'open-plan', plannedId: game.id }, { kind: 'tune-again' }],
-  };
-};
-
-// ── El pie ──────────────────────────────────────────────────────────────────
-
-const TWO_WEEKS_DAYS = 14;
-
-export const footerOf = (
-  sessions: readonly TonightSession[],
-  unlocks: readonly TonightUnlock[],
-  now: Ms,
-): TonightFooter => {
-  // Sin recortar por `now`: llega redondeado al minuto y una sesión recién abierta
-  // empezó segundos después.
-  const measured = sessions.filter((session) => !session.manual);
-  const last = measured.reduce<Ms | null>(
-    (latest, session) =>
-      latest === null || session.startedAt > latest ? session.startedAt : latest,
-    null,
-  );
-
-  const today = startOfDayMs(new Date(now));
-  const windowStart = new Date(today);
-  windowStart.setDate(windowStart.getDate() - (TWO_WEEKS_DAYS - 1));
-  let seconds = 0;
-  const games = new Set<string>();
-  for (const session of measured) {
-    if (session.startedAt < windowStart.getTime()) continue;
-    const value = measuredSeconds(session, now);
-    if (value <= 0) continue;
-    seconds += value;
-    games.add(session.gameId);
-  }
-
-  // Rachas: días con al menos una sesión medida (abierta incluida), como Stats.
-  const dayKeys = new Set(measured.map((session) => startOfDayMs(new Date(session.startedAt))));
-  const days = [...dayKeys].sort((a, b) => a - b);
-  const runs: { from: Ms; to: Ms; days: number }[] = [];
-  for (const day of days) {
-    const previous = runs[runs.length - 1];
-    if (previous && Math.round((day - previous.to) / DAY_MS) === 1) {
-      previous.to = day;
-      previous.days += 1;
-    } else {
-      runs.push({ from: day, to: day, days: 1 });
-    }
-  }
-  const latestRun = runs[runs.length - 1] ?? null;
-  const yesterday = startOfDayMs(new Date(new Date(today).setDate(new Date(today).getDate() - 1)));
-  let run: TonightFooter['run'] = null;
-  if (latestRun && (latestRun.to === today || latestRun.to === yesterday)) {
-    run = { kind: 'current', days: latestRun.days };
-  } else if (latestRun && latestRun.days >= 2) {
-    run = { kind: 'last', days: latestRun.days, from: latestRun.from, to: latestRun.to };
-  }
-
-  return {
-    daysSinceLast: last === null ? null : calendarDays(last, now),
-    twoWeeks: seconds > 0 ? { seconds, games: games.size } : null,
-    run,
-    achievement: unlocks[0] ?? null,
   };
 };
 

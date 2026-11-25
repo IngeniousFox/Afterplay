@@ -15,8 +15,17 @@
 //   · La sesión habitual con un juego: la mediana de sus sesiones medidas.
 
 import { splitByLocalHour } from '../insights/common';
+import {
+  isSitting,
+  measuredSeconds,
+  median,
+  MIN_SITTING_SEC,
+  type HomeSession,
+  type Ms,
+} from './homeCommon';
 
-export type Ms = number;
+export type { Ms } from './homeCommon';
+export { isSitting, measuredSeconds, MIN_SITTING_SEC };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -25,8 +34,6 @@ const HOUR_MS = 60 * MINUTE_MS;
 export const GUIDE_SPAN_MIN = 270;
 /** Un rótulo cada media hora. */
 export const GUIDE_TICK_MIN = 30;
-/** Las sesiones más cortas no dicen nada de cuándo ni cuánto juegas. */
-export const MIN_SITTING_SEC = 5 * 60;
 /** Sesiones de ese día de la semana que hacen falta para hablar de él. */
 export const USUAL_MIN_SESSIONS = 8;
 /** Cuota mínima de una hora para sombrearla. */
@@ -34,38 +41,8 @@ export const USUAL_MIN_SHARE = 0.06;
 /** Sesiones de un juego que hacen falta para su mediana propia. */
 export const SITTING_MIN_SESSIONS = 3;
 
-/** Una sesión como la ve Home: solo lo que hace falta para medir. */
-export type TonightSession = {
-  gameId: string;
-  startedAt: Ms;
-  endedAt: Ms | null;
-  durationSec: number | null;
-  /** Las manuales de la 1.x no son un momento concreto: no cuentan. */
-  manual: boolean;
-  note: string | null;
-};
-
-/** Cerrada, medida y de 5 minutos o más. */
-export const isSitting = (session: TonightSession): boolean =>
-  !session.manual &&
-  session.endedAt !== null &&
-  session.durationSec !== null &&
-  session.durationSec >= MIN_SITTING_SEC;
-
-/** Segundos medidos de una sesión hasta `now` (una abierta cuenta hasta ahora). */
-export const measuredSeconds = (session: TonightSession, now: Ms): number => {
-  if (session.manual) return 0;
-  if (session.endedAt !== null) return Math.max(0, session.durationSec ?? 0);
-  return Math.max(0, (now - session.startedAt) / 1000);
-};
-
-const median = (values: number[]): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? 0)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-};
+/** Una sesión como la ve Home (vive en `homeCommon.ts`). */
+export type TonightSession = HomeSession;
 
 export type Sittings = {
   /** Mediana de todas las sesiones, o null sin ninguna. */

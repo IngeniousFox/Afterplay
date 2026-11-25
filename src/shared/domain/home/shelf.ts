@@ -1,0 +1,973 @@
+// HOME 2.0: LA ESTANTERÍA.
+//
+// Home es el mueble que tienes junto a la pantalla, visto de frente.
+// `buildShelf` decide qué hay en cada sitio y con qué medidas; el renderer solo
+// lo pinta. Pura: sin React, sin IPC, con `now` inyectado y todo en hora LOCAL.
+//
+// Tres reglas la atraviesan:
+//   1. El sitio es el estado: en tus manos, enchufado, en la pila, en la
+//      puerta, encargado, en la balda de terminados o cogiendo polvo. Cada
+//      juego está en UN sitio (las baldas cuentan partidas, no juegos: ver
+//      `finished`).
+//   2. El grosor es tu tiempo, con una sola escala (`SHELF_PX_PER_HOUR`). En
+//      la pila, la duración habitual (HowLongToBeat main) estirada a tu ritmo
+//      (`pace.ratio`); en la balda y en el polvo, las horas de verdad. La
+//      duración se enseña y nunca filtra ni recomienda.
+//   3. La luz es la atención: lo tocado hace poco brilla, lo que lleva más de
+//      60 días sin tocar en tus manos se apaga (`cold`).
+//
+// Horas: el progreso contra HowLongToBeat usa las horas TOTALES (las de la
+// ficha); los hábitos (la tarde, las semanas) solo usan horas MEDIDAS.
+
+import { DAY_MS } from '../../dateMath';
+import type { StatusKey } from '../../gameStatus';
+import { sortUpNext, type PlanShelfReaders } from '../../planShelves';
+import { isUnreleased, type GameRelease } from '../../releaseDate';
+import { C7_BANDS, C7_MIN_BAND } from '../insights/finishRates';
+import {
+  calendarDays,
+  footerOf,
+  isSitting,
+  localDay,
+  measuredSeconds,
+  median,
+  type HomeFooter,
+  type HomeSession,
+  type HomeUnlock,
+  type Ms,
+} from './homeCommon';
+
+export type { HomeFooter, HomeUnlock, Ms } from './homeCommon';
+
+// ── Las reglas, con sus números ─────────────────────────────────────────────
+
+/** La escala de toda la pantalla: píxeles por hora de TU tiempo. */
+export const SHELF_PX_PER_HOUR = 2.4;
+
+/** Partidas terminadas (no infinitas, con HLTB y horas) para fiarse de tu ritmo. */
+export const RATIO_MIN_SAMPLE = 8;
+/** Sesiones medidas de 5 min o más para hablar de «una tarde». */
+export const EVENING_MIN_SAMPLE = 5;
+/** Partidas terminadas, casi todo medido, para las horas por semana. */
+export const WEEK_MIN_SAMPLE = 3;
+/** Parte de las horas de una partida que tiene que venir de sesiones medidas. */
+export const WEEK_MEASURED_SHARE = 0.9;
+/** Sin muestra: las horas medidas de las últimas 8 semanas, entre 8. */
+export const WEEK_FALLBACK_WEEKS = 8;
+
+/** En tus manos y sin tocar más de esto: apagado. */
+export const COLD_DAYS = 60;
+/** Notas de sesión que se enseñan de cada juego en tus manos. */
+export const NOTES_MAX = 3;
+
+/** Enchufados: infinitos con sesión en los últimos 45 días, 4 como mucho. */
+export const PLUGGED_WINDOW_DAYS = 45;
+export const PLUGGED_MAX = 4;
+export const PLUGGED_LIT_DAYS = 14;
+export const PLUGGED_WARM_DAYS = 30;
+/** Un tramo de tardes sigue mientras no pasen más días que esto entre dos. */
+export const STRETCH_GAP_DAYS = 3;
+
+/** En la puerta: salió (con día) en los últimos 60 días, 8 como mucho. */
+export const DOOR_WINDOW_DAYS = 60;
+export const DOOR_MAX = 8;
+/** Encargados: sale (con día) en los próximos 90 días, 4 como mucho. */
+export const ORDER_WINDOW_DAYS = 90;
+export const ORDER_MAX = 4;
+
+/** Cogiendo polvo: cerca del final y dejado hace medio año como mucho. */
+export const DUST_MIN_SHARE = 0.8;
+export const DUST_NEAR_HOURS = 3;
+export const DUST_MAX_OVER = 0.1;
+export const DUST_WINDOW_DAYS = 183;
+export const DUST_MAX = 3;
+
+/** Mínimo de juegos en un grupo para decir un porcentaje en la caja. */
+export const ODDS_MIN_GROUP = C7_MIN_BAND;
+/** Los avances que mira la caja, del más lejano al más corto. */
+export const ODDS_REACH: readonly number[] = [1, 0.75, 0.5, 0.25];
+
+// ── Entrada ─────────────────────────────────────────────────────────────────
+
+export type ShelfEventType =
+  'started' | 'completed' | 'dropped' | 'on_hold' | 'resting' | 'plan_to_play';
+export type ShelfPrecision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
+
+export type ShelfGame = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  status: StatusKey;
+  endless: boolean;
+  hltbMain: number | null;
+  /** Horas totales (medidas, importadas y manuales): las de la ficha. */
+  totalHours: number;
+  lastPlayedAt: Ms | null;
+  sessionCount: number;
+  /** Tiene ejecutable que lanzar desde aquí. */
+  canLaunch: boolean;
+  /** Sesión abierta: la de este PC si hay una; si no, la de otro (remote). */
+  live: { since: Ms; remote: boolean; deviceName: string | null } | null;
+  /** Horas tecleadas a mano, por partida (las suma a las de sus sesiones). */
+  manualHours: readonly { playthroughId: string; hours: number }[];
+};
+
+export type ShelfPlanned = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  endless: boolean;
+  hltbMain: number | null;
+  /** Fijado en Up next (null = no está en la pila). */
+  pinnedAt: Ms | null;
+  release: GameRelease<Ms>;
+  /** Desde cuándo está en el Plan (`planWaitingSince`). */
+  plannedAt: Ms;
+};
+
+export type ShelfSession = HomeSession & {
+  id: string;
+  playthroughId: string;
+  /** El dispositivo que la midió, o null si no se sabe. */
+  deviceId: string | null;
+};
+
+export type ShelfEvent = {
+  gameId: string;
+  playthroughId: string;
+  type: ShelfEventType;
+  at: Ms;
+  precision: ShelfPrecision;
+};
+
+export type ShelfInput = {
+  now: Ms;
+  games: readonly ShelfGame[];
+  planned: readonly ShelfPlanned[];
+  sessions: readonly ShelfSession[];
+  /** Los eventos de estado, en orden de creación (los empates de fecha los desempata ese orden). */
+  events: readonly ShelfEvent[];
+  /** Los logros recientes, el más nuevo primero (para el pie). */
+  unlocks: readonly HomeUnlock[];
+  /** Este PC, para el tramo de tardes de los enchufados. */
+  thisDeviceId: string | null;
+};
+
+// ── Salida ──────────────────────────────────────────────────────────────────
+
+export type ShelfPace = {
+  /** Tus horas por hora «habitual» de HowLongToBeat; 1 sin muestra. */
+  ratio: number;
+  /** Partidas que entraron en la mediana. */
+  ratioSample: number;
+  /** false: `ratio` es 1 por falta de muestra, y las frases hablan de «usual length». */
+  ratioKnown: boolean;
+  /** Minutos de una tarde habitual (mediana de las sesiones medidas de 5 min o más). */
+  eveningMin: number | null;
+  eveningSample: number;
+  /** Horas por semana que le das al juego que tienes entre manos. */
+  weekHours: number | null;
+  /** De dónde salió: partidas terminadas, o lo jugado en las últimas 8 semanas. */
+  weekSource: 'finished' | 'recent' | null;
+  weekSample: number;
+};
+
+export type ShelfLive = { since: Ms; remote: boolean; deviceName: string | null };
+
+export type ShelfNote = { sessionId: string; at: Ms; text: string };
+
+export type ShelfHand = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  /** Horas totales (las de la ficha). */
+  hours: number;
+  hltb: number | null;
+  /** hours / hltb, sin recortar (pasa de 1 si ya pasaste los créditos). */
+  progress: number | null;
+  /** Horas que faltan para los créditos habituales (0 si ya pasaste). */
+  toCredits: number | null;
+  /** La última tarde: su día (medianoche local) y lo medido ese día. */
+  lastEvening: { day: Ms; seconds: number } | null;
+  /** Días distintos con sesiones medidas. */
+  evenings: number;
+  measuredSessions: number;
+  /** Días de calendario desde la última vez que se jugó. */
+  daysSinceLast: number | null;
+  /** Días desde que pasó a Playing (su último `started`). */
+  heldDays: number | null;
+  /** Más de `COLD_DAYS` sin tocarlo: se pinta apagado. */
+  cold: boolean;
+  canLaunch: boolean;
+  live: ShelfLive | null;
+  /** Las últimas notas de sesión con texto, la más nueva primero. */
+  notes: ShelfNote[];
+  /** La última sesión del juego: donde se escribe la nota nueva. */
+  lastSessionId: string | null;
+};
+
+export type ShelfLight = 'lit' | 'warm' | 'off';
+
+export type ShelfCartridge = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  hours: number;
+  lastSessionAt: Ms;
+  daysSinceLast: number;
+  light: ShelfLight;
+  /** El último tramo de tardes (en este PC si tiene sesiones aquí). */
+  stretch: { evenings: number; from: Ms; to: Ms; thisDevice: boolean } | null;
+  canLaunch: boolean;
+  live: ShelfLive | null;
+};
+
+export type ShelfSlabKind = 'timed' | 'untimed' | 'unreleased';
+
+export type ShelfSlab = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  kind: ShelfSlabKind;
+  /** HowLongToBeat main (null sin dato o infinito). */
+  usual: number | null;
+  /** `usual × ratio`. */
+  yours: number | null;
+  release: GameRelease<Ms>;
+  /** Sin salir y con día conocido: ese día (medianoche local). */
+  releaseDay: Ms | null;
+  pinnedDays: number;
+  planDays: number;
+  /** Horas tuyas de la pila por encima de esta losa, y con ella. */
+  fromHours: number;
+  toHours: number;
+};
+
+export type ShelfPile = {
+  slabs: ShelfSlab[];
+  /** Los de duración conocida: cuántos, horas tuyas y semanas a `weekHours`. */
+  total: { timed: number; hours: number; weeks: number | null };
+  /** El resto del Plan (no fijado): cuántos, los que ya salieron con duración y sus horas. */
+  rest: { games: number; timed: number; hours: number; weeks: number | null };
+};
+
+export type ShelfParcel = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  releaseDay: Ms;
+  daysOut: number;
+  planDays: number;
+  usual: number | null;
+  yours: number | null;
+};
+
+export type ShelfOrder = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  releaseDay: Ms;
+  daysLeft: number;
+  /** Profundidad en la regla de la pila: `días / 7 × weekHours`. */
+  depthHours: number | null;
+};
+
+export type ShelfSpine = {
+  /** El id de la partida. */
+  key: string;
+  gameId: string;
+  title: string;
+  coverUrl: string | null;
+  /** Horas de ESA partida. */
+  hours: number;
+  hltb: number | null;
+  /** Medianoche local del día en que se terminó. */
+  day: Ms;
+  precision: ShelfPrecision;
+};
+
+export type ShelfFinished = {
+  year: number;
+  spines: ShelfSpine[];
+  hours: number;
+  /** Días que quedan de año después de hoy. */
+  daysLeft: number;
+};
+
+export type ShelfDust = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  heroUrl: string | null;
+  hours: number;
+  hltb: number;
+  /** Lo que faltaba para los créditos habituales (0 si ya los pasaste). */
+  missing: number;
+  /** Medianoche local del día en que se dejó. */
+  setDownDay: Ms;
+  daysAgo: number;
+  dropped: boolean;
+  canLaunch: boolean;
+};
+
+export type Shelf = {
+  now: Ms;
+  pace: ShelfPace;
+  hands: ShelfHand[];
+  plugged: ShelfCartridge[];
+  pile: ShelfPile;
+  door: ShelfParcel[];
+  order: ShelfOrder[];
+  finished: ShelfFinished;
+  dust: ShelfDust[];
+  droppedThisYear: number;
+  footer: HomeFooter;
+  /** Lo que hace falta para `finishOdds`, calculado una vez. */
+  odds: FinishTable;
+};
+
+// ── Partidas ────────────────────────────────────────────────────────────────
+
+type Playthrough = {
+  id: string;
+  gameId: string;
+  /** Totales: sesiones (medidas e importadas) más las manuales. */
+  hours: number;
+  measuredHours: number;
+  firstMeasuredAt: Ms | null;
+  events: ShelfEvent[];
+};
+
+const isDated = (event: ShelfEvent): boolean => event.precision !== 'unknown';
+
+/** El último evento real (sin `plan_to_play`); en un empate de fecha, el creado después. */
+const latestReal = (events: readonly ShelfEvent[]): ShelfEvent | null => {
+  let latest: ShelfEvent | null = null;
+  for (const event of events) {
+    if (event.type === 'plan_to_play') continue;
+    if (!latest || event.at >= latest.at) latest = event;
+  }
+  return latest;
+};
+
+/** El último `completed` con fecha de una partida. */
+const completionOf = (events: readonly ShelfEvent[]): ShelfEvent | null => {
+  let latest: ShelfEvent | null = null;
+  for (const event of events) {
+    if (event.type !== 'completed' || !isDated(event)) continue;
+    if (!latest || event.at >= latest.at) latest = event;
+  }
+  return latest;
+};
+
+const playthroughsOf = (input: ShelfInput): Map<string, Playthrough> => {
+  const byId = new Map<string, Playthrough>();
+  const get = (id: string, gameId: string): Playthrough => {
+    let playthrough = byId.get(id);
+    if (!playthrough) {
+      playthrough = { id, gameId, hours: 0, measuredHours: 0, firstMeasuredAt: null, events: [] };
+      byId.set(id, playthrough);
+    }
+    return playthrough;
+  };
+  for (const session of input.sessions) {
+    const playthrough = get(session.playthroughId, session.gameId);
+    if (session.manual) {
+      playthrough.hours += Math.max(0, session.durationSec ?? 0) / 3600;
+      continue;
+    }
+    const hours = measuredSeconds(session, input.now) / 3600;
+    playthrough.hours += hours;
+    playthrough.measuredHours += hours;
+    if (playthrough.firstMeasuredAt === null || session.startedAt < playthrough.firstMeasuredAt) {
+      playthrough.firstMeasuredAt = session.startedAt;
+    }
+  }
+  for (const game of input.games) {
+    for (const manual of game.manualHours) {
+      get(manual.playthroughId, game.id).hours += Math.max(0, manual.hours);
+    }
+  }
+  for (const event of input.events) get(event.playthroughId, event.gameId).events.push(event);
+  for (const playthrough of byId.values()) {
+    // Estable: los empates de fecha se quedan en el orden de creación.
+    playthrough.events.sort((a, b) => a.at - b.at);
+  }
+  return byId;
+};
+
+// ── El ritmo ────────────────────────────────────────────────────────────────
+
+const WEEK_MS = 7 * DAY_MS;
+
+const paceOf = (
+  input: ShelfInput,
+  playthroughs: Map<string, Playthrough>,
+  gamesById: Map<string, ShelfGame>,
+): ShelfPace => {
+  const ratios: number[] = [];
+  const weeks: number[] = [];
+  for (const playthrough of playthroughs.values()) {
+    const game = gamesById.get(playthrough.gameId);
+    if (!game || game.endless || playthrough.hours <= 0) continue;
+    if (latestReal(playthrough.events)?.type !== 'completed') continue;
+    if (game.hltbMain !== null && game.hltbMain > 0) ratios.push(playthrough.hours / game.hltbMain);
+
+    const completed = completionOf(playthrough.events);
+    if (
+      completed &&
+      (completed.precision === 'datetime' || completed.precision === 'day') &&
+      playthrough.firstMeasuredAt !== null &&
+      playthrough.measuredHours >= WEEK_MEASURED_SHARE * playthrough.hours
+    ) {
+      const spanWeeks = Math.max(WEEK_MS, completed.at - playthrough.firstMeasuredAt) / WEEK_MS;
+      weeks.push(playthrough.hours / spanWeeks);
+    }
+  }
+
+  const sittings = input.sessions
+    .filter(isSitting)
+    .map((session) => (session.durationSec ?? 0) / 60);
+
+  let weekHours: number | null = null;
+  let weekSource: ShelfPace['weekSource'] = null;
+  if (weeks.length >= WEEK_MIN_SAMPLE) {
+    weekHours = median(weeks);
+    weekSource = 'finished';
+  } else {
+    const since = input.now - WEEK_FALLBACK_WEEKS * WEEK_MS;
+    const seconds = input.sessions.reduce(
+      (sum, session) =>
+        session.startedAt >= since && session.startedAt <= input.now
+          ? sum + measuredSeconds(session, input.now)
+          : sum,
+      0,
+    );
+    if (seconds > 0) {
+      weekHours = seconds / 3600 / WEEK_FALLBACK_WEEKS;
+      weekSource = 'recent';
+    }
+  }
+
+  const ratioKnown = ratios.length >= RATIO_MIN_SAMPLE;
+  return {
+    ratio: ratioKnown ? median(ratios) : 1,
+    ratioSample: ratios.length,
+    ratioKnown,
+    eveningMin: sittings.length >= EVENING_MIN_SAMPLE ? median(sittings) : null,
+    eveningSample: sittings.length,
+    weekHours,
+    weekSource,
+    weekSample: weeks.length,
+  };
+};
+
+// ── La probabilidad de la caja ──────────────────────────────────────────────
+
+/** Un juego tal como lo cuenta la probabilidad. */
+export type OddsGame = {
+  endless: boolean;
+  hltbMain: number | null;
+  /** Horas totales. */
+  hours: number;
+  /** Lo terminaste alguna vez (Beaten o alguna partida con `completed`). */
+  finished: boolean;
+};
+
+export type OddsGroup = {
+  started: number;
+  finished: number;
+  /** Porcentaje entero de terminados, o null con menos de `ODDS_MIN_GROUP`. */
+  percent: number | null;
+};
+
+export type FinishTable = {
+  /** Por duración habitual, con los mismos tramos que Stats (C7). */
+  bands: (OddsGroup & { from: number; to: number })[];
+  /** Por avance frente a la duración habitual, del más lejano al más corto. */
+  reach: (OddsGroup & { share: number })[];
+};
+
+export type FinishOdds =
+  | { kind: 'reach'; share: number; percent: number; started: number; finished: number }
+  | {
+      kind: 'length';
+      from: number;
+      to: number;
+      percent: number;
+      started: number;
+      finished: number;
+    };
+
+const groupOf = (games: readonly OddsGame[]): OddsGroup => {
+  const finished = games.filter((game) => game.finished).length;
+  return {
+    started: games.length,
+    finished,
+    percent: games.length >= ODDS_MIN_GROUP ? Math.round((finished / games.length) * 100) : null,
+  };
+};
+
+/**
+ * La tabla de la que sale la frase de la caja. Solo cuentan los empezados no
+ * infinitos (horas > 0) con duración habitual: «de los que empezaste entre 10
+ * y 25 horas, terminaste el 46 %», «de los que llevaste a la mitad, el 79 %».
+ * Los tramos son los de «Do you finish the long ones?» de Stats; la muestra
+ * no: Stats cuenta partidas cerradas y esto, los juegos que empezaste.
+ */
+export const finishTableOf = (games: readonly OddsGame[]): FinishTable => {
+  const started = games.filter(
+    (game) => !game.endless && game.hours > 0 && game.hltbMain !== null && game.hltbMain > 0,
+  );
+  return {
+    bands: C7_BANDS.map((band) => ({
+      ...groupOf(
+        started.filter(
+          (game) => (game.hltbMain as number) >= band.from && (game.hltbMain as number) < band.to,
+        ),
+      ),
+      from: band.from,
+      to: band.to,
+    })),
+    reach: ODDS_REACH.map((share) => ({
+      ...groupOf(started.filter((game) => game.hours >= share * (game.hltbMain as number))),
+      share,
+    })),
+  };
+};
+
+/**
+ * La probabilidad de terminar ESTE juego: por lo lejos que ya has llegado si
+ * has pasado del 25 % de su duración habitual (el avance más largo alcanzado
+ * con muestra), y si no, por su duración. Null sin duración habitual o sin
+ * muestra suficiente en ningún grupo que le toque.
+ */
+export const finishOdds = (
+  game: { hltbMain: number | null; hours: number },
+  table: FinishTable,
+): FinishOdds | null => {
+  if (game.hltbMain === null || game.hltbMain <= 0) return null;
+  const progress = game.hours > 0 ? game.hours / game.hltbMain : 0;
+  for (const group of table.reach) {
+    if (progress < group.share || group.percent === null) continue;
+    return {
+      kind: 'reach',
+      share: group.share,
+      percent: group.percent,
+      started: group.started,
+      finished: group.finished,
+    };
+  }
+  const band = table.bands.find(
+    (item) => (game.hltbMain as number) >= item.from && (game.hltbMain as number) < item.to,
+  );
+  if (!band || band.percent === null) return null;
+  return {
+    kind: 'length',
+    from: band.from,
+    to: band.to,
+    percent: band.percent,
+    started: band.started,
+    finished: band.finished,
+  };
+};
+
+// ── Sitio a sitio ───────────────────────────────────────────────────────────
+
+const byTitle = (a: { title: string }, b: { title: string }): number =>
+  a.title.localeCompare(b.title, 'en', { sensitivity: 'base' });
+
+const usualOf = (hltbMain: number | null, endless: boolean): number | null =>
+  !endless && hltbMain !== null && hltbMain > 0 ? hltbMain : null;
+
+const sessionsByGame = (sessions: readonly ShelfSession[]): Map<string, ShelfSession[]> => {
+  const out = new Map<string, ShelfSession[]>();
+  for (const session of sessions) {
+    const list = out.get(session.gameId) ?? [];
+    list.push(session);
+    out.set(session.gameId, list);
+  }
+  return out;
+};
+
+const handOf = (
+  game: ShelfGame,
+  sessions: readonly ShelfSession[],
+  events: readonly ShelfEvent[],
+  now: Ms,
+): ShelfHand => {
+  const measured = sessions.filter((session) => !session.manual);
+  const days = new Map<Ms, number>();
+  for (const session of measured) {
+    const day = localDay(session.startedAt);
+    days.set(day, (days.get(day) ?? 0) + measuredSeconds(session, now));
+  }
+  const lastDay = days.size > 0 ? Math.max(...days.keys()) : null;
+
+  const newestFirst = [...sessions].sort((a, b) => b.startedAt - a.startedAt);
+  const notes: ShelfNote[] = [];
+  for (const session of newestFirst) {
+    const text = session.note?.trim();
+    if (!text) continue;
+    notes.push({ sessionId: session.id, at: session.startedAt, text });
+    if (notes.length >= NOTES_MAX) break;
+  }
+
+  const started = events.reduce<Ms | null>(
+    (latest, event) =>
+      event.type === 'started' && (latest === null || event.at > latest) ? event.at : latest,
+    null,
+  );
+  const hltb = usualOf(game.hltbMain, false);
+  const daysSinceLast = game.lastPlayedAt === null ? null : calendarDays(game.lastPlayedAt, now);
+  const heldDays = started === null ? null : calendarDays(started, now);
+  const idle = daysSinceLast ?? heldDays;
+
+  return {
+    id: game.id,
+    title: game.title,
+    coverUrl: game.coverUrl,
+    heroUrl: game.heroUrl,
+    hours: game.totalHours,
+    hltb,
+    progress: hltb === null ? null : game.totalHours / hltb,
+    toCredits: hltb === null ? null : Math.max(0, hltb - game.totalHours),
+    lastEvening: lastDay === null ? null : { day: lastDay, seconds: days.get(lastDay) ?? 0 },
+    evenings: days.size,
+    measuredSessions: measured.length,
+    daysSinceLast,
+    heldDays,
+    cold: game.live === null && idle !== null && idle > COLD_DAYS,
+    canLaunch: game.canLaunch,
+    live: game.live,
+    notes,
+    lastSessionId: newestFirst[0]?.id ?? null,
+  };
+};
+
+// El jugado más recientemente delante; una sesión en vivo (la de este PC antes
+// que la de otro) va delante de todo.
+const handOrder = (a: ShelfGame, b: ShelfGame): number => {
+  const liveRank = (game: ShelfGame): number => (game.live ? (game.live.remote ? 1 : 0) : 2);
+  return (
+    liveRank(a) - liveRank(b) ||
+    (b.lastPlayedAt ?? -Infinity) - (a.lastPlayedAt ?? -Infinity) ||
+    byTitle(a, b)
+  );
+};
+
+/** El último tramo de tardes: días con sesión sin huecos de más de `STRETCH_GAP_DAYS`. */
+const stretchOf = (
+  sessions: readonly ShelfSession[],
+  thisDeviceId: string | null,
+): ShelfCartridge['stretch'] => {
+  const measured = sessions.filter((session) => !session.manual);
+  const here =
+    thisDeviceId === null ? [] : measured.filter((session) => session.deviceId === thisDeviceId);
+  const pool = here.length > 0 ? here : measured;
+  if (pool.length === 0) return null;
+  const days = [...new Set(pool.map((session) => localDay(session.startedAt)))].sort(
+    (a, b) => b - a,
+  );
+  let from = days[0] as Ms;
+  let evenings = 1;
+  for (const day of days.slice(1)) {
+    if (calendarDays(day, from) > STRETCH_GAP_DAYS) break;
+    from = day;
+    evenings += 1;
+  }
+  return { evenings, from, to: days[0] as Ms, thisDevice: here.length > 0 };
+};
+
+const lightOf = (days: number): ShelfLight =>
+  days <= PLUGGED_LIT_DAYS ? 'lit' : days <= PLUGGED_WARM_DAYS ? 'warm' : 'off';
+
+const UP_NEXT: PlanShelfReaders<ShelfPlanned> = {
+  pinnedAt: (game) => game.pinnedAt,
+  title: (game) => game.title,
+  unreleased: () => false,
+  releaseSortKey: () => 0,
+};
+
+/** El día de salida, solo si se sabe el día (medianoche local). */
+const releaseDayOf = (release: GameRelease<Ms>): Ms | null =>
+  release.releaseDate !== null && release.releaseDatePrecision === 'day'
+    ? localDay(release.releaseDate)
+    : null;
+
+const pileOf = (input: ShelfInput, pace: ShelfPace): ShelfPile => {
+  const { now } = input;
+  const today = new Date(now);
+  const weeksOf = (hours: number): number | null =>
+    pace.weekHours === null || pace.weekHours <= 0 ? null : hours / pace.weekHours;
+
+  const slabs: ShelfSlab[] = [];
+  let depth = 0;
+  for (const game of sortUpNext(input.planned, UP_NEXT)) {
+    const usual = usualOf(game.hltbMain, game.endless);
+    const unreleased = isUnreleased(game.release, today);
+    const kind: ShelfSlabKind = unreleased ? 'unreleased' : usual === null ? 'untimed' : 'timed';
+    const yours = usual === null ? null : usual * pace.ratio;
+    const fromHours = depth;
+    if (kind === 'timed' && yours !== null) depth += yours;
+    slabs.push({
+      id: game.id,
+      title: game.title,
+      coverUrl: game.coverUrl,
+      heroUrl: game.heroUrl,
+      kind,
+      usual,
+      yours,
+      release: game.release,
+      releaseDay: unreleased ? releaseDayOf(game.release) : null,
+      pinnedDays: calendarDays(game.pinnedAt as Ms, now),
+      planDays: calendarDays(game.plannedAt, now),
+      fromHours,
+      toHours: depth,
+    });
+  }
+
+  const rest = input.planned.filter((game) => game.pinnedAt === null);
+  const restTimed = rest.filter(
+    (game) => usualOf(game.hltbMain, game.endless) !== null && !isUnreleased(game.release, today),
+  );
+  const restHours = restTimed.reduce(
+    (sum, game) => sum + (game.hltbMain as number) * pace.ratio,
+    0,
+  );
+  const timed = slabs.filter((slab) => slab.kind === 'timed');
+  return {
+    slabs,
+    total: { timed: timed.length, hours: depth, weeks: weeksOf(depth) },
+    rest: {
+      games: rest.length,
+      timed: restTimed.length,
+      hours: restHours,
+      weeks: weeksOf(restHours),
+    },
+  };
+};
+
+const doorAndOrderOf = (
+  input: ShelfInput,
+  pace: ShelfPace,
+): { door: ShelfParcel[]; order: ShelfOrder[] } => {
+  const { now } = input;
+  const door: ShelfParcel[] = [];
+  const order: ShelfOrder[] = [];
+  for (const game of input.planned) {
+    if (game.pinnedAt !== null) continue;
+    const releaseDay = releaseDayOf(game.release);
+    if (releaseDay === null) continue;
+    const art = { id: game.id, title: game.title, coverUrl: game.coverUrl, heroUrl: game.heroUrl };
+    const days = calendarDays(now, releaseDay);
+    // Sale hoy: ya está en la puerta esta mañana.
+    if (days <= 0 && -days <= DOOR_WINDOW_DAYS) {
+      const usual = usualOf(game.hltbMain, game.endless);
+      door.push({
+        ...art,
+        releaseDay,
+        daysOut: Math.abs(days),
+        planDays: calendarDays(game.plannedAt, now),
+        usual,
+        yours: usual === null ? null : usual * pace.ratio,
+      });
+    } else if (days >= 1 && days <= ORDER_WINDOW_DAYS) {
+      order.push({
+        ...art,
+        releaseDay,
+        daysLeft: days,
+        depthHours: pace.weekHours === null ? null : (days / 7) * pace.weekHours,
+      });
+    }
+  }
+  door.sort((a, b) => a.daysOut - b.daysOut || byTitle(a, b));
+  order.sort((a, b) => a.daysLeft - b.daysLeft || byTitle(a, b));
+  return { door: door.slice(0, DOOR_MAX), order: order.slice(0, ORDER_MAX) };
+};
+
+const finishedOf = (
+  input: ShelfInput,
+  playthroughs: Map<string, Playthrough>,
+  gamesById: Map<string, ShelfGame>,
+): ShelfFinished => {
+  const year = new Date(input.now).getFullYear();
+  const from = new Date(year, 0, 1).getTime();
+  const to = new Date(year + 1, 0, 1).getTime();
+  const spines: { spine: ShelfSpine; at: Ms }[] = [];
+  for (const playthrough of playthroughs.values()) {
+    const game = gamesById.get(playthrough.gameId);
+    if (!game || game.endless) continue;
+    const completed = completionOf(playthrough.events);
+    if (!completed || completed.at < from || completed.at >= to) continue;
+    spines.push({
+      spine: {
+        key: playthrough.id,
+        gameId: game.id,
+        title: game.title,
+        coverUrl: game.coverUrl,
+        hours: playthrough.hours,
+        hltb: usualOf(game.hltbMain, false),
+        day: localDay(completed.at),
+        precision: completed.precision,
+      },
+      at: completed.at,
+    });
+  }
+  spines.sort((a, b) => a.at - b.at || byTitle(a.spine, b.spine));
+  return {
+    year,
+    spines: spines.map((item) => item.spine),
+    hours: spines.reduce((sum, item) => sum + item.spine.hours, 0),
+    daysLeft: calendarDays(input.now, new Date(year, 11, 31).getTime()),
+  };
+};
+
+const dustOf = (
+  input: ShelfInput,
+  eventsByGame: Map<string, ShelfEvent[]>,
+  used: Set<string>,
+): ShelfDust[] => {
+  const dust: ShelfDust[] = [];
+  for (const game of input.games) {
+    if (used.has(game.id) || game.endless) continue;
+    if (game.status !== 'dropped' && game.status !== 'resting') continue;
+    const hltb = usualOf(game.hltbMain, false);
+    const hours = game.totalHours;
+    if (hltb === null || hours <= 0) continue;
+    const near = hours >= DUST_MIN_SHARE * hltb || hltb - hours <= DUST_NEAR_HOURS;
+    if (!near || hours >= hltb * (1 + DUST_MAX_OVER)) continue;
+    const last = latestReal((eventsByGame.get(game.id) ?? []).filter(isDated));
+    if (!last) continue;
+    const daysAgo = calendarDays(last.at, input.now);
+    if (daysAgo > DUST_WINDOW_DAYS) continue;
+    dust.push({
+      id: game.id,
+      title: game.title,
+      coverUrl: game.coverUrl,
+      heroUrl: game.heroUrl,
+      hours,
+      hltb,
+      missing: Math.max(0, hltb - hours),
+      setDownDay: localDay(last.at),
+      daysAgo,
+      dropped: game.status === 'dropped',
+      canLaunch: game.canLaunch,
+    });
+  }
+  dust.sort((a, b) => a.daysAgo - b.daysAgo || byTitle(a, b));
+  return dust.slice(0, DUST_MAX);
+};
+
+// ── Todo junto ──────────────────────────────────────────────────────────────
+
+export const buildShelf = (input: ShelfInput): Shelf => {
+  const { now } = input;
+  const gamesById = new Map(input.games.map((game) => [game.id, game]));
+  const playthroughs = playthroughsOf(input);
+  const sessions = sessionsByGame(input.sessions);
+  const eventsByGame = new Map<string, ShelfEvent[]>();
+  for (const event of input.events) {
+    const list = eventsByGame.get(event.gameId) ?? [];
+    list.push(event);
+    eventsByGame.set(event.gameId, list);
+  }
+  for (const list of eventsByGame.values()) list.sort((a, b) => a.at - b.at);
+
+  const pace = paceOf(input, playthroughs, gamesById);
+  const used = new Set<string>();
+
+  // En tus manos.
+  const hands = input.games
+    .filter((game) => game.status === 'playing' && !game.endless)
+    .sort(handOrder)
+    .map((game) => handOf(game, sessions.get(game.id) ?? [], eventsByGame.get(game.id) ?? [], now));
+  for (const hand of hands) used.add(hand.id);
+
+  // Enchufados.
+  const plugged: ShelfCartridge[] = [];
+  for (const game of input.games) {
+    if (!game.endless || used.has(game.id)) continue;
+    const gameSessions = (sessions.get(game.id) ?? []).filter((session) => !session.manual);
+    const last = gameSessions.reduce<Ms | null>(
+      (latest, session) =>
+        latest === null || session.startedAt > latest ? session.startedAt : latest,
+      null,
+    );
+    if (last === null) continue;
+    const daysSinceLast = Math.max(0, calendarDays(last, now));
+    if (daysSinceLast > PLUGGED_WINDOW_DAYS) continue;
+    plugged.push({
+      id: game.id,
+      title: game.title,
+      coverUrl: game.coverUrl,
+      heroUrl: game.heroUrl,
+      hours: game.totalHours,
+      lastSessionAt: last,
+      daysSinceLast,
+      light: lightOf(daysSinceLast),
+      stretch: stretchOf(gameSessions, input.thisDeviceId),
+      canLaunch: game.canLaunch,
+      live: game.live,
+    });
+  }
+  plugged.sort((a, b) => b.lastSessionAt - a.lastSessionAt || byTitle(a, b));
+  const pluggedShown = plugged.slice(0, PLUGGED_MAX);
+  for (const cartridge of pluggedShown) used.add(cartridge.id);
+
+  // Cogiendo polvo.
+  const dust = dustOf(input, eventsByGame, used);
+
+  // La pila, la puerta y lo encargado (todo del Plan, que no es la biblioteca).
+  const pile = pileOf(input, pace);
+  const { door, order } = doorAndOrderOf(input, pace);
+
+  // La balda del año y los abandonos del año.
+  const finished = finishedOf(input, playthroughs, gamesById);
+  const year = new Date(now).getFullYear();
+  const yearFrom = new Date(year, 0, 1).getTime();
+  const yearTo = new Date(year + 1, 0, 1).getTime();
+  const droppedThisYear = new Set(
+    input.events
+      .filter(
+        (event) =>
+          event.type === 'dropped' && isDated(event) && event.at >= yearFrom && event.at < yearTo,
+      )
+      .map((event) => event.playthroughId),
+  ).size;
+
+  // La probabilidad: un juego terminado es Beaten o tiene alguna partida con `completed`.
+  const completedGames = new Set(
+    input.events.filter((event) => event.type === 'completed').map((event) => event.gameId),
+  );
+  const odds = finishTableOf(
+    input.games.map((game) => ({
+      endless: game.endless,
+      hltbMain: game.hltbMain,
+      hours: game.totalHours,
+      finished: game.status === 'beaten' || completedGames.has(game.id),
+    })),
+  );
+
+  return {
+    now,
+    pace,
+    hands,
+    plugged: pluggedShown,
+    pile,
+    door,
+    order,
+    finished,
+    dust,
+    droppedThisYear,
+    footer: footerOf(input.sessions, input.unlocks, now),
+    odds,
+  };
+};

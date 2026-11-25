@@ -1,0 +1,140 @@
+import { useMemo } from 'react';
+import { buildShelf, type Shelf, type ShelfInput } from '../../../../../shared/domain/home/shelf';
+import { isLiveElsewhere } from '../../../../../shared/liveSession';
+import type { GameListItem, PlannedGameListItem } from '../../../../../shared/types';
+import { useDeviceContext } from '../../../hooks/devices';
+import { useGames, usePlannedGames, usePlannedGamesWithExtras } from '../../../hooks/games';
+import { useStateEvents } from '../../../hooks/stateEvents';
+import { statusKeyOf } from '../../../lib/gameFilters';
+import { useAllSessions } from '../../stats/cards/useAllSessions';
+import { useRecentUnlocks } from '../useRecentUnlocks';
+
+// LOS DATOS DE LA ESTANTERÍA DE HOME. Solo junta lo que ya leían las
+// consultas de siempre (juegos, Plan, todas las sesiones, el log de estados,
+// los últimos logros y los dispositivos) y se lo pasa a `buildShelf`
+// (shared/domain/home/shelf.ts), que decide qué va en cada sitio.
+//
+// El Plan va por los dos canales, como en el televisor: el escueto llega antes
+// y ya basta para la pila; los extras traen el banner real (`heroUrl` viaja
+// null en el escueto) y las fechas de salida de la puerta y lo encargado.
+
+const NO_PLANNED: PlannedGameListItem[] = [];
+
+const ms = (date: Date | null): number | null => (date === null ? null : date.getTime());
+
+export type ShelfData = {
+  shelf: Shelf;
+  games: GameListItem[];
+  isLoading: boolean;
+};
+
+export const useShelf = (now: number): ShelfData => {
+  const { data: games = [], isLoading } = useGames();
+  const { data: plannedList } = usePlannedGames();
+  const { data: plannedFull } = usePlannedGamesWithExtras();
+  const { data: sessions } = useAllSessions();
+  const { data: stateEvents } = useStateEvents();
+  const { unlocks: recentUnlocks } = useRecentUnlocks(games, 1);
+  // useRecentUnlocks devuelve una lista nueva en cada render: se fija por contenido.
+  const unlockKey = recentUnlocks
+    .map((unlock) => `${unlock.gameId}:${unlock.achievementId}`)
+    .join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const unlocks = useMemo(() => recentUnlocks, [unlockKey]);
+  const { thisDeviceId, nameOf } = useDeviceContext();
+
+  const planned: (PlannedGameListItem & {
+    releaseDate?: Date | null;
+    releaseDatePrecision?: 'day' | 'month' | 'year' | null;
+  })[] = plannedFull ?? plannedList ?? NO_PLANNED;
+
+  // Los días cuentan en las frases («hace 12 días») y la sesión en vivo suma
+  // por minutos: basta con rehacer la estantería una vez por minuto.
+  const minute = Math.floor(now / 60_000) * 60_000;
+
+  const input = useMemo(
+    (): ShelfInput => ({
+      now: minute,
+      games: games.map((game) => {
+        const remote = isLiveElsewhere(game, thisDeviceId);
+        return {
+          id: game.id,
+          title: game.title,
+          coverUrl: game.coverUrl,
+          heroUrl: game.heroUrl,
+          status: statusKeyOf(game),
+          endless: game.endless,
+          hltbMain: game.hltbMain,
+          totalHours: game.totalHours,
+          lastPlayedAt: ms(game.lastPlayedAt),
+          sessionCount: game.sessionCount,
+          canLaunch: game.executablePath !== null,
+          live:
+            game.isLive && game.liveSince
+              ? {
+                  since: game.liveSince.getTime(),
+                  remote,
+                  deviceName: remote
+                    ? game.liveDeviceId
+                      ? nameOf(game.liveDeviceId)
+                      : null
+                    : thisDeviceId
+                      ? nameOf(thisDeviceId)
+                      : null,
+                }
+              : null,
+          manualHours: game.manualIterations.map((manual) => ({
+            playthroughId: manual.iterationId,
+            hours: manual.hours,
+          })),
+        };
+      }),
+      planned: planned.map((game) => ({
+        id: game.id,
+        title: game.title,
+        coverUrl: game.coverUrl,
+        heroUrl: game.heroUrl,
+        endless: game.endless,
+        hltbMain: game.hltbMain,
+        pinnedAt: ms(game.planPinnedAt),
+        release: {
+          releaseDate: ms(game.releaseDate ?? null),
+          releaseDatePrecision: game.releaseDatePrecision ?? null,
+          releaseYear: game.releaseYear,
+        },
+        // En el Plan, `addedAt` ya es «esperando desde» (planWaitingSince).
+        plannedAt: game.addedAt.getTime(),
+      })),
+      sessions: (sessions ?? []).map((session) => ({
+        id: session.id,
+        playthroughId: session.iterationId,
+        gameId: session.gameId,
+        deviceId: session.deviceId,
+        startedAt: session.startedAt.getTime(),
+        endedAt: ms(session.endedAt),
+        durationSec: session.durationSec,
+        manual: session.isManual,
+        note: session.note,
+      })),
+      events: (stateEvents ?? []).map((event) => ({
+        gameId: event.gameId,
+        playthroughId: event.iterationId,
+        type: event.type,
+        at: event.occurredAt.getTime(),
+        precision: event.datePrecision,
+      })),
+      unlocks: unlocks.map((unlock) => ({
+        gameId: unlock.gameId,
+        gameTitle: unlock.gameTitle,
+        achievementId: unlock.achievementId,
+        name: unlock.displayName,
+        at: unlock.unlockedAt.getTime(),
+      })),
+      thisDeviceId,
+    }),
+    [minute, games, planned, sessions, stateEvents, unlocks, thisDeviceId, nameOf],
+  );
+
+  const shelf = useMemo(() => buildShelf(input), [input]);
+  return { shelf, games, isLoading };
+};

@@ -143,6 +143,11 @@ export type StatsGameFacts = {
  * `inSession` cuenta los que se sabe en qué sesión cayeron (solo los de 2026).
  * `catalogTotal` es el tamaño de sus catálogos vivos (Steam + RA, como los
  * desbloqueos, que también suman las dos fuentes), o null sin catálogo.
+ * `bySource` es lo mismo SIN sumar fuentes: por cada origen con desbloqueos,
+ * cuántos de ellos están en el catálogo de ESE origen y su tamaño (null sin
+ * catálogo vivo). Es lo único que permite decir «los tienes todos»: sumando
+ * fuentes, un juego con Steam y RetroAchievements puede pasar del total con
+ * desbloqueos que su catálogo ya no lista.
  */
 export type StatsAchievementSeries = {
   gameId: string;
@@ -152,6 +157,17 @@ export type StatsAchievementSeries = {
   unreliablePercent: (number | null)[];
   inSession: number;
   catalogTotal: number | null;
+  bySource: StatsAchievementSource[];
+};
+
+/** Los desbloqueos de UN origen de logros de un juego contra su propio catálogo. */
+export type StatsAchievementSource = {
+  /** `steam`, `ra`… (el origen de `achievement_catalogs`). */
+  source: string;
+  /** Desbloqueos de ese origen que su catálogo lista (todos, sin catálogo desplegado). */
+  unlocked: number;
+  /** Tamaño de su catálogo vivo, o null si no hay. */
+  total: number | null;
 };
 
 /**
