@@ -55,7 +55,9 @@ import { playthroughSessionTotals } from '../library/playthroughTotals';
 //      nombre, el tamaño de cada catálogo y los candidatos a hazaña del año
 //      (E3) salen de los catálogos de los juegos con desbloqueos, por la misma
 //      memoria por reloj de fila que la vitrina (`catalogCache.ts`): solo se
-//      lee `id, syncUpdated` y el JSON se despliega una vez por cambio.
+//      lee `id, syncUpdated` y el JSON se despliega una vez por cambio. De
+//      paso, por origen, cuántos desbloqueos lista su propio catálogo
+//      (`bySource`, para «los tienes todos» sin sumar fuentes).
 // Más tres lecturas pequeñas: los dispositivos, las entradas del Plan con
 // lápida (los juegos que pasaron por él) y las sesiones de emulador agrupadas
 // por (emulador, dispositivo, juego, año).
@@ -420,9 +422,11 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
   // Tamaño de los catálogos por juego y cada logro del catálogo por apiName.
   const catalogTotalByGame = new Map<string, number>();
   const itemsByCatalog = new Map<string, Map<string, CatalogItem>>();
+  const totalByCatalog = new Map<string, number>();
   for (const catalog of catalogRows) {
     const content = contents.get(catalog.id);
     if (!content) continue;
+    totalByCatalog.set(catalog.id, content.total);
     catalogTotalByGame.set(
       catalog.gameId,
       (catalogTotalByGame.get(catalog.gameId) ?? 0) + content.total,
@@ -433,18 +437,31 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
   // Las series por juego (fecha y rareza en paralelo) y, de paso, los
   // candidatos a hazaña de cada año: una lista corta, ordenada al insertar.
   type Dated = [at: number, percent: number | null];
-  type SeriesDraft = { reliable: Dated[]; unreliable: Dated[]; inSession: number };
+  type SeriesDraft = {
+    reliable: Dated[];
+    unreliable: Dated[];
+    inSession: number;
+    // Por origen (`<gameId>:<source>`, el id de su catálogo): los desbloqueos
+    // que ese catálogo lista, o todos si no está desplegado.
+    bySource: Map<string, { source: string; unlocked: number }>;
+  };
   const seriesByGame = new Map<string, SeriesDraft>();
   const featsByYear = new Map<number, StatsFeatCandidate[]>();
   for (const unlock of unlocks) {
-    const series = seriesByGame.get(unlock.gameId) ?? {
+    const series: SeriesDraft = seriesByGame.get(unlock.gameId) ?? {
       reliable: [],
       unreliable: [],
       inSession: 0,
+      bySource: new Map(),
     };
     const at = toNumber(unlock.unlockedAt);
     const reliable = toNumber(unlock.reliable) === 1;
-    const item = itemsByCatalog.get(`${unlock.gameId}:${unlock.source}`)?.get(unlock.apiName);
+    const catalogId = `${unlock.gameId}:${unlock.source}`;
+    const catalogItems = itemsByCatalog.get(catalogId);
+    const item = catalogItems?.get(unlock.apiName);
+    const ofSource = series.bySource.get(catalogId) ?? { source: unlock.source, unlocked: 0 };
+    if (!catalogItems || item) ofSource.unlocked += 1;
+    series.bySource.set(catalogId, ofSource);
     const percent = item?.globalPercent ?? null;
     const rounded = percent === null ? null : Math.round(percent * 100) / 100;
     if (reliable) series.reliable.push([at, rounded]);
@@ -490,6 +507,9 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
         unreliablePercent: unreliable.map(([, percent]) => percent),
         inSession: series.inSession,
         catalogTotal: catalogTotalByGame.get(gameId) || null,
+        bySource: [...series.bySource.entries()]
+          .map(([catalogId, entry]) => ({ ...entry, total: totalByCatalog.get(catalogId) ?? null }))
+          .sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0)),
       };
     })
     .sort((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0));

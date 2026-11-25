@@ -409,6 +409,7 @@ describe('cabinetAdapter', () => {
           reliablePercent: [],
           unreliablePercent: [],
           catalogTotal: null,
+          bySource: [],
         },
       ],
     });
@@ -454,6 +455,7 @@ describe('cabinetAdapter', () => {
             reliablePercent: [],
             unreliablePercent: [],
             catalogTotal: null,
+            bySource: [],
           },
         ],
       },
@@ -513,6 +515,7 @@ describe('cabinetAdapter', () => {
           unreliablePercent: [3],
           inSession: 0,
           catalogTotal: 40,
+          bySource: [],
         },
         {
           gameId: 'h',
@@ -522,6 +525,7 @@ describe('cabinetAdapter', () => {
           unreliablePercent: [],
           inSession: 0,
           catalogTotal: null,
+          bySource: [],
         },
       ],
     });

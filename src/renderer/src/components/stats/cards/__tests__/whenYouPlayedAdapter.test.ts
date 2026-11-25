@@ -93,6 +93,7 @@ describe('whenYouPlayedAdapter', () => {
         reliablePercent: [],
         unreliablePercent: [],
         catalogTotal: null,
+        bySource: [],
       },
       {
         gameId: 'g2',
@@ -102,6 +103,7 @@ describe('whenYouPlayedAdapter', () => {
         reliablePercent: [],
         unreliablePercent: [],
         catalogTotal: null,
+        bySource: [],
       },
     ];
     const unlocks = toInsightUnlocks(achievements);

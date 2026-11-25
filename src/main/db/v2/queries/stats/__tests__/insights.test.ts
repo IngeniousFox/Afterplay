@@ -211,6 +211,7 @@ describe('getStatsInsights', () => {
       unreliablePercent: [null],
       inSession: 0,
       catalogTotal: null,
+      bySource: [{ source: 'steam', unlocked: 3, total: null }],
     });
     assert.deepEqual(insights.feats, []);
   });
@@ -246,6 +247,9 @@ describe('getStatsInsights', () => {
     const insights = getStatsInsights(fx.ctx);
     const [series] = insights.achievements;
     assert.equal(series.catalogTotal, 8);
+    // Sin sumar fuentes: los de Steam que su catálogo lista (GONE no), contra
+    // los 7 de Steam. RA no tiene desbloqueos y no sale.
+    assert.deepEqual(series.bySource, [{ source: 'steam', unlocked: 6, total: 7 }]);
     assert.deepEqual(series.reliablePercent, [61.23, 2.5, 1.2, 0.4, null, 9]);
     assert.deepEqual(series.unreliablePercent, [0.1]);
 

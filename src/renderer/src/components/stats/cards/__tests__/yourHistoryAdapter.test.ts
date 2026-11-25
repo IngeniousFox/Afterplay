@@ -116,6 +116,7 @@ const insightsOf = (games: StatsGameFacts[]): StatsInsights => ({
       reliablePercent: [],
       unreliablePercent: [],
       catalogTotal: null,
+      bySource: [],
     },
   ],
 });
