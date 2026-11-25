@@ -13,6 +13,7 @@ import { AddGameModal } from '../AddGameModal';
 import { WhereToAddDialog } from '../WhereToAddDialog';
 import { SectionLabel } from './SectionLabel';
 import type { GameId } from '../../../../../shared/entityIds';
+import { Tip, TipBody } from '../../ui/tip';
 
 const PLAN_COLOR = STATUS_META.plan.color;
 
@@ -56,14 +57,30 @@ const SagaSlide = ({
 }: SagaSlideProps): React.JSX.Element => {
   const coverSrc = useImageSrc(coverUrl, 'covers');
   const status = owned.kind === 'library' ? getGameStatusMeta(owned.state) : null;
+  // El título entero (abajo va recortado a dos líneas) y tu relación con él.
+  const tip = (
+    <TipBody
+      title={title}
+      detail={
+        isCurrent
+          ? "You're here"
+          : status
+            ? status.label
+            : owned.kind === 'plan'
+              ? 'In your Plan'
+              : 'Not in your library'
+      }
+      value={releaseYear ?? undefined}
+      tone="dust"
+    />
+  );
 
-  return (
+  const slide = (
     <button
       type="button"
       onClick={isCurrent ? undefined : onSelect}
       disabled={isCurrent}
-      title={isCurrent ? `${title} — you're here` : title}
-      className={`group/saga ${slideShellClass} text-left ${isCurrent ? 'cursor-default' : 'cursor-pointer'}`}
+      className={`group/saga ${slideShellClass} text-left ${isCurrent ? 'pointer-events-none cursor-default' : 'cursor-pointer'}`}
     >
       <div
         className={`relative aspect-3/4 overflow-hidden rounded-sm border transition-[transform,scale,border-color,box-shadow] duration-200 ${
@@ -150,6 +167,14 @@ const SagaSlide = ({
         <div className="text-micro text-muted-foreground tabular-nums">{releaseYear}</div>
       )}
     </button>
+  );
+
+  // El de la ficha actual está deshabilitado y no recibe el ratón: el
+  // tooltip va en un span del mismo ancho que sí lo recibe.
+  return (
+    <Tip label={tip}>
+      {isCurrent ? <span className={`${slideShellClass} block`}>{slide}</span> : slide}
+    </Tip>
   );
 };
 
@@ -367,23 +392,23 @@ export const SagaSection = ({ game }: SagaSectionProps): React.JSX.Element | nul
           {slots.map((slot, i) => {
             const active = i === Math.min(index, maxIndex);
             return (
-              <button
-                key={slot.chapter.igdbId}
-                type="button"
-                onClick={() => setIndex(i)}
-                aria-label={`Go to ${slot.shown.title}`}
-                title={slot.shown.title}
-                // width y no transform A PROPÓSITO, mismo motivo que los
-                // puntos de ScreenshotsCarousel: scaleX deformaría los
-                // casquetes del rounded-full y los vecinos se recolocan al
-                // crecer el activo. Fría (un clic): barata donde está.
-                className="h-1.75 cursor-pointer rounded-full transition-[width,background-color,box-shadow] duration-200"
-                style={{
-                  width: active ? 18 : 7,
-                  background: active ? GREEN : 'rgba(233,228,216,.2)',
-                  boxShadow: active ? `0 0 8px ${GREEN}80` : 'none',
-                }}
-              />
+              <Tip key={slot.chapter.igdbId} label={slot.shown.title}>
+                <button
+                  type="button"
+                  onClick={() => setIndex(i)}
+                  aria-label={`Go to ${slot.shown.title}`}
+                  // width y no transform A PROPÓSITO, mismo motivo que los
+                  // puntos de ScreenshotsCarousel: scaleX deformaría los
+                  // casquetes del rounded-full y los vecinos se recolocan al
+                  // crecer el activo. Fría (un clic): barata donde está.
+                  className="h-1.75 cursor-pointer rounded-full transition-[width,background-color,box-shadow] duration-200"
+                  style={{
+                    width: active ? 18 : 7,
+                    background: active ? GREEN : 'rgba(233,228,216,.2)',
+                    boxShadow: active ? `0 0 8px ${GREEN}80` : 'none',
+                  }}
+                />
+              </Tip>
             );
           })}
         </div>

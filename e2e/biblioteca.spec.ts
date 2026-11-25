@@ -131,7 +131,7 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: '112 Operator' })).toBeVisible();
 
-    await page.getByTitle('Delete game').click();
+    await page.getByRole('button', { name: 'Delete game' }).click();
     const confirmInput = page.getByPlaceholder('112 Operator');
     await expect(confirmInput).toBeVisible();
 

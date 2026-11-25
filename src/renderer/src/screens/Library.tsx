@@ -31,6 +31,7 @@ import {
 } from '../lib/gameFilters';
 import type { StatusKey } from '../lib/gameStatus';
 import { filterByTitle } from '../lib/search';
+import { Tip } from '../components/ui/tip';
 
 // LIBRARY A PANTALLA COMPLETA (Fósforo, library.png).
 //
@@ -160,15 +161,16 @@ export const Library = (): React.JSX.Element => {
                     className="h-8.5 w-full rounded-sm border border-edge bg-inset pr-9 pl-9 text-body text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field [&::-webkit-search-cancel-button]:hidden"
                   />
                   {search !== '' && (
-                    <button
-                      type="button"
-                      onClick={() => updateLibrary({ search: '' })}
-                      aria-label="Clear search"
-                      title="Clear search"
-                      className={cn(iconButtonClass, 'absolute top-0 right-0 size-8.5')}
-                    >
-                      <X aria-hidden size={14} />
-                    </button>
+                    <Tip label="Clear search">
+                      <button
+                        type="button"
+                        onClick={() => updateLibrary({ search: '' })}
+                        aria-label="Clear search"
+                        className={cn(iconButtonClass, 'absolute top-0 right-0 size-8.5')}
+                      >
+                        <X aria-hidden size={14} />
+                      </button>
+                    </Tip>
                   )}
                 </div>
               </div>
@@ -238,27 +240,28 @@ const EmptyLibrary = (): React.JSX.Element => {
   return (
     <div className="relative">
       <div className="relative grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4 mask-b-from-0% mask-b-to-100% opacity-80">
-        <button
-          type="button"
-          onClick={openAddGame}
-          aria-label="Add game"
-          title="Add game"
-          className={cn(
-            'flex aspect-3/4 flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-phosphor/50 bg-phosphor/5 text-phosphor transition-colors duration-150 hover:bg-phosphor/10',
-            focusRing,
-          )}
-        >
-          <GlowText className="font-display text-title">+</GlowText>
-          <span
-            aria-hidden
-            className="animate-blink text-small font-semibold motion-reduce:animate-none"
-            // Cuatro parpadeos y se queda encendido: un texto que parpadea
-            // sin fin pasa de molestia a barrera (WCAG 2.2.2).
-            style={{ animationIterationCount: 4 }}
+        <Tip label="Add game">
+          <button
+            type="button"
+            onClick={openAddGame}
+            aria-label="Add game"
+            className={cn(
+              'flex aspect-3/4 flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-phosphor/50 bg-phosphor/5 text-phosphor transition-colors duration-150 hover:bg-phosphor/10',
+              focusRing,
+            )}
           >
-            Insert game
-          </span>
-        </button>
+            <GlowText className="font-display text-title">+</GlowText>
+            <span
+              aria-hidden
+              className="animate-blink text-small font-semibold motion-reduce:animate-none"
+              // Cuatro parpadeos y se queda encendido: un texto que parpadea
+              // sin fin pasa de molestia a barrera (WCAG 2.2.2).
+              style={{ animationIterationCount: 4 }}
+            >
+              Insert game
+            </span>
+          </button>
+        </Tip>
         {Array.from({ length: ATTRACT_TILES }, (_, index) => (
           <span
             key={index}

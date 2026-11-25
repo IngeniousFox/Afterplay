@@ -23,6 +23,7 @@ import { formatByPrecision, formatBytes, pluralize } from '../../../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../../hooks/queryKeys';
 import { ModalShell } from '../../ui/modal-shell';
+import { Tip } from '../../ui/tip';
 import { AMBER, BLUE } from '../../../lib/colors';
 import type { GameId } from '../../../../../shared/entityIds';
 
@@ -302,10 +303,8 @@ export const RestoreSaveDialog = ({
               <div className="text-micro font-semibold text-muted-foreground">
                 Destination folder
               </div>
-              <div
-                className="truncate font-mono text-micro text-foreground"
-                title={target ?? undefined}
-              >
+              {/* La ruta entera, envolviendo: es a dónde va a escribir. */}
+              <div className="font-mono text-micro break-all text-foreground">
                 {target ?? 'No folder chosen yet'}
               </div>
             </div>
@@ -467,7 +466,7 @@ const PlanGroupRow = ({
       {group.from && (
         <div className="mt-1 mb-0.5 flex min-w-0 items-center gap-1.25 px-2">
           <span className="flex-none text-micro font-semibold text-muted-foreground">From</span>
-          <span className="truncate font-mono text-micro text-muted-foreground" title={group.from}>
+          <span className="min-w-0 font-mono text-micro break-all text-muted-foreground">
             {group.from}
           </span>
         </div>
@@ -493,12 +492,12 @@ const PlanGroupRow = ({
             <Folder size={12} style={{ color: BLUE }} />
           )}
         </span>
-        <span
-          className="min-w-0 flex-1 truncate text-[12px] font-semibold text-foreground"
-          title={group.dir}
-        >
-          {label}
-        </span>
+        {/* La etiqueta es un nombre corto; el tooltip dice la carpeta real. */}
+        <Tip label={group.dir} className="font-mono text-micro break-all" align="start">
+          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-foreground">
+            {label}
+          </span>
+        </Tip>
         <span className="flex-none text-micro text-muted-foreground tabular-nums">
           {pluralize(group.files.length, 'file')} · {formatBytes(group.bytes)}
         </span>
@@ -508,10 +507,7 @@ const PlanGroupRow = ({
         <div className="mt-0.5 mb-1.5 ml-5 flex flex-col gap-0.5 border-l border-line pt-0.5 pl-4">
           {visible.map((file) => (
             <div key={file.name} className="flex min-w-0 items-center gap-2">
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground"
-                title={file.name}
-              >
+              <span className="min-w-0 flex-1 font-mono text-micro break-all text-muted-foreground">
                 {file.name}
               </span>
               <span className="flex-none text-micro text-muted-foreground tabular-nums">
@@ -544,11 +540,7 @@ const RemovedFiles = ({ files }: { files: string[] }): React.JSX.Element => {
       </div>
       <div className="mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto">
         {visible.map((file) => (
-          <span
-            key={file}
-            className="truncate font-mono text-micro text-muted-foreground"
-            title={file}
-          >
+          <span key={file} className="font-mono text-micro break-all text-muted-foreground">
             {file}
           </span>
         ))}
@@ -620,13 +612,14 @@ const Plan = ({ plan }: { plan: RestoreResult }): React.JSX.Element => {
               {/* dir=rtl + truncate: una ruta se corta por la IZQUIERDA, que
                   es donde está lo que menos distingue — el final es lo que
                   importa. El bdi evita que el rtl reordene los segmentos. */}
-              <div
-                className="truncate font-mono text-micro text-foreground"
-                style={{ direction: 'rtl', textAlign: 'left' }}
-                title={root || undefined}
-              >
-                <bdi>{root || 'Several places on this PC'}</bdi>
-              </div>
+              <Tip label={root || undefined} className="font-mono text-micro break-all">
+                <div
+                  className="truncate font-mono text-micro text-foreground"
+                  style={{ direction: 'rtl', textAlign: 'left' }}
+                >
+                  <bdi>{root || 'Several places on this PC'}</bdi>
+                </div>
+              </Tip>
             </div>
             <div className="flex-none text-right">
               <div className="text-[12.5px] font-extrabold tabular-nums" style={{ color: BLUE }}>

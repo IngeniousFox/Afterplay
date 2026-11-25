@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { GameDetail } from '../../../../../shared/types';
 import { useRefreshGameHltb } from '../../../hooks/hltb';
 import { formatHours } from '../../../lib/format';
+import { Tip } from '../../ui/tip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
 import { chartGroup, growX, useInView } from '../../fx/chart';
 
@@ -169,27 +170,30 @@ export const HowLongToBeatCard = ({
             <div className="text-[13.5px] font-bold text-foreground">How long to beat</div>
             <div className="text-xs text-muted-foreground">No confident match yet</div>
           </div>
-          <button
-            type="button"
-            disabled={refresh.isPending}
-            onClick={() => {
-              refresh.mutate(game.id, {
-                onSuccess: (times) => {
-                  if (times) toast.success('Times found on HowLongToBeat.');
-                  else toast.info('HowLongToBeat still has no confident match for this game.');
-                },
-                onError: () => toast.error('Could not reach HowLongToBeat.'),
-              });
-            }}
-            title="Fetch times from HowLongToBeat"
-            aria-label="Fetch times from HowLongToBeat"
-            className="flex size-7 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            <RefreshCw
-              size={13}
-              className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
-            />
-          </button>
+          <Tip label="Fetch times from HowLongToBeat">
+            <button
+              type="button"
+              disabled={refresh.isPending}
+              onClick={() => {
+                refresh.mutate(game.id, {
+                  onSuccess: (times) => {
+                    if (times) toast.success('Times found on HowLongToBeat.');
+                    else toast.info('HowLongToBeat still has no confident match for this game.');
+                  },
+                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                });
+              }}
+              aria-label="Fetch times from HowLongToBeat"
+              className="flex size-7 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
+            >
+              <RefreshCw
+                size={13}
+                className={
+                  refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined
+                }
+              />
+            </button>
+          </Tip>
         </div>
       </div>
     );
@@ -288,34 +292,35 @@ export const HowLongToBeatCard = ({
               Your real playtime against the community&apos;s landmarks
             </small>
           </div>
-          <button
-            type="button"
-            disabled={refresh.isPending}
-            onClick={() => {
-              refresh.mutate(game.id, {
-                onSuccess: (times) => {
-                  if (times) toast.success('Times updated from HowLongToBeat.');
-                  else
-                    toast.info('HowLongToBeat has no confident match — times kept as they were.');
-                },
-                onError: () => toast.error('Could not reach HowLongToBeat.'),
-              });
-            }}
-            title="Re-fetch times from HowLongToBeat"
-            aria-label="Refresh times"
-            className={cn(
-              'afterplay-game-hltb-refresh',
-              'flex size-7 flex-none items-center justify-center rounded-sm text-dust',
-              'border border-line bg-bone/[0.025]',
-              '[&:is(:hover,:focus-visible)]:border-[rgba(95,211,224,0.3)]',
-              '[&:is(:hover,:focus-visible)]:bg-[rgba(95,211,224,0.07)] [&:is(:hover,:focus-visible)]:text-tube',
-              '[&:is(:hover,:focus-visible)]:transform-[rotate(14deg)]',
-              '[transition:color_180ms_ease,border-color_180ms_ease,background-color_180ms_ease,transform_240ms_cubic-bezier(0.22,1,0.36,1)]',
-              'motion-reduce:animate-none motion-reduce:transition-none',
-            )}
-          >
-            <RefreshCw size={12} className={refresh.isPending ? 'animate-spin' : undefined} />
-          </button>
+          <Tip label="Re-fetch times from HowLongToBeat">
+            <button
+              type="button"
+              disabled={refresh.isPending}
+              onClick={() => {
+                refresh.mutate(game.id, {
+                  onSuccess: (times) => {
+                    if (times) toast.success('Times updated from HowLongToBeat.');
+                    else
+                      toast.info('HowLongToBeat has no confident match — times kept as they were.');
+                  },
+                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                });
+              }}
+              aria-label="Refresh times"
+              className={cn(
+                'afterplay-game-hltb-refresh',
+                'flex size-7 flex-none items-center justify-center rounded-sm text-dust',
+                'border border-line bg-bone/[0.025]',
+                '[&:is(:hover,:focus-visible)]:border-[rgba(95,211,224,0.3)]',
+                '[&:is(:hover,:focus-visible)]:bg-[rgba(95,211,224,0.07)] [&:is(:hover,:focus-visible)]:text-tube',
+                '[&:is(:hover,:focus-visible)]:transform-[rotate(14deg)]',
+                '[transition:color_180ms_ease,border-color_180ms_ease,background-color_180ms_ease,transform_240ms_cubic-bezier(0.22,1,0.36,1)]',
+                'motion-reduce:animate-none motion-reduce:transition-none',
+              )}
+            >
+              <RefreshCw size={12} className={refresh.isPending ? 'animate-spin' : undefined} />
+            </button>
+          </Tip>
         </div>
 
         <div className="afterplay-game-hltb-stage [@media(width<=760px)]:grid-cols-[minmax(0,1fr)] mt-4.75 grid grid-cols-[190px_minmax(0,_1fr)] gap-6.25">
@@ -534,28 +539,31 @@ export const HowLongToBeatCard = ({
               mueven: la media de un juego recién salido se asienta con los
               meses, y sube cuando el juego recibe contenido grande. Discreto
               porque casi nunca hace falta; imprescindible cuando sí. */}
-          <button
-            type="button"
-            disabled={refresh.isPending}
-            onClick={() => {
-              refresh.mutate(game.id, {
-                onSuccess: (times) => {
-                  if (times) toast.success('Times updated from HowLongToBeat.');
-                  else
-                    toast.info('HowLongToBeat has no confident match — times kept as they were.');
-                },
-                onError: () => toast.error('Could not reach HowLongToBeat.'),
-              });
-            }}
-            title="Re-fetch times from HowLongToBeat"
-            aria-label="Refresh times"
-            className="flex size-5.5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            <RefreshCw
-              size={11}
-              className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
-            />
-          </button>
+          <Tip label="Re-fetch times from HowLongToBeat">
+            <button
+              type="button"
+              disabled={refresh.isPending}
+              onClick={() => {
+                refresh.mutate(game.id, {
+                  onSuccess: (times) => {
+                    if (times) toast.success('Times updated from HowLongToBeat.');
+                    else
+                      toast.info('HowLongToBeat has no confident match — times kept as they were.');
+                  },
+                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                });
+              }}
+              aria-label="Refresh times"
+              className="flex size-5.5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
+            >
+              <RefreshCw
+                size={11}
+                className={
+                  refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined
+                }
+              />
+            </button>
+          </Tip>
         </div>
 
         {/* Cabecera de la derecha: por defecto adelanta cuánto falta para el

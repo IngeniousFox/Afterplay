@@ -21,6 +21,7 @@ import { isTerminal, lastIteration, startedIteration } from '../../../lib/iterat
 import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { Dropdown } from '../add-game/Dropdown';
+import { Tip } from '../../ui/tip';
 
 type StatusCardProps = {
   game: GameDetail;
@@ -216,27 +217,34 @@ export const StatusCard = ({ game }: StatusCardProps): React.JSX.Element => {
             className="mt-2.5 w-full rounded-sm border border-edge bg-inset px-3.25 py-2.5 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
           />
 
-          <button
-            ref={saveButtonRef}
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving || isNoOp}
-            title={
+          {/* Deshabilitado, el botón no recibe el ratón: el porqué va en el
+              tooltip de un span que lo envuelve y sí lo recibe. */}
+          <Tip
+            label={
               isNoOp
                 ? 'Already ' +
                   STATUS_ITEM_LABEL[pending].toLowerCase() +
                   ' — add a note to log it again'
                 : undefined
             }
-            className={cn(
-              'mt-2.5 flex w-full items-center justify-center gap-2 rounded-sm py-2.75 text-[13.5px] font-bold disabled:cursor-not-allowed disabled:opacity-60',
-              pressClass,
-            )}
-            style={accentGradientStyle}
           >
-            <Check size={16} />
-            <span>{isSaving ? 'Saving…' : 'Save status'}</span>
-          </button>
+            <span className={cn('mt-2.5 block', isNoOp && 'cursor-not-allowed')}>
+              <button
+                ref={saveButtonRef}
+                type="button"
+                onClick={handleSave}
+                disabled={isSaving || isNoOp}
+                className={cn(
+                  'flex w-full items-center justify-center gap-2 rounded-sm py-2.75 text-[13.5px] font-bold disabled:pointer-events-none disabled:opacity-60',
+                  pressClass,
+                )}
+                style={accentGradientStyle}
+              >
+                <Check size={16} />
+                <span>{isSaving ? 'Saving…' : 'Save status'}</span>
+              </button>
+            </span>
+          </Tip>
 
           {saveError && (
             <div className="mt-2 text-micro text-destructive">

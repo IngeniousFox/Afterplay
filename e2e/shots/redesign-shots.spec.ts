@@ -184,13 +184,13 @@ test('capturas de escritorio', async () => {
     // Diálogos: el alert dialog de borrar (components/ui/alert-dialog) y el
     // modal de editar notas (ModalShell), para ver Overlay, botones y foco.
     await goTo(window, `/games/${detailId}` as Route);
-    const del = window.getByTitle('Delete game', { exact: true });
+    const del = window.getByRole('button', { name: 'Delete game', exact: true });
     if (await del.isVisible().catch(() => false)) {
       await del.click();
       await shot('dialog-delete');
       await window.keyboard.press('Escape');
     }
-    const cover = window.getByTitle('Change cover / hero', { exact: true });
+    const cover = window.getByRole('button', { name: 'Change cover / hero', exact: true });
     if (await cover.isVisible().catch(() => false)) {
       await cover.click();
       await shot('dialog-modal');
@@ -454,7 +454,7 @@ test('capturas de la ficha y sus modales', async () => {
     await goTo(window, `/games/${detailId}` as Route);
     await tab('Saves');
     await shot('ficha-saves-estados');
-    await window.getByTitle('Restore this version…').first().click();
+    await window.getByRole('button', { name: 'Restore', exact: true }).first().click();
     await shot('modal-restaurar');
     await window.getByRole('button', { name: 'Show me what will happen' }).click();
     await shot('modal-restaurar-plan');

@@ -6,6 +6,7 @@ import { GREEN } from '../../../lib/colors';
 import { formatBytes } from '../../../lib/format';
 import { expandClass } from '../../../lib/styles';
 import { ExecutablePicker } from './ExecutablePicker';
+import { Tip } from '../../ui/tip';
 
 // "Find in my game folders": el puente entre el formulario manual y el
 // escaneo de carpetas vigiladas. Elegiste el juego buscándolo (SearchStep) —
@@ -85,12 +86,12 @@ export const ScanAutofillRow = ({
         >
           <div className="flex items-center gap-2 border-b border-border px-3 py-2.25">
             <Check size={13} strokeWidth={3} className="flex-none" style={{ color: GREEN }} />
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground"
-              title={found.path}
-            >
-              {found.folderName}
-            </span>
+            {/* El nombre corto; la ruta completa, en el tooltip. */}
+            <Tip label={found.path} className="font-mono text-micro break-all" align="start">
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+                {found.folderName}
+              </span>
+            </Tip>
             <span className="flex-none text-micro text-muted-foreground tabular-nums">
               {formatBytes(found.sizeBytes)}
             </span>

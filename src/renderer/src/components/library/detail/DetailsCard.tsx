@@ -4,6 +4,7 @@ import type { GameDetail } from '../../../../../shared/types';
 import { useTimeFormat } from '../../../hooks/settings';
 import { formatByPrecision, formatBytes } from '../../../lib/format';
 import { formatRelease } from '../../../lib/releaseDate';
+import { Tip } from '../../ui/tip';
 import { InfoChip } from './InfoChip';
 import { SteamAppIdEditor } from './SteamAppIdEditor';
 
@@ -23,10 +24,9 @@ export const Cell = ({
 }): React.JSX.Element => (
   <div className="min-w-0">
     <div className="text-micro font-semibold text-dust">{label}</div>
-    <div
-      className="mt-0.75 truncate text-[12.5px] font-semibold text-foreground"
-      title={typeof value === 'string' ? value : undefined}
-    >
+    {/* Sin truncar (AGENTS.md): un desarrollador o editor largo envuelve a
+        otra línea en vez de cortarse y esconderse tras un tooltip. */}
+    <div className="mt-0.75 text-[12.5px] font-semibold wrap-break-word text-foreground">
       {value}
     </div>
   </div>
@@ -129,7 +129,7 @@ export const DetailsCard = ({ game }: DetailsCardProps): React.JSX.Element => {
               El orden ya dice lo que importa. */}
           <div className="flex flex-wrap gap-1.5">
             {game.steamTags.map((tag) => (
-              <InfoChip key={tag.name} title="Player tag on Steam">
+              <InfoChip key={tag.name} tip="Player tag on Steam">
                 {tag.name}
               </InfoChip>
             ))}
@@ -148,18 +148,21 @@ export const DetailsCard = ({ game }: DetailsCardProps): React.JSX.Element => {
               </span>
             )}
           </div>
-          {/* truncate + title en vez de break-all: la ruta completa sigue
+          {/* truncate + tooltip en vez de break-all: la ruta completa sigue
               disponible al pasar el ratón, pero no rompe la card en cinco
               líneas cuando el juego vive en una carpeta anidada. */}
-          <div
-            className="flex items-center gap-2 rounded-sm border border-border bg-bone/[0.02] px-2.5 py-2"
-            title={game.installDirectory}
+          <Tip
+            label={game.installDirectory}
+            className="font-mono text-micro break-all"
+            align="start"
           >
-            <Folder size={13} className="flex-none text-muted-foreground" />
-            <span className="truncate font-mono text-micro text-foreground">
-              {game.installDirectory}
-            </span>
-          </div>
+            <div className="flex items-center gap-2 rounded-sm border border-border bg-bone/[0.02] px-2.5 py-2 transition-colors duration-150 hover:border-line-hover">
+              <Folder size={13} className="flex-none text-muted-foreground" />
+              <span className="truncate font-mono text-micro text-foreground">
+                {game.installDirectory}
+              </span>
+            </div>
+          </Tip>
         </div>
       )}
       {editingSteamId && <SteamAppIdEditor game={game} onClose={() => setEditingSteamId(false)} />}

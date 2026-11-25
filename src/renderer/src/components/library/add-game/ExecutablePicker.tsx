@@ -2,6 +2,7 @@ import { Check, ChevronDown, MonitorPlay } from 'lucide-react';
 import { useState } from 'react';
 import { GREEN } from '../../../lib/colors';
 import { expandClass } from '../../../lib/styles';
+import { Tip } from '../../ui/tip';
 
 // El .exe adivinado, y —cuando hay más de un candidato— cuál de ellos.
 // Nació dentro de FolderScanStep ("best guess of 2" sin enseñar cuál era el
@@ -43,12 +44,12 @@ export const ExecutablePicker = ({
     <>
       <div className="flex items-center gap-2 px-3 py-2.25">
         <MonitorPlay size={13} className="flex-none" style={{ color: GREEN }} />
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground"
-          title={value ?? undefined}
-        >
-          {value === null ? '—' : fileName(value)}
-        </span>
+        {/* El nombre del .exe; la ruta completa, en el tooltip. */}
+        <Tip label={value} className="font-mono text-micro break-all" align="start">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
+            {value === null ? '—' : fileName(value)}
+          </span>
+        </Tip>
 
         {candidates.length > 1 && (
           <button
@@ -80,36 +81,41 @@ export const ExecutablePicker = ({
               const folder = relative.slice(0, relative.length - fileName(relative).length);
 
               return (
-                <button
+                <Tip
                   key={candidate}
-                  type="button"
-                  onClick={() => {
-                    onChange(candidate);
-                    setOpen(false);
-                  }}
-                  title={candidate}
-                  className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.75 text-left transition-colors duration-150 ${
-                    active ? 'bg-bone/[0.06]' : 'hover:bg-bone/[0.035]'
-                  }`}
+                  label={candidate}
+                  className="font-mono text-micro break-all"
+                  align="start"
                 >
-                  <Check
-                    size={13}
-                    strokeWidth={3}
-                    className="flex-none"
-                    style={{ color: active ? GREEN : 'transparent' }}
-                  />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
-                    <span className="text-muted-foreground">{folder}</span>
-                    <span className={active ? 'text-foreground' : 'text-muted-foreground'}>
-                      {fileName(relative)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(candidate);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.75 text-left transition-colors duration-150 ${
+                      active ? 'bg-bone/[0.06]' : 'hover:bg-bone/[0.035]'
+                    }`}
+                  >
+                    <Check
+                      size={13}
+                      strokeWidth={3}
+                      className="flex-none"
+                      style={{ color: active ? GREEN : 'transparent' }}
+                    />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
+                      <span className="text-muted-foreground">{folder}</span>
+                      <span className={active ? 'text-foreground' : 'text-muted-foreground'}>
+                        {fileName(relative)}
+                      </span>
                     </span>
-                  </span>
-                  {position === 0 && (
-                    <span className="flex-none rounded-full bg-bone/[0.06] px-1.75 py-0.75 text-micro font-semibold text-muted-foreground">
-                      best guess
-                    </span>
-                  )}
-                </button>
+                    {position === 0 && (
+                      <span className="flex-none rounded-full bg-bone/[0.06] px-1.75 py-0.75 text-micro font-semibold text-muted-foreground">
+                        best guess
+                      </span>
+                    )}
+                  </button>
+                </Tip>
               );
             })}
           </div>

@@ -10,6 +10,7 @@ import { useCrtReveal } from '../../fx/crt';
 import { GlowText } from '../../fx/GlowText';
 import { focusRing } from '../../shell/controls';
 import { Tabs, tabId, tabPanelId, type TabItem } from '../../ui/tabs';
+import { Tip } from '../../ui/tip';
 import { CoverThumb } from '../add-game/CoverThumb';
 import { StatusLed } from '../statusLed';
 import { STATE_TO_STATUS_KEY, STATUS_META, type StatusKey } from '../../../lib/gameStatus';
@@ -367,7 +368,11 @@ export const MetaSeparator = (): React.JSX.Element => (
 );
 
 // Botón de utilidad de la cabecera: icono de 34 px sobre cristal oscuro, con
-// title para el tooltip y aria-label. `danger` tiñe de Live al pasar el ratón.
+// aria-label y el tooltip de la app (`title` si dice algo más que `label`,
+// como por qué está deshabilitado). Deshabilitado, el botón no recibe el
+// ratón: el disparador es un span que lo envuelve y sí lo recibe, para no
+// perder la explicación (siempre el span: sin remontar el botón al cambiar).
+// `danger` tiñe de Live al pasar el ratón.
 export const HeaderUtilityButton = ({
   icon: Icon,
   label,
@@ -388,28 +393,37 @@ export const HeaderUtilityButton = ({
   title?: string;
   className?: string;
   style?: React.CSSProperties;
-}): React.JSX.Element => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    title={title ?? label}
-    aria-label={label}
-    style={style}
-    className={cn(
-      'flex size-8.5 flex-none items-center justify-center rounded-sm border border-line-strong bg-cabinet/70 text-bone backdrop-blur-sm',
-      'transition-[background-color,border-color,color,transform,scale] duration-150 ease-out active:scale-[.97] motion-reduce:active:scale-100',
-      'disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
-      danger
-        ? 'enabled:hover:border-live/60 enabled:hover:bg-live/14 enabled:hover:text-live'
-        : 'enabled:hover:border-line-hover enabled:hover:bg-raised-hover',
-      focusRing,
-      className,
-    )}
-  >
-    <Icon size={16} className={spinning ? 'animate-spin motion-reduce:animate-none' : undefined} />
-  </button>
-);
+}): React.JSX.Element => {
+  const button = (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      style={style}
+      className={cn(
+        'flex size-8.5 flex-none items-center justify-center rounded-sm border border-line-strong bg-cabinet/70 text-bone backdrop-blur-sm',
+        'transition-[background-color,border-color,color,transform,scale] duration-150 ease-out active:scale-[.97] motion-reduce:active:scale-100',
+        'disabled:pointer-events-none disabled:opacity-40 disabled:active:scale-100',
+        danger
+          ? 'enabled:hover:border-live/60 enabled:hover:bg-live/14 enabled:hover:text-live'
+          : 'enabled:hover:border-line-hover enabled:hover:bg-raised-hover',
+        focusRing,
+        className,
+      )}
+    >
+      <Icon
+        size={16}
+        className={spinning ? 'animate-spin motion-reduce:animate-none' : undefined}
+      />
+    </button>
+  );
+  return (
+    <Tip label={title ?? label}>
+      <span className={cn('flex flex-none', disabled && 'cursor-not-allowed')}>{button}</span>
+    </Tip>
+  );
+};
 
 // El estado y los metadatos de la línea bajo el título, compartidos por la
 // ficha de biblioteca y la del Plan.

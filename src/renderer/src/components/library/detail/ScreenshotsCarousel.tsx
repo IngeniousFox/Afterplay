@@ -8,6 +8,7 @@ import { ScreenshotLightbox } from './ScreenshotLightbox';
 import { SectionLabel } from './SectionLabel';
 import { GREEN } from '../../../lib/colors';
 import { TiltCover, TiltGlare } from '../../fx/TiltCover';
+import { Tip } from '../../ui/tip';
 
 type ScreenshotsCarouselProps = {
   igdbId: number;
@@ -98,57 +99,58 @@ const TrailerSlide = ({
 }): React.JSX.Element => {
   const src = useImageSrc(slide.poster, 'screenshots');
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={slide.name ?? 'Trailer'}
-      className={`group/shot relative overflow-hidden transition-[transform,scale,border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[0_10px_28px_rgba(3,6,7,.45)] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor ${slideShellClass}`}
-    >
-      {src ? (
-        <img
-          src={src}
-          alt=""
-          // La miniatura de YouTube (hqdefault) viene en 4:3 con bandas
-          // negras arriba y abajo; object-cover sobre un hueco 16:9 se las
-          // come y deja solo la imagen, que es justo lo que se quiere.
-          className="block h-full w-full scale-100 object-cover transition-transform duration-300 group-hover/shot:scale-107"
-        />
-      ) : (
-        <div className="h-full w-full animate-pulse motion-reduce:animate-none bg-bone/[0.06]" />
-      )}
-      {/* Velo constante y no solo en hover, a diferencia de las capturas: por
+    <Tip label={slide.name ?? 'Trailer'}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`group/shot relative overflow-hidden transition-[transform,scale,border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[0_10px_28px_rgba(3,6,7,.45)] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor ${slideShellClass}`}
+      >
+        {src ? (
+          <img
+            src={src}
+            alt=""
+            // La miniatura de YouTube (hqdefault) viene en 4:3 con bandas
+            // negras arriba y abajo; object-cover sobre un hueco 16:9 se las
+            // come y deja solo la imagen, que es justo lo que se quiere.
+            className="block h-full w-full scale-100 object-cover transition-transform duration-300 group-hover/shot:scale-107"
+          />
+        ) : (
+          <div className="h-full w-full animate-pulse motion-reduce:animate-none bg-bone/[0.06]" />
+        )}
+        {/* Velo constante y no solo en hover, a diferencia de las capturas: por
           debajo hay una miniatura de YouTube, más clara y ruidosa que una
           captura de IGDB, y sin él ni el play ni la píldora se leen. */}
-      <div className="pointer-events-none absolute inset-0 bg-inset/30 transition-colors duration-200 group-hover/shot:bg-inset/15" />
-      <div
-        className="pointer-events-none absolute inset-0 flex items-center justify-center"
-        aria-hidden
-      >
+        <div className="pointer-events-none absolute inset-0 bg-inset/30 transition-colors duration-200 group-hover/shot:bg-inset/15" />
+        <div
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          aria-hidden
+        >
+          <span
+            className="flex h-13 w-13 items-center justify-center rounded-full border transition-transform duration-200 group-hover/shot:scale-110"
+            style={{
+              background: 'rgba(16,20,22,.62)',
+              borderColor: `${GREEN}88`,
+              boxShadow: `0 0 22px ${GREEN}44`,
+            }}
+          >
+            {/* ml-0.5: un triángulo centrado geométricamente se ve descentrado
+              dentro de un círculo — el peso visual tira a la izquierda. */}
+            <Play size={20} fill={GREEN} className="ml-0.5" style={{ color: GREEN }} />
+          </span>
+        </div>
         <span
-          className="flex h-13 w-13 items-center justify-center rounded-full border transition-transform duration-200 group-hover/shot:scale-110"
+          className="pointer-events-none absolute top-2.25 left-2.25 rounded-sm border px-1.75 py-0.75 text-micro font-semibold"
           style={{
-            background: 'rgba(16,20,22,.62)',
-            borderColor: `${GREEN}88`,
-            boxShadow: `0 0 22px ${GREEN}44`,
+            background: 'rgba(16,20,22,.72)',
+            borderColor: `${GREEN}55`,
+            color: GREEN,
           }}
         >
-          {/* ml-0.5: un triángulo centrado geométricamente se ve descentrado
-              dentro de un círculo — el peso visual tira a la izquierda. */}
-          <Play size={20} fill={GREEN} className="ml-0.5" style={{ color: GREEN }} />
+          Trailer
         </span>
-      </div>
-      <span
-        className="pointer-events-none absolute top-2.25 left-2.25 rounded-sm border px-1.75 py-0.75 text-micro font-semibold"
-        style={{
-          background: 'rgba(16,20,22,.72)',
-          borderColor: `${GREEN}55`,
-          color: GREEN,
-        }}
-      >
-        Trailer
-      </span>
-      <TiltGlare />
-    </button>
+        <TiltGlare />
+      </button>
+    </Tip>
   );
 };
 

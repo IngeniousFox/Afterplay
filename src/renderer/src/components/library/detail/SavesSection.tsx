@@ -52,6 +52,7 @@ import type { GameId } from '../../../../../shared/entityIds';
 import { useOffscreenAnimation } from '../../../hooks/useOffscreenAnimation';
 import { Glitch } from '../../fx/Glitch';
 import { Stagger } from '../../fx/Stagger';
+import { Tip } from '../../ui/tip';
 
 type SavesSectionProps = {
   gameId: GameId;
@@ -809,34 +810,37 @@ const FolderRow = ({
 
   return (
     <div className="group/folder flex items-start gap-2 border-b border-line py-2.5">
-      <button
-        type="button"
-        onClick={() => window.api.saves.openPath(path)}
-        title={`${path} — open in Explorer`}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xs text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
-      >
-        {isFile ? (
-          <FileText size={15} className="mt-0.5 flex-none text-dust" />
-        ) : (
-          <FolderOpen size={15} className="mt-0.5 flex-none text-dust" />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block font-mono text-small text-bone [overflow-wrap:anywhere] group-hover/folder:underline">
-            {path}
-          </span>
-          <span className="block text-small text-dust">{tag}</span>
-        </span>
-      </button>
-      {onRemove && (
+      {/* La ruta ya se lee entera en la fila: el tooltip dice qué hace. */}
+      <Tip label="Open in Explorer" align="start">
         <button
           type="button"
-          onClick={onRemove}
-          title="Stop backing up this folder"
-          aria-label="Stop backing up this folder"
-          className="flex size-7 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/folder:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
+          onClick={() => window.api.saves.openPath(path)}
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xs text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
-          <X size={14} />
+          {isFile ? (
+            <FileText size={15} className="mt-0.5 flex-none text-dust" />
+          ) : (
+            <FolderOpen size={15} className="mt-0.5 flex-none text-dust" />
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block font-mono text-small text-bone [overflow-wrap:anywhere] group-hover/folder:underline">
+              {path}
+            </span>
+            <span className="block text-small text-dust">{tag}</span>
+          </span>
         </button>
+      </Tip>
+      {onRemove && (
+        <Tip label="Stop backing up this folder">
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label="Stop backing up this folder"
+            className="flex size-7 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/folder:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
+          >
+            <X size={14} />
+          </button>
+        </Tip>
       )}
     </div>
   );
@@ -902,10 +906,7 @@ const ActivityBanner = ({ activity }: { activity: SavesActivityEvent }): React.J
         {/* El motivo, en crudo: puede ser la red, las claves o el propio
             motor, y cada uno se resuelve de forma distinta. */}
         {activity.message && (
-          <span
-            className="mt-0.5 block text-small font-normal opacity-80 [overflow-wrap:anywhere]"
-            title={activity.message}
-          >
+          <span className="mt-0.5 block text-small font-normal opacity-80 [overflow-wrap:anywhere]">
             {activity.message}
           </span>
         )}
@@ -974,15 +975,16 @@ const RestoreTargetRow = ({
                 {target}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setRestoreTarget.mutate({ gameId, target: null })}
-              className="flex size-8 flex-none items-center justify-center rounded-sm text-dust hover:bg-bone/6 hover:text-bone"
-              title="Use the original paths again"
-              aria-label="Use the original paths again"
-            >
-              <RotateCcw size={14} />
-            </button>
+            <Tip label="Use the original paths again">
+              <button
+                type="button"
+                onClick={() => setRestoreTarget.mutate({ gameId, target: null })}
+                className="flex size-8 flex-none items-center justify-center rounded-sm text-dust hover:bg-bone/6 hover:text-bone"
+                aria-label="Use the original paths again"
+              >
+                <RotateCcw size={14} />
+              </button>
+            </Tip>
           </>
         ) : (
           <div className="min-w-0 flex-1">
@@ -1082,31 +1084,33 @@ const VersionList = ({
             <span className="flex-none text-small text-dust tabular-nums">
               {formatBytes(version.sizeBytes)}
             </span>
-            <button
-              type="button"
-              onClick={() => onRestore(version)}
-              disabled={blockedReason !== null}
-              title="Restore this version…"
-              className={cn(
-                index === 0 ? secondaryButtonClass : ghostButtonClass,
-                'h-8.5 px-3 text-body',
-                index === 0 && 'border-phosphor/55 text-phosphor hover:border-phosphor',
-              )}
-            >
-              <HardDriveDownload size={15} />
-              Restore
-            </button>
+            <Tip label="Restore this version…">
+              <button
+                type="button"
+                onClick={() => onRestore(version)}
+                disabled={blockedReason !== null}
+                className={cn(
+                  index === 0 ? secondaryButtonClass : ghostButtonClass,
+                  'h-8.5 px-3 text-body',
+                  index === 0 && 'border-phosphor/55 text-phosphor hover:border-phosphor',
+                )}
+              >
+                <HardDriveDownload size={15} />
+                Restore
+              </button>
+            </Tip>
             {/* La papelera solo asoma al pasar por la fila: borrar de la nube
                 es lo que menos veces se hace aquí. */}
-            <button
-              type="button"
-              onClick={() => setDeleting(version)}
-              title="Delete this version from the cloud"
-              aria-label="Delete this version from the cloud"
-              className="flex size-8 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/version:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
-            >
-              <Trash2 size={14} />
-            </button>
+            <Tip label="Delete this version from the cloud">
+              <button
+                type="button"
+                onClick={() => setDeleting(version)}
+                aria-label="Delete this version from the cloud"
+                className="flex size-8 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/version:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
+              >
+                <Trash2 size={14} />
+              </button>
+            </Tip>
           </li>
         ))}
       </Stagger>

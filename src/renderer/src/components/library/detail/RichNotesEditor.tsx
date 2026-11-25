@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { notesProseClass } from '../../../lib/styles';
 import { GREEN } from '../../../lib/colors';
 import type { NotesEditorProps } from './NotesEditor';
+import { Tip } from '../../ui/tip';
 
 // tiptap-markdown registra su storage en tiempo de ejecución pero no amplía
 // los tipos de @tiptap/core, así que `editor.storage.markdown` no existe para
@@ -51,32 +52,33 @@ const ToolbarButton = ({
   disabled?: boolean;
   onClick: () => void;
 }): React.JSX.Element => (
-  <button
-    type="button"
-    // onMouseDown + preventDefault: un click normal roba el foco al editor
-    // ANTES de ejecutar el comando, y entonces la selección se pierde y
-    // "poner en negrita lo seleccionado" no aplica a nada.
-    onMouseDown={(event) => {
-      event.preventDefault();
-      if (!disabled) onClick();
-    }}
-    disabled={disabled}
-    title={label}
-    aria-label={label}
-    aria-pressed={active}
-    className="group/tb flex h-8 w-8 flex-none items-center justify-center rounded-sm transition-colors disabled:cursor-not-allowed disabled:opacity-30"
-    style={
-      active
-        ? { color: GREEN, background: `${GREEN}1f`, boxShadow: `inset 0 0 0 1px ${GREEN}4d` }
-        : { color: 'var(--muted-foreground)', background: 'transparent' }
-    }
-  >
-    <Icon
-      size={15}
-      className={active ? '' : 'transition-colors group-hover/tb:text-foreground'}
-      strokeWidth={active ? 2.4 : 2}
-    />
-  </button>
+  <Tip label={label}>
+    <button
+      type="button"
+      // onMouseDown + preventDefault: un click normal roba el foco al editor
+      // ANTES de ejecutar el comando, y entonces la selección se pierde y
+      // "poner en negrita lo seleccionado" no aplica a nada.
+      onMouseDown={(event) => {
+        event.preventDefault();
+        if (!disabled) onClick();
+      }}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={active}
+      className="group/tb flex h-8 w-8 flex-none items-center justify-center rounded-sm transition-colors disabled:cursor-not-allowed disabled:opacity-30"
+      style={
+        active
+          ? { color: GREEN, background: `${GREEN}1f`, boxShadow: `inset 0 0 0 1px ${GREEN}4d` }
+          : { color: 'var(--muted-foreground)', background: 'transparent' }
+      }
+    >
+      <Icon
+        size={15}
+        className={active ? '' : 'transition-colors group-hover/tb:text-foreground'}
+        strokeWidth={active ? 2.4 : 2}
+      />
+    </button>
+  </Tip>
 );
 
 // Grupo de botones afines sobre un mismo lecho tenue — reemplaza a las barras
