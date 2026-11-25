@@ -4,6 +4,7 @@ import type { HeadlineText } from '../stats/kit/headlineScore';
 import type { StatsChapterLink } from '../../lib/personalInsights';
 import { focusRing } from '../shell/controls';
 import { useOpenStatsChapter } from './useOpenStatsChapter';
+import { Tip } from '../ui/tip';
 
 // «FOR YOU»: unas pocas frases deterministas sobre ti y ESTE juego, sacadas
 // de los cálculos de Stats. Un panel discreto de la columna lateral de la
@@ -85,20 +86,22 @@ export const ForYouPanel = ({
       </h2>
       <ul className="flex flex-col gap-2.5">
         {items.map((item) => (
-          <li
-            key={item.id}
-            data-for-you-line={item.id}
-            title={item.detail}
-            className="flex gap-2.5 text-body leading-snug text-bone/90"
-          >
-            <span
-              aria-hidden
-              className="mt-[0.55em] size-1.5 flex-none rounded-full bg-phosphor/70 shadow-[0_0_6px_rgb(255_179_71/0.55)]"
-            />
-            <span className="min-w-0">
-              <Emphasis text={item.text} />
-            </span>
-          </li>
+          // De dónde sale la frase, en el tooltip; al pasar, la línea se
+          // enciende un punto (texto y viñeta), sin moverse.
+          <Tip key={item.id} label={item.detail} align="start">
+            <li
+              data-for-you-line={item.id}
+              className="group/line flex gap-2.5 text-body leading-snug text-bone/90 transition-colors duration-150 hover:text-bone motion-reduce:transition-none"
+            >
+              <span
+                aria-hidden
+                className="mt-[0.55em] size-1.5 flex-none rounded-full bg-phosphor/70 shadow-[0_0_6px_rgb(255_179_71/0.55)] transition-[background-color,box-shadow] duration-150 group-hover/line:bg-phosphor group-hover/line:shadow-[0_0_9px_rgb(255_179_71/0.8)] motion-reduce:transition-none"
+              />
+              <span className="min-w-0">
+                <Emphasis text={item.text} />
+              </span>
+            </li>
+          </Tip>
         ))}
       </ul>
       <SeeInStatsLink link={link} />

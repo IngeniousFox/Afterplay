@@ -5,6 +5,7 @@ import { useDeviceContext } from '../../../hooks/devices';
 import { useGameInstallInfo, useUpdateGame } from '../../../hooks/games';
 import { shouldShowInstalledOn } from '../../../../../shared/devices';
 import { secondaryButtonClass } from '../../shell/controls';
+import { Tip } from '../../ui/tip';
 import type { GameId } from '../../../../../shared/entityIds';
 
 // Lo que la ficha dice de las instalaciones del juego (AFTERPLAY-2.0.md §11):
@@ -90,19 +91,20 @@ export const InstalledOnPanel = ({
               <span className="text-small text-dust">This PC</span>
             </div>
             {!isEmulated && (
-              <button
-                type="button"
-                onClick={() => void pick()}
-                disabled={pending}
-                title="Pick this game's executable on this PC"
-                className={cn(
-                  secondaryButtonClass,
-                  'h-9 w-full border-phosphor/55 bg-transparent text-body text-phosphor hover:border-phosphor hover:bg-phosphor-tint',
-                )}
-              >
-                <Link2 size={15} />
-                Link installation
-              </button>
+              <Tip label="Pick this game's executable on this PC">
+                <button
+                  type="button"
+                  onClick={() => void pick()}
+                  disabled={pending}
+                  className={cn(
+                    secondaryButtonClass,
+                    'h-9 w-full border-phosphor/55 bg-transparent text-body text-phosphor hover:border-phosphor hover:bg-phosphor-tint',
+                  )}
+                >
+                  <Link2 size={15} />
+                  Link installation
+                </button>
+              </Tip>
             )}
           </li>
         )}

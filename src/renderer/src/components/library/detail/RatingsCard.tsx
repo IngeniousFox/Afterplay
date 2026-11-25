@@ -5,6 +5,7 @@ import type { GameDetail } from '../../../../../shared/types';
 import { useRefreshGameRatings } from '../../../hooks/external';
 import { formatCount } from '../../../lib/format';
 import { CRITICS_COLOR, PLAYERS_COLOR, resolveRatings, STEAM_BLUE } from '../../../lib/ratings';
+import { Tip, TipBody } from '../../ui/tip';
 
 type RatingsCardProps = {
   game: GameDetail;
@@ -36,34 +37,46 @@ const ScoreTile = ({
   countTitle?: string;
 }): React.JSX.Element => {
   const active = score !== null;
+  // El tooltip va en el tile entero (más fácil de alcanzar que la línea de
+  // 11px), con el conteo exacto bajo el nombre de la fuente.
   return (
-    <div
-      className="min-w-0 flex-1 rounded-sm border px-2 py-2.75 text-center"
-      style={
-        active
-          ? { borderColor: `${color}5c`, background: `${color}17` }
-          : { borderColor: 'var(--border)', background: 'rgba(233,228,216,.02)' }
+    <Tip
+      label={
+        countTitle ? (
+          <TipBody
+            title={label}
+            detail={countTitle}
+            value={active ? `${score}${suffix ?? ''}` : undefined}
+          />
+        ) : undefined
       }
     >
-      <div className="mb-1.25 flex items-center justify-center gap-1.25">
-        <Icon size={11} style={{ color: active ? color : 'var(--muted-foreground)' }} />
-        <span
-          className="text-micro font-semibold"
+      <div
+        className="min-w-0 flex-1 rounded-sm border px-2 py-2.75 text-center transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none"
+        style={
+          active
+            ? { borderColor: `${color}5c`, background: `${color}17` }
+            : { borderColor: 'var(--border)', background: 'rgba(233,228,216,.02)' }
+        }
+      >
+        <div className="mb-1.25 flex items-center justify-center gap-1.25">
+          <Icon size={11} style={{ color: active ? color : 'var(--muted-foreground)' }} />
+          <span
+            className="text-micro font-semibold"
+            style={{ color: active ? color : 'var(--muted-foreground)' }}
+          >
+            {label}
+          </span>
+        </div>
+        <div
+          className="text-[24px] leading-none font-display font-bold tabular-nums"
           style={{ color: active ? color : 'var(--muted-foreground)' }}
         >
-          {label}
-        </span>
+          {active ? `${score}${suffix ?? ''}` : '—'}
+        </div>
+        <div className="mt-1.25 truncate text-micro text-muted-foreground">{countLabel}</div>
       </div>
-      <div
-        className="text-[24px] leading-none font-display font-bold tabular-nums"
-        style={{ color: active ? color : 'var(--muted-foreground)' }}
-      >
-        {active ? `${score}${suffix ?? ''}` : '—'}
-      </div>
-      <div className="mt-1.25 truncate text-micro text-muted-foreground" title={countTitle}>
-        {countLabel}
-      </div>
-    </div>
+    </Tip>
   );
 };
 
@@ -109,53 +122,56 @@ export const RatingsCard = ({ game }: RatingsCardProps): React.JSX.Element => {
               miente. Lo que NO entra aquí es lo que no sale en la card —
               etiquetas, HowLongToBeat, logros: para eso está el botón de
               "actualizar el juego entero" de la barra de acciones. */}
-          <button
-            type="button"
-            disabled={refresh.isPending}
-            onClick={() => {
-              refresh.mutate(game.id, {
-                onSuccess: (refreshed) => {
-                  if (!refreshed) {
-                    toast.error("This game isn't in the library anymore.");
-                    return;
-                  }
-                  const { ratings, steam } = refreshed;
-                  // Se avisa por la fuente que NO pudo, y solo cuando la otra
-                  // tampoco trajo nada: con tres tiles de tres poblaciones
-                  // distintas, "IGDB no tiene notas de esto" es ruido si el %
-                  // de Steam acaba de llegar.
-                  if (ratings === null) {
-                    toast.info(
+          <Tip label="Re-fetch ratings from IGDB and Steam">
+            <button
+              type="button"
+              disabled={refresh.isPending}
+              onClick={() => {
+                refresh.mutate(game.id, {
+                  onSuccess: (refreshed) => {
+                    if (!refreshed) {
+                      toast.error("This game isn't in the library anymore.");
+                      return;
+                    }
+                    const { ratings, steam } = refreshed;
+                    // Se avisa por la fuente que NO pudo, y solo cuando la otra
+                    // tampoco trajo nada: con tres tiles de tres poblaciones
+                    // distintas, "IGDB no tiene notas de esto" es ruido si el %
+                    // de Steam acaba de llegar.
+                    if (ratings === null) {
+                      toast.info(
+                        steam === 'updated'
+                          ? "Steam reviews updated — IGDB doesn't list this game anymore."
+                          : "This game isn't in IGDB's catalog anymore — ratings kept as they were.",
+                      );
+                      return;
+                    }
+                    const noIgdbRatings =
+                      ratings.ratingCritics === null && ratings.ratingUsers === null;
+                    if (noIgdbRatings && steam !== 'updated') {
+                      toast.info('No ratings for this game yet.');
+                      return;
+                    }
+                    toast.success(
                       steam === 'updated'
-                        ? "Steam reviews updated — IGDB doesn't list this game anymore."
-                        : "This game isn't in IGDB's catalog anymore — ratings kept as they were.",
+                        ? 'Ratings updated from IGDB and Steam.'
+                        : 'Ratings updated.',
                     );
-                    return;
-                  }
-                  const noIgdbRatings =
-                    ratings.ratingCritics === null && ratings.ratingUsers === null;
-                  if (noIgdbRatings && steam !== 'updated') {
-                    toast.info('No ratings for this game yet.');
-                    return;
-                  }
-                  toast.success(
-                    steam === 'updated'
-                      ? 'Ratings updated from IGDB and Steam.'
-                      : 'Ratings updated.',
-                  );
-                },
-                onError: () => toast.error("Couldn't refresh — ratings kept as they were."),
-              });
-            }}
-            title="Re-fetch ratings from IGDB and Steam"
-            aria-label="Refresh ratings"
-            className="flex h-5.5 w-5.5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            <RefreshCw
-              size={11}
-              className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
-            />
-          </button>
+                  },
+                  onError: () => toast.error("Couldn't refresh — ratings kept as they were."),
+                });
+              }}
+              aria-label="Refresh ratings"
+              className="flex h-5.5 w-5.5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
+            >
+              <RefreshCw
+                size={11}
+                className={
+                  refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined
+                }
+              />
+            </button>
+          </Tip>
         </div>
         <span className="flex-none text-micro font-semibold text-muted-foreground">out of 100</span>
       </div>

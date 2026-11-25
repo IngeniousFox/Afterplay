@@ -19,6 +19,7 @@ import { liveButtonClass, primaryButtonClass, secondaryButtonClass } from '../..
 import { GlowText } from '../../fx/GlowText';
 import { PressButton } from '../../fx/PressButton';
 import { Odometer } from '../../fx/Ticker';
+import { Tip } from '../../ui/tip';
 import { AddSpendPopover } from './AddSpendPopover';
 import { HeaderUtilityButton } from './DetailHeader';
 import type { GameActionsState } from './useGameActions';
@@ -47,52 +48,63 @@ export const GameHeaderActions = ({
   onMoveToPlan,
 }: GameHeaderActionsProps): React.JSX.Element => {
   const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
+  // Por qué no se puede jugar. El botón deshabilitado no recibe el ratón: el
+  // tooltip va en un span que lo envuelve y sí lo recibe.
+  const cannotPlayReason = state.canPlay
+    ? null
+    : game.isEmulated
+      ? 'Emulated games start from their emulator'
+      : 'Not installed on this PC';
+  const playButton = (
+    <PressButton
+      burst={state.isLive ? 'live' : 'phosphor'}
+      onClick={() => void state.togglePlay()}
+      disabled={state.isBusy || !state.canPlay}
+      className={cn(
+        state.isLive ? liveButtonClass : primaryButtonClass,
+        size,
+        compact ? 'min-w-24' : 'min-w-28',
+        // Sin instalación: gris y sin hover, no un ámbar apagado.
+        'disabled:border disabled:border-line-strong disabled:bg-raised disabled:text-dust disabled:opacity-100 disabled:hover:bg-raised',
+        cannotPlayReason !== null && 'pointer-events-none',
+      )}
+    >
+      {state.isLive ? (
+        <Square size={compact ? 13 : 15} fill="currentColor" />
+      ) : (
+        <Play size={compact ? 14 : 16} fill="currentColor" />
+      )}
+      <span>{state.isLive ? 'Stop' : state.launching ? 'Launching…' : 'Play'}</span>
+    </PressButton>
+  );
   return (
     <>
       {/* Play y Stop se hunden al pulsar y sueltan un anillo con destello:
           ámbar al encender, Live al apagar. */}
-      <PressButton
-        burst={state.isLive ? 'live' : 'phosphor'}
-        onClick={() => void state.togglePlay()}
-        disabled={state.isBusy || !state.canPlay}
-        title={
-          state.canPlay
-            ? undefined
-            : game.isEmulated
-              ? 'Emulated games start from their emulator'
-              : 'Not installed on this PC'
-        }
-        className={cn(
-          state.isLive ? liveButtonClass : primaryButtonClass,
-          size,
-          compact ? 'min-w-24' : 'min-w-28',
-          // Sin instalación: gris y sin hover, no un ámbar apagado.
-          'disabled:border disabled:border-line-strong disabled:bg-raised disabled:text-dust disabled:opacity-100 disabled:hover:bg-raised',
-        )}
-      >
-        {state.isLive ? (
-          <Square size={compact ? 13 : 15} fill="currentColor" />
-        ) : (
-          <Play size={compact ? 14 : 16} fill="currentColor" />
-        )}
-        <span>{state.isLive ? 'Stop' : state.launching ? 'Launching…' : 'Play'}</span>
-      </PressButton>
+      {cannotPlayReason === null ? (
+        playButton
+      ) : (
+        <Tip label={cannotPlayReason}>
+          <span className="inline-flex cursor-not-allowed">{playButton}</span>
+        </Tip>
+      )}
 
       {notInstalledHere && (
-        <button
-          type="button"
-          onClick={() => void state.linkInstallation()}
-          disabled={state.linking}
-          title="Pick this game's executable on this PC"
-          className={cn(
-            secondaryButtonClass,
-            size,
-            'border-phosphor/55 bg-phosphor-tint text-phosphor hover:border-phosphor hover:bg-phosphor/16',
-          )}
-        >
-          <Link2 size={compact ? 14 : 16} />
-          Link installation
-        </button>
+        <Tip label="Pick this game's executable on this PC">
+          <button
+            type="button"
+            onClick={() => void state.linkInstallation()}
+            disabled={state.linking}
+            className={cn(
+              secondaryButtonClass,
+              size,
+              'border-phosphor/55 bg-phosphor-tint text-phosphor hover:border-phosphor hover:bg-phosphor/16',
+            )}
+          >
+            <Link2 size={compact ? 14 : 16} />
+            Link installation
+          </button>
+        </Tip>
       )}
 
       <button type="button" onClick={onEdit} className={cn(secondaryButtonClass, size)}>
@@ -202,16 +214,17 @@ export const RemoteLivePill = ({
       </span>
       {noSignal !== null && <span className="text-small text-dust">{noSignal}</span>}
       {onStop && (
-        <button
-          type="button"
-          onClick={onStop}
-          disabled={stopping}
-          title="Stop this timer"
-          className="flex h-7 items-center gap-1.5 rounded-sm border border-line-strong bg-raised px-2.5 text-small font-semibold text-bone transition-colors duration-150 enabled:hover:border-live/60 enabled:hover:text-live disabled:opacity-50"
-        >
-          <Square size={11} fill="currentColor" />
-          {stopping ? 'Stopping…' : 'Stop timer'}
-        </button>
+        <Tip label="Stop this timer">
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={stopping}
+            className="flex h-7 items-center gap-1.5 rounded-sm border border-line-strong bg-raised px-2.5 text-small font-semibold text-bone transition-colors duration-150 enabled:hover:border-live/60 enabled:hover:text-live disabled:opacity-50"
+          >
+            <Square size={11} fill="currentColor" />
+            {stopping ? 'Stopping…' : 'Stop timer'}
+          </button>
+        </Tip>
       )}
     </div>
   );

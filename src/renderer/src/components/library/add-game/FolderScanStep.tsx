@@ -22,6 +22,7 @@ import { CoverThumb } from './CoverThumb';
 import { ExecutablePicker } from './ExecutablePicker';
 import type { OwnedGameMatch } from './SearchStep';
 import type { GameId } from '../../../../../shared/entityIds';
+import { Tip, TipBody } from '../../ui/tip';
 
 // "hace 3 min" / "hace 2 h" / "ayer". Basta con el trazo gordo: el dato
 // solo está para saber si lo que se ve es de hace un momento o de otro día.
@@ -104,17 +105,18 @@ export const FolderScanStep = ({
             style={{ borderColor: `${BLUE}2e`, background: `${BLUE}0d` }}
           >
             <HardDrive size={11} className="flex-none" style={{ color: BLUE }} />
-            <span className="truncate font-mono text-micro text-foreground" title={folder}>
-              {folder}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleRemoveFolder(folder)}
-              title="Remove this folder"
-              className="flex-none rounded p-0.5 text-muted-foreground hover:text-destructive"
-            >
-              <X size={11} />
-            </button>
+            {/* La ruta entera: la píldora envuelve en vez de recortarla. */}
+            <span className="min-w-0 font-mono text-micro break-all text-foreground">{folder}</span>
+            <Tip label="Remove this folder">
+              <button
+                type="button"
+                onClick={() => handleRemoveFolder(folder)}
+                aria-label="Remove this folder"
+                className="flex-none rounded p-0.5 text-muted-foreground hover:text-destructive"
+              >
+                <X size={11} />
+              </button>
+            </Tip>
           </span>
         ))}
         <button
@@ -425,12 +427,12 @@ const CandidateRow = ({
               "esta ficha viene de ESTA carpeta tuya". */}
           <div className="mt-1.75 flex items-center gap-1.5">
             <HardDrive size={11} className="flex-none" style={{ color: BLUE }} />
-            <span
-              className="truncate text-micro font-semibold text-foreground/90"
-              title={entry.path}
-            >
-              {entry.folderName}
-            </span>
+            {/* El nombre corto; la ruta completa, en el tooltip. */}
+            <Tip label={entry.path} className="font-mono text-micro break-all" align="start">
+              <span className="truncate text-micro font-semibold text-foreground/90">
+                {entry.folderName}
+              </span>
+            </Tip>
             <span className="flex-none text-micro text-muted-foreground tabular-nums">
               {formatBytes(entry.sizeBytes)}
             </span>
@@ -668,15 +670,14 @@ const MatchCardGrid = ({
       // planeado sin promoción a mano tampoco. En los dos casos se enseña —
       // esconderlo dejaría un hueco sin explicar en la rejilla.
       const isLocked = owned !== undefined && !canPromote;
-      return (
+      const card = (
         <button
-          key={match.igdbId}
           type="button"
           disabled={isLocked}
           onClick={() => (owned && canPromote ? onPickPlanned?.(owned.gameId) : onPick(match))}
-          className={`group/alt relative overflow-hidden rounded-sm border border-border bg-muted text-left outline-hidden transition-[transform,scale,border-color,box-shadow] duration-200 ease-[cubic-bezier(.16,1,.3,1)] ${
+          className={`group/alt relative w-full overflow-hidden rounded-sm border border-border bg-muted text-left outline-hidden transition-[transform,scale,border-color,box-shadow] duration-200 ease-[cubic-bezier(.16,1,.3,1)] ${
             isLocked
-              ? 'cursor-default opacity-45'
+              ? 'pointer-events-none cursor-default opacity-45'
               : 'hover:-translate-y-1 hover:border-primary/60 hover:shadow-[0_12px_28px_rgba(3,6,7,.5)] focus-visible:border-primary/60'
           } ${revealClass}`}
           // La proporción EXACTA de cover_big de IGDB (264×374): con aspect-[3/4]
@@ -713,10 +714,7 @@ const MatchCardGrid = ({
               que SIEMPRE está (no solo al hover): así la card es carátula pura
               de esquina a esquina y aun así se puede leer qué juego es. */}
           <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-inset/85 via-inset/45 to-transparent px-2 pt-5 pb-1.75">
-            <span
-              className="line-clamp-2 text-micro leading-tight font-bold text-bone drop-shadow-[0_1px_2px_rgba(3,6,7,.8)]"
-              title={match.title}
-            >
+            <span className="line-clamp-2 text-micro leading-tight font-bold text-bone drop-shadow-[0_1px_2px_rgba(3,6,7,.8)]">
               {match.title}
             </span>
           </span>
@@ -736,6 +734,24 @@ const MatchCardGrid = ({
             </span>
           )}
         </button>
+      );
+      // El título entero (en la carátula va recortado a dos líneas), su año y
+      // si ya es tuyo. Bloqueada, la carta no recibe el ratón: el tooltip va
+      // en un span que la envuelve.
+      return (
+        <Tip
+          key={match.igdbId}
+          label={
+            <TipBody
+              title={match.title}
+              detail={owned?.label}
+              value={match.releaseYear ?? undefined}
+              tone="dust"
+            />
+          }
+        >
+          {isLocked ? <span className="block">{card}</span> : card}
+        </Tip>
       );
     })}
   </div>

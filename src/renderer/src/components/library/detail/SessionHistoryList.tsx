@@ -42,6 +42,7 @@ import { celebrate } from '../../fx/sparks';
 import { Stagger } from '../../fx/Stagger';
 import { textLinkClass } from '../../shell/controls';
 import type { AchievementId, GameId, SessionId } from '../../../../../shared/entityIds';
+import { Tip, TipBody } from '../../ui/tip';
 
 // LAS SESIONES DE LA FICHA (ficha-sesiones.png).
 //
@@ -240,13 +241,19 @@ const SessionRow = ({
               pantalla de Sesiones y el aviso de cierre. */}
           <SessionAchievements entries={achievements} onOpen={onOpenAchievement} />
           {session.closedBy === 'janitor' && (
-            <span
-              className={markClass}
-              title="Afterplay closed it after losing the signal; the end time is the last one it saw."
+            <Tip
+              label={
+                <TipBody
+                  title="Afterplay closed it after losing the signal"
+                  detail="The end time is the last one it saw."
+                />
+              }
             >
-              <Timer size={13} className="flex-none" />
-              Closed automatically
-            </span>
+              <span className={markClass}>
+                <Timer size={13} className="flex-none" />
+                Closed automatically
+              </span>
+            </Tip>
           )}
           {session.isManual && !isLive && (
             <span className={markClass}>

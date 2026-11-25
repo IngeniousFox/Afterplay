@@ -35,6 +35,7 @@ import { formatByPrecision } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { revealClass, revealStyle } from '../../../lib/styles';
 import { chartGroup, growX, useInView } from '../../fx/chart';
+import { Tip, TipBody } from '../../ui/tip';
 import type { AchievementId, GameId } from '../../../../../shared/entityIds';
 
 // LOS LOGROS DE LA FICHA, tras el rediseño (LOGROS-REDISENO.md §2).
@@ -171,40 +172,48 @@ const RarestMedal = ({ entry }: { entry: AchievementEntry }): React.JSX.Element 
   const rare = isRare(entry.globalPercent);
   const accent = rarityAccent(entry.globalPercent);
   return (
-    <button
-      type="button"
-      onClick={() => requestAchievementFlash(entry.id)}
-      aria-label={`Find in the list: ${entry.displayName}`}
-      className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0"
-      title={`${entry.displayName}${
-        entry.globalPercent !== null ? ` · ${percentLabel(entry.globalPercent)}` : ''
-      } — click to find it below`}
-    >
-      <div
-        className="relative h-12 w-12 overflow-hidden rounded-full transition-transform duration-200 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-0.75"
-        style={{
-          boxShadow: `inset 0 0 0 1.5px ${rare ? `${accent}a6` : 'rgba(233,228,216,.22)'}, inset 0 1px 0 rgba(233,228,216,.26), 0 4px 11px rgba(3,6,7,.5)`,
-        }}
-      >
-        <MedalFace entry={entry} size={48} iconSize={14} />
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 rounded-full"
-          style={{
-            background:
-              'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.26), transparent 46%)',
-          }}
+    <Tip
+      label={
+        <TipBody
+          title={entry.displayName}
+          detail="Click to find it below"
+          value={entry.globalPercent !== null ? percentLabel(entry.globalPercent) : undefined}
+          tone={rare ? 'phosphor' : 'dust'}
         />
-      </div>
-      {entry.globalPercent !== null && (
-        <span
-          className="text-micro font-extrabold tabular-nums"
-          style={rare ? { color: accent } : { color: 'var(--muted-foreground)' }}
+      }
+    >
+      <button
+        type="button"
+        onClick={() => requestAchievementFlash(entry.id)}
+        aria-label={`Find in the list: ${entry.displayName}`}
+        className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0"
+      >
+        <div
+          className="relative h-12 w-12 overflow-hidden rounded-full transition-transform duration-200 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-0.75"
+          style={{
+            boxShadow: `inset 0 0 0 1.5px ${rare ? `${accent}a6` : 'rgba(233,228,216,.22)'}, inset 0 1px 0 rgba(233,228,216,.26), 0 4px 11px rgba(3,6,7,.5)`,
+          }}
         >
-          {percentLabel(entry.globalPercent)}
-        </span>
-      )}
-    </button>
+          <MedalFace entry={entry} size={48} iconSize={14} />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              background:
+                'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.26), transparent 46%)',
+            }}
+          />
+        </div>
+        {entry.globalPercent !== null && (
+          <span
+            className="text-micro font-extrabold tabular-nums"
+            style={rare ? { color: accent } : { color: 'var(--muted-foreground)' }}
+          >
+            {percentLabel(entry.globalPercent)}
+          </span>
+        )}
+      </button>
+    </Tip>
   );
 };
 
@@ -278,26 +287,27 @@ const TrophyCase = ({
             {/* La pieza destacada tambien ENLAZA con su fila: es el logro del
                 que mas se habla en la ficha y hasta ahora era el unico que no
                 se podia ir a ver a la lista. */}
-            <button
-              type="button"
-              onClick={() => requestAchievementFlash(star.id)}
-              aria-label={`Find in the list: ${star.displayName}`}
-              title={`${star.displayName} — click to find it below`}
-              className="relative block h-25 w-25 cursor-pointer overflow-hidden rounded-full border-0 p-0 transition-transform duration-250 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-1"
-              style={{
-                boxShadow: `inset 0 0 0 2px ${accent}, inset 0 2px 0 rgba(233,228,216,.34), 0 10px 26px rgba(3,6,7,.6), 0 0 0 5px ${accent}1f`,
-              }}
-            >
-              <MedalFace entry={star} size={100} iconSize={22} />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-full"
+            <Tip label={<TipBody title={star.displayName} detail="Click to find it below" />}>
+              <button
+                type="button"
+                onClick={() => requestAchievementFlash(star.id)}
+                aria-label={`Find in the list: ${star.displayName}`}
+                className="relative block h-25 w-25 cursor-pointer overflow-hidden rounded-full border-0 p-0 transition-transform duration-250 ease-[cubic-bezier(.2,.7,.3,1)] hover:-translate-y-1"
                 style={{
-                  background:
-                    'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.3), transparent 46%)',
+                  boxShadow: `inset 0 0 0 2px ${accent}, inset 0 2px 0 rgba(233,228,216,.34), 0 10px 26px rgba(3,6,7,.6), 0 0 0 5px ${accent}1f`,
                 }}
-              />
-            </button>
+              >
+                <MedalFace entry={star} size={100} iconSize={22} />
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 rounded-full"
+                  style={{
+                    background:
+                      'radial-gradient(120% 85% at 30% 12%, rgba(233,228,216,.3), transparent 46%)',
+                  }}
+                />
+              </button>
+            </Tip>
             {/* La sombra de apoyo elíptica que asienta la medalla en la
                 tarjeta — es lo que la hace objeto y no sticker. */}
             <span
@@ -382,24 +392,43 @@ const TrophyCase = ({
           <span aria-hidden className="h-3.5 w-px bg-bone/[0.12]" />
         )}
         {rareCount > 0 && (
-          <span
-            className="flex items-center gap-1 text-micro font-extrabold tabular-nums"
-            style={{ color: AMBER }}
-            title={`${rareCount} rare (under 10% of players)`}
+          <Tip
+            label={
+              <TipBody
+                title="Rare achievements"
+                detail="Under 10% of players have each one"
+                value={rareCount}
+                tone="phosphor"
+              />
+            }
           >
-            <Sparkles size={9} />
-            {rareCount} rare
-          </span>
+            <span
+              className="flex items-center gap-1 text-micro font-extrabold tabular-nums transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none"
+              style={{ color: AMBER }}
+            >
+              <Sparkles size={9} />
+              {rareCount} rare
+            </span>
+          </Tip>
         )}
         {ultraCount > 0 && (
-          <span
-            className="flex items-center gap-1 text-micro font-extrabold tabular-nums"
-            style={{ color: ULTRA_VIOLET }}
-            title={`${ultraCount} ultra rare (under ${ULTRA_RARE}% of players)`}
+          <Tip
+            label={
+              <TipBody
+                title="Ultra rare achievements"
+                detail={`Under ${ULTRA_RARE}% of players have each one`}
+                value={ultraCount}
+              />
+            }
           >
-            <Sparkles size={10} />
-            {ultraCount} ultra
-          </span>
+            <span
+              className="flex items-center gap-1 text-micro font-extrabold tabular-nums transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none"
+              style={{ color: ULTRA_VIOLET }}
+            >
+              <Sparkles size={10} />
+              {ultraCount} ultra
+            </span>
+          </Tip>
         )}
         {/* El resto y el refresco, como UNA unidad de flex: en la columna
             estrecha de la ficha el zócalo envuelve, y sueltos el botón se
@@ -415,23 +444,30 @@ const TrophyCase = ({
           {/* Volver a preguntarle a Steam por ESTE juego. Discreto: casi nunca
             hace falta — los juegos que juegas se refrescan solos al cerrar
             sesión. Es para el endless o el early access que añadió logros. */}
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            title={
+          {/* Mientras comprueba, el botón deshabilitado no recibe el ratón:
+              el span sí, y el tooltip dice qué está pasando. */}
+          <Tip
+            label={
               refreshing
                 ? 'Checking Steam for new achievements…'
                 : 'Re-fetch this game’s achievements from Steam'
             }
-            aria-label="Refresh achievements"
-            className="flex h-5.5 w-5.5 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
           >
-            <RefreshCw
-              size={11}
-              className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined}
-            />
-          </button>
+            <span className="flex flex-none">
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                aria-label="Refresh achievements"
+                className="flex h-5.5 w-5.5 flex-none items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-bone/[0.07] hover:text-foreground disabled:pointer-events-none disabled:hover:bg-transparent"
+              >
+                <RefreshCw
+                  size={11}
+                  className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined}
+                />
+              </button>
+            </span>
+          </Tip>
         </span>
       </div>
       {completion.length > 1 && <SourceCompletionRow completion={completion} />}
@@ -452,31 +488,36 @@ const SourceCompletionRow = ({
 }): React.JSX.Element => (
   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-6 py-2.5">
     {completion.map((source) => (
-      <span
+      <Tip
         key={source.source}
-        className="flex items-baseline gap-1.5 text-micro tabular-nums"
-        title={
-          source.complete && source.completedAt
-            ? `100% since ${source.completedAt.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`
-            : undefined
+        label={
+          source.complete && source.completedAt ? (
+            <TipBody
+              title={`100% since ${source.completedAt.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`}
+              detail={source.completedAt.toLocaleDateString('en-US', { weekday: 'long' })}
+              tone="phosphor"
+            />
+          ) : undefined
         }
       >
-        <span className="text-micro font-semibold text-muted-foreground">
-          {ACHIEVEMENT_SOURCE_LABEL[source.source]}
-        </span>
-        {/* Sin progreso conocido no es un 0 %: nunca se preguntó por tus
-            desbloqueos de esta fuente. */}
-        {!source.known ? (
-          <span className="text-muted-foreground">not synced yet</span>
-        ) : (
-          <span
-            className={cn('font-extrabold', !source.complete && 'text-foreground')}
-            style={source.complete ? { color: AMBER } : undefined}
-          >
-            {source.complete ? '100%' : `${source.unlocked} of ${source.total}`}
+        <span className="flex items-baseline gap-1.5 text-micro tabular-nums">
+          <span className="text-micro font-semibold text-muted-foreground">
+            {ACHIEVEMENT_SOURCE_LABEL[source.source]}
           </span>
-        )}
-      </span>
+          {/* Sin progreso conocido no es un 0 %: nunca se preguntó por tus
+            desbloqueos de esta fuente. */}
+          {!source.known ? (
+            <span className="text-muted-foreground">not synced yet</span>
+          ) : (
+            <span
+              className={cn('font-extrabold', !source.complete && 'text-foreground')}
+              style={source.complete ? { color: AMBER } : undefined}
+            >
+              {source.complete ? '100%' : `${source.unlocked} of ${source.total}`}
+            </span>
+          )}
+        </span>
+      </Tip>
     ))}
   </div>
 );
@@ -589,13 +630,10 @@ const RowDescription = ({
         </span>
       ) : null;
     }
+    // Sin truncar (AGENTS.md): la descripción es información, y una larga
+    // envuelve a una segunda línea en vez de esconderse tras un tooltip.
     return (
-      <span
-        className="min-w-0 flex-1 truncate text-micro text-muted-foreground"
-        title={entry.description}
-      >
-        {entry.description}
-      </span>
+      <span className="min-w-0 flex-1 text-micro text-muted-foreground">{entry.description}</span>
     );
   }
 
@@ -718,28 +756,43 @@ const AchievementRow = ({
           larga = lo tiene todo el mundo, hilito = casi nadie. Se escanea la
           columna entera sin leer un solo número. */}
       {percent !== null && (
-        <div
-          className="flex w-14.5 flex-none flex-col items-end gap-1"
-          title={`${percent.toFixed(1)}% of players have this`}
-        >
-          <span
-            className="text-[12px] font-extrabold tabular-nums"
-            style={rare ? { color: accent } : { color: 'var(--muted-foreground)', opacity: 0.55 }}
-          >
-            {percentLabel(percent)}
-          </span>
-          <div className="h-[3px] w-11 overflow-hidden rounded-full bg-bone/[0.08]">
-            {/* Se rellena cuando la lista entra en vista (el grupo es la lista). */}
-            <div
-              className={cn('h-full rounded-full', growX)}
-              style={{
-                width: `${Math.max(3, Math.min(100, percent))}%`,
-                background: rare ? accent : 'rgba(233,228,216,.35)',
-                opacity: unlocked ? 1 : 0.4,
-              }}
+        <Tip
+          side="left"
+          label={
+            <TipBody
+              title="Players who have this"
+              detail={
+                isRare(percent)
+                  ? percent < ULTRA_RARE
+                    ? `Ultra rare · under ${ULTRA_RARE}%`
+                    : 'Rare · under 10%'
+                  : undefined
+              }
+              value={`${percent.toFixed(1)}%`}
+              tone={rare ? 'phosphor' : 'bone'}
             />
+          }
+        >
+          <div className="flex w-14.5 flex-none flex-col items-end gap-1 transition-[filter] duration-150 hover:brightness-125 motion-reduce:transition-none">
+            <span
+              className="text-[12px] font-extrabold tabular-nums"
+              style={rare ? { color: accent } : { color: 'var(--muted-foreground)', opacity: 0.55 }}
+            >
+              {percentLabel(percent)}
+            </span>
+            <div className="h-[3px] w-11 overflow-hidden rounded-full bg-bone/[0.08]">
+              {/* Se rellena cuando la lista entra en vista (el grupo es la lista). */}
+              <div
+                className={cn('h-full rounded-full', growX)}
+                style={{
+                  width: `${Math.max(3, Math.min(100, percent))}%`,
+                  background: rare ? accent : 'rgba(233,228,216,.35)',
+                  opacity: unlocked ? 1 : 0.4,
+                }}
+              />
+            </div>
           </div>
-        </div>
+        </Tip>
       )}
 
       {!unlocked && <Lock size={12} className="flex-none text-muted-foreground/30" />}
