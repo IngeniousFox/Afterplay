@@ -8,9 +8,12 @@ import {
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { chartGroup, growY, useInView } from '../../fx/chart';
 import { Ticker } from '../../fx/Ticker';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatDay, formatNumber, formatShare } from '../kit/format';
+import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 import { gamesById, toFirstPlaySessions, toPurchasePlaythroughs } from './whatItCostsAdapter';
 
 // B7 «DEL CARRITO A LA PARTIDA»: cuánto tardas en jugar lo que compras. Una
@@ -22,6 +25,12 @@ import { gamesById, toFirstPlaySessions, toPurchasePlaythroughs } from './whatIt
 // línea debajo y el histograma pequeño como apoyo.
 
 const BAR_AREA_PX = 76;
+
+/** «Within a week» → «Played within a week of buying»; «1–4 weeks» → «Played 1–4 weeks after buying». */
+const binTitle = (label: string): string =>
+  label.startsWith('Within')
+    ? `Played ${label.toLowerCase()} of buying`
+    : `Played ${label.charAt(0).toLowerCase()}${label.slice(1)} after buying`;
 
 const daysLabel = (days: number): string => `${formatNumber(days)} ${days === 1 ? 'day' : 'days'}`;
 
@@ -43,6 +52,9 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
   const { sample, medianDays, withinShare, bins, played, playedBefore, notYet } = result;
   const max = Math.max(0, ...bins.map((bin) => bin.count));
   const peak = bins.findIndex((bin) => bin.count === max);
+  const hover = useHoverMarks('x');
+  const hoveredBin = hover.index !== null ? bins[hover.index] : null;
+  const playedTotal = bins.reduce((sum, bin) => sum + bin.count, 0);
 
   const item = (
     entry: PurchaseItem,
@@ -112,7 +124,8 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
               days.
             </p>
           </div>
-          <div>
+          {/* El hover común de Stats: la columna más cercana al puntero. */}
+          <div {...hover.bind} className="relative">
             <div
               ref={observe}
               data-inview={inView || undefined}
@@ -127,16 +140,21 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
               {bins.map((bin, index) => {
                 // Hasta el 80 %: encima va la cifra.
                 const pct = max > 0 && bin.count > 0 ? Math.max(4, (bin.count / max) * 80) : 0;
+                const isHovered = hover.index === index;
+                const dimmed = hover.index !== null && !isHovered;
                 return (
                   <div
                     key={bin.label}
+                    data-hover-mark={index}
                     className="relative flex h-full min-w-0 flex-1 flex-col justify-end"
                   >
                     {bin.count > 0 && (
                       <span
                         className={cn(
                           'mb-1 text-center text-micro font-semibold tabular-nums',
-                          index === peak ? 'text-bone' : 'text-dust',
+                          hoverTransitionHtml,
+                          isHovered || index === peak ? 'text-bone' : 'text-dust',
+                          dimmed && hoverDim,
                         )}
                       >
                         {formatNumber(bin.count)}
@@ -146,9 +164,13 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
                       <span
                         className={cn(
                           'mx-auto block w-[78%] max-w-14 rounded-t-[2px]',
-                          index === peak
-                            ? 'bg-phosphor shadow-[0_0_14px_rgb(255_179_71/0.45)]'
-                            : 'bg-phosphor/45',
+                          hoverTransitionHtml,
+                          isHovered
+                            ? hoverMarkBar
+                            : index === peak
+                              ? 'bg-phosphor shadow-[0_0_14px_rgb(255_179_71/0.45)]'
+                              : 'bg-phosphor/45',
+                          dimmed && hoverDim,
                           growY,
                         )}
                         style={{ height: `${pct}%`, animationDelay: `${index * 50}ms` }}
@@ -164,13 +186,37 @@ export const B7PurchaseToPlay = ({ insights }: { insights: StatsInsights }): Rea
                   key={bin.label}
                   className={cn(
                     'min-w-0 flex-1 text-center text-micro break-words',
-                    index === peak ? 'font-semibold text-bone' : 'text-dust',
+                    hover.index === index
+                      ? 'font-semibold text-phosphor'
+                      : index === peak
+                        ? 'font-semibold text-bone'
+                        : 'text-dust',
                   )}
                 >
                   {bin.label}
                 </span>
               ))}
             </div>
+            {hoveredBin && hover.mark && (
+              <ChartTip
+                {...chartTipPosition(
+                  hover.mark.x + hover.mark.width / 2,
+                  hover.mark.y + hover.mark.height / 2,
+                  { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
+                )}
+              >
+                <ChartTipBody
+                  title={binTitle(hoveredBin.label)}
+                  value={formatNumber(hoveredBin.count)}
+                  unit={hoveredBin.count === 1 ? ' game' : ' games'}
+                  detail={
+                    playedTotal > 0
+                      ? `${formatShare(hoveredBin.count / playedTotal)} of the games you played`
+                      : undefined
+                  }
+                />
+              </ChartTip>
+            )}
           </div>
           {(notYet.length > 0 || playedBefore.length > 0) && (
             <p className="text-small text-dust">

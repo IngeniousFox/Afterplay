@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { MONTH_NAMES, MONTH_SHORT } from '../../../../../shared/domain/insights/dh/core';
 import { purchaseCalendar } from '../../../../../shared/domain/insights/dh/money';
 import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { chartGroup, growY, useInView } from '../../fx/chart';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
-import { formatDay, formatMoney, formatNumber } from '../kit/format';
+import { formatDay, formatMoney, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
+import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 import { gameIdOfPurchase, gamesById, spendCurrencyOf, toDhPurchases } from './whatItCostsAdapter';
 
 // D4 «TU CALENDARIO DE COMPRAS»: el gasto por mes del AÑO sumando todos los
@@ -23,7 +26,7 @@ export const D4PurchaseCalendar = ({
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
-  const [hovered, setHovered] = useState<number | null>(null);
+  const hover = useHoverMarks('x');
   const { result, purchases, games } = useMemo(() => {
     const list = toDhPurchases(insights);
     return {
@@ -34,8 +37,18 @@ export const D4PurchaseCalendar = ({
   }, [insights]);
   const max = Math.max(0, ...result.months.map((month) => month.amount));
   const peaks = new Set(result.peakMonths);
-  const active = hovered ?? result.peakMonths[0] ?? null;
-  const activeMonth = active !== null ? result.months[active - 1] : null;
+  const peakMonth = result.peakMonths[0] ? result.months[result.peakMonths[0] - 1] : null;
+  const total = result.months.reduce((sum, month) => sum + month.amount, 0);
+  // El hover común de Stats (kit/chartHover): la columna más cercana al puntero.
+  const hoveredMonth = hover.index !== null ? result.months[hover.index] : null;
+  const tip = hover.mark
+    ? chartTipPosition(
+        hover.mark.x + hover.mark.width / 2,
+        hover.mark.y +
+          hover.mark.height * (1 - (hoveredMonth && max > 0 ? hoveredMonth.amount / max : 0)),
+        { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
+      )
+    : { left: 0, top: 0 };
 
   const openDrilldown = (): void => {
     const items: DrilldownItem[] = [];
@@ -86,92 +99,107 @@ export const D4PurchaseCalendar = ({
       drilldownLabel="See the purchases"
     >
       <div>
-        <div
-          className="mb-3 flex min-h-10 items-end justify-between gap-4 border-b border-line pb-2"
-          aria-live="polite"
-        >
-          {activeMonth && (
+        {/* Una línea FIJA: el mes de más gasto. Antes cambiaba al señalar
+            («Inspecting …»); el mes señalado va ahora en la ficha flotante. */}
+        <div className="mb-3 flex min-h-10 items-end justify-between gap-4 border-b border-line pb-2">
+          {peakMonth && (
             <>
               <div>
-                <span className="block text-micro font-semibold text-dust">
-                  {hovered === null ? 'Biggest month' : 'Inspecting'}
-                </span>
+                <span className="block text-micro font-semibold text-dust">Biggest month</span>
                 <strong className="block text-small font-semibold text-bone">
-                  {MONTH_NAMES[activeMonth.month - 1]}
+                  {MONTH_NAMES[peakMonth.month - 1]}
                 </strong>
               </div>
               <div className="text-right">
                 <strong className="block font-display text-[20px] leading-none font-bold text-tube tabular-nums">
-                  {formatMoney(activeMonth.amount)}
+                  {formatMoney(peakMonth.amount)}
                 </strong>
                 <small className="mt-0.5 block text-micro text-dust tabular-nums">
-                  {formatNumber(activeMonth.count)}{' '}
-                  {activeMonth.count === 1 ? 'purchase' : 'purchases'}
+                  {formatNumber(peakMonth.count)} {peakMonth.count === 1 ? 'purchase' : 'purchases'}
                 </small>
               </div>
             </>
           )}
         </div>
-        <div
-          ref={observe}
-          data-inview={inView || undefined}
-          className={cn(
-            'relative flex items-stretch gap-1.5 border-b border-line-strong',
-            chartGroup,
-          )}
-          style={{ height: BAR_AREA_PX }}
-          onMouseLeave={() => setHovered(null)}
-        >
-          {result.months.map((month, index) => {
-            const pct = max > 0 && month.amount > 0 ? Math.max(3, (month.amount / max) * 100) : 0;
-            const isPeak = peaks.has(month.month);
-            const isActive = active === month.month;
-            return (
-              <div
+        <div {...hover.bind} className="relative">
+          <div
+            ref={observe}
+            data-inview={inView || undefined}
+            className={cn(
+              'relative flex items-stretch gap-1.5 border-b border-line-strong',
+              chartGroup,
+            )}
+            style={{ height: BAR_AREA_PX }}
+          >
+            {result.months.map((month, index) => {
+              const pct = max > 0 && month.amount > 0 ? Math.max(3, (month.amount / max) * 100) : 0;
+              const isPeak = peaks.has(month.month);
+              const isHovered = hover.index === index;
+              return (
+                <div
+                  key={month.month}
+                  data-hover-mark={index}
+                  role="group"
+                  tabIndex={month.amount > 0 ? 0 : -1}
+                  aria-label={`${MONTH_NAMES[index]}, ${formatMoney(month.amount)}, ${month.count} purchases`}
+                  onFocus={() => hover.focus(index)}
+                  onBlur={hover.clear}
+                  className={cn(
+                    'relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-t-sm outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                  )}
+                >
+                  {month.amount > 0 && (
+                    <span
+                      className={cn(
+                        'mx-auto block w-[74%] max-w-9 rounded-t-[2px]',
+                        hoverTransitionHtml,
+                        isHovered
+                          ? hoverMarkBar
+                          : isPeak
+                            ? 'bg-tube shadow-[0_0_14px_rgb(95_211_224/0.45)]'
+                            : 'bg-tube/45',
+                        hover.index !== null && !isHovered && hoverDim,
+                        growY,
+                      )}
+                      style={{ height: `${pct}%`, animationDelay: `${index * 40}ms` }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex gap-1.5">
+            {result.months.map((month, index) => (
+              <span
                 key={month.month}
-                role="group"
-                tabIndex={month.amount > 0 ? 0 : -1}
-                aria-label={`${MONTH_NAMES[index]}, ${formatMoney(month.amount)}, ${month.count} purchases`}
-                onMouseEnter={() => month.amount > 0 && setHovered(month.month)}
-                onFocus={() => setHovered(month.month)}
-                onBlur={() => setHovered(null)}
                 className={cn(
-                  'relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-t-sm outline-hidden',
-                  'transition-colors duration-150 hover:bg-raised/60 motion-reduce:transition-none',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                  'min-w-0 flex-1 text-center text-micro',
+                  hover.index === index
+                    ? 'font-semibold text-phosphor'
+                    : peaks.has(month.month)
+                      ? 'font-semibold text-bone'
+                      : 'text-dust',
                 )}
               >
-                {month.amount > 0 && (
-                  <span
-                    className={cn(
-                      'mx-auto block w-[74%] max-w-9 rounded-t-[2px]',
-                      'transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none',
-                      isPeak || isActive
-                        ? 'bg-tube shadow-[0_0_14px_rgb(95_211_224/0.45)]'
-                        : 'bg-tube/45',
-                      growY,
-                    )}
-                    style={{ height: `${pct}%`, animationDelay: `${index * 40}ms` }}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-2 flex gap-1.5">
-          {result.months.map((month) => (
-            <span
-              key={month.month}
-              className={cn(
-                'min-w-0 flex-1 text-center text-micro',
-                peaks.has(month.month) || active === month.month
-                  ? 'font-semibold text-bone'
-                  : 'text-dust',
-              )}
-            >
-              {MONTH_SHORT[month.month - 1]}
-            </span>
-          ))}
+                {MONTH_SHORT[month.month - 1]}
+              </span>
+            ))}
+          </div>
+          {hoveredMonth && hover.mark && (
+            <ChartTip {...tip}>
+              <ChartTipBody
+                title={`${MONTH_NAMES[hoveredMonth.month - 1]}, all years`}
+                value={formatMoney(hoveredMonth.amount)}
+                tone="tube"
+                detail={
+                  hoveredMonth.count > 0
+                    ? `${formatNumber(hoveredMonth.count)} ${hoveredMonth.count === 1 ? 'purchase' : 'purchases'}${total > 0 ? ` · ${formatShare(hoveredMonth.amount / total)} of the year` : ''}`
+                    : 'No purchases'
+                }
+              />
+            </ChartTip>
+          )}
         </div>
         {result.medianPrice !== null && (
           <p className="mt-3 text-small text-dust">

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   YEAR_METRICS,
@@ -15,6 +16,15 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import {
+  chartTipPosition,
+  hoverDim,
+  hoverMark,
+  hoverTransition,
+  pointerIn,
+} from '../kit/chartHoverMath';
+import { hoverTransitionHtml, tipBeside, useHoverMarks } from './useHoverMarks';
 import { dumbbellRows, missingMetrics, type DumbbellRow, type YearTopGame } from './compareAdapter';
 import { sentenceParts } from './whatsNextAdapter';
 
@@ -38,6 +48,13 @@ const BASIS_LABEL: Record<'measured' | 'registered' | 'reconstructed', string> =
 };
 
 const hrs = formatHoursCompact;
+
+/** Hacia dónde se movió una fila de las mancuernas, para la ficha. */
+const changeOf = (row: DumbbellRow): string => {
+  if (row.a === null || row.b === null)
+    return row.aText === row.bText ? 'same both years' : 'changed';
+  return row.b > row.a ? 'went up' : row.b < row.a ? 'went down' : 'no change';
+};
 
 /** La leyenda de los dos años. */
 export const YearKey = ({ yearA, yearB }: { yearA: number; yearB: number }): React.JSX.Element => (
@@ -138,6 +155,8 @@ export const H1Metrics = ({
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
   const rows = [...dumbbellRows(result.metrics), ...extraRows];
+  const hover = useHoverMarks('y');
+  const hoveredRow = hover.index !== null ? rows[hover.index] : null;
   const missing = missingMetrics(result.metrics);
   const numeric = result.metrics.filter(
     (metric) => metric.delta !== null && metric.a.available && metric.b.available,
@@ -191,53 +210,88 @@ export const H1Metrics = ({
         })
       }
     >
-      <div
-        ref={observe}
-        data-inview={inView || undefined}
-        className={cn('afterplay-compare-dumbbells flex flex-col', chartGroup)}
-      >
-        {rows.map((row) => (
-          <div
-            key={row.key}
-            className="grid grid-cols-[minmax(0,10em)_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-2 last:border-b-0"
-            data-metric={row.key}
+      {/* El hover común de Stats: la fila más cercana al puntero se enciende,
+          las demás se apagan, y la ficha (debajo o encima de la fila) dice el
+          cambio de un año al otro. */}
+      <div {...hover.bind} className="relative">
+        <div
+          ref={observe}
+          data-inview={inView || undefined}
+          className={cn('afterplay-compare-dumbbells flex flex-col', chartGroup)}
+        >
+          {rows.map((row, index) => {
+            const isHovered = hover.index === index;
+            return (
+              <div
+                key={row.key}
+                data-hover-mark={index}
+                className={cn(
+                  'grid grid-cols-[minmax(0,10em)_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-2 last:border-b-0',
+                  hoverTransitionHtml,
+                  hover.index !== null && !isHovered && hoverDim,
+                )}
+                data-metric={row.key}
+              >
+                <span className="min-w-0">
+                  <span
+                    className={cn('block text-body', isHovered ? 'text-phosphor' : 'text-bone')}
+                  >
+                    {row.label}
+                  </span>
+                  <span className="block text-micro text-dust">{BASIS_LABEL[row.basis]}</span>
+                </span>
+                {row.a !== null && row.b !== null ? (
+                  <span className="relative h-4.5" aria-hidden>
+                    <span className="absolute inset-x-0 top-1/2 h-px bg-line-strong" />
+                    <span
+                      className={cn(
+                        'absolute top-1/2 -mt-[1.5px] h-0.75 rounded-full',
+                        hoverTransitionHtml,
+                        isHovered ? 'bg-phosphor shadow-glow-bar' : 'bg-phosphor/45',
+                        growX,
+                      )}
+                      style={{
+                        left: `${Math.min(row.a, row.b)}%`,
+                        width: `${Math.abs(row.b - row.a)}%`,
+                      }}
+                    />
+                    <span
+                      className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-tube bg-panel"
+                      style={{ left: `${row.a}%` }}
+                    />
+                    <span
+                      className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-phosphor shadow-glow-bar"
+                      style={{ left: `${row.b}%` }}
+                    />
+                  </span>
+                ) : (
+                  <span className="text-small text-dust" aria-hidden>
+                    {row.aText === row.bText ? 'Same both years' : 'Changed'}
+                  </span>
+                )}
+                <span className="text-right text-small whitespace-nowrap text-dust tabular-nums">
+                  {row.aText} → <b className="font-semibold text-bone">{row.bText}</b>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {hoveredRow && hover.mark && (
+          <ChartTip
+            {...tipBeside(hover.mark, hover.box.width / 2, {
+              width: hover.box.width,
+              top: 0,
+              bottom: hover.box.height,
+            })}
           >
-            <span className="min-w-0">
-              <span className="block text-body text-bone">{row.label}</span>
-              <span className="block text-micro text-dust">{BASIS_LABEL[row.basis]}</span>
-            </span>
-            {row.a !== null && row.b !== null ? (
-              <span className="relative h-4.5" aria-hidden>
-                <span className="absolute inset-x-0 top-1/2 h-px bg-line-strong" />
-                <span
-                  className={cn(
-                    'absolute top-1/2 -mt-[1.5px] h-0.75 rounded-full bg-phosphor/45',
-                    growX,
-                  )}
-                  style={{
-                    left: `${Math.min(row.a, row.b)}%`,
-                    width: `${Math.abs(row.b - row.a)}%`,
-                  }}
-                />
-                <span
-                  className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-tube bg-panel"
-                  style={{ left: `${row.a}%` }}
-                />
-                <span
-                  className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-phosphor shadow-glow-bar"
-                  style={{ left: `${row.b}%` }}
-                />
-              </span>
-            ) : (
-              <span className="text-small text-dust" aria-hidden>
-                {row.aText === row.bText ? 'Same both years' : 'Changed'}
-              </span>
-            )}
-            <span className="text-right text-small whitespace-nowrap text-dust tabular-nums">
-              {row.aText} → <b className="font-semibold text-bone">{row.bText}</b>
-            </span>
-          </div>
-        ))}
+            <ChartTipBody
+              title={hoveredRow.label}
+              value={hoveredRow.bText}
+              unit={` in ${result.yearB}`}
+              detail={`${hoveredRow.aText} in ${result.yearA} · ${changeOf(hoveredRow)}`}
+            />
+          </ChartTip>
+        )}
       </div>
       {missing.length > 0 && (
         <p className="mt-3 text-small text-dust">
@@ -322,6 +376,13 @@ const CELL = 10;
 const GAP = 2;
 const LEVELS = ['fill-phosphor/25', 'fill-phosphor/45', 'fill-phosphor/70', 'fill-phosphor'];
 
+const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
 const MiniHeatmap = ({
   year,
   days,
@@ -331,6 +392,10 @@ const MiniHeatmap = ({
   days: ReadonlyMap<number, number>;
   accent: 'a' | 'b';
 }): React.JSX.Element => {
+  const [hovered, setHovered] = useState<{
+    day: number;
+    box: { width: number; height: number };
+  } | null>(null);
   const start = new Date(year, 0, 1);
   const offset = (start.getDay() + 6) % 7; // lunes = 0
   const total = Math.round((new Date(year + 1, 0, 1).getTime() - start.getTime()) / 86_400_000);
@@ -346,26 +411,60 @@ const MiniHeatmap = ({
   };
   const width = weeks * (CELL + GAP) - GAP;
   const height = 7 * (CELL + GAP) - GAP;
+  const cellX = (day: number): number => Math.floor((day + offset) / 7) * (CELL + GAP);
+  const cellY = (day: number): number => ((day + offset) % 7) * (CELL + GAP);
+  // El hover común de Stats: el día bajo el puntero (la casilla más cercana de
+  // la rejilla). El SVG escala con el ancho: se pasa de px a unidades del
+  // viewBox y vuelta.
+  const pick = (event: React.MouseEvent<SVGSVGElement>): void => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width <= 0) return;
+    const pointer = pointerIn(event);
+    const scale = width / box.width;
+    const week = Math.min(weeks - 1, Math.max(0, Math.floor((pointer.x * scale) / (CELL + GAP))));
+    const weekday = Math.min(6, Math.max(0, Math.floor((pointer.y * scale) / (CELL + GAP))));
+    const day = week * 7 + weekday - offset;
+    if (day < 0 || day >= total) return;
+    setHovered((current) =>
+      current?.day === day ? current : { day, box: { width: box.width, height: box.height } },
+    );
+  };
+  const seconds = hovered ? (days.get(hovered.day) ?? 0) : 0;
+  const ratio = hovered ? hovered.box.width / width : 1;
+  const tip = hovered
+    ? chartTipPosition(
+        (cellX(hovered.day) + CELL / 2) * ratio,
+        (cellY(hovered.day) + CELL / 2) * ratio,
+        { left: 0, right: hovered.box.width, top: -40, bottom: hovered.box.height + 40 },
+        undefined,
+        CELL * ratio + 6,
+      )
+    : { left: 0, top: 0 };
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="relative flex min-w-0 flex-col gap-1.5" onMouseLeave={() => setHovered(null)}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full"
         role="img"
         aria-label={`Measured play in ${year}: ${plural(days.size, 'day')} with sessions`}
+        onMouseMove={pick}
       >
         {Array.from({ length: total }, (_, day) => {
-          const cell = day + offset;
-          const seconds = days.get(day) ?? 0;
+          const value = days.get(day) ?? 0;
+          const isHovered = hovered?.day === day;
           return (
             <rect
               key={day}
-              x={Math.floor(cell / 7) * (CELL + GAP)}
-              y={(cell % 7) * (CELL + GAP)}
+              x={cellX(day)}
+              y={cellY(day)}
               width={CELL}
               height={CELL}
               rx={2}
-              className={seconds > 0 ? levelOf(seconds) : 'fill-bone/6'}
+              className={cn(
+                hoverTransition,
+                isHovered ? hoverMark : value > 0 ? levelOf(value) : 'fill-bone/6',
+                hovered && !isHovered && hoverDim,
+              )}
             />
           );
         })}
@@ -375,6 +474,16 @@ const MiniHeatmap = ({
           <span key={month}>{month}</span>
         ))}
       </div>
+      {hovered && (
+        <ChartTip left={tip.left} top={tip.top}>
+          <ChartTipBody
+            title={DAY_LABEL.format(new Date(year, 0, 1 + hovered.day))}
+            value={seconds > 0 ? hrs(seconds / 3600) : 'No play'}
+            tone={seconds === 0 ? 'bone' : accent === 'a' ? 'tube' : 'phosphor'}
+            detail={seconds > 0 ? 'Measured that day' : 'No measured sessions'}
+          />
+        </ChartTip>
+      )}
     </div>
   );
 };

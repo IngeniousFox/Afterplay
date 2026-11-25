@@ -68,8 +68,8 @@ const dateRange = (entry: JourneyEntrySummary): string => {
   return first === last ? first : `${first} - ${last}`;
 };
 
-// El rastro de puntitos del panel: una bolita por sesión sobre una línea, con
-// su fecha y duración en el title. Cuenta de un vistazo si el playthrough fue
+// El rastro de puntitos del panel: una bolita por sesión sobre una línea (sin
+// `title`: el panel no captura el puntero, así que nunca se leía). Cuenta de un vistazo si el playthrough fue
 // una sentada larga o goteo de meses.
 const SessionTrail = ({ entry }: { entry: JourneyEntrySummary }): React.JSX.Element => {
   // Las sesiones sueltas no viajan con la entrada: se piden las de su juego al
@@ -109,9 +109,6 @@ const SessionTrail = ({ entry }: { entry: JourneyEntrySummary }): React.JSX.Elem
           return (
             <span
               key={session.id}
-              title={`${shortDate(session.startedAt, session.datePrecision)} · ${formatHours(
-                (session.durationSec ?? 0) / 3600,
-              )}`}
               className="absolute top-0.25 h-2.25 w-2.25 -translate-x-1/2 rounded-full border-2 border-overlay bg-phosphor"
               style={{ left: `${left}%` }}
             />
@@ -160,6 +157,8 @@ export const HoverPanel = ({
 
   return createPortal(
     <div
+      role="status"
+      data-chart-tip
       className="pointer-events-none fixed z-100 w-90"
       style={{
         left,

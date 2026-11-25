@@ -1,8 +1,10 @@
-import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { F4_MAX_HOURS, type F4Result } from '../../../../../shared/domain/insights/dh/library';
 import { chartGroup, growY, useInView } from '../../fx/chart';
 import { CoverStrip, InsightCard, formatShare, plural, useDrilldown } from '../kit';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
+import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 import { sentenceParts } from './whatsNextAdapter';
 
 // F4 · WHAT YOU BOUGHT AND IS STILL WAITING. Los juegos comprados que no has
@@ -34,13 +36,13 @@ export const F4StillWaiting = ({
 }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
-  const [hovered, setHovered] = useState<number | null>(null);
+  const hover = useHoverMarks('x');
   const max = Math.max(1, ...result.buckets.map((bucket) => bucket.count));
   const peak = result.buckets.reduce(
     (best, bucket, index) => (bucket.count > result.buckets[best].count ? index : best),
     0,
   );
-  const active = hovered ?? peak;
+  const hoveredBucket = hover.index !== null ? result.buckets[hover.index] : null;
   const byId = new Map(result.games.map((game) => [game.gameId, game]));
 
   const openBucket = (index: number | null): void => {
@@ -124,51 +126,99 @@ export const F4StillWaiting = ({
             caption: yearsLabel(game.waitingDays),
           }))}
         />
-        <div
-          ref={observe}
-          data-inview={inView || undefined}
-          className={cn('grid grid-cols-5 items-end gap-2 border-b border-line-strong', chartGroup)}
-          style={{ height: BAR_AREA_PX }}
-        >
-          {result.buckets.map((bucket, index) => (
-            <button
-              key={bucket.label}
-              type="button"
-              aria-label={`${bucket.label}: ${plural(bucket.count, 'game')}`}
-              onMouseEnter={() => setHovered(index)}
-              onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(index)}
-              onBlur={() => setHovered(null)}
-              onClick={() => bucket.count > 0 && openBucket(index)}
-              className="group/bar flex h-full flex-col items-center justify-end gap-1 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
-            >
+        {/* El hover común de Stats: la columna más cercana al puntero, con su
+            ficha; las barras siguen siendo botones que abren su desglose. */}
+        <div {...hover.bind} className="relative flex flex-col gap-3">
+          <div
+            ref={observe}
+            data-inview={inView || undefined}
+            className={cn(
+              'grid grid-cols-5 items-end gap-2 border-b border-line-strong',
+              chartGroup,
+            )}
+            style={{ height: BAR_AREA_PX }}
+          >
+            {result.buckets.map((bucket, index) => {
+              const isHovered = hover.index === index;
+              const dimmed = hover.index !== null && !isHovered;
+              return (
+                <button
+                  key={bucket.label}
+                  type="button"
+                  data-hover-mark={index}
+                  aria-label={`${bucket.label}: ${plural(bucket.count, 'game')}`}
+                  onFocus={() => hover.focus(index)}
+                  onBlur={hover.clear}
+                  onClick={() => bucket.count > 0 && openBucket(index)}
+                  className="flex h-full flex-col items-center justify-end gap-1 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+                >
+                  <span
+                    className={cn(
+                      'text-small font-semibold tabular-nums',
+                      hoverTransitionHtml,
+                      isHovered || (hover.index === null && index === peak)
+                        ? 'text-bone'
+                        : 'text-dust',
+                      dimmed && hoverDim,
+                    )}
+                  >
+                    {bucket.count}
+                  </span>
+                  <span
+                    className={cn(
+                      'w-full max-w-12 rounded-t-[2px]',
+                      hoverTransitionHtml,
+                      growY,
+                      isHovered
+                        ? hoverMarkBar
+                        : index === result.buckets.length - 1
+                          ? 'bg-phosphor'
+                          : 'bg-tube',
+                      isHovered || (hover.index === null && index === peak)
+                        ? 'opacity-100'
+                        : dimmed
+                          ? hoverDim
+                          : 'opacity-55',
+                    )}
+                    style={{
+                      height: `${bucket.count > 0 ? Math.max(4, (bucket.count / max) * (BAR_AREA_PX - 28)) : 0}px`,
+                      animationDelay: `${index * 50}ms`,
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-5 gap-2 text-center text-small text-dust" aria-hidden>
+            {result.buckets.map((bucket, index) => (
               <span
-                className={cn(
-                  'text-small font-semibold tabular-nums transition-colors',
-                  active === index ? 'text-bone' : 'text-dust',
-                )}
+                key={bucket.label}
+                className={cn(hover.index === index && 'font-semibold text-phosphor')}
               >
-                {bucket.count}
+                {bucket.label}
               </span>
-              <span
-                className={cn(
-                  'w-full max-w-12 rounded-t-[2px] transition-opacity duration-150',
-                  growY,
-                  index === result.buckets.length - 1 ? 'bg-phosphor' : 'bg-tube',
-                  active === index ? 'opacity-100' : 'opacity-55',
-                )}
-                style={{
-                  height: `${bucket.count > 0 ? Math.max(4, (bucket.count / max) * (BAR_AREA_PX - 28)) : 0}px`,
-                  animationDelay: `${index * 50}ms`,
-                }}
+            ))}
+          </div>
+          {hoveredBucket && hover.mark && (
+            <ChartTip
+              {...chartTipPosition(
+                hover.mark.x + hover.mark.width / 2,
+                hover.mark.y + hover.mark.height / 2,
+                { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
+              )}
+            >
+              <ChartTipBody
+                title={`Waiting ${hoveredBucket.label}`}
+                value={hoveredBucket.count}
+                unit={hoveredBucket.count === 1 ? ' game' : ' games'}
+                detail={
+                  result.games.length > 0
+                    ? `${formatShare(hoveredBucket.count / result.games.length)} of what is still waiting`
+                    : undefined
+                }
               />
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-5 gap-2 text-center text-small text-dust" aria-hidden>
-          {result.buckets.map((bucket) => (
-            <span key={bucket.label}>{bucket.label}</span>
-          ))}
+            </ChartTip>
+          )}
         </div>
         {result.overFourYearsShare !== null && result.overFourYearsShare > 0 && (
           <p className="text-small text-dust">

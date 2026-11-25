@@ -189,6 +189,7 @@ export const LiveMonth = ({
   art: ReadonlyMap<string, GameArt>;
   onOpenGame: (gameId: string) => void;
 }): React.JSX.Element | null => {
+  const [hover, setHover] = useState<{ entry: JourneyEntrySummary; anchor: DOMRect } | null>(null);
   const now = new Date();
   const year = facts?.year ?? now.getFullYear();
   const month = facts?.month ?? now.getMonth();
@@ -224,7 +225,9 @@ export const LiveMonth = ({
           art={art}
           onOpenGame={onOpenGame}
           height="h-32"
+          onHoverEntry={(entry, anchor) => setHover(entry && anchor ? { entry, anchor } : null)}
         />
+        {hover && <HoverPanel entry={hover.entry} anchor={hover.anchor} />}
         {facts && <MonthStatsRow month={facts} />}
         {facts && <EventChips month={facts} onOpenGame={onOpenGame} />}
       </div>

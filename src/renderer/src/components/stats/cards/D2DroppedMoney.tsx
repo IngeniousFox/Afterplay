@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { cn } from '@/lib/utils';
 import {
   D2_MAX_HLTB_SHARE,
   D2_MAX_HOURS,
@@ -8,10 +9,13 @@ import type { StatsInsights } from '../../../../../shared/domain/statsInsights';
 import { fmtMoney } from '../../../../../shared/domain/insights/dh/core';
 import { Ticker } from '../../fx/Ticker';
 import { GameCover } from '../../GameCover';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { formatHours, formatMoney, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
+import { hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './whatItCostsAdapter';
 
 // D2 «EL DINERO EN JUEGOS QUE DEJASTE»: lo gastado en juegos que abandonaste
@@ -58,6 +62,8 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
     });
 
   const covers = result.games.slice(0, COVERS);
+  const hover = useHoverMarks('xy', 70);
+  const hovered = hover.index !== null ? covers[hover.index] : null;
   const extra = result.games.length - covers.length;
   const showMosaic = result.games.length > 0;
   // Columnas del mosaico: hasta doce, y cada portada como mucho de 120 px de
@@ -91,30 +97,51 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
       onDrilldown={showMosaic ? openDrilldown : undefined}
     >
       {showMosaic && (
-        <div className="relative isolate min-h-[190px] overflow-hidden rounded-md">
-          <div
-            aria-hidden
-            className="grid gap-1.5 opacity-[0.17] grayscale-[0.5]"
-            style={{
-              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              maxWidth: columns * 120,
-            }}
-          >
-            {covers.map((game) => (
-              <GameCover
-                key={game.gameId}
-                url={games.get(game.gameId)?.coverUrl ?? null}
-                className="aspect-[2/3] overflow-hidden rounded-sm border border-line bg-raised"
-                iconSize={16}
-              />
-            ))}
-            {extra > 0 && (
-              <span className="flex aspect-[2/3] items-center justify-center rounded-sm border border-dashed border-line text-body text-dust tabular-nums">
-                +{formatNumber(extra)}
-              </span>
-            )}
+        // El hover común de Stats: la portada más cercana al puntero se
+        // enciende y su ficha dice qué juego es y cuánto costó.
+        <div {...hover.bind} className="relative isolate min-h-[190px] rounded-md">
+          <div className="overflow-hidden rounded-md">
+            <div
+              aria-hidden
+              className="grid gap-1.5"
+              style={{
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                maxWidth: columns * 120,
+              }}
+            >
+              {covers.map((game, index) => (
+                <div
+                  key={game.gameId}
+                  data-hover-mark={index}
+                  className={cn(
+                    'aspect-[2/3] overflow-hidden rounded-sm border bg-raised',
+                    hoverTransitionHtml,
+                    hover.index === index
+                      ? 'border-phosphor opacity-100 shadow-glow-bar'
+                      : 'border-line opacity-[0.17] grayscale-[0.5]',
+                  )}
+                >
+                  <GameCover
+                    url={games.get(game.gameId)?.coverUrl ?? null}
+                    className="h-full w-full"
+                    iconSize={16}
+                  />
+                </div>
+              ))}
+              {extra > 0 && (
+                <span className="flex aspect-[2/3] items-center justify-center rounded-sm border border-dashed border-line text-body text-dust tabular-nums opacity-[0.17]">
+                  +{formatNumber(extra)}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="absolute inset-0 flex flex-col justify-center gap-2 px-6 py-5">
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-0 flex flex-col justify-center gap-2 px-6 py-5',
+              hoverTransitionHtml,
+              hovered && 'opacity-25',
+            )}
+          >
             <Ticker
               value={result.totalSpend}
               format={(value) => fmtMoney(value, currency)}
@@ -136,6 +163,31 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
               </p>
             )}
           </div>
+          {hovered && hover.mark && (
+            <ChartTip
+              {...chartTipPosition(
+                hover.mark.x + hover.mark.width / 2,
+                hover.mark.y + hover.mark.height / 2,
+                { left: 0, right: hover.box.width, top: 0, bottom: hover.box.height },
+                undefined,
+                hover.mark.width / 2 + 6,
+              )}
+            >
+              <ChartTipBody
+                cover={{
+                  title: hovered.title,
+                  coverUrl: games.get(hovered.gameId)?.coverUrl ?? null,
+                }}
+                title={hovered.title}
+                value={formatMoney(hovered.spend)}
+                detail={
+                  hovered.hltbMainHours !== null
+                    ? `Dropped after ${formatHours(hovered.hours)} of ${formatHours(hovered.hltbMainHours)}`
+                    : `Dropped after ${formatHours(hovered.hours)}`
+                }
+              />
+            </ChartTip>
+          )}
         </div>
       )}
     </InsightCard>

@@ -20,6 +20,10 @@ import {
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
+import { GameCover } from '../../GameCover';
+import { ChartTip, ChartTipBody } from '../kit/chartHover';
+import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
+import { hoverMarkBar, hoverTransitionHtml, useHoverMarks } from './useHoverMarks';
 
 const hrs = formatHoursCompact;
 import {
@@ -144,6 +148,8 @@ export const H3WhatIf = ({
   const stripRows = rows.slice(0, STRIP_GAMES);
   const stripRest = rows.slice(STRIP_GAMES);
   const stripRestHours = stripRest.reduce((sum, { item }) => sum + item.remainingHours, 0);
+  const hover = useHoverMarks('x');
+  const hoveredRow = hover.index !== null ? stripRows[hover.index] : undefined;
 
   const items: DrilldownItem[] = result.queue.map((item) => ({
     key: item.gameId,
@@ -290,39 +296,108 @@ export const H3WhatIf = ({
 
         {/* La cola como tira: cada juego, su portada encima de su tramo. El
             tramo crece con las horas que le quedan, con un mínimo del ancho
-            de la portada. */}
-        <div
-          ref={observe}
-          data-inview={inView || undefined}
-          className={cn('afterplay-whatif-line flex items-end gap-1', chartGroup)}
-          aria-hidden
-        >
-          {stripRows.map(({ item, color }) => (
-            <span
-              key={item.gameId}
-              className="flex min-w-[38px] flex-col gap-1.5"
-              style={{ flexGrow: Math.max(item.remainingHours, totalQueue / 200), flexBasis: 0 }}
-            >
-              <CoverThumb
-                item={{ title: item.title, coverUrl: covers.get(item.gameId) ?? null }}
-                size="sm"
-              />
-              <span className={cn('block h-3 rounded-[2px]', growX, color)} />
-            </span>
-          ))}
-          {stripRest.length > 0 && (
-            <span
-              className="flex min-w-[38px] flex-col gap-1.5"
-              style={{ flexGrow: Math.max(stripRestHours, totalQueue / 200), flexBasis: 0 }}
-            >
-              <span className="flex h-14 items-center text-small text-dust tabular-nums">
-                +{stripRest.length}
+            de la portada. El hover común de Stats señala el tramo más cercano
+            y su ficha dice cuándo acabarías. Las portadas van por GameCover:
+            el `title` de CoverThumb sacaba el cartel gris del sistema. */}
+        <div {...hover.bind} className="relative" aria-hidden>
+          <div
+            ref={observe}
+            data-inview={inView || undefined}
+            className={cn('afterplay-whatif-line flex items-end gap-1', chartGroup)}
+          >
+            {stripRows.map(({ item, color }, index) => (
+              <span
+                key={item.gameId}
+                data-hover-mark={index}
+                className={cn(
+                  'flex min-w-[38px] flex-col gap-1.5',
+                  hoverTransitionHtml,
+                  hover.index !== null && hover.index !== index && hoverDim,
+                )}
+                style={{ flexGrow: Math.max(item.remainingHours, totalQueue / 200), flexBasis: 0 }}
+              >
+                <GameCover
+                  url={covers.get(item.gameId) ?? null}
+                  className={cn(
+                    'h-14 w-[38px] flex-none overflow-hidden rounded-sm border bg-raised',
+                    hoverTransitionHtml,
+                    hover.index === index
+                      ? 'border-phosphor shadow-glow-bar'
+                      : 'border-line-strong',
+                  )}
+                  iconSize={14}
+                />
+                <span
+                  className={cn(
+                    'block h-3 rounded-[2px]',
+                    growX,
+                    hoverTransitionHtml,
+                    hover.index === index ? hoverMarkBar : color,
+                  )}
+                />
               </span>
-              <span className={cn('block h-3 rounded-[2px] bg-bone/25', growX)} />
-            </span>
+            ))}
+            {stripRest.length > 0 && (
+              <span
+                data-hover-mark={stripRows.length}
+                className={cn(
+                  'flex min-w-[38px] flex-col gap-1.5',
+                  hoverTransitionHtml,
+                  hover.index !== null && hover.index !== stripRows.length && hoverDim,
+                )}
+                style={{ flexGrow: Math.max(stripRestHours, totalQueue / 200), flexBasis: 0 }}
+              >
+                <span className="flex h-14 items-center text-small text-dust tabular-nums">
+                  +{stripRest.length}
+                </span>
+                <span
+                  className={cn(
+                    'block h-3 rounded-[2px]',
+                    growX,
+                    hoverTransitionHtml,
+                    hover.index === stripRows.length ? hoverMarkBar : 'bg-bone/25',
+                  )}
+                />
+              </span>
+            )}
+          </div>
+          {hover.mark && hover.index !== null && (
+            <ChartTip
+              {...chartTipPosition(
+                hover.mark.x + hover.mark.width / 2,
+                hover.mark.y + hover.mark.height / 2,
+                // La tira es más baja que la ficha: puede asomar sobre los
+                // controles de arriba y la lista de abajo.
+                { left: 0, right: hover.box.width, top: -24, bottom: hover.box.height + 24 },
+                undefined,
+                Math.min(hover.mark.width / 2, 120) + 6,
+              )}
+            >
+              {hoveredRow ? (
+                <ChartTipBody
+                  cover={{
+                    title: hoveredRow.item.title,
+                    coverUrl: covers.get(hoveredRow.item.gameId) ?? null,
+                  }}
+                  title={hoveredRow.item.title}
+                  value={`~${dateLabel(hoveredRow.item)}`}
+                  detail={`${hrs(hoveredRow.item.remainingHours)} left · ${hoveredRow.item.source === 'in-progress' ? 'playing now' : 'up next'}`}
+                />
+              ) : (
+                <ChartTipBody
+                  title={`${plural(stripRest.length, 'more game')} in the queue`}
+                  value={hrs(stripRestHours)}
+                  unit=" left"
+                  detail={
+                    stripRest.at(-1)
+                      ? `Last one ~${dateLabel(stripRest[stripRest.length - 1].item)}`
+                      : undefined
+                  }
+                />
+              )}
+            </ChartTip>
           )}
         </div>
-
         <ol className="afterplay-whatif-rows grid gap-x-10 min-[1180px]:grid-cols-2">
           {visible.map(({ item, color }) => (
             <li
