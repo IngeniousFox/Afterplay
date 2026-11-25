@@ -24,6 +24,25 @@ import {
   weekdayDayMonth,
 } from './words';
 
+/**
+ * Lo que costó frente a lo habitual, para pegar tras «It took you 8h»:
+ * «, close to the usual 9», «, about twice the usual 20». Con `times`, a partir
+ * de dos veces y media dice cuántas («, about three times the usual 12»), como
+ * en el mueble entero. Vacío sin duración habitual o sin horas. Vive aquí (y
+ * no en words.ts) porque solo lo usan las cajas abiertas, que no van en el
+ * arranque.
+ */
+export const versusUsual = (hours: number, usual: number | null, times = false): string => {
+  if (usual === null || usual <= 0 || hours <= 0) return '';
+  const ratio = hours / usual;
+  const u = Math.round(usual);
+  if (times && ratio >= 2.5) return `, about ${num(Math.round(ratio))} times the usual ${u}`;
+  if (ratio >= 1.8) return `, about twice the usual ${u}`;
+  if (ratio >= 1.2) return `, longer than the usual ${u}`;
+  if (ratio <= 0.8) return `, quicker than the usual ${u}`;
+  return `, close to the usual ${u}`;
+};
+
 // LA CARA TRASERA DE LA CAJA: qué se dice de un juego según dónde esté. Puro
 // (los textos de `describe()` de la maqueta sobre el modelo de `buildShelf`),
 // para probarlo sin pintar nada. El diálogo (BoxDialog) solo lo enseña.
@@ -232,20 +251,9 @@ export const describe = (
     case 'shelf': {
       const spine = piece.item;
       out.where = `Finished in ${new Date(spine.day).getFullYear()}`;
-      const ratio = spine.hltb !== null && spine.hours > 0 ? spine.hours / spine.hltb : null;
-      const versus =
-        ratio === null || spine.hltb === null
-          ? ''
-          : ratio >= 1.8
-            ? `, about twice the usual ${Math.round(spine.hltb)}`
-            : ratio >= 1.2
-              ? `, longer than the usual ${Math.round(spine.hltb)}`
-              : ratio <= 0.8
-                ? `, quicker than the usual ${Math.round(spine.hltb)}`
-                : `, close to the usual ${Math.round(spine.hltb)}`;
       out.blurb.push(
         spine.hours > 0
-          ? `Finished on ${dayMonth(spine.day)}. It took you ${hm(spine.hours)}${versus}.`
+          ? `Finished on ${dayMonth(spine.day)}. It took you ${hm(spine.hours)}${versusUsual(spine.hours, spine.hltb)}.`
           : `Finished on ${dayMonth(spine.day)}, with no hours recorded for this playthrough.`,
       );
       if (spine.hours > 0) out.specs.push({ label: 'Played', value: hm(spine.hours) });

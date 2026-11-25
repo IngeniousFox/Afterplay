@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
-import { artStyle, useArt } from './pieces';
+import { useArt } from './pieces';
 import { spineKind, spineWidth } from './spineSize';
 import { hm } from './words';
 
@@ -9,12 +9,18 @@ import { hm } from './words';
 // (solo si cabe ENTERO); con mucho sitio, nombre y horas en horizontal; si no,
 // solo el arte (el Tip de quien lo use dice el resto). Reutilizable: la balda
 // de Home y el mueble de «Step back».
+//
+// La carátula es un <img loading="lazy"> (la misma fuente que GameCover): el
+// mueble entero pinta cientos de lomos y solo se decodifican los que se ven.
+// Por eso los cantos (sombras interiores) van en `after:`, por encima del arte.
+// `emulated`: la caja corta y gris del emulador, con su tapa arriba.
 
 export const Spine = ({
   title,
   coverUrl,
   hours,
   height,
+  emulated = false,
   className,
   style,
   ...rest
@@ -23,21 +29,26 @@ export const Spine = ({
   coverUrl: string | null;
   hours: number;
   height: number;
+  emulated?: boolean;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
     ref?: React.Ref<HTMLButtonElement>;
   }): React.JSX.Element => {
   const art = useArt(coverUrl);
   const width = spineWidth(hours);
-  const kind = spineKind(title, width, height);
+  // La tapa del emulador le quita sitio al nombre.
+  const kind = spineKind(title, width, emulated ? height - 16 : height);
   return (
     <button
       type="button"
       data-spine={kind}
       {...rest}
       className={cn(
-        'relative flex-none rounded-t-[2px] border-0 bg-[#232b30] bg-cover bg-center bg-no-repeat p-0 text-bone',
-        'shadow-[inset_1px_0_0_rgb(255_255_255/0.16),inset_-1px_0_0_rgb(0_0_0/0.55)] transition-[translate] duration-160 ease-out',
-        'after:pointer-events-none after:absolute after:inset-0',
+        'relative flex-none rounded-t-[2px] border-0 bg-[#232b30] p-0 text-bone',
+        'transition-[translate] duration-160 ease-out',
+        'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]',
+        emulated
+          ? 'rounded-t-[5px] after:shadow-[inset_0_10px_0_#58636a,inset_0_11px_0_rgb(0_0_0/0.5),inset_0_-6px_0_#454f55,inset_1px_0_0_rgb(255_255_255/0.16),inset_-1px_0_0_rgb(0_0_0/0.55)]'
+          : 'after:shadow-[inset_1px_0_0_rgb(255_255_255/0.16),inset_-1px_0_0_rgb(0_0_0/0.55)]',
         kind === 'vertical'
           ? 'after:bg-[linear-gradient(90deg,rgb(8_10_12/0.78),rgb(8_10_12/0.5))]'
           : kind === 'wide'
@@ -47,10 +58,25 @@ export const Spine = ({
         focusRing,
         className,
       )}
-      style={{ width, height, ...artStyle(art), ...style }}
+      style={{ width, height, ...style }}
     >
+      {art && (
+        <img
+          src={art}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 size-full rounded-[inherit] object-cover"
+        />
+      )}
       {kind === 'wide' && (
-        <span className="absolute right-2 bottom-1.75 left-2.25 z-1 text-left text-[12.5px] leading-[1.15] font-semibold">
+        <span
+          className={cn(
+            'absolute right-2 left-2.25 z-1 text-left text-[12.5px] leading-[1.15] font-semibold',
+            emulated ? 'bottom-3' : 'bottom-1.75',
+          )}
+        >
           {title}
           <em className="mt-0.5 block font-osd text-[17px] leading-none text-phosphor not-italic">
             {hm(hours)}
@@ -60,7 +86,8 @@ export const Spine = ({
       {kind === 'vertical' && (
         <span
           className={cn(
-            'absolute top-1.75 bottom-1.25 left-1/2 z-1 -translate-x-1/2 text-left text-[11px] leading-[1.1] font-semibold [writing-mode:vertical-rl]',
+            'absolute left-1/2 z-1 -translate-x-1/2 text-left text-[11px] leading-[1.1] font-semibold [writing-mode:vertical-rl]',
+            emulated ? 'top-4.25 bottom-2.5' : 'top-1.75 bottom-1.25',
             width - 3 >= 24 ? 'whitespace-normal' : 'whitespace-nowrap',
           )}
         >

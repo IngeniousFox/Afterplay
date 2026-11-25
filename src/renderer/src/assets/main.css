@@ -145,6 +145,20 @@
   }
 }
 
+/* Home, el mueble entero: los lomos cogen la luz en orden y los pisos de las torres caen. */
+@keyframes afterplay-bookcase-catch {
+  from {
+    filter: saturate(0.15) brightness(0.16);
+  }
+}
+
+@keyframes afterplay-bookcase-drop {
+  from {
+    opacity: 0;
+    translate: 0 -46px;
+  }
+}
+
 @keyframes afterplay-age-orbit-in {
   from {
     opacity: 0;

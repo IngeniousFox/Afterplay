@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HomeNotices } from '../components/home/HomeNotices';
 import { ShelfScene } from '../components/home/shelf/ShelfScene';
 import { useShelf } from '../components/home/shelf/useShelf';
@@ -33,14 +33,25 @@ export const Home = (): React.JSX.Element => {
   const { shelf, games, isLoading } = useShelf(now);
   const [view, setView] = useState<'shelf' | 'bookcase'>('shelf');
   const stepBack = useRef<HTMLButtonElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
   const moved = useRef(false);
 
   // El foco sigue al cambio de escena: al botón de volver al entrar en el
-  // mueble, y otra vez a «Step back» al salir.
-  useEffect(() => {
+  // mueble (cuando llega: se carga aparte, así que no está en el primer
+  // pintado), y otra vez a «Step back» al salir.
+  const back = useCallback((node: HTMLButtonElement | null): void => {
+    if (node && moved.current) node.focus({ preventScroll: true });
+  }, []);
+  // Y el scroll: el mueble empieza por arriba (no donde estaba «Step back»), y
+  // al volver, «Step back» queda a la vista.
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     if (!moved.current) return;
-    (view === 'bookcase' ? back : stepBack).current?.focus({ preventScroll: true });
+    if (view === 'bookcase') {
+      if (scroller.current) scroller.current.scrollTop = 0;
+      return;
+    }
+    stepBack.current?.scrollIntoView({ block: 'nearest' });
+    stepBack.current?.focus({ preventScroll: true });
   }, [view]);
 
   const show = (next: 'shelf' | 'bookcase'): void => {
@@ -63,7 +74,7 @@ export const Home = (): React.JSX.Element => {
   const emptyLibrary = !isLoading && games.length === 0;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
+    <div ref={scroller} className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
       {emptyLibrary ? (
         <div className="mx-auto w-full max-w-[1600px] animate-screen-in px-7 py-8">
           <LazyLibraryOnboarding />

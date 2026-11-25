@@ -2571,3 +2571,225 @@ test('capturas de Home: la estantería', async () => {
     sandbox.cleanup();
   }
 });
+
+// Home, el mueble entero («Step back»): una biblioteca inventada con unas
+// cincuenta partidas terminadas en ocho años (uno vacío), varias emuladas,
+// algunas con todos los logros y una terminada dos veces. Arte SVG en la caché
+// de imágenes del sandbox, como en la estantería. Capturas a 1600 x 1000 y a
+// 1000 x 700: las baldas, las torres, el Tip y una caja dada la vuelta.
+test('capturas de Home: el mueble entero', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+
+  const now = new Date();
+  const Y = now.getFullYear();
+  const first = [
+    'Glass',
+    'Pocket',
+    'Rain',
+    'Velvet',
+    'Night',
+    'Iron',
+    'Small',
+    'Cardboard',
+    'North',
+    'Echo',
+    'Amber',
+    'Salt',
+    'Blue',
+    'Quiet',
+    'Long',
+    'Paper',
+    'Copper',
+    'Moth',
+    'Harbor',
+    'Signal',
+  ];
+  const second = [
+    'Meridian',
+    'Comet',
+    'Archive',
+    'Ferry',
+    'Bloom',
+    'Hours',
+    'Moon',
+    'Relay',
+    'Basin',
+    'Static',
+    'Road',
+    'Quarry',
+    'Engine',
+    'Summer',
+    'Kites',
+    'Choir',
+    'Lamps',
+    'Garden',
+    'Frame',
+    'Shores',
+  ];
+  const HOURS = [2.5, 11, 6.4, 34, 4.2, 19, 8.8, 58, 1.2, 14, 27, 5.5, 9.5, 42, 3.3];
+  // Cuántas por año, del más antiguo a este: el segundo, vacío.
+  const perYear = [3, 0, 6, 9, 5, 8, 11, 7];
+  const daysThisYear = Math.max(1, (now.getTime() - new Date(Y, 0, 1).getTime()) / 86_400_000 - 1);
+
+  const games: SeedGame[] = [
+    {
+      title: 'Lantern Bay',
+      hltb: { main: 6 },
+      playthroughs: [
+        {
+          events: [{ type: 'started', at: new Date(Y, 0, 1, 12), precision: 'day' }],
+          sessions: [{ at: new Date(now.getTime() - 2 * 86_400_000), hours: 1.2 }],
+        },
+      ],
+    },
+  ];
+  let n = 0;
+  perYear.forEach((count, offset) => {
+    const year = Y - perYear.length + 1 + offset;
+    for (let i = 0; i < count; i++, n++) {
+      const hours = HOURS[n % HOURS.length];
+      const at =
+        year === Y
+          ? new Date(Y, 0, 1 + Math.floor((daysThisYear * (i + 1)) / (count + 1)), 20)
+          : new Date(year, Math.floor((12 * i) / count), 3 + (n % 25), 20);
+      games.push({
+        // Un nombre distinto para cada una: el segundo nombre se corre tres en cada vuelta.
+        title: `${first[n % first.length]} ${second[(n * 7 + Math.floor(n / first.length) * 3) % second.length]}${n % 11 === 5 ? ' II' : ''}`,
+        hltb: { main: Math.max(1, Math.round(hours * (0.8 + (n % 5) * 0.12))) },
+        ...(n % 9 === 4 ? { achievements: { total: 24, unlocked: 24 } } : {}),
+        playthroughs: [
+          {
+            platform: n % 7 === 3 ? 'Emulated' : undefined,
+            manualHours: hours,
+            events: [{ type: 'completed', at, precision: 'datetime' }],
+          },
+        ],
+      });
+    }
+  });
+  // Uno terminado dos veces, con años de por medio.
+  games.push({
+    title: 'Second Wind',
+    hltb: { main: 16 },
+    playthroughs: [
+      {
+        manualHours: 18,
+        events: [{ type: 'completed', at: new Date(Y - 5, 4, 12, 20), precision: 'datetime' }],
+      },
+      {
+        manualHours: 15,
+        events: [{ type: 'completed', at: new Date(Y - 1, 9, 20, 20), precision: 'datetime' }],
+      },
+    ],
+  });
+
+  const sandbox = await createSandbox({ games });
+  const svgArt = (title: string, hue: number): string =>
+    [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="264" height="374" viewBox="0 0 264 374">',
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 40%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 40% 13%)"/></linearGradient></defs>`,
+      '<rect width="264" height="374" fill="url(#g)"/>',
+      ...Array.from(
+        { length: 6 },
+        (_, ring) =>
+          `<circle cx="164" cy="157" r="${18 + ring * 22}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"/>`,
+      ),
+      `<text x="21" y="67" font-family="Impact, 'Arial Narrow', sans-serif" font-size="40" fill="rgba(255,240,220,.92)">${title}</text>`,
+      '</svg>',
+    ].join('');
+  const artUrls = games.map((game, index) => {
+    const slug = game.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const url = `https://images.example.invalid/shots/covers/bookcase-${slug}.svg`;
+    const dir = join(sandbox.userDataDir, 'covers');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${createHash('sha256').update(url).digest('hex')}.svg`),
+      svgArt(game.title.split(' ')[0].toUpperCase(), (index * 47) % 360),
+    );
+    return { title: game.title, coverUrl: url };
+  });
+
+  const app = await _electron.launch({
+    args: [join(process.cwd(), 'out', 'main', 'index.js')],
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      AFTERPLAY_E2E_USER_DATA: sandbox.userDataDir,
+      DATABASE_URL: '',
+      DATABASE_AUTH_TOKEN: '',
+    },
+  });
+  try {
+    let window = app.windows().find((page) => page.url().includes('index.html'));
+    while (!window) {
+      const page = await app.waitForEvent('window', { timeout: 60_000 });
+      if (page.url().includes('index.html')) window = page;
+    }
+    await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+    for (const { title, coverUrl } of artUrls) {
+      await window.evaluate(({ id, patch }) => globalThis.api.games.update(id as never, patch), {
+        id: gameIdOf(sandbox, title),
+        patch: { coverUrl },
+      });
+    }
+    await window.reload();
+    await window.waitForLoadState('domcontentloaded');
+    await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
+
+    const sizes: [string, number, number][] = [
+      ['1600', 1600, 1000],
+      ['1000', 1000, 700],
+    ];
+    const scrollTo = (where: 'top' | 'bottom'): Promise<void> =>
+      window.evaluate((edge) => {
+        const scroller = document.querySelector('[data-bookcase]')?.parentElement;
+        if (scroller) scroller.scrollTop = edge === 'top' ? 0 : scroller.scrollHeight;
+      }, where);
+    for (const [size, width, height] of sizes) {
+      await app.evaluate(
+        ({ BrowserWindow }, target) => {
+          for (const w of BrowserWindow.getAllWindows()) {
+            if (w.isVisible()) w.setContentSize(target.width, target.height);
+          }
+        },
+        { width, height },
+      );
+      await goTo(window, '/games');
+      await goTo(window, '/home');
+      await window.locator('[data-step-back]').click();
+      await window.locator('[data-cases] [data-book]').first().waitFor();
+      await window.waitForTimeout(2200);
+      await window.screenshot({ path: join(OUT, `home-bookcase-${size}-shelves.png`) });
+      if (size === '1000') {
+        await scrollTo('bottom');
+        await window.waitForTimeout(400);
+        await window.screenshot({ path: join(OUT, `home-bookcase-${size}-shelves-lower.png`) });
+      }
+
+      // El Tip y la caja dada la vuelta: la segunda vez de «Second Wind».
+      const twice = window.locator('[data-cases] [aria-label^="Second Wind, finished"]').nth(1);
+      await twice.scrollIntoViewIfNeeded();
+      await twice.hover();
+      await window.waitForTimeout(900);
+      if (size === '1600') {
+        await window.screenshot({ path: join(OUT, `home-bookcase-${size}-tip.png`) });
+      }
+      await twice.click();
+      await window.getByRole('dialog').waitFor();
+      await window.waitForTimeout(600);
+      await window.screenshot({ path: join(OUT, `home-bookcase-${size}-box.png`) });
+      await window.keyboard.press('Escape');
+      await window.waitForTimeout(400);
+
+      await window.getByRole('radio', { name: 'In towers' }).click();
+      await scrollTo('top');
+      await window.waitForTimeout(2200);
+      await window.screenshot({ path: join(OUT, `home-bookcase-${size}-towers.png`) });
+      await window.getByRole('radio', { name: 'On the shelves' }).click();
+    }
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
