@@ -245,8 +245,6 @@ export type ShelfPile = {
   slabs: ShelfSlab[];
   /** Los de duración conocida: cuántos, horas tuyas y semanas a `weekHours`. */
   total: { timed: number; hours: number; weeks: number | null };
-  /** El resto del Plan (no fijado): cuántos, los que ya salieron con duración y sus horas. */
-  rest: { games: number; timed: number; hours: number; weeks: number | null };
 };
 
 export type ShelfParcel = {
@@ -723,24 +721,10 @@ const pileOf = (input: ShelfInput, pace: ShelfPace): ShelfPile => {
     });
   }
 
-  const rest = input.planned.filter((game) => game.pinnedAt === null);
-  const restTimed = rest.filter(
-    (game) => usualOf(game.hltbMain, game.endless) !== null && !isUnreleased(game.release, today),
-  );
-  const restHours = restTimed.reduce(
-    (sum, game) => sum + (game.hltbMain as number) * pace.ratio,
-    0,
-  );
   const timed = slabs.filter((slab) => slab.kind === 'timed');
   return {
     slabs,
     total: { timed: timed.length, hours: depth, weeks: weeksOf(depth) },
-    rest: {
-      games: rest.length,
-      timed: restTimed.length,
-      hours: restHours,
-      weeks: weeksOf(restHours),
-    },
   };
 };
 
