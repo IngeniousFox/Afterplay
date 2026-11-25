@@ -1,8 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { Shelf, ShelfHand } from '../../../../../shared/domain/home/shelf';
-import { useHomeDustCleared } from '../../../hooks/settings';
-import { dustKeyOf, idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
+import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
 import { FloorBay } from './FloorBay';
 import { HandsBay } from './HandsBay';
 import { Board, Label } from './parts';
@@ -15,8 +14,8 @@ import { num } from './words';
 import { StepBack, YearRow } from './YearRow';
 
 // LA ESTANTERÍA: el mueble junto a la pantalla, visto de frente. Tres baldas a
-// la izquierda (en tus manos, bajo la lámpara; lo terminado este año junto a
-// lo que coge polvo; el suelo junto a la puerta) y la pila a toda altura a la
+// la izquierda (en tus manos, bajo la lámpara; lo terminado este año; el
+// suelo junto a la puerta) y la pila a toda altura a la
 // derecha. Por debajo de ~1220 px de ancho, una sola columna.
 //
 // Aquí vive lo que une las piezas: el juego de delante, el diálogo de «dar la
@@ -35,7 +34,7 @@ const StartConfirm = lazy(() => import('./StartConfirm'));
 
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
-const DRAGGABLE: ReadonlySet<ShelfPlace> = new Set(['pile', 'door', 'order', 'hands', 'dust']);
+const DRAGGABLE: ReadonlySet<ShelfPlace> = new Set(['pile', 'door', 'order', 'hands']);
 
 const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
   const all: ShelfPiece[] = [
@@ -44,14 +43,13 @@ const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
     ...shelf.pile.slabs.map((item, index) => ({ place: 'pile' as const, item, index })),
     ...shelf.door.map((item) => ({ place: 'door' as const, item })),
     ...shelf.order.map((item) => ({ place: 'order' as const, item })),
-    ...shelf.dust.map((item) => ({ place: 'dust' as const, item })),
     ...shelf.finished.spines.map((item) => ({ place: 'shelf' as const, item })),
   ];
   return new Map(all.map((piece) => [keyOfPiece(piece), piece]));
 };
 
 export const ShelfScene = ({
-  shelf: raw,
+  shelf,
   onStepBack,
   stepBackRef,
 }: {
@@ -59,13 +57,6 @@ export const ShelfScene = ({
   onStepBack: () => void;
   stepBackRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element => {
-  // Lo que se sacó del rincón con «Leave it for good» ya no está en el polvo.
-  const { data: cleared } = useHomeDustCleared();
-  const shelf = useMemo<Shelf>(() => {
-    if (!cleared?.length) return raw;
-    const gone = new Set(cleared);
-    return { ...raw, dust: raw.dust.filter((d) => !gone.has(dustKeyOf(d.id, d.setDownDay))) };
-  }, [raw, cleared]);
   const pieces = useMemo(() => piecesOf(shelf), [shelf]);
 
   // El juego de delante: el que se trajo delante (si sigue en tus manos), y si
@@ -239,7 +230,7 @@ export const ShelfScene = ({
             />
           </div>
           <div className="order-4 min-w-0 @min-[1220px]:col-start-1 @min-[1220px]:row-start-3 [&>div]:h-full">
-            <YearRow finished={finished} dust={shelf.dust} handlers={handlers} />
+            <YearRow finished={finished} handlers={handlers} />
           </div>
           <Board className="order-5 @min-[1220px]:col-start-1 @min-[1220px]:row-start-4">
             <span className="flex flex-wrap items-center gap-2">
@@ -250,20 +241,13 @@ export const ShelfScene = ({
               </Label>
               <StepBack ref={stepBackRef} years={shelf.years} onClick={onStepBack} />
             </span>
-            <Label sub="left near the end">Gathering dust</Label>
           </Board>
           <div className="order-6 min-w-0 @min-[1220px]:col-start-1 @min-[1220px]:row-start-5 [&>div]:h-full">
-            <FloorBay
-              door={shelf.door}
-              order={shelf.order}
-              dropped={shelf.droppedThisYear}
-              handlers={handlers}
-            />
+            <FloorBay door={shelf.door} order={shelf.order} handlers={handlers} />
           </div>
           <Board className="order-7 @min-[1220px]:col-start-1 @min-[1220px]:row-start-6">
             <Label sub="out, not on the pile yet">At the door</Label>
             <Label>On order</Label>
-            <Label>Dropped in {year}</Label>
           </Board>
           <div
             aria-hidden

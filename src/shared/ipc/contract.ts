@@ -354,8 +354,6 @@ export const contract = {
   'settings:setRecapVoice': invoke(z.tuple([recapVoice]), type<void>()),
   'settings:getLibraryCoverSize': invoke(none, type<number>()),
   'settings:setLibraryCoverSize': invoke(z.tuple([z.number().finite()]), type<void>()),
-  'settings:getHomeDustCleared': invoke(none, type<string[]>()),
-  'settings:setHomeDustCleared': invoke(z.tuple([z.array(text).max(1000)]), type<void>()),
   'settings:getAmbientIdleMinutes': invoke(none, type<number>()),
   'settings:setAmbientIdleMinutes': invoke(z.tuple([z.number()]), type<void>()),
   'settings:getOverlayEnabled': invoke(none, type<boolean>()),

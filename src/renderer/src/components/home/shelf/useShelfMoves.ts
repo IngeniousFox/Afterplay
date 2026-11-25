@@ -12,7 +12,6 @@ import {
 } from '../../../hooks/games';
 import { useCreateIteration, useDeleteIteration } from '../../../hooks/iterations';
 import { queryKeys } from '../../../hooks/queryKeys';
-import { useHomeDustCleared, useSetHomeDustCleared } from '../../../hooks/settings';
 import { useAddStateEvent, useDeleteStateEvent } from '../../../hooks/stateEvents';
 import type { ShelfPiece, ShelfVerb } from './piece';
 
@@ -21,7 +20,7 @@ import type { ShelfPiece, ShelfVerb } from './piece';
 //
 //   · empezar (pila o puerta → manos): promocionar el planeado y dejarlo en
 //     Playing, como «Start playing» del Plan más «Save status» de la ficha;
-//   · terminar, dejar, retomar, abandonar: `applyStatusChange`, el flujo de
+//   · terminar y dejar: `applyStatusChange`, el flujo de
 //     «Save status» (lib/statusChange.ts);
 //   · fijar, reordenar, quitar de la pila: `useSetPlanPinned` y
 //     `useReorderUpNext`, los del Plan.
@@ -44,7 +43,6 @@ export type MoveRequest = {
 /** Lo que un movimiento necesita: el estado de la estantería y las mutaciones. */
 export type MoveContext = {
   shelf: Shelf;
-  cleared: readonly string[];
   bringToFront: (gameId: string | null) => void;
   fetchDetail: (id: GameId) => Promise<GameDetail | null>;
   setPinned: ReturnType<typeof useSetPlanPinned>;
@@ -55,7 +53,6 @@ export type MoveContext = {
   deleteIteration: ReturnType<typeof useDeleteIteration>;
   addStateEvent: ReturnType<typeof useAddStateEvent>;
   deleteStateEvent: ReturnType<typeof useDeleteStateEvent>;
-  setCleared: ReturnType<typeof useSetHomeDustCleared>;
 };
 
 export const useShelfMoves = ({
@@ -68,10 +65,8 @@ export const useShelfMoves = ({
   bringToFront: (gameId: string | null) => void;
 }): { run: (request: MoveRequest) => Promise<void>; busy: boolean } => {
   const queryClient = useQueryClient();
-  const { data: cleared = [] } = useHomeDustCleared();
   const context: MoveContext = {
     shelf,
-    cleared,
     bringToFront,
     fetchDetail: (id) =>
       queryClient.fetchQuery({
@@ -87,7 +82,6 @@ export const useShelfMoves = ({
     deleteIteration: useDeleteIteration(),
     addStateEvent: useAddStateEvent(),
     deleteStateEvent: useDeleteStateEvent(),
-    setCleared: useSetHomeDustCleared(),
   };
   const [busy, setBusy] = useState(false);
   const running = useRef(false);

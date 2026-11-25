@@ -6,13 +6,13 @@
 //
 // Tres reglas la atraviesan:
 //   1. El sitio es el estado: en tus manos, enchufado, en la pila, en la
-//      puerta, encargado, en la balda de terminados o cogiendo polvo. Cada
-//      juego está en UN sitio (las baldas cuentan partidas, no juegos: ver
-//      `finished`).
+//      puerta, encargado o en la balda de terminados. Cada juego está en UN
+//      sitio (las baldas cuentan partidas, no juegos: ver `finished`). Lo
+//      dejado o abandonado no sale en Home.
 //   2. El grosor es tu tiempo, con una sola escala (`SHELF_PX_PER_HOUR`). En
 //      la pila, la duración habitual (HowLongToBeat main) estirada a tu ritmo
-//      (`pace.ratio`); en la balda y en el polvo, las horas de verdad. La
-//      duración se enseña y nunca filtra ni recomienda.
+//      (`pace.ratio`); en la balda, las horas de verdad. La duración se enseña
+//      y nunca filtra ni recomienda.
 //   3. La luz es la atención: lo tocado hace poco brilla, lo que lleva más de
 //      60 días sin tocar en tus manos se apaga (`cold`).
 //
@@ -74,13 +74,6 @@ export const DOOR_MAX = 8;
 /** Encargados: sale (con día) en los próximos 90 días, 4 como mucho. */
 export const ORDER_WINDOW_DAYS = 90;
 export const ORDER_MAX = 4;
-
-/** Cogiendo polvo: cerca del final y dejado hace medio año como mucho. */
-export const DUST_MIN_SHARE = 0.8;
-export const DUST_NEAR_HOURS = 3;
-export const DUST_MAX_OVER = 0.1;
-export const DUST_WINDOW_DAYS = 183;
-export const DUST_MAX = 3;
 
 /** Mínimo de juegos en un grupo para decir un porcentaje en la caja. */
 export const ODDS_MIN_GROUP = C7_MIN_BAND;
@@ -309,22 +302,6 @@ export type ShelfYear = {
   hours: number;
 };
 
-export type ShelfDust = {
-  id: string;
-  title: string;
-  coverUrl: string | null;
-  heroUrl: string | null;
-  hours: number;
-  hltb: number;
-  /** Lo que faltaba para los créditos habituales (0 si ya los pasaste). */
-  missing: number;
-  /** Medianoche local del día en que se dejó. */
-  setDownDay: Ms;
-  daysAgo: number;
-  dropped: boolean;
-  canLaunch: boolean;
-};
-
 export type Shelf = {
   now: Ms;
   pace: ShelfPace;
@@ -340,8 +317,6 @@ export type Shelf = {
    * datos que `finished`, para que Home no necesite la consulta del mueble.
    */
   years: ShelfYear[];
-  dust: ShelfDust[];
-  droppedThisYear: number;
   footer: HomeFooter;
   /** Lo que hace falta para `finishOdds`, calculado una vez. */
   odds: FinishTable;
@@ -873,42 +848,6 @@ const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
   return years;
 };
 
-const dustOf = (
-  input: ShelfInput,
-  eventsByGame: Map<string, ShelfEvent[]>,
-  used: Set<string>,
-): ShelfDust[] => {
-  const dust: ShelfDust[] = [];
-  for (const game of input.games) {
-    if (used.has(game.id) || game.endless) continue;
-    if (game.status !== 'dropped' && game.status !== 'resting') continue;
-    const hltb = usualOf(game.hltbMain, false);
-    const hours = game.totalHours;
-    if (hltb === null || hours <= 0) continue;
-    const near = hours >= DUST_MIN_SHARE * hltb || hltb - hours <= DUST_NEAR_HOURS;
-    if (!near || hours >= hltb * (1 + DUST_MAX_OVER)) continue;
-    const last = latestReal((eventsByGame.get(game.id) ?? []).filter(isDated));
-    if (!last) continue;
-    const daysAgo = calendarDays(last.at, input.now);
-    if (daysAgo > DUST_WINDOW_DAYS) continue;
-    dust.push({
-      id: game.id,
-      title: game.title,
-      coverUrl: game.coverUrl,
-      heroUrl: game.heroUrl,
-      hours,
-      hltb,
-      missing: Math.max(0, hltb - hours),
-      setDownDay: localDay(last.at),
-      daysAgo,
-      dropped: game.status === 'dropped',
-      canLaunch: game.canLaunch,
-    });
-  }
-  dust.sort((a, b) => a.daysAgo - b.daysAgo || byTitle(a, b));
-  return dust.slice(0, DUST_MAX);
-};
-
 // ── Todo junto ──────────────────────────────────────────────────────────────
 
 export const buildShelf = (input: ShelfInput): Shelf => {
@@ -937,7 +876,9 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   // Enchufados.
   const plugged: ShelfCartridge[] = [];
   for (const game of input.games) {
-    if (!game.endless || used.has(game.id)) continue;
+    // Un infinito en `resting` es su estado normal (así nace) y se enchufa;
+    // uno abandonado (`dropped`) no sale en Home.
+    if (!game.endless || game.status === 'dropped' || used.has(game.id)) continue;
     const gameSessions = (sessions.get(game.id) ?? []).filter((session) => !session.manual);
     const last = gameSessions.reduce<Ms | null>(
       (latest, session) =>
@@ -963,29 +904,14 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   }
   plugged.sort((a, b) => b.lastSessionAt - a.lastSessionAt || byTitle(a, b));
   const pluggedShown = plugged.slice(0, PLUGGED_MAX);
-  for (const cartridge of pluggedShown) used.add(cartridge.id);
-
-  // Cogiendo polvo.
-  const dust = dustOf(input, eventsByGame, used);
 
   // La pila, la puerta y lo encargado (todo del Plan, que no es la biblioteca).
   const pile = pileOf(input, pace);
   const { door, order } = doorAndOrderOf(input, pace);
 
-  // La balda del año y los abandonos del año.
+  // La balda del año.
   const completions = completionsOf(playthroughs, gamesById);
   const finished = finishedOf(input, completions);
-  const year = new Date(now).getFullYear();
-  const yearFrom = new Date(year, 0, 1).getTime();
-  const yearTo = new Date(year + 1, 0, 1).getTime();
-  const droppedThisYear = new Set(
-    input.events
-      .filter(
-        (event) =>
-          event.type === 'dropped' && isDated(event) && event.at >= yearFrom && event.at < yearTo,
-      )
-      .map((event) => event.playthroughId),
-  ).size;
 
   // La probabilidad: un juego terminado es Beaten o tiene alguna partida con `completed`.
   const completedGames = new Set(
@@ -1010,8 +936,6 @@ export const buildShelf = (input: ShelfInput): Shelf => {
     order,
     finished,
     years: yearsOf(now, completions),
-    dust,
-    droppedThisYear,
     footer: footerOf(input.sessions, input.unlocks, now),
     odds,
   };

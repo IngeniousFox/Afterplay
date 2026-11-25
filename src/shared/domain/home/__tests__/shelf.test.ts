@@ -1,9 +1,9 @@
 // QUÉ BLINDA: las reglas de la estantería de Home. El ritmo (ratio, tarde y
 // horas por semana) con y sin muestra; el orden, el «apagado» y las notas de lo
-// que tienes en las manos; las ventanas de los enchufados, la puerta, lo
-// encargado y el polvo, justo dentro y justo fuera; la pila en el orden de Up
-// next con sus acumulados; la balda del año con las horas de cada partida; que
-// ningún juego salga en dos sitios; y la probabilidad de la caja.
+// que tienes en las manos; las ventanas de los enchufados, la puerta y lo
+// encargado, justo dentro y justo fuera; la pila en el orden de Up next con sus
+// acumulados; la balda del año con las horas de cada partida; que ningún juego
+// salga en dos sitios ni lo dejado en ninguno; y la probabilidad de la caja.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: todo es real; `buildShelf` es pura y recibe
 // `now`. Las fechas se construyen en hora LOCAL (como las calcula la app), así
@@ -559,80 +559,36 @@ describe('buildShelf: la balda del año', () => {
   it('sin nada terminado no hay años', () => {
     assert.deepEqual(buildShelf(input({})).years, []);
   });
-
-  it('los abandonos del año, uno por partida', () => {
-    const events = [
-      event('a', 'dropped', at(1, 20, 0, 2)),
-      event('a', 'dropped', at(5, 20, 0, 2)),
-      event('b', 'dropped', at(1, 20, 0, 2), { playthroughId: 'b:2' }),
-      event('c', 'dropped', at(31, 20, 0, 11, 2025)),
-      event('d', 'dropped', at(1, 20, 0, 2), { precision: 'unknown' }),
-    ];
-    assert.equal(buildShelf(input({ events })).droppedThisYear, 2);
-  });
 });
 
-describe('buildShelf: cogiendo polvo', () => {
-  const dusty = (id: string, hours: number, patch: Partial<ShelfGame> = {}): ShelfGame =>
-    game({ id, status: 'dropped', hltbMain: 20, totalHours: hours, ...patch });
-
-  it('cerca del final: desde el 80 % o a 3 h, y por debajo del 110 %', () => {
+describe('buildShelf: lo dejado no sale', () => {
+  it('un juego dejado o abandonado, aunque esté a punto de acabar, no está en ningún sitio', () => {
     const games = [
-      dusty('eighty', 16),
-      dusty('below', 15.9),
-      dusty('threeLeft', 2, { hltbMain: 5 }),
-      dusty('more', 1.9, { hltbMain: 5 }),
-      dusty('over', 22),
-      dusty('justUnder', 21.9),
+      game({ id: 'dropped', status: 'dropped', hltbMain: 20, totalHours: 18 }),
+      game({ id: 'resting', status: 'resting', hltbMain: 20, totalHours: 19 }),
+      game({ id: 'droppedEndless', status: 'dropped', endless: true, totalHours: 40 }),
     ];
-    const events = games.map((item) => event(item.id, 'dropped', daysAgo(10)));
-    assert.deepEqual(ids(buildShelf(input({ games, events })).dust).sort(), [
-      'eighty',
-      'justUnder',
-      'threeLeft',
-    ]);
-  });
-
-  it('dejado hace 183 días entra y 184 no; el más reciente delante, 3 como mucho', () => {
-    const games = [
-      dusty('a183', 18),
-      dusty('a184', 18),
-      dusty('resting', 18, { status: 'resting' }),
-      dusty('onhold', 18, { status: 'on_hold' }),
-      dusty('endless', 18, { endless: true }),
-      dusty('a10', 18),
-      dusty('a20', 18),
+    const shelf = buildShelf(
+      input({
+        games,
+        sessions: games.map((item) => session(item.id, daysAgo(2), 60)),
+        events: [
+          event('dropped', 'dropped', daysAgo(3)),
+          event('resting', 'resting', daysAgo(3)),
+          event('droppedEndless', 'dropped', daysAgo(1)),
+        ],
+      }),
+    );
+    const places = [
+      ...ids(shelf.hands),
+      ...ids(shelf.plugged),
+      ...ids(shelf.pile.slabs),
+      ...ids(shelf.door),
+      ...ids(shelf.order),
+      ...shelf.finished.spines.map((spine) => spine.gameId),
     ];
-    const age: Record<string, number> = {
-      a183: 183,
-      a184: 184,
-      resting: 5,
-      onhold: 1,
-      endless: 1,
-      a10: 10,
-      a20: 20,
-    };
-    const events = games.map((item) =>
-      event(
-        item.id,
-        item.status === 'resting' ? 'resting' : 'dropped',
-        daysAgo(age[item.id] as number),
-      ),
-    );
-    const dust = buildShelf(input({ games, events })).dust;
-    assert.deepEqual(ids(dust), ['resting', 'a10', 'a20']);
-    assert.deepEqual(
-      dust.map((item) => [item.dropped, item.missing, item.daysAgo]),
-      [
-        [false, 2, 5],
-        [true, 2, 10],
-        [true, 2, 20],
-      ],
-    );
-    const all = buildShelf(
-      input({ games: games.filter((item) => ['a183', 'a184'].includes(item.id)), events }),
-    ).dust;
-    assert.deepEqual(ids(all), ['a183']);
+    assert.deepEqual(places, []);
+    assert.equal(Object.hasOwn(shelf, 'dust'), false);
   });
 });
 
@@ -641,7 +597,6 @@ describe('buildShelf: un sitio por juego', () => {
     const games = [
       game({ id: 'hand', lastPlayedAt: daysAgo(1), hltbMain: 10, totalHours: 9 }),
       game({ id: 'plug', endless: true, status: 'playing' }),
-      game({ id: 'dust', status: 'dropped', hltbMain: 10, totalHours: 9 }),
     ];
     const ahead = (days: number): number => new Date(2026, 10, 25 + days).getTime();
     const plan = [
@@ -659,7 +614,6 @@ describe('buildShelf: un sitio por juego', () => {
         games,
         planned: plan,
         sessions: [session('plug', daysAgo(1), 60), session('hand', daysAgo(1), 60)],
-        events: [event('dust', 'dropped', daysAgo(3))],
       }),
     );
     const places = [
@@ -668,9 +622,8 @@ describe('buildShelf: un sitio por juego', () => {
       ...ids(shelf.pile.slabs),
       ...ids(shelf.door),
       ...ids(shelf.order),
-      ...ids(shelf.dust),
     ];
-    assert.deepEqual(places, ['hand', 'plug', 'pile', 'door', 'order', 'dust']);
+    assert.deepEqual(places, ['hand', 'plug', 'pile', 'door', 'order']);
     assert.equal(new Set(places).size, places.length);
   });
 
