@@ -126,8 +126,10 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
       playthroughId: playthroughs.id,
       gameId: playthroughs.gameId,
       hours: playthroughs.manualHours,
+      endless: games.endless,
     })
     .from(playthroughs)
+    .innerJoin(games, eq(games.id, playthroughs.gameId))
     .where(and(livePlaythrough(), isNotNull(playthroughs.manualHours)))
     .orderBy(asc(playthroughs.syncCreated), asc(playthroughs.id))
     .all();
@@ -167,12 +169,16 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
       hours,
       // Regla 'datePrecision': las anclas de alta y promoción no hacen falta
       // (solo las usaba la heurística 1.x), por eso van `undefined`.
-      anchor: manualHoursAnchor(
-        eventsByPlaythrough.get(row.playthroughId) ?? [],
-        undefined,
-        undefined,
-        'datePrecision',
-      ),
+      // Y las de un juego infinito no tienen ancla nunca (ver deriveLibrary):
+      // sin final, ninguna fecha dice de qué mes son.
+      anchor: row.endless
+        ? null
+        : manualHoursAnchor(
+            eventsByPlaythrough.get(row.playthroughId) ?? [],
+            undefined,
+            undefined,
+            'datePrecision',
+          ),
     });
     manualHoursByGame.set(row.gameId, (manualHoursByGame.get(row.gameId) ?? 0) + hours);
   }

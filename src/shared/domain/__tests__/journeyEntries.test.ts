@@ -113,9 +113,11 @@ describe('buildEntries', () => {
       },
     }));
     const entries = buildEntries(games, countedSessions, countedEvents);
+    // 66 h por juego, de las que 6 son a mano. En los 60 infinitos esas 6 h no
+    // caen en ningún mes; en los otros 60 siguen en su partida.
     assert.equal(
       entries.reduce((sum, item) => sum + item.hours, 0),
-      120 * 66,
+      60 * 66 + 60 * 60,
     );
     // El algoritmo anterior leía gameId > 450.000 veces. Este tope escala
     // con filas de entrada, sin depender de los ms de la máquina de CI.
@@ -143,7 +145,8 @@ describe('buildEntries', () => {
     assert.equal(grouped.get(2024)?.get(2)?.[0], result);
   });
 
-  it('atribuye horas de endless al evento válido de SU vuelta, sin mezclar juegos', () => {
+  // Hasta el 2026-11-25 cada bloque a mano se colgaba del evento de su vuelta.
+  it('las horas a mano de un endless no caen en ningún mes; sus etapas siguen saliendo', () => {
     const game = baseGame({
       endless: true,
       totalHours: 7,
@@ -162,8 +165,8 @@ describe('buildEntries', () => {
     assert.deepEqual(
       entries.filter((item) => item.gameId === '1').map((item) => [item.key, item.hours]),
       [
-        ['endless:1:2024-7', 4],
-        ['endless:1:2023-4', 3],
+        ['endless:1:2024-7', 0],
+        ['endless:1:2023-4', 0],
       ],
     );
   });

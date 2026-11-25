@@ -49,6 +49,10 @@ export type LibraryGameRow<Id extends EntityIdLike = EntityId> = {
   id: GameId<Id>;
   addedAt: Date;
   promotedAt: Date | null;
+  // Juego infinito (sin final). Sus horas a mano no son de ningún año: ver
+  // la regla junto a manualHoursAnchor, abajo. Opcional: quien no lo sepa
+  // (la lectura 1.x) se queda con la regla de las fechas.
+  endless?: boolean | null;
 };
 
 // Una fila por playthrough, con sus sesiones YA AGREGADAS (iterationSessionTotals):
@@ -202,13 +206,22 @@ export const deriveLibrary = <Id extends EntityIdLike>(input: {
     // playthrough y, si no, su principio), con el artefacto del alta y el del
     // promote descartados. Sin fecha en el log, `year` es null: esas horas no
     // son de ningún año y solo cuentan en All time.
+    //
+    // Y EN UN JUEGO INFINITO, NUNCA TIENEN AÑO (2026-11-25). "Las horas van
+    // al año en que lo terminaste" vale para un juego con final; un infinito
+    // no lo tiene: 'resting' es una pausa y las horas se han ido sumando
+    // durante años. Con datos reales, 386 h de toda la vida caían en el año
+    // del último 'resting', y 21 partidas así inflaban un solo año en más de
+    // mil horas. Ninguna fecha suelta puede decir de qué año son.
     if (row.manualTotalPlayed !== null) {
-      const anchor = manualHoursAnchor(
-        eventsByIteration.get(row.id) ?? [],
-        game?.addedAt,
-        game?.promotedAt,
-        paperwork,
-      );
+      const anchor = game?.endless
+        ? null
+        : manualHoursAnchor(
+            eventsByIteration.get(row.id) ?? [],
+            game?.addedAt,
+            game?.promotedAt,
+            paperwork,
+          );
       summary.manualIterations.push({
         iterationId: row.id,
         hours: row.manualTotalPlayed,

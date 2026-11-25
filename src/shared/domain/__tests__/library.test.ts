@@ -197,6 +197,26 @@ describe('el año de las horas manuales', () => {
     ]);
   });
 
+  // El caso real: 386 h de toda la vida en un juego sin final, con sus
+  // 'resting' y 'started' de este año. Ninguna fecha dice de qué año son.
+  it('en un juego infinito las horas a mano no tienen año, por muchas fechas que tenga', () => {
+    const rows = (endless: boolean): (number | null)[] =>
+      derive({
+        games: [{ ...game('1'), endless }],
+        iterations: [iteration('1', '1', { manualTotalPlayed: 386 })],
+        stateEvents: [
+          event('1', '1', 'resting', '2026-01-24T12:00:00Z'),
+          event('1', '1', 'started', '2026-10-02T12:00:00Z'),
+          event('1', '1', 'resting', '2026-11-13T12:00:00Z'),
+        ],
+      })
+        .get('1')!
+        .manualIterations.map((manual) => manual.year);
+    assert.deepEqual(rows(true), [null]);
+    // Con final posible, la regla de siempre: el último fin.
+    assert.deepEqual(rows(false), [2026]);
+  });
+
   it('el artefacto del alta no fecha unas horas: sin otra pista, solo cuentan en All Time', () => {
     const [manual] = derive({
       games: [game('1')],

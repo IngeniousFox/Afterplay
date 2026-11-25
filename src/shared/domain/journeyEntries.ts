@@ -9,7 +9,7 @@ import type {
   SessionWithGame,
   StateEventSummary,
 } from '../types';
-import { isAddedAtArtifact, latestRealStateEvent, manualHoursAnchor } from '../playthroughState';
+import { isAddedAtArtifact, latestRealStateEvent } from '../playthroughState';
 import type { GameId, IterationId } from '../entityIds';
 
 export type JourneySession = Pick<
@@ -303,18 +303,13 @@ export const buildEntries = (
 
   // Un endless no tiene vueltas discretas, pero sí etapas en el viaje: si se
   // jugó en marzo y octubre aparece en ambos meses. Cada entrada contiene
-  // solo las sesiones y horas de ese mes; juntas vuelven a sumar exactamente
-  // el total canónico del juego.
+  // solo las sesiones y horas MEDIDAS de ese mes. Las horas a mano de un
+  // infinito no son de ningún mes (ver más abajo), así que las entradas ya no
+  // suman el total del juego cuando las tiene.
   for (const game of games) {
     if (!game.endless) continue;
     const gameSessions = sessionsByGame.get(game.id) ?? [];
     const gameEvents = meaningfulEvents(eventsByGame.get(game.id) ?? [], game);
-    const meaningfulByIteration = new Map<IterationId, StateEventSummary[]>();
-    for (const event of gameEvents) {
-      const iterationEvents = meaningfulByIteration.get(event.iterationId) ?? [];
-      iterationEvents.push(event);
-      meaningfulByIteration.set(event.iterationId, iterationEvents);
-    }
     const monthBuckets = new Map<string, JourneyMonthBucket>();
     const getMonthBucket = (at: Date): JourneyMonthBucket => {
       const key = `${at.getFullYear()}-${at.getMonth()}`;
@@ -331,25 +326,15 @@ export const buildEntries = (
     for (const session of gameSessions) getMonthBucket(session.startedAt).sessions.push(session);
     for (const event of gameEvents) getMonthBucket(event.occurredAt).events.push(event);
 
-    // Las horas manuales no tienen fecha, así que se cuelgan del log de su
-    // playthrough con la misma regla que usa getGames para atribuirles año
-    // (manualHoursAnchor) y, si no, a mitad del año que Stats les asignó.
-    //
-    // Si no hay NINGUNA fecha, no son de ningún mes (2026-11-25). Antes caían
-    // a "lo último que se sepa del juego", y un juego de toda la vida dado de
-    // alta sin fechas volcaba sus cientos de horas en el mes de su última
-    // sesión. Se cuentan aparte para no colarlas tampoco como "resto".
+    // Las horas a mano de un juego infinito no son de ningún mes (2026-11-25,
+    // la misma regla que les quita el año en deriveLibrary): no tiene final,
+    // 'resting' es una pausa y esas horas se han ido sumando durante años.
+    // Antes se colgaban del último estado fechado de su partida y, si no
+    // había, de "lo último que se sepa del juego": un juego de toda la vida
+    // volcaba cientos de horas en un mes. Se cuentan aparte para no colarlas
+    // tampoco como "resto"; siguen en el total del juego y en All time.
     let undatedManualHours = 0;
-    for (const manual of game.manualIterations) {
-      const anchor =
-        manualHoursAnchor(meaningfulByIteration.get(manual.iterationId) ?? []) ??
-        (manual.year === null ? null : new Date(manual.year, 6, 1));
-      if (anchor === null) {
-        undatedManualHours += manual.hours;
-        continue;
-      }
-      getMonthBucket(anchor).manualHours += manual.hours;
-    }
+    for (const manual of game.manualIterations) undatedManualHours += manual.hours;
     // ¿Tiene el juego algún rastro fechado (sesiones, eventos, horas con año)?
     const hasDatedTrace = monthBuckets.size > 0;
 
