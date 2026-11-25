@@ -131,6 +131,8 @@ export const startDrag = (host: DragHost): (() => void) => {
       dy = host.y - rect.top;
       on = true;
       el.style.opacity = '0.25';
+      // Mientras se arrastra, la ciudad no enseña fichas ni coge el ratón.
+      scene.setAttribute('data-dragging', '');
       for (const item of zones()) {
         if (allowed(piece, item.dataset.zone)) item.setAttribute('data-can', '');
       }
@@ -144,9 +146,16 @@ export const startDrag = (host: DragHost): (() => void) => {
         .elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLElement>('[data-zone]') ?? null;
     const next = under ? allowed(piece, under.dataset.zone) : null;
+    // Un sitio puede ser varias piezas (en tus manos: la balda y toda la
+    // ventana; la pila: la torre y la pared de debajo): se encienden juntas.
     if (under !== zone || next !== verb) {
-      zone?.removeAttribute('data-over');
-      if (under && next) under.setAttribute('data-over', '');
+      for (const item of zones()) {
+        if (under && next && item.dataset.zone === under.dataset.zone) {
+          item.setAttribute('data-over', '');
+        } else {
+          item.removeAttribute('data-over');
+        }
+      }
     }
     zone = under;
     verb = next;
@@ -170,6 +179,7 @@ export const startDrag = (host: DragHost): (() => void) => {
     window.removeEventListener('keydown', onKey, true);
     ghost?.remove();
     el.style.opacity = '';
+    scene.removeAttribute('data-dragging');
     for (const item of zones()) {
       item.removeAttribute('data-can');
       item.removeAttribute('data-over');

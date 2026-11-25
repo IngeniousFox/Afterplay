@@ -5,19 +5,25 @@ import { useShelf } from '../components/home/shelf/useShelf';
 import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
 import { useNow } from '../hooks/useNow';
 
-// HOME 2.0: LA ESTANTERÍA (Fósforo). Home es el mueble que tienes junto a la
-// pantalla, visto de frente:
+// HOME 2.0: LA ESTANTERÍA (Fósforo). Home es un cuarto visto de frente: una
+// ventana de pared a pared con, al otro lado del agua, una ciudad hecha con lo
+// que has terminado; en el alféizar, lo que tienes en las manos; debajo, un
+// aparador con lo terminado este año y lo que espera en la puerta; a la
+// derecha, la pila de pie en el suelo.
 //
 //   1. El sitio es el estado: en tus manos, enchufado, en la pila, en la
-//      puerta, en la balda de terminados, cogiendo polvo.
+//      puerta, en la balda de terminados.
 //   2. El grosor es tu tiempo: una sola escala (2.4 px por hora) en toda la
-//      pantalla. La duración se ve; nunca filtra ni recomienda.
-//   3. La luz es la atención: la lámpara cae sobre lo que tocaste hace poco.
+//      pantalla, también en el barrio de delante de la ciudad. La duración se
+//      ve; nunca filtra ni recomienda.
+//   3. La luz es la atención: ventanas encendidas en lo terminado hace poco.
 //
-// Qué hay en cada sitio lo decide `buildShelf` (shared/domain/home/shelf.ts),
-// puro y con tests; la escena (components/home/shelf) lo pinta y mover un
-// juego de sitio es cómo se le cambia el estado. «Step back» cambia la escena
-// por el mueble entero (components/home/bookcase), que se carga aparte.
+// Qué hay en cada sitio lo decide `buildShelf` (shared/domain/home/shelf.ts) y
+// la ciudad, `buildCity` y `layoutCity` (city.ts), puros y con tests; la escena
+// (components/home/shelf) lo pinta y mover un juego de sitio es cómo se le
+// cambia el estado. La ciudad se carga aparte cuando Home ya está pintado.
+// «Step back» cambia la escena por el mueble entero (components/home/bookcase),
+// que también se carga aparte.
 
 const Bookcase = lazy(() => import('../components/home/bookcase/Bookcase'));
 

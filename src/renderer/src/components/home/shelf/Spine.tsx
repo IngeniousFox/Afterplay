@@ -73,12 +73,12 @@ export const Spine = ({
       {kind === 'wide' && (
         <span
           className={cn(
-            'absolute right-2 left-2.25 z-1 text-left text-[12.5px] leading-[1.15] font-semibold',
+            'absolute right-2 left-2.25 z-1 text-left text-[13px] leading-[1.15] font-semibold',
             emulated ? 'bottom-3' : 'bottom-1.75',
           )}
         >
           {title}
-          <em className="mt-0.5 block font-osd text-[17px] leading-none text-phosphor not-italic">
+          <em className="mt-0.75 block font-display text-[17px] leading-none font-bold tracking-[.02em] text-phosphor not-italic">
             {hm(hours)}
           </em>
         </span>
@@ -86,7 +86,7 @@ export const Spine = ({
       {kind === 'vertical' && (
         <span
           className={cn(
-            'absolute left-1/2 z-1 -translate-x-1/2 text-left text-[11px] leading-[1.1] font-semibold [writing-mode:vertical-rl]',
+            'absolute left-1/2 z-1 -translate-x-1/2 text-left text-[12px] leading-[1.1] font-semibold [writing-mode:vertical-rl]',
             emulated ? 'top-4.25 bottom-2.5' : 'top-1.75 bottom-1.25',
             width - 3 >= 24 ? 'whitespace-normal' : 'whitespace-nowrap',
           )}

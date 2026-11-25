@@ -98,7 +98,7 @@ export const describe = (
           `${cap(num(hand.evenings))} evening${hand.evenings === 1 ? '' : 's'} in, the last on ${weekdayDayMonth(hand.lastEvening.day)} for ${hm(hand.lastEvening.seconds / 3600)}.`,
         );
       } else {
-        out.blurb.push(lastEveningLine(hand).text);
+        out.blurb.push(lastEveningLine(hand));
       }
       if (hand.hltb !== null && hand.progress !== null && hand.hours > 0) {
         out.blurb.push(

@@ -81,7 +81,7 @@ const BoxBody = ({ content }: { content: BoxDialogContent }): React.JSX.Element 
           />
         )}
         <div className="flex flex-col gap-3.25 px-5.5 pt-4.5 pb-5">
-          <p className="font-osd text-[19px] leading-none text-phosphor">{content.where}</p>
+          <p className="text-[13.5px] leading-[1.2] font-semibold text-phosphor">{content.where}</p>
           <DialogTitle className="font-display text-[38px] leading-none font-bold text-balance text-bone">
             {content.title}
           </DialogTitle>
@@ -96,7 +96,9 @@ const BoxBody = ({ content }: { content: BoxDialogContent }): React.JSX.Element 
               className="border-l-2 border-[#8a6a37] pl-2.5 text-body whitespace-pre-line text-bone italic"
             >
               {quote.text}{' '}
-              <span className="font-osd text-[17px] text-phosphor not-italic">{quote.day}</span>
+              <span className="ml-1 text-[13.5px] font-semibold text-phosphor not-italic">
+                {quote.day}
+              </span>
             </p>
           ))}
           {content.specs && content.specs.length > 0 && (

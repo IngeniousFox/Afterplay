@@ -6,7 +6,7 @@ import { requestAchievementFlash } from '../../../lib/achievementFlash';
 import { formatHours, pluralize } from '../../../lib/format';
 import { focusRingInset } from '../../shell/controls';
 
-// LA LÍNEA DE ESTADO, al pie del mueble con letra de terminal. En reposo, lo
+// LA LÍNEA DE ESTADO, al pie del mueble. En reposo, lo
 // que antes era el pie de Home (última sesión, dos semanas, racha y último
 // logro, cada uno con su enlace); tras un movimiento o mientras arrastras, lo
 // que ha pasado o lo que pasará al soltar.
@@ -115,7 +115,7 @@ export const StatusLine = ({
   <div
     data-status-line
     aria-live="polite"
-    className="min-h-[34px] flex-none border-t border-line bg-cabinet px-5 pt-1.75 pb-1.25 font-osd text-[19px] leading-[1.15] text-dust"
+    className="min-h-[39px] flex-none border-t border-line bg-cabinet px-5 pt-2.5 pb-2.25 text-[14.5px] leading-[1.3] font-medium text-dust"
   >
     {message ? <p className="text-phosphor">{message}</p> : <FooterLinks footer={footer} />}
   </div>

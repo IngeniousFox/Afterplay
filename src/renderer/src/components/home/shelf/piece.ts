@@ -7,7 +7,7 @@ import type {
   ShelfSlab,
   ShelfSpine,
 } from '../../../../../shared/domain/home/shelf';
-import { dayMonth, daysAgo, forYou, hm, span, usualWord, weekdayDayMonth } from './words';
+import { dayMonth, daysAgo, forYou, hm, shortDay, span, usualWord } from './words';
 
 // UNA PIEZA DEL MUEBLE (un juego en su sitio) y lo poco que se dice de ella sin
 // abrir la caja: la línea de su Tip y las de la página de notas. Lo que dice la
@@ -50,24 +50,19 @@ export const howLong = (hours: number, shelf: Shelf, joiner = ': '): string => {
   return time.startsWith('about ') ? lead : `${lead}${joiner}${time}`;
 };
 
-/** La primera línea de la página de notas y de la caja: la última tarde. */
-export const lastEveningLine = (hand: ShelfHand): { label: string; text: string } => {
+/**
+ * La primera línea de la tira de papel: «Last evening: Fri 13 Nov, 1h 33m», o
+ * lo que se sabe si no hay tardes medidas.
+ */
+export const lastEveningLine = (hand: ShelfHand): string => {
   if (hand.lastEvening) {
-    return {
-      label: 'Your last evening',
-      text: `${weekdayDayMonth(hand.lastEvening.day)}, ${hm(hand.lastEvening.seconds / 3600)}`,
-    };
+    const day = new Date(hand.lastEvening.day).toLocaleDateString('en-GB', { weekday: 'short' });
+    return `Last evening: ${day} ${shortDay(hand.lastEvening.day)}, ${hm(hand.lastEvening.seconds / 3600)}`;
   }
-  if (hand.hours <= 0 && (hand.heldDays ?? 0) <= 1) {
-    return { label: 'No evenings yet', text: 'Just off the pile. The first page is blank.' };
-  }
-  return {
-    label: 'Nothing measured yet',
-    text:
-      hand.heldDays === null
-        ? `${hm(hand.hours)} in it, none of it timed by Afterplay.`
-        : `In your hands for ${hand.heldDays} days.`,
-  };
+  if (hand.hours <= 0 && (hand.heldDays ?? 0) <= 1) return 'Just off the pile. No evenings yet.';
+  return hand.heldDays === null
+    ? `${hm(hand.hours)} in it, none of it timed by Afterplay.`
+    : `Nothing measured here. ${hand.heldDays} days in your hands.`;
 };
 
 /** «62% of the usual 4 hours. About one evening to the credits.» */
@@ -76,7 +71,7 @@ export const progressLine = (hand: ShelfHand, shelf: Shelf): string | null => {
   if (hand.progress < 1) {
     return `${Math.round(hand.progress * 100)}% of the usual ${usualWord(hand.hltb)}. About ${span(hand.toCredits ?? 0, shelf.pace)} to the credits.`;
   }
-  return `${hm(hand.hours - hand.hltb)} past the usual credits at ${usualWord(hand.hltb)}.`;
+  return `${hm(hand.hours - hand.hltb)} past the usual credits, which come at ${usualWord(hand.hltb)}.`;
 };
 
 /** La línea de un Tip: lo que dice un juego cuando lo señalas. */

@@ -10,8 +10,8 @@ export type SpineKind = 'wide' | 'vertical' | 'art';
 
 /**
  * Qué lleva un lomo de `width × height`: horizontal a partir de 64 px; en
- * vertical, solo si el nombre entero cabe (Barlow semibold de 11 px: unos
- * 6 px por letra y 12 px por renglón).
+ * vertical, solo si el nombre entero cabe (Barlow semibold de 12 px: unos
+ * 6 px por letra y 12 px por renglón, como en la maqueta).
  */
 export const spineKind = (title: string, width: number, height: number): SpineKind => {
   if (width >= 64) return 'wide';

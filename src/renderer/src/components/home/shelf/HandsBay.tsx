@@ -1,26 +1,29 @@
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
-import type { ShelfCartridge, ShelfHand } from '../../../../../shared/domain/home/shelf';
+import type { ShelfHand } from '../../../../../shared/domain/home/shelf';
 import { formatElapsed } from '../../../../../shared/format';
 import type { SessionId } from '../../../../../shared/entityIds';
 import { useSetSessionNote } from '../../../hooks/sessions';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { lastEveningLine, progressLine } from './piece';
-import { EmptyLine, PieceTip } from './parts';
-import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
+import { EmptyLine, PieceTip, PlaceLabel } from './parts';
+import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import type { PlayState } from './usePlay';
-import { shortDay } from './words';
+import { num, shortDay } from './words';
 
-// EN TUS MANOS (la balda de arriba, bajo la lámpara): la caja del juego de
-// delante con la página de notas del manual abierta, las demás cajas más
-// pequeñas e inclinadas, y a la derecha los cartuchos enchufados en su base.
+// EN TUS MANOS, sobre el alféizar de la ventana: la caja del juego de delante
+// y, a su lado, su nombre en grande, dónde estás en palabras llanas, la barra y
+// los botones; luego la tira de papel con tu última tarde, las dos últimas
+// notas y dónde lo dejaste. Las demás cajas, pequeñas e inclinadas, al final.
+// La balda no tiene fondo propio y deja pasar el ratón a la ciudad donde no
+// hay nada suyo (`pointer-events-none` aquí, `auto` en las piezas).
 
 // La caja de un juego: carátula con canto oscuro a la izquierda y brillo.
 const caseClass = cn(
-  'relative block flex-none aspect-[264/374] rounded-[3px_5px_5px_3px] border-0 bg-[#0a0d0f] bg-cover bg-center bg-no-repeat p-0',
+  'pointer-events-auto relative block flex-none aspect-[264/374] rounded-[3px_5px_5px_3px] border-0 bg-[#0a0d0f] bg-cover bg-center bg-no-repeat p-0',
   'shadow-[inset_0_0_0_1px_rgb(233_228_216/0.16),inset_7px_0_0_rgb(0_0_0/0.28),inset_8px_0_0_rgb(255_255_255/0.07)]',
-  'drop-shadow-[9px_3px_7px_rgb(0_0_0/0.6)] transition-[translate] duration-180 ease-out',
+  'drop-shadow-[10px_4px_8px_rgb(0_0_0/0.65)] transition-[translate] duration-180 ease-out',
   'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(112deg,rgb(255_255_255/0.17),transparent_26%,transparent_70%,rgb(0_0_0/0.28))]',
   'hover:-translate-y-1.5 focus-visible:-translate-y-1.5 motion-reduce:transition-none',
   focusRing,
@@ -32,12 +35,13 @@ const HandCase = ({
   handlers,
   className,
   label,
+  ...rest
 }: {
   hand: ShelfHand;
   handlers: PieceHandlers;
   className?: string;
   label: string;
-}): React.JSX.Element => {
+} & React.HTMLAttributes<HTMLButtonElement>): React.JSX.Element => {
   const art = useArt(hand.coverUrl);
   const piece = { place: 'hands', item: hand } as const;
   return (
@@ -46,6 +50,7 @@ const HandCase = ({
         type="button"
         aria-label={label}
         data-cold={hand.cold || undefined}
+        {...rest}
         {...pieceProps(piece, handlers)}
         className={cn(caseClass, hand.cold && coldClass, className)}
         style={artStyle(art)}
@@ -54,31 +59,50 @@ const HandCase = ({
   );
 };
 
+/** El resplandor de la carátula de delante sobre el agua, detrás de todo lo suyo. */
+const Ambient = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
+  const art = useArt(hand.coverUrl);
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute bottom-0 left-0 -z-1 h-full w-[46%] overflow-hidden"
+    >
+      <i
+        className={cn(
+          'absolute top-[6%] -left-[24%] h-[120%] w-full bg-cover bg-center bg-no-repeat blur-[64px] saturate-[1.6]',
+          '[mask-image:radial-gradient(closest-side,#000_20%,transparent)]',
+          hand.cold ? 'opacity-10' : 'opacity-32',
+        )}
+        style={artStyle(art)}
+      />
+    </span>
+  );
+};
+
 const LiveLine = ({ hand }: { hand: ShelfHand }): React.JSX.Element | null => {
   const since = useMemo(() => (hand.live ? new Date(hand.live.since) : null), [hand.live]);
   const seconds = useLiveTimer(since && !hand.live?.remote ? since : null);
   if (!hand.live) return null;
-  return hand.live.remote ? (
-    <>
-      <p className="text-[12px] leading-[26px] font-semibold opacity-60">Playing elsewhere</p>
-      <p>On {hand.live.deviceName ?? 'another device'}, right now.</p>
-    </>
-  ) : (
-    <>
-      <p className="text-[12px] leading-[26px] font-semibold opacity-60">Playing now</p>
-      <p className="font-osd text-[19px] tabular-nums">{formatElapsed(seconds)} this session</p>
-    </>
+  return (
+    <p className="text-[12.5px] leading-6 font-semibold opacity-76">
+      {hand.live.remote
+        ? `Playing elsewhere: on ${hand.live.deviceName ?? 'another device'}, right now.`
+        : 'Playing now: '}
+      {!hand.live.remote && (
+        <span className="tabular-nums">{formatElapsed(seconds)} this session</span>
+      )}
+    </p>
   );
 };
 
-const NotesForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
+const NoteForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
   const setNote = useSetSessionNote();
   const [text, setText] = useState('');
   const [saved, setSaved] = useState(false);
   if (!hand.lastSessionId) {
     return (
-      <p className="text-[13px] leading-[26px] opacity-70">
-        Notes go on a session. Play it once and this page opens.
+      <p className="text-[13px] leading-6 opacity-70">
+        Notes go on a session. Play it once and the slip is yours.
       </p>
     );
   }
@@ -101,7 +125,7 @@ const NotesForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
     );
   };
   return (
-    <form onSubmit={submit} className="flex h-[26px] items-center gap-1.5">
+    <form onSubmit={submit} className="flex h-6 items-center gap-1.5">
       <input
         type="text"
         value={text}
@@ -112,12 +136,12 @@ const NotesForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
         }}
         placeholder={saved ? 'Written. Anything else?' : 'Where did you leave it?'}
         aria-label={`Where did you leave ${hand.title}?`}
-        className="h-6 min-w-0 flex-1 border-0 border-b border-dashed border-ink/50 bg-transparent p-0 text-[14px] text-ink italic outline-hidden select-text placeholder:text-ink/55 focus-visible:border-b-2 focus-visible:border-solid focus-visible:border-ink"
+        className="h-[22px] min-w-0 flex-1 border-0 border-b border-dashed border-ink/50 bg-transparent p-0 text-[14px] text-ink italic outline-hidden select-text placeholder:text-ink/58 focus-visible:border-b-2 focus-visible:border-solid focus-visible:border-ink"
       />
       <button
         type="submit"
         disabled={setNote.isPending}
-        className="h-[22px] rounded-[4px] border border-ink/45 bg-transparent px-2 text-[12px] leading-5 font-semibold text-ink outline-hidden focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-50"
+        className="h-[22px] rounded-[4px] border border-ink/45 bg-transparent px-2.25 text-[12.5px] leading-5 font-semibold text-ink outline-hidden focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-50"
       >
         Save
       </button>
@@ -125,7 +149,46 @@ const NotesForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
   );
 };
 
-const NotesPage = ({
+/** La tira de papel: tu última tarde, las dos últimas notas y dónde lo dejaste. */
+const Slip = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
+  // Las dos últimas, la más vieja arriba (se leen en orden).
+  const notes = hand.notes.slice(0, 2).reverse();
+  return (
+    <div
+      data-slip
+      className={cn(
+        'pointer-events-auto relative mb-5 min-w-[186px] flex-[0_1_246px] rotate-[1.1deg] rounded-[2px] pt-1.75 pr-2.75 pb-2 pl-3.25',
+        'text-[14px] leading-6 text-ink shadow-[0_8px_16px_rgb(0_0_0/0.55)]',
+        'bg-[repeating-linear-gradient(180deg,transparent_0_23px,rgb(27_19_5/0.13)_23px_24px)] bg-paper [background-position:0_7px]',
+      )}
+    >
+      {hand.live ? (
+        <LiveLine hand={hand} />
+      ) : (
+        <p className="text-[12.5px] leading-6 font-semibold opacity-76">{lastEveningLine(hand)}</p>
+      )}
+      {notes.length > 0 && (
+        <ul className="m-0 list-none p-0">
+          {notes.map((note) => (
+            <li
+              key={note.sessionId}
+              className="whitespace-pre-line italic [overflow-wrap:anywhere]"
+            >
+              <time className="mr-1.75 text-[12px] font-semibold not-italic opacity-62">
+                {shortDay(note.at)}
+              </time>
+              {note.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <NoteForm key={hand.id} hand={hand} />
+    </div>
+  );
+};
+
+/** El juego de delante en palabras llanas, junto a su caja. */
+const Now = ({
   hand,
   handlers,
   play,
@@ -136,84 +199,65 @@ const NotesPage = ({
   play: PlayState;
   onTurn: (element: HTMLElement) => void;
 }): React.JSX.Element => {
-  const last = lastEveningLine(hand);
   const progress = progressLine(hand, handlers.shelf);
   const error = play.error?.gameId === hand.id ? play.error.message : null;
+  const long = hand.title.length > 10;
   return (
-    <div
-      data-notes
-      className={cn(
-        'relative mt-4 flex w-[clamp(214px,26cqw,316px)] flex-none flex-col self-stretch rotate-[.7deg] rounded-[2px_4px_4px_2px] py-2.75 pr-3.5 pb-3.25 pl-7.5',
-        'text-[14px] leading-[26px] text-ink drop-shadow-[9px_3px_7px_rgb(0_0_0/0.55)]',
-        'bg-[linear-gradient(90deg,rgb(27_19_5/0.2),transparent_9px),repeating-linear-gradient(180deg,transparent_0_25px,rgb(27_19_5/0.13)_25px_26px)] bg-bone [background-position:0_0,0_12px]',
-        'before:absolute before:top-0 before:bottom-0 before:left-[22px] before:border-l before:border-live/55',
-      )}
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <b className="font-display text-[24px] leading-[26px] font-bold">Notes</b>
-        <span className="text-right font-osd text-[17px] leading-[26px] opacity-70">
-          {hand.title}
-        </span>
-      </div>
-      {hand.live ? (
-        <LiveLine hand={hand} />
-      ) : (
-        <>
-          <p className="text-[12px] font-semibold opacity-60">{last.label}</p>
-          <p>{last.text}</p>
-        </>
-      )}
-      {hand.notes.length > 0 && (
-        <ul className="m-0 list-none p-0">
-          {[...hand.notes].reverse().map((note) => (
-            <li
-              key={note.sessionId}
-              className="whitespace-pre-line italic [overflow-wrap:anywhere]"
-            >
-              <time className="mr-1.5 font-osd text-[16px] not-italic opacity-65">
-                {shortDay(note.at)}
-              </time>
-              {note.text}
-            </li>
-          ))}
-        </ul>
-      )}
-      <NotesForm key={hand.id} hand={hand} />
+    <div className="pointer-events-auto flex min-w-[204px] flex-[0_1_292px] flex-col gap-2.25 pb-3.5">
+      <h2
+        className={cn(
+          'font-display font-extrabold text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_20px_rgb(0_0_0/0.8)]',
+          long
+            ? 'text-[clamp(30px,3.6cqw,40px)] leading-[.98]'
+            : 'text-[clamp(40px,5.2cqw,58px)] leading-[.92] tracking-[.005em]',
+        )}
+      >
+        {hand.title}
+      </h2>
       {progress && hand.progress !== null && (
         <>
-          <div className="my-2.5 h-1.5 overflow-hidden rounded-[3px] bg-ink/16">
+          <p className="text-[16px] leading-[1.35] text-bone [text-shadow:0_1px_10px_rgb(0_0_0/0.7)]">
+            {progress}
+          </p>
+          <div className="h-1.5 max-w-[300px] overflow-hidden rounded-[3px] bg-bone/20">
             <i
-              className="block h-full bg-ink"
+              className="block h-full rounded-[3px] bg-phosphor"
               style={{ width: `${Math.min(100, Math.round(hand.progress * 100))}%` }}
             />
           </div>
-          <p>{progress}</p>
         </>
       )}
-      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-2.5">
+      <div className="mt-0.75 flex flex-wrap items-center gap-x-2.5 gap-y-2">
         {hand.live ? null : hand.canLaunch ? (
           <button
             type="button"
             disabled={play.busy}
             aria-busy={play.busy}
             onClick={() => void play.play(hand.id)}
-            className="h-8 rounded-[5px] border-0 bg-ink px-4 leading-8 font-semibold text-bone outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-60"
+            className={cn(
+              'h-9 rounded-sm border-0 bg-phosphor px-5.5 text-[15px] font-semibold text-ink shadow-[0_0_24px_rgb(255_179_71/0.22)] hover:bg-[#ffc266] disabled:opacity-60',
+              focusRing,
+            )}
           >
             {play.launching ? 'Launching…' : hand.hours > 0 ? 'Continue' : 'Start'}
           </button>
-        ) : (
-          <span className="text-[12px] font-semibold opacity-62">Not installed on this PC</span>
-        )}
+        ) : null}
         <button
           type="button"
           onClick={(event) => onTurn(event.currentTarget)}
-          className="border-0 bg-transparent p-0 text-[13px] font-semibold text-ink underline underline-offset-3 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className={cn(
+            'h-9 rounded-sm border border-bone/26 bg-[rgb(8_12_20/0.62)] px-3.5 text-[14px] font-semibold text-bone hover:border-bone/45',
+            focusRing,
+          )}
         >
           Turn the box over
         </button>
+        {!hand.live && !hand.canLaunch && (
+          <span className="text-[13.5px] text-soft">Not installed on this PC</span>
+        )}
       </div>
       {error && (
-        <p role="alert" className="pt-1 text-[13px] leading-snug font-semibold text-[#9b2618]">
+        <p role="alert" className="text-[13px] leading-snug font-semibold text-live">
           {error}
         </p>
       )}
@@ -221,89 +265,15 @@ const NotesPage = ({
   );
 };
 
-const Cartridge = ({
-  cart,
-  handlers,
-}: {
-  cart: ShelfCartridge;
-  handlers: PieceHandlers;
-}): React.JSX.Element => {
-  const art = useArt(cart.coverUrl);
-  const piece = { place: 'plugged', item: cart } as const;
-  return (
-    <PieceTip piece={piece} shelf={handlers.shelf}>
-      <button
-        type="button"
-        aria-label={`${cart.title}, plugged in`}
-        {...pieceProps(piece, handlers)}
-        className={cn(
-          'aspect-[78/96] w-[clamp(50px,6cqw,78px)] rounded-[7px_7px_2px_2px] border-0 px-1.75 pt-2.5 pb-4',
-          'bg-[repeating-linear-gradient(180deg,rgb(0_0_0/0.3)_0_2px,transparent_2px_5px),linear-gradient(#4a555c,#343d43)] [background-size:100%_9px,auto] [background-position:top,0_0] bg-no-repeat',
-          'shadow-[inset_0_1px_0_rgb(255_255_255/0.2),inset_0_-12px_0_#252c30] transition-[translate] duration-180 ease-out',
-          'hover:-translate-y-1.25 focus-visible:-translate-y-1.25 motion-reduce:transition-none',
-          focusRing,
-        )}
-      >
-        <i
-          className="block h-full w-full rounded-[2px] bg-[#111] bg-cover bg-center bg-no-repeat shadow-[inset_0_0_0_1px_rgb(0_0_0/0.45)]"
-          style={artStyle(art)}
-        />
-      </button>
-    </PieceTip>
-  );
-};
-
-const Dock = ({
-  plugged,
-  handlers,
-}: {
-  plugged: ShelfCartridge[];
-  handlers: PieceHandlers;
-}): React.JSX.Element | null => {
-  if (plugged.length === 0) return null;
-  return (
-    <div className="ml-auto flex-none">
-      <div className="flex items-end gap-1.5 px-2">
-        {plugged.map((cart) => (
-          <Cartridge key={cart.id} cart={cart} handlers={handlers} />
-        ))}
-      </div>
-      <div className="relative -mt-2.5 flex gap-1.5 rounded-t-[4px] bg-[linear-gradient(#2c363b,#1b2125)] px-2 pt-1.25 pb-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.1)]">
-        {plugged.map((cart) => (
-          <span
-            key={cart.id}
-            className="flex-1 text-center font-osd text-[16px] leading-none whitespace-nowrap text-dust"
-          >
-            <span
-              aria-hidden
-              className={cn(
-                'mr-1 inline-block size-1.5 rounded-full align-[1px]',
-                cart.light === 'lit'
-                  ? 'bg-phosphor shadow-[0_0_7px_var(--color-phosphor)]'
-                  : cart.light === 'warm'
-                    ? 'bg-[#8a6a37]'
-                    : 'bg-[#39444a]',
-              )}
-            />
-            {Math.round(cart.hours)}h
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-};
-
 export const HandsBay = ({
   hands,
   heroId,
-  plugged,
   handlers,
   play,
   onTurn,
 }: {
   hands: ShelfHand[];
   heroId: string | null;
-  plugged: ShelfCartridge[];
   handlers: PieceHandlers;
   play: PlayState;
   onTurn: (hand: ShelfHand, element: HTMLElement) => void;
@@ -313,44 +283,38 @@ export const HandsBay = ({
   return (
     <div
       data-zone="hands"
-      className={cn(
-        '@container relative isolate flex min-h-[352px] min-w-0 items-end gap-[clamp(12px,1.8cqw,28px)] px-6.5 pt-7.5',
-        zoneClass,
-      )}
+      className="pointer-events-none relative flex h-full min-h-[392px] min-w-0 items-end gap-[clamp(12px,1.8cqw,22px)] pt-5.5"
     >
-      {/* La lámpara: un cono ámbar desde arriba a la izquierda que respira, y
-          su tubo de luz en el borde de la balda de encima. */}
-      <span
-        aria-hidden
-        data-lamp
-        className="pointer-events-none absolute inset-0 -z-1 animate-[afterplay-shelf-lamp_7s_ease-in-out_infinite_alternate] bg-[radial-gradient(72%_125%_at_21%_-6%,rgb(255_179_71/0.3),rgb(255_179_71/0.09)_44%,transparent_74%)] motion-reduce:animate-none"
-      />
-      <span
-        aria-hidden
-        className="pointer-events-none absolute top-0 left-6.5 h-[3px] w-[min(48%,440px)] rounded-b-[3px] bg-[linear-gradient(90deg,transparent,#ffd596_16%,#ffd596_84%,transparent)] opacity-80 shadow-[0_0_22px_5px_rgb(255_179_71/0.4)]"
-      />
       {hero ? (
-        <div className="flex flex-none items-end gap-3.5">
-          <HandCase
-            hand={hero}
-            handlers={handlers}
-            label={`${hero.title}, in your hands. Turn the box over`}
-            className="w-[clamp(160px,20cqw,220px)]"
-          />
-          <NotesPage
-            hand={hero}
-            handlers={handlers}
-            play={play}
-            onTurn={(element) => onTurn(hero, element)}
-          />
-        </div>
+        <>
+          <Ambient hand={hero} />
+          <div
+            data-hero
+            className="flex min-w-0 flex-[0_1_auto] items-end gap-[clamp(14px,1.8cqw,22px)]"
+          >
+            <HandCase
+              hand={hero}
+              handlers={handlers}
+              data-hero-case
+              label={`${hero.title}, in your hands. Turn the box over`}
+              className="w-[clamp(150px,19.5cqw,204px)]"
+            />
+            <Now
+              hand={hero}
+              handlers={handlers}
+              play={play}
+              onTurn={(element) => onTurn(hero, element)}
+            />
+          </div>
+          <Slip hand={hero} />
+        </>
       ) : (
-        <EmptyLine>
+        <EmptyLine className="pointer-events-auto text-[16px] text-soft">
           Nothing in your hands. Take something off the pile, or open what is at the door.
         </EmptyLine>
       )}
       {others.length > 0 && (
-        <div className="flex min-w-0 flex-[0_1_auto] items-end">
+        <div className="ml-auto flex min-w-0 flex-[0_1_auto] items-end">
           {others.map((hand, index) => (
             <HandCase
               key={hand.id}
@@ -358,7 +322,7 @@ export const HandsBay = ({
               handlers={handlers}
               label={`${hand.title}, in your hands. Bring it to the front`}
               className={cn(
-                'w-[clamp(90px,11cqw,136px)] min-w-11 flex-[0_1_auto] origin-bottom',
+                'w-[clamp(84px,10cqw,118px)] min-w-11 flex-[0_1_auto] origin-bottom',
                 index % 2 === 0 ? '-rotate-3' : 'rotate-[2.5deg]',
                 index > 0 && '-ml-3.5',
               )}
@@ -366,7 +330,9 @@ export const HandsBay = ({
           ))}
         </div>
       )}
-      <Dock plugged={plugged} handlers={handlers} />
+      <PlaceLabel sub={hands.length > 0 ? `${num(hands.length)} on the go` : 'nothing on the go'}>
+        In your hands
+      </PlaceLabel>
     </div>
   );
 };

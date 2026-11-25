@@ -1,22 +1,27 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import type { Shelf, ShelfHand } from '../../../../../shared/domain/home/shelf';
-import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
+import type { CityPick } from './City';
 import { FloorBay } from './FloorBay';
 import { HandsBay } from './HandsBay';
-import { Board, Label } from './parts';
+import { Board } from './parts';
+import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
 import { keyOfPiece, type PieceHandlers } from './pieces';
-import { PileTower } from './PileTower';
+import { PileFoot, PileTower } from './PileTower';
+import { ShelfWindow } from './ShelfWindow';
 import { StatusLine } from './StatusLine';
 import { usePlay } from './usePlay';
 import { useShelfMoves, type MoveRequest } from './useShelfMoves';
-import { num } from './words';
-import { StepBack, YearRow } from './YearRow';
+import { YearRow } from './YearRow';
 
-// LA ESTANTERÍA: el mueble junto a la pantalla, visto de frente. Tres baldas a
-// la izquierda (en tus manos, bajo la lámpara; lo terminado este año; el
-// suelo junto a la puerta) y la pila a toda altura a la
-// derecha. Por debajo de ~1220 px de ancho, una sola columna.
+// LA ESTANTERÍA: un cuarto visto de frente. Arriba, una ventana de pared a
+// pared y, al otro lado del agua, la ciudad de lo que has terminado; en el
+// alféizar, lo que tienes en las manos. Debajo, un aparador de madera con dos
+// baldas: lo terminado este año (con lo enchufado al final) y la de la puerta.
+// A la derecha, la pila de pie en el suelo, delante de la vista. Por debajo de
+// ~1220 px de ancho, una sola columna: la ventana sigue detrás del alféizar y
+// la pila baja a su propio tramo de pared, con su suelo.
 //
 // Aquí vive lo que une las piezas: el juego de delante, el diálogo de «dar la
 // vuelta a la caja», la línea de estado y el arrastre con puntero (sin
@@ -28,13 +33,24 @@ import { StepBack, YearRow } from './YearRow';
 let rememberedHero: string | null = null;
 
 // La caja abierta (y sus frases) se carga al abrir la primera: no cuenta en el
-// arranque de Home.
+// arranque de Home. La de un edificio de otro año, igual.
 const ShelfBox = lazy(() => import('./ShelfBox'));
+const CityBookBox = lazy(() => import('./CityBookBox'));
 const StartConfirm = lazy(() => import('./StartConfirm'));
 
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
 const DRAGGABLE: ReadonlySet<ShelfPlace> = new Set(['pile', 'door', 'order', 'hands']);
+
+// La trasera del aparador: lamas teñidas, a la sombra de la balda de encima y
+// de los dos laterales.
+const bayClass = cn(
+  '@container relative isolate z-3 min-w-0 px-5.5',
+  'bg-[linear-gradient(180deg,rgb(0_0_0/0.62),rgb(0_0_0/0.2)_28px,transparent_84px),linear-gradient(90deg,rgb(0_0_0/0.5),transparent_30px,transparent_calc(100%-30px),rgb(0_0_0/0.5)),repeating-linear-gradient(90deg,rgb(0_0_0/0.42)_0_1px,rgb(210_232_240/0.04)_1px_2px,transparent_2px_124px),linear-gradient(180deg,var(--color-shelf-back),var(--color-shelf-back-lo))]',
+  'before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-[linear-gradient(180deg,rgb(0_0_0/0.12),rgb(0_0_0/0.3))]',
+);
+// Los laterales del mueble y la jamba de la ventana.
+const sideClass = 'relative z-4 bg-[linear-gradient(90deg,#6a4f36,#3c2c1e_38%,#21170f)]';
 
 const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
   const all: ShelfPiece[] = [
@@ -85,14 +101,25 @@ export const ShelfScene = ({
     return () => clearTimeout(timer);
   }, [message]);
 
+  // Al terminar un juego desde Home, su edificio sale con el tejado puesto y
+  // unas chispas encima (City.tsx).
+  const [roof, setRoof] = useState<{ gameId: string; at: number } | null>(null);
   const play = usePlay();
-  const moves = useShelfMoves({ shelf, say: (text) => say(text), bringToFront });
+  const moves = useShelfMoves({
+    shelf,
+    say: (text) => say(text),
+    bringToFront,
+    onMoved: (request) => {
+      if (request.verb === 'finish') setRoof({ gameId: idOfPiece(request.piece), at: Date.now() });
+    },
+  });
 
   // El diálogo: la pieza se guarda aparte de `open` para que el contenido no
   // desaparezca durante la animación de cierre.
   const [box, setBox] = useState<{ piece: ShelfPiece; open: boolean } | null>(null);
-  const openBox = (piece: ShelfPiece): void => setBox({ piece, open: true });
+  const openBox = useCallback((piece: ShelfPiece): void => setBox({ piece, open: true }), []);
   const closeBox = (): void => setBox((current) => (current ? { ...current, open: false } : null));
+  const [book, setBook] = useState<{ book: BookcaseBook; open: boolean } | null>(null);
 
   const justDragged = useRef(false);
   const onPiece = (piece: ShelfPiece): void => {
@@ -105,6 +132,34 @@ export const ShelfScene = ({
     openBox(piece);
   };
   const handlers: PieceHandlers = { shelf, onPiece };
+
+  // Pulsar un edificio abre su caja: la de su lomo si es de este año, la del
+  // mueble si es más viejo; una obra, la de ese juego en tus manos; una torre
+  // sin tejado, la del enchufado.
+  const current = useRef(shelf);
+  useEffect(() => {
+    current.current = shelf;
+  }, [shelf]);
+  const onPick = useCallback(
+    (pick: CityPick): void => {
+      if (justDragged.current) return;
+      const now = current.current;
+      if (pick.kind === 'book') {
+        const spine = now.finished.spines.find((item) => item.key === pick.book.key);
+        if (spine) openBox({ place: 'shelf', item: spine });
+        else setBook({ book: pick.book, open: true });
+        return;
+      }
+      if (pick.kind === 'site') {
+        const hand = now.hands.find((item) => item.id === pick.id);
+        if (hand) openBox({ place: 'hands', item: hand });
+        return;
+      }
+      const cart = now.plugged.find((item) => item.id === pick.id);
+      if (cart) openBox({ place: 'plugged', item: cart });
+    },
+    [openBox],
+  );
 
   const act = (verb: ShelfVerb, piece: ShelfPiece): void => {
     const id = idOfPiece(piece);
@@ -185,10 +240,6 @@ export const ShelfScene = ({
     });
   };
 
-  const handsCount = shelf.hands.length;
-  const { finished } = shelf;
-  const year = finished.year;
-
   return (
     <>
       <section
@@ -200,27 +251,71 @@ export const ShelfScene = ({
       >
         <div
           className={cn(
-            'grid flex-1 grid-cols-1 bg-[linear-gradient(180deg,#131a1d,#0b0f11)]',
-            '@min-[1220px]:grid-cols-[minmax(0,1fr)_12px_minmax(350px,29%)] @min-[1220px]:grid-rows-[minmax(352px,1fr)_auto_minmax(180px,auto)_auto_minmax(168px,auto)_auto]',
+            'relative isolate grid flex-1 bg-wall-lo',
+            'grid-cols-[12px_minmax(0,1fr)_12px] grid-rows-[9px_minmax(392px,auto)_31px_auto_31px_auto_31px_auto_31px_12px]',
+            '@min-[1220px]:grid-cols-[12px_minmax(0,1fr)_12px_minmax(328px,29%)] @min-[1220px]:grid-rows-[9px_minmax(392px,1fr)_31px_auto_31px_auto_31px_12px]',
           )}
         >
-          <div className="order-1 min-w-0 @min-[1220px]:col-start-1 @min-[1220px]:row-start-1 [&>div]:h-full">
+          {/* La tapa, la jamba y el lateral del aparador. */}
+          <div
+            aria-hidden
+            className="relative z-4 col-[1/-1] row-[1/2] bg-[linear-gradient(180deg,var(--color-wood-edge)_0_1px,var(--color-wood-hi)_1px_3px,var(--color-wood)_3px,var(--color-wood-lo))]"
+          />
+          <div aria-hidden className={cn(sideClass, 'col-[1/2] row-[2/8]')} />
+          <div aria-hidden className={cn(sideClass, 'col-[3/4] row-[4/8]')} />
+
+          <ShelfWindow
+            shelf={shelf}
+            leadId={heroId}
+            roof={roof}
+            onPick={onPick}
+            className={cn('col-[2/4] row-[2/3]', '@min-[1220px]:col-[2/-1]')}
+          />
+          <div className="@container relative isolate z-3 col-[2/3] row-[2/3] min-w-0 px-5.5 pointer-events-none">
             <HandsBay
               hands={shelf.hands}
               heroId={heroId}
-              plugged={shelf.plugged}
               handlers={handlers}
               play={play}
               onTurn={(hand: ShelfHand) => openBox({ place: 'hands', item: hand })}
             />
           </div>
-          <Board className="order-2 @min-[1220px]:col-start-1 @min-[1220px]:row-start-2">
-            <Label sub={handsCount > 0 ? `${num(handsCount)} on the go` : 'nothing on the go'}>
-              In your hands
-            </Label>
-            <Label sub="no credits to reach">Plugged in</Label>
-          </Board>
-          <div className="relative order-3 min-w-0 @min-[1220px]:col-start-3 @min-[1220px]:row-span-6 @min-[1220px]:row-start-1">
+          <Board className="col-[1/-1] row-[3/4]" />
+
+          <div className={cn(bayClass, 'col-[2/3] row-[4/5]')}>
+            <YearRow
+              finished={shelf.finished}
+              plugged={shelf.plugged}
+              years={shelf.years}
+              handlers={handlers}
+              onStepBack={onStepBack}
+              stepBackRef={stepBackRef}
+            />
+          </div>
+          <Board className="col-[2/3] row-[5/6]" />
+          <div className={cn(bayClass, 'col-[2/3] row-[6/7]')}>
+            <FloorBay door={shelf.door} order={shelf.order} handlers={handlers} />
+          </div>
+          <Board className="col-[2/3] row-[7/8]" />
+
+          {/* La pila, de pie en el suelo delante de la vista, con la pared de
+              debajo del alféizar detrás de su base. */}
+          <div
+            aria-hidden
+            data-zone="pile"
+            className={cn(
+              'relative z-1 col-[1/-1] row-[8/9]',
+              '@min-[1220px]:col-[4/5] @min-[1220px]:row-[4/7]',
+              'bg-[linear-gradient(90deg,rgb(0_0_0/0.55),transparent_46px),linear-gradient(180deg,rgb(0_0_0/0.5),transparent_38px),linear-gradient(180deg,#1a2529,var(--color-wall)_40%,#0f1619)]',
+              'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[19px] after:bg-[linear-gradient(180deg,rgb(233_228_216/0.2)_0_1px,#222e33_1px_3px,#1a2529_3px,#141d20)] after:shadow-[0_-1px_0_rgb(0_0_0/0.45)]',
+            )}
+          />
+          <div
+            className={cn(
+              'pointer-events-none relative z-3 col-[1/-1] row-[8/9] min-w-0',
+              '@min-[1220px]:col-[4/5] @min-[1220px]:row-[2/7]',
+            )}
+          >
             <PileTower
               pile={shelf.pile}
               order={shelf.order}
@@ -229,34 +324,26 @@ export const ShelfScene = ({
               mark={mark}
             />
           </div>
-          <div className="order-4 min-w-0 @min-[1220px]:col-start-1 @min-[1220px]:row-start-3 [&>div]:h-full">
-            <YearRow finished={finished} handlers={handlers} />
+          <div
+            className={cn(
+              'col-[1/-1] row-[9/10] grid',
+              '@min-[1220px]:col-[4/5] @min-[1220px]:row-[7/8]',
+            )}
+          >
+            <PileFoot pile={shelf.pile} pace={shelf.pace} />
           </div>
-          <Board className="order-5 @min-[1220px]:col-start-1 @min-[1220px]:row-start-4">
-            <span className="flex flex-wrap items-center gap-2">
-              <Label
-                sub={`${finished.spines.length} ${finished.spines.length === 1 ? 'game' : 'games'}, ${Math.round(finished.hours)} hours`}
-              >
-                Finished in {year}
-              </Label>
-              <StepBack ref={stepBackRef} years={shelf.years} onClick={onStepBack} />
-            </span>
-          </Board>
-          <div className="order-6 min-w-0 @min-[1220px]:col-start-1 @min-[1220px]:row-start-5 [&>div]:h-full">
-            <FloorBay door={shelf.door} order={shelf.order} handlers={handlers} />
-          </div>
-          <Board className="order-7 @min-[1220px]:col-start-1 @min-[1220px]:row-start-6">
-            <Label sub="out, not on the pile yet">At the door</Label>
-            <Label>On order</Label>
-          </Board>
           <div
             aria-hidden
-            className="hidden bg-[linear-gradient(90deg,#262f34,#171d20_55%,#0f1315)] @min-[1220px]:col-start-2 @min-[1220px]:row-span-6 @min-[1220px]:row-start-1 @min-[1220px]:block"
+            className={cn(
+              'relative z-5 col-[1/-1] row-[10/11]',
+              '@min-[1220px]:row-[8/9]',
+              'bg-[repeating-linear-gradient(90deg,rgb(0_0_0/0.5)_0_1px,transparent_1px_152px),linear-gradient(180deg,#7a6850_0_1px,#473b2e_1px_3px,#2c251d_3px,#1c1712)]',
+            )}
           />
         </div>
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-5 bg-(image:--grain) bg-size-[160px] opacity-12 mix-blend-overlay"
+          className="pointer-events-none absolute inset-0 z-6 bg-(image:--grain) bg-size-[160px] opacity-12 mix-blend-overlay"
         />
       </section>
       <div className="sticky bottom-0 z-10">
@@ -291,6 +378,17 @@ export const ShelfScene = ({
             play={play}
             busy={moves.busy}
             onAct={act}
+          />
+        </Suspense>
+      )}
+      {book && (
+        <Suspense fallback={null}>
+          <CityBookBox
+            book={book.book}
+            open={book.open}
+            onOpenChange={(open) => {
+              if (!open) setBook((current) => (current ? { ...current, open: false } : null));
+            }}
           />
         </Suspense>
       )}

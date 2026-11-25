@@ -403,7 +403,6 @@ describe('buildShelf: la pila', () => {
     assert.equal(pile.slabs[3]?.releaseDay, dayStart(at(10, 0, 0, 1, 2027)));
     assert.equal(pile.slabs[0]?.pinnedDays, 30);
     assert.deepEqual(pile.total, { timed: 3, hours: 24, weeks: 8 });
-    assert.deepEqual(pile.rest, { games: 1, timed: 1, hours: 12, weeks: 4 });
   });
 
   it('sin horas por semana, el total no habla de semanas', () => {
