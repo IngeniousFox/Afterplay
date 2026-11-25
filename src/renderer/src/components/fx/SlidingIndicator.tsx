@@ -76,15 +76,19 @@ export const SlidingIndicator = ({
       }
       const outer = container.getBoundingClientRect();
       const rect = active.getBoundingClientRect();
+      // El indicador es absoluto: su origen es el borde de RELLENO del
+      // contenedor, no su caja exterior. Con un contenedor con borde, medir
+      // desde la caja exterior lo desplazaba ese grosor (1 px de hueco a un
+      // lado y 1 px montado al otro): se descuenta clientLeft/clientTop.
       setBox(
         axis === 'x'
           ? {
-              offset: rect.left - outer.left + inset,
+              offset: rect.left - outer.left - container.clientLeft + inset,
               size: Math.max(0, rect.width - inset * 2),
               shown: true,
             }
           : {
-              offset: rect.top - outer.top + inset,
+              offset: rect.top - outer.top - container.clientTop + inset,
               size: Math.max(0, rect.height - inset * 2),
               shown: true,
             },
