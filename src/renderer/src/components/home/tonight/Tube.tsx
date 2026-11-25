@@ -151,8 +151,6 @@ export const Tube = ({
   channel,
   now,
   timeFormat,
-  attract,
-  onToggleAttract,
   onAction,
   canvasRef,
   snowing,
@@ -161,8 +159,6 @@ export const Tube = ({
   channel: TonightChannel<HomeFact> | null;
   now: number;
   timeFormat: TimeFormat;
-  attract: boolean;
-  onToggleAttract: () => void;
   onAction: (action: TonightAction) => void;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   snowing: boolean;
@@ -209,23 +205,7 @@ export const Tube = ({
       ) : (
         <span />
       )}
-      <div className="flex flex-row-reverse items-start gap-2">
-        <Clock now={now} timeFormat={timeFormat} />
-        <button
-          type="button"
-          aria-pressed={attract}
-          onClick={onToggleAttract}
-          className={cn(
-            'rounded-sm border bg-cabinet/60 px-2.5 py-1 text-micro font-semibold transition-colors duration-150',
-            attract
-              ? 'border-phosphor/70 text-phosphor'
-              : 'border-line-strong text-dust hover:text-bone',
-            focusRing,
-          )}
-        >
-          Attract: {attract ? 'on' : 'off'}
-        </button>
-      </div>
+      <Clock now={now} timeFormat={timeFormat} />
     </div>
 
     {/* El anuncio del cambio de canal va aparte: el tubo cambia cada minuto (la

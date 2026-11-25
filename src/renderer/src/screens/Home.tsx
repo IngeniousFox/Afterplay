@@ -11,13 +11,11 @@ import { Guide } from '../components/home/tonight/Guide';
 import { DIP_ZAP_MS, useSnow } from '../components/home/tonight/snow';
 import { Tube } from '../components/home/tonight/Tube';
 import { useTonight } from '../components/home/tonight/useTonight';
-import { useReducedMotion } from '../components/fx/motion';
 import { useOpenStatsChapter } from '../components/insights/useOpenStatsChapter';
 import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
 import { textLinkClass } from '../components/shell/controls';
 import { useDismissRadarGame } from '../hooks/radar';
-import { useHomeAttract, useSetHomeAttract, useTimeFormat } from '../hooks/settings';
-import { useIdle } from '../hooks/useIdle';
+import { useTimeFormat } from '../hooks/settings';
 import { useNow } from '../hooks/useNow';
 
 // HOME 2.0: EL TELEVISOR (Fósforo). Afterplay es una pantalla de fósforo en un
@@ -32,23 +30,20 @@ import { useNow } from '../hooks/useNow';
 //
 // Qué canal existe y qué dice lo decide `buildTonight`
 // (shared/domain/home/tonight.ts), puro y con tests. Aquí: sintonizar
-// (clic en la guía, teclas 1-9 y flechas), la nieve entre canales, el modo
-// «Attract» y el canal que se recuerda al volver.
+// (clic en la guía, teclas 1-9 y flechas), la nieve entre canales y el canal
+// que se recuerda al volver. Cuando nadie toca la app, lo que entra es el modo
+// ambiente (components/ambient), el mismo en todas las pantallas.
 
 // El canal sintonizado sobrevive a salir de Home y volver, no al reinicio de
 // la app (memoria de sesión, como el scroll de las pantallas).
 let rememberedKind: ChannelKind | null = null;
 
-const ATTRACT_IDLE_SECONDS = 60;
-const ATTRACT_STEP_MS = 12_000;
-
-// Ni teclas ni modo «Attract» con un diálogo (la paleta de Ctrl K incluida)
-// abierto. Estable, a nivel de módulo (useIdle la consulta en cada sondeo).
+// Sin teclas de canal con un diálogo (la paleta de Ctrl K incluida), un menú
+// o un desplegable abierto: ahí las flechas son suyas.
 const dialogOpen = (): boolean =>
   document.querySelector(
     '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
   ) !== null;
-const attractBlocked = (): boolean => !document.hasFocus() || dialogOpen();
 
 const isTypingTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -59,9 +54,6 @@ export const Home = (): React.JSX.Element => {
   const now = useNow(true, 15_000);
   const { data: timeFormat = '24h' } = useTimeFormat();
   const { tonight, games, isLoading } = useTonight(now);
-  const reduced = useReducedMotion();
-  const { data: attract = true } = useHomeAttract();
-  const setAttract = useSetHomeAttract();
   const dismissRadar = useDismissRadarGame();
   const openStats = useOpenStatsChapter();
   const { canvasRef, snowing, zap } = useSnow();
@@ -167,28 +159,6 @@ export const Home = (): React.JSX.Element => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Modo «Attract»: tras un minuto sin tocar nada (con la ventana enfocada)
-  // el aparato surfea solo, un canal cada 12 s y sin entrar en el Lucky dip.
-  // Tocar cualquier cosa lo para donde esté. Ni con movimiento reducido ni
-  // con una sesión en marcha en este PC.
-  const liveHere = channels.some((item) => item.live !== null && !item.live.remote);
-  const surfable = channels.filter((item) => item.kind !== 'lucky-dip').length > 1;
-  const idle = useIdle(
-    ATTRACT_IDLE_SECONDS,
-    attract && !reduced && !liveHere && surfable,
-    attractBlocked,
-  );
-  useEffect(() => {
-    if (!idle) return;
-    const timer = window.setInterval(() => {
-      const { select: tune, selectedIndex: current, count } = selectRef.current;
-      let next = (current + 1) % count;
-      if (channels[next]?.kind === 'lucky-dip') next = (next + 1) % count;
-      tune(next);
-    }, ATTRACT_STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [idle, channels]);
-
   const emptyLibrary = !isLoading && games.length === 0;
 
   return (
@@ -206,8 +176,6 @@ export const Home = (): React.JSX.Element => {
             channel={channel}
             now={now}
             timeFormat={timeFormat}
-            attract={attract}
-            onToggleAttract={() => setAttract.mutate(!attract)}
             onAction={onAction}
             canvasRef={canvasRef}
             snowing={snowing}
