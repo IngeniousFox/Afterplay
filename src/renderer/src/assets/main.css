@@ -9,15 +9,12 @@
 @import '@fontsource/big-shoulders-display/600';
 @import '@fontsource/big-shoulders-display/700';
 @import '@fontsource/big-shoulders-display/800';
-@import '@fontsource/vt323/400';
 @plugin '@tailwindcss/typography';
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-heading: var(--font-display);
-  /* La letra de terminal: las etiquetas de la estantería de Home y su línea de estado. */
-  --font-osd: 'VT323', 'Consolas', 'Courier New', monospace;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
