@@ -12,7 +12,6 @@ import {
 import { createQueryContext } from '../../src/main/db/v2/queries/common/context';
 import {
   seedEmulator,
-  seedRadarGame,
   seedSession,
   seedUnlock,
 } from '../../src/main/db/v2/queries/common/__tests__/fixtures';
@@ -2128,41 +2127,89 @@ test('capturas de movimiento de Stats', async () => {
   }
 });
 
-// Home, el televisor (Home 2.0): una biblioteca inventada que llena los siete
-// canales, sembrada en la base desechable ANTES de arrancar. Dos juegos en
-// Playing (uno con nota de sesión y otro con arte CLARO, para comprobar que el
-// OSD y el texto se leen encima), uno infinito, tres fijados en Up next, una
-// entrega del radar que salió hace seis días, el recap del mismo mes del año
-// pasado y sesiones de este mismo día de la semana a lo largo de tres meses
-// (las horas sombreadas de la guía). El arte son SVG escritos en la caché de
-// imágenes del sandbox con el nombre que el main espera para su URL (de un
+// Home, la estantería (Home 2.0): una biblioteca inventada que llena todos los
+// sitios del mueble, sembrada en la base desechable ANTES de arrancar. Tres
+// juegos en Playing (uno sin tocar hace meses, apagado), tres infinitos
+// enchufados, una docena de partidas terminadas este año y unas pocas de años
+// anteriores (la silueta de «Step back»), tres cerca del final cogiendo polvo,
+// una pila de ocho fijados (finos, gruesos, sin cronometrar y sin salir),
+// paquetes en la puerta y dos encargados. El arte son SVG escritos en la caché
+// de imágenes del sandbox con el nombre que el main espera para su URL (de un
 // dominio .invalid): nada sale a la red. Capturas a 1600 x 1000 y a la mínima
-// de 1000 x 700, de varios canales, más la sesión en marcha.
-test('capturas de Home: el televisor', async () => {
+// de 1000 x 700: Home, una caja dada la vuelta y un arrastre a medias.
+test('capturas de Home: la estantería', async () => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
 
   const now = new Date();
   const daysAgo = (days: number, hour = 20, minute = 0): Date =>
     new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, minute, 0);
+  const yearStart = new Date(now.getFullYear(), 0, 1, 12).getTime();
+  // El momento `i` de `n` repartidos entre el 1 de enero y ayer.
+  const thisYear = (index: number, count: number): Date =>
+    new Date(yearStart + ((now.getTime() - 86_400_000 - yearStart) * (index + 1)) / (count + 1));
+
+  const finished: [string, number, number][] = [
+    ['Glass Meridian', 16, 11],
+    ['Pocket Comet', 3.5, 4],
+    ['Rain Archive', 5.1, 6],
+    ['Velvet Signal', 7.4, 8],
+    ['Rain Archive II', 6.2, 5],
+    ['Night Ferry', 10.5, 9],
+    ['Iron Bloom Remastered', 48.3, 31],
+    ['Small Hours', 4.6, 5],
+    ['Cardboard Moon', 2.2, 3],
+    ['Iron Bloom: Second Spring', 51, 33],
+    ['North Relay', 18.7, 15],
+    ['Echo Basin', 9.8, 10],
+    ['Amber Static', 15.2, 12],
+    ['Short Fuse', 0.9, 1],
+  ];
+  const earlier: [string, number, number][] = [
+    ['Old Lighthouse', 2023, 30],
+    ['Blue Quarry', 2023, 12],
+    ['Salt Road', 2024, 45],
+    ['Quiet Engine', 2025, 22],
+    ['Long Summer', 2025, 60],
+  ];
+  const pinned: [string, number | null][] = [
+    ['The Northern Line', 52],
+    ['Clockwork Garden', 21],
+    ['Two Winters', 3],
+    ['A Small Frame', 1],
+    ['Votive Lights', null],
+    ['Nearer Shores', 7],
+    ['Haunted Rooms', 12],
+    ['Harbor Lamps Remastered', 9],
+  ];
+  const door: [string, number, number | null][] = [
+    ['Million Specks', 11, null],
+    ['Lost Frequency', 19, 9],
+    ['Hull Song', 24, null],
+    ['Ghost Edge', 31, 17],
+    ['Resonant Sky', 40, null],
+  ];
+  const onOrder: [string, number][] = [
+    ['Rails to Nowhere', 30],
+    ['Witchwood Fair', 58],
+  ];
 
   const games: SeedGame[] = [
     {
-      title: 'Neva Lights',
-      hltb: { main: 4 },
+      title: 'Lantern Bay',
+      hltb: { main: 5 },
       playthroughs: [
         {
           events: [{ type: 'started', at: daysAgo(40), precision: 'datetime' }],
           sessions: [
             { at: daysAgo(30), hours: 0.6 },
             { at: daysAgo(16), hours: 0.9 },
-            { at: daysAgo(9), hours: 0.97 },
           ],
         },
       ],
     },
     {
-      title: 'Over the Hill',
+      title: 'Copper Canyon',
       hltb: { main: 12 },
       achievements: { total: 12, unlocked: 3 },
       playthroughs: [
@@ -2177,87 +2224,136 @@ test('capturas de Home: el televisor', async () => {
       ],
     },
     {
-      title: 'Moon Sweepers',
-      endless: true,
+      title: 'Paper Kites',
+      hltb: { main: 14 },
       playthroughs: [
         {
-          events: [{ type: 'resting', at: daysAgo(19), precision: 'day' }],
-          sessions: [{ at: daysAgo(19), hours: 1.2 }],
+          events: [{ type: 'started', at: daysAgo(200), precision: 'datetime' }],
+          manualHours: 4.75,
         },
       ],
     },
-    {
-      title: 'Trails of the Long Road',
-      hltb: { main: 50 },
+    ...[
+      ['Orbit Orchard', 9, 3.4],
+      ['Tide Market', 22, 11.6],
+      ['Signal Farm', 33, 41.2],
+    ].map(([title, days, hours]): SeedGame => ({
+      title: title as string,
+      endless: true,
+      playthroughs: [
+        {
+          events: [{ type: 'resting', at: daysAgo(days as number), precision: 'day' }],
+          sessions: [{ at: daysAgo(days as number), hours: hours as number }],
+        },
+      ],
+    })),
+    ...finished.map(([title, hours, hltb], index): SeedGame => ({
+      title,
+      hltb: { main: hltb },
       playthroughs: [
         {
           events: [
             {
-              type: 'started',
-              at: new Date(now.getFullYear() - 1, now.getMonth() - 1, 2),
-              precision: 'day',
-            },
-            {
               type: 'completed',
-              at: new Date(now.getFullYear() - 1, now.getMonth(), 24),
-              precision: 'day',
+              at: thisYear(index, finished.length),
+              precision: 'datetime',
             },
           ],
+          manualHours: hours,
         },
       ],
-    },
-    {
-      title: 'Behind the Frame: The Finest Scenery',
-      planned: true,
-      pinnedAt: daysAgo(80),
-      hltb: { main: 1 },
+    })),
+    ...earlier.map(([title, year, hours], index): SeedGame => ({
+      title,
+      hltb: { main: hours },
       playthroughs: [
-        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+        {
+          events: [{ type: 'completed', at: new Date(year, 3 + index, 10), precision: 'day' }],
+          manualHours: hours,
+        },
+      ],
+    })),
+    ...[
+      ['Saltwater Choir', 30, 27.4, 38],
+      ['Rust Belt Rider', 24, 21.9, 64],
+      ['Kite Squadron', 18, 16.8, 101],
+    ].map(([title, hltb, hours, days]): SeedGame => ({
+      title: title as string,
+      hltb: { main: hltb as number },
+      playthroughs: [
+        {
+          events: [
+            { type: 'started', at: daysAgo((days as number) + 60), precision: 'day' },
+            { type: 'dropped', at: daysAgo(days as number), precision: 'datetime' },
+          ],
+          manualHours: hours as number,
+        },
+      ],
+    })),
+    ...pinned.map(([title, hltb], index): SeedGame => ({
+      title,
+      planned: true,
+      pinnedAt: daysAgo(120 - index),
+      hltb: { main: hltb },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(150), precision: 'datetime' }] },
+      ],
+    })),
+    {
+      title: 'Tiny Parcel',
+      planned: true,
+      pinnedAt: daysAgo(100),
+      hltb: { main: 6 },
+      releaseYear: now.getFullYear() + 1,
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(150), precision: 'datetime' }] },
       ],
     },
-    {
-      title: "If on a Winter's Night, Four Travelers",
-      planned: true,
-      pinnedAt: daysAgo(70),
-      hltb: { main: 2 },
-      playthroughs: [
-        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
-      ],
-    },
-    {
-      title: 'Intruder in Antiquonia',
-      planned: true,
-      pinnedAt: daysAgo(60),
-      hltb: { main: 1 },
-      playthroughs: [
-        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
-      ],
-    },
+    ...[...door, ...onOrder.map(([title, days]) => [title, -days, null] as const)].map(
+      ([title, , hltb]): SeedGame => ({
+        title,
+        planned: true,
+        hltb: { main: hltb },
+        playthroughs: [
+          { events: [{ type: 'plan_to_play', at: daysAgo(110), precision: 'datetime' }] },
+        ],
+      }),
+    ),
   ];
-  const sandbox = await createSandbox({ games });
+  const sandbox = await createSandbox({
+    games,
+    afterSeed: (ctx, ids) => {
+      // Las fechas de salida: la puerta (salió hace N días) y lo encargado (sale en N).
+      for (const [title, days] of [
+        ...door.map(([title, days]) => [title, days] as const),
+        ...onOrder.map(([title, days]) => [title, -days] as const),
+      ]) {
+        const at = daysAgo(days, 12);
+        ctx.store.patch('game_metadata', ids.get(title) as string, {
+          releaseDate: at,
+          releaseDatePrecision: 'day',
+          releaseYear: at.getFullYear(),
+        });
+      }
+    },
+  });
   const { machineId } = JSON.parse(
     readFileSync(join(sandbox.userDataDir, 'machine-saves.json'), 'utf-8'),
   ) as { machineId: string };
 
-  const svgArt = (
-    title: string,
-    width: number,
-    height: number,
-    colors: [string, string],
-    ink = 'rgba(255,240,220,.94)',
-  ): string =>
+  const svgArt = (title: string, width: number, height: number, hue: number): string =>
     [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs>`,
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 38%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 40% 12%)"/></linearGradient></defs>`,
       `<rect width="${width}" height="${height}" fill="url(#g)"/>`,
       ...Array.from(
-        { length: 9 },
+        { length: 7 },
         (_, ring) =>
-          `<circle cx="${width * 0.62}" cy="${height * 0.42}" r="${18 + ring * Math.min(width, height) * 0.07}" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/>`,
+          `<circle cx="${width * 0.62}" cy="${height * 0.42}" r="${18 + ring * Math.min(width, height) * 0.08}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"/>`,
       ),
-      `<path d="M${width * 0.18} ${height} L${width * 0.48} 0 L${width * 0.53} 0 L${width * 0.23} ${height} Z" fill="rgba(255,240,220,.55)"/>`,
+      `<path d="M${width * 0.18} ${height} L${width * 0.48} 0 L${width * 0.53} 0 L${width * 0.23} ${height} Z" fill="rgba(255,240,220,.35)"/>`,
       title
-        ? `<text x="${width * 0.08}" y="${height * 0.9}" font-family="Impact, 'Arial Narrow', sans-serif" font-size="${Math.round(Math.min(width / 7, height / 4))}" fill="${ink}">${title}</text>`
+        ? `<text x="${width * 0.08}" y="${height * 0.18}" font-family="Impact, 'Arial Narrow', sans-serif" font-size="${Math.round(Math.min(width / 6, height / 5))}" fill="rgba(255,240,220,.92)">${title}</text>`
         : '',
       '</svg>',
     ].join('');
@@ -2285,106 +2381,50 @@ test('capturas de Home: el televisor', async () => {
           .get(gameIdOf(sandbox, title)) as { id: string }
       ).id;
 
-    // Las horas habituales: este mismo día de la semana, doce semanas, de
-    // 18:00 a 22:30 más o menos.
+    // Sesiones medidas de los últimos meses: la tarde habitual y el ritmo por semana.
     for (let week = 2; week <= 13; week++) {
-      const title = week % 2 === 0 ? 'Over the Hill' : 'Moon Sweepers';
-      const startedAt = daysAgo(7 * week, 18 + (week % 2), 30);
+      const title = week % 2 === 0 ? 'Copper Canyon' : 'Tide Market';
+      const startedAt = daysAgo(7 * week, 19, 30);
       seedSession(ctx, {
         playthroughId: playthroughOf(title),
         startedAt,
-        endedAt: new Date(startedAt.getTime() + (150 + (week % 4) * 20) * 60_000),
+        endedAt: new Date(startedAt.getTime() + (90 + (week % 4) * 15) * 60_000),
       });
     }
-    // La nota de la última sesión de Neva.
+    // La última tarde de Lantern Bay, con su nota.
     seedSession(ctx, {
-      playthroughId: playthroughOf('Neva Lights'),
-      startedAt: daysAgo(9, 21),
-      endedAt: daysAgo(9, 21, 40),
-      note: 'Left off at the frozen lake. The wolf finally trusts me.',
-    });
-
-    // El mes de hace un año: Trails manda, y su recap ya está generado.
-    const lastYear = (day: number): Date =>
-      new Date(now.getFullYear() - 1, now.getMonth(), day, 21);
-    for (const day of [3, 6, 9, 13, 17, 20, 24]) {
-      seedSession(ctx, {
-        playthroughId: playthroughOf('Trails of the Long Road'),
-        startedAt: lastYear(day),
-        endedAt: new Date(lastYear(day).getTime() + 180 * 60_000),
-      });
-    }
-    const scopeKey = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    ctx.store.create('generated_memories', {
-      id: `month:${scopeKey}`,
-      scopeType: 'month',
-      scopeKey,
-      payload: {
-        headline: 'A Long Road to the Last Chapter',
-        narrative: Array.from(
-          { length: 6 },
-          () =>
-            'Sample recap paragraph for the screenshots, standing in for the story of that month.',
-        ).join('\n\n'),
-        highlights: [],
-        closingLine: 'Sample recap: twenty-one hours with one game, and the credits on the 24th.',
-      },
-      sourceHash: 'shots',
-      model: 'shots',
-      promptVersion: 1,
-      createdAt: now,
-    });
-
-    // El radar: una entrega inventada de una saga inventada, salida hace seis días.
-    const out = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 12);
-    seedRadarGame(ctx, {
-      igdbId: 991_001,
-      title: 'Lantern Road II',
-      collectionName: 'Lantern Road',
-      coverUrl: seedArt(
-        'covers',
-        'radar-lantern-road-ii',
-        svgArt('LANTERN', 264, 374, ['#3b2a12', '#120c05']),
-      ),
-      releaseDate: out,
-      releaseDatePrecision: 'day',
-      releaseYear: out.getFullYear(),
-      discoveredAt: daysAgo(5),
+      playthroughId: playthroughOf('Lantern Bay'),
+      startedAt: daysAgo(12, 21),
+      endedAt: daysAgo(12, 22, 33),
+      note: 'Left off at the frozen lake. Next: the bell tower.',
     });
 
     // El último logro, con nombre.
-    const hillId = gameIdOf(sandbox, 'Over the Hill');
+    const ridgeId = gameIdOf(sandbox, 'Copper Canyon');
     const catalog = sqlite
       .prepare("SELECT id, items FROM achievement_catalogs WHERE gameId = ? AND source = 'steam'")
-      .get(hillId) as { id: string; items: string };
+      .get(ridgeId) as { id: string; items: string };
     const items = (JSON.parse(catalog.items) as { apiName: string }[]).map((item) =>
-      item.apiName === 'E2E_ACH_7' ? { ...item, displayName: 'Totaled' } : item,
+      item.apiName === 'E2E_ACH_2' ? { ...item, displayName: 'Totaled' } : item,
     );
     sqlite
       .prepare('UPDATE achievement_catalogs SET items = ? WHERE id = ?')
       .run(JSON.stringify(items), catalog.id);
-    seedUnlock(ctx, { gameId: hillId, apiName: 'E2E_ACH_7', unlockedAt: daysAgo(13, 22) });
+    seedUnlock(ctx, { gameId: ridgeId, apiName: 'E2E_ACH_2', unlockedAt: daysAgo(13, 22) });
   } finally {
     local.close();
   }
 
-  // El arte: Over the Hill CLARO a propósito (la legibilidad del OSD y del texto).
-  const gameArt: [string, [string, string], string?][] = [
-    ['Neva Lights', ['#3a2a3f', '#0d0a14']],
-    ['Over the Hill', ['#f4efe2', '#cfd8dc'], 'rgba(40,40,40,.85)'],
-    ['Moon Sweepers', ['#1d2a3a', '#0b0f16']],
-    ['Trails of the Long Road', ['#2b4f7a', '#e9d6a8']],
-    ['Behind the Frame: The Finest Scenery', ['#3a1d33', '#140a12']],
-    ["If on a Winter's Night, Four Travelers", ['#22313f', '#0a0f14']],
-    ['Intruder in Antiquonia', ['#3a2f1d', '#14100a']],
-  ];
-  const artUrls = gameArt.map(([title, colors, ink]) => {
+  // El arte: un tono distinto por juego.
+  const titles = games.map((game) => game.title);
+  const artUrls = titles.map((title, index) => {
     const slug = slugOf(title);
     const short = title.split(':')[0].split(' ').slice(0, 2).join(' ').toUpperCase();
+    const hue = (index * 47) % 360;
     return {
       title,
-      coverUrl: seedArt('covers', slug, svgArt(short, 264, 374, colors, ink)),
-      heroUrl: seedArt('heroes', slug, svgArt('', 1600, 700, colors, ink)),
+      coverUrl: seedArt('covers', slug, svgArt(short, 264, 374, hue)),
+      heroUrl: seedArt('heroes', slug, svgArt('', 1600, 700, hue)),
     };
   });
 
@@ -2414,30 +2454,14 @@ test('capturas de Home: el televisor', async () => {
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
-    // Sin nieve ni Ken Burns a medias en las capturas.
+    // Sin la lámpara a medio respirar en las capturas.
     await window.emulateMedia({ reducedMotion: 'reduce' });
 
-    const rows = window.locator('[data-guide-row]');
-    const tuneRow = async (label: string): Promise<void> => {
-      await rows.filter({ hasText: label }).first().click();
-      await window.waitForTimeout(700);
-    };
-
-    // Qué canales se capturan a cada tamaño (la de 1280 x 800 es la mínima
-    // sin scroll; la de 1000 x 700, la ventana mínima, con scroll vertical).
-    const plan: [string, number, number, string[]][] = [
-      ['1600', 1600, 1000, ['Continue', 'Still going', 'Premiere', 'Rerun', 'Lucky dip']],
-      ['1280', 1280, 800, ['Continue']],
-      ['1000', 1000, 700, ['Continue', 'Still going', 'Rerun']],
+    const plan: [string, number, number][] = [
+      ['1600', 1600, 1000],
+      ['1000', 1000, 700],
     ];
-    const NAMES: Record<string, string> = {
-      Continue: 'continue',
-      'Still going': 'light-art',
-      Premiere: 'premiere',
-      Rerun: 'rerun',
-      'Lucky dip': 'lucky-dip',
-    };
-    for (const [size, width, height, labels] of plan) {
+    for (const [size, width, height] of plan) {
       await app.evaluate(
         ({ BrowserWindow }, target) => {
           for (const w of BrowserWindow.getAllWindows()) {
@@ -2448,39 +2472,81 @@ test('capturas de Home: el televisor', async () => {
       );
       await goTo(window, '/games');
       await goTo(window, '/home');
-      await window.locator('[data-tube]').waitFor();
-      await window.waitForTimeout(1200);
-      for (const label of labels) {
-        await tuneRow(label);
-        if (label === 'Lucky dip') {
-          await window.getByRole('button', { name: 'Tune at random' }).click();
-          await window.waitForTimeout(900);
-        }
-        // La fila pulsada pudo desplazar la pantalla (1000 x 700): arriba otra vez.
+      await window.locator('[data-shelf]').waitFor();
+      await window.waitForTimeout(1500);
+      await window.screenshot({ path: join(OUT, `home-shelf-${size}.png`) });
+      if (size === '1000') {
+        // La mínima tiene scroll vertical: el resto del mueble, más abajo.
         await window.evaluate(() => {
-          const scroller = document.querySelector('[data-tube]')?.parentElement;
+          const scroller = document.querySelector('[data-shelf]')?.parentElement;
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        });
+        await window.waitForTimeout(400);
+        await window.screenshot({ path: join(OUT, `home-shelf-${size}-lower.png`) });
+        await window.evaluate(() => {
+          const scroller = document.querySelector('[data-shelf]')?.parentElement;
           if (scroller) scroller.scrollTop = 0;
         });
-        await window.screenshot({ path: join(OUT, `home-tonight-${size}-${NAMES[label]}.png`) });
       }
-      await tuneRow('Continue');
-    }
 
-    // Una sesión en marcha en este PC: el canal 1 pasa a LIVE.
-    await app.evaluate(({ BrowserWindow }) => {
-      for (const w of BrowserWindow.getAllWindows())
-        if (w.isVisible()) w.setContentSize(1600, 1000);
-    });
-    const session = await window.evaluate(
-      (id) => globalThis.api.sessions.startForGame(id as never),
-      gameIdOf(sandbox, 'Neva Lights'),
-    );
-    await goTo(window, '/games');
-    await goTo(window, '/home');
-    await window.waitForTimeout(1500);
-    await window.screenshot({ path: join(OUT, 'home-tonight-1600-live.png') });
-    if (session) {
-      await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
+      // Una caja dada la vuelta: la primera de la pila.
+      const top = window.locator('[data-pile] [data-slab]').first();
+      await top.scrollIntoViewIfNeeded();
+      await top.click();
+      await window.getByRole('dialog').waitFor();
+      await window.waitForTimeout(600);
+      await window.screenshot({ path: join(OUT, `home-shelf-${size}-box.png`) });
+      await window.keyboard.press('Escape');
+      await window.waitForTimeout(400);
+      if (size === '1600') {
+        // Y la del polvo, con la probabilidad de terminarlo.
+        await window.locator('[data-place="dust"]').first().click();
+        await window.getByRole('dialog').waitFor();
+        await window.waitForTimeout(600);
+        await window.screenshot({ path: join(OUT, `home-shelf-${size}-box-dust.png`) });
+        await window.keyboard.press('Escape');
+        await window.waitForTimeout(400);
+      }
+
+      // Un arrastre a medias: de la pila hacia las manos.
+      await goTo(window, '/games');
+      await goTo(window, '/home');
+      await window.locator('[data-shelf]').waitFor();
+      await window.waitForTimeout(800);
+      const second = window.locator('[data-pile] [data-slab]').nth(1);
+      const hands = window.locator('[data-zone="hands"]');
+      if (size === '1000') {
+        await window.evaluate(() => {
+          const pile = document.querySelector('[data-pile-wrap]');
+          pile?.scrollIntoView({ block: 'center' });
+        });
+        await window.waitForTimeout(300);
+      }
+      const from = await second.boundingBox();
+      const to = await (
+        size === '1000' ? window.locator('[data-pile] [data-slab]').nth(5) : hands
+      ).boundingBox();
+      if (from && to) {
+        await window.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await window.mouse.down();
+        await window.waitForTimeout(200);
+        const goal = {
+          x: to.x + to.width * 0.6,
+          y: to.y + to.height * (size === '1000' ? 0.5 : 0.3),
+        };
+        for (let step = 1; step <= 14; step++) {
+          await window.mouse.move(
+            from.x + from.width / 2 + ((goal.x - (from.x + from.width / 2)) * step) / 14,
+            from.y + from.height / 2 + ((goal.y - (from.y + from.height / 2)) * step) / 14,
+          );
+        }
+        await window.waitForTimeout(300);
+        await window.screenshot({ path: join(OUT, `home-shelf-${size}-drag.png`) });
+        // Se devuelve a su sitio: Escape, y soltar fuera.
+        await window.keyboard.press('Escape');
+        await window.mouse.up();
+      }
+      await window.waitForTimeout(400);
     }
   } finally {
     await app.close().catch(() => {});

@@ -1,163 +1,64 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  landLuckyDip,
-  type ChannelKind,
-  type TonightAction,
-} from '../../../shared/domain/home/tonight';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { HomeNotices } from '../components/home/HomeNotices';
-import { Crawl } from '../components/home/tonight/Crawl';
-import { Guide } from '../components/home/tonight/Guide';
-import { DIP_ZAP_MS, useSnow } from '../components/home/tonight/snow';
-import { Tube } from '../components/home/tonight/Tube';
-import { useTonight } from '../components/home/tonight/useTonight';
-import { useOpenStatsChapter } from '../components/insights/useOpenStatsChapter';
-import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
-import { textLinkClass } from '../components/shell/controls';
-import { useDismissRadarGame } from '../hooks/radar';
-import { useTimeFormat } from '../hooks/settings';
+import { ShelfScene } from '../components/home/shelf/ShelfScene';
+import { useShelf } from '../components/home/shelf/useShelf';
+import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
 import { useNow } from '../hooks/useNow';
 
-// HOME 2.0: EL TELEVISOR (Fósforo). Afterplay es una pantalla de fósforo en un
-// mueble y Home es el propio aparato, ya encendido:
+// HOME 2.0: LA ESTANTERÍA (Fósforo). Home es el mueble que tienes junto a la
+// pantalla, visto de frente:
 //
-//   · El tubo: el canal sintonizado a pantalla, con su número y su nombre en
-//     el OSD, el reloj, y una frase que lee los números (en hora de reloj
-//     cuando puede) con sus acciones.
-//   · La guía de la noche: una fila por canal sobre la misma escala de tiempo.
-//   · El pie: la última sesión, las dos últimas semanas, la racha y el último
-//     logro.
+//   1. El sitio es el estado: en tus manos, enchufado, en la pila, en la
+//      puerta, en la balda de terminados, cogiendo polvo.
+//   2. El grosor es tu tiempo: una sola escala (2.4 px por hora) en toda la
+//      pantalla. La duración se ve; nunca filtra ni recomienda.
+//   3. La luz es la atención: la lámpara cae sobre lo que tocaste hace poco.
 //
-// Qué canal existe y qué dice lo decide `buildTonight`
-// (shared/domain/home/tonight.ts), puro y con tests. Aquí: sintonizar
-// (clic en la guía, teclas 1-9 y flechas), la nieve entre canales y el canal
-// que se recuerda al volver. Cuando nadie toca la app, lo que entra es el modo
-// ambiente (components/ambient), el mismo en todas las pantallas.
+// Qué hay en cada sitio lo decide `buildShelf` (shared/domain/home/shelf.ts),
+// puro y con tests; la escena (components/home/shelf) lo pinta y mover un
+// juego de sitio es cómo se le cambia el estado. «Step back» cambia la escena
+// por el mueble entero (components/home/bookcase), que se carga aparte.
 
-// El canal sintonizado sobrevive a salir de Home y volver, no al reinicio de
-// la app (memoria de sesión, como el scroll de las pantallas).
-let rememberedKind: ChannelKind | null = null;
+const Bookcase = lazy(() => import('../components/home/bookcase/Bookcase'));
 
-// Sin teclas de canal con un diálogo (la paleta de Ctrl K incluida), un menú
-// o un desplegable abierto: ahí las flechas son suyas.
+// Sin Escape para volver con un diálogo (la paleta de Ctrl K incluida), un
+// menú o un desplegable abierto: ahí la tecla es suya.
 const dialogOpen = (): boolean =>
   document.querySelector(
     '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
   ) !== null;
 
-const isTypingTarget = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
 export const Home = (): React.JSX.Element => {
-  const navigate = useNavigate();
   const now = useNow(true, 15_000);
-  const { data: timeFormat = '24h' } = useTimeFormat();
-  const { tonight, games, isLoading } = useTonight(now);
-  const dismissRadar = useDismissRadarGame();
-  const openStats = useOpenStatsChapter();
-  const { canvasRef, snowing, zap } = useSnow();
+  const { shelf, games, isLoading } = useShelf(now);
+  const [view, setView] = useState<'shelf' | 'bookcase'>('shelf');
+  const stepBack = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const moved = useRef(false);
 
-  const { channels } = tonight;
-  const [selectedKind, setSelectedKind] = useState<ChannelKind | null>(() => rememberedKind);
-  const found = channels.findIndex((channel) => channel.kind === selectedKind);
-  const selectedIndex = found >= 0 ? found : 0;
-  const tuned = channels[selectedIndex] ?? null;
+  // El foco sigue al cambio de escena: al botón de volver al entrar en el
+  // mueble, y otra vez a «Step back» al salir.
+  useEffect(() => {
+    if (!moved.current) return;
+    (view === 'bookcase' ? back : stepBack).current?.focus({ preventScroll: true });
+  }, [view]);
 
-  // El Lucky dip, cuando ya giró: el juego en que aterrizó.
-  const [dipId, setDipId] = useState<string | null>(null);
-  const dipGame =
-    tuned?.kind === 'lucky-dip' && dipId !== null
-      ? (tuned.pool?.find((game) => game.id === dipId) ?? null)
-      : null;
-  const channel = tuned && dipGame ? landLuckyDip(tonight, tuned, dipGame) : tuned;
-
-  const select = useCallback(
-    (index: number, instant = false): void => {
-      if (channels.length === 0) return;
-      const target = channels[(index + channels.length) % channels.length];
-      if (!target) return;
-      const apply = (): void => {
-        rememberedKind = target.kind;
-        setSelectedKind(target.kind);
-        setDipId(null);
-      };
-      if (instant) apply();
-      else zap(apply);
-    },
-    [channels, zap],
-  );
-
-  const tuneRandom = (): void => {
-    const pool = tuned?.pool ?? [];
-    const options = pool.filter((game) => game.id !== dipId);
-    const pick = options[Math.floor(Math.random() * options.length)];
-    if (!pick) return;
-    zap(() => setDipId(pick.id), DIP_ZAP_MS);
+  const show = (next: 'shelf' | 'bookcase'): void => {
+    moved.current = true;
+    setView(next);
   };
 
-  const onAction = (action: TonightAction): void => {
-    switch (action.kind) {
-      case 'open-game':
-        navigate(`/games/${action.gameId}`);
-        return;
-      case 'open-plan':
-        navigate(`/plan/${action.plannedId}`);
-        return;
-      case 'see-plan':
-        navigate('/plan');
-        return;
-      case 'dismiss-radar':
-        dismissRadar.mutate(action.igdbId);
-        return;
-      case 'open-upcoming':
-        navigate('/plan?tab=upcoming');
-        return;
-      case 'read-month':
-        navigate(`/stats?view=journey&month=${action.scopeKey}`);
-        return;
-      case 'see-stats':
-        if (channel?.fact) openStats(channel.fact.link);
-        return;
-      case 'tune-random':
-      case 'tune-again':
-        tuneRandom();
-        return;
-      case 'play':
-        // Lo resuelve el propio botón (Tube), que lanza y abre la sesión.
-        return;
-    }
-  };
-
-  // Teclado: 1-9 sintoniza ese canal; las flechas, el anterior o el
-  // siguiente (cíclico). Nada si se escribe en un campo o hay un diálogo.
-  const selectRef = useRef({ select, selectedIndex, count: channels.length });
   useEffect(() => {
-    selectRef.current = { select, selectedIndex, count: channels.length };
-  });
-  useEffect(() => {
+    if (view !== 'bookcase') return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target) || dialogOpen()) return;
-      const { select: tune, selectedIndex: current, count } = selectRef.current;
-      if (count === 0) return;
-      if (/^[1-9]$/.test(event.key)) {
-        const index = Number(event.key) - 1;
-        if (index < count) {
-          event.preventDefault();
-          tune(index);
-        }
-      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-        event.preventDefault();
-        tune(current + 1);
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        tune(current - 1);
-      }
+      if (event.key !== 'Escape' || event.defaultPrevented || dialogOpen()) return;
+      event.preventDefault();
+      moved.current = true;
+      setView('shelf');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [view]);
 
   const emptyLibrary = !isLoading && games.length === 0;
 
@@ -165,54 +66,22 @@ export const Home = (): React.JSX.Element => {
     <div className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
       {emptyLibrary ? (
         <div className="mx-auto w-full max-w-[1600px] animate-screen-in px-7 py-8">
-          <LibraryOnboarding />
+          <LazyLibraryOnboarding />
         </div>
       ) : (
         <>
           <div className="flex-none px-5 pt-3 empty:hidden">
             <HomeNotices />
           </div>
-          <Tube
-            channel={channel}
-            now={now}
-            timeFormat={timeFormat}
-            onAction={onAction}
-            canvasRef={canvasRef}
-            snowing={snowing}
-          >
-            {!isLoading && channels.length === 0 && <NothingPlayedYet />}
-          </Tube>
-          {channels.length > 0 && (
-            <Guide
-              channels={channels}
-              guide={tonight.guide}
-              selectedIndex={selectedIndex}
-              timeFormat={timeFormat}
-              onSelect={(index) => select(index)}
-            />
+          {view === 'bookcase' ? (
+            <Suspense fallback={<div className="flex-[1_0_auto]" />}>
+              <Bookcase onBack={() => show('shelf')} backRef={back} />
+            </Suspense>
+          ) : (
+            <ShelfScene shelf={shelf} onStepBack={() => show('bookcase')} stepBackRef={stepBack} />
           )}
-          <Crawl footer={tonight.footer} />
         </>
       )}
-    </div>
-  );
-};
-
-// Hay juegos pero ninguno se ha jugado todavía y el Plan está vacío: el tubo
-// no tiene canal que enseñar.
-const NothingPlayedYet = (): React.JSX.Element => {
-  const navigate = useNavigate();
-  return (
-    <div className="max-w-[620px]">
-      <h2 className="font-display text-page font-bold text-bone">Nothing played yet</h2>
-      <p className="mt-2 max-w-110 text-body text-bone/80">
-        Launch a game from its page and Afterplay starts timing it. It will show up here next time.
-      </p>
-      <div className="mt-4">
-        <button type="button" onClick={() => navigate('/games')} className={textLinkClass}>
-          Browse your library
-        </button>
-      </div>
     </div>
   );
 };

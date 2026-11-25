@@ -1,0 +1,162 @@
+import type { FinishOdds, ShelfPace } from '../../../../../shared/domain/home/shelf';
+
+// LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
+// maqueta se puedan probar: horas en «1h 33m», cuánto tarda algo en tus
+// unidades (tardes si es corto, semanas a tu ritmo si no) y la frase de la
+// probabilidad de la caja. Todo en inglés, como la UI.
+
+const WORDS = [
+  'no',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+  'twenty',
+];
+const ORDINALS = [
+  'first',
+  'second',
+  'third',
+  'fourth',
+  'fifth',
+  'sixth',
+  'seventh',
+  'eighth',
+  'ninth',
+  'tenth',
+];
+
+/** «three», «fourteen»; a partir de veinte, la cifra. */
+export const num = (n: number): string => WORDS[n] ?? String(n);
+export const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
+export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** «1h 33m», «40m», «12h». Nunca menos de un minuto. */
+export const hm = (hours: number): string => {
+  const minutes = Math.max(1, Math.round(hours * 60));
+  if (minutes < 60) return `${minutes}m`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)}h${rest ? ` ${String(rest).padStart(2, '0')}m` : ''}`;
+};
+
+/** «an hour», «68 hours». */
+export const hoursWord = (hours: number): string =>
+  hours < 1.5 ? 'an hour' : `${Math.round(hours)} hours`;
+
+/** «1 hour», «28 hours»: una duración habitual (HowLongToBeat). */
+export const usualWord = (hours: number): string => {
+  const rounded = Math.max(1, Math.round(hours));
+  return rounded === 1 ? '1 hour' : `${rounded} hours`;
+};
+
+/** «13 November». */
+export const dayMonth = (at: number): string =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+/** «Friday 13 November». */
+export const weekdayDayMonth = (at: number): string =>
+  `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })} ${dayMonth(at)}`;
+/** «16 Nov». */
+export const shortDay = (at: number): string =>
+  new Date(at)
+    .toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+    .replace('Sept', 'Sep');
+/** «13 November», o «13 November 2025» si no es de este año. */
+export const dayMaybeYear = (at: number, now: number): string =>
+  new Date(at).getFullYear() === new Date(now).getFullYear()
+    ? dayMonth(at)
+    : `${dayMonth(at)} ${new Date(at).getFullYear()}`;
+/** «1 day», «today». */
+export const daysWord = (days: number): string =>
+  days <= 0 ? 'today' : days === 1 ? '1 day' : `${days} days`;
+/** «today», «yesterday», «12 days ago». */
+export const daysAgo = (days: number): string =>
+  days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+
+const evenings = (hours: number, eveningMin: number): number =>
+  Math.max(1, Math.ceil((hours * 60) / eveningMin));
+
+/**
+ * Cuánto tarda algo en tus unidades: tardes si son cuatro o menos (con tu
+ * tarde habitual), semanas a tu ritmo si no. Sin ninguno de los dos, horas.
+ */
+export const span = (hours: number, pace: Pick<ShelfPace, 'eveningMin' | 'weekHours'>): string => {
+  if (pace.eveningMin !== null) {
+    const count = evenings(hours, pace.eveningMin);
+    if (count <= 4) return `${num(count)} evening${count > 1 ? 's' : ''}`;
+  }
+  if (pace.weekHours !== null && pace.weekHours > 0) return weeksWord(hours / pace.weekHours);
+  return `about ${hoursWord(hours)}`;
+};
+
+/** «a week», «six weeks», «six and a half weeks». */
+export const weeksWord = (weeks: number): string => {
+  const halves = Math.round(weeks * 2) / 2;
+  if (halves <= 1) return 'a week';
+  return Number.isInteger(halves)
+    ? `${num(halves)} weeks`
+    : `${num(Math.floor(halves))} and a half weeks`;
+};
+
+/** Para lo largo de verdad: «nine weeks», «seven months», «fourteen years». */
+export const longWord = (weeks: number): string => {
+  if (weeks < 9) return weeksWord(weeks);
+  const months = Math.round(weeks / 4.345);
+  if (months < 24) return `${num(months)} months`;
+  return `${num(Math.round(weeks / 52.18))} years`;
+};
+
+/** Con tu ritmo: «about 68 hours for you»; sin él, «about 60 hours at the usual length». */
+export const forYou = (hours: number, ratioKnown: boolean): string =>
+  ratioKnown
+    ? `about ${hoursWord(hours)} for you`
+    : `about ${hoursWord(hours)} at the usual length`;
+
+const REACH: Record<string, string> = {
+  '1': 'all the way to the usual end',
+  '0.75': 'three quarters of the way',
+  '0.5': 'halfway',
+  '0.25': 'a quarter of the way',
+};
+
+const bandWord = (from: number, to: number): string =>
+  from <= 0
+    ? `under ${to} hours`
+    : Number.isFinite(to)
+      ? `between ${from} and ${to} hours`
+      : `over ${from} hours`;
+
+/** La frase de la probabilidad, con los textos de la maqueta. */
+export const oddsSentence = (odds: FinishOdds): string => {
+  if (odds.kind === 'reach') {
+    const how = REACH[String(odds.share)] ?? `${Math.round(odds.share * 100)}% of the way`;
+    return odds.percent === 0
+      ? `You took ${num(odds.started)} games ${how} and finished none of them.`
+      : `You finish ${odds.percent}% of the games you take ${how}.`;
+  }
+  const band = bandWord(odds.from, odds.to);
+  return odds.percent === 0
+    ? `You started ${num(odds.started)} games ${band} and finished none of them.`
+    : `You finish ${odds.percent}% of the games ${band} that you start.`;
+};
+
+/** «Train Goes Right and Frostrail», «A, B and C». */
+export const listWords = (items: readonly string[]): string =>
+  items.length < 2
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;

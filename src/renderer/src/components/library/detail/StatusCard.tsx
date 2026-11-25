@@ -13,11 +13,10 @@ import {
   NORMAL_STATUS_OPTIONS,
   STATE_TO_STATUS_KEY,
   STATUS_META,
-  STATUS_TO_STATE_TYPE,
 } from '../../../lib/gameStatus';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { SectionLabel } from './SectionLabel';
-import { isTerminal, lastIteration, startedIteration } from '../../../lib/iterations';
+import { applyStatusChange } from '../../../lib/statusChange';
 import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { Dropdown } from '../add-game/Dropdown';
@@ -83,64 +82,10 @@ export const StatusCard = ({ game }: StatusCardProps): React.JSX.Element => {
   const handleSave = async (): Promise<void> => {
     if (isNoOp) return;
 
-    const activeIteration = startedIteration(game.iterations);
-    const lastIt = lastIteration(game.iterations);
-    const lastIsTerminal = isTerminal(lastIt);
-
-    // SPEC 4 — retomar "Playing" después de un final (Beaten/Dropped) es un
-    // playthrough nuevo, no una reapertura del anterior; on_hold/resting sí
-    // reutilizan la misma iteración, solo estaba en pausa.
-    //
-    // Salvo en un ENDLESS: no tiene playthroughs discretos, así que volver a
-    // jugar tras un Dropped (opción válida de endless) retoma SIEMPRE su
-    // contenedor único — sin esto se le creaba una segunda iteración a un
-    // juego cuyo modelo entero es que solo hay una. Misma regla que
-    // resolveIterationForPlay en el main (el camino del watcher/Play).
-    const needsNewIteration =
-      !activeIteration && (!lastIt || (lastIsTerminal && pending === 'playing' && !game.endless));
-
-    let iterationId = needsNewIteration ? undefined : (activeIteration?.id ?? lastIt?.id);
-
     try {
-      if (!iterationId) {
-        const iteration = await addIteration.mutateAsync({
-          gameId: game.id,
-          // EMULADORES.md §5 — un juego emulado se juega en 'Emulated', venga
-          // el playthrough por donde venga. Esta rama miraba solo
-          // officialPlatforms, así que el MISMO juego emulado nacía con
-          // 'Nintendo 64' si el playthrough lo creaba este menú y con
-          // 'Emulated' si lo creaba el watcher (resolveIterationForPlay en el
-          // main sí mira isEmulated): el chip de plataforma del panel y el
-          // filtro de plataforma decían una cosa u otra según la puerta.
-          playedPlatform: game.isEmulated ? 'Emulated' : (game.officialPlatforms?.[0] ?? 'PC'),
-          origin: 'Purchased',
-          format: 'digital',
-        });
-        iterationId = iteration.id;
-
-        // Un playthrough nuevo siempre arranca por "Playing" en el log — si
-        // no, el historial empezaría directo en "Completado"/"Dropped" sin
-        // haber pasado nunca por "Jugando". Modelo v2: ese evento ES además
-        // la fecha de inicio del playthrough (derivada al leer), sin sesión
-        // marcadora aparte.
-        if (pending !== 'playing') {
-          await addStateEvent.mutateAsync({
-            iterationId,
-            type: 'started',
-            occurredAt: new Date(),
-            datePrecision: 'datetime',
-            note: null,
-          });
-        }
-      }
-
-      await addStateEvent.mutateAsync({
-        iterationId,
-        type: STATUS_TO_STATE_TYPE[pending],
-        occurredAt: new Date(),
-        datePrecision: 'datetime',
-        note: note.trim() || null,
-      });
+      // El flujo entero (qué playthrough, el `started` de uno nuevo) vive en
+      // lib/statusChange.ts: Home cambia el estado exactamente igual.
+      await applyStatusChange(game, pending, note.trim() || null, { addIteration, addStateEvent });
     } catch (error) {
       console.error('[status] fallo guardando el cambio de estado:', error);
       return;

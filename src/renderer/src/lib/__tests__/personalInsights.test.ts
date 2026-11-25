@@ -9,17 +9,12 @@ import {
 } from '../../../../shared/domain/statsInsights';
 import {
   estimateFor,
-  inYear,
-  factOfTheDay,
   gameForYouLines,
-  homeFacts,
   inTen,
-  localDayNumber,
   notableSession,
   personalModel,
   planForYou,
   roundHours,
-  type HomeFact,
 } from '../personalInsights';
 
 // Las frases de Stats fuera de Stats con un DTO sintético: juegos inventados,
@@ -169,8 +164,6 @@ describe('personalInsights · formato', () => {
     assert.equal(inTen(0.97), '9 in 10');
     assert.equal(inTen(0.02), '1 in 10');
     assert.equal(inTen(1), '10 in 10');
-    assert.equal(inYear(2025, 'Your sessions ran '), 'In 2025, your sessions ran ');
-    assert.equal(inYear(2025, 'Hades took '), 'In 2025, Hades took ');
   });
 });
 
@@ -303,46 +296,5 @@ describe('personalInsights · aviso de sesión', () => {
     const list = [...base, session('new', local(2026, 11, 19, 20), 0.5)];
     assert.equal(notableSession(list, 'new', NOW), null);
     assert.equal(notableSession(base.slice(0, 4), 's3', NOW), null);
-  });
-});
-
-describe('personalInsights · Home', () => {
-  it('rota por fecha: el mismo dato todo el día, otro al día siguiente', () => {
-    const model = personalModel(insightsOf(archive()), [], NOW);
-    const facts = homeFacts(
-      model,
-      { durationSec: 4 * 3600, gameTitle: 'Game', enough: true },
-      [
-        {
-          id: 'x.y',
-          source: 'x',
-          rarity: 0.5,
-          text: { before: 'You played ', emphasis: '12 games', after: '.' },
-        },
-      ],
-      2026,
-    );
-    assert.ok(facts.length >= 3);
-    // El titular del año dice de qué año habla.
-    const headline = facts.find((fact) => fact.id === 'headline.x.y');
-    assert.equal(headline?.text.before, 'In 2026, you played ');
-    assert.equal(headline?.link.tab, 'overview');
-    const morning = factOfTheDay(facts, localDayNumber(local(2026, 11, 20, 8)));
-    const night = factOfTheDay(facts, localDayNumber(local(2026, 11, 20, 23)));
-    const tomorrow = factOfTheDay(facts, localDayNumber(local(2026, 11, 21, 8)));
-    assert.deepEqual(morning, night);
-    assert.notDeepEqual(morning, tomorrow);
-  });
-
-  it('sin muestra no hay dato', () => {
-    const model = personalModel(insightsOf([current]), [], NOW);
-    const facts: HomeFact[] = homeFacts(
-      model,
-      { durationSec: 3600, gameTitle: 'G', enough: false },
-      [],
-      2026,
-    );
-    assert.deepEqual(facts, []);
-    assert.equal(factOfTheDay(facts, 100), null);
   });
 });

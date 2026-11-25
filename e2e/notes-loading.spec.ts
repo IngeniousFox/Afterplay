@@ -54,15 +54,15 @@ test.describe('notes and deferred renderer content', () => {
     afterplay,
   }) => {
     const { window: page } = afterplay;
-    // La app arranca en Home (el televisor, región "Tonight") desde Fósforo.
-    await expect(page.getByRole('region', { name: 'Tonight', exact: true })).toBeVisible();
+    // La app arranca en Home (la estantería, región "The shelf") desde Fósforo.
+    await expect(page.getByRole('region', { name: 'The shelf', exact: true })).toBeVisible();
     const initialScripts = await loadedScripts(page);
     const markdownChunk = markdownScript();
     expect(initialScripts.some((name) => name.startsWith('Afterplay-'))).toBe(true);
     expect(initialScripts).not.toContain(markdownChunk);
     expect(
       initialScripts.filter((name) =>
-        /^(RichNotesEditor|SettingsContent|GameDetailRoute|PlanGameDetailRoute|PlanToPlay|Sessions)-/.test(
+        /^(RichNotesEditor|SettingsContent|GameDetailRoute|PlanGameDetailRoute|PlanToPlay|Sessions|Bookcase|ShelfBox)-/.test(
           name,
         ),
       ),

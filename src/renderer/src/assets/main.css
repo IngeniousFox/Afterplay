@@ -16,7 +16,7 @@
 
 @theme inline {
   --font-heading: var(--font-display);
-  /* El OSD del televisor de Home y las horas de su guía. */
+  /* La letra de terminal: las etiquetas de la estantería de Home y su línea de estado. */
   --font-osd: 'VT323', 'Consolas', 'Courier New', monospace;
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -134,6 +134,16 @@
 }
 
 /* Custom motion used by Tailwind animate-[...] utilities; durations and reduced-motion variants live in JSX. */
+
+/* Home, la estantería: la lámpara sobre lo que tienes en las manos respira. */
+@keyframes afterplay-shelf-lamp {
+  from {
+    opacity: 0.82;
+  }
+  to {
+    opacity: 1;
+  }
+}
 
 @keyframes afterplay-age-orbit-in {
   from {

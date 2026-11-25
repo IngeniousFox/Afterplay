@@ -34,12 +34,12 @@ import {
 } from '../components/stats/cards/howYouFinishAdapter';
 import { libraryOf } from '../components/stats/cards/whatDrawsYouAdapter';
 import { toDhPlaythroughs, toDhPurchases } from '../components/stats/cards/whatItCostsAdapter';
-import type { HeadlineCandidate, HeadlineText } from '../components/stats/kit/headlineScore';
+import type { HeadlineText } from '../components/stats/kit/headlineScore';
 
 // LOS DATOS DE STATS FUERA DE STATS (fase 4): unas pocas frases sobre ti que
-// asoman en la ficha de un juego, en el aviso de sesión cerrada, en Home y en
-// el Plan. Puro: del DTO de `stats:getInsights` (y de las sesiones sueltas
-// que ya pide Stats) a frases de plantilla, sin React ni IPC.
+// asoman en la ficha de un juego, en el aviso de sesión cerrada y en el Plan.
+// Puro: del DTO de `stats:getInsights` (y de las sesiones sueltas que ya pide
+// Stats) a frases de plantilla, sin React ni IPC.
 //
 // Reglas (las de la obra, stats-plan.md):
 //   · Cada frase sale SOLO con la muestra mínima del cálculo de Stats que la
@@ -47,7 +47,7 @@ import type { HeadlineCandidate, HeadlineText } from '../components/stats/kit/he
 //   · Los `endless` no entran en tasas ni estimaciones de terminar.
 //   · Lo medido (sesiones) no se mezcla con lo registrado: el aviso de sesión
 //     solo mira sesiones medidas; el resto, horas totales de partida.
-//   · Nada de IA: plantillas deterministas. Home rota por FECHA, no al azar.
+//   · Nada de IA: plantillas deterministas.
 
 /**
  * El capítulo de Stats al que lleva una frase (`#stats-<id>`) y su pestaña;
@@ -71,8 +71,6 @@ export type PersonalLine = {
 const FINISH: StatsChapterLink = { tab: 'you', chapter: 'how-you-finish' };
 const DRAWS: StatsChapterLink = { tab: 'you', chapter: 'what-draws-you' };
 const COSTS: StatsChapterLink = { tab: 'you', chapter: 'what-it-costs' };
-const WHEN: StatsChapterLink = { tab: 'overview', chapter: 'when-you-played' };
-const OVERVIEW: StatsChapterLink = { tab: 'overview', chapter: null };
 
 /** La URL de la pestaña (el capítulo se busca después, por su id). */
 export const statsHrefOf = (link: StatsChapterLink): string =>
@@ -451,97 +449,4 @@ export const notableSession = (
       return { kind: 'streak', text: `${run} days in a row: your longest streak yet.` };
   }
   return null;
-};
-
-// ── 3. Home: un dato sobre ti al día ──────────────────────────────────────
-
-export type HomeFact = {
-  id: string;
-  text: HeadlineText;
-  link: StatsChapterLink;
-};
-
-/** «In 2026, you played…»: el pronombre de la plantilla pasa a minúscula; un título, no. */
-export const inYear = (year: number, before: string): string =>
-  `In ${year}, ${/^(?:You|Your|Each)\s/.test(before) ? before.charAt(0).toLowerCase() + before.slice(1) : before}`;
-
-/**
- * Los datos candidatos de Home: los titulares del año que ya calcula Stats
- * (candidatos del hero con rareza) y unos pocos rasgos de todo el historial,
- * cada uno solo con su muestra.
- */
-export const homeFacts = (
-  model: Pick<PersonalModel, 'ratio' | 'lengths'>,
-  longest: { durationSec: number; gameTitle: string; enough: boolean } | null,
-  headlines: readonly HeadlineCandidate[],
-  year: number,
-): HomeFact[] => {
-  // En Home no hay selector de año: el titular dice de qué año habla.
-  const facts: HomeFact[] = headlines
-    .filter((candidate) => candidate.rarity > 0 && candidate.text.emphasis !== '')
-    .map((candidate) => ({
-      id: `headline.${candidate.id}`,
-      text: { ...candidate.text, before: inYear(year, candidate.text.before) },
-      link: OVERVIEW,
-    }));
-
-  if (c3Ready(model.ratio) && model.ratio.medianRatio !== null)
-    facts.push({
-      id: 'history.hltb-ratio',
-      text: {
-        before: 'You take ',
-        emphasis: ratioLabel(model.ratio.medianRatio),
-        after: ' the HowLongToBeat main story to finish a game.',
-      },
-      link: FINISH,
-    });
-
-  if (c7Ready(model.lengths)) {
-    const ok = model.lengths.bands.filter((band) => band.enough);
-    const short = ok[0]!;
-    const long = ok[ok.length - 1]!;
-    facts.push({
-      id: 'history.finish-by-length',
-      text: {
-        before: `You finish ${inTen(short.finishRate)} games ${lowerBand(short.label)} long, but only `,
-        emphasis: inTen(long.finishRate),
-        after: ` ${lowerBand(long.label)}.`,
-      },
-      link: FINISH,
-    });
-  }
-
-  if (longest && longest.enough && longest.durationSec > 0)
-    facts.push({
-      id: 'history.longest-session',
-      text: {
-        before: 'Your longest session: ',
-        emphasis: roundHours(longest.durationSec / 3600),
-        after: ` of ${longest.gameTitle}.`,
-      },
-      link: WHEN,
-    });
-
-  return facts.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-};
-
-/** Número de día local (estable todo el día, cambia a medianoche). */
-export const localDayNumber = (now: Ms): number => {
-  const d = new Date(now);
-  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
-};
-
-/** El dato del día (`localDayNumber`): determinista por fecha, no aleatorio por render. */
-export const factOfTheDay = (facts: readonly HomeFact[], day: number): HomeFact | null =>
-  facts.length === 0 ? null : facts[((day % facts.length) + facts.length) % facts.length]!;
-
-/** La sesión más larga (H2) en forma de dato, con su muestra. */
-export const longestSessionOf = (
-  sessions: readonly DhSession[],
-): { durationSec: number; gameTitle: string; enough: boolean } | null => {
-  const result = recordLine(sessions);
-  const record = result.longestSession[result.longestSession.length - 1];
-  return record
-    ? { durationSec: record.seconds, gameTitle: record.gameTitles[0] ?? '', enough: result.enough }
-    : null;
 };
