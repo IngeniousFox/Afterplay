@@ -2763,9 +2763,7 @@ test('capturas de Home: el mueble entero', async () => {
       await twice.scrollIntoViewIfNeeded();
       await twice.hover();
       await window.waitForTimeout(900);
-      if (size === '1600') {
-        await window.screenshot({ path: join(OUT, `home-bookcase-${size}-tip.png`) });
-      }
+      await window.screenshot({ path: join(OUT, `home-bookcase-${size}-tip.png`) });
       await twice.click();
       await window.getByRole('dialog').waitFor();
       await window.waitForTimeout(600);

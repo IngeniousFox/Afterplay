@@ -25,9 +25,17 @@ import type { useRoving } from './useRoving';
 // repite cada ROW + BOARD píxeles. Una pestaña vertical por año (los vacíos en
 // gris) pegada al primer lomo que la sigue, y al final, el hueco de lo próximo.
 
-// La balda: 164 px de hueco y 27 de tabla. Los números del fondo (164, 169,
-// 191) salen de aquí; si cambian, cambia también la clase del fondo.
+// La balda: 164 px de hueco y 28 de canto de madera. Los números del fondo
+// (164, 165, 168, 192) salen de aquí; si cambian, cambia también la clase.
 const ROW = 164;
+
+/**
+ * El fondo del mueble, de arriba abajo en cada balda: la sombra de la tabla de
+ * encima, el hueco y el canto de madera; debajo, la trasera de lamas. Se
+ * repite cada 192 px (ROW + 28), así que vale para cualquier número de baldas.
+ */
+export const shelvesBackClass =
+  '[background:linear-gradient(180deg,rgb(0_0_0/0.55),transparent_28px,transparent_164px,var(--color-wood-edge)_164px,var(--color-wood-hi)_165px,var(--color-wood-hi)_168px,var(--color-wood)_168px,var(--color-wood-lo)_192px)_0_0/100%_192px_repeat-y,repeating-linear-gradient(90deg,rgb(0_0_0/0.42)_0_1px,rgb(210_232_240/0.04)_1px_2px,transparent_2px_124px),linear-gradient(180deg,var(--color-shelf-back),var(--color-shelf-back-lo))]';
 const SPINE_HEIGHT = Math.round(ROW * 0.915);
 const EMULATED_HEIGHT = Math.round(ROW * 0.74);
 
@@ -50,10 +58,10 @@ const YearTab = ({
     aria-label={`${year.year}: ${yearLine(year)}`}
     onClick={() => onYear(year.year)}
     className={cn(
-      'relative mx-0.75 h-[164px] w-[21px] flex-none rounded-t-[3px] border-0 pt-1.75 text-left',
-      'bg-[linear-gradient(90deg,#0a0d0f,#141a1d)] shadow-[inset_0_0_0_1px_rgb(233_228_216/0.18)]',
-      'font-osd text-[19px] leading-[21px] [writing-mode:vertical-rl]',
-      year.count > 0 ? 'text-phosphor' : 'text-[#7d8589]',
+      'relative mx-0.75 h-[164px] w-[22px] flex-none rounded-t-[3px] border-0 pt-2 text-left',
+      'bg-[linear-gradient(90deg,#0d0a07,#1b140d)] shadow-[inset_0_0_0_1px_rgb(233_228_216/0.2)]',
+      'font-display text-[16px] leading-[22px] font-bold tracking-[0.05em] [writing-mode:vertical-rl]',
+      year.count > 0 ? 'text-phosphor' : 'text-[#7d7263]',
       'hover:text-bone focus-visible:text-bone',
       focusRing,
     )}
@@ -133,8 +141,8 @@ export const BookShelves = ({
       {...roving.containerProps}
       style={{ '--step': `${step}ms` } as React.CSSProperties}
       className={cn(
-        'relative flex flex-wrap items-end gap-x-px gap-y-[27px] px-6.5 pb-[27px]',
-        'bg-[linear-gradient(180deg,rgb(0_0_0/0.45),transparent_24px,transparent_164px,#303a40_164px,#303a40_169px,#232b30_169px,#1a2125_191px)] bg-size-[100%_191px] bg-repeat-y',
+        'relative flex flex-wrap items-end gap-x-px gap-y-[28px] px-6.5 pb-[28px]',
+        shelvesBackClass,
         'before:pointer-events-none before:absolute before:inset-0 before:bg-[radial-gradient(34%_44%_at_92%_100%,rgb(255_179_71/0.1),transparent_72%)]',
       )}
     >
@@ -154,7 +162,7 @@ export const BookShelves = ({
         {trailing.map((year) => (
           <YearTab key={year.year} year={year} roving={roving} onYear={onYear} />
         ))}
-        <span className="flex h-[164px] min-w-0 flex-1 items-end pb-2 pl-3.5 font-osd text-[17px] leading-[1.1] text-[#7d8589]">
+        <span className="flex h-[164px] min-w-0 flex-1 items-end pb-[9px] pl-3.5 text-[13.5px] leading-[1.25] text-[#85796a] italic">
           room for whatever comes off the pile next
         </span>
       </span>

@@ -8,7 +8,7 @@ import { SegmentedControl } from '../../ui/segmented-control';
 import { BoxDialog } from '../shelf/BoxDialog';
 import { EmptyLine } from '../shelf/parts';
 import { useBookcase } from '../shelf/useBookcase';
-import { BookShelves } from './BookShelves';
+import { BookShelves, shelvesBackClass } from './BookShelves';
 import { BookTip } from './BookTip';
 import { BookTowers } from './BookTowers';
 import {
@@ -134,15 +134,16 @@ export const Bookcase = ({
         aria-label="The bookcase"
         data-bookcase
         aria-busy={isLoading || undefined}
-        className="@container relative isolate flex min-h-0 flex-[1_0_auto] flex-col bg-[linear-gradient(180deg,#131a1d,#0b0f11)] select-none"
+        className="@container relative isolate flex min-h-0 flex-[1_0_auto] flex-col bg-[linear-gradient(180deg,#1a2529,var(--color-wall)_30%,#0f1619)] select-none"
       >
+        {/* La cabecera va sobre la pared del cuarto, por encima del mueble. */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6.5 gap-y-3 px-6.5 pt-5 pb-4.5">
           <div>
-            <h2 className="font-display text-[32px] leading-none font-bold text-bone">
+            <h2 className="font-display text-[34px] leading-none font-bold text-bone">
               The bookcase
             </h2>
             {/* Dos renglones reservados mientras llegan los datos: sin saltos. */}
-            <p className="mt-2 min-h-[2.9em] max-w-[92ch] text-[13.5px] leading-[1.45] text-dust">
+            <p className="mt-2 min-h-[2.9em] max-w-[92ch] text-[14px] leading-[1.45] text-[#a9b1b3]">
               {caption && caption.lead && (
                 <>
                   <b className="font-semibold text-bone">{caption.lead}</b> {caption.rest}
@@ -152,7 +153,7 @@ export const Bookcase = ({
                 'Nothing finished yet. When the credits roll on a game in your hands, its box goes up here.'}
             </p>
             {bookcase && bookcase.undated > 0 && (
-              <p data-undated className="mt-1 text-[13.5px] leading-[1.45] text-dust">
+              <p data-undated className="mt-1 text-[14px] leading-[1.45] text-[#a9b1b3]">
                 {bookcase.undated === 1
                   ? '1 finished game has no date, so it has no place here.'
                   : `${bookcase.undated} finished games have no date, so they have no place here.`}
@@ -177,17 +178,15 @@ export const Bookcase = ({
         </div>
 
         {arrangement === 'shelves' && (
-          <div className="relative z-2 h-3 bg-[linear-gradient(180deg,#303a40_0_5px,#232b30_5px,#1a2125_100%)]" />
+          // La tapa del mueble: un canto de madera sobre la primera balda.
+          <div className="relative z-2 h-2.5 bg-[linear-gradient(180deg,var(--color-wood-edge)_0_1px,var(--color-wood-hi)_1px_3px,var(--color-wood)_3px,var(--color-wood-lo))]" />
         )}
 
         {!bookcase ? (
           // Cargando: tres baldas vacías del mismo alto que las de verdad.
-          <div
-            aria-hidden
-            className="h-[573px] bg-[linear-gradient(180deg,rgb(0_0_0/0.45),transparent_24px,transparent_164px,#303a40_164px,#303a40_169px,#232b30_169px,#1a2125_191px)] bg-size-[100%_191px] bg-repeat-y"
-          />
+          <div aria-hidden className={cn('h-[576px]', shelvesBackClass)} />
         ) : empty ? (
-          <div className="flex h-[191px] items-end bg-[linear-gradient(180deg,rgb(0_0_0/0.45),transparent_24px,transparent_164px,#303a40_164px,#303a40_169px,#232b30_169px,#1a2125_191px)] px-6.5 pb-[35px]">
+          <div className={cn('flex h-[192px] items-end px-6.5 pb-[37px]', shelvesBackClass)}>
             <EmptyLine className="max-w-none self-auto">
               Finish a game and its spine stands here, as thick as the hours it took.
             </EmptyLine>
@@ -218,7 +217,7 @@ export const Bookcase = ({
 
         {!empty && (
           <div className="flex flex-wrap items-center gap-x-6.5 gap-y-2.5 px-6.5 pt-3.25 pb-3.5">
-            <p className="flex items-center gap-2.25 font-osd text-[17px] leading-none text-dust">
+            <p className="flex items-center gap-2.25 text-[13.5px] leading-[1.2] text-dust">
               {arrangement === 'shelves' ? (
                 <>
                   <i
@@ -239,7 +238,7 @@ export const Bookcase = ({
                 </>
               )}
             </p>
-            <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0 font-osd text-[17px] leading-none text-dust">
+            <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0 text-[13.5px] leading-none text-dust">
               <li className="flex items-end gap-1.75">
                 <i
                   aria-hidden
@@ -284,7 +283,7 @@ export const Bookcase = ({
       <p
         data-bookcase-status
         aria-live="polite"
-        className="sticky bottom-0 z-10 min-h-[34px] flex-none border-t border-line bg-cabinet px-5 pt-1.75 pb-1.25 font-osd text-[19px] leading-[1.15] text-phosphor"
+        className="sticky bottom-0 z-10 min-h-[39px] flex-none border-t border-line bg-cabinet px-5 pt-2.5 pb-2.25 text-[14.5px] leading-[1.3] font-medium text-phosphor"
       >
         {status}
       </p>
