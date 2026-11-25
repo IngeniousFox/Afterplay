@@ -100,6 +100,21 @@ export const useSetLibraryCoverSize = (): UseMutationResult<void, Error, number,
     queryKeys.settings.libraryCoverSize,
   );
 
+// Home, la estantería: lo que se sacó del rincón del polvo con «Leave it for
+// good» cuando ya estaba abandonado. Preferencia de interfaz de este PC.
+export const useHomeDustCleared = (): UseQueryResult<string[], Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.homeDustCleared,
+    queryFn: () => window.api.settings.getHomeDustCleared(),
+    staleTime: Infinity,
+  });
+
+export const useSetHomeDustCleared = (): UseMutationResult<void, Error, string[], unknown> =>
+  useSettingMutation(
+    (keys: string[]) => window.api.settings.setHomeDustCleared(keys),
+    queryKeys.settings.homeDustCleared,
+  );
+
 // Minutos sin tocar la app antes de que entre el modo ambiente. 0 = apagado
 // del todo, y ese caso lo trata AmbientMode (no monta ni el temporizador).
 export const useAmbientIdleMinutes = (): UseQueryResult<number, Error> =>

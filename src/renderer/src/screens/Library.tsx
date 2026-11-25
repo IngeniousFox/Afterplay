@@ -5,7 +5,7 @@ import type { GameId } from '../../../shared/entityIds';
 import { CoverSizeSlider } from '../components/library/CoverSizeSlider';
 import { useCoverSize } from '../components/library/useCoverSize';
 import { GameGrid } from '../components/library/GameGrid';
-import { LibraryOnboarding } from '../components/library/LibraryOnboarding';
+import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
 import { GameFilterPanel } from '../components/layout/GameFilterPanel';
 import { ScanBeam } from '../components/fx/Backdrop';
 import { GlowText } from '../components/fx/GlowText';
@@ -273,7 +273,7 @@ const EmptyLibrary = (): React.JSX.Element => {
         <ScanBeam every={6} className="rounded-sm" />
       </div>
       <div className="relative -mt-40">
-        <LibraryOnboarding />
+        <LazyLibraryOnboarding />
       </div>
     </div>
   );

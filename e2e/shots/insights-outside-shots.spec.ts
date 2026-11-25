@@ -40,15 +40,8 @@ test('insights outside Stats', async () => {
       await window.screenshot({ path: join(OUT, `game-${width}.png`) });
       await panel.screenshot({ path: join(OUT, `game-panel-${width}.png`) });
 
-      // 2. Home.
-      await goTo(window, '/home');
-      const strip = window.locator('[data-about-you]');
-      await strip.waitFor();
-      await strip.scrollIntoViewIfNeeded();
-      await window.waitForTimeout(500);
-      await window.screenshot({ path: join(OUT, `home-${width}.png`) });
-
-      // 3. Plan: la lista y la ficha.
+      // 2. Plan: la lista y la ficha. (Home ya no enseña el dato «About you»:
+      // la estantería lo cambió por la probabilidad de la caja.)
       await goTo(window, '/plan');
       await window.locator('[data-plan-for-you]').first().waitFor();
       await window.waitForTimeout(500);

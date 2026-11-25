@@ -301,6 +301,14 @@ export type ShelfFinished = {
   daysLeft: number;
 };
 
+/** Un año de la silueta de «Step back»: partidas terminadas y sus horas. */
+export type ShelfYear = {
+  year: number;
+  /** Partidas terminadas ese año (la misma regla que `finished`). */
+  finished: number;
+  hours: number;
+};
+
 export type ShelfDust = {
   id: string;
   title: string;
@@ -326,6 +334,12 @@ export type Shelf = {
   door: ShelfParcel[];
   order: ShelfOrder[];
   finished: ShelfFinished;
+  /**
+   * Del año del primer terminado al actual, vacíos incluidos (vacío si nunca
+   * se terminó nada): la silueta del botón «Step back». Sale de los mismos
+   * datos que `finished`, para que Home no necesite la consulta del mueble.
+   */
+  years: ShelfYear[];
   dust: ShelfDust[];
   droppedThisYear: number;
   footer: HomeFooter;
@@ -793,21 +807,20 @@ const doorAndOrderOf = (
   return { door: door.slice(0, DOOR_MAX), order: order.slice(0, ORDER_MAX) };
 };
 
-const finishedOf = (
-  input: ShelfInput,
+type Completion = { spine: ShelfSpine; at: Ms };
+
+/** Cada partida terminada (con fecha) de un juego no infinito, en orden. */
+const completionsOf = (
   playthroughs: Map<string, Playthrough>,
   gamesById: Map<string, ShelfGame>,
-): ShelfFinished => {
-  const year = new Date(input.now).getFullYear();
-  const from = new Date(year, 0, 1).getTime();
-  const to = new Date(year + 1, 0, 1).getTime();
-  const spines: { spine: ShelfSpine; at: Ms }[] = [];
+): Completion[] => {
+  const out: Completion[] = [];
   for (const playthrough of playthroughs.values()) {
     const game = gamesById.get(playthrough.gameId);
     if (!game || game.endless) continue;
     const completed = completionOf(playthrough.events);
-    if (!completed || completed.at < from || completed.at >= to) continue;
-    spines.push({
+    if (!completed) continue;
+    out.push({
       spine: {
         key: playthrough.id,
         gameId: game.id,
@@ -821,13 +834,43 @@ const finishedOf = (
       at: completed.at,
     });
   }
-  spines.sort((a, b) => a.at - b.at || byTitle(a.spine, b.spine));
+  out.sort((a, b) => a.at - b.at || byTitle(a.spine, b.spine));
+  return out;
+};
+
+const finishedOf = (input: ShelfInput, completions: readonly Completion[]): ShelfFinished => {
+  const year = new Date(input.now).getFullYear();
+  const from = new Date(year, 0, 1).getTime();
+  const to = new Date(year + 1, 0, 1).getTime();
+  const spines = completions
+    .filter((item) => item.at >= from && item.at < to)
+    .map((item) => item.spine);
   return {
     year,
-    spines: spines.map((item) => item.spine),
-    hours: spines.reduce((sum, item) => sum + item.spine.hours, 0),
+    spines,
+    hours: spines.reduce((sum, spine) => sum + spine.hours, 0),
     daysLeft: calendarDays(input.now, new Date(year, 11, 31).getTime()),
   };
+};
+
+/**
+ * Los años del primer terminado al de `now`, vacíos incluidos. Un terminado
+ * con fecha posterior a este año (un reloj adelantado) no alarga la lista.
+ */
+const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
+  const current = new Date(now).getFullYear();
+  const first = completions[0];
+  if (!first) return [];
+  const start = Math.min(new Date(first.at).getFullYear(), current);
+  const years: ShelfYear[] = [];
+  for (let year = start; year <= current; year++) years.push({ year, finished: 0, hours: 0 });
+  for (const item of completions) {
+    const slot = years[new Date(item.at).getFullYear() - start];
+    if (!slot) continue;
+    slot.finished += 1;
+    slot.hours += item.spine.hours;
+  }
+  return years;
 };
 
 const dustOf = (
@@ -930,7 +973,8 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   const { door, order } = doorAndOrderOf(input, pace);
 
   // La balda del año y los abandonos del año.
-  const finished = finishedOf(input, playthroughs, gamesById);
+  const completions = completionsOf(playthroughs, gamesById);
+  const finished = finishedOf(input, completions);
   const year = new Date(now).getFullYear();
   const yearFrom = new Date(year, 0, 1).getTime();
   const yearTo = new Date(year + 1, 0, 1).getTime();
@@ -965,6 +1009,7 @@ export const buildShelf = (input: ShelfInput): Shelf => {
     door,
     order,
     finished,
+    years: yearsOf(now, completions),
     dust,
     droppedThisYear,
     footer: footerOf(input.sessions, input.unlocks, now),

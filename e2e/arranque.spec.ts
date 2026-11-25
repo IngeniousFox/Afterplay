@@ -17,11 +17,12 @@ test.describe('arranque de la app', () => {
     // Los tres juegos del sandbox, pintados por la app de verdad. Que sus
     // títulos estén ahí demuestra la cadena entera: la base que sembramos
     // desde fuera se abrió, cruzó el IPC y llegó al DOM. La app arranca en
-    // Home, sintonizada en el primero de Up next (el sembrado no tiene nada en
-    // Playing); los demás se buscan en Library, que los tiene todos.
+    // Home, la estantería, con el fijado de Up next encima de la pila (el
+    // sembrado no tiene nada en Playing); los demás se buscan en Library, que
+    // los tiene todos.
     await expect(
-      window.getByRole('region', { name: 'Tonight', exact: true }).getByRole('heading', {
-        name: 'Octopath Traveler',
+      window.getByRole('region', { name: 'The shelf', exact: true }).getByRole('button', {
+        name: 'Octopath Traveler, first on the pile',
       }),
     ).toBeVisible();
     await goTo(window, '/games');

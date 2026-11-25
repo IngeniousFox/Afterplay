@@ -210,7 +210,7 @@ test.describe('Modo TV (Big Picture)', () => {
     // ModeBridge (tv/ModeBridge.tsx) devuelve a la última ruta de escritorio
     // pisada — aquí '/home', la que trae el arranque — y RootLayout vuelve
     // a montarse con Home dentro.
-    await expect(window.getByRole('region', { name: 'Tonight', exact: true })).toBeVisible({
+    await expect(window.getByRole('region', { name: 'The shelf', exact: true })).toBeVisible({
       timeout: 20_000,
     });
     await expect
