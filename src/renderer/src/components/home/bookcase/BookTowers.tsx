@@ -159,8 +159,9 @@ export const BookTowers = ({
       <div
         style={columns}
         className={cn(
-          'relative z-2 grid gap-x-[clamp(2px,1.1cqw,16px)] px-6.5 pt-2.5 pb-2',
-          'bg-[linear-gradient(180deg,#303a40_0_5px,#232b30_5px,#1a2125_100%)] shadow-[0_12px_20px_rgb(0_0_0/0.5)]',
+          // El suelo de tablas en el que se apoyan las torres.
+          'relative z-2 grid gap-x-[clamp(2px,1.1cqw,16px)] px-6.5 pt-[11px] pb-[9px]',
+          '[background:repeating-linear-gradient(90deg,rgb(0_0_0/0.45)_0_1px,transparent_1px_152px),linear-gradient(180deg,#7a6850_0_1px,#473b2e_1px_4px,#2c251d_4px,#1e1914)]',
         )}
       >
         {years.map((year) => (
@@ -171,11 +172,11 @@ export const BookTowers = ({
             aria-label={`${year.year}: ${yearLine(year)}. Show it on the shelves`}
             onClick={() => onYear(year.year)}
             className={cn(
-              'group flex min-w-0 flex-col items-center gap-px rounded-xs border-0 bg-transparent p-0 text-center text-micro leading-[1.2] text-dust',
+              'group flex min-w-0 flex-col items-center gap-0.5 rounded-xs border-0 bg-transparent p-0 text-center text-[12.5px] leading-[1.2] font-medium text-[#c0b39d]',
               focusRing,
             )}
           >
-            <b className="font-osd text-[20px] leading-none font-normal text-phosphor group-hover:text-bone group-focus-visible:text-bone">
+            <b className="font-display text-[21px] leading-none font-bold tracking-[0.03em] text-phosphor group-hover:text-bone group-focus-visible:text-bone">
               {compact ? `’${String(year.year).slice(2)}` : year.year}
             </b>
             {!compact && (
