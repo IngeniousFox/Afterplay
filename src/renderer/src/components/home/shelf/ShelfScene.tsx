@@ -303,6 +303,7 @@ export const ShelfScene = ({
           <div
             aria-hidden
             data-zone="pile"
+            data-pile-wall
             className={cn(
               'relative z-1 col-[1/-1] row-[8/9]',
               '@min-[1220px]:col-[4/5] @min-[1220px]:row-[4/7]',

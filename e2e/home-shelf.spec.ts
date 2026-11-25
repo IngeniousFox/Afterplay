@@ -279,9 +279,47 @@ test.describe('Home › the shelf', () => {
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
 
-      // Soltar una losa de la pila sobre el cielo pregunta antes; «Not now» no escribe nada.
       const alphaId = gameIdOf(sandbox, 'Alpha Pinned');
       const alpha = window.locator(`[data-piece="pile:${alphaId}"]`);
+
+      // A medio arrastre, los contornos dicen lo que pasará al soltar: la
+      // ventana entera es «en tus manos», y el de la pila no entra en ella.
+      const a = await alpha.boundingBox();
+      const sky = await skyPoint(window);
+      if (!a) throw new Error('no slab');
+      await window.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await window.mouse.down();
+      await window.waitForTimeout(150);
+      for (let step = 1; step <= 12; step++) {
+        await window.mouse.move(
+          a.x + a.width / 2 + ((sky.x - (a.x + a.width / 2)) * step) / 12,
+          a.y + a.height / 2 + ((sky.y - (a.y + a.height / 2)) * step) / 12,
+        );
+      }
+      await expect(window.locator('[data-window]')).toHaveAttribute('data-over', '');
+      await expect(statusLine(window)).toContainText('Let go here to start it.');
+      const frames = await window.evaluate(() => {
+        const rect = (selector: string): DOMRect | undefined =>
+          document.querySelector(selector)?.getBoundingClientRect();
+        return {
+          window: rect('[data-window]')?.bottom ?? 0,
+          pile: rect('[data-pile-frame]')?.top ?? 0,
+        };
+      });
+      expect(frames.pile).toBeGreaterThanOrEqual(frames.window);
+      // Sobre una losa, sigue siendo la pila (reordenar).
+      const gamma = window.locator('[data-pile] [data-slab]').last();
+      const g = await gamma.boundingBox();
+      if (!g) throw new Error('no slab');
+      await window.mouse.move(g.x + g.width / 2, g.y + g.height / 2, { steps: 6 });
+      await expect(window.locator('[data-pile]')).toHaveAttribute('data-over', '');
+      await expect(window.locator('[data-window]')).not.toHaveAttribute('data-over', '');
+      await expect(statusLine(window)).toContainText('Let go where it should sit in the pile.');
+      await window.keyboard.press('Escape');
+      await window.mouse.up();
+      await expect(statusLine(window)).toContainText('It went back where it was.');
+
+      // Soltar una losa de la pila sobre el cielo pregunta antes; «Not now» no escribe nada.
       const confirm = window.getByRole('alertdialog');
       await dragTo(window, alpha, await skyPoint(window));
       await expect(confirm.getByRole('heading', { name: 'Start Alpha Pinned?' })).toBeVisible();
