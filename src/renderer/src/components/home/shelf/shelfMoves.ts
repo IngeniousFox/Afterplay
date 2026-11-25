@@ -11,7 +11,12 @@ import { ordinal } from './words';
 // mutaciones llegan de `useShelfMoves` (las mismas de la ficha y del Plan);
 // esto se carga la primera vez que se mueve algo, no con Home.
 
-export type Move = { say: string; undo: () => Promise<void> };
+export type Move = {
+  say: string;
+  undo: () => Promise<void>;
+  /** Lo que se dice al deshacer, si no es «está donde estaba» (porque no lo está del todo). */
+  undone?: string;
+};
 
 const promoteInputOf = (detail: GameDetail): PromotePlannedGameInput => {
   // Los mismos valores con los que el modal de promoción del Plan abre
@@ -119,6 +124,12 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
           }
           bringToFront(null);
         },
+        // Deshacer devuelve el juego al Plan, pero con una entrada nueva: la
+        // fecha de entrada (y la de fijado) no se pueden restaurar sin tocar
+        // lo que se sincroniza. Se dice.
+        undone: wasPinned
+          ? `${title} is back on the pile. Its days in your Plan start counting again today.`
+          : `${title} is back in your Plan. Its days there start counting again today.`,
       };
     }
     case 'pin': {
@@ -153,6 +164,8 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
           await setPinned.mutateAsync({ id: id as GameId, pinned: true });
           await restoreOrder(before);
         },
+        // El orden vuelve; la fecha de fijado no (volver a fijar estrena una).
+        undone: `${title} is back on the pile, in its place. The pile now counts one pin as made today.`,
       };
     }
     case 'finish': {

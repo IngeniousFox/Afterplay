@@ -100,6 +100,25 @@ const shelfLibrary = (): SeedGame[] => [
       },
     ],
   },
+  {
+    title: 'Tide Rest',
+    hltb: { main: 10 },
+    playthroughs: [
+      {
+        events: [
+          { type: 'started', at: daysAgo(60), precision: 'datetime' },
+          { type: 'resting', at: daysAgo(15), precision: 'datetime' },
+        ],
+        sessions: [{ at: daysAgo(40), hours: 8.5 }],
+      },
+    ],
+  },
+  {
+    title: 'Doorstep One',
+    planned: true,
+    hltb: { main: 7 },
+    playthroughs: [{ events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] }],
+  },
   ...['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned'].map((title, index): SeedGame => ({
     title,
     planned: true,
@@ -110,7 +129,18 @@ const shelfLibrary = (): SeedGame[] => [
 ];
 
 const withApp = async (run: (launched: LaunchedApp) => Promise<void>): Promise<void> => {
-  const launched = await launchAfterplay({ games: shelfLibrary() });
+  const launched = await launchAfterplay({
+    games: shelfLibrary(),
+    // «Doorstep One» salió hace diez días: está en la puerta.
+    afterSeed: (ctx, ids) => {
+      const out = daysAgo(10, 12);
+      ctx.store.patch('game_metadata', ids.get('Doorstep One') as string, {
+        releaseDate: out,
+        releaseDatePrecision: 'day',
+        releaseYear: out.getFullYear(),
+      });
+    },
+  });
   try {
     await launched.window.getByRole('region', { name: 'The shelf' }).waitFor();
     await run(launched);
@@ -121,6 +151,29 @@ const withApp = async (run: (launched: LaunchedApp) => Promise<void>): Promise<v
 };
 
 const notes = (window: Page): Locator => window.locator('[data-notes]');
+const statusLine = (window: Page): Locator => window.locator('[data-status-line]');
+const dust = (window: Page, title: string): Locator =>
+  window.locator(`[data-place="dust"][aria-label^="${title},"]`);
+const undo = (window: Page): Promise<void> => window.getByRole('button', { name: 'Undo' }).click();
+const stateOf = (window: Page, title: string): Promise<string | null | undefined> =>
+  window.evaluate(
+    (name) =>
+      globalThis.api.games
+        .getAll()
+        .then((games) => games.find((game) => game.title === name)?.currentState),
+    title,
+  );
+const plannedTitles = (window: Page): Promise<string[]> =>
+  window.evaluate(() =>
+    globalThis.api.games.getPlanned().then((games) => games.map((game) => game.title)),
+  );
+/** Abre la caja de una pieza y pulsa uno de sus botones. */
+const act = async (window: Page, piece: Locator, button: string): Promise<void> => {
+  await piece.click();
+  const box = window.getByRole('dialog');
+  await box.getByRole('button', { name: button }).click();
+  await expect(box).toHaveCount(0);
+};
 const pileTitles = (window: Page): Promise<string[]> =>
   window
     .locator('[data-pile] [data-slab]')
@@ -178,26 +231,40 @@ test.describe('Home › the shelf', () => {
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
 
-      // Arrastrar de la pila a las manos: empieza el juego de verdad.
+      // Arrastrar de la pila a las manos pregunta antes; «Not now» no escribe nada.
       const alphaId = gameIdOf(sandbox, 'Alpha Pinned');
-      await dragTo(
-        window,
-        window.locator(`[data-piece="pile:${alphaId}"]`),
-        window.locator('[data-zone="hands"]'),
-      );
-      await expect(notes(window)).toContainText('Alpha Pinned');
-      await expect.poll(() => pileTitles(window)).toEqual(['Beta Pinned', 'Gamma Pinned']);
-      const planned = await window.evaluate(() =>
-        globalThis.api.games.getPlanned().then((games) => games.map((game) => game.title)),
-      );
-      expect(planned).not.toContain('Alpha Pinned');
-
-      // «Undo» lo devuelve al Plan, fijado y en su sitio.
-      await window.getByRole('button', { name: 'Undo' }).click();
+      const alpha = window.locator(`[data-piece="pile:${alphaId}"]`);
+      const hands = window.locator('[data-zone="hands"]');
+      const confirm = window.getByRole('alertdialog');
+      await dragTo(window, alpha, hands);
+      await expect(confirm.getByRole('heading', { name: 'Start Alpha Pinned?' })).toBeVisible();
+      await confirm.getByRole('button', { name: 'Not now' }).click();
+      await expect(confirm).toHaveCount(0);
+      await expect(statusLine(window)).toContainText('Alpha Pinned stays where it was.');
+      expect(await plannedTitles(window)).toContain('Alpha Pinned');
       await expect
         .poll(() => pileTitles(window))
         .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
       await expect(notes(window)).toContainText('Lantern Bay');
+
+      // Con «Start it», empieza el juego de verdad.
+      await dragTo(window, alpha, hands);
+      await confirm.getByRole('button', { name: 'Start it' }).click();
+      await expect(notes(window)).toContainText('Alpha Pinned');
+      await expect.poll(() => pileTitles(window)).toEqual(['Beta Pinned', 'Gamma Pinned']);
+      expect(await plannedTitles(window)).not.toContain('Alpha Pinned');
+      expect(await stateOf(window, 'Alpha Pinned')).toBe('started');
+
+      // «Undo» lo devuelve al Plan, fijado y en su sitio, y dice que sus días en
+      // el Plan vuelven a contar desde hoy.
+      await undo(window);
+      await expect
+        .poll(() => pileTitles(window))
+        .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
+      await expect(notes(window)).toContainText('Lantern Bay');
+      await expect(statusLine(window)).toContainText(
+        'Its days in your Plan start counting again today.',
+      );
 
       // «Finished it» desde la caja: sube a la balda del año.
       await expect(window.locator('[data-place="shelf"]')).toHaveCount(1);
@@ -211,6 +278,79 @@ test.describe('Home › the shelf', () => {
       ).toHaveCount(1);
       await expect(window.locator('[data-place="shelf"]')).toHaveCount(2);
       await expect(notes(window)).toContainText('Copper Canyon');
+      expect(await stateOf(window, 'Lantern Bay')).toBe('completed');
+
+      // Y «Undo» lo baja de la balda y lo devuelve a tus manos, en Playing.
+      await undo(window);
+      await expect(window.locator('[data-place="shelf"]')).toHaveCount(1);
+      await expect(notes(window)).toContainText('Lantern Bay');
+      expect(await stateOf(window, 'Lantern Bay')).toBe('started');
+    });
+  });
+
+  test('every other move is undone for real', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+
+      // Retomar desde el polvo, y deshacerlo.
+      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
+      await act(window, dust(window, 'Sea Drift'), 'Pick it back up');
+      await expect(notes(window)).toContainText('Sea Drift');
+      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
+      expect(await stateOf(window, 'Sea Drift')).toBe('started');
+      await undo(window);
+      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
+      await expect(notes(window)).toContainText('Lantern Bay');
+      expect(await stateOf(window, 'Sea Drift')).toBe('dropped');
+
+      // «Leave it for good» sobre uno que descansa: pasa a abandonado; Undo lo devuelve.
+      await act(window, dust(window, 'Tide Rest'), 'Leave it for good');
+      await expect.poll(() => stateOf(window, 'Tide Rest')).toBe('dropped');
+      await expect(dust(window, 'Tide Rest')).toHaveCount(1);
+      await undo(window);
+      await expect.poll(() => stateOf(window, 'Tide Rest')).toBe('resting');
+
+      // Sobre uno ya abandonado: sale del rincón (sin tocar su estado); Undo lo
+      // vuelve a poner, y si se deja, sigue fuera al recargar.
+      await act(window, dust(window, 'Sea Drift'), 'Leave it for good');
+      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
+      expect(await stateOf(window, 'Sea Drift')).toBe('dropped');
+      await undo(window);
+      await expect(dust(window, 'Sea Drift')).toHaveCount(1);
+      await act(window, dust(window, 'Sea Drift'), 'Leave it for good');
+      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
+      await window.reload();
+      await window.waitForLoadState('domcontentloaded');
+      await window.getByRole('region', { name: 'The shelf' }).waitFor();
+      await expect(dust(window, 'Tide Rest')).toHaveCount(1);
+      await expect(dust(window, 'Sea Drift')).toHaveCount(0);
+
+      // Fijar desde la puerta, y deshacerlo.
+      const parcel = window.locator('[data-place="door"][aria-label^="Doorstep One,"]');
+      await act(window, parcel, 'Put it on the pile');
+      await expect
+        .poll(() => pileTitles(window))
+        .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned', 'Doorstep One']);
+      await expect(parcel).toHaveCount(0);
+      await undo(window);
+      await expect
+        .poll(() => pileTitles(window))
+        .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
+      await expect(parcel).toHaveCount(1);
+
+      // Quitar de la pila, y deshacerlo: vuelve a su sitio (y lo dice).
+      const beta = window.locator('[data-pile] [data-slab][aria-label^="Beta Pinned,"]');
+      await act(window, beta, 'Take it off the pile');
+      await expect.poll(() => pileTitles(window)).toEqual(['Alpha Pinned', 'Gamma Pinned']);
+      expect(await plannedTitles(window)).toContain('Beta Pinned');
+      await undo(window);
+      await expect
+        .poll(() => pileTitles(window))
+        .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
+      await expect(statusLine(window)).toContainText(
+        'Beta Pinned is back on the pile, in its place.',
+      );
     });
   });
 
@@ -264,6 +404,23 @@ test.describe('Home › the shelf', () => {
       await expect
         .poll(() => lamp.evaluate((el) => getComputedStyle(el).animationName))
         .toBe('none');
+
+      // Con una sesión en vivo, la caja de delante es la de ese juego y lo dice.
+      await setSize(launched, 1600, 1000);
+      const session = await window.evaluate(
+        (id) => globalThis.api.sessions.startForGame(id as never),
+        gameIdOf(launched.sandbox, 'Copper Canyon'),
+      );
+      try {
+        await expect(notes(window)).toContainText('Copper Canyon');
+        await expect(notes(window)).toContainText('Playing now');
+        await expect(notes(window)).toContainText('this session');
+        await expect(notes(window).getByRole('button', { name: 'Continue' })).toHaveCount(0);
+      } finally {
+        if (session) {
+          await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
+        }
+      }
     });
   });
 });

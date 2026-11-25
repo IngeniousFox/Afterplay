@@ -10,7 +10,7 @@ import { keyOfPiece, type PieceHandlers } from './pieces';
 import { PileTower } from './PileTower';
 import { StatusLine } from './StatusLine';
 import { usePlay } from './usePlay';
-import { useShelfMoves } from './useShelfMoves';
+import { useShelfMoves, type MoveRequest } from './useShelfMoves';
 import { num } from './words';
 import { StepBack, YearRow } from './YearRow';
 
@@ -31,6 +31,7 @@ let rememberedHero: string | null = null;
 // La caja abierta (y sus frases) se carga al abrir la primera: no cuenta en el
 // arranque de Home.
 const ShelfBox = lazy(() => import('./ShelfBox'));
+const StartConfirm = lazy(() => import('./StartConfirm'));
 
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
@@ -137,6 +138,9 @@ export const ShelfScene = ({
   const scene = useRef<HTMLElement>(null);
   const [mark, setMark] = useState<{ top: number; left: number; width: number } | null>(null);
   const pressed = useRef(false);
+  const [confirm, setConfirm] = useState<{ request: MoveRequest; open: boolean } | null>(null);
+  const closeConfirm = (): void =>
+    setConfirm((current) => (current ? { ...current, open: false } : null));
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => {
     const warm = setTimeout(() => void import('./shelfDrag'), 2_000);
@@ -170,7 +174,14 @@ export const ShelfScene = ({
         ...start,
         say,
         setMark,
-        onDrop: (request) => void moves.run(request),
+        onDrop: (request) => {
+          // Empezar arrastrando pregunta antes de escribir nada (ver StartConfirm).
+          if (request.verb === 'start') {
+            setConfirm({ request, open: true });
+            return;
+          }
+          void moves.run(request);
+        },
         onEnd: (dragged) => {
           stopDrag.current = null;
           if (!dragged) return;
@@ -267,6 +278,22 @@ export const ShelfScene = ({
       <div className="sticky bottom-0 z-10">
         <StatusLine message={message?.text ?? null} footer={shelf.footer} />
       </div>
+      {confirm && (
+        <Suspense fallback={null}>
+          <StartConfirm
+            title={confirm.request.piece.item.title}
+            open={confirm.open}
+            onCancel={() => {
+              closeConfirm();
+              say(`${confirm.request.piece.item.title} stays where it was.`);
+            }}
+            onConfirm={() => {
+              closeConfirm();
+              void moves.run(confirm.request);
+            }}
+          />
+        </Suspense>
+      )}
       {box && (
         <Suspense fallback={null}>
           <ShelfBox

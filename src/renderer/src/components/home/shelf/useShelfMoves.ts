@@ -112,7 +112,11 @@ export const useShelfMoves = ({
             undone = true;
             void move
               .undo()
-              .then(() => say(`${title} is back where it was.`))
+              .then(() => {
+                const back = move.undone ?? `${title} is back where it was.`;
+                say(back);
+                if (move.undone) toast(back);
+              })
               .catch((error: Error) => {
                 say(`Couldn’t put ${title} back: ${error.message}`);
                 toast.error(`Couldn’t undo: ${error.message}`);

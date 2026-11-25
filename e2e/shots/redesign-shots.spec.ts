@@ -2548,6 +2548,24 @@ test('capturas de Home: la estantería', async () => {
       }
       await window.waitForTimeout(400);
     }
+
+    // Una sesión en marcha en este PC: la caja de delante es la de ese juego.
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.isVisible()) w.setContentSize(1600, 1000);
+    });
+    const session = await window.evaluate(
+      (id) => globalThis.api.sessions.startForGame(id as never),
+      gameIdOf(sandbox, 'Copper Canyon'),
+    );
+    await goTo(window, '/games');
+    await goTo(window, '/home');
+    await window.locator('[data-notes]').filter({ hasText: 'Playing now' }).waitFor();
+    await window.waitForTimeout(1200);
+    await window.screenshot({ path: join(OUT, 'home-shelf-1600-live.png') });
+    if (session) {
+      await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
+    }
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();
