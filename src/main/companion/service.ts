@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   TALK_MESSAGE_MAX,
+  TALK_TITLE_MAX,
   type LocalClaudeState,
   type StartTurnRequest,
   type StartTurnResult,
@@ -9,20 +10,27 @@ import {
   type TalkEvent,
   type TalkMessageEnding,
   type TalkRefusal,
+  type TalkSearchResult,
   type TalkSettings,
+  type TalkStarter,
   type TalkStatus,
 } from '../../shared/companion';
 import type { QueryContext } from '../db/v2/queries/common/context';
 import {
   appendMessage,
+  conversationExists,
   countMessages,
   createConversation,
+  deleteConversation,
   getConversation,
   listConversations,
+  renameConversation,
+  searchConversations,
   updateConversationEngine,
   type TalkConversation,
 } from '../db/v2/queries/companion';
 import { getGameById } from '../db/v2/queries/library';
+import { talkStarters } from './starters';
 import { dayKey } from './tools/shape';
 import { TurnCancelled, TurnError, type CompanionEngine, type EngineEvent } from './engine/types';
 import type { TurnContext } from './engine/systemPrompt';
@@ -61,15 +69,26 @@ const TALK_OFF: TalkRefusal = {
   message: 'Talk is turned off on this PC.',
 };
 
-const TITLE_MAX = 60;
+const TITLE_MAX = TALK_TITLE_MAX;
+
+/** Una línea, sin espacios de sobra y como mucho `TITLE_MAX` (cortada en palabra, con «…»). */
+function oneLineTitle(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line.length <= TITLE_MAX) return line;
+  // Sin partir un emoji (par sustituto) por la mitad.
+  const cut = line.slice(0, TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
 
 /** El título de una conversación: su primer mensaje, en una línea y corto. Sin modelo. */
 export function titleFrom(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  if (line.length <= TITLE_MAX) return line || 'New talk';
-  const cut = line.slice(0, TITLE_MAX - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return oneLineTitle(text) || 'New talk';
+}
+
+/** El título que pone la persona: la misma limpieza; vacío = null (se rechaza). */
+export function cleanTitle(text: string): string | null {
+  return oneLineTitle(text) || null;
 }
 
 interface Running {
@@ -82,6 +101,14 @@ export interface TalkService {
   status(fresh?: boolean): Promise<TalkStatus>;
   listConversations(limit?: number): TalkConversationSummary[] | TalkRefusal;
   getConversation(id: string): TalkConversationDetail | null | TalkRefusal;
+  /** Título o mensajes; sin mayúsculas ni tildes; todas las palabras. Vacío = []. */
+  searchConversations(query: string): TalkSearchResult[] | TalkRefusal;
+  /** Null si no existe; rechazo `empty` si el título queda vacío. No reordena. */
+  renameConversation(id: string, title: string): TalkConversationSummary | null | TalkRefusal;
+  /** Cancela su turno si lo hay y la borra con sus mensajes. Notas y pronósticos se quedan. */
+  deleteConversation(id: string): boolean | TalkRefusal;
+  /** De qué hablar en una conversación vacía: solo la biblioteca de este PC. */
+  starters(): TalkStarter[] | TalkRefusal;
   startTurn(request: StartTurnRequest): StartTurnResult;
   cancel(conversationId: string): boolean;
   /** Talk se apagó o la app se cierra: cancela todo y para el conector. */
@@ -155,6 +182,13 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         signal: controller.signal,
         emit: send,
       });
+      // La conversación pudo borrarse mientras el motor contestaba: entonces
+      // no se escribe nada (ni mensaje ni motor) y los fallos siguen sin
+      // hablarse. `appendMessage` ya no crearía filas huérfanas, pero así queda dicho.
+      if (!conversationExists(ctx, conversation.id)) {
+        send({ type: 'done', messageId: '', usage: output.usage });
+        return;
+      }
       const messageId = saveAssistant(output.text, output.toolsUsed, output.notesUsed);
       updateConversationEngine(ctx, conversation.id, {
         engine: engine.kind,
@@ -217,6 +251,42 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           endedAs: m.endedAs,
         })),
       };
+    },
+
+    searchConversations(query) {
+      if (!enabled()) return TALK_OFF;
+      return searchConversations(options.ctx(), query).map((hit) => ({
+        conversation: summary(hit.conversation),
+        matchIn: hit.matchIn,
+        messageId: hit.messageId,
+        snippet: hit.snippet,
+        snippetRanges: hit.snippetRanges,
+        titleRanges: hit.titleRanges,
+        messageMatches: hit.messageMatches,
+      }));
+    },
+
+    renameConversation(id, title) {
+      if (!enabled()) return TALK_OFF;
+      const clean = cleanTitle(title);
+      if (clean === null) return { ok: false, reason: 'empty', message: 'A talk needs a title.' };
+      const renamed = renameConversation(options.ctx(), id, clean);
+      return renamed ? summary(renamed) : null;
+    },
+
+    deleteConversation(id) {
+      if (!enabled()) return TALK_OFF;
+      // Primero se corta el turno en marcha; las filas se borran ya, sin
+      // esperarle: lo que acabe después no encuentra la conversación y no
+      // escribe nada (ver `runTurn` y `appendMessage`). Del Claude Code local
+      // solo se olvida el id de su sesión: sus ficheros no son nuestros.
+      running.get(id)?.controller.abort();
+      return deleteConversation(options.ctx(), id);
+    },
+
+    starters() {
+      if (!enabled()) return TALK_OFF;
+      return talkStarters(options.ctx());
     },
 
     startTurn(request) {

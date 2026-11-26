@@ -29,14 +29,22 @@ export {
 } from './calls';
 export {
   appendMessage,
+  conversationExists,
   countMessages,
   createConversation,
   updateConversationEngine,
   deleteConversation,
   getConversation,
   listConversations,
+  renameConversation,
   type AppendMessageInput,
   type CreateConversationInput,
   type TalkConversation,
   type TalkMessage,
 } from './conversations';
+export {
+  SEARCH_RESULTS_MAX,
+  SEARCH_SCAN_MAX,
+  searchConversations,
+  type ConversationSearchHit,
+} from './search';

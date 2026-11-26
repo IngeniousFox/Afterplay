@@ -346,7 +346,11 @@ describe('motor local: un turno entero', () => {
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
-      { tool: 'search_library', summary: 'Searched the library for "lantern"' },
+      {
+        tool: 'search_library',
+        summary: 'Searched the library for "lantern"',
+        games: [{ id: 'g1', title: 'Invented Lantern' }],
+      },
       {
         tool: 'add_note',
         summary: 'Wrote a note',

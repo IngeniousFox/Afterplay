@@ -224,7 +224,11 @@ describe('motor de API: un turno entero', () => {
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
-      { tool: 'search_library', summary: 'Searched the library for "lantern"' },
+      {
+        tool: 'search_library',
+        summary: 'Searched the library for "lantern"',
+        games: [{ id: gameId, title: 'Invented Lantern' }],
+      },
       {
         tool: 'add_note',
         summary: 'Wrote a note',
@@ -232,8 +236,9 @@ describe('motor de API: un turno entero', () => {
       },
     ]);
     assert.deepEqual(saved.messages[1]!.notesUsed, [note!.id]);
-    // Nada de la respuesta cruda de las herramientas en lo guardado.
-    assert.doesNotMatch(JSON.stringify(saved.messages), /"games":/);
+    // Nada de la respuesta cruda de las herramientas en lo guardado (de los
+    // juegos tocados solo van id y título, en `games`).
+    assert.doesNotMatch(JSON.stringify(saved.messages), /"total":|"finishedAtLeastOnce":|"hours":/);
 
     const done = last();
     assert.equal(done.type, 'done');

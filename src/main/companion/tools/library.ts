@@ -230,6 +230,17 @@ export const recentActivity = defineTool({
 
 // ── plan ────────────────────────────────────────────────────────────────────
 
+/** El orden del Plan: los fijados «up next» primero, luego la cola (lo último añadido antes). */
+export function orderPlan<T extends { planPinnedAt: Date | null; addedAt: Date; title: string }>(
+  planned: readonly T[],
+): T[] {
+  return [...planned].sort((a, b) => {
+    const pa = a.planPinnedAt?.getTime() ?? Infinity;
+    const pb = b.planPinnedAt?.getTime() ?? Infinity;
+    return pa - pb || b.addedAt.getTime() - a.addedAt.getTime() || a.title.localeCompare(b.title);
+  });
+}
+
 export const plan = defineTool({
   name: 'plan',
   description:
@@ -240,11 +251,7 @@ export const plan = defineTool({
     const planned = getPlannedGames(ctx);
     const extras = new Map(getPlannedGameExtras(ctx).map((e) => [e.id, e]));
     const now = ctx.now().getTime();
-    const ordered = [...planned].sort((a, b) => {
-      const pa = a.planPinnedAt?.getTime() ?? Infinity;
-      const pb = b.planPinnedAt?.getTime() ?? Infinity;
-      return pa - pb || b.addedAt.getTime() - a.addedAt.getTime() || a.title.localeCompare(b.title);
-    });
+    const ordered = orderPlan(planned);
     return {
       total: planned.length,
       upNextCount: planned.filter((g) => g.planPinnedAt !== null).length,

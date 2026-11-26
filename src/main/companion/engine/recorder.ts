@@ -1,3 +1,4 @@
+import { TALK_TOOL_GAMES_MAX, type TalkToolGame } from '../../../shared/companion';
 import type { TalkToolUse } from '../../db/v2/schema';
 import type { EngineEvent } from './types';
 
@@ -64,6 +65,53 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
   }
 }
 
+/**
+ * Los juegos de la biblioteca que leyó o tocó una herramienta, sacados de su
+ * propia respuesta (que ya trae id y título: ni una consulta más). En el orden
+ * en que los devolvió, sin repetir y como mucho TALK_TOOL_GAMES_MAX. Un juego
+ * sin título en la respuesta es uno que ya no está en la biblioteca: fuera.
+ */
+export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
+  if (!output) return [];
+  const games: TalkToolGame[] = [];
+  const seen = new Set<string>();
+  const add = (idValue: unknown, titleValue: unknown): void => {
+    const id = str(idValue);
+    const title = str(titleValue);
+    if (!id || !title || seen.has(id) || games.length >= TALK_TOOL_GAMES_MAX) return;
+    seen.add(id);
+    games.push({ id, title });
+  };
+  const list = (value: unknown): Json[] =>
+    Array.isArray(value)
+      ? value.filter((item): item is Json => typeof item === 'object' && item !== null)
+      : [];
+  switch (name) {
+    case 'get_game':
+      add(output.id, output.title);
+      break;
+    case 'search_library':
+    case 'plan':
+    case 'finished_games':
+      for (const game of list(output.games)) add(game.id, game.title);
+      break;
+    case 'recent_activity':
+      for (const evening of list(output.evenings)) {
+        for (const game of list(evening.games)) add(game.id, game.title);
+      }
+      for (const change of list(output.statusChanges)) add(change.id, change.title);
+      break;
+    case 'record_call':
+    case 'resolve_call':
+      // Solo si el pronóstico va enganchado a un juego de la biblioteca.
+      add(output.gameId, output.title);
+      break;
+    default:
+      break;
+  }
+  return games;
+}
+
 /** Acumula lo de un turno: herramientas, notas usadas y eventos. */
 export class TurnRecorder {
   readonly toolsUsed: TalkToolUse[] = [];
@@ -84,9 +132,16 @@ export class TurnRecorder {
     const args = (typeof input === 'object' && input !== null ? input : {}) as Json;
     const result = ok && typeof output === 'object' && output !== null ? (output as Json) : null;
     const summary = summariseTool(name, args, result) + (ok ? '' : ' (failed)');
-    const entry: TalkToolUse = { tool: name, summary };
+    const games = gamesOfTool(name, result);
+    const entry: TalkToolUse = { tool: name, summary, ...(games.length > 0 ? { games } : {}) };
     this.toolsUsed.push(entry);
-    this.emit({ type: 'tool', tool: name, summary, ok });
+    this.emit({
+      type: 'tool',
+      tool: name,
+      summary,
+      ok,
+      ...(games.length > 0 ? { games: [...games] } : {}),
+    });
     if (!result) return;
     const id = str(result.id);
     const note = (
