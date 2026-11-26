@@ -808,9 +808,11 @@ No hace falta subir `minSchema`: el cambio es compatible con los clientes viejos
 
 **Desplegado el 2026-11-24** (esquema 2, desde `v2` en `452f2a4`): `afterplay-dev-hub` versión `4e24e589` y `afterplay-hub` (producción) versión `76e23622`; la anterior de producción era `720e20a8`, por si hubiera que volver (`npx wrangler rollback`). Ambos responden; que anuncian `maxSchema = 2` no se comprobó con una llamada autenticada, se deduce de que salen del mismo código. Los instaladores con el esquema 2 no se han publicado.
 
-**Esquema 3 (2026-11-26, el cuaderno del compañero, §15.10):** solo tablas nuevas, mismo procedimiento y mismo orden de despliegue; sin sellos `BOTTOM` porque no añade columnas a tablas existentes. **No desplegado**: el hub de producción sigue anunciando `maxSchema = 2`.
+**Esquema 3 (2026-11-26, el cuaderno del compañero, §15.10):** solo tablas nuevas, mismo procedimiento y mismo orden de despliegue; sin sellos `BOTTOM` porque no añade columnas a tablas existentes. Desplegado junto con el esquema 4 (abajo).
 
-**Esquema 4 (2026-11-26, los pronósticos contra lo jugado, §15.10.4):** `notebook_calls.resolvedBy` y `notebook_calls.followedUpAt`, con sus sellos `BOTTOM` en la misma migración (`20261126182146_call_check`). Mismo orden de despliegue: un único despliegue del hub cubre los esquemas 3 y 4 y deja `maxSchema = 4`. **No desplegado.**
+**Esquema 4 (2026-11-26, los pronósticos contra lo jugado, §15.10.4):** `notebook_calls.resolvedBy` y `notebook_calls.followedUpAt`, con sus sellos `BOTTOM` en la misma migración (`20261126182146_call_check`). Mismo orden de despliegue: un único despliegue del hub cubre los esquemas 3 y 4 y deja `maxSchema = 4`.
+
+**Desplegado el 2026-11-26** (esquemas 3 y 4, desde `082edd3`): `afterplay-dev-hub` versión `2f058de2` y `afterplay-hub` (producción) versión `d515c97c`; la anterior de producción era `76e23622` y la de desarrollo `4e24e589`, por si hubiera que volver (`npx wrangler rollback`). Ambos responden (401 propio en `/sync/v1/status` sin token, 302 de Access en `/`); que anuncian `maxSchema = 4` no se comprobó con una llamada autenticada, se deduce de que salen del mismo código. Los instaladores con el esquema 4 no se han publicado.
 
 ### §8.8 Qué no hace el sync
 
