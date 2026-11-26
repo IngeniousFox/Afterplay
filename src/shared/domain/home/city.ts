@@ -59,10 +59,10 @@ export const CITY_ROWS: readonly CityRowRule[] = [
   { scale: 1, width: [13, 19], veil: 0.42, lit: 1, minSpan: 0.48, center: 0.76 },
   { scale: 0.78, width: [10, 15], veil: 0.6, lit: 0.24, minSpan: 0.36, center: 0.49 },
   { scale: 0.58, width: [7, 11], veil: 0.74, lit: 0.13, minSpan: 0.44, center: 0.22 },
-  { scale: 0.5, width: [6, 10], veil: 0.8, lit: 0.1, minSpan: 0.44, center: 0.3 },
-  { scale: 0.45, width: [5, 9], veil: 0.84, lit: 0.08, minSpan: 0.44, center: 0.36 },
-  { scale: 0.42, width: [5, 8], veil: 0.87, lit: 0.07, minSpan: 0.44, center: 0.4 },
-  { scale: 0.4, width: [4, 7], veil: 0.9, lit: 0.06, minSpan: 0.44, center: 0.44 },
+  { scale: 0.5, width: [6, 10], veil: 0.76, lit: 0.1, minSpan: 0.44, center: 0.3 },
+  { scale: 0.45, width: [5, 9], veil: 0.79, lit: 0.08, minSpan: 0.44, center: 0.36 },
+  { scale: 0.42, width: [5, 8], veil: 0.82, lit: 0.07, minSpan: 0.44, center: 0.4 },
+  { scale: 0.4, width: [4, 7], veil: 0.85, lit: 0.06, minSpan: 0.44, center: 0.44 },
 ];
 /** El tope de filas: más allá, la última admite más solape (es fondo). */
 export const CITY_MAX_ROWS = CITY_ROWS.length;
@@ -75,8 +75,11 @@ export const CITY_MIN_PITCH = 0.58;
 const CITY_EASY_PITCH = 1;
 /** Lo más que encoge el ancho con la densidad (la de delante, ≈ 6 px). */
 const CITY_MIN_GIRTH = 6 / 13;
-/** Las carátulas solo se cargan donde el velo deja verlas. */
-const FACADE_MAX_VEIL = 0.75;
+/**
+ * Desde esta fila hacia atrás, los edificios se pintan en un lienzo de fondo
+ * (carátula pequeña, velo y ventanas) y su nodo solo sirve para señalarlos.
+ */
+export const CITY_BACKDROP_ROW = 3;
 /** El primer `z` de la fila de delante; cada fila hacia atrás, 2000 menos. */
 const FRONT_Z = 3000;
 const ROW_Z_STEP = 2000;
@@ -299,8 +302,8 @@ export type PlacedBuilding = {
   /** La fila de profundidad (0, delante) y su velo. */
   row: number;
   veil: number;
-  /** Si se carga su carátula (en las filas de fondo, el velo la tapa: color plano). */
-  facade: boolean;
+  /** Si va pintado en el lienzo de fondo (de la fila `CITY_BACKDROP_ROW` hacia atrás). */
+  backdrop: boolean;
   windows: CityWindows;
 };
 
@@ -503,7 +506,7 @@ export const layoutCity = (
         z,
         row,
         veil: rule.veil,
-        facade: rule.veil <= FACADE_MAX_VEIL,
+        backdrop: row >= CITY_BACKDROP_ROW,
         windows: windowsOf(random, w, h, Math.min(building.lit, rule.lit), rule.scale, sky, zoom),
       };
     });

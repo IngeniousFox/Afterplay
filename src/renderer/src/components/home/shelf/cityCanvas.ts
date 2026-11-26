@@ -1,87 +1,145 @@
-import { seedOf, type CityLayout, type CityWindows } from '../../../../../shared/domain/home/city';
+import type { CityLayout, CityWindows } from '../../../../../shared/domain/home/city';
+import { coverThumb } from './cityCovers';
 
-// LAS COPIAS BARATAS DE LA CIUDAD (City.tsx): el resplandor de las ventanas en
-// el aire y la ciudad en el agua se pintan en un lienzo cada una, no con un
-// nodo por edificio y otro por carátula. Con 500 partidas, el DOM de la ciudad
-// sería tres veces el de la de verdad; así son dos nodos. Basta con
-// rectángulos planos: las dos copias van desenfocadas.
+// LOS LIENZOS DE LA CIUDAD (City.tsx). Tres:
+// - el resplandor de las ventanas en el aire (solo las ventanas);
+// - la ciudad en el agua, cada pieza con su carátula (miniatura) bajo su velo;
+// - el fondo: las filas de detrás (`backdrop`), pintadas enteras aquí, con su
+//   carátula, su velo, su pie oscuro y sus ventanas, en el orden de su `z`.
+//   Sus nodos en el DOM son transparentes y solo sirven para señalarlas.
+// Con 500 partidas, un nodo por edificio y por copia triplicaba el DOM; así
+// son tres nodos. Mientras no llega una carátula, la pieza va en color plano.
 //
 // El lienzo mide lo que el cielo (de arriba al horizonte) y se dibuja con el
 // suelo abajo, como la ciudad de verdad; el agua le da la vuelta con CSS.
 
-/** El color de fondo de un edificio (`bg-[#1b2436]`) y el de la noche de su velo. */
-const BODY = [27, 36, 54] as const;
-const NIGHT = [9, 15, 29] as const;
-const EMULATED = [88, 97, 104] as const;
+/** El color de fondo de un edificio (`bg-[#1b2436]`). */
+const BODY = '#1b2436';
+const EMULATED = ['#6b757c', '#454e54'] as const;
 /** El pie: los últimos píxeles se oscurecen hacia el agua. */
 const FOOT = 18;
 const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 
-export type CityCanvasKind = 'bloom' | 'water';
+export type CityCanvasKind = 'bloom' | 'water' | 'backdrop';
 
 type Piece = {
-  key: string;
   left: number;
   width: number;
   height: number;
   z: number;
   veil: number;
+  cover: string | null;
   emulated: boolean;
   gold: boolean;
+  backdrop: boolean;
   windows: CityWindows | null;
 };
 
 const piecesOf = (layout: CityLayout): Piece[] =>
   [
     ...layout.buildings.map((item) => ({
-      key: item.building.key,
       left: item.left,
       width: item.width,
       height: item.height,
       z: item.z,
       veil: item.veil,
+      cover: item.building.emulated ? null : item.building.coverUrl,
       emulated: item.building.emulated,
       gold: item.building.gold,
+      backdrop: item.backdrop,
       windows: item.windows,
     })),
     ...layout.endless.map((item) => ({
-      key: `endless:${item.endless.id}`,
       left: item.left,
       width: item.width,
       height: item.height,
       z: item.z,
       veil: ENDLESS_VEIL,
+      cover: item.endless.coverUrl,
       emulated: false,
       gold: false,
+      backdrop: false,
       windows: item.windows,
     })),
     ...layout.sites.map((item) => ({
-      key: `site:${item.site.id}`,
       left: item.left,
       width: item.width,
       height: item.height,
       z: item.z,
       veil: SITE_VEIL,
+      cover: item.site.coverUrl,
       emulated: false,
       gold: false,
+      backdrop: false,
       windows: null,
     })),
   ].sort((a, b) => a.z - b.z);
 
-/** El tono de una fachada bajo su velo: la noche encima y un matiz de su carátula. */
-const bodyColor = (piece: Piece): string => {
-  const base = piece.emulated ? EMULATED : BODY;
-  const v = piece.veil;
-  const mix = base.map((channel, index) => channel * (1 - v) + (NIGHT[index] as number) * v);
-  return `rgb(${mix.map((channel) => Math.round(channel)).join(' ')})`;
+/** La carátula recortada como `object-cover`: centrada, llenando la pieza. */
+const drawCover = (
+  context: CanvasRenderingContext2D,
+  thumb: ImageBitmap,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void => {
+  const want = width / height;
+  const have = thumb.width / thumb.height;
+  let sw = thumb.width;
+  let sh = thumb.height;
+  if (want > have) sh = thumb.width / want;
+  else sw = thumb.height * want;
+  context.drawImage(
+    thumb,
+    (thumb.width - sw) / 2,
+    (thumb.height - sh) / 2,
+    sw,
+    sh,
+    left,
+    top,
+    width,
+    height,
+  );
 };
 
-const tintColor = (piece: Piece): string =>
-  `hsl(${seedOf(piece.key) % 360} 38% 34% / ${((1 - piece.veil) * 0.8).toFixed(2)})`;
+/** El cuerpo de una pieza: su carátula (o el color plano), el velo y el pie. */
+const drawBody = (
+  context: CanvasRenderingContext2D,
+  piece: Piece,
+  top: number,
+  ground: number,
+): void => {
+  const { left, width, height } = piece;
+  if (piece.emulated) {
+    const metal = context.createLinearGradient(left, 0, left + width, 0);
+    metal.addColorStop(0, EMULATED[0]);
+    metal.addColorStop(1, EMULATED[1]);
+    context.fillStyle = metal;
+  } else {
+    context.fillStyle = BODY;
+  }
+  context.fillRect(left, top, width, height);
+  const thumb = coverThumb(piece.cover);
+  if (thumb) drawCover(context, thumb, left, top, width, height);
+  // El velo de la distancia, como en el DOM (`veilStyle` en City.tsx).
+  const veil = context.createLinearGradient(0, top, 0, ground);
+  veil.addColorStop(0, `rgb(9 15 29 / ${piece.veil})`);
+  veil.addColorStop(1, `rgb(20 22 42 / ${Math.min(1, piece.veil + 0.1)})`);
+  context.fillStyle = veil;
+  context.fillRect(left, top, width, height);
+  const foot = Math.min(FOOT, height * 0.55);
+  const shade = context.createLinearGradient(0, ground - foot, 0, ground);
+  shade.addColorStop(0, 'rgb(4 6 11 / 0)');
+  shade.addColorStop(0.55, 'rgb(4 6 11 / 0.6)');
+  shade.addColorStop(1, 'rgb(4 6 11 / 0.92)');
+  context.fillStyle = shade;
+  context.fillRect(left, ground - foot, width, foot);
+};
 
 /**
- * Pinta una copia. `width` y `height` en px de CSS; el lienzo, a la densidad
+ * Pinta un lienzo. `width` y `height` en px de CSS; el lienzo, a la densidad
  * de la pantalla.
  */
 export const drawCity = (
@@ -100,17 +158,12 @@ export const drawCity = (
   if (!context) return;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
+  context.imageSmoothingQuality = 'medium';
 
   for (const piece of piecesOf(layout)) {
+    if (kind === 'backdrop' && !piece.backdrop) continue;
     const top = height - piece.height;
-    if (kind === 'water') {
-      context.fillStyle = bodyColor(piece);
-      context.fillRect(piece.left, top, piece.width, piece.height);
-      if (!piece.emulated) {
-        context.fillStyle = tintColor(piece);
-        context.fillRect(piece.left, top, piece.width, piece.height);
-      }
-    }
+    if (kind !== 'bloom') drawBody(context, piece, top, height);
     const windows = piece.windows;
     if (windows) {
       for (const cell of windows.cells) {
@@ -121,15 +174,6 @@ export const drawCity = (
     if (piece.gold) {
       context.fillStyle = '#e9c46a';
       context.fillRect(piece.left, top - 2, piece.width, 2);
-    }
-    if (kind === 'water') {
-      const foot = Math.min(FOOT, piece.height * 0.55);
-      const gradient = context.createLinearGradient(0, height - foot, 0, height);
-      gradient.addColorStop(0, 'rgb(4 6 11 / 0)');
-      gradient.addColorStop(0.55, 'rgb(4 6 11 / 0.5)');
-      gradient.addColorStop(1, 'rgb(4 6 11 / 0.92)');
-      context.fillStyle = gradient;
-      context.fillRect(piece.left, height - foot, piece.width, foot);
     }
   }
 };

@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import type { BookcaseBook } from '../bookcase';
 import {
   buildCity,
+  CITY_BACKDROP_ROW,
   CITY_DESIGN_SKY,
   CITY_MAX_ROWS,
   CITY_MAX_ZOOM,
@@ -535,11 +536,13 @@ describe('layoutCity con muchas partidas (filas de profundidad)', () => {
     assert.equal(moved, 0);
   });
 
-  it('las carátulas solo donde el velo deja verlas', () => {
+  it('las filas de fondo van al lienzo; con pocas partidas, ninguna', () => {
     const layout = layoutOf(500);
-    for (const item of layout.buildings) assert.equal(item.facade, item.veil <= 0.75);
-    assert.ok(layout.buildings.some((item) => !item.facade));
-    assert.ok(layoutOf(10).buildings.every((item) => item.facade));
+    for (const item of layout.buildings) {
+      assert.equal(item.backdrop, item.row >= CITY_BACKDROP_ROW);
+    }
+    assert.ok(layout.buildings.some((item) => item.backdrop));
+    assert.ok(layoutOf(10).buildings.every((item) => !item.backdrop));
   });
 });
 

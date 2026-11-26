@@ -18,6 +18,7 @@ import { TipBody } from '../../ui/tip';
 import { TooltipContent } from '../../ui/tooltip';
 import { bookDay } from '../bookcase/bookcaseWords';
 import { drawCity, type CityCanvasKind } from './cityCanvas';
+import { loadCoverThumbs } from './cityCovers';
 import { useCity } from './useCity';
 import { hm } from './words';
 
@@ -44,6 +45,8 @@ export type CityPick =
 type TipPayload = { title: string; detail: string };
 type TipHandle = TooltipPrimitive.Handle<TipPayload>;
 
+/** El lienzo de las filas de fondo, por debajo de todas ellas. */
+const BACKDROP_Z = -20000;
 const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 /** La subida de los edificios: ≈ 1 s en total, sea cual sea la ciudad. */
@@ -185,7 +188,11 @@ const Building = ({
         data-row={placed.row}
         className={cn(
           pieceClass(pieces.rise, placed.row === 0 ? 'row' : 'none'),
-          building.emulated && 'bg-[linear-gradient(90deg,#6b757c,#454e54)]',
+          // Las filas de fondo van pintadas en su lienzo: aquí, solo el sitio
+          // donde se señalan.
+          placed.backdrop
+            ? 'animate-none bg-transparent'
+            : building.emulated && 'bg-[linear-gradient(90deg,#6b757c,#454e54)]',
         )}
         style={
           {
@@ -199,10 +206,14 @@ const Building = ({
           } as React.CSSProperties
         }
       >
-        {!building.emulated && placed.facade && <Facade url={building.coverUrl} />}
-        <Veil veil={placed.veil} fade={placed.row === 0} />
-        <Lights windows={placed.windows} />
-        {building.gold && (
+        {!placed.backdrop && (
+          <>
+            {!building.emulated && <Facade url={building.coverUrl} />}
+            <Veil veil={placed.veil} fade={placed.row === 0} />
+            <Lights windows={placed.windows} />
+          </>
+        )}
+        {building.gold && !placed.backdrop && (
           <span
             aria-hidden
             className="pointer-events-none absolute inset-x-0 -top-0.5 h-0.5 bg-[#e9c46a] shadow-[0_0_8px_1px_rgb(233_196_106/0.85)]"
@@ -377,31 +388,39 @@ const Skyline = memo(function Skyline({
   );
 });
 
-/** Una copia en lienzo (el resplandor o el agua), redibujada si cambia la ciudad. */
+/**
+ * Un lienzo de la ciudad (el resplandor, el agua o el fondo), redibujado si
+ * cambia la ciudad o llegan carátulas (`tick`).
+ */
 const Copy = ({
   layout,
   width,
   height,
   kind,
+  tick,
   className,
+  style,
 }: {
   layout: CityLayout;
   width: number;
   height: number;
   kind: CityCanvasKind;
+  tick: number;
   className: string;
+  style?: React.CSSProperties;
 }): React.JSX.Element => {
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     if (canvas.current) drawCity(canvas.current, layout, width, height, kind);
-  }, [layout, width, height, kind]);
+    // `tick` solo pide repintar: las miniaturas viven fuera de React (cityCovers).
+  }, [layout, width, height, kind, tick]);
   return (
     <canvas
       ref={canvas}
       aria-hidden
       data-city-copy={kind}
       className={className}
-      style={{ width, height }}
+      style={{ ...style, width, height }}
     />
   );
 };
@@ -475,6 +494,33 @@ const CityView = ({
     [city, width, height, start, zoom],
   );
   const shown = useBatches(layout);
+
+  // Las carátulas pequeñas de los lienzos (agua y fondo): de delante atrás,
+  // pocas a la vez, cuando la ciudad ya está pintada; cada tanda que llega
+  // repinta los lienzos. Mientras, color plano.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!layout) return;
+    const urls = [
+      ...layout.sites.map((item) => item.site.coverUrl),
+      ...layout.endless.map((item) => item.endless.coverUrl),
+      ...[...layout.buildings]
+        .filter((item) => !item.building.emulated)
+        .sort((a, b) => a.row - b.row)
+        .map((item) => item.building.coverUrl),
+    ];
+    let stop: (() => void) | null = null;
+    const idle = requestIdleCallback(
+      () => {
+        stop = loadCoverThumbs(urls, () => setTick((value) => value + 1));
+      },
+      { timeout: 1_500 },
+    );
+    return () => {
+      cancelIdleCallback(idle);
+      stop?.();
+    };
+  }, [layout]);
   // De la primera pieza a la última, con un poco de margen.
   const dock = useMemo(() => {
     if (!layout) return null;
@@ -553,6 +599,7 @@ const CityView = ({
           width={width}
           height={height}
           kind="bloom"
+          tick={0}
           className="absolute bottom-0 left-0"
         />
       </div>
@@ -562,7 +609,14 @@ const CityView = ({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]"
       >
         <div className="absolute bottom-full left-0 origin-bottom scale-y-[-0.82] opacity-62 blur-[2px] brightness-150 saturate-[1.3]">
-          <Copy layout={layout} width={width} height={height} kind="water" className="block" />
+          <Copy
+            layout={layout}
+            width={width}
+            height={height}
+            kind="water"
+            tick={tick}
+            className="block"
+          />
         </div>
       </div>
       <div
@@ -571,6 +625,16 @@ const CityView = ({
         data-rows={layout.rows}
         className="absolute inset-x-0 top-0 bottom-(--hz) z-1 overflow-hidden"
       >
+        {/* Las filas de fondo, pintadas; sus nodos (transparentes) van encima. */}
+        <Copy
+          layout={layout}
+          width={width}
+          height={height}
+          kind="backdrop"
+          tick={tick}
+          className="pointer-events-none absolute bottom-0 left-0"
+          style={{ zIndex: BACKDROP_Z }}
+        />
         <Skyline buildings={shown} layout={layout} pieces={pieces} />
         {boom && (
           <i
