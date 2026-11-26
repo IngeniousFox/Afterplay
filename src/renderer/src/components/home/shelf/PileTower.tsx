@@ -93,9 +93,18 @@ type Layout = {
   ticks: { y: number; text: string; flag: boolean }[];
   /** Dónde empieza la regla dentro de la pila (las muescas se miden desde ahí). */
   rulerTop: number;
+  /** El tramo de la columna de nombres que ocupan, para el velo de detrás. */
+  shade: { top: number; height: number } | null;
 };
 
-const EMPTY_LAYOUT: Layout = { labels: {}, labelsHeight: 0, leads: [], ticks: [], rulerTop: 0 };
+const EMPTY_LAYOUT: Layout = {
+  labels: {},
+  labelsHeight: 0,
+  leads: [],
+  ticks: [],
+  rulerTop: 0,
+  shade: null,
+};
 
 /** El total de la pila, en el suelo junto a su nombre. */
 const capLine = (pile: ShelfPile, pace: ShelfPace): string => {
@@ -286,7 +295,16 @@ export const PileTower = ({
       ticks.push({ y: first.top - w.top, text: 'now', flag: false });
 
     const rulerTop = Math.round(lr.top - w.top);
-    const next: Layout = { labels, labelsHeight, leads, ticks, rulerTop };
+    const firstRow = rows[0];
+    const lastRow = rows[rows.length - 1];
+    const shade =
+      firstRow && lastRow
+        ? {
+            top: Math.round(firstRow.top - (lr.top - w.top)),
+            height: Math.round(lastRow.top + lastRow.h - firstRow.top),
+          }
+        : null;
+    const next: Layout = { labels, labelsHeight, leads, ticks, rulerTop, shade };
     setLayout((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
   }, [slabs, order, pace.weekHours]);
 
@@ -347,7 +365,17 @@ export const PileTower = ({
         data-pile-wrap
         className="pointer-events-auto relative mt-auto grid grid-cols-[52px_minmax(120px,230px)_minmax(0,1fr)] items-end pt-6.5 pr-3 pl-3.5 @min-[1220px]:grid-cols-[52px_minmax(120px,178px)_minmax(0,1fr)]"
       >
-        <div aria-hidden className="relative mr-1.75 self-stretch border-r border-line-strong">
+        {/* La regla, con un velo detrás: se lee también sobre el alféizar y
+            el agua cuando la pila sube por delante de la ventana. */}
+        <div
+          aria-hidden
+          className={cn(
+            'relative mr-1.75 self-stretch border-r border-line-strong',
+            'before:pointer-events-none before:absolute before:inset-y-0 before:-left-2 before:right-0',
+            'before:bg-[linear-gradient(90deg,transparent,rgb(6_9_14/0.5)_40%,rgb(6_9_14/0.66))]',
+            'before:[mask-image:linear-gradient(180deg,transparent,#000_28px)]',
+          )}
+        >
           {layout.ticks.map((tick) => (
             <span
               key={`${tick.text}-${Math.round(tick.y)}`}
@@ -365,7 +393,12 @@ export const PileTower = ({
             </span>
           ))}
         </div>
-        <div ref={stack} className="relative flex flex-col">
+        {/* La torre arroja su sombra hacia atrás, sobre la pared y el
+            alféizar: se ve de pie delante de ellos, no suelta. */}
+        <div
+          ref={stack}
+          className="relative flex flex-col drop-shadow-[-7px_5px_9px_rgb(0_0_0/0.55)]"
+        >
           {slabs.length === 0 && (
             <EmptyLine className="pb-3 text-small">The pile is empty.</EmptyLine>
           )}
@@ -378,6 +411,15 @@ export const PileTower = ({
           className="relative self-stretch"
           style={{ minHeight: layout.labelsHeight }}
         >
+          {/* El velo de los nombres: oscuro junto a la torre, que se va
+              apagando hacia fuera, solo donde hay nombres. */}
+          {layout.shade && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute right-0 left-0.5 bg-[linear-gradient(90deg,rgb(6_9_14/0.7),rgb(6_9_14/0.5)_65%,transparent)] [mask-image:linear-gradient(180deg,transparent,#000_14px,#000_calc(100%-14px),transparent)]"
+              style={{ top: layout.shade.top - 14, height: layout.shade.height + 28 }}
+            />
+          )}
           {labelled.map((slab) => {
             const index = slabs.indexOf(slab);
             const piece = { place: 'pile', item: slab, index } as const;

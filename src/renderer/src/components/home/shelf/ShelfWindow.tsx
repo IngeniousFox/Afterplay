@@ -5,8 +5,9 @@ import type { CityPick } from './City';
 
 // LA VENTANA, de pared a pared y detrás de todo: el cielo de esta noche, el
 // agua y, al otro lado, la ciudad de lo que has jugado. El horizonte está a
-// 178 px del alféizar. Es un sitio donde soltar: «en tus manos» es toda la
-// ventana.
+// 178 px del alféizar con la ventana a su alto de diseño, y con más alto, el
+// agua crece en proporción (hasta 240). Es un sitio donde soltar: «en tus
+// manos» es toda la ventana.
 //
 // Aquí solo el marco (el degradado del cielo y del agua, y lo que mide); lo de
 // dentro llega aparte: el cielo (WindowSky) en cuanto Home se pinta, y la
@@ -15,8 +16,15 @@ import type { CityPick } from './City';
 
 const WindowSky = lazy(() => import('./WindowSky'));
 
-/** Del alféizar al horizonte (px). */
+/** Del alféizar al horizonte (px), con la ventana a su alto de diseño (392). */
 const HORIZON = 178;
+const DESIGN_HEIGHT = 392;
+/** Con mucho alto, el agua también crece, pero no más que esto. */
+const HORIZON_MAX = 240;
+
+/** El horizonte de una ventana de este alto: en proporción, entre 178 y 240. */
+const horizonOf = (height: number): number =>
+  Math.min(HORIZON_MAX, Math.max(HORIZON, Math.round((height * HORIZON) / DESIGN_HEIGHT)));
 /** Dónde empieza la ciudad si no hay caja delante (fracción del ancho). */
 const LOOSE_START = 0.02;
 
@@ -66,14 +74,17 @@ export const ShelfWindow = ({
     return () => observer.disconnect();
   }, [leadId, shelf.hands.length]);
 
+  const horizon = horizonOf(box.height);
+
   return (
     <div
       ref={root}
       aria-hidden
       data-zone="hands"
       data-window
+      style={{ '--hz': `${horizon}px` } as React.CSSProperties}
       className={cn(
-        'group/window relative z-1 overflow-hidden [--hz:178px]',
+        'group/window relative z-1 overflow-hidden',
         'bg-[linear-gradient(180deg,#04070d_0,#0a1322_28%,#15213a_calc(100%-var(--hz)-96px),#2c2a49_calc(100%-var(--hz)-26px),#4a344b_calc(100%-var(--hz)),#0b1424_calc(100%-var(--hz)),#060a13_100%)]',
         className,
       )}
@@ -84,7 +95,7 @@ export const ShelfWindow = ({
             shelf={shelf}
             leadId={leadId}
             width={box.width}
-            sky={Math.max(0, box.height - HORIZON)}
+            sky={Math.max(0, box.height - horizon)}
             start={box.start}
             roof={roof}
             onPick={onPick}
