@@ -2519,11 +2519,30 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
         patch: { coverUrl, heroUrl },
       });
     }
+    // Las tareas largas desde el arranque en frío (la ciudad y sus carátulas
+    // llegan por primera vez en esta carga).
+    await window.addInitScript(() => {
+      const w = globalThis as unknown as { __coldLT: number[] };
+      w.__coldLT = [];
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) w.__coldLT.push(Math.round(entry.duration));
+      }).observe({ type: 'longtask', buffered: true });
+    });
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
     // Sin la subida de la ciudad ni la estrella fugaz a medias en las capturas.
     await window.emulateMedia({ reducedMotion: 'reduce' });
+    // En frío: desde que la ciudad aparece hasta que han llegado sus carátulas.
+    await window.locator('[data-city]').waitFor();
+    const coldFrom = await window.evaluate(
+      () => (globalThis as unknown as { __coldLT: number[] }).__coldLT.length,
+    );
+    await window.waitForTimeout(6000);
+    const cold = await window.evaluate(
+      (from) => (globalThis as unknown as { __coldLT: number[] }).__coldLT.slice(from),
+      coldFrom,
+    );
 
     // Home con la ciudad ya en la ventana (llega aparte, con Home pintado).
     const home = async (): Promise<void> => {
@@ -2690,7 +2709,7 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
         });
         await window.mouse.move(2, 2);
       }
-      console.log(`[city:${kind}] ${JSON.stringify({ query, paints, nodes, sweep })}`);
+      console.log(`[city:${kind}] ${JSON.stringify({ query, paints, cold, nodes, sweep })}`);
     }
     for (const [size, width, height] of plan) {
       await app.evaluate(
