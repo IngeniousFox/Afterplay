@@ -1,5 +1,9 @@
 import { invoke, subscribe } from '../ipc';
 import type {
+  NotebookCall,
+  NotebookNote,
+  NotebookSection,
+  NotebookView,
   StartTurnRequest,
   StartTurnResult,
   TalkConversationDetail,
@@ -12,7 +16,8 @@ import type {
 // El compañero Talk (AFTERPLAY-2.0.md §15.10). Con Talk apagado, todo menos
 // `status` contesta con un rechazo `talk_off`.
 export const talkApi = {
-  status: (): Promise<TalkStatus> => invoke('talk:status'),
+  /** `fresh`: vuelve a buscar el Claude Code de este PC sin caché. */
+  status: (fresh?: boolean): Promise<TalkStatus> => invoke('talk:status', fresh),
   listConversations: (limit?: number): Promise<TalkConversationSummary[] | TalkRefusal> =>
     invoke('talk:listConversations', limit),
   getConversation: (id: string): Promise<TalkConversationDetail | null | TalkRefusal> =>
@@ -22,4 +27,20 @@ export const talkApi = {
   cancel: (conversationId: string): Promise<boolean> => invoke('talk:cancel', conversationId),
   onEvent: (callback: (event: TalkEvent) => void): (() => void) =>
     subscribe('talk:event', callback),
+};
+
+// El cuaderno visto y editado por la persona: lo suyo lleva origen `user`.
+export const notebookApi = {
+  get: (): Promise<NotebookView | TalkRefusal> => invoke('notebook:get'),
+  addNote: (input: {
+    section: NotebookSection;
+    text: string;
+  }): Promise<NotebookNote | null | TalkRefusal> => invoke('notebook:addNote', input),
+  rewriteNote: (id: string, text: string): Promise<NotebookNote | null | TalkRefusal> =>
+    invoke('notebook:rewriteNote', id, text),
+  confirmNote: (id: string): Promise<NotebookNote | null | TalkRefusal> =>
+    invoke('notebook:confirmNote', id),
+  removeNote: (id: string): Promise<boolean | TalkRefusal> => invoke('notebook:removeNote', id),
+  latestCallForGame: (gameId: string): Promise<NotebookCall | null | TalkRefusal> =>
+    invoke('notebook:latestCallForGame', gameId),
 };

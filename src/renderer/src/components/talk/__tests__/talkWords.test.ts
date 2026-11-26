@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  TALK_ERROR_REASONS,
+  type NotebookCall,
+  type NotebookNote,
+} from '../../../../../shared/companion';
+import { parseBlocks, parseInline } from '../markdown';
+import { callsOf, notesOf } from '../refs';
+import { reduceLive } from '../useLiveTurns';
+import {
+  ERROR_ACTION_LABELS,
+  callOutcome,
+  errorCopy,
+  longDay,
+  lookedAtLine,
+  noteBefore,
+  noteOrigin,
+  relativeDay,
+} from '../words';
+
+// Lo puro de la interfaz del compañero: palabras, el markdown mínimo, qué
+// notas y pronósticos tocó una respuesta y el turno en vivo. Datos inventados.
+
+const NOW = new Date(2026, 10, 26, 20, 0);
+const note = (values: Partial<NotebookNote> = {}): NotebookNote => ({
+  id: 'n1',
+  text: 'Likes short loops.',
+  section: 'pulls_you_in',
+  originKind: 'talk',
+  originDetail: null,
+  originAt: new Date(2026, 8, 14),
+  createdAt: new Date(2026, 8, 14),
+  updatedAt: new Date(2026, 8, 14),
+  previousText: null,
+  replacedAt: null,
+  confirmedAt: null,
+  ...values,
+});
+const call = (values: Partial<NotebookCall> = {}): NotebookCall => ({
+  id: 'c1',
+  gameId: null,
+  gameTitle: 'Invented Lantern',
+  externalId: null,
+  stance: 'will_like',
+  statement: 'You will finish it.',
+  madeAt: new Date(2026, 10, 1),
+  resolution: 'open',
+  resolvedAt: null,
+  resolutionText: null,
+  rewrittenNoteId: null,
+  ...values,
+});
+
+describe('palabras del compañero', () => {
+  it('fechas como las dice una persona', () => {
+    assert.equal(longDay(new Date(2026, 8, 14), NOW), '14 September');
+    assert.equal(longDay(new Date(2025, 8, 14), NOW), '14 September 2025');
+    assert.equal(relativeDay(new Date(2026, 10, 26, 9), NOW), 'Today');
+    assert.equal(relativeDay(new Date(2026, 10, 25, 23), NOW), 'Yesterday');
+  });
+
+  it('de dónde sale una nota y qué decía antes', () => {
+    assert.equal(noteOrigin(note(), NOW), 'From our talk on 14 September');
+    assert.equal(
+      noteOrigin(note({ originKind: 'user' }), NOW),
+      'You wrote this one yourself, 14 September',
+    );
+    assert.equal(noteBefore(note(), NOW), null);
+    assert.equal(
+      noteBefore(note({ previousText: 'Old.', replacedAt: new Date(2026, 10, 9) }), NOW),
+      'Before 9 November this said',
+    );
+  });
+
+  it('cómo acabó un pronóstico', () => {
+    assert.deepEqual(
+      callOutcome(call({ resolution: 'right', resolutionText: 'Five evenings.' }), NOW),
+      {
+        tone: 'right',
+        text: 'Right. Five evenings.',
+      },
+    );
+    assert.equal(callOutcome(call(), NOW).tone, 'open');
+  });
+
+  it('lo que miró, en una frase, sin repetir y con tope', () => {
+    assert.equal(lookedAtLine([]), null);
+    assert.equal(
+      lookedAtLine([
+        'Searched the library for "lantern"',
+        'Looked at Invented Lantern',
+        'Read the notebook',
+        'Read the notebook',
+      ]),
+      'Searched the library for "lantern", looked at Invented Lantern and read the notebook.',
+    );
+    assert.match(lookedAtLine(['A one', 'B two', 'C three'], 2) ?? '', /and 1 more thing\.$/);
+    // Nunca nombres de herramientas.
+    assert.doesNotMatch(lookedAtLine(['Read the notebook']) ?? '', /_/);
+  });
+
+  it('cada fallo tiene su frase y, como mucho, una acción', () => {
+    for (const reason of TALK_ERROR_REASONS) {
+      const copy = errorCopy(reason);
+      assert.ok(copy.text.length > 5, reason);
+      if (copy.action) assert.ok(ERROR_ACTION_LABELS[copy.action], reason);
+    }
+    assert.equal(errorCopy('claude_signed_out').action, 'retry');
+    assert.match(errorCopy('claude_signed_out').text, /`claude`/);
+    assert.equal(errorCopy('no_key').action, 'settings_keys');
+    assert.equal(errorCopy('refused').action, null);
+  });
+});
+
+describe('markdown mínimo', () => {
+  it('énfasis, código y enlaces que se quedan en su texto', () => {
+    assert.deepEqual(
+      parseInline('A **big** and *small* `x` [link](https://example.invalid) ![img](a.png)'),
+      [
+        { kind: 'text', text: 'A ' },
+        { kind: 'strong', text: 'big' },
+        { kind: 'text', text: ' and ' },
+        { kind: 'em', text: 'small' },
+        { kind: 'text', text: ' ' },
+        { kind: 'code', text: 'x' },
+        { kind: 'text', text: ' link img' },
+      ],
+    );
+  });
+
+  it('párrafos, listas y títulos; el HTML queda como texto', () => {
+    const blocks = parseBlocks(
+      '# Title\nFirst line\nsecond line\n\n- one\n- two\n\n1. a\n2. b\n\n<b>raw</b>',
+    );
+    assert.deepEqual(
+      blocks.map((block) => block.kind),
+      ['heading', 'p', 'ul', 'ol', 'p'],
+    );
+    const raw = blocks[4];
+    assert.deepEqual(raw?.kind === 'p' ? raw.lines[0] : null, [
+      { kind: 'text', text: '<b>raw</b>' },
+    ]);
+  });
+});
+
+describe('lo que tocó una respuesta', () => {
+  it('cada nota una vez, con lo más fuerte que se hizo; las arrancadas no', () => {
+    assert.deepEqual(
+      notesOf([
+        { kind: 'note', id: 'a', action: 'used' },
+        { kind: 'note', id: 'a', action: 'rewritten' },
+        { kind: 'note', id: 'b', action: 'added' },
+        { kind: 'note', id: 'c', action: 'used' },
+        { kind: 'note', id: 'c', action: 'removed' },
+        { kind: 'call', id: 'x', action: 'recorded' },
+      ]),
+      [
+        { id: 'a', kind: 'rewritten' },
+        { id: 'b', kind: 'added' },
+      ],
+    );
+    assert.deepEqual(
+      callsOf([
+        { kind: 'call', id: 'x', action: 'recorded' },
+        { kind: 'call', id: 'y', action: 'resolved' },
+      ]),
+      ['x'],
+    );
+  });
+
+  it('el turno en vivo sigue los eventos y no lo pisa uno viejo', () => {
+    const base = { conversationId: 'c', turnId: 't1' };
+    let turn = reduceLive(undefined, { ...base, type: 'started', engine: 'api-key' });
+    turn = reduceLive(turn, { ...base, type: 'text', delta: 'Hel' });
+    turn = reduceLive(turn, { ...base, type: 'text', delta: 'lo' });
+    turn = reduceLive(turn, {
+      ...base,
+      type: 'tool',
+      tool: 'plan',
+      summary: 'Looked at the Plan',
+      ok: true,
+    });
+    turn = reduceLive(turn, { ...base, type: 'note', kind: 'added', noteId: 'n' });
+    const stale = reduceLive(turn, {
+      conversationId: 'c',
+      turnId: 'old',
+      type: 'done',
+      messageId: 'm0',
+      usage: null,
+    });
+    assert.equal(stale, turn);
+    turn = reduceLive(turn, { ...base, type: 'done', messageId: 'm1', usage: null });
+    assert.equal(turn?.text, 'Hello');
+    assert.equal(turn?.status, 'done');
+    assert.equal(turn?.messageId, 'm1');
+    assert.deepEqual(turn?.refs, [{ kind: 'note', id: 'n', action: 'added' }]);
+  });
+});

@@ -1,5 +1,9 @@
 import { asc, desc, eq, max } from 'drizzle-orm';
-import type { TalkEngine, TalkMessageRole } from '../../../../../shared/companion';
+import type {
+  TalkEngine,
+  TalkMessageEnding,
+  TalkMessageRole,
+} from '../../../../../shared/companion';
 import { uuidv7 } from '../../../../../shared/sync/ids';
 import {
   localTalkConversations,
@@ -92,6 +96,8 @@ export interface AppendMessageInput {
   readonly toolsUsed?: readonly TalkToolUse[];
   /** Solo del asistente: ids de las notas del cuaderno que usó. */
   readonly notesUsed?: readonly string[];
+  /** Solo del asistente: si no terminó (la paró la persona o falló). */
+  readonly endedAs?: TalkMessageEnding | null;
 }
 
 /**
@@ -126,6 +132,7 @@ export function appendMessage(
       at: now,
       toolsUsed: assistant && input.toolsUsed ? [...input.toolsUsed] : null,
       notesUsed: assistant && input.notesUsed ? [...input.notesUsed] : null,
+      endedAs: assistant ? (input.endedAs ?? null) : null,
     };
     ctx.db.insert(localTalkMessages).values(row).run();
     ctx.db

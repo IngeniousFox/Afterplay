@@ -84,7 +84,8 @@ export class TurnRecorder {
     const args = (typeof input === 'object' && input !== null ? input : {}) as Json;
     const result = ok && typeof output === 'object' && output !== null ? (output as Json) : null;
     const summary = summariseTool(name, args, result) + (ok ? '' : ' (failed)');
-    this.toolsUsed.push({ tool: name, summary });
+    const entry: TalkToolUse = { tool: name, summary };
+    this.toolsUsed.push(entry);
     this.emit({ type: 'tool', tool: name, summary, ok });
     if (!result) return;
     const id = str(result.id);
@@ -93,6 +94,7 @@ export class TurnRecorder {
       noteId: string | null,
     ): void => {
       if (!noteId) return;
+      entry.ref ??= { kind: 'note', id: noteId, action: kind };
       this.notes.add(noteId);
       this.emit({ type: 'note', kind, noteId });
     };
@@ -110,10 +112,16 @@ export class TurnRecorder {
         note('removed', str(result.removed));
         break;
       case 'record_call':
-        if (id) this.emit({ type: 'call', kind: 'recorded', callId: id });
+        if (id) {
+          entry.ref = { kind: 'call', id, action: 'recorded' };
+          this.emit({ type: 'call', kind: 'recorded', callId: id });
+        }
         break;
       case 'resolve_call':
-        if (id) this.emit({ type: 'call', kind: 'resolved', callId: id });
+        if (id) {
+          entry.ref = { kind: 'call', id, action: 'resolved' };
+          this.emit({ type: 'call', kind: 'resolved', callId: id });
+        }
         note('used', str(result.rewrittenNoteId));
         break;
       default:

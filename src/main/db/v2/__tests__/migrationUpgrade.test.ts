@@ -27,6 +27,7 @@ const FIRST_MIGRATION = '20261115084304_inicial';
 const SECOND_MIGRATION = '20261124113635_controller_sec';
 const THIRD_MIGRATION = '20261126170036_companion_notebook';
 const FOURTH_MIGRATION = '20261126173036_talk_cli_session';
+const FIFTH_MIGRATION = '20261126174919_talk_message_end';
 
 // Relojes inventados (§8.2): creación, y escrituras posteriores de cada PC.
 const C_CREATED = '1763020800000-0000-aaaaaa';
@@ -190,6 +191,7 @@ describe('migración incremental del esquema 1 al 2 (sessions.controllerSec)', (
         SECOND_MIGRATION,
         THIRD_MIGRATION,
         FOURTH_MIGRATION,
+        FIFTH_MIGRATION,
       ]);
 
       for (const id of SESSION_IDS) {

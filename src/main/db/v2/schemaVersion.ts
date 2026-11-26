@@ -9,4 +9,5 @@
 //       conversaciones locales `local_talk_*` (`20261126170036_companion_notebook`).
 //   (sin versión) `20261126173036_talk_cli_session` solo añade columnas a una
 //       tabla LOCAL (`local_talk_conversations`): no viaja, así que no sube.
+//   (sin versión) `20261126174919_talk_message_end`: `local_talk_messages.endedAs`, local.
 export const APP_SCHEMA_VERSION = 3;

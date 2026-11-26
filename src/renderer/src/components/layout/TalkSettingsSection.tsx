@@ -1,0 +1,194 @@
+import { Link } from 'react-router-dom';
+import { cn } from '@/lib/utils';
+import { TALK_API_MODELS, type TalkApiModel, type TalkEngine } from '../../../../shared/companion';
+import { useSetTalkSettings, useTalkSettings } from '../../hooks/settings';
+import { useCheckTalkAgain, useTalkStatus } from '../../hooks/talk';
+import { buttonSize, focusRing, secondaryButtonClass, textLinkClass } from '../shell/controls';
+import { SegmentedControl } from '../ui/segmented-control';
+import { Switch } from '../ui/switch';
+import { SettingsCard, SettingsRow } from './SettingsCard';
+import { localClaudeLine } from '../talk/words';
+
+// AJUSTES → TALK (fase 3, maqueta «Entry», mitad derecha): el interruptor, con
+// una frase honrada de lo que hace y lo que sale del PC; qué Claude habla, con
+// su estado de verdad; el modelo del motor de API; y «Check again», que vuelve
+// a buscar el Claude Code de este PC sin la caché de un minuto.
+
+const MODEL_LABELS: Record<TalkApiModel, string> = {
+  'claude-opus-5-5': 'Opus 5.5',
+  'claude-fable-5-2': 'Fable 5.2',
+  'claude-sonnet-5-5': 'Sonnet 5.5',
+};
+
+const MODEL_NOTES: Record<TalkApiModel, string> = {
+  'claude-opus-5-5': 'Claude Opus 5.5: the default.',
+  'claude-fable-5-2': 'Claude Fable 5.2: the most capable, and the most expensive per message.',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5: about half the price of Opus.',
+};
+
+const EngineCard = ({
+  engine,
+  current,
+  title,
+  children,
+  onChoose,
+  chooseLabel,
+}: {
+  engine: TalkEngine;
+  current: TalkEngine;
+  title: string;
+  children: React.ReactNode;
+  onChoose: () => void;
+  chooseLabel: string;
+}): React.JSX.Element => {
+  const inUse = engine === current;
+  return (
+    <div
+      data-engine={engine}
+      className={cn(
+        'flex min-w-0 flex-[1_1_320px] flex-col gap-2 rounded-md border px-4.5 py-4',
+        inUse ? 'border-phosphor bg-selected' : 'border-line-strong bg-panel',
+      )}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h4 className="m-0 text-lead font-semibold text-bone">{title}</h4>
+        {inUse && <span className="text-small font-semibold text-phosphor">In use</span>}
+      </div>
+      {children}
+      {!inUse && (
+        <button
+          type="button"
+          onClick={onChoose}
+          className={cn(secondaryButtonClass, buttonSize.md, 'mt-1 h-11 self-start')}
+        >
+          {chooseLabel}
+        </button>
+      )}
+    </div>
+  );
+};
+
+export const TalkSettingsSection = (): React.JSX.Element => {
+  const { data: settings } = useTalkSettings();
+  const setSettings = useSetTalkSettings();
+  const { data: status } = useTalkStatus();
+  const checkAgain = useCheckTalkAgain();
+  const enabled = settings?.enabled === true;
+  const engine = settings?.engine ?? 'local-claude';
+  const model = settings?.apiModel ?? 'claude-opus-5-5';
+  const local = localClaudeLine(status?.localClaude ?? null);
+
+  return (
+    <div data-testid="talk-settings" className="flex max-w-[1100px] flex-col gap-5">
+      <SettingsCard title="Talk" flush>
+        <SettingsRow
+          labelId="settings-talk-enabled"
+          label="Talk about games with Claude"
+          description="Adds a Talk tab where Claude looks things up in your library before it answers and keeps a notebook about you. Nothing leaves this PC until you send a message; then that message, the notebook and the parts of your library it looks up go to Anthropic, through your own API key or the Claude Code you signed in to on this PC."
+          control={
+            <Switch
+              checked={enabled}
+              onCheckedChange={(next) => setSettings.mutate({ enabled: next })}
+              aria-labelledby="settings-talk-enabled"
+            />
+          }
+        />
+        <div className="border-t border-line px-5 py-3.5 text-small text-dust">
+          Talks stay on this PC. The notebook and its calls sync to your other PCs, like the rest of
+          your library.
+        </div>
+      </SettingsCard>
+
+      {enabled && (
+        <SettingsCard
+          title="Which Claude does the talking"
+          description="Same notebook either way."
+          action={
+            <button
+              type="button"
+              onClick={() => checkAgain.mutate()}
+              disabled={checkAgain.isPending}
+              className={cn(secondaryButtonClass, buttonSize.md)}
+            >
+              {checkAgain.isPending ? 'Checking…' : 'Check again'}
+            </button>
+          }
+        >
+          <div className="flex flex-wrap gap-3">
+            <EngineCard
+              engine="local-claude"
+              current={engine}
+              title="With the Claude Code on this PC"
+              chooseLabel="Use the Claude on this PC"
+              onChoose={() => setSettings.mutate({ engine: 'local-claude' })}
+            >
+              <p className="m-0 text-body text-soft">
+                On your Claude subscription. Afterplay starts the Claude Code you installed and
+                signed in to yourself, with only Afterplay&apos;s library tools. It never sees your
+                login.
+              </p>
+              <p
+                data-local-claude={status?.localClaude?.state ?? 'unknown'}
+                className={cn(
+                  'm-0 text-body',
+                  local.tone === 'ok' ? 'text-success' : 'text-phosphor',
+                )}
+              >
+                {local.text}
+                {local.command && (
+                  <>
+                    {' '}
+                    <code className="rounded-xs bg-inset px-1.5 py-0.5 text-bone">
+                      {local.command}
+                    </code>
+                  </>
+                )}
+              </p>
+            </EngineCard>
+
+            <EngineCard
+              engine="api-key"
+              current={engine}
+              title="Here, with your Anthropic API key"
+              chooseLabel="Use the API key"
+              onChoose={() => setSettings.mutate({ engine: 'api-key' })}
+            >
+              <p className="m-0 text-body text-soft">
+                You pay Anthropic per message, with the key Afterplay already uses for recaps.
+              </p>
+              <p
+                data-api-key={status?.apiKeyPresent ? 'present' : 'missing'}
+                className={cn(
+                  'm-0 text-body',
+                  status?.apiKeyPresent ? 'text-success' : 'text-phosphor',
+                )}
+              >
+                {status?.apiKeyPresent ? 'API key set.' : 'No API key yet. '}
+                {!status?.apiKeyPresent && (
+                  <Link
+                    to="/settings/integrations"
+                    className={cn(textLinkClass, 'text-body', focusRing)}
+                  >
+                    Add it in Integrations
+                  </Link>
+                )}
+              </p>
+              <div className="mt-1 flex flex-col gap-1.5">
+                <span id="settings-talk-model" className="text-small font-semibold text-bone">
+                  Model
+                </span>
+                <SegmentedControl
+                  aria-label="Model for the API key"
+                  value={model}
+                  options={TALK_API_MODELS.map((value) => ({ value, label: MODEL_LABELS[value] }))}
+                  onChange={(next) => setSettings.mutate({ apiModel: next })}
+                />
+                <span className="text-small text-dust">{MODEL_NOTES[model]}</span>
+              </div>
+            </EngineCard>
+          </div>
+        </SettingsCard>
+      )}
+    </div>
+  );
+};

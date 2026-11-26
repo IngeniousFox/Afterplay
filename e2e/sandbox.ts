@@ -392,6 +392,10 @@ export type SandboxOptions = {
   credentials?: Partial<CredentialsValues>;
   saveStorageProvider?: SaveStorageProvider;
   afterSeed?: AfterSeed;
+  // Claves extra de config.json (el ajuste Talk, por ejemplo).
+  config?: Record<string, unknown>;
+  // Ficheros extra en la carpeta de datos (el guion del motor de Talk de e2e).
+  files?: Record<string, string>;
 };
 
 export const createSandbox = async ({
@@ -399,6 +403,8 @@ export const createSandbox = async ({
   credentials = {},
   saveStorageProvider,
   afterSeed,
+  config,
+  files = {},
 }: SandboxOptions = {}): Promise<Sandbox> => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'afterplay-e2e-'));
   const dbPath = join(userDataDir, LOCAL_DATABASE_FILE);
@@ -407,11 +413,18 @@ export const createSandbox = async ({
   const gameIds = seedDatabase(dbPath, deviceId, games, afterSeed);
   writeFileSync(join(userDataDir, 'machine-saves.json'), machineFileFor(deviceId));
   writeFileSync(join(userDataDir, 'credentials.json'), credentialsFileFor(credentials));
-  if (saveStorageProvider) {
+  if (saveStorageProvider || config) {
     writeFileSync(
       join(userDataDir, 'config.json'),
-      JSON.stringify({ saveStorageProvider }, null, 2),
+      JSON.stringify(
+        { ...config, ...(saveStorageProvider ? { saveStorageProvider } : {}) },
+        null,
+        2,
+      ),
     );
+  }
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(userDataDir, name), content);
   }
 
   return {

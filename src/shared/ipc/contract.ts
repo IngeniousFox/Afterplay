@@ -12,6 +12,11 @@ import {
   TALK_API_MODELS,
   TALK_ENGINES,
   TALK_MESSAGE_MAX,
+  NOTEBOOK_SECTIONS,
+  NOTE_TEXT_MAX,
+  type NotebookCall,
+  type NotebookNote,
+  type NotebookView,
   type StartTurnResult,
   type TalkConversationDetail,
   type TalkConversationSummary,
@@ -448,7 +453,8 @@ export const contract = {
   'askLibrary:interpret': invoke(z.tuple([askLibraryRequestSchema]), type<AskLibraryResult>()),
   // El compañero Talk (§15.10). Todo menos `status` se rechaza con Talk
   // apagado; los turnos avisan de lo que pasa por `talk:event`.
-  'talk:status': invoke(none, type<TalkStatus>()),
+  // `fresh`: vuelve a buscar el Claude Code de este PC sin la caché de 60 s.
+  'talk:status': invoke(z.tuple([z.boolean().optional()]), type<TalkStatus>()),
   'talk:listConversations': invoke(
     z.tuple([z.number().int().min(1).max(200).optional()]),
     type<TalkConversationSummary[] | TalkRefusal>(),
@@ -471,6 +477,33 @@ export const contract = {
   ),
   'talk:cancel': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
   'talk:event': event(type<TalkEvent>()),
+  // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,
+  // rechazo `talk_off`. Lo que escribe la persona lleva origen `user`.
+  'notebook:get': invoke(none, type<NotebookView | TalkRefusal>()),
+  'notebook:addNote': invoke(
+    z.tuple([
+      z
+        .object({ section: z.enum(NOTEBOOK_SECTIONS), text: z.string().max(NOTE_TEXT_MAX) })
+        .strict(),
+    ]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:rewriteNote': invoke(
+    z.tuple([z.string().min(1).max(64), z.string().max(NOTE_TEXT_MAX)]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:confirmNote': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:removeNote': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<boolean | TalkRefusal>(),
+  ),
+  'notebook:latestCallForGame': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<NotebookCall | null | TalkRefusal>(),
+  ),
 } as const;
 
 export type Contract = typeof contract;

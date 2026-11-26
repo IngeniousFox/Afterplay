@@ -28,6 +28,7 @@ import { PressButton } from '../components/fx/PressButton';
 import { pressClass } from '../components/fx/press';
 import { primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
 import type { TabItem } from '../components/ui/tabs';
+import { LazyTalkGameEntry } from '../components/talk/LazyTalkGameEntry';
 import { Tip } from '../components/ui/tip';
 import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
@@ -239,6 +240,8 @@ const PlanGameDetailView = ({
           </div>
           <aside className="flex min-w-0 flex-col gap-8">
             <PlannedPanel game={game} />
+            {/* El compañero (§15.10): solo con Talk encendido. */}
+            <LazyTalkGameEntry gameId={game.id} />
             <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />
             {/* Ese HLTB pasado por tu ritmo (datos de Stats); sin muestra, nada. */}
             <PlanForYouPanel gameId={game.id} />

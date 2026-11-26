@@ -113,6 +113,25 @@ export const router = createHashRouter([
             lazy: loadStatsRoute,
           },
           {
+            // El compañero Talk (§15.10). Las pantallas se cargan aparte y
+            // cada una vuelve a Home si Talk está apagado.
+            path: 'talk',
+            children: [
+              {
+                index: true,
+                lazy: () => import('./screens/Talk').then((m) => ({ Component: m.Talk })),
+              },
+              {
+                path: 'notebook',
+                lazy: () => import('./screens/Notebook').then((m) => ({ Component: m.Notebook })),
+              },
+              {
+                path: ':conversationId',
+                lazy: () => import('./screens/Talk').then((m) => ({ Component: m.Talk })),
+              },
+            ],
+          },
+          {
             // Ajustes es una página (Fósforo): /settings/<sección>. Sin
             // sección, General.
             path: 'settings',

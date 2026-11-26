@@ -7,6 +7,7 @@ import {
   type TalkConversationDetail,
   type TalkConversationSummary,
   type TalkEvent,
+  type TalkMessageEnding,
   type TalkRefusal,
   type TalkSettings,
   type TalkStatus,
@@ -39,7 +40,7 @@ export interface TalkServiceOptions {
   };
   readonly emit: (event: TalkEvent) => void;
   readonly apiKeyPresent: () => boolean;
-  readonly localClaude: () => Promise<LocalClaudeState>;
+  readonly localClaude: (fresh: boolean) => Promise<LocalClaudeState>;
   /** Al apagar Talk o salir: parar el conector local. */
   readonly stopConnector?: () => Promise<void>;
 }
@@ -68,7 +69,7 @@ interface Running {
 }
 
 export interface TalkService {
-  status(): Promise<TalkStatus>;
+  status(fresh?: boolean): Promise<TalkStatus>;
   listConversations(limit?: number): TalkConversationSummary[] | TalkRefusal;
   getConversation(id: string): TalkConversationDetail | null | TalkRefusal;
   startTurn(request: StartTurnRequest): StartTurnResult;
@@ -118,6 +119,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       reply: string,
       toolsUsed: Parameters<typeof appendMessage>[2]['toolsUsed'],
       notesUsed: readonly string[],
+      endedAs: TalkMessageEnding | null = null,
     ): string | null => {
       if (reply.trim() === '' && (toolsUsed?.length ?? 0) === 0) return null;
       return (
@@ -126,6 +128,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           text: reply,
           toolsUsed,
           notesUsed,
+          endedAs,
         })?.id ?? null
       );
     };
@@ -151,7 +154,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       send({ type: 'done', messageId: messageId ?? '', usage: output.usage });
     } catch (error) {
       if (error instanceof TurnCancelled) {
-        const messageId = saveAssistant(error.partialText, [], []);
+        const messageId = saveAssistant(error.partialText, [], [], 'stopped');
         send({ type: 'cancelled', messageId });
         return;
       }
@@ -160,13 +163,13 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           ? error
           : new TurnError('engine_failed', 'The talk failed unexpectedly.');
       if (!(error instanceof TurnError)) console.warn('[companion] el turno falló:', error);
-      saveAssistant(failure.partialText, [], []);
+      saveAssistant(failure.partialText, [], [], 'failed');
       send({ type: 'error', reason: failure.reason, message: failure.message });
     }
   };
 
   return {
-    async status() {
+    async status(fresh = false) {
       const settings = options.settings();
       return {
         enabled: settings.enabled,
@@ -174,7 +177,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         apiModel: settings.apiModel,
         apiKeyPresent: options.apiKeyPresent(),
         // Con Talk apagado no se lanza ni `claude --version`.
-        localClaude: settings.enabled ? await options.localClaude() : null,
+        localClaude: settings.enabled ? await options.localClaude(fresh) : null,
       };
     },
 
@@ -197,6 +200,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           at: m.at,
           toolsUsed: m.toolsUsed,
           notesUsed: m.notesUsed,
+          endedAs: m.endedAs,
         })),
       };
     },

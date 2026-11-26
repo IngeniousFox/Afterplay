@@ -6,6 +6,7 @@ import { GlowText } from '../fx/GlowText';
 import { pressClass } from '../fx/press';
 import { SlidingIndicator } from '../fx/SlidingIndicator';
 import { usePendingSessions } from '../../hooks/sessions';
+import { useTalkSettings } from '../../hooks/settings';
 import { preloadStatsRoute } from '../../lib/statsRoute';
 import {
   buttonSize,
@@ -70,6 +71,9 @@ export const TopBar = ({
   // (EMULADORES.md §6). Estática, sin pulso: es atención pasiva.
   const { data: pendingSessions = [] } = usePendingSessions();
   const pendingCount = pendingSessions.length;
+  // La pestaña Talk solo existe con Talk encendido en este PC (§15.10).
+  const { data: talk } = useTalkSettings();
+  const tabs = talk?.enabled ? [...TABS, { to: '/talk', label: 'Talk' }] : TABS;
   // El subrayado de la pestaña activa se desliza de una a otra.
   const navRef = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
@@ -96,7 +100,7 @@ export const TopBar = ({
       </NavLink>
 
       <nav ref={navRef} aria-label="Main" className="relative flex h-full flex-none items-stretch">
-        {TABS.map(({ to, label }) => (
+        {tabs.map(({ to, label }) => (
           <NavLink
             key={to}
             to={to}

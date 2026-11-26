@@ -45,6 +45,7 @@ const ShelfBox = ({
         specs: told.specs,
         odds: told.odds,
         link: told.link,
+        gameId: id,
         error: play.error?.gameId === id ? play.error.message : null,
         actions: told.verbs.map(({ verb, label, primary }) => ({
           key: verb,

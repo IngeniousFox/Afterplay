@@ -19,7 +19,9 @@ import {
   NOTEBOOK_SECTIONS,
   NOTE_ORIGINS,
   TALK_ENGINES,
+  TALK_MESSAGE_ENDINGS,
   TALK_MESSAGE_ROLES,
+  type TalkToolRecord,
 } from '../../../shared/companion';
 
 // ── Esquema de la base local 2.0 (AFTERPLAY-2.0.md §7) ──────────────────────
@@ -164,7 +166,7 @@ export type SteamTag = { name: string; votes: number };
  * Lo que un turno del asistente consultó, en forma compacta: el nombre de la
  * herramienta y un resumen corto de la pregunta. Nunca la respuesta cruda.
  */
-export type TalkToolUse = { tool: string; summary: string };
+export type TalkToolUse = TalkToolRecord;
 
 export type AchievementCatalogItem = {
   apiName: string;
@@ -937,6 +939,9 @@ export const localTalkMessages = localTable(
     at: int({ mode: 'timestamp_ms' }).notNull(),
     toolsUsed: text({ mode: 'json' }).$type<TalkToolUse[]>(),
     notesUsed: text({ mode: 'json' }).$type<string[]>(),
+    // Fase 3: cómo acabó una respuesta que no terminó (`stopped` = la paró la
+    // persona; `failed` = falló a medias). Null = terminó bien.
+    endedAs: text({ enum: TALK_MESSAGE_ENDINGS }),
   },
   (t) => [
     textPrimaryKey(t.id),

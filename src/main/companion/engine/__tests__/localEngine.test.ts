@@ -316,7 +316,11 @@ describe('motor local: un turno entero', () => {
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
       { tool: 'search_library', summary: 'Searched the library for "lantern"' },
-      { tool: 'add_note', summary: 'Wrote a note' },
+      {
+        tool: 'add_note',
+        summary: 'Wrote a note',
+        ref: { kind: 'note', id: 'note-1', action: 'added' },
+      },
     ]);
     assert.deepEqual(saved.messages[1]!.notesUsed, ['note-1']);
     assert.equal(saved.conversation.cliSessionId, SESSION);

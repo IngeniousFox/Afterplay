@@ -24,6 +24,7 @@ import { SavesScanSection } from './SavesScanSection';
 import { SettingsCard, SettingsNotice, SettingsRow } from './SettingsCard';
 import type { SettingsSectionId } from './SettingsSections';
 import { SyncSection } from './SyncSection';
+import { TalkSettingsSection } from './TalkSettingsSection';
 import { TimeFormatSlider } from './TimeFormatSlider';
 import { TriviaSection } from './TriviaSection';
 
@@ -85,6 +86,8 @@ export const SettingsContent = ({
           </div>
         </div>
       );
+    case 'talk':
+      return <TalkSettingsSection />;
     case 'backups':
       return (
         <div className="max-w-[1100px]">

@@ -1,4 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { app } from 'electron';
+import { isE2E } from '../lib/e2e';
+import { createScriptedEngine, type TalkScript } from './engine/scriptedEngine';
 import type { LocalClaudeState, TalkEvent } from '../../shared/companion';
 import { appCtx } from '../db/v2/appDb';
 import { connectorLaunchSpec } from './connector/bridge';
@@ -45,12 +50,47 @@ export const setTalkEventSink = (sink: (event: TalkEvent) => void): void => {
   emitter = sink;
 };
 
+/**
+ * Solo E2E: el guion de `talk-e2e.json` en la carpeta de datos AISLADA de los
+ * tests. Sin el modo E2E (que solo enciende esa carpeta) devuelve null siempre.
+ */
+const e2eScript = (): TalkScript | null => {
+  if (!isE2E()) return null;
+  const path = join(app.getPath('userData'), 'talk-e2e.json');
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as TalkScript;
+  } catch {
+    return null;
+  }
+};
+
+function createE2EService(script: () => TalkScript): TalkService {
+  let turns = 0;
+  const next = (): number => turns++;
+  return createTalkService({
+    ctx: appCtx,
+    settings: getTalkSettings,
+    apiKeyPresent: () => script().apiKeyPresent !== false,
+    localClaude: async () => script().localClaude ?? { state: 'found', version: '2.1.300' },
+    emit: (event) => emitter(event),
+    engines: {
+      'api-key': createScriptedEngine('api-key', appCtx, script, next),
+      'local-claude': createScriptedEngine('local-claude', appCtx, script, next),
+    },
+  });
+}
+
 export function getTalkService(): TalkService {
+  if (!service && e2eScript()) {
+    service = createE2EService(() => e2eScript() ?? { turns: [] });
+    return service;
+  }
   service ??= createTalkService({
     ctx: appCtx,
     settings: getTalkSettings,
     apiKeyPresent: () => Boolean(process.env.ANTHROPIC_API_KEY),
-    localClaude: async () => (await detectLocalClaude()).state,
+    localClaude: async (fresh) => (await detectLocalClaude(fresh)).state,
     emit: (event) => emitter(event),
     stopConnector: stopCompanionConnector,
     engines: {

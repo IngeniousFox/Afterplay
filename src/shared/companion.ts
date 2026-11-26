@@ -194,8 +194,9 @@ export type TalkMessageView = {
   role: TalkMessageRole;
   text: string;
   at: Date;
-  toolsUsed: { tool: string; summary: string }[] | null;
+  toolsUsed: TalkToolRecord[] | null;
   notesUsed: string[] | null;
+  endedAs: TalkMessageEnding | null;
 };
 
 export type TalkConversationDetail = {
@@ -220,3 +221,25 @@ export const TALK_MESSAGE_MAX = 8_000;
 
 /** Lo que contesta una petición de Talk que no se puede atender (Talk apagado…). */
 export type TalkRefusal = { ok: false; reason: TalkErrorReason; message: string };
+
+// ── Interfaz (fase 3) ───────────────────────────────────────────────────────
+
+/** Cómo acabó una respuesta que no terminó: la paró la persona o falló a medias. */
+export const TALK_MESSAGE_ENDINGS = ['stopped', 'failed'] as const;
+export type TalkMessageEnding = (typeof TALK_MESSAGE_ENDINGS)[number];
+
+/** Qué hizo una herramienta con una nota o un pronóstico. */
+export type TalkRefAction = 'used' | 'added' | 'rewritten' | 'removed' | 'recorded' | 'resolved';
+
+export type TalkToolRecord = {
+  tool: string;
+  summary: string;
+  ref?: { kind: 'note' | 'call'; id: string; action: TalkRefAction };
+};
+
+/** El cuaderno entero para su página y la de Talk. */
+export type NotebookView = {
+  notes: NotebookNote[];
+  calls: NotebookCall[];
+  counts: { right: number; wrong: number; open: number };
+};

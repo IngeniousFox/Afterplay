@@ -1,0 +1,121 @@
+import type { LocalClaudeState, TalkEngine, TalkErrorReason } from '../../../shared/companion';
+import type { QueryContext } from '../../db/v2/queries/common/context';
+import { runCompanionTool } from '../tools/registry';
+import { TurnRecorder } from './recorder';
+import {
+  TurnCancelled,
+  TurnError,
+  type CompanionEngine,
+  type TurnInput,
+  type TurnOutput,
+} from './types';
+
+// UN MOTOR CON GUION, SOLO PARA LOS E2E. No habla con ningún modelo ni lanza
+// ningún proceso: repite, turno a turno, lo que dice un guion (texto que llega
+// a trozos, herramientas de verdad sobre la base desechable, esperas, un fallo
+// o quedarse colgado hasta que lo paren). `talkApp.ts` solo lo usa con el modo
+// E2E encendido (`isE2E()`, que depende de la carpeta de datos aislada) y con
+// el fichero de guion presente: en una instalación normal no hay forma de
+// llegar aquí.
+
+export type ScriptStep =
+  | { readonly text: string }
+  | { readonly tool: string; readonly input?: Record<string, unknown> }
+  | { readonly wait: number }
+  | { readonly hang: true }
+  | { readonly error: TalkErrorReason; readonly message?: string };
+
+export interface TalkScript {
+  /** Lo que dice la detección del Claude Code de este PC. Por defecto, encontrado. */
+  readonly localClaude?: LocalClaudeState;
+  /** Si hay clave de API. Por defecto, sí. */
+  readonly apiKeyPresent?: boolean;
+  /** Un guion por turno, en orden; el último se repite. */
+  readonly turns: readonly (readonly ScriptStep[])[];
+}
+
+const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+/** Lo mismo que diría el motor de verdad antes de hablar. */
+function precheck(kind: TalkEngine, script: TalkScript): TurnError | null {
+  if (kind === 'api-key') {
+    return script.apiKeyPresent === false
+      ? new TurnError('no_key', 'There is no Anthropic API key in Settings → Integrations.')
+      : null;
+  }
+  const state = script.localClaude ?? { state: 'found', version: '2.1.300' };
+  switch (state.state) {
+    case 'found':
+      return null;
+    case 'missing':
+      return new TurnError('claude_missing', 'Claude Code is not installed on this PC.');
+    case 'signed_out':
+      return new TurnError('claude_signed_out', 'Claude Code on this PC is not signed in.');
+    case 'too_old':
+      return new TurnError('claude_too_old', `Claude Code ${state.version} is too old.`);
+    case 'unsupported':
+      return new TurnError('claude_unsupported', state.detail);
+  }
+}
+
+export function createScriptedEngine(
+  kind: TalkEngine,
+  ctx: () => QueryContext,
+  script: () => TalkScript,
+  nextTurn: () => number,
+): CompanionEngine {
+  return {
+    kind,
+    async runTurn(input: TurnInput): Promise<TurnOutput> {
+      const current = script();
+      const blocked = precheck(kind, current);
+      if (blocked) throw blocked;
+      const index = nextTurn();
+      const steps = current.turns[Math.min(index, current.turns.length - 1)] ?? [];
+      const recorder = new TurnRecorder(input.emit);
+      let text = '';
+      for (const step of steps) {
+        if (input.signal.aborted) throw new TurnCancelled(text.trim());
+        if ('text' in step) {
+          for (const piece of step.text.match(/[\s\S]{1,12}/g) ?? []) {
+            await sleep(25, input.signal);
+            if (input.signal.aborted) throw new TurnCancelled(text.trim());
+            text += piece;
+            input.emit({ type: 'text', delta: piece });
+          }
+        } else if ('tool' in step) {
+          const outcome = runCompanionTool(ctx(), step.tool, step.input ?? {});
+          recorder.record(
+            step.tool,
+            step.input ?? {},
+            outcome.ok,
+            outcome.ok ? outcome.output : null,
+          );
+        } else if ('wait' in step) {
+          await sleep(step.wait, input.signal);
+        } else if ('hang' in step) {
+          await new Promise<void>((resolve) =>
+            input.signal.addEventListener('abort', () => resolve()),
+          );
+          throw new TurnCancelled(text.trim());
+        } else {
+          throw new TurnError(step.error, step.message ?? 'The talk failed.', text.trim());
+        }
+      }
+      return {
+        text: text.trim(),
+        toolsUsed: recorder.toolsUsed,
+        notesUsed: recorder.notesUsed,
+        usage: null,
+        model: kind === 'api-key' ? 'scripted' : null,
+      };
+    },
+  };
+}

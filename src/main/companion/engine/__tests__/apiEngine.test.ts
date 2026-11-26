@@ -224,7 +224,11 @@ describe('motor de API: un turno entero', () => {
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
       { tool: 'search_library', summary: 'Searched the library for "lantern"' },
-      { tool: 'add_note', summary: 'Wrote a note' },
+      {
+        tool: 'add_note',
+        summary: 'Wrote a note',
+        ref: { kind: 'note', id: note!.id, action: 'added' },
+      },
     ]);
     assert.deepEqual(saved.messages[1]!.notesUsed, [note!.id]);
     // Nada de la respuesta cruda de las herramientas en lo guardado.
