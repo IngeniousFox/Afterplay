@@ -1,7 +1,8 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
-import { TALK_TURN, talkOptions } from './talkFixture';
+import { RHYTHM_SCRIPTS, TALK_TURN, talkOptions } from './talkFixture';
+import { rhythmStats, startRhythm, stopRhythm, type RhythmSample } from './talkRhythm';
 
 // EL COMPAÑERO TALK DE PUNTA A PUNTA (fase 3), con el motor CON GUION de e2e
 // (`src/main/companion/engine/scriptedEngine.ts`): ningún modelo, ningún
@@ -83,8 +84,10 @@ test.describe('una conversación', () => {
 
     await expect(window.getByText('Will I finish Invented Lantern?').first()).toBeVisible();
     const answer = window.locator('[data-answer]').last();
+    // Lo mirado antes del texto; lo de después (el pronóstico, la nota) se
+    // suma cuando el texto acaba de escribirse.
     await expect(answer.locator('[data-looked-at]')).toHaveText(
-      'Searched the library for "lantern" and read the notebook.',
+      'Searched the library for "lantern", read the notebook, recorded a call on Invented Lantern and wrote a note.',
     );
     // El veredicto: el juego en pequeño, un titular corto y la frase debajo.
     const verdict = answer.locator('[data-verdict]');
@@ -205,6 +208,161 @@ test.describe('una conversación', () => {
     await window.getByRole('button', { name: 'Stop' }).click();
     await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
     await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+  });
+});
+
+// ── El ritmo de un turno ────────────────────────────────────────────────────
+//
+// Con cadencias como las de los motores de verdad, medido fotograma a
+// fotograma dentro de la página: el texto se escribe a un paso continuo, lo
+// del cuaderno no se adelanta al texto y la respuesta en vivo es el mismo
+// elemento que la guardada.
+
+/** Lo más que puede crecer el texto en un fotograma (60 por fotograma al acabar, más una palabra). */
+const MAX_STEP = 100;
+/** Lo más que puede pararse mientras aún no está entero. */
+const MAX_PAUSE_MS = 450;
+
+const rhythmTurn = async (
+  talkApp: (options: SandboxOptions) => Promise<LaunchedApp>,
+  script: readonly unknown[],
+  engine: 'api-key' | 'local-claude' = 'api-key',
+): Promise<{ window: Page; samples: RhythmSample[] }> => {
+  const { window } = await talkApp(
+    talkOptions({ seedNotebook: true, engine, script: { turns: [script] } }),
+  );
+  await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+  await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+  await startRhythm(window);
+  await say(window, 'How will Invented Lantern go for me?');
+  await expect(window.locator('[data-answer][data-phase="settled"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  // Lo que entra al final (las notas, una detrás de otra) tiene su momento.
+  await window.waitForTimeout(700);
+  return { window, samples: await stopRhythm(window) };
+};
+
+/** Lo que vale para cualquier cadencia. */
+const expectChoreography = (samples: readonly RhythmSample[]): void => {
+  const stats = rhythmStats(samples);
+  console.log('[ritmo]', JSON.stringify(stats));
+  expect(stats.finalLen).toBeGreaterThan(400);
+  // La burbuja y la respuesta (con su actividad) están desde el primer momento.
+  const bubbleAt = samples.findIndex((s) => s.bubbles > 0);
+  const answerAt = samples.findIndex((s) => s.answers > 0);
+  expect(bubbleAt).toBeGreaterThanOrEqual(0);
+  expect(samples[answerAt]!.t - samples[bubbleAt]!.t).toBeLessThan(100);
+  expect(samples[answerAt]!.activity).toBe(true);
+  // Una sola respuesta, el mismo elemento de principio a fin (vivo → guardado).
+  expect(samples.filter((s) => s.answers > 1)).toHaveLength(0);
+  expect(samples.every((s) => s.same)).toBe(true);
+  expect(samples.at(-1)!.bubbles).toBe(1);
+  // Mientras espera, ni veredicto ni notas.
+  const firstText = samples.findIndex((s) => s.len > 0);
+  for (const s of samples.slice(0, firstText)) {
+    expect(s.verdicts).toBe(0);
+    expect(s.slips).toBe(0);
+  }
+  // Las notas, solo con el texto entero.
+  const firstSlip = samples.find((s) => s.slips > 0);
+  if (firstSlip) expect(firstSlip.len).toBe(stats.finalLen);
+  // Un paso continuo: sin bloques de golpe ni paradas.
+  expect(stats.maxStep).toBeLessThanOrEqual(MAX_STEP);
+  expect(stats.maxPauseMs).toBeLessThanOrEqual(MAX_PAUSE_MS);
+};
+
+test.describe('el ritmo de un turno', () => {
+  test('todo de golpe al final: se escribe y acaba en menos de un segundo', async ({ talkApp }) => {
+    const { samples } = await rhythmTurn(talkApp, RHYTHM_SCRIPTS.burst);
+    expectChoreography(samples);
+    const stats = rhythmStats(samples);
+    // Ni de golpe (varios fotogramas) ni más allá del tope del final.
+    expect(stats.writeMs).toBeGreaterThan(300);
+    expect(stats.writeMs).toBeLessThanOrEqual(1200);
+  });
+
+  test('a golpes con pausas: un paso continuo, sin tirones', async ({ talkApp }) => {
+    const { samples } = await rhythmTurn(talkApp, RHYTHM_SCRIPTS.batches);
+    expectChoreography(samples);
+  });
+
+  test('arranque lento: lo dice y no se queda en blanco', async ({ talkApp }) => {
+    const { window, samples } = await rhythmTurn(talkApp, RHYTHM_SCRIPTS.slowStart, 'local-claude');
+    expectChoreography(samples);
+    // Varios segundos sin nada: la actividad estuvo ahí todo el rato.
+    const firstText = samples.findIndex((s) => s.len > 0);
+    const waiting = samples.slice(
+      samples.findIndex((s) => s.answers > 0),
+      firstText,
+    );
+    expect(waiting.length).toBeGreaterThan(60);
+    expect(waiting.every((s) => s.activity)).toBe(true);
+    await expect(window.locator('[data-answer]')).toHaveCount(1);
+  });
+
+  test('herramientas y luego texto: el veredicto es el titular, las notas al final', async ({
+    talkApp,
+  }) => {
+    const { window, samples } = await rhythmTurn(talkApp, RHYTHM_SCRIPTS.toolsThenText);
+    expectChoreography(samples);
+    const firstText = samples.find((s) => s.len > 0)!;
+    expect(firstText.verdicts).toBe(1);
+    expect(samples.at(-1)!.slips).toBe(1);
+    await expect(window.locator('[data-answer] [data-note-slip]')).toContainText(
+      'Comes back to short evenings.',
+    );
+  });
+
+  test('cambiar de charla mientras contesta: nada se cuela ni se repite', async ({ talkApp }) => {
+    const slow = [
+      { text: 'A first long line that keeps on going for a while. '.repeat(6), every: 120 },
+    ];
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [slow] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Tell me something long?');
+    const text = window.locator('[data-answer] [data-answer-text]');
+    await expect(text).toContainText('keeps on going');
+    // A una charla nueva: vacía, sin la burbuja ni la respuesta de la otra.
+    await window.getByRole('button', { name: 'New talk' }).first().click();
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+    await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
+    // De vuelta: lo ya llegado está, sin volver a escribirse desde cero.
+    await window
+      .getByRole('navigation', { name: 'Talks on this PC' })
+      .getByRole('link', { name: /Tell me something long/ })
+      .click();
+    await startRhythm(window);
+    await expect(window.locator('[data-answer]')).toHaveCount(1);
+    await window.waitForTimeout(100);
+    const samples = await stopRhythm(window);
+    const firstSeen = samples.find((s) => s.answers > 0);
+    expect(firstSeen?.len ?? 0).toBeGreaterThan(20);
+    await expect(window.locator('[data-user-bubble]')).toHaveCount(1);
+  });
+
+  test('con menos movimiento no hay efecto de escritura', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [RHYTHM_SCRIPTS.burst] } }),
+    );
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await startRhythm(window);
+    await say(window, 'How will Invented Lantern go for me?');
+    await expect(window.locator('[data-answer][data-phase="settled"]')).toBeVisible();
+    const stats = rhythmStats(await stopRhythm(window));
+    // El texto sale según llega: de golpe, sin escribirse.
+    expect(stats.writeMs).toBeLessThan(100);
+  });
+
+  test('un pronóstico que llega con el texto empezado espera a que acabe', async ({ talkApp }) => {
+    const { samples } = await rhythmTurn(talkApp, RHYTHM_SCRIPTS.lateCall);
+    expectChoreography(samples);
+    const firstVerdict = samples.find((s) => s.verdicts > 0)!;
+    expect(firstVerdict.len).toBe(rhythmStats(samples).finalLen);
   });
 });
 

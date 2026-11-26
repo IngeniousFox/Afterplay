@@ -69,7 +69,7 @@ export const WRONG_CALL_GAME: SeedGame = {
 export type TalkScriptFile = {
   localClaude?: unknown;
   apiKeyPresent?: boolean;
-  turns: unknown[][];
+  turns: readonly (readonly unknown[])[];
 };
 
 export const TALK_TURN = [
@@ -90,6 +90,81 @@ export const TALK_TURN = [
   },
   { text: 'I wrote down that short evenings keep you coming back.' },
 ];
+
+// ── Cadencias de verdad, para el ritmo de un turno ──────────────────────────
+//
+// Lo que se ha visto con los motores de verdad, imitado con el guion: todo de
+// golpe al final, a golpes con pausas, un arranque lento, herramientas y luego
+// texto, y un pronóstico apuntado cuando el texto ya había empezado.
+
+const RHYTHM_PARAGRAPHS = [
+  'You played **Invented Lantern** three evenings running, and each time you came back the next day. That is the pattern you keep with short games that let you stop at a good place.',
+  'What tends to work for you:\n- Sessions under an hour that end on a small win.\n- Places you can learn by heart, like *Invented Kiln* was.\n- No long opening before the first real choice.',
+  'The one risk is the middle chapter, which is slower. If you get past it, the last part is short and kind, and you will see it through.',
+];
+export const RHYTHM_TEXT = RHYTHM_PARAGRAPHS.join('\n\n');
+
+/** Corta un texto en golpes de entre `min` y `max` letras. */
+const batches = (text: string, sizes: readonly number[]): string[] => {
+  const out: string[] = [];
+  let at = 0;
+  for (let i = 0; at < text.length; i++) {
+    const size = sizes[i % sizes.length]!;
+    out.push(text.slice(at, at + size));
+    at += size;
+  }
+  return out;
+};
+
+const LANTERN_CALL = {
+  tool: 'record_call',
+  input: { title: 'Invented Lantern', stance: 'will_like', statement: 'You will finish this one.' },
+};
+const SHORT_NOTE = {
+  tool: 'add_note',
+  input: { section: 'pulls_you_in', text: 'Comes back to short evenings.', origin: 'talk' },
+};
+
+export const RHYTHM_SCRIPTS = {
+  /** (a) Herramientas, una pausa y la respuesta entera de golpe al final. */
+  burst: [
+    { tool: 'search_library', input: { query: 'lantern' } },
+    { tool: 'list_notes', input: {} },
+    { wait: 1200 },
+    { burst: RHYTHM_TEXT },
+  ],
+  /** (b) A golpes de 150-300 letras con pausas de 400-900 ms. */
+  batches: batches(RHYTHM_TEXT, [220, 160, 300, 180, 250]).flatMap((piece, index) => [
+    { wait: [700, 400, 900, 500, 800][index % 5]! },
+    { burst: piece },
+  ]),
+  /** (c) Varios segundos sin decir nada, luego el modelo y el texto a ritmo normal. */
+  slowStart: [{ wait: 3500 }, { model: 'claude-opus-5-5' }, { wait: 900 }, { text: RHYTHM_TEXT }],
+  /** (d) Herramientas, un pronóstico y una nota, y luego el texto. */
+  toolsThenText: [
+    { model: 'claude-opus-5-5' },
+    { wait: 500 },
+    { tool: 'search_library', input: { query: 'lantern' } },
+    { wait: 700 },
+    { tool: 'list_notes', input: {} },
+    { wait: 700 },
+    LANTERN_CALL,
+    { wait: 500 },
+    SHORT_NOTE,
+    { wait: 600 },
+    { text: RHYTHM_TEXT, chunk: 14, every: 40 },
+  ],
+  /** (e) El pronóstico llega cuando el texto ya había empezado. */
+  lateCall: [
+    { model: 'claude-opus-5-5' },
+    { wait: 400 },
+    { tool: 'search_library', input: { query: 'lantern' } },
+    { wait: 400 },
+    { text: RHYTHM_PARAGRAPHS[0]!, chunk: 14, every: 40 },
+    LANTERN_CALL,
+    { text: `\n\n${RHYTHM_PARAGRAPHS.slice(1).join('\n\n')}`, chunk: 14, every: 40 },
+  ],
+} as const;
 
 export const talkOptions = (options: {
   enabled?: boolean;

@@ -122,13 +122,15 @@ export const router = createHashRouter([
             // cada una vuelve a Home si Talk está apagado.
             path: 'talk',
             children: [
-              { index: true, lazy: () => talkScreens().then((m) => ({ Component: m.Talk })) },
               {
                 path: 'notebook',
                 lazy: () => talkScreens().then((m) => ({ Component: m.Notebook })),
               },
               {
-                path: ':conversationId',
+                // Una sola ruta para /talk y /talk/<id>: al mandar el primer
+                // mensaje de una charla nueva la pantalla no se vuelve a montar
+                // y lo que se está escribiendo sigue en su sitio.
+                path: ':conversationId?',
                 lazy: () => talkScreens().then((m) => ({ Component: m.Talk })),
               },
             ],

@@ -50,6 +50,81 @@ const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
 
+// ── Texto a medio escribir ──────────────────────────────────────────────────
+//
+// Mientras se escribe, la última línea puede quedar a medias: un `**` sin
+// cerrar, una viñeta sola, medio enlace. Sin esto se vería la sintaxis cruda
+// un instante y luego el párrafo cambiaría de forma. Solo toca la última
+// línea: las anteriores ya están completas.
+
+const MARKER_ONLY = /^\s*(?:[-*•+]|\d+[.)]?|#{1,6})\s*$/;
+const LINE_PREFIX = /^\s*(?:[-*•+]\s+|\d+[.)]\s+|#{1,6}\s+)/;
+
+/** Cierra o quita el énfasis que la línea deja abierto. */
+function closeEmphasis(body: string): string {
+  // Lo que va dentro de `código` no cuenta; un acento grave sin pareja, sí.
+  const ticks = [...body.matchAll(/`/g)].map((m) => m.index ?? 0);
+  if (ticks.length % 2 === 1) {
+    const last = ticks[ticks.length - 1]!;
+    return body.slice(last + 1).trim() === ''
+      ? body.slice(0, last).trimEnd()
+      : `${closeEmphasis(body.slice(0, last))}${body.slice(last)}\``;
+  }
+  const outside = body.replace(/`[^`]*`/g, (code) => ' '.repeat(code.length));
+  const open: { at: number; marker: string }[] = [];
+  for (const match of outside.matchAll(/\*\*|__|\*|_/g)) {
+    const marker = match[0];
+    const at = match.index ?? 0;
+    const top = open[open.length - 1];
+    if (top?.marker === marker) {
+      open.pop();
+      continue;
+    }
+    if (marker.startsWith('_')) {
+      // Un guion bajo pegado a una palabra (snake_case) o suelto no abre nada.
+      const before = outside[at - 1];
+      const after = outside[at + marker.length];
+      if (before !== undefined && /\w/.test(before)) continue;
+      if (after !== undefined && /\s/.test(after)) continue;
+    }
+    open.push({ at, marker });
+  }
+  let out = body;
+  // De la última abierta a la primera: quitar la que no tiene nada detrás,
+  // cerrar la que sí.
+  for (const { at, marker } of [...open].reverse()) {
+    const after = out.slice(at + marker.length);
+    if (after.trim() === '') out = out.slice(0, at).trimEnd();
+    else out = `${out.trimEnd()}${marker}`;
+  }
+  return out;
+}
+
+/**
+ * Lo pintado hasta ahora, sin sintaxis a medias en la última línea: la
+ * viñeta o el título sin texto no salen, medio enlace se queda en su texto y
+ * el énfasis sin cerrar se cierra (o se quita si aún no tiene letras).
+ */
+export function settleTail(text: string): string {
+  const cut = text.lastIndexOf('\n') + 1;
+  const head = text.slice(0, cut);
+  let line = text.slice(cut);
+  if (line.trim() === '') return text;
+  if (MARKER_ONLY.test(line)) return head;
+  const prefix = LINE_PREFIX.exec(line)?.[0] ?? '';
+  let body = line.slice(prefix.length);
+  // Medio enlace: «[texto](direcc» o «[texto]» al final, o un «[» sin cerrar.
+  body = body.replace(/!?\[([^\]\n]*)\](?:\([^)\n]*)?$/, '$1');
+  const bracket = body.lastIndexOf('[');
+  if (bracket > body.lastIndexOf(']')) {
+    const start = bracket > 0 && body[bracket - 1] === '!' ? bracket - 1 : bracket;
+    body = body.slice(0, start) + body.slice(bracket + 1);
+  }
+  line = prefix + closeEmphasis(body);
+  if (line.trim() === '' || MARKER_ONLY.test(line)) return head;
+  return head + line;
+}
+
 /** El texto entero en bloques. */
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
