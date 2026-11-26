@@ -15,9 +15,11 @@ import {
 } from '../../../../../shared/domain/home/city';
 import {
   cityCoverUrls,
+  cityFrontPieces,
   cityPieceKey,
   citySignature,
   freshCityPieces,
+  type CitySize,
 } from '../../../../../shared/domain/home/cityModel';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import { useImageSrc } from '../../../hooks/useImageSrc';
@@ -28,9 +30,13 @@ import { drawCitySliced, type CityCanvasKind } from './cityCanvas';
 import {
   coverThumb,
   coverThumbsRestored,
+  frontCoversRestored,
   evictCoverThumbs,
+  frontCover,
   loadCoverThumbs,
+  rememberFrontCover,
   restoreCoverThumbs,
+  restoreFrontCovers,
 } from './cityCovers';
 import { readCityModel, writeCityModel } from './cityModelStore';
 import { useCity } from './useCity';
@@ -69,8 +75,8 @@ const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 /** La subida de los edificios: ≈ 1 s en total, sea cual sea la ciudad. */
 const RISE_SPREAD_MS = 420;
-/** Lo más que esperan el agua y el fondo a las carátulas guardadas (ms). */
-const RESTORE_WAIT_MS = 400;
+/** Lo más que espera la ciudad guardada a sus carátulas guardadas (ms). */
+const RESTORE_WAIT_MS = 300;
 
 /** Qué sube: todo, solo esas piezas (`cityPieceKey`) o nada. */
 type Rise = 'all' | ReadonlySet<string> | null;
@@ -104,21 +110,46 @@ const siteLine = ({ hours, plan }: { hours: number; plan: number | null }): stri
     : `going up: ${hm(hours)} built, ${hm(hours - plan)} past the plans`;
 };
 
-const Facade = ({ url }: { url: string | null }): React.JSX.Element | null => {
+const facadeClass = 'pointer-events-none absolute inset-0 size-full rounded-[inherit] object-cover';
+
+/**
+ * La carátula de una pieza de delante. Si hay copia guardada (cityCovers),
+ * sale con el edificio, ya decodificada; la entera llega después y la releva
+ * con un fundido corto, como cuando no hay copia: nada aparece de golpe (con
+ * movimiento reducido, sin fundido). Pintada la entera, se guarda o se rehace
+ * su copia para la próxima vez.
+ */
+const Facade = ({ url, pieces }: { url: string | null; pieces: Pieces }): React.JSX.Element => {
   const src = useImageSrc(url, 'covers');
-  if (!src) return null;
+  const early = frontCover(url);
+  const [loaded, setLoaded] = useState<string | null>(null);
   return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="pointer-events-none absolute inset-0 size-full rounded-[inherit] object-cover"
-    />
+    <>
+      {early && (
+        <img src={early} alt="" draggable={false} data-facade="early" className={facadeClass} />
+      )}
+      {src && (
+        <img
+          src={src}
+          alt=""
+          crossOrigin="anonymous"
+          decoding="async"
+          draggable={false}
+          data-facade="full"
+          onLoad={(event) => {
+            setLoaded(src);
+            if (url) rememberFrontCover(url, event.currentTarget, pieces.fronts.get(url) ?? []);
+          }}
+          className={cn(
+            facadeClass,
+            'transition-opacity duration-180 ease-out motion-reduce:transition-none',
+            loaded === src ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      )}
+    </>
   );
 };
-
 const Lights = ({ windows }: { windows: CityWindows }): React.JSX.Element | null => {
   const style = useMemo(() => windowsStyle(windows), [windows]);
   return style ? (
@@ -166,6 +197,8 @@ type Pieces = {
   books: Map<string, BookcaseBook>;
   /** El zoom de la ciudad (la grúa crece con él). */
   zoom: number;
+  /** Las piezas de delante que lleva cada carátula (para el tamaño de su copia). */
+  fronts: Map<string, CitySize[]>;
 };
 
 /** Un elemento de la ciudad, con su Tip y su clic. */
@@ -249,7 +282,7 @@ const Building = ({
       >
         {!placed.backdrop && (
           <>
-            <Facade url={building.coverUrl} />
+            <Facade url={building.coverUrl} pieces={pieces} />
             {building.emulated && <Concrete height={placed.height} />}
             <Veil veil={placed.veil} fade={placed.row === 0} />
             <Lights windows={placed.windows} />
@@ -336,7 +369,7 @@ const Site = ({
           animationDelay: rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
         }}
       >
-        <Facade url={site.coverUrl} />
+        <Facade url={site.coverUrl} pieces={pieces} />
         <Veil veil={SITE_VEIL} fade />
         {plan !== null && plan > placed.height && (
           <u
@@ -387,7 +420,7 @@ const Endless = ({
           animationDelay: rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
         }}
       >
-        <Facade url={endless.coverUrl} />
+        <Facade url={endless.coverUrl} pieces={pieces} />
         <Veil veil={ENDLESS_VEIL} fade />
         <Lights windows={placed.windows} />
       </span>
@@ -432,9 +465,15 @@ const Skyline = memo(function Skyline({
   );
 });
 
+/** Lo que dura el fundido de un lienzo nuevo sobre el anterior (ms). */
+const COPY_FADE_MS = 180;
+
 /**
  * Un lienzo de la ciudad (el resplandor, el agua o el fondo), redibujado si
- * cambia la ciudad o llegan carátulas (`tick`).
+ * cambia la ciudad o llegan carátulas (`tick`). Son dos lienzos que se
+ * turnan: el nuevo entra con un fundido sobre el anterior, que se apaga
+ * después; así lo que cambia (una carátula que llega, la ciudad confirmada
+ * con diferencias) no aparece de golpe. Con movimiento reducido, sin fundido.
  */
 const Copy = ({
   layout,
@@ -456,20 +495,40 @@ const Copy = ({
   className: string;
   style?: React.CSSProperties;
 }): React.JSX.Element => {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const first = useRef<HTMLCanvasElement>(null);
+  const second = useRef<HTMLCanvasElement>(null);
+  const top = useRef<0 | 1 | null>(null);
+  const fade = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (fade.current) clearTimeout(fade.current);
+    },
+    [],
+  );
   // Se pinta a tandas cortas en un lienzo aparte (con cientos de carátulas, de
-  // golpe sería una tarea larga) y se vuelca entero de una vez: sin parpadeo.
+  // golpe sería una tarea larga) y se vuelca entero de una vez.
   useEffect(() => {
     if (!ready) return;
     let stale = false;
     const scratch = document.createElement('canvas');
     void drawCitySliced(scratch, layout, width, height, kind, coverThumb, () => stale).then(
       (done) => {
-        const element = canvas.current;
-        if (!done || stale || !element) return;
-        element.width = scratch.width;
-        element.height = scratch.height;
-        element.getContext('2d')?.drawImage(scratch, 0, 0);
+        const layers = [first.current, second.current] as const;
+        const next = top.current === 0 ? 1 : 0;
+        const incoming = layers[next];
+        const outgoing = top.current === null ? null : layers[top.current];
+        if (!done || stale || !incoming) return;
+        incoming.width = scratch.width;
+        incoming.height = scratch.height;
+        incoming.getContext('2d')?.drawImage(scratch, 0, 0);
+        incoming.style.zIndex = '1';
+        incoming.style.opacity = '1';
+        if (outgoing) outgoing.style.zIndex = '0';
+        top.current = next;
+        if (fade.current) clearTimeout(fade.current);
+        fade.current = setTimeout(() => {
+          if (outgoing) outgoing.style.opacity = '0';
+        }, COPY_FADE_MS + 20);
       },
     );
     return () => {
@@ -477,17 +536,20 @@ const Copy = ({
     };
     // `tick` solo pide repintar: las miniaturas viven fuera de React (cityCovers).
   }, [layout, width, height, kind, tick, ready]);
+  const layer =
+    'absolute inset-0 block size-full opacity-0 transition-opacity duration-180 ease-out motion-reduce:transition-none';
   return (
-    <canvas
-      ref={canvas}
+    <div
       aria-hidden
       data-city-copy={kind}
       className={className}
       style={{ ...style, width, height }}
-    />
+    >
+      <canvas ref={first} className={layer} />
+      <canvas ref={second} className={layer} />
+    </div>
   );
 };
-
 const CityTip = ({ handle }: { handle: TipHandle }): React.JSX.Element => (
   <TooltipPrimitive.Root handle={handle}>
     {({ payload }) =>
@@ -621,6 +683,20 @@ const CityView = ({
       clearTimeout(cap);
     };
   }, [restored]);
+  const [frontsReady, setFrontsReady] = useState(frontCoversRestored);
+  useEffect(() => {
+    if (frontsReady) return;
+    let active = true;
+    const done = (): void => {
+      if (active) setFrontsReady(true);
+    };
+    const cap = setTimeout(done, RESTORE_WAIT_MS);
+    void restoreFrontCovers().then(done);
+    return () => {
+      active = false;
+      clearTimeout(cap);
+    };
+  }, [frontsReady]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!layout) return;
@@ -641,14 +717,20 @@ const CityView = ({
       stop?.();
     };
   }, [layout]);
-  // Lo guardado de carátulas que ya no están en la ciudad, fuera.
+  // Las carátulas de delante, con las piezas que las llevan (para sus copias).
+  const fronts = useMemo(
+    () => (layout ? cityFrontPieces(layout) : new Map<string, CitySize[]>()),
+    [layout],
+  );
+  // Lo guardado de carátulas que ya no están en la ciudad (o ya no delante), fuera.
   useEffect(() => {
     if (!live) return;
-    const idle = requestIdleCallback(() => void evictCoverThumbs(cityCoverUrls(live)), {
-      timeout: 5_000,
-    });
+    const idle = requestIdleCallback(
+      () => void evictCoverThumbs(cityCoverUrls(live), [...fronts.keys()]),
+      { timeout: 5_000 },
+    );
     return () => cancelIdleCallback(idle);
-  }, [live]);
+  }, [live, fronts]);
 
   // De la primera pieza a la última, con un poco de margen.
   const dock = useMemo(() => {
@@ -720,11 +802,14 @@ const CityView = ({
       onPick,
       books,
       zoom,
+      fronts,
     }),
-    [rise, total, handle, onPick, books, zoom],
+    [rise, total, handle, onPick, books, zoom, fronts],
   );
 
-  if (!layout) return null;
+  // Con ciudad guardada, los edificios esperan (poco, con tope) a sus
+  // carátulas guardadas, para salir con ellas puestas.
+  if (!layout || (saved && !frontsReady)) return null;
 
   return (
     <>
@@ -755,7 +840,7 @@ const CityView = ({
             kind="water"
             tick={tick}
             ready={restored}
-            className="block"
+            className="relative"
           />
         </div>
       </div>
