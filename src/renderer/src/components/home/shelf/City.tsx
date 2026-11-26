@@ -519,6 +519,26 @@ const Skyline = memo(function Skyline({
 /** Lo que dura el fundido de un lienzo nuevo sobre el anterior (ms). */
 const COPY_FADE_MS = 180;
 
+type Glide = NonNullable<ReturnType<typeof cityGlide>>;
+
+/**
+ * Un reacomodo tras cambiar de tamaño la app: cuánto se corría la ciudad
+ * retenida (px) y cómo se desliza lo nuevo desde donde se veía lo retenido
+ * (null con movimiento reducido o si no hay nada que mover). Un objeto nuevo
+ * por reacomodo.
+ */
+type CitySettle = { held: number; glide: Glide | null };
+
+/** El deslizamiento (Web Animations): sale donde se veía lo retenido y llega a su sitio. */
+const glideFrom = (element: HTMLElement | null, glide: Glide): void => {
+  if (!element) return;
+  element.style.transformOrigin = `${glide.originX}px 100%`;
+  element.animate(
+    [{ transform: `scale(${glide.scaleX}, ${glide.scaleY})` }, { transform: 'none' }],
+    { duration: CITY_GLIDE_MS, easing: 'cubic-bezier(.2,.8,.3,1)' },
+  );
+};
+
 /**
  * Un lienzo de la ciudad (el resplandor, el agua o el fondo), redibujado si
  * cambia la ciudad o llegan carátulas (`tick`). Son dos lienzos que se
@@ -527,9 +547,12 @@ const COPY_FADE_MS = 180;
  * con diferencias) no aparece de golpe. Con movimiento reducido, sin fundido.
  *
  * Cada lienzo guarda el tamaño con que se pintó y se apoya abajo a la
- * izquierda: tras cambiar de tamaño la app, el anterior sigue donde estaba
- * (también lo que se corría la ciudad retenida, `held`) hasta que el nuevo
- * entra con su fundido; nada se estira mientras.
+ * izquierda. Tras cambiar de tamaño la app (`settle`), el que se ve sigue
+ * donde se veía (también lo que se corría la ciudad retenida) y se desliza
+ * con la ciudad hacia donde caerá lo nuevo: el lienzo entero hace el mismo
+ * deslizamiento que los edificios y el anterior lleva la escala contraria,
+ * así que sale tal cual estaba y acaba aproximadamente en su sitio nuevo,
+ * hasta que el nuevo entra con su fundido. Nada se queda atrás ni se estira.
  */
 const Copy = ({
   layout,
@@ -537,7 +560,7 @@ const Copy = ({
   height,
   kind,
   tick,
-  held = 0,
+  settle = null,
   ready = true,
   className,
   style,
@@ -547,13 +570,14 @@ const Copy = ({
   height: number;
   kind: CityCanvasKind;
   tick: number;
-  /** Lo que se corría la ciudad retenida antes de esta medida (px). */
-  held?: number;
+  /** El último reacomodo tras cambiar de tamaño (ver `CitySettle`). */
+  settle?: CitySettle | null;
   /** Con las carátulas guardadas aún por llegar, se espera para no pintar dos veces. */
   ready?: boolean;
   className: string;
   style?: React.CSSProperties;
 }): React.JSX.Element => {
+  const root = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLCanvasElement>(null);
   const second = useRef<HTMLCanvasElement>(null);
   const top = useRef<0 | 1 | null>(null);
@@ -565,17 +589,21 @@ const Copy = ({
     },
     [],
   );
-  // Con una medida nueva, lo que se ve aún se queda donde se veía.
-  const measured = useRef({ width, height });
   useLayoutEffect(() => {
-    const before = measured.current;
-    measured.current = { width, height };
-    if (before.width === width && before.height === height) return;
-    const shown = top.current === null ? null : [first.current, second.current][top.current];
-    if (!shown || top.current === null || held === 0) return;
-    offsets.current[top.current] += held;
-    shown.style.translate = `${offsets.current[top.current]}px 0`;
-  }, [width, height, held]);
+    if (!settle) return;
+    const index = top.current;
+    const shown = index === null ? null : [first.current, second.current][index];
+    if (shown && index !== null) {
+      offsets.current[index] += settle.held;
+      const offset = offsets.current[index];
+      shown.style.translate = offset === 0 ? '' : `${offset}px 0`;
+      if (settle.glide) {
+        shown.style.transformOrigin = `${settle.glide.originX - offset}px 100%`;
+        shown.style.transform = `scale(${1 / settle.glide.scaleX}, ${1 / settle.glide.scaleY})`;
+      }
+    }
+    if (settle.glide) glideFrom(root.current, settle.glide);
+  }, [settle]);
   // Se pinta a tandas cortas en un lienzo aparte (con cientos de carátulas, de
   // golpe sería una tarea larga) y se vuelca entero de una vez.
   useEffect(() => {
@@ -595,6 +623,7 @@ const Copy = ({
         incoming.style.width = `${width}px`;
         incoming.style.height = `${height}px`;
         incoming.style.translate = '';
+        incoming.style.transform = '';
         offsets.current[next] = 0;
         incoming.style.zIndex = '1';
         incoming.style.opacity = '1';
@@ -615,6 +644,7 @@ const Copy = ({
     'absolute bottom-0 left-0 block opacity-0 transition-opacity duration-180 ease-out motion-reduce:transition-none';
   return (
     <div
+      ref={root}
       aria-hidden
       data-city-copy={kind}
       className={className}
@@ -705,7 +735,11 @@ const drawVeil = (
   if (!context) return;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.fillStyle = '#000';
-  for (const rect of rects) context.fillRect(rect.x, rect.y, rect.width, rect.height);
+  for (const rect of rects) {
+    context.globalAlpha = rect.alpha;
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+  }
+  context.globalAlpha = 1;
 };
 
 const veilHalfClass =
@@ -810,6 +844,7 @@ const CityView = ({
   start,
   edge,
   shift,
+  resized,
   fetch,
   roof,
   onPick,
@@ -823,6 +858,8 @@ const CityView = ({
   edge: number | null;
   /** Lo que se corría la ciudad retenida antes de colocarla para esta medida (px). */
   shift: number;
+  /** Cuántas veces se ha vuelto a colocar la ventana tras cambiar de tamaño. */
+  resized: number;
   /** Pedir ya la ciudad de verdad (con la guardada en pantalla, puede esperar). */
   fetch: boolean;
   /** El juego que se acaba de terminar desde Home: chispas sobre su tejado. */
@@ -1037,25 +1074,39 @@ const CityView = ({
   const origin = layout ? cityArrivalOrigin(layout, Math.round(from * width)) : 0;
 
   // Tras cambiar de tamaño la app, la ciudad recién colocada sale donde se
-  // veía la retenida y se desliza a su sitio: una sola capa, sin JS por
-  // fotograma (Web Animations). Los lienzos tienen su propio fundido (Copy).
+  // veía la retenida y se desliza a su sitio: los edificios como una sola
+  // capa y cada lienzo igual (Copy), sin JS por fotograma (Web Animations).
+  // Se decide al pintar (ajustando el estado, como `compared`), una vez por
+  // reacomodo, y solo con la ciudad ya a la vista.
   const glider = useRef<HTMLDivElement>(null);
-  const frame = useRef<CityFrame | null>(null);
+  const frameNow: CityFrame = { width, startPx: Math.round(from * width), zoom };
+  const [frames, setFrames] = useState<{
+    frame: CityFrame;
+    resized: number;
+    settle: CitySettle | null;
+  }>({ frame: frameNow, resized, settle: null });
+  if (
+    frames.resized !== resized ||
+    frames.frame.width !== frameNow.width ||
+    frames.frame.startPx !== frameNow.startPx ||
+    frames.frame.zoom !== frameNow.zoom
+  ) {
+    setFrames({
+      frame: frameNow,
+      resized,
+      settle: visible
+        ? {
+            // Lo retenido solo se corría si esto viene de un reacomodo nuevo.
+            held: frames.resized !== resized ? shift : 0,
+            glide: reducedMotion() ? null : cityGlide(frames.frame, frameNow),
+          }
+        : null,
+    });
+  }
+  const settle = frames.settle;
   useLayoutEffect(() => {
-    if (!layout) return;
-    const next: CityFrame = { width, startPx: Math.round(from * width), zoom };
-    const before = frame.current;
-    frame.current = next;
-    const element = glider.current;
-    if (!before || !element || reducedMotion()) return;
-    const glide = cityGlide(before, next);
-    if (!glide) return;
-    element.style.transformOrigin = `${glide.originX}px 100%`;
-    element.animate(
-      [{ transform: `scale(${glide.scaleX}, ${glide.scaleY})` }, { transform: 'none' }],
-      { duration: CITY_GLIDE_MS, easing: 'cubic-bezier(.2,.8,.3,1)' },
-    );
-  }, [layout, width, from, zoom]);
+    if (settle?.glide) glideFrom(glider.current, settle.glide);
+  }, [settle]);
 
   if (!layout || !visible) return null;
 
@@ -1078,7 +1129,7 @@ const CityView = ({
           height={height}
           kind="bloom"
           tick={0}
-          held={shift}
+          settle={settle}
           className="absolute bottom-0 left-0"
         />
       </div>
@@ -1099,12 +1150,19 @@ const CityView = ({
             height={height}
             kind="water"
             tick={tick}
-            held={shift}
+            settle={settle}
             ready={restored}
             className="relative"
           />
+          {/* Por encima de los lienzos del reflejo (que llevan z 0 y 1). */}
           {arrival === 'light' && (
-            <ArrivalVeil layout={layout} width={width} height={height} origin={origin} />
+            <ArrivalVeil
+              layout={layout}
+              width={width}
+              height={height}
+              origin={origin}
+              className="z-2"
+            />
           )}
         </div>
       </div>
@@ -1112,6 +1170,9 @@ const CityView = ({
         data-city
         data-city-source={live ? 'live' : 'saved'}
         data-city-arrival={arrival}
+        data-layout={`${width}x${height}`}
+        data-city-start={from}
+        data-resized={resized}
         data-buildings={layout.buildings.length}
         data-rows={layout.rows}
         className={cn(
@@ -1130,7 +1191,7 @@ const CityView = ({
           height={height}
           kind="backdrop"
           tick={tick}
-          held={shift}
+          settle={settle}
           ready={restored}
           className="pointer-events-none absolute bottom-0 left-0"
           style={{ zIndex: CITY_BACKDROP_Z }}

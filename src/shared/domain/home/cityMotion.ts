@@ -11,7 +11,7 @@
 // - EL REACOMODO tras cambiar de tamaño: la ciudad recién colocada sale donde
 //   estaba la retenida y se desliza a su sitio (`cityGlide`), una sola capa.
 
-import { CITY_END, type CityLayout } from './city';
+import { CITY_END, CITY_ROWS, type CityLayout } from './city';
 
 /** La bruma: de siluetas tenues a la ciudad entera (ms). */
 export const CITY_ARRIVAL_HAZE_MS = 360;
@@ -36,28 +36,44 @@ export const CITY_ARRIVAL_MS = CITY_ARRIVAL_WAVE_DELAY_MS + CITY_ARRIVAL_WAVE_MS
 export const cityRiseEndMs = (count: number, delay: number): number =>
   Math.round(Math.max(0, count - 1) * Math.max(0, delay)) + CITY_RISE_MS;
 
-/** Un rectángulo del velo, en px del lienzo (arriba a la izquierda; suelo abajo). */
-export type ArrivalRect = { x: number; y: number; width: number; height: number };
+/**
+ * Un rectángulo del velo, en px del lienzo (arriba a la izquierda; suelo
+ * abajo), con lo opaco que va (de 0 a 1, antes de `CITY_ARRIVAL_DARK`).
+ */
+export type ArrivalRect = { x: number; y: number; width: number; height: number; alpha: number };
 
 /**
  * Las siluetas: un rectángulo por pieza (edificios, lo construido de las obras
  * y las torres), en un lienzo del alto del cielo con el suelo abajo, medio
  * píxel más grandes por cada lado para que no asome luz por los bordes. Lo que
- * pasa del cielo se recorta.
+ * pasa del cielo se recorta. En orden de pintado (de atrás adelante): las
+ * filas de atrás, que ya se ven apagadas por su velo, se oscurecen en
+ * proporción a lo que aún se ve de ellas (`1 − velo`, frente a la de
+ * delante), para no salir como siluetas negras que luego se desvanecen.
  */
 export const cityArrivalRects = (
   layout: Pick<CityLayout, 'buildings' | 'sites' | 'endless'>,
   sky: number,
-): ArrivalRect[] =>
-  [...layout.buildings, ...layout.sites, ...layout.endless].map((piece) => {
-    const height = Math.min(sky, piece.height) + 0.5;
-    return {
-      x: piece.left - 0.5,
-      y: Math.max(0, sky - height),
-      width: piece.width + 1,
-      height,
-    };
-  });
+): ArrivalRect[] => {
+  const front = Math.max(0.01, 1 - (CITY_ROWS[0]?.veil ?? 0));
+  return [...layout.buildings, ...layout.sites, ...layout.endless]
+    .map((piece) => {
+      const height = Math.min(sky, piece.height) + 0.5;
+      const veil = 'row' in piece && piece.row > 0 ? piece.veil : null;
+      return {
+        z: piece.z,
+        rect: {
+          x: piece.left - 0.5,
+          y: Math.max(0, sky - height),
+          width: piece.width + 1,
+          height,
+          alpha: veil === null ? 1 : Math.round(Math.min(1, (1 - veil) / front) * 100) / 100,
+        },
+      };
+    })
+    .sort((a, b) => a.z - b.z)
+    .map((item) => item.rect);
+};
 
 /**
  * Dónde empieza la ola (px desde el borde izquierdo): en el centro de la obra
