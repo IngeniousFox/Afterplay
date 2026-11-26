@@ -60,7 +60,12 @@ test.describe('arranque de la app', () => {
 
     // El ajuste por PC: de serie apagado, y así lo devuelve el main por IPC.
     const talk = await window.evaluate(() => globalThis.api.settings.getTalk());
-    expect(talk).toEqual({ enabled: false, engine: 'local-claude', apiModel: 'claude-opus-5-5' });
+    expect(talk).toEqual({
+      enabled: false,
+      engine: 'local-claude',
+      apiModel: 'claude-opus-5-5',
+      localModel: 'default',
+    });
 
     // Y con Talk apagado los canales de conversación lo rechazan todo, sin
     // buscar siquiera un Claude Code en este PC.

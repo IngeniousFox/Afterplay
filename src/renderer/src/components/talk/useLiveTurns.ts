@@ -15,6 +15,8 @@ export type LiveTurn = {
   text: string;
   tools: { summary: string; ok: boolean }[];
   refs: LiveRef[];
+  /** El modelo que contesta, en cuanto el motor lo dice. */
+  model: string | null;
   status: 'running' | 'done' | 'cancelled' | 'error';
   messageId: string | null;
   error: { reason: TalkErrorReason; message: string } | null;
@@ -28,6 +30,7 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
       text: '',
       tools: [],
       refs: [],
+      model: null,
       status: 'running',
       messageId: null,
       error: null,
@@ -42,6 +45,7 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
           text: '',
           tools: [],
           refs: [],
+          model: null,
           status: 'running' as const,
           messageId: null,
           error: null,
@@ -49,6 +53,8 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
   if (previous && previous.turnId !== event.turnId && previous.status === 'running')
     return previous;
   switch (event.type) {
+    case 'model':
+      return { ...turn, model: event.model };
     case 'text':
       return { ...turn, text: turn.text + event.delta };
     case 'tool':

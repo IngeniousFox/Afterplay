@@ -10,6 +10,7 @@ import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthr
 import type { CutoverState } from '../cutover';
 import {
   TALK_API_MODELS,
+  TALK_LOCAL_MODELS,
   TALK_ENGINES,
   TALK_MESSAGE_MAX,
   NOTEBOOK_SECTIONS,
@@ -388,6 +389,7 @@ export const contract = {
           enabled: z.boolean().optional(),
           engine: z.enum(TALK_ENGINES).optional(),
           apiModel: z.enum(TALK_API_MODELS).optional(),
+          localModel: z.enum(TALK_LOCAL_MODELS).optional(),
         })
         .strict(),
     ]),

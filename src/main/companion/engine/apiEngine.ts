@@ -171,6 +171,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
         throw new TurnError('no_key', 'There is no Anthropic API key in Settings → Integrations.');
       }
       const model = options.getModel();
+      input.emit({ type: 'model', model });
       const stream = streamFor(apiKey);
       const ctx = options.ctx();
       const recorder = new TurnRecorder(input.emit);

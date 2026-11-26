@@ -38,6 +38,14 @@ export const TALK_API_MODELS = [
 ] as const;
 export type TalkApiModel = (typeof TALK_API_MODELS)[number];
 
+/**
+ * El modelo del motor local: `default` no pasa `--model` y deja que elija el
+ * propio Claude Code (lo de siempre); los demás van con su nombre completo,
+ * que `--model` admite según la referencia del CLI.
+ */
+export const TALK_LOCAL_MODELS = ['default', ...TALK_API_MODELS] as const;
+export type TalkLocalModel = (typeof TALK_LOCAL_MODELS)[number];
+
 // ── Límites de texto (lo que cabe en una nota o en una línea) ───────────────
 
 export const NOTE_TEXT_MAX = 280;
@@ -95,12 +103,15 @@ export type TalkSettings = {
   engine: TalkEngine;
   /** Solo para el motor de API. */
   apiModel: TalkApiModel;
+  /** Solo para el motor local (Claude Code). */
+  localModel: TalkLocalModel;
 };
 
 export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
   enabled: false,
   engine: 'local-claude',
   apiModel: 'claude-opus-5-5',
+  localModel: 'default',
 };
 
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
@@ -119,6 +130,9 @@ export function sanitizeTalkSettings(raw: unknown): TalkSettings {
     apiModel: isOneOf(TALK_API_MODELS, value.apiModel)
       ? value.apiModel
       : TALK_SETTINGS_DEFAULTS.apiModel,
+    localModel: isOneOf(TALK_LOCAL_MODELS, value.localModel)
+      ? value.localModel
+      : TALK_SETTINGS_DEFAULTS.localModel,
   };
 }
 
@@ -142,6 +156,7 @@ export const TALK_ERROR_REASONS = [
   'claude_too_old',
   'claude_unsupported',
   'claude_signed_out',
+  'claude_model_rejected',
   'connector_failed',
   'engine_failed',
 ] as const;
@@ -162,6 +177,8 @@ type TalkEventBase = { conversationId: string; turnId: string };
 export type TalkEvent = TalkEventBase &
   (
     | { type: 'started'; engine: TalkEngine }
+    /** El modelo que contesta, en cuanto se sabe (el motor local lo lee de la línea init). */
+    | { type: 'model'; model: string }
     | { type: 'text'; delta: string }
     | { type: 'tool'; tool: string; summary: string; ok: boolean }
     | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
@@ -182,6 +199,7 @@ export type TalkStatus = {
   enabled: boolean;
   engine: TalkEngine;
   apiModel: TalkApiModel;
+  localModel: TalkLocalModel;
   apiKeyPresent: boolean;
   /** null mientras no se ha mirado (Talk apagado no mira nada). */
   localClaude: LocalClaudeState | null;

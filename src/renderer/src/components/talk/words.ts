@@ -109,18 +109,62 @@ const lowerFirst = (text: string): string =>
  * Lo que miró en una respuesta, en una frase: «Searched the library for
  * "x", looked at A and read the notebook.» Sin repetir y con tope.
  */
-export function lookedAtLine(summaries: readonly string[], max = 6): string | null {
+const joinSummaries = (summaries: readonly string[], max: number): string | null => {
   const unique = [...new Set(summaries.filter((s) => s.trim() !== ''))];
   if (unique.length === 0) return null;
   const shown = unique.slice(0, max);
   const rest = unique.length - shown.length;
   const parts = shown.map((s, index) => (index === 0 ? s : lowerFirst(s)));
   if (rest > 0) parts.push(`${rest} more ${rest === 1 ? 'thing' : 'things'}`);
-  const sentence =
-    parts.length === 1
-      ? parts[0]!
-      : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`;
-  return `${sentence}.`;
+  return parts.length === 1
+    ? parts[0]!
+    : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`;
+};
+
+export function lookedAtLine(summaries: readonly string[], max = 6): string | null {
+  const sentence = joinSummaries(summaries, max);
+  return sentence ? `${sentence}.` : null;
+}
+
+/** Los verbos de los resúmenes de herramientas, en presente: «Looked at» → «Looking at». */
+const PRESENT: Record<string, string> = {
+  Searched: 'Searching',
+  Looked: 'Looking',
+  Checked: 'Checking',
+  Read: 'Reading',
+  Wrote: 'Writing',
+  Rewrote: 'Rewriting',
+  Confirmed: 'Confirming',
+  Removed: 'Removing',
+  Recorded: 'Recording',
+  Marked: 'Marking',
+  Used: 'Using',
+};
+
+export function presentTense(summary: string): string {
+  const [first, ...rest] = summary.split(' ');
+  const verb = first ? PRESENT[first] : undefined;
+  return verb ? [verb, ...rest].join(' ') : summary;
+}
+
+/**
+ * Lo que está haciendo mientras aún no escribe: «Thinking…» o lo que ha ido
+ * mirando, en presente y sin punto final («Searching the library and looking
+ * at Invented Kiln…»). Cuando llega el texto pasa a `lookedAtLine`.
+ */
+export function activityLine(summaries: readonly string[], max = 6): string {
+  const sentence = joinSummaries(summaries.map(presentTense), max);
+  return sentence ? `${sentence}…` : 'Thinking…';
+}
+
+/** El nombre de un modelo para la persona: «Claude Opus 5.5»; uno desconocido, tal cual. */
+export function modelName(id: string): string {
+  const known: Record<string, string> = {
+    'claude-opus-5-5': 'Claude Opus 5.5',
+    'claude-fable-5-2': 'Claude Fable 5.2',
+    'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  };
+  return known[id] ?? id;
 }
 
 export type ErrorAction = 'settings_talk' | 'settings_keys' | 'retry' | 'new_talk' | null;
@@ -158,6 +202,11 @@ export function errorCopy(reason: TalkErrorReason): { text: string; action: Erro
       return {
         text: 'Claude Code on this PC is signed out. Run `claude` in a terminal and sign in.',
         action: 'retry',
+      };
+    case 'claude_model_rejected':
+      return {
+        text: "Claude Code couldn't use the model chosen in Talk settings. Your Claude plan may not include it: pick another one, or let Claude Code choose.",
+        action: 'settings_talk',
       };
     case 'connector_failed':
       return { text: "Claude Code couldn't reach Afterplay's library tools.", action: 'retry' };

@@ -114,7 +114,8 @@ export function createScriptedEngine(
         toolsUsed: recorder.toolsUsed,
         notesUsed: recorder.notesUsed,
         usage: null,
-        model: kind === 'api-key' ? 'scripted' : null,
+        // Ningún modelo de verdad: la interfaz cae en lo que diga el ajuste.
+        model: null,
       };
     },
   };
