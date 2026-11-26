@@ -92,17 +92,49 @@ export const readStoredThumbs = async (
   return found;
 };
 
-/** Los píxeles de una miniatura, para guardarlos; o null si no se pueden leer. */
-const pixelsOf = (thumb: ImageBitmap): ArrayBuffer | null => {
-  try {
-    const canvas = new OffscreenCanvas(thumb.width, thumb.height);
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.drawImage(thumb, 0, 0);
-    return context.getImageData(0, 0, thumb.width, thumb.height).data.buffer as ArrayBuffer;
-  } catch {
-    return null;
+/** Un rato ocioso del renderer (con tope), para no competir con lo que se pinta. */
+const idle = (): Promise<IdleDeadline | null> =>
+  new Promise((resolve) => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(resolve, { timeout: 2_000 });
+    } else {
+      setTimeout(() => resolve(null), 0);
+    }
+  });
+
+/**
+ * Los píxeles de cada miniatura, para guardarlos: con un solo lienzo, a ratos
+ * ociosos. Las que no se pueden leer se quedan fuera.
+ */
+const rowsOf = async (thumbs: readonly [string, ImageBitmap][]): Promise<Row[]> => {
+  const rows: Row[] = [];
+  let canvas: OffscreenCanvas | null = null;
+  let context: OffscreenCanvasRenderingContext2D | null = null;
+  let deadline = await idle();
+  for (const [url, thumb] of thumbs) {
+    if (deadline && deadline.timeRemaining() < 1) deadline = await idle();
+    try {
+      if (!canvas || canvas.width !== thumb.width || canvas.height !== thumb.height) {
+        canvas = new OffscreenCanvas(thumb.width, thumb.height);
+        context = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!context) continue;
+      context.clearRect(0, 0, thumb.width, thumb.height);
+      context.drawImage(thumb, 0, 0);
+      const pixels = context.getImageData(0, 0, thumb.width, thumb.height).data
+        .buffer as ArrayBuffer;
+      rows.push({
+        key: cityThumbKey(url, thumb.width, thumb.height),
+        url,
+        width: thumb.width,
+        height: thumb.height,
+        pixels,
+      });
+    } catch {
+      // Esta no se guarda; la próxima vez se vuelve a cargar.
+    }
   }
+  return rows;
 };
 
 /** Guarda estas miniaturas, en una sola escritura. */
@@ -110,18 +142,7 @@ export const storeThumbs = async (thumbs: readonly [string, ImageBitmap][]): Pro
   if (thumbs.length === 0) return;
   const db = await openDb();
   if (!db) return;
-  const rows: Row[] = [];
-  for (const [url, thumb] of thumbs) {
-    const pixels = pixelsOf(thumb);
-    if (!pixels) continue;
-    rows.push({
-      key: cityThumbKey(url, thumb.width, thumb.height),
-      url,
-      width: thumb.width,
-      height: thumb.height,
-      pixels,
-    });
-  }
+  const rows = await rowsOf(thumbs);
   if (rows.length === 0) return;
   try {
     await new Promise<void>((resolve) => {
