@@ -2141,17 +2141,30 @@ test('capturas de movimiento de Stats', async () => {
 // grande, con la ciudad crecida), Home y la ventana de cerca. La variante de
 // pila alta fija seis juegos largos más (la pila sube por delante del
 // alféizar y del agua) y trae unos 140 terminados (una ciudad llena): Home y
-// la ventana de cerca a los tres tamaños.
+// la ventana de cerca a los tres tamaños. La variante de multitud trae unas
+// 500 partidas terminadas repartidas a trompicones en trece años (uno vacío):
+// Home y la ventana de cerca a los tres tamaños, y las cifras de la ciudad
+// (nodos, consulta, pintado, tareas largas y fotogramas al recorrerla con el
+// ratón) en la salida del test.
 test('capturas de Home: la estantería', async () => {
-  await shelfShots(false);
+  await shelfShots('normal');
 });
 
 test('capturas de Home: la estantería con la pila alta', async () => {
-  await shelfShots(true);
+  await shelfShots('tall');
 });
 
-const shelfShots = async (tall: boolean): Promise<void> => {
-  test.setTimeout(240_000);
+test('capturas de Home: la ciudad de 500 partidas', async () => {
+  await shelfShots('crowd');
+});
+
+/** Las partidas terminadas por año, del anterior hacia atrás: la multitud (486 + 14 de este año). */
+const CROWD_YEARS = [90, 60, 45, 70, 30, 5, 0, 40, 55, 25, 35, 20, 11];
+
+const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
+  const tall = kind === 'tall';
+  const crowd = kind === 'crowd';
+  test.setTimeout(crowd ? 480_000 : 240_000);
   mkdirSync(OUT, { recursive: true });
 
   const now = new Date();
@@ -2183,16 +2196,37 @@ const shelfShots = async (tall: boolean): Promise<void> => {
   const Y = now.getFullYear();
   const firstWords = ['Old', 'Blue', 'Salt', 'Quiet', 'Long', 'Hollow', 'Paper', 'Ember', 'Glass'];
   const lastWords = ['Lighthouse', 'Quarry', 'Road', 'Engine', 'Summer', 'Garden', 'Orbit'];
-  const earlier: [string, number, number, 'emu' | 'gold' | null][] = Array.from(
-    // La variante alta trae además muchos más terminados (unos 140 en total).
-    { length: tall ? 126 : 42 },
-    (_, index) => {
-      const title = `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]}${['', ' II', ' III', ' IV', ' V', ' VI'][Math.floor(index / 21)] ?? ''}`;
-      const year = Y - 1 - (index % 11);
-      const hours = [3, 6, 9, 12, 2, 18, 26, 5, 40, 8, 14, 60, 4, 22][index % 14] as number;
-      return [title, year, hours, index % 6 === 2 ? 'emu' : index % 7 === 3 ? 'gold' : null];
-    },
-  );
+  const earlier: [string, number, number, 'emu' | 'gold' | null][] = crowd
+    ? // La multitud: año a año según CROWD_YEARS, con horas de verdad (muchas
+      // de 1 a 15, unas cuantas de 40 a 90).
+      CROWD_YEARS.flatMap((count, ago) =>
+        Array.from({ length: count }, (_, nth) => {
+          const index = CROWD_YEARS.slice(0, ago).reduce((sum, n) => sum + n, 0) + nth;
+          const roll = (index * 7919) % 100;
+          const hours =
+            roll < 8
+              ? 40 + ((index * 37) % 51)
+              : roll < 20
+                ? 16 + ((index * 13) % 22)
+                : 1 + ((index * 29) % 145) / 10;
+          return [
+            `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]} ${index + 1}`,
+            Y - 1 - ago,
+            Math.round(hours * 10) / 10,
+            index % 6 === 2 ? 'emu' : index % 7 === 3 ? 'gold' : null,
+          ] as [string, number, number, 'emu' | 'gold' | null];
+        }),
+      )
+    : Array.from(
+        // La variante alta trae además muchos más terminados (unos 140 en total).
+        { length: tall ? 126 : 42 },
+        (_, index) => {
+          const title = `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]}${['', ' II', ' III', ' IV', ' V', ' VI'][Math.floor(index / 21)] ?? ''}`;
+          const year = Y - 1 - (index % 11);
+          const hours = [3, 6, 9, 12, 2, 18, 26, 5, 40, 8, 14, 60, 4, 22][index % 14] as number;
+          return [title, year, hours, index % 6 === 2 ? 'emu' : index % 7 === 3 ? 'gold' : null];
+        },
+      );
   const pinned: [string, number | null][] = [
     ['The Northern Line', 52],
     ['Clockwork Garden', 21],
@@ -2505,7 +2539,159 @@ const shelfShots = async (tall: boolean): Promise<void> => {
       ['1600', 1600, 1000],
       ['1000', 1000, 700],
     ];
-    const variant = tall ? '-tall' : '';
+    const variant = tall ? '-tall' : crowd ? '-crowd' : '';
+
+    // Las cifras de la ciudad, a 2000 x 1090: lo que tarda la consulta (IPC),
+    // lo que tarda en pintarse al volver a Home (con la consulta en caché),
+    // las tareas largas mientras, los nodos y, al recorrerla con el ratón por
+    // encima del agua, los fotogramas y si la ficha se apaga entre edificios.
+    {
+      await app.evaluate(({ BrowserWindow }) => {
+        for (const w of BrowserWindow.getAllWindows())
+          if (w.isVisible()) w.setContentSize(2000, 1090);
+      });
+      await home();
+      const query: number[] = [];
+      for (let run = 0; run < 3; run++) {
+        query.push(
+          await window.evaluate(async () => {
+            const t0 = performance.now();
+            await globalThis.api.stats.getInsights();
+            return Math.round(performance.now() - t0);
+          }),
+        );
+      }
+      const paints: { paint: number; full: number; longTasks: number[] }[] = [];
+      for (let run = 0; run < 3; run++) {
+        await goTo(window, '/games');
+        await window.waitForTimeout(300);
+        await window.evaluate(() => {
+          const w = globalThis as unknown as {
+            __lt: number[];
+            __ltObserver?: PerformanceObserver;
+            __cityAt: number | null;
+            __fullAt: number | null;
+            __t0: number;
+          };
+          w.__ltObserver?.disconnect();
+          w.__lt = [];
+          w.__cityAt = null;
+          w.__fullAt = null;
+          w.__ltObserver = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) w.__lt.push(Math.round(entry.duration));
+          });
+          w.__ltObserver.observe({ type: 'longtask' });
+          // La primera pintura de la ciudad, y cuando ya están todos sus edificios.
+          const observer = new MutationObserver(() => {
+            const city = document.querySelector('[data-city]');
+            if (!city) return;
+            const at = (): number => Math.round(performance.now() - w.__t0);
+            if (w.__cityAt === null) {
+              w.__cityAt = -1;
+              requestAnimationFrame(() => requestAnimationFrame(() => (w.__cityAt = at())));
+            }
+            const all = Number(city.getAttribute('data-buildings'));
+            if (city.querySelectorAll('[data-building]').length >= all) {
+              observer.disconnect();
+              requestAnimationFrame(() => requestAnimationFrame(() => (w.__fullAt = at())));
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+          w.__t0 = performance.now();
+        });
+        await goTo(window, '/home');
+        await window.waitForFunction(
+          () => (globalThis as unknown as { __fullAt: number | null }).__fullAt !== null,
+        );
+        await window.waitForTimeout(1500);
+        paints.push(
+          await window.evaluate(() => {
+            const w = globalThis as unknown as {
+              __lt: number[];
+              __cityAt: number;
+              __fullAt: number;
+            };
+            return { paint: w.__cityAt, full: w.__fullAt, longTasks: w.__lt };
+          }),
+        );
+      }
+      const nodes = await window.evaluate(() => ({
+        window: document.querySelectorAll('[data-window] *').length,
+        city: document.querySelectorAll('[data-city] *').length,
+        buildings: document.querySelectorAll('[data-city] [data-building]').length,
+        rows: document.querySelector('[data-city]')?.getAttribute('data-rows') ?? null,
+      }));
+      // El recorrido: de izquierda a derecha, a media altura de los edificios bajos.
+      const frame = await window.locator('[data-window]').boundingBox();
+      let sweep: {
+        frames: number;
+        worst: number;
+        slow: number;
+        gaps: number;
+        tips: number;
+      } | null = null;
+      if (frame) {
+        const hz = await window.evaluate(() =>
+          parseFloat(
+            getComputedStyle(document.querySelector('[data-window]') as Element).getPropertyValue(
+              '--hz',
+            ),
+          ),
+        );
+        const y = frame.y + frame.height - hz - 14;
+        // Quieto un momento sobre la ciudad, para que se abra la ficha.
+        await window.mouse.move(frame.x + frame.width * 0.3, y);
+        await window.waitForTimeout(1200);
+        await window.evaluate(() => {
+          const w = globalThis as unknown as {
+            __frames: number[];
+            __tips: string[];
+            __run: boolean;
+          };
+          w.__frames = [];
+          w.__tips = [];
+          w.__run = true;
+          let last = performance.now();
+          const tick = (now: number): void => {
+            w.__frames.push(now - last);
+            last = now;
+            const tip = document.querySelector('[data-slot="tooltip-content"]');
+            w.__tips.push(tip ? (tip.textContent ?? '') : '');
+            if (w.__run) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        for (let step = 0; step <= 120; step++) {
+          await window.mouse.move(frame.x + frame.width * (0.3 + (0.58 * step) / 120), y);
+          await window.waitForTimeout(16);
+        }
+        sweep = await window.evaluate(() => {
+          const w = globalThis as unknown as {
+            __frames: number[];
+            __tips: string[];
+            __run: boolean;
+          };
+          w.__run = false;
+          const frames = w.__frames.slice(2);
+          // Un hueco: la ficha estaba, se apaga y vuelve (parpadeo).
+          const shown = w.__tips.map((text) => text !== '');
+          const first = shown.indexOf(true);
+          let gaps = 0;
+          for (let i = Math.max(1, first + 1); i < shown.length; i++) {
+            if (!shown[i] && shown[i - 1] && shown.slice(i).includes(true)) gaps++;
+          }
+          return {
+            frames: frames.length,
+            worst: Math.round(Math.max(...frames)),
+            slow: frames.filter((ms) => ms > 34).length,
+            gaps,
+            tips: new Set(w.__tips.filter(Boolean)).size,
+          };
+        });
+        await window.mouse.move(2, 2);
+      }
+      console.log(`[city:${kind}] ${JSON.stringify({ query, paints, nodes, sweep })}`);
+    }
     for (const [size, width, height] of plan) {
       await app.evaluate(
         ({ BrowserWindow }, target) => {
@@ -2528,7 +2714,7 @@ const shelfShots = async (tall: boolean): Promise<void> => {
       }
       // A 2000 y en la variante alta, solo Home y la ventana: lo demás es
       // igual que a 1600.
-      if (size === '2000' || tall) continue;
+      if (size === '2000' || kind !== 'normal') continue;
 
       // Un edificio señalado: su ficha.
       const building = window.locator('[data-city] [data-building]').last();
@@ -2600,7 +2786,7 @@ const shelfShots = async (tall: boolean): Promise<void> => {
       await window.waitForTimeout(400);
     }
 
-    if (tall) return;
+    if (kind !== 'normal') return;
     // Una sesión en marcha en este PC: la caja de delante es la de ese juego.
     await app.evaluate(({ BrowserWindow }) => {
       for (const w of BrowserWindow.getAllWindows())

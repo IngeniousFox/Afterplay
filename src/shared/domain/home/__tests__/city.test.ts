@@ -15,10 +15,14 @@ import type { BookcaseBook } from '../bookcase';
 import {
   buildCity,
   CITY_DESIGN_SKY,
+  CITY_MAX_ROWS,
   CITY_MAX_ZOOM,
+  CITY_MIN_PITCH,
+  CITY_ROWS,
   CITY_WINDOW_COLORS,
   cityZoom,
   layoutCity,
+  type PlacedBuilding,
   moonLitPath,
   moonPhase,
   type CityInput,
@@ -385,6 +389,157 @@ describe('layoutCity', () => {
         ['high', 720, 24, 2999, false],
       ],
     );
+  });
+});
+
+describe('layoutCity con muchas partidas (filas de profundidad)', () => {
+  // Una biblioteca sintética: tantas partidas por año (del actual hacia atrás),
+  // con horas de verdad (muchas de 1 a 15, unas cuantas de 40 a 90).
+  const library = (perYear: readonly number[]): BookcaseBook[] =>
+    perYear
+      .map((count, ago) =>
+        Array.from({ length: count }, (_, nth) => {
+          const index = perYear.slice(0, ago).reduce((sum, n) => sum + n, 0) + nth;
+          const roll = (index * 7919) % 100;
+          const hours = roll < 8 ? 40 + ((index * 37) % 51) : 1 + ((index * 29) % 145) / 10;
+          return book(`k${index}`, YEAR - ago, {
+            hours,
+            day: new Date(YEAR - ago, nth % 12, 1 + (nth % 27)).getTime(),
+          });
+        }),
+      )
+      .reverse()
+      .flat()
+      .sort((a, b) => a.day - b.day);
+  /** Repartos a trompicones, del año actual hacia atrás. */
+  const spread = (total: number): number[] => {
+    const shape = [3, 18, 12, 9, 14, 6, 1, 0, 8, 11, 5, 7, 4, 2];
+    const sum = shape.reduce((a, b) => a + b, 0);
+    const counts = shape.map((part) => Math.floor((part * total) / sum));
+    counts[1] = (counts[1] as number) + total - counts.reduce((a, b) => a + b, 0);
+    return counts;
+  };
+  const WIDE = { width: 1976, sky: 300, start: 0.12, zoom: 1.4 };
+  const span = (0.9 - WIDE.start) * WIDE.width;
+  const layoutOf = (total: number): ReturnType<typeof layoutCity> =>
+    layoutCity(buildCity(input({ books: library(spread(total)) })), WIDE);
+  const byRow = (layout: ReturnType<typeof layoutCity>): PlacedBuilding[][] => {
+    const rows: PlacedBuilding[][] = Array.from({ length: layout.rows }, () => []);
+    for (const item of layout.buildings) rows[item.row]?.push(item);
+    return rows;
+  };
+
+  it('con pocas, las tres capas de siempre: delante, en medio y lejos', () => {
+    const layout = layoutOf(10);
+    assert.equal(layout.rows, 3);
+    assert.equal(layout.thin, 1);
+    const rowOf = { near: 0, mid: 1, far: 2 } as const;
+    for (const item of layout.buildings) assert.equal(item.row, rowOf[item.building.layer]);
+  });
+
+  it('cada fila es un tramo de tiempo contiguo, lo más reciente delante, y pisa el agua', () => {
+    for (const total of [140, 500, 1500]) {
+      const layout = layoutOf(total);
+      assert.equal(layout.buildings.length, total);
+      const rows = byRow(layout);
+      rows.forEach((items, row) => {
+        assert.ok(items.length > 0, `${total}: fila ${row} vacía`);
+        const next = rows[row + 1];
+        if (!next) return;
+        // Todo lo de una fila es más nuevo (o del mismo día) que lo de la de detrás.
+        const oldest = Math.min(...items.map((item) => item.building.day));
+        const newestBehind = Math.max(...next.map((item) => item.building.day));
+        assert.ok(oldest >= newestBehind, `${total}: filas ${row} y ${row + 1}`);
+      });
+      // Más pequeña, más oscura y por detrás hacia el fondo; la de delante, a la
+      // escala de la balda × zoom.
+      for (const item of layout.buildings) {
+        const rule = CITY_ROWS[item.row] as (typeof CITY_ROWS)[number];
+        assert.equal(
+          item.height,
+          Math.round(
+            Math.max(2, Math.round(item.building.hours * SHELF_PX_PER_HOUR * rule.scale)) *
+              WIDE.zoom *
+              10,
+          ) / 10,
+        );
+        assert.equal(item.veil, rule.veil);
+        assert.equal('base' in item, false);
+      }
+      for (let row = 1; row < CITY_ROWS.length; row++) {
+        const front = CITY_ROWS[row - 1] as (typeof CITY_ROWS)[number];
+        const back = CITY_ROWS[row] as (typeof CITY_ROWS)[number];
+        assert.ok(back.scale < front.scale && back.scale >= 0.4);
+        assert.ok(back.veil > front.veil && back.lit < front.lit);
+      }
+      const maxZ = rows.map((items) => Math.max(...items.map((item) => item.z)));
+      const minZ = rows.map((items) => Math.min(...items.map((item) => item.z)));
+      for (let row = 1; row < rows.length; row++) {
+        assert.ok((maxZ[row] as number) < (minZ[row - 1] as number));
+      }
+    }
+  });
+
+  it('más partidas, más filas, con tope; el paso mínimo se respeta salvo en la última', () => {
+    const counts = [140, 500, 1500].map((total) => {
+      const layout = layoutOf(total);
+      const rows = byRow(layout);
+      rows.forEach((items, row) => {
+        if (row === rows.length - 1 && layout.rows === CITY_MAX_ROWS) return;
+        const mean = items.reduce((sum, item) => sum + item.width, 0) / items.length;
+        // Con el ancho medio de verdad (que sale del azar), un 8 % de holgura.
+        assert.ok(
+          items.length * CITY_MIN_PITCH * mean <= span * 1.08,
+          `${total}: fila ${row}, ${items.length} de ${mean.toFixed(1)} px`,
+        );
+      });
+      for (const item of layout.buildings) {
+        assert.ok(item.left >= 0 && item.left + item.width <= WIDE.width, item.building.key);
+      }
+      return layout.rows;
+    });
+    assert.ok((counts[0] as number) >= 3 && (counts[0] as number) <= 4, `${counts}`);
+    assert.ok((counts[1] as number) > (counts[0] as number), `${counts}`);
+    assert.equal(counts[2], CITY_MAX_ROWS);
+    // Con 1500, los edificios adelgazan (hasta ≈ 6 px delante) antes de saturar.
+    const crowd = layoutOf(1500);
+    assert.ok(crowd.thin < 1);
+    const front = crowd.buildings.filter((item) => item.row === 0);
+    assert.ok(Math.min(...front.map((item) => item.width)) >= 5.9);
+  });
+
+  it('es determinista y añadir una partida no recoloca las filas viejas', () => {
+    const books = library(spread(500));
+    const city = buildCity(input({ books }));
+    assert.deepEqual(layoutCity(city, WIDE), layoutCity(city, WIDE));
+    const before = layoutCity(city, WIDE);
+    const after = layoutCity(
+      buildCity(
+        input({
+          books: [
+            ...books,
+            book('fresh', YEAR, { hours: 6, day: new Date(YEAR, 11, 30).getTime() }),
+          ],
+        }),
+      ),
+      WIDE,
+    );
+    // Las filas de detrás de la de la partida nueva no se mueven nada.
+    const fresh = after.buildings.find((item) => item.building.key === 'fresh');
+    let moved = 0;
+    for (const item of before.buildings) {
+      if (item.row <= (fresh?.row ?? 0)) continue;
+      const same = after.buildings.find((entry) => entry.building.key === item.building.key);
+      if (JSON.stringify(same) !== JSON.stringify(item)) moved++;
+    }
+    assert.equal(moved, 0);
+  });
+
+  it('las carátulas solo donde el velo deja verlas', () => {
+    const layout = layoutOf(500);
+    for (const item of layout.buildings) assert.equal(item.facade, item.veil <= 0.75);
+    assert.ok(layout.buildings.some((item) => !item.facade));
+    assert.ok(layoutOf(10).buildings.every((item) => item.facade));
   });
 });
 

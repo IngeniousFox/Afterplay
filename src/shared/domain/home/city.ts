@@ -2,18 +2,20 @@
 //
 // El fondo de Home es una ventana, y al otro lado hay una ciudad hecha con lo
 // que has jugado: un edificio por partida terminada, tan alto como sus horas
-// (la misma escala que la balda, `SHELF_PX_PER_HOUR`). Los años viejos quedan
-// lejos, a la izquierda y más pequeños; los tres últimos son el barrio de
-// delante. Lo que tienes en las manos sigue en obras al final, con el plano
-// (la duración habitual a tu ritmo) como contorno; lo infinito nunca tiene
-// tejado.
+// (la misma escala que la balda, `SHELF_PX_PER_HOUR`). Lo reciente, delante;
+// lo viejo, en filas de profundidad detrás, más pequeñas y oscuras (con pocas
+// partidas, las tres capas de siempre: los tres últimos años delante, los
+// cuatro de antes en medio y el resto lejos, a la izquierda; con cientos, más
+// filas, hasta `CITY_MAX_ROWS`). Lo que tienes en las manos sigue en obras al
+// final, con el plano (la duración habitual a tu ritmo) como contorno; lo
+// infinito nunca tiene tejado.
 //
 // `buildCity` decide qué hay; `layoutCity` dónde, en píxeles, con un azar de
 // semilla estable (sale de la clave de cada partida, no de su posición, para
 // que la ciudad no se mueva al añadir un edificio), crecida con el cielo que
 // haya (`cityZoom`) y con todo apoyado en la línea del agua; `moonPhase` dice
-// qué luna hay esta noche (vive en sky.ts, que Home carga sin la ciudad). Puro: sin
-// React, sin DOM, con `now` inyectado.
+// qué luna hay esta noche (vive en sky.ts, que Home carga sin la ciudad). Puro:
+// sin React, sin DOM, con `now` inyectado.
 
 import type { BookcaseBook } from './bookcase';
 import type { Ms } from './homeCommon';
@@ -30,25 +32,56 @@ import {
 /** Las tres capas de la ciudad, de la más cercana a la más lejana. */
 export type CityLayer = 'near' | 'mid' | 'far';
 
-type LayerRule = {
-  /** Escala de alto frente a la balda. */
+/**
+ * Una fila de profundidad de la ciudad. Las filas van de delante (0) hacia
+ * atrás: cada una más pequeña, más oscura y con menos luz que la anterior, en
+ * progresión suave y con suelo de escala. Todas pisan la línea del agua: la
+ * distancia se cuenta solo con la escala, el velo y el orden, nunca elevando
+ * la base. Las tres primeras son las tres capas de siempre (delante, en medio
+ * y lejos), con sus mismos números.
+ */
+export type CityRowRule = {
+  /** Escala de alto frente a la balda (la de delante, la regla honesta: 1). */
   scale: number;
-  /** Ancho del edificio, de-a (px). */
+  /** Ancho del edificio, de-a (px, antes del zoom y de la densidad). */
   width: readonly [number, number];
-  /** Primer `z` de la capa: dentro, el más bajo delante. */
-  z: number;
-  /** Tramo de la ciudad que ocupa, como fracción del tramo total. */
-  from: number;
-  to: number;
+  /** El velo de la distancia (opacidad de la noche sobre la carátula). */
+  veil: number;
+  /** Tope de la proporción de ventanas encendidas. */
+  lit: number;
+  /** El tramo mínimo que ocupa, como fracción del de la ciudad... */
+  minSpan: number;
+  /** ...y dónde está su centro (lo lejano, a la izquierda). */
+  center: number;
 };
 
-// Todas las capas pisan la línea del agua: la distancia se cuenta solo con la
-// escala, el velo y el orden (lo lejano detrás), nunca elevando la base.
-export const CITY_LAYERS: Readonly<Record<CityLayer, LayerRule>> = {
-  far: { scale: 0.58, width: [7, 11], z: 1000, from: 0, to: 0.44 },
-  mid: { scale: 0.78, width: [10, 15], z: 2000, from: 0.31, to: 0.67 },
-  near: { scale: 1, width: [13, 19], z: 3000, from: 0.52, to: 1 },
-};
+export const CITY_ROWS: readonly CityRowRule[] = [
+  { scale: 1, width: [13, 19], veil: 0.42, lit: 1, minSpan: 0.48, center: 0.76 },
+  { scale: 0.78, width: [10, 15], veil: 0.6, lit: 0.24, minSpan: 0.36, center: 0.49 },
+  { scale: 0.58, width: [7, 11], veil: 0.74, lit: 0.13, minSpan: 0.44, center: 0.22 },
+  { scale: 0.5, width: [6, 10], veil: 0.8, lit: 0.1, minSpan: 0.44, center: 0.3 },
+  { scale: 0.45, width: [5, 9], veil: 0.84, lit: 0.08, minSpan: 0.44, center: 0.36 },
+  { scale: 0.42, width: [5, 8], veil: 0.87, lit: 0.07, minSpan: 0.44, center: 0.4 },
+  { scale: 0.4, width: [4, 7], veil: 0.9, lit: 0.06, minSpan: 0.44, center: 0.44 },
+];
+/** El tope de filas: más allá, la última admite más solape (es fondo). */
+export const CITY_MAX_ROWS = CITY_ROWS.length;
+/**
+ * El paso mínimo legible entre vecinos de una fila, frente al ancho medio de
+ * sus edificios: por debajo, se abre otra fila detrás.
+ */
+export const CITY_MIN_PITCH = 0.58;
+/** El paso cómodo: con pocos edificios, la fila no se estira más que esto. */
+const CITY_EASY_PITCH = 1;
+/** Lo más que encoge el ancho con la densidad (la de delante, ≈ 6 px). */
+const CITY_MIN_GIRTH = 6 / 13;
+/** Las carátulas solo se cargan donde el velo deja verlas. */
+const FACADE_MAX_VEIL = 0.75;
+/** El primer `z` de la fila de delante; cada fila hacia atrás, 2000 menos. */
+const FRONT_Z = 3000;
+const ROW_Z_STEP = 2000;
+/** El `z` más alto de una fila: hasta ahí sube un edificio al señalarlo. */
+export const cityRowTopZ = (row: number): number => FRONT_Z - ROW_Z_STEP * row + ROW_Z_STEP - 1;
 
 /** El barrio de delante: el año actual y los dos anteriores. */
 export const CITY_NEAR_YEARS = 3;
@@ -241,9 +274,9 @@ export type CityLayoutOptions = {
   /** Fracción del ancho donde acaba la caja de delante (0,02 en una franja suelta). */
   start: number;
   /**
-   * Cuánto crece la ciudad (≥ 1, `cityZoom`): multiplica altos, anchos, la
-   * y la rejilla de ventanas; no las posiciones, que ya
-   * son fracciones del ancho. 1 por defecto.
+   * Cuánto crece la ciudad (≥ 1, `cityZoom`): multiplica altos, anchos y la
+   * rejilla de ventanas; no las posiciones, que ya son fracciones del ancho.
+   * 1 por defecto.
    */
   zoom?: number;
 };
@@ -263,6 +296,11 @@ export type PlacedBuilding = {
   width: number;
   height: number;
   z: number;
+  /** La fila de profundidad (0, delante) y su velo. */
+  row: number;
+  veil: number;
+  /** Si se carga su carátula (en las filas de fondo, el velo la tapa: color plano). */
+  facade: boolean;
   windows: CityWindows;
 };
 
@@ -294,6 +332,10 @@ export type PlacedEndless = {
 export type CityLayout = {
   /** En el mismo orden que `city.buildings` (cronológico). */
   buildings: PlacedBuilding[];
+  /** Cuántas filas de profundidad salen (de 1 a `CITY_MAX_ROWS`). */
+  rows: number;
+  /** Cuánto han adelgazado los edificios por la densidad (1, nada). */
+  thin: number;
   sites: PlacedSite[];
   endless: PlacedEndless[];
 };
@@ -341,7 +383,62 @@ const windowsOf = (
   return { width: tenth(2 * k), height: tenth(3 * k), cells };
 };
 
-const LAYER_ORDER: readonly CityLayer[] = ['far', 'mid', 'near'];
+/**
+ * Las filas de profundidad: de delante atrás, cada una un tramo de tiempo
+ * contiguo (lo más reciente delante). Se llenan con años enteros mientras
+ * quepan con el paso mínimo legible (`capacity`); un año que no cabe en lo que
+ * queda empieza fila nueva, y uno que no cabe ni en una fila entera se parte
+ * (lo más nuevo delante). Además, una fila no mezcla barrios (`layerOf`): con
+ * pocos juegos salen las tres capas de siempre. La última fila admite todo lo
+ * que sobre. Devuelve cada fila en orden cronológico.
+ */
+const rowsOf = (
+  buildings: readonly CityBuilding[],
+  capacity: (row: number) => number,
+): CityBuilding[][] => {
+  // Los años, del más nuevo al más viejo; dentro de cada uno, lo más nuevo primero.
+  const years: CityBuilding[][] = [];
+  for (let index = buildings.length - 1; index >= 0; index--) {
+    const building = buildings[index] as CityBuilding;
+    const last = years[years.length - 1];
+    if (last && last[0]?.year === building.year) last.push(building);
+    else years.push([building]);
+  }
+  const rows: CityBuilding[][] = [[]];
+  let band: CityLayer | null = null;
+  for (const year of years) {
+    const layer = (year[0] as CityBuilding).layer;
+    const open = rows[rows.length - 1] as CityBuilding[];
+    if (band !== null && layer !== band && open.length > 0 && rows.length < CITY_MAX_ROWS) {
+      rows.push([]);
+    }
+    band = layer;
+    let rest = year;
+    while (rest.length > 0) {
+      const row = rows.length - 1;
+      const current = rows[row] as CityBuilding[];
+      if (row === CITY_MAX_ROWS - 1) {
+        current.push(...rest);
+        break;
+      }
+      const room = capacity(row) - current.length;
+      if (rest.length <= room) {
+        current.push(...rest);
+        break;
+      }
+      // Si el año cabe entero en la fila siguiente, empieza allí.
+      if (current.length > 0 && rest.length <= capacity(row + 1)) {
+        rows.push([]);
+        continue;
+      }
+      const cut = Math.max(0, room);
+      current.push(...rest.slice(0, cut));
+      rest = rest.slice(cut);
+      rows.push([]);
+    }
+  }
+  return rows.filter((row) => row.length > 0).map((row) => row.reverse());
+};
 
 export const layoutCity = (
   city: City,
@@ -352,39 +449,72 @@ export const layoutCity = (
   // referencia: así el solape entre vecinos no pasa del de 1600.
   const girth = Math.max(1, Math.min(zoom, width / CITY_REFERENCE_WIDTH));
   const span = CITY_END - start;
-  const placed = new Map<CityBuilding, PlacedBuilding>();
+  const spanPx = Math.max(1, span * width);
+  const meanWidth = (row: number, thin: number): number => {
+    const [min, max] = (CITY_ROWS[row] as CityRowRule).width;
+    return ((min + max) / 2) * girth * thin;
+  };
 
-  for (const layer of LAYER_ORDER) {
-    const rule = CITY_LAYERS[layer];
-    const from = start + span * rule.from;
-    const to = start + span * rule.to;
-    const items = city.buildings.filter((building) => building.layer === layer);
-    const pitch = ((to - from) * width) / Math.max(1, items.length);
+  // Las filas con el ancho de siempre; si ni con el tope de filas cabe todo
+  // con el paso mínimo, los edificios adelgazan (red de seguridad) hasta un
+  // mínimo, y lo que siga sin caber se apiña en la última fila, que es fondo.
+  const capacityAt =
+    (thin: number) =>
+    (row: number): number =>
+      Math.max(1, Math.floor(spanPx / (CITY_MIN_PITCH * meanWidth(row, thin))));
+  let thin = 1;
+  let rows = rowsOf(city.buildings, capacityAt(thin));
+  const overflows = (): boolean =>
+    rows.length === CITY_MAX_ROWS &&
+    (rows[CITY_MAX_ROWS - 1] as CityBuilding[]).length > capacityAt(thin)(CITY_MAX_ROWS - 1);
+  while (overflows() && thin > CITY_MIN_GIRTH) {
+    thin = Math.max(CITY_MIN_GIRTH, thin * 0.9);
+    rows = rowsOf(city.buildings, capacityAt(thin));
+  }
+
+  const placed = new Map<CityBuilding, PlacedBuilding>();
+  rows.forEach((items, row) => {
+    const rule = CITY_ROWS[row] as CityRowRule;
+    // Con pocos edificios, la fila ocupa su tramo de siempre; con más, se
+    // estira hasta la ciudad entera.
+    const share = Math.min(
+      1,
+      Math.max(rule.minSpan, (items.length * CITY_EASY_PITCH * meanWidth(row, thin)) / spanPx),
+    );
+    const center = Math.min(1 - share / 2, Math.max(share / 2, rule.center));
+    const from = start + span * (center - share / 2);
+    const pitch = (share * spanPx) / Math.max(1, items.length);
+    // Un desfase por fila, para que las filas no se alineen en columnas.
+    const phase = ((row * 0.618) % 1) * 0.7;
+    const z = FRONT_Z - ROW_Z_STEP * row;
     const built = items.map((building, index): PlacedBuilding => {
       const random = mulberry32(seedOf(building.key));
       const [min, max] = rule.width;
-      const w = tenth(Math.round(min + random() * (max - min)) * girth);
+      const w = tenth(Math.round(min + random() * (max - min)) * girth * thin);
       const h = tenth(
         Math.max(2, Math.round(building.hours * SHELF_PX_PER_HOUR * rule.scale)) * zoom,
       );
-      const left = from * width + index * pitch + (random() - 0.5) * pitch * 0.6;
+      const left = from * width + (index + phase) * pitch + (random() - 0.5) * pitch * 0.6;
       return {
         building,
         left: tenth(left),
         width: w,
         height: h,
-        z: rule.z,
-        windows: windowsOf(random, w, h, building.lit, rule.scale, sky, zoom),
+        z,
+        row,
+        veil: rule.veil,
+        facade: rule.veil <= FACADE_MAX_VEIL,
+        windows: windowsOf(random, w, h, Math.min(building.lit, rule.lit), rule.scale, sky, zoom),
       };
     });
     // Los altos detrás, para que de todos se vea al menos el tejado.
     [...built]
       .sort((a, b) => b.height - a.height)
       .forEach((item, rank) => {
-        item.z = rule.z + rank;
+        item.z = z + Math.min(rank, ROW_Z_STEP - 1);
       });
     for (const item of built) placed.set(item.building, item);
-  }
+  });
 
   const endless = city.endless.map((item, index): PlacedEndless => {
     const plain = Math.round(item.hours * SHELF_PX_PER_HOUR);
@@ -395,7 +525,7 @@ export const layoutCity = (
       left: tenth((start + span * (0.5 + index * 0.05)) * width),
       width: w,
       height: h,
-      z: plain > ENDLESS_BEHIND_PX ? CITY_LAYERS.near.z - 1 : 3900 + index,
+      z: plain > ENDLESS_BEHIND_PX ? FRONT_Z - 1 : 3900 + index,
       mast: h < sky - ENDLESS_MAST_MARGIN,
       windows: windowsOf(mulberry32(seedOf(`endless:${item.id}`)), w, h, LIT_ENDLESS, 1, sky, zoom),
     };
@@ -422,6 +552,8 @@ export const layoutCity = (
 
   return {
     buildings: city.buildings.map((building) => placed.get(building) as PlacedBuilding),
+    rows: rows.length,
+    thin,
     sites,
     endless,
   };

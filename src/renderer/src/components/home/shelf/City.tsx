@@ -1,8 +1,9 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
+  cityRowTopZ,
   cityZoom,
   layoutCity,
   type CityLayout,
@@ -16,6 +17,7 @@ import { useImageSrc } from '../../../hooks/useImageSrc';
 import { TipBody } from '../../ui/tip';
 import { TooltipContent } from '../../ui/tooltip';
 import { bookDay } from '../bookcase/bookcaseWords';
+import { drawCity, type CityCanvasKind } from './cityCanvas';
 import { useCity } from './useCity';
 import { hm } from './words';
 
@@ -23,9 +25,11 @@ import { hm } from './words';
 // como sus horas, cortado de su carátula bajo un velo que oscurece con la
 // distancia; las ventanas encendidas; las obras de lo que tienes en las manos
 // (lo construido y el plano discontinuo, con la grúa en la de delante) y las
-// torres sin tejado de lo enchufado. Encima, su copia desenfocada y sumada (el
-// resplandor); en el agua, su copia invertida, aplastada y desenfocada tras una
-// ondulación.
+// torres sin tejado de lo enchufado. Con muchas partidas, la ciudad gana filas
+// de profundidad (city.ts): las de fondo, más pequeñas y oscuras, sin carátula.
+// Encima, el resplandor de las ventanas; en el agua, la ciudad invertida,
+// aplastada y desenfocada tras una ondulación. Esas dos copias son un lienzo
+// cada una (cityCanvas.ts), no un nodo por edificio.
 //
 // Se carga aparte (React.lazy) cuando Home ya está pintado: ni su código ni su
 // consulta cuentan en el arranque. Es SOLO para ratón: todo cuelga de una
@@ -40,15 +44,19 @@ export type CityPick =
 type TipPayload = { title: string; detail: string };
 type TipHandle = TooltipPrimitive.Handle<TipPayload>;
 
-/** El velo de cada capa: cuanto más lejos, más noche. */
-const VEIL = { near: 0.42, mid: 0.6, far: 0.74 } as const;
 const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 /** La subida de los edificios: ≈ 1 s en total, sea cual sea la ciudad. */
 const RISE_SPREAD_MS = 420;
 
+/**
+ * El velo de la distancia y, abajo, el pie: los últimos píxeles de cada pieza
+ * se oscurecen hacia el agua, para que la base sea lo más firme del edificio.
+ * Un solo degradado: con dos fondos por edificio, repintar una ciudad de
+ * cientos al pasar el ratón cuesta fotogramas.
+ */
 const veilStyle = (veil: number): React.CSSProperties => ({
-  backgroundImage: `linear-gradient(180deg, rgb(9 15 29 / ${veil}), rgb(20 22 42 / ${Math.min(1, veil + 0.1)}))`,
+  backgroundImage: `linear-gradient(180deg, rgb(9 15 29 / ${veil}), rgb(20 22 42 / ${Math.min(1, veil + 0.1)}) calc(100% - 18px), rgb(4 6 11 / 0.6) calc(100% - 8px), rgb(4 6 11 / 0.92))`,
 });
 
 const windowsStyle = (windows: CityWindows): React.CSSProperties | null =>
@@ -68,11 +76,8 @@ const siteLine = ({ hours, plan }: { hours: number; plan: number | null }): stri
     : `going up: ${hm(hours)} built, ${hm(hours - plan)} past the plans`;
 };
 
-/** La copia que se pinta: la de verdad (con Tip y clic), el resplandor o el reflejo. */
-type Copy = 'city' | 'bloom' | 'water';
-
-const Facade = ({ url, copy }: { url: string | null; copy: Copy }): React.JSX.Element | null => {
-  const src = useImageSrc(copy === 'bloom' ? null : url, 'covers');
+const Facade = ({ url }: { url: string | null }): React.JSX.Element | null => {
+  const src = useImageSrc(url, 'covers');
   if (!src) return null;
   return (
     <img
@@ -93,39 +98,39 @@ const Lights = ({ windows }: { windows: CityWindows }): React.JSX.Element | null
   ) : null;
 };
 
-const buildingClass = (copy: Copy, rise: boolean): string =>
+/**
+ * Una pieza de la ciudad. Al señalarla sube por encima de sus vecinas: un
+ * edificio, solo hasta lo alto de su fila (`--zh`), para no tapar a los de
+ * delante (el puntero sigue encontrando el que se ve); una obra o una torre,
+ * por encima de todo.
+ */
+const pieceClass = (rise: boolean, lift: 'row' | 'top' | 'none'): string =>
   cn(
-    'absolute rounded-t-[1px]',
-    copy === 'bloom' ? 'bg-transparent' : 'bg-[#1b2436]',
-    copy === 'city'
-      ? 'group/b pointer-events-auto cursor-pointer outline-phosphor outline-offset-1 hover:z-[6000]! hover:outline-1 in-data-[dragging]:pointer-events-none'
-      : 'pointer-events-none',
+    'group/b pointer-events-auto absolute cursor-pointer rounded-t-[1px] bg-[#1b2436] outline-phosphor outline-offset-1 hover:outline-1 in-data-[dragging]:pointer-events-none',
+    lift === 'row' && 'hover:z-(--zh)!',
+    lift === 'top' && 'hover:z-[6000]!',
     rise &&
       'animate-[afterplay-city-rise_.9s_cubic-bezier(.2,.8,.3,1)_backwards] motion-reduce:animate-none',
   );
 
 /**
- * El velo de la distancia y, abajo, el pie: los últimos píxeles de cada pieza
- * se oscurecen hacia el agua, para que la base sea lo más firme del edificio
- * (en el reflejo, igual: arranca oscuro y pegado a la línea del agua).
+ * Al señalar una pieza, el velo se aparta y se ve la carátula. Con fundido
+ * solo en la fila de delante: en las de detrás, un velo animado bajo los
+ * edificios de delante obliga al compositor a separar en capas todo lo que lo
+ * tapa, y con cientos de edificios el recorrido con el ratón da tirones.
  */
-const Veil = ({ veil, copy }: { veil: number; copy: Copy }): React.JSX.Element | null =>
-  copy === 'bloom' ? null : (
-    <>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_1px_0_0_rgb(160_190_255/0.12)] transition-opacity duration-180 group-hover/b:opacity-15 motion-reduce:transition-none"
-        style={veilStyle(veil)}
-      />
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[min(55%,18px)] bg-[linear-gradient(0deg,rgb(4_6_11/0.92),rgb(4_6_11/0.5)_45%,transparent)]"
-      />
-    </>
-  );
+const Veil = ({ veil, fade }: { veil: number; fade: boolean }): React.JSX.Element => (
+  <span
+    aria-hidden
+    className={cn(
+      'pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_1px_0_0_rgb(160_190_255/0.12)] group-hover/b:opacity-15',
+      fade && 'transition-opacity duration-180 motion-reduce:transition-none',
+    )}
+    style={veilStyle(veil)}
+  />
+);
 
 type Pieces = {
-  copy: Copy;
   rise: boolean;
   delay: number;
   handle: TipHandle;
@@ -135,30 +140,20 @@ type Pieces = {
   zoom: number;
 };
 
-/** Un elemento de la ciudad: en la copia de verdad, con su Tip y su clic. */
+/** Un elemento de la ciudad, con su Tip y su clic. */
 const Spot = ({
-  copy,
   handle,
   payload,
   onClick,
   children,
 }: {
-  copy: Copy;
   handle: TipHandle;
   payload: TipPayload;
   onClick: () => void;
   children: React.ReactElement<React.HTMLAttributes<HTMLElement>>;
-}): React.JSX.Element =>
-  copy === 'city' ? (
-    <TooltipPrimitive.Trigger
-      handle={handle}
-      payload={payload}
-      render={children}
-      onClick={onClick}
-    />
-  ) : (
-    children
-  );
+}): React.JSX.Element => (
+  <TooltipPrimitive.Trigger handle={handle} payload={payload} render={children} onClick={onClick} />
+);
 
 const Building = ({
   placed,
@@ -170,10 +165,8 @@ const Building = ({
   pieces: Pieces;
 }): React.JSX.Element => {
   const { building } = placed;
-  const { copy } = pieces;
   return (
     <Spot
-      copy={copy}
       handle={pieces.handle}
       payload={{
         title: building.title,
@@ -188,22 +181,26 @@ const Building = ({
       }}
     >
       <span
-        data-building={copy === 'city' ? building.key : undefined}
+        data-building={building.key}
+        data-row={placed.row}
         className={cn(
-          buildingClass(copy, pieces.rise),
-          building.emulated && copy !== 'bloom' && 'bg-[linear-gradient(90deg,#6b757c,#454e54)]',
+          pieceClass(pieces.rise, placed.row === 0 ? 'row' : 'none'),
+          building.emulated && 'bg-[linear-gradient(90deg,#6b757c,#454e54)]',
         )}
-        style={{
-          left: placed.left,
-          width: placed.width,
-          height: placed.height,
-          bottom: 0,
-          zIndex: placed.z,
-          animationDelay: pieces.rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
-        }}
+        style={
+          {
+            left: placed.left,
+            width: placed.width,
+            height: placed.height,
+            bottom: 0,
+            zIndex: placed.z,
+            '--zh': cityRowTopZ(placed.row),
+            animationDelay: pieces.rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
+          } as React.CSSProperties
+        }
       >
-        {!building.emulated && <Facade url={building.coverUrl} copy={copy} />}
-        <Veil veil={VEIL[building.layer]} copy={copy} />
+        {!building.emulated && placed.facade && <Facade url={building.coverUrl} />}
+        <Veil veil={placed.veil} fade={placed.row === 0} />
         <Lights windows={placed.windows} />
         {building.gold && (
           <span
@@ -263,20 +260,18 @@ const Site = ({
   pieces: Pieces;
 }): React.JSX.Element => {
   const { site } = placed;
-  const { copy } = pieces;
   const plan = placed.planHeight;
   return (
     <Spot
-      copy={copy}
       handle={pieces.handle}
       payload={{ title: site.title, detail: siteLine(site) }}
       onClick={() => pieces.onPick({ kind: 'site', id: site.id })}
     >
       <span
-        data-site={copy === 'city' ? site.id : undefined}
+        data-site={site.id}
         className={cn(
-          buildingClass(copy, pieces.rise),
-          site.lead && copy === 'city' && 'shadow-[0_0_16px_3px_rgb(255_179_71/0.5)]',
+          pieceClass(pieces.rise, 'top'),
+          site.lead && 'shadow-[0_0_16px_3px_rgb(255_179_71/0.5)]',
         )}
         style={{
           left: placed.left,
@@ -287,18 +282,16 @@ const Site = ({
           animationDelay: pieces.rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
         }}
       >
-        <Facade url={site.coverUrl} copy={copy} />
-        <Veil veil={SITE_VEIL} copy={copy} />
-        {copy !== 'bloom' && plan !== null && plan > placed.height && (
+        <Facade url={site.coverUrl} />
+        <Veil veil={SITE_VEIL} fade />
+        {plan !== null && plan > placed.height && (
           <u
             aria-hidden
             className="pointer-events-none absolute -inset-x-0.5 bottom-0 border border-b-0 border-dashed border-bone/65 bg-[repeating-linear-gradient(45deg,rgb(233_228_216/0.12)_0_1px,transparent_1px_5px)]"
             style={{ height: plan }}
           />
         )}
-        {copy !== 'bloom' && site.lead && (
-          <Crane top={placed.top} live={site.live} zoom={pieces.zoom} />
-        )}
+        {site.lead && <Crane top={placed.top} live={site.live} zoom={pieces.zoom} />}
       </span>
     </Spot>
   );
@@ -314,10 +307,8 @@ const Endless = ({
   pieces: Pieces;
 }): React.JSX.Element => {
   const { endless } = placed;
-  const { copy } = pieces;
   return (
     <Spot
-      copy={copy}
       handle={pieces.handle}
       payload={{
         title: endless.title,
@@ -326,9 +317,9 @@ const Endless = ({
       onClick={() => pieces.onPick({ kind: 'endless', id: endless.id })}
     >
       <span
-        data-endless={copy === 'city' ? endless.id : undefined}
+        data-endless={endless.id}
         className={cn(
-          buildingClass(copy, pieces.rise),
+          pieceClass(pieces.rise, 'top'),
           placed.mast &&
             'after:absolute after:bottom-full after:left-1/2 after:h-[15px] after:w-px after:bg-bone/70 after:shadow-[0_-2px_0_1px_var(--color-live)]',
         )}
@@ -341,26 +332,29 @@ const Endless = ({
           animationDelay: pieces.rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
         }}
       >
-        <Facade url={endless.coverUrl} copy={copy} />
-        <Veil veil={ENDLESS_VEIL} copy={copy} />
+        <Facade url={endless.coverUrl} />
+        <Veil veil={ENDLESS_VEIL} fade />
         <Lights windows={placed.windows} />
       </span>
     </Spot>
   );
 };
 
-/** Una copia entera de la ciudad. */
+/** La ciudad de verdad: un nodo (con su Tip y su clic) por pieza. */
 const Skyline = memo(function Skyline({
+  buildings,
   layout,
   pieces,
 }: {
+  /** Los edificios que ya se pintan (llegan por tandas). */
+  buildings: PlacedBuilding[];
   layout: CityLayout;
   pieces: Pieces;
 }): React.JSX.Element {
   const count = layout.buildings.length;
   return (
     <>
-      {layout.buildings.map((placed, index) => (
+      {buildings.map((placed, index) => (
         <Building key={placed.building.key} placed={placed} index={index} pieces={pieces} />
       ))}
       {layout.endless.map((placed, index) => (
@@ -383,6 +377,35 @@ const Skyline = memo(function Skyline({
   );
 });
 
+/** Una copia en lienzo (el resplandor o el agua), redibujada si cambia la ciudad. */
+const Copy = ({
+  layout,
+  width,
+  height,
+  kind,
+  className,
+}: {
+  layout: CityLayout;
+  width: number;
+  height: number;
+  kind: CityCanvasKind;
+  className: string;
+}): React.JSX.Element => {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (canvas.current) drawCity(canvas.current, layout, width, height, kind);
+  }, [layout, width, height, kind]);
+  return (
+    <canvas
+      ref={canvas}
+      aria-hidden
+      data-city-copy={kind}
+      className={className}
+      style={{ width, height }}
+    />
+  );
+};
+
 const CityTip = ({ handle }: { handle: TipHandle }): React.JSX.Element => (
   <TooltipPrimitive.Root handle={handle}>
     {({ payload }) =>
@@ -394,6 +417,31 @@ const CityTip = ({ handle }: { handle: TipHandle }): React.JSX.Element => (
     }
   </TooltipPrimitive.Root>
 );
+
+/**
+ * Los edificios llegan por tandas, de delante atrás, un fotograma cada una:
+ * con cientos, montarlos de golpe bloquearía la ventana más de lo que se nota.
+ */
+const BATCH = 100;
+
+const useBatches = (layout: CityLayout | null): PlacedBuilding[] => {
+  const ordered = useMemo(
+    () => (layout ? [...layout.buildings].sort((a, b) => a.row - b.row) : []),
+    [layout],
+  );
+  const [shown, setShown] = useState(BATCH);
+  useEffect(() => {
+    if (shown >= ordered.length) return;
+    const frame = requestAnimationFrame(() => setShown((value) => value + BATCH));
+    return () => cancelAnimationFrame(frame);
+  }, [shown, ordered.length]);
+  // En el DOM, siempre en orden cronológico (como `layout.buildings`).
+  return useMemo(() => {
+    if (!layout || shown >= ordered.length) return layout?.buildings ?? [];
+    const ready = new Set(ordered.slice(0, shown));
+    return layout.buildings.filter((placed) => ready.has(placed));
+  }, [layout, ordered, shown]);
+};
 
 // La subida es una vez por sesión de la app: al volver a Home, la ciudad ya está.
 let risen = false;
@@ -421,11 +469,12 @@ const CityView = ({
   // La ciudad crece con el cielo: el perfil ocupa una parte parecida a
   // cualquier tamaño de ventana.
   const zoom = cityZoom(sky);
+  const height = Math.max(1, sky);
   const layout = useMemo(
-    () =>
-      city && width > 0 ? layoutCity(city, { width, sky: Math.max(1, sky), start, zoom }) : null,
-    [city, width, sky, start, zoom],
+    () => (city && width > 0 ? layoutCity(city, { width, sky: height, start, zoom }) : null),
+    [city, width, height, start, zoom],
   );
+  const shown = useBatches(layout);
   // De la primera pieza a la última, con un poco de margen.
   const dock = useMemo(() => {
     if (!layout) return null;
@@ -478,21 +527,17 @@ const CityView = ({
   }, [boom]);
 
   const total = layout ? layout.buildings.length + layout.endless.length + layout.sites.length : 0;
-  const pieces = useMemo(() => {
-    const base = {
+  const pieces = useMemo(
+    () => ({
       rise,
       delay: Math.min(6, RISE_SPREAD_MS / Math.max(1, total)),
       handle,
       onPick,
       books,
       zoom,
-    };
-    return {
-      city: { ...base, copy: 'city' as const },
-      bloom: { ...base, copy: 'bloom' as const },
-      water: { ...base, copy: 'water' as const },
-    };
-  }, [rise, total, handle, onPick, books, zoom]);
+    }),
+    [rise, total, handle, onPick, books, zoom],
+  );
 
   if (!layout) return null;
 
@@ -503,23 +548,30 @@ const CityView = ({
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden opacity-60 mix-blend-screen blur-[5px] brightness-170"
       >
-        <Skyline layout={layout} pieces={pieces.bloom} />
+        <Copy
+          layout={layout}
+          width={width}
+          height={height}
+          kind="bloom"
+          className="absolute bottom-0 left-0"
+        />
       </div>
       {/* El agua: la misma ciudad del revés, aplastada y borrosa, tras una ondulación. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]"
       >
-        <div className="absolute inset-x-0 bottom-full h-[240px] origin-bottom scale-y-[-0.82] opacity-62 blur-[2px] brightness-150 saturate-[1.3]">
-          <Skyline layout={layout} pieces={pieces.water} />
+        <div className="absolute bottom-full left-0 origin-bottom scale-y-[-0.82] opacity-62 blur-[2px] brightness-150 saturate-[1.3]">
+          <Copy layout={layout} width={width} height={height} kind="water" className="block" />
         </div>
       </div>
       <div
         data-city
         data-buildings={layout.buildings.length}
+        data-rows={layout.rows}
         className="absolute inset-x-0 top-0 bottom-(--hz) z-1 overflow-hidden"
       >
-        <Skyline layout={layout} pieces={pieces.city} />
+        <Skyline buildings={shown} layout={layout} pieces={pieces} />
         {boom && (
           <i
             key={boom.key}
