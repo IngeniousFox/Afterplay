@@ -1,4 +1,3 @@
-import type { TalkSettings } from '../../../shared/companion';
 import { appCtx } from '../../db/v2/appDb';
 import { getTalkSettings } from '../settings';
 import type { CompanionConnector } from './pipe';
@@ -36,9 +35,4 @@ export async function stopCompanionConnector(): Promise<void> {
   } catch {
     // No llegó a arrancar: no hay nada que cerrar.
   }
-}
-
-/** Tras cambiar el ajuste: apagar Talk cierra el conector en el acto. */
-export function applyTalkSettings(settings: TalkSettings): void {
-  if (!settings.enabled) void stopCompanionConnector();
 }

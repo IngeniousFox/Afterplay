@@ -111,3 +111,112 @@ export function sanitizeTalkSettings(raw: unknown): TalkSettings {
       : TALK_SETTINGS_DEFAULTS.apiModel,
   };
 }
+
+// ── Conversaciones y motores (fase 2) ───────────────────────────────────────
+
+/** Por qué no salió un turno, en palabras que la interfaz traduce. */
+export const TALK_ERROR_REASONS = [
+  'talk_off',
+  'busy',
+  'not_found',
+  'empty',
+  'no_key',
+  'bad_key',
+  'rate_limited',
+  'overloaded',
+  'network',
+  'refused',
+  'too_long',
+  'rejected',
+  'claude_missing',
+  'claude_too_old',
+  'claude_unsupported',
+  'claude_signed_out',
+  'connector_failed',
+  'engine_failed',
+] as const;
+export type TalkErrorReason = (typeof TALK_ERROR_REASONS)[number];
+
+export type TalkUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Solo el motor local lo da (estimación del propio Claude Code). */
+  costUsd: number | null;
+};
+
+type TalkEventBase = { conversationId: string; turnId: string };
+
+/** Lo que va pasando en un turno, en orden. Siempre acaba en done, cancelled o error. */
+export type TalkEvent = TalkEventBase &
+  (
+    | { type: 'started'; engine: TalkEngine }
+    | { type: 'text'; delta: string }
+    | { type: 'tool'; tool: string; summary: string; ok: boolean }
+    | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
+    | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
+    | { type: 'done'; messageId: string; usage: TalkUsage | null }
+    | { type: 'cancelled'; messageId: string | null }
+    | { type: 'error'; reason: TalkErrorReason; message: string }
+  );
+
+export type LocalClaudeState =
+  | { state: 'found'; version: string }
+  | { state: 'missing' }
+  | { state: 'too_old'; version: string; minimum: string }
+  | { state: 'unsupported'; detail: string }
+  | { state: 'signed_out'; version: string };
+
+export type TalkStatus = {
+  enabled: boolean;
+  engine: TalkEngine;
+  apiModel: TalkApiModel;
+  apiKeyPresent: boolean;
+  /** null mientras no se ha mirado (Talk apagado no mira nada). */
+  localClaude: LocalClaudeState | null;
+};
+
+export type TalkConversationSummary = {
+  id: string;
+  title: string;
+  createdAt: Date;
+  lastActivityAt: Date;
+  gameId: string | null;
+  engine: TalkEngine;
+  model: string | null;
+  running: boolean;
+};
+
+export type TalkMessageView = {
+  id: string;
+  position: number;
+  role: TalkMessageRole;
+  text: string;
+  at: Date;
+  toolsUsed: { tool: string; summary: string }[] | null;
+  notesUsed: string[] | null;
+};
+
+export type TalkConversationDetail = {
+  conversation: TalkConversationSummary;
+  messages: TalkMessageView[];
+};
+
+export type StartTurnRequest = {
+  /** null = conversación nueva. */
+  conversationId: string | null;
+  text: string;
+  /** Solo al empezar una conversación: el juego del que trata. */
+  gameId?: string | null;
+};
+
+export type StartTurnResult =
+  | { ok: true; conversationId: string; turnId: string }
+  | { ok: false; reason: TalkErrorReason; message: string };
+
+/** El tope de un mensaje del jugador. */
+export const TALK_MESSAGE_MAX = 8_000;
+
+/** Lo que contesta una petición de Talk que no se puede atender (Talk apagado…). */
+export type TalkRefusal = { ok: false; reason: TalkErrorReason; message: string };

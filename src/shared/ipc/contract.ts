@@ -8,7 +8,18 @@ import type { StatsInsights } from '../domain/statsInsights';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
-import { TALK_API_MODELS, TALK_ENGINES, type TalkSettings } from '../companion';
+import {
+  TALK_API_MODELS,
+  TALK_ENGINES,
+  TALK_MESSAGE_MAX,
+  type StartTurnResult,
+  type TalkConversationDetail,
+  type TalkConversationSummary,
+  type TalkEvent,
+  type TalkRefusal,
+  type TalkSettings,
+  type TalkStatus,
+} from '../companion';
 import type { PlayerDnaState } from '../playerDna';
 import {
   UPCOMING_PLATFORMS,
@@ -435,6 +446,31 @@ export const contract = {
   // ── ask your library (paleta de Ctrl K) ──────────────────────────────────
   'askLibrary:status': invoke(none, type<AskLibraryAvailability>()),
   'askLibrary:interpret': invoke(z.tuple([askLibraryRequestSchema]), type<AskLibraryResult>()),
+  // El compañero Talk (§15.10). Todo menos `status` se rechaza con Talk
+  // apagado; los turnos avisan de lo que pasa por `talk:event`.
+  'talk:status': invoke(none, type<TalkStatus>()),
+  'talk:listConversations': invoke(
+    z.tuple([z.number().int().min(1).max(200).optional()]),
+    type<TalkConversationSummary[] | TalkRefusal>(),
+  ),
+  'talk:getConversation': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<TalkConversationDetail | null | TalkRefusal>(),
+  ),
+  'talk:startTurn': invoke(
+    z.tuple([
+      z
+        .object({
+          conversationId: z.string().min(1).max(64).nullable(),
+          text: z.string().max(TALK_MESSAGE_MAX),
+          gameId: z.string().min(1).max(64).nullable().optional(),
+        })
+        .strict(),
+    ]),
+    type<StartTurnResult>(),
+  ),
+  'talk:cancel': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
+  'talk:event': event(type<TalkEvent>()),
 } as const;
 
 export type Contract = typeof contract;

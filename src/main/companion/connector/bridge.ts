@@ -1,5 +1,5 @@
-import { HANDSHAKE_PREFIX, type CompanionConnector } from './pipe';
-import { CONNECTOR_NAME } from './server';
+import { CONNECTOR_NAME, HANDSHAKE_PREFIX } from './constants';
+import type { CompanionConnector } from './pipe';
 
 // El puente de stdio del conector: lo que Claude Code arranca como servidor
 // MCP «stdio» (fase 2). No abre la base ni sabe nada de Afterplay: se conecta

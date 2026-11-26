@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+import {
+  TALK_MESSAGE_MAX,
+  type LocalClaudeState,
+  type StartTurnRequest,
+  type StartTurnResult,
+  type TalkConversationDetail,
+  type TalkConversationSummary,
+  type TalkEvent,
+  type TalkRefusal,
+  type TalkSettings,
+  type TalkStatus,
+} from '../../shared/companion';
+import type { QueryContext } from '../db/v2/queries/common/context';
+import {
+  appendMessage,
+  countMessages,
+  createConversation,
+  getConversation,
+  listConversations,
+  updateConversationEngine,
+  type TalkConversation,
+} from '../db/v2/queries/companion';
+import { getGameById } from '../db/v2/queries/library';
+import { dayKey } from './tools/shape';
+import { TurnCancelled, TurnError, type CompanionEngine, type EngineEvent } from './engine/types';
+
+// EL SERVICIO DE CONVERSACIONES (§15.10): la única puerta entre la interfaz y
+// los dos motores. Guarda los mensajes en las tablas locales, reparte los
+// eventos, permite un solo turno a la vez por conversación y cancela. Con Talk
+// apagado no hace NADA: rechaza todo y mata lo que estuviera en marcha.
+
+export interface TalkServiceOptions {
+  readonly ctx: () => QueryContext;
+  readonly settings: () => TalkSettings;
+  readonly engines: {
+    readonly 'api-key': CompanionEngine;
+    readonly 'local-claude': CompanionEngine;
+  };
+  readonly emit: (event: TalkEvent) => void;
+  readonly apiKeyPresent: () => boolean;
+  readonly localClaude: () => Promise<LocalClaudeState>;
+  /** Al apagar Talk o salir: parar el conector local. */
+  readonly stopConnector?: () => Promise<void>;
+}
+
+const TALK_OFF: TalkRefusal = {
+  ok: false,
+  reason: 'talk_off',
+  message: 'Talk is turned off on this PC.',
+};
+
+const TITLE_MAX = 60;
+
+/** El título de una conversación: su primer mensaje, en una línea y corto. Sin modelo. */
+export function titleFrom(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line.length <= TITLE_MAX) return line || 'New talk';
+  const cut = line.slice(0, TITLE_MAX - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+interface Running {
+  readonly turnId: string;
+  readonly controller: AbortController;
+  readonly done: Promise<void>;
+}
+
+export interface TalkService {
+  status(): Promise<TalkStatus>;
+  listConversations(limit?: number): TalkConversationSummary[] | TalkRefusal;
+  getConversation(id: string): TalkConversationDetail | null | TalkRefusal;
+  startTurn(request: StartTurnRequest): StartTurnResult;
+  cancel(conversationId: string): boolean;
+  /** Talk se apagó o la app se cierra: cancela todo y para el conector. */
+  shutdown(): Promise<void>;
+  /** Espera a que termine el turno en marcha de una conversación (tests). */
+  idle(conversationId: string): Promise<void>;
+}
+
+export function createTalkService(options: TalkServiceOptions): TalkService {
+  const running = new Map<string, Running>();
+
+  const summary = (conversation: TalkConversation): TalkConversationSummary => ({
+    id: conversation.id,
+    title: conversation.title,
+    createdAt: conversation.createdAt,
+    lastActivityAt: conversation.lastActivityAt,
+    gameId: conversation.gameId,
+    engine: conversation.engine,
+    model: conversation.model,
+    running: running.has(conversation.id),
+  });
+
+  const enabled = (): boolean => options.settings().enabled;
+
+  const runTurn = async (
+    conversation: TalkConversation,
+    turnId: string,
+    text: string,
+    controller: AbortController,
+  ): Promise<void> => {
+    const ctx = options.ctx();
+    const settings = options.settings();
+    const engine = options.engines[settings.engine];
+    const send = (event: EngineEvent): void => {
+      if (controller.signal.aborted && event.type === 'text') return;
+      options.emit({ ...event, conversationId: conversation.id, turnId } as TalkEvent);
+    };
+    const detail = getConversation(ctx, conversation.id);
+    const history = detail ? detail.messages : [];
+    appendMessage(ctx, conversation.id, { role: 'user', text });
+    const game = conversation.gameId ? getGameById(ctx, conversation.gameId) : null;
+    send({ type: 'started', engine: engine.kind });
+
+    const saveAssistant = (
+      reply: string,
+      toolsUsed: Parameters<typeof appendMessage>[2]['toolsUsed'],
+      notesUsed: readonly string[],
+    ): string | null => {
+      if (reply.trim() === '' && (toolsUsed?.length ?? 0) === 0) return null;
+      return (
+        appendMessage(ctx, conversation.id, {
+          role: 'assistant',
+          text: reply,
+          toolsUsed,
+          notesUsed,
+        })?.id ?? null
+      );
+    };
+
+    try {
+      const output = await engine.runTurn({
+        conversation,
+        history,
+        userText: text,
+        game: game ? { id: game.id, title: game.title } : null,
+        today: dayKey(ctx.now()),
+        signal: controller.signal,
+        emit: send,
+      });
+      const messageId = saveAssistant(output.text, output.toolsUsed, output.notesUsed);
+      updateConversationEngine(ctx, conversation.id, {
+        engine: engine.kind,
+        model: output.model,
+        ...(output.cliSessionId
+          ? { cliSession: { id: output.cliSessionId, seen: countMessages(ctx, conversation.id) } }
+          : {}),
+      });
+      send({ type: 'done', messageId: messageId ?? '', usage: output.usage });
+    } catch (error) {
+      if (error instanceof TurnCancelled) {
+        const messageId = saveAssistant(error.partialText, [], []);
+        send({ type: 'cancelled', messageId });
+        return;
+      }
+      const failure =
+        error instanceof TurnError
+          ? error
+          : new TurnError('engine_failed', 'The talk failed unexpectedly.');
+      if (!(error instanceof TurnError)) console.warn('[companion] el turno falló:', error);
+      saveAssistant(failure.partialText, [], []);
+      send({ type: 'error', reason: failure.reason, message: failure.message });
+    }
+  };
+
+  return {
+    async status() {
+      const settings = options.settings();
+      return {
+        enabled: settings.enabled,
+        engine: settings.engine,
+        apiModel: settings.apiModel,
+        apiKeyPresent: options.apiKeyPresent(),
+        // Con Talk apagado no se lanza ni `claude --version`.
+        localClaude: settings.enabled ? await options.localClaude() : null,
+      };
+    },
+
+    listConversations(limit = 50) {
+      if (!enabled()) return TALK_OFF;
+      return listConversations(options.ctx(), limit).map(summary);
+    },
+
+    getConversation(id) {
+      if (!enabled()) return TALK_OFF;
+      const found = getConversation(options.ctx(), id);
+      if (!found) return null;
+      return {
+        conversation: summary(found.conversation),
+        messages: found.messages.map((m) => ({
+          id: m.id,
+          position: m.position,
+          role: m.role,
+          text: m.text,
+          at: m.at,
+          toolsUsed: m.toolsUsed,
+          notesUsed: m.notesUsed,
+        })),
+      };
+    },
+
+    startTurn(request) {
+      if (!enabled()) return TALK_OFF;
+      const text = request.text.trim();
+      if (text === '') return { ok: false, reason: 'empty', message: 'Say something first.' };
+      if (text.length > TALK_MESSAGE_MAX) {
+        return { ok: false, reason: 'too_long', message: 'That message is too long.' };
+      }
+      const ctx = options.ctx();
+      let conversation: TalkConversation;
+      if (request.conversationId) {
+        const found = getConversation(ctx, request.conversationId);
+        if (!found)
+          return { ok: false, reason: 'not_found', message: 'That talk no longer exists.' };
+        if (running.has(found.conversation.id)) {
+          return { ok: false, reason: 'busy', message: 'Wait for the answer before saying more.' };
+        }
+        conversation = found.conversation;
+      } else {
+        const settings = options.settings();
+        const gameId = request.gameId && getGameById(ctx, request.gameId) ? request.gameId : null;
+        conversation = createConversation(ctx, {
+          title: titleFrom(text),
+          engine: settings.engine,
+          model: settings.engine === 'api-key' ? settings.apiModel : null,
+          gameId,
+        });
+      }
+      const turnId = randomUUID();
+      const controller = new AbortController();
+      const done = runTurn(conversation, turnId, text, controller)
+        .catch((error: unknown) => {
+          // Solo llega aquí un fallo de la base al guardar: el turno se da por perdido.
+          console.warn('[companion] no se pudo guardar el turno:', error);
+          options.emit({
+            type: 'error',
+            conversationId: conversation.id,
+            turnId,
+            reason: 'engine_failed',
+            message: 'The talk could not be saved.',
+          });
+        })
+        .finally(() => {
+          if (running.get(conversation.id)?.turnId === turnId) running.delete(conversation.id);
+        });
+      running.set(conversation.id, { turnId, controller, done });
+      return { ok: true, conversationId: conversation.id, turnId };
+    },
+
+    cancel(conversationId) {
+      const turn = running.get(conversationId);
+      if (!turn) return false;
+      turn.controller.abort();
+      return true;
+    },
+
+    async shutdown() {
+      const turns = [...running.values()];
+      for (const turn of turns) turn.controller.abort();
+      await Promise.allSettled(turns.map((turn) => turn.done));
+      await options.stopConnector?.();
+    },
+
+    async idle(conversationId) {
+      await running.get(conversationId)?.done;
+    },
+  };
+}

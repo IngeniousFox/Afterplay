@@ -10,7 +10,7 @@ import {
 } from '../config/credentials';
 import { getConfigValue, setConfigValue } from '../config/store';
 import { getTalkSettings, setTalkSettings } from '../companion/settings';
-import { applyTalkSettings } from '../companion/connector/manager';
+import { shutdownTalk } from '../companion/talkApp';
 import { clampLibraryCoverSize } from '../../shared/libraryCoverSize';
 import { invalidateCredentialClients } from '../config/credentialsInvalidate';
 import { appCtx } from '../db/v2/appDb';
@@ -131,7 +131,8 @@ export const registerSettingsHandlers = (): void => {
 
   handle('settings:setTalk', (_event, patch) => {
     const next = setTalkSettings(patch);
-    applyTalkSettings(next);
+    // Apagado: se cortan los turnos en marcha (y su Claude Code) y se para el conector.
+    if (!next.enabled) void shutdownTalk();
     return next;
   });
 

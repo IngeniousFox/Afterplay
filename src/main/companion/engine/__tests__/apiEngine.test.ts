@@ -1,0 +1,460 @@
+// QUÉ BLINDA: el motor de la clave de API de punta a punta, contra un cliente
+// de Anthropic FALSO (ninguna llamada sale a la red ni a ningún modelo): un
+// turno con dos herramientas en paralelo y una nota escrita, la forma exacta
+// de la petición (modelo, pensamiento, esfuerzo, herramientas estrictas, caché,
+// historial), cada `stop_reason`, cada error tipado del SDK, la cancelación a
+// mitad y Talk apagado. Datos inventados.
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import Anthropic from '@anthropic-ai/sdk';
+import {
+  TALK_SETTINGS_DEFAULTS,
+  type TalkEvent,
+  type TalkSettings,
+} from '../../../../shared/companion';
+import { getConversation, listNotes } from '../../../db/v2/queries/companion';
+import {
+  openQueryDb,
+  seedGame,
+  type QueryFixture,
+} from '../../../db/v2/queries/common/__tests__/fixtures';
+import { createTalkService, titleFrom, type TalkService } from '../../service';
+import { API_EFFORT, createApiEngine, type StreamMessage } from '../apiEngine';
+import type { CompanionEngine } from '../types';
+
+type Params = Anthropic.MessageCreateParamsNonStreaming;
+
+const message = (
+  content: unknown[],
+  stopReason: Anthropic.Message['stop_reason'],
+): Anthropic.Message =>
+  ({
+    id: 'msg_test',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-opus-5-5',
+    content,
+    stop_reason: stopReason,
+    stop_sequence: null,
+    stop_details: null,
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_input_tokens: 3,
+      cache_creation_input_tokens: 2,
+    },
+  }) as unknown as Anthropic.Message;
+
+const text = (value: string): unknown => ({ type: 'text', text: value, citations: null });
+const thinking = (): unknown => ({ type: 'thinking', thinking: '', signature: 'sig' });
+const toolUse = (id: string, name: string, input: unknown): unknown => ({
+  type: 'tool_use',
+  id,
+  name,
+  input,
+});
+
+/** Un cliente falso: cada llamada contesta con lo siguiente del guion. */
+type Step = Anthropic.Message | Error | ((signal: AbortSignal) => Promise<Anthropic.Message>);
+
+function fakeStream(steps: Step[]): { calls: Params[]; streamFor: () => StreamMessage } {
+  const calls: Params[] = [];
+  return {
+    calls,
+    streamFor:
+      () =>
+      async (params, { signal, onText }) => {
+        // Copia: el motor sigue añadiendo mensajes al mismo array.
+        calls.push(structuredClone(params));
+        const step = steps.shift();
+        if (!step) throw new Error('el guion se acabó');
+        if (step instanceof Error) throw step;
+        const response = typeof step === 'function' ? await step(signal) : step;
+        for (const block of response.content) {
+          if (block.type === 'text') {
+            for (const piece of block.text.match(/.{1,8}/g) ?? []) onText(piece);
+          }
+        }
+        return response;
+      },
+  };
+}
+
+let fx: QueryFixture;
+let settings: TalkSettings;
+let events: TalkEvent[];
+let apiKey: string | undefined;
+
+beforeEach(() => {
+  fx = openQueryDb();
+  settings = { ...TALK_SETTINGS_DEFAULTS, enabled: true, engine: 'api-key' };
+  events = [];
+  apiKey = 'test-key-not-real';
+});
+afterEach(() => fx.close());
+
+function service(steps: Step[]): { talk: TalkService; calls: Params[] } {
+  const fake = fakeStream(steps);
+  const unused: CompanionEngine = {
+    kind: 'local-claude',
+    runTurn: () => Promise.reject(new Error('no se usa')),
+  };
+  const talk = createTalkService({
+    ctx: () => fx.ctx,
+    settings: () => settings,
+    emit: (event) => events.push(event),
+    apiKeyPresent: () => Boolean(apiKey),
+    localClaude: async () => ({ state: 'missing' }),
+    engines: {
+      'api-key': createApiEngine({
+        ctx: () => fx.ctx,
+        getApiKey: () => apiKey,
+        getModel: () => settings.apiModel,
+        streamFor: fake.streamFor,
+      }),
+      'local-claude': unused,
+    },
+  });
+  return { talk, calls: fake.calls };
+}
+
+async function turn(
+  talk: TalkService,
+  textIn: string,
+  conversationId: string | null = null,
+  gameId?: string,
+): Promise<string> {
+  const started = talk.startTurn({ conversationId, text: textIn, gameId });
+  assert.ok(started.ok, JSON.stringify(started));
+  await talk.idle(started.conversationId);
+  return started.conversationId;
+}
+
+const types = (): string[] => events.map((e) => e.type);
+const last = (): TalkEvent => events[events.length - 1]!;
+
+describe('motor de API: un turno entero', () => {
+  it('dos herramientas en paralelo, una nota escrita, respuesta y todo guardado', async () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
+    const { talk, calls } = service([
+      message(
+        [
+          thinking(),
+          text('Let me look.'),
+          toolUse('t1', 'search_library', {
+            query: 'lantern',
+            status: null,
+            genre: null,
+            sort: 'hours',
+            limit: 5,
+          }),
+          toolUse('t2', 'add_note', {
+            section: 'pulls_you_in',
+            text: 'Likes lantern-lit games.',
+            origin: 'talk',
+            originDetail: null,
+          }),
+        ],
+        'tool_use',
+      ),
+      message([thinking(), text('You played it a lot. I noted that.')], 'end_turn'),
+    ]);
+
+    const conversationId = await turn(talk, 'Do I like lantern games?', null, gameId);
+
+    assert.deepEqual(types(), [
+      'started',
+      'text',
+      'text',
+      'tool',
+      'tool',
+      'note',
+      'text',
+      'text',
+      'text',
+      'text',
+      'text',
+      'done',
+    ]);
+    const [note] = listNotes(fx.ctx);
+    assert.equal(note?.text, 'Likes lantern-lit games.');
+    assert.deepEqual(
+      events.filter((e) => e.type === 'note'),
+      [
+        {
+          type: 'note',
+          kind: 'added',
+          noteId: note!.id,
+          conversationId,
+          turnId: events[0]!.turnId,
+        },
+      ],
+    );
+
+    // Las dos respuestas de herramienta vuelven JUNTAS en un solo mensaje, y
+    // la respuesta del modelo (con su bloque de pensamiento) se devuelve entera.
+    const second = calls[1]!;
+    const assistant = second.messages[second.messages.length - 2]!;
+    assert.equal(assistant.role, 'assistant');
+    assert.equal((assistant.content as { type: string }[])[0]!.type, 'thinking');
+    const results = second.messages[second.messages.length - 1]!;
+    assert.equal(results.role, 'user');
+    assert.deepEqual(
+      (results.content as Anthropic.ToolResultBlockParam[]).map((r) => [
+        r.type,
+        r.tool_use_id,
+        r.is_error,
+      ]),
+      [
+        ['tool_result', 't1', undefined],
+        ['tool_result', 't2', undefined],
+      ],
+    );
+
+    // Guardado: el mensaje del jugador y la respuesta con lo consultado.
+    const saved = getConversation(fx.ctx, conversationId)!;
+    assert.equal(saved.conversation.title, 'Do I like lantern games?');
+    assert.equal(saved.conversation.gameId, gameId);
+    assert.deepEqual(
+      saved.messages.map((m) => [m.role, m.text]),
+      [
+        ['user', 'Do I like lantern games?'],
+        ['assistant', 'Let me look.\n\nYou played it a lot. I noted that.'],
+      ],
+    );
+    assert.deepEqual(saved.messages[1]!.toolsUsed, [
+      { tool: 'search_library', summary: 'Searched the library for "lantern"' },
+      { tool: 'add_note', summary: 'Wrote a note' },
+    ]);
+    assert.deepEqual(saved.messages[1]!.notesUsed, [note!.id]);
+    // Nada de la respuesta cruda de las herramientas en lo guardado.
+    assert.doesNotMatch(JSON.stringify(saved.messages), /"games":/);
+
+    const done = last();
+    assert.equal(done.type, 'done');
+    assert.deepEqual(done.type === 'done' ? done.usage : null, {
+      inputTokens: 20,
+      outputTokens: 10,
+      cacheReadTokens: 6,
+      cacheWriteTokens: 4,
+      costUsd: null,
+    });
+  });
+
+  it('la petición: modelo del ajuste, pensamiento adaptativo, esfuerzo, herramientas estrictas y caché', async () => {
+    for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5'] as const) {
+      settings = { ...settings, apiModel: model };
+      const { talk, calls } = service([message([text('Hi.')], 'end_turn')]);
+      await turn(talk, 'hello');
+      const params = calls[0]!;
+      assert.equal(params.model, model);
+      assert.deepEqual(params.thinking, { type: 'adaptive' });
+      assert.equal(params.output_config?.effort, API_EFFORT[model]);
+      assert.deepEqual(params.tool_choice, { type: 'auto' }, 'nunca forzada');
+      assert.equal('temperature' in params, false, 'sin muestreo');
+      const tools = params.tools as Anthropic.Tool[];
+      assert.equal(tools.length, 14);
+      for (const tool of tools) {
+        assert.equal(tool.strict, true, tool.name);
+        const schema = tool.input_schema as Record<string, unknown>;
+        assert.equal(schema.additionalProperties, false, tool.name);
+        assert.deepEqual(schema.required, Object.keys(schema.properties as object), tool.name);
+        assert.doesNotMatch(
+          JSON.stringify(schema),
+          /minLength|maxLength|"minimum"|"maximum"|"pattern"/,
+          tool.name,
+        );
+      }
+      assert.deepEqual(tools[tools.length - 1]!.cache_control, { type: 'ephemeral' });
+      assert.equal(tools[0]!.cache_control, undefined);
+      const system = params.system as Anthropic.TextBlockParam[];
+      assert.equal(system.length, 2);
+      assert.ok(system.every((block) => block.cache_control?.type === 'ephemeral'));
+      assert.match(system[1]!.text, /notebook about this player is empty/);
+      assert.doesNotMatch(system[0]!.text, /\d{4}-\d{2}-\d{2}/, 'la fecha va después del prefijo');
+    }
+  });
+
+  it('el segundo turno manda el historial de las tablas y el cuaderno nuevo en el prefijo', async () => {
+    const { talk, calls } = service([
+      message(
+        [
+          toolUse('t1', 'add_note', {
+            section: 'wears_you_out',
+            text: 'Long intros.',
+            origin: 'talk',
+            originDetail: null,
+          }),
+        ],
+        'tool_use',
+      ),
+      message([text('Noted.')], 'end_turn'),
+      message([text('Sure.')], 'end_turn'),
+    ]);
+    const id = await turn(talk, 'I hate long intros');
+    await turn(talk, 'What did I say?', id);
+    const third = calls[2]!;
+    assert.deepEqual(third.messages.slice(0, 2), [
+      { role: 'user', content: 'I hate long intros' },
+      { role: 'assistant', content: 'Noted.' },
+    ]);
+    const current = third.messages[2]!.content as Anthropic.TextBlockParam[];
+    assert.match(current[0]!.text, /^Today is \d{4}-\d{2}-\d{2}\./);
+    assert.equal(current[1]!.text, 'What did I say?');
+    assert.match(
+      (third.system as Anthropic.TextBlockParam[])[1]!.text,
+      /\[wears_you_out\] Long intros\./,
+    );
+  });
+
+  it('pause_turn sigue con la misma respuesta; refusal y max_tokens paran sin ejecutar herramientas', async () => {
+    const paused = service([
+      message([thinking(), text('Working')], 'pause_turn'),
+      message([text(' done.')], 'end_turn'),
+    ]);
+    await turn(paused.talk, 'go');
+    assert.equal(paused.calls.length, 2);
+    assert.equal(
+      paused.calls[1]!.messages[paused.calls[1]!.messages.length - 1]!.role,
+      'assistant',
+    );
+    assert.equal(last().type, 'done');
+
+    events = [];
+    const refused = service([message([text('No.')], 'refusal')]);
+    await turn(refused.talk, 'x');
+    assert.deepEqual(
+      {
+        type: last().type,
+        reason: last().type === 'error' ? (last() as { reason: string }).reason : null,
+      },
+      { type: 'error', reason: 'refused' },
+    );
+
+    events = [];
+    const cut = service([
+      message(
+        [
+          toolUse('t1', 'add_note', {
+            section: 'pulls_you_in',
+            text: 'cut',
+            origin: 'talk',
+            originDetail: null,
+          }),
+        ],
+        'max_tokens',
+      ),
+    ]);
+    await turn(cut.talk, 'y');
+    assert.equal(last().type, 'error');
+    assert.equal(listNotes(fx.ctx).length, 0, 'una herramienta cortada no se ejecuta');
+  });
+});
+
+describe('motor de API: errores con motivo', () => {
+  const cases: [string, Error, string][] = [
+    [
+      'clave rechazada',
+      new Anthropic.AuthenticationError(401, undefined, 'bad', new Headers()),
+      'bad_key',
+    ],
+    [
+      'sin permiso',
+      new Anthropic.PermissionDeniedError(403, undefined, 'no', new Headers()),
+      'bad_key',
+    ],
+    ['límite', new Anthropic.RateLimitError(429, undefined, 'slow', new Headers()), 'rate_limited'],
+    [
+      'saturada',
+      Anthropic.APIError.generate(529, undefined, 'overloaded', new Headers()),
+      'overloaded',
+    ],
+    ['red', new Anthropic.APIConnectionError({ message: 'offline' }), 'network'],
+    ['rechazo', new Anthropic.BadRequestError(400, undefined, 'bad', new Headers()), 'rejected'],
+    ['otra cosa', new Error('boom'), 'engine_failed'],
+  ];
+  for (const [name, error, reason] of cases) {
+    it(name, async () => {
+      const { talk } = service([error]);
+      const id = await turn(talk, 'hi');
+      const end = last();
+      assert.equal(end.type, 'error');
+      assert.equal(end.type === 'error' ? end.reason : null, reason);
+      // El mensaje del jugador queda guardado aunque falle.
+      assert.equal(getConversation(fx.ctx, id)!.messages.length, 1);
+    });
+  }
+
+  it('sin clave no llama a nadie', async () => {
+    apiKey = undefined;
+    const { talk, calls } = service([]);
+    await turn(talk, 'hi');
+    assert.equal(calls.length, 0);
+    assert.equal(
+      last().type === 'error' ? last().type && (last() as { reason: string }).reason : null,
+      'no_key',
+    );
+  });
+});
+
+describe('cancelar y Talk apagado', () => {
+  const hanging = (): Step => (signal) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Anthropic.APIUserAbortError()));
+    });
+
+  it('cancelar a mitad corta la petición, guarda lo dicho y avisa', async () => {
+    const { talk } = service([
+      message([text('First part.'), toolUse('t1', 'plan', { limit: 5 })], 'tool_use'),
+      hanging(),
+    ]);
+    const started = talk.startTurn({ conversationId: null, text: 'go' });
+    assert.ok(started.ok);
+    while (!events.some((e) => e.type === 'tool')) await new Promise((r) => setTimeout(r, 1));
+    assert.equal(
+      talk.startTurn({ conversationId: started.conversationId, text: 'more' }).ok,
+      false,
+      'un turno a la vez',
+    );
+    assert.equal(talk.cancel(started.conversationId), true);
+    await talk.idle(started.conversationId);
+    assert.equal(last().type, 'cancelled');
+    const saved = getConversation(fx.ctx, started.conversationId)!;
+    assert.deepEqual(
+      saved.messages.map((m) => m.text),
+      ['go', 'First part.'],
+    );
+  });
+
+  it('con Talk apagado se rechaza todo, y apagarlo mata el turno en marcha', async () => {
+    const { talk } = service([hanging()]);
+    const started = talk.startTurn({ conversationId: null, text: 'go' });
+    assert.ok(started.ok);
+    settings = { ...settings, enabled: false };
+    await talk.shutdown();
+    assert.equal(last().type, 'cancelled');
+    for (const refusal of [
+      talk.startTurn({ conversationId: null, text: 'again' }),
+      talk.listConversations(),
+      talk.getConversation(started.conversationId),
+    ]) {
+      assert.deepEqual(refusal, {
+        ok: false,
+        reason: 'talk_off',
+        message: 'Talk is turned off on this PC.',
+      });
+    }
+    const status = await talk.status();
+    assert.equal(status.enabled, false);
+    assert.equal(status.localClaude, null, 'apagado no mira ni el Claude Code local');
+  });
+});
+
+describe('títulos', () => {
+  it('salen del primer mensaje, en una línea y cortos', () => {
+    assert.equal(titleFrom('  What should\nI play   next? '), 'What should I play next?');
+    const long = titleFrom('word '.repeat(40));
+    assert.ok(long.length <= 60);
+    assert.ok(long.endsWith('…'));
+  });
+});

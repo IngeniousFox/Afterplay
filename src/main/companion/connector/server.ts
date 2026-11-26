@@ -2,6 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import { listCompanionTools, runCompanionTool } from '../tools/registry';
+import { CONNECTOR_NAME, CONNECTOR_VERSION } from './constants';
 
 // El servidor MCP del compañero (AFTERPLAY-2.0.md §15.10). Expone EXACTAMENTE
 // el registro de herramientas (`tools/registry.ts`) y nada más: ni recursos,
@@ -14,8 +15,7 @@ import { listCompanionTools, runCompanionTool } from '../tools/registry';
 // sync como cualquier otra. Al Claude Code que lance la fase 2 le llega por
 // un puente de stdio (`bridge.ts`) que solo copia bytes.
 
-export const CONNECTOR_NAME = 'afterplay';
-export const CONNECTOR_VERSION = '1.0.0';
+export { CONNECTOR_NAME, CONNECTOR_VERSION };
 
 export interface CompanionServerOptions {
   /** El contexto de consultas de la app (o el de un test). */

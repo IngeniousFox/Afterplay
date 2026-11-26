@@ -1,0 +1,355 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LocalClaudeState, TalkUsage } from '../../../shared/companion';
+import type { ConnectorLaunchSpec } from '../connector/bridge';
+import { buildClaudeArgs, childEnv, parseCliLine, type ClaudeCli, type CliLine } from './claudeCli';
+import { TurnRecorder } from './recorder';
+import { COMPANION_SYSTEM_PROMPT, turnContext } from './systemPrompt';
+import {
+  TurnCancelled,
+  TurnError,
+  type CompanionEngine,
+  type TurnInput,
+  type TurnOutput,
+} from './types';
+
+// EL MOTOR DEL CLAUDE CODE DE ESTE PC (§15.10). Afterplay lanza el Claude Code
+// que el jugador ya tiene instalado y con su sesión iniciada, sin modificarlo,
+// en modo `-p` con salida stream-json, y pinta lo que va diciendo. Sus únicas
+// herramientas son las del conector de Afterplay (fase 1); todas las propias
+// (shell, ficheros, web) quedan fuera (`buildClaudeArgs`).
+//
+// La conversación sigue con la sesión del propio CLI: el primer turno la abre
+// con `--session-id` y los siguientes la retoman con `--resume`. Los mensajes
+// que esa sesión no ha visto (turnos hablados con el motor de API) se le
+// repiten como contexto al principio del mensaje.
+//
+// Cada turno escribe en una carpeta temporal privada la configuración MCP (con
+// el secreto del conector) y el system prompt, y trabaja en una subcarpeta
+// vacía: ni CLAUDE.md ni `.mcp.json` de ningún proyecto. Todo se borra al
+// terminar.
+
+export const LOCAL_MAX_TURNS = 12;
+
+export interface LocalEngineOptions {
+  readonly detect: () => Promise<{ state: LocalClaudeState; cli: ClaudeCli | null }>;
+  /** Arranca (si hace falta) el conector y dice cómo lanzar su puente; null si no pudo. */
+  readonly launchSpec: () => Promise<ConnectorLaunchSpec | null>;
+  readonly env?: () => NodeJS.ProcessEnv;
+  readonly tempRoot?: () => string;
+}
+
+const errorForState = (state: LocalClaudeState): TurnError => {
+  switch (state.state) {
+    case 'missing':
+      return new TurnError('claude_missing', 'Claude Code is not installed on this PC.');
+    case 'too_old':
+      return new TurnError(
+        'claude_too_old',
+        `Claude Code ${state.version} is too old; Afterplay needs ${state.minimum} or later.`,
+      );
+    case 'signed_out':
+      return new TurnError('claude_signed_out', 'Claude Code on this PC is not signed in.');
+    case 'unsupported':
+      return new TurnError('claude_unsupported', state.detail);
+    default:
+      return new TurnError('engine_failed', 'Claude Code is not available.');
+  }
+};
+
+const RETRY_REASONS: Record<string, TurnError['reason']> = {
+  authentication_failed: 'claude_signed_out',
+  oauth_org_not_allowed: 'claude_signed_out',
+  rate_limit: 'rate_limited',
+  overloaded: 'overloaded',
+  server_error: 'overloaded',
+  max_output_tokens: 'too_long',
+};
+
+/** El texto de un `tool_result` (texto o lista de bloques de texto). */
+const resultText = (content: unknown): string => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((block) =>
+      typeof block === 'object' && block !== null && (block as CliLine).type === 'text'
+        ? String((block as CliLine).text ?? '')
+        : '',
+    )
+    .join('');
+};
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const contentOf = (line: CliLine): CliLine[] => {
+  const message = line.message as CliLine | undefined;
+  const content = message?.content;
+  return Array.isArray(content) ? (content as CliLine[]) : [];
+};
+
+/** Lo que el CLI no ha visto todavía, repetido como contexto. */
+export function unseenPreamble(input: TurnInput): string {
+  const seen = input.conversation.cliSessionId ? (input.conversation.cliSessionSeen ?? 0) : 0;
+  const unseen = input.history.slice(seen).filter((m) => m.text.trim() !== '');
+  if (unseen.length === 0) return '';
+  const lines = unseen.map((m) => `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}`);
+  return `Earlier in this talk:\n${lines.join('\n\n')}\n\n`;
+}
+
+export function createLocalEngine(options: LocalEngineOptions): CompanionEngine {
+  return {
+    kind: 'local-claude',
+    async runTurn(input: TurnInput): Promise<TurnOutput> {
+      const detected = await options.detect();
+      if (!detected.cli) throw errorForState(detected.state);
+      const cli = detected.cli;
+      if (input.signal.aborted) throw new TurnCancelled();
+      const spec = await options.launchSpec();
+      if (!spec)
+        throw new TurnError(
+          'connector_failed',
+          'Afterplay could not start its tools for Claude Code.',
+        );
+
+      const root = mkdtempSync(join(options.tempRoot?.() ?? tmpdir(), 'afterplay-talk-'));
+      try {
+        const work = join(root, 'work');
+        mkdirSync(work);
+        const mcpConfigPath = join(root, 'mcp.json');
+        const systemPromptPath = join(root, 'system-prompt.txt');
+        writeFileSync(
+          mcpConfigPath,
+          JSON.stringify({
+            mcpServers: { [spec.name]: { command: spec.command, args: spec.args, env: spec.env } },
+          }),
+          { mode: 0o600 },
+        );
+        writeFileSync(systemPromptPath, COMPANION_SYSTEM_PROMPT, { mode: 0o600 });
+
+        const session = input.conversation.cliSessionId
+          ? ({ mode: 'resume', id: input.conversation.cliSessionId } as const)
+          : ({ mode: 'new', id: randomUUID() } as const);
+        const args = buildClaudeArgs({
+          mcpConfigPath,
+          systemPromptPath,
+          session,
+          maxTurns: LOCAL_MAX_TURNS,
+        });
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game })}\n\n${input.userText}`;
+        return await runCli(
+          cli,
+          args,
+          prompt,
+          work,
+          session.id,
+          input,
+          options.env?.() ?? childEnv(),
+        );
+      } finally {
+        try {
+          rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        } catch {
+          // Una carpeta temporal que no se pudo borrar no estropea el turno.
+        }
+      }
+    },
+  };
+}
+
+function runCli(
+  cli: ClaudeCli,
+  args: string[],
+  prompt: string,
+  cwd: string,
+  sessionId: string,
+  input: TurnInput,
+  env: NodeJS.ProcessEnv,
+): Promise<TurnOutput> {
+  return new Promise((resolve, reject) => {
+    const recorder = new TurnRecorder(input.emit);
+    const pending = new Map<string, { name: string; input: unknown }>();
+    const texts: string[] = [];
+    let current = '';
+    let result: CliLine | null = null;
+    let retryCategory: string | null = null;
+    let connectorFailed = false;
+    let settled = false;
+    let buffer = '';
+    const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+
+    const child = spawn(cli.command, [...cli.prefixArgs, ...args], {
+      cwd,
+      env,
+      shell: false,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      input.signal.removeEventListener('abort', onAbort);
+      fn();
+    };
+    let aborted = false;
+    const onAbort = (): void => {
+      // Se mata y se espera a que salga de verdad (como mucho 3 s): en Windows
+      // su carpeta de trabajo no se puede borrar mientras siga vivo.
+      aborted = true;
+      child.kill();
+      setTimeout(() => finish(() => reject(new TurnCancelled(partial()))), 3_000).unref();
+    };
+    input.signal.addEventListener('abort', onAbort);
+
+    const handle = (line: CliLine): void => {
+      switch (line.type) {
+        case 'system':
+          if (line.subtype === 'init' && Array.isArray(line.mcp_servers)) {
+            const ours = (line.mcp_servers as CliLine[]).find((s) => s.name === 'afterplay');
+            if (!ours || ours.status === 'failed') {
+              connectorFailed = true;
+              child.kill();
+            }
+          } else if (line.subtype === 'api_retry' && typeof line.error === 'string') {
+            retryCategory = line.error;
+          }
+          break;
+        case 'stream_event': {
+          const event = line.event as CliLine | undefined;
+          const delta = event?.delta as CliLine | undefined;
+          if (
+            event?.type === 'content_block_delta' &&
+            delta?.type === 'text_delta' &&
+            typeof delta.text === 'string'
+          ) {
+            current += delta.text;
+            input.emit({ type: 'text', delta: delta.text });
+          }
+          break;
+        }
+        case 'assistant': {
+          const text = contentOf(line)
+            .filter((block) => block.type === 'text')
+            .map((block) => String(block.text ?? ''))
+            .join('');
+          current = '';
+          if (text.trim() !== '') texts.push(text.trim());
+          for (const block of contentOf(line)) {
+            if (block.type === 'tool_use' && typeof block.id === 'string') {
+              pending.set(block.id, { name: String(block.name ?? ''), input: block.input });
+            }
+          }
+          break;
+        }
+        case 'user':
+          for (const block of contentOf(line)) {
+            if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
+            const call = pending.get(block.tool_use_id);
+            if (!call) continue;
+            pending.delete(block.tool_use_id);
+            const ok = block.is_error !== true;
+            recorder.record(
+              call.name,
+              call.input,
+              ok,
+              ok ? parseJson(resultText(block.content)) : null,
+            );
+          }
+          break;
+        case 'result':
+          result = line;
+          break;
+        default:
+          break;
+      }
+    };
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      let newline = buffer.indexOf('\n');
+      while (newline !== -1) {
+        const parsed = parseCliLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        if (parsed) handle(parsed);
+        newline = buffer.indexOf('\n');
+      }
+    });
+    // stderr se lee para que no se llene el búfer, pero no se guarda ni se
+    // registra: puede llevar rutas o datos de la cuenta.
+    child.stderr.on('data', () => {});
+    child.on('error', () =>
+      finish(() =>
+        reject(new TurnError('claude_missing', 'Claude Code could not be started.', partial())),
+      ),
+    );
+    child.on('close', (code) => {
+      const last = parseCliLine(buffer);
+      if (last) handle(last);
+      finish(() => {
+        if (aborted) {
+          reject(new TurnCancelled(partial()));
+          return;
+        }
+        if (connectorFailed) {
+          reject(
+            new TurnError(
+              'connector_failed',
+              "Claude Code could not reach Afterplay's tools.",
+              partial(),
+            ),
+          );
+          return;
+        }
+        const done = result as CliLine | null;
+        if (done && done.is_error !== true && done.subtype === 'success') {
+          const usage = done.usage as CliLine | undefined;
+          const num = (value: unknown): number => (typeof value === 'number' ? value : 0);
+          const talkUsage: TalkUsage | null = usage
+            ? {
+                inputTokens: num(usage.input_tokens),
+                outputTokens: num(usage.output_tokens),
+                cacheReadTokens: num(usage.cache_read_input_tokens),
+                cacheWriteTokens: num(usage.cache_creation_input_tokens),
+                costUsd: typeof done.total_cost_usd === 'number' ? done.total_cost_usd : null,
+              }
+            : null;
+          resolve({
+            text: partial(),
+            toolsUsed: recorder.toolsUsed,
+            notesUsed: recorder.notesUsed,
+            usage: talkUsage,
+            model: null,
+            cliSessionId: typeof done.session_id === 'string' ? done.session_id : sessionId,
+          });
+          return;
+        }
+        if (done?.subtype === 'error_max_turns') {
+          reject(new TurnError('too_long', 'The talk took too many steps to answer.', partial()));
+          return;
+        }
+        const mapped = retryCategory ? RETRY_REASONS[retryCategory] : undefined;
+        reject(
+          new TurnError(
+            mapped ?? 'engine_failed',
+            mapped
+              ? 'Claude Code could not answer.'
+              : `Claude Code stopped without an answer (exit ${code ?? 'killed'}).`,
+            partial(),
+          ),
+        );
+      });
+    });
+
+    child.stdin.on('error', () => {});
+    child.stdin.end(prompt, 'utf8');
+  });
+}

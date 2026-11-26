@@ -136,6 +136,8 @@ export const useSetTalkSettings = (): UseMutationResult<
     mutationFn: (patch: Partial<TalkSettings>) => window.api.settings.setTalk(patch),
     onSuccess: (saved) => {
       queryClient.setQueryData(queryKeys.settings.talk, saved);
+      // Encender o apagar Talk cambia su estado y lo que se puede leer.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.talk.all });
     },
   });
 };

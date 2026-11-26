@@ -25,6 +25,7 @@ import { registerSpendHandlers } from './spend';
 import { registerStateEventsHandlers } from './stateEvents';
 import { registerStatsHandlers } from './stats';
 import { registerSyncHandlers } from './sync';
+import { registerTalkHandlers } from './talk';
 import { registerWindowHandlers } from './window';
 
 // Punto de entrada único: main/index.ts llama a esto una vez y listo.
@@ -59,4 +60,5 @@ export const registerIpcHandlers = (): void => {
   registerSyncHandlers();
   registerCutoverHandlers();
   registerAskLibraryHandlers();
+  registerTalkHandlers();
 };

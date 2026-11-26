@@ -165,6 +165,13 @@ export const queryKeys = {
   notebook: {
     all: ['notebook'] as const,
   },
+  // Las conversaciones del compañero (locales a este PC) y el estado de Talk.
+  talk: {
+    all: ['talk'] as const,
+    status: ['talk', 'status'] as const,
+    conversations: ['talk', 'conversations'] as const,
+    conversation: (id: string) => ['talk', 'conversation', id] as const,
+  },
   // Datos externos de la biblioteca (PLAN-TO-PLAY.md 5): el estado que
   // pinta la tarjeta de Ajustes. Los datos en si no viven aqui — van en la
   // fila de cada juego, bajo ['games'].

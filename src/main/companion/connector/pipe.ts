@@ -3,6 +3,7 @@ import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { HANDSHAKE_PREFIX } from './constants';
 import { createCompanionMcpServer, type CompanionServerOptions } from './server';
 
 // El extremo de la app del conector local: un pipe con nombre (Windows) o un
@@ -18,7 +19,7 @@ import { createCompanionMcpServer, type CompanionServerOptions } from './server'
 // llega al MCP: la conexión se cierra sin leer nada más. El secreto solo lo
 // conoce el proceso que lanza la app (fase 2), por su entorno.
 
-export const HANDSHAKE_PREFIX = 'AFTERPLAY-TALK ';
+export { HANDSHAKE_PREFIX };
 const HANDSHAKE_MAX_BYTES = 256;
 const HANDSHAKE_TIMEOUT_MS = 5_000;
 
