@@ -1,7 +1,7 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
-import { RHYTHM_SCRIPTS, TALK_TURN, talkOptions } from './talkFixture';
+import { RHYTHM_SCRIPTS, RICH_TURN, TALK_TURN, USED_TURN, talkOptions } from './talkFixture';
 import { rhythmStats, startRhythm, stopRhythm, type RhythmSample } from './talkRhythm';
 
 // EL COMPAÑERO TALK DE PUNTA A PUNTA (fase 3), con el motor CON GUION de e2e
@@ -69,8 +69,10 @@ test.describe('Talk apagado', () => {
     await expect(nav(window).getByRole('link', { name: 'Talk', exact: true })).toBeVisible();
     await expect(window.getByText('Which Claude does the talking')).toBeVisible();
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
-    // Primera vez: invita a escribir, sin contenido inventado.
-    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    // Primera vez: las cajas de la biblioteca invitan a empezar, sin contenido inventado.
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
     await expect(window.getByText('Nothing in it yet.')).toBeVisible();
     await expect(window.getByText('No calls yet.')).toBeVisible();
   });
@@ -113,9 +115,7 @@ test.describe('una conversación', () => {
       }),
     ).toBeVisible();
     // Y el cuaderno ya tiene tres entradas (dos sembradas y la nueva).
-    await expect(
-      window.getByRole('link', { name: 'Open the whole notebook, 3 entries' }),
-    ).toBeVisible();
+    await expect(window.getByRole('link', { name: 'Open the notebook, 3 entries' })).toBeVisible();
   });
 
   test('el hilo y la caja de escribir son una columna, a 2000 y a 1000 px', async ({ talkApp }) => {
@@ -232,7 +232,7 @@ const rhythmTurn = async (
     talkOptions({ seedNotebook: true, engine, script: { turns: [script] } }),
   );
   await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
-  await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+  await expect(window.getByRole('textbox', { name: 'Say something' })).toBeVisible();
   await startRhythm(window);
   await say(window, 'How will Invented Lantern go for me?');
   await expect(window.locator('[data-answer][data-phase="settled"]')).toBeVisible({
@@ -327,7 +327,9 @@ test.describe('el ritmo de un turno', () => {
     await expect(text).toContainText('keeps on going');
     // A una charla nueva: vacía, sin la burbuja ni la respuesta de la otra.
     await window.getByRole('button', { name: 'New talk' }).first().click();
-    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
     await expect(window.locator('[data-answer]')).toHaveCount(0);
     await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
     // De vuelta: lo ya llegado está, sin volver a escribirse desde cero.
@@ -495,19 +497,26 @@ test.describe('los pronósticos contra lo jugado', () => {
     await expect(call).toContainText('You dropped it after 2 h.');
     await expect(window.locator('[data-call-counts]').first()).toContainText(/1\s*wrong/);
 
-    // La línea discreta, y «Tell it why?» abre una charla del juego sin enviar nada.
-    const line = window.locator('[data-follow-up]');
-    await expect(line).toHaveText('It was wrong about Invented Ember. Tell it why?');
-    await line.getByRole('button', { name: 'Tell it why?' }).click();
-    await expect(window.getByRole('heading', { name: 'Talk about Invented Ember' })).toBeVisible();
-    await expect(window.getByRole('textbox', { name: 'Say something' })).toBeFocused();
+    // La primera caja de la apertura, con su resguardo sellado «Wrong» grapado:
+    // cogerla la hace el juego de la charla sin enviar nada.
+    const box = window.locator('[data-follow-up]');
+    await expect(window.locator('[data-starter]').first()).toHaveAttribute('data-follow-up');
+    await expect(box).toContainText('It was wrong about Invented Ember. Tell it why?');
+    await expect(box.locator('[data-stamp="wrong"]')).toBeVisible();
+    await box.click();
+    await expect(
+      window.getByRole('heading', { name: 'Talking about Invented Ember' }),
+    ).toBeVisible();
+    const composer = window.getByRole('textbox', { name: 'Say something' });
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('You were wrong about Invented Ember. ');
     await expect(window.locator('[data-answer]')).toHaveCount(0);
 
-    // Tras un turno, ya se ha hablado: la línea no vuelve.
+    // Tras un turno, ya se ha hablado: la caja no vuelve.
     await say(window, 'I got bored of the maps.');
     await expect(window.locator('[data-answer]').last()).toContainText('short evenings');
     await go(window, '/talk');
-    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.locator('[data-starter]').first()).toBeVisible();
     await expect(window.locator('[data-follow-up]')).toHaveCount(0);
   });
 });
@@ -538,5 +547,482 @@ test.describe('desde un juego', () => {
     await expect(
       window.getByRole('heading', { name: 'Talk about Invented Lantern' }),
     ).toBeVisible();
+  });
+});
+
+// ── El escritorio bajo la lámpara (fase 4) ──────────────────────────────────
+//
+// Buscar, renombrar y borrar charlas; la apertura con cajas; lo que miró, a la
+// vista; el veredicto como resguardo; y lo pequeño: borrador por charla, punto
+// sin leer, copiar, saltar al final, ↑ y lo que queda de caja.
+
+const list = (page: Page): Locator => page.getByRole('navigation', { name: 'Talks on this PC' });
+const searchBox = (page: Page): Locator =>
+  page.getByRole('searchbox', { name: 'Search your talks' });
+const composer = (page: Page): Locator => page.getByRole('textbox', { name: 'Say something' });
+const answered = async (page: Page): Promise<void> => {
+  await expect(page.locator('[data-answer][data-phase="settled"]').last()).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+};
+const newTalk = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: 'New talk' }).first().click();
+  await expect(page.locator('[data-opening-head]')).toBeVisible();
+};
+const rowOf = (page: Page, title: string | RegExp): Locator =>
+  page.locator('[data-talk-row]').filter({ hasText: title });
+/** Abre «Más» de una fila; la devuelve por su id (al renombrar o preguntar, el título no está). */
+const openRowMenu = async (page: Page, title: string | RegExp): Promise<Locator> => {
+  const id = await rowOf(page, title).getAttribute('data-talk-row');
+  const row = page.locator(`[data-talk-row="${id}"]`);
+  await row.hover();
+  await row.getByRole('button', { name: /^More for/ }).click();
+  return row;
+};
+const resizeTo = async (
+  app: LaunchedApp['app'],
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> => {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.isVisible()) w.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+  await page.waitForFunction((w) => globalThis.innerWidth === w, width);
+};
+
+test.describe('el escritorio: las charlas', () => {
+  test('buscar: título, mensaje, tildes, sin resultados, Esc, teclado y abrir en el mensaje', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        script: {
+          turns: [
+            [{ text: 'Short answer about the lighthouse.' }],
+            [{ text: 'The kiln answer mentions a quiet harbour at the end of the road.' }],
+            [{ text: 'Noted about the music.' }],
+          ],
+        },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Tell me about Invented Lantern');
+    await answered(window);
+    await newTalk(window);
+    await say(window, 'A café crème question about Invented Kiln');
+    await answered(window);
+    await say(window, 'Also the soundtrack, is it good?');
+    await answered(window);
+    const results = window.locator('[data-search-result]');
+
+    // En el título, con lo que casó marcado.
+    await searchBox(window).fill('lantern');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('Tell me about Invented Lantern');
+    await expect(results.first().locator('mark')).toHaveText(['Lantern']);
+
+    // En un mensaje suyo: el trozo, marcado, sin «You:».
+    await searchBox(window).fill('harbour');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('quiet harbour');
+    await expect(results.first()).not.toContainText('You:');
+    await expect(results.first().locator('mark').last()).toHaveText('harbour');
+
+    // En un mensaje tuyo: «You:».
+    await searchBox(window).fill('soundtrack');
+    await expect(results.first()).toContainText('You: Also the soundtrack, is it good?');
+
+    // Sin tildes ni mayúsculas.
+    await searchBox(window).fill('CAFE CREME');
+    await expect(results).toHaveCount(1);
+    await expect(results.first().locator('mark')).toHaveText(['café', 'crème']);
+
+    // Nada: una frase.
+    await searchBox(window).fill('zeppelin');
+    await expect(window.getByText('No talk mentions that.')).toBeVisible();
+
+    // Esc borra y vuelve la lista por tiempo.
+    await searchBox(window).press('Escape');
+    await expect(searchBox(window)).toHaveValue('');
+    await expect(list(window).getByRole('heading', { name: 'Today' })).toBeVisible();
+
+    // Teclado: ↓ entra en los resultados y abrir lleva al mensaje, encendido.
+    await searchBox(window).fill('harbour');
+    await expect(results).toHaveCount(1);
+    await searchBox(window).press('ArrowDown');
+    await expect(results.first()).toBeFocused();
+    await results.first().press('Enter');
+    const lit = window.locator('[data-lit]');
+    await expect(lit).toContainText('quiet harbour');
+    await expect(lit).toBeInViewport();
+    await expect(window.locator('[data-lit]')).toHaveCount(0, { timeout: 3_000 });
+
+    // Enter en el buscador abre el primero.
+    await newTalk(window);
+    await searchBox(window).fill('lighthouse');
+    await searchBox(window).press('Enter');
+    await expect(
+      window.getByRole('heading', { name: 'Tell me about Invented Lantern', level: 1 }),
+    ).toBeVisible();
+  });
+
+  test('renombrar en la fila y en la cabecera', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ script: { turns: [[{ text: 'Fine.' }]] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'How was my week?');
+    await answered(window);
+
+    // En la fila: Enter guarda.
+    const row = await openRowMenu(window, 'How was my week?');
+    await window.getByRole('button', { name: 'Rename', exact: true }).click();
+    const field = row.getByRole('textbox', { name: 'Talk title' });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('maxlength', '60');
+    await field.fill('My quiet week');
+    await field.press('Enter');
+    await expect(list(window).getByRole('link', { name: 'My quiet week' })).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'My quiet week', level: 1 })).toBeVisible();
+
+    // En la cabecera: Esc deja lo que había; Enter guarda.
+    await window.getByRole('button', { name: 'Rename this talk' }).click();
+    const header = window.locator('[data-talk-header]');
+    await header.getByRole('textbox', { name: 'Talk title' }).fill('Never mind');
+    await header.getByRole('textbox', { name: 'Talk title' }).press('Escape');
+    await expect(window.getByRole('heading', { name: 'My quiet week', level: 1 })).toBeVisible();
+    await window.getByRole('heading', { name: 'My quiet week', level: 1 }).click();
+    await header.getByRole('textbox', { name: 'Talk title' }).fill('Sunday evenings');
+    await header.getByRole('textbox', { name: 'Talk title' }).press('Enter');
+    await expect(window.getByRole('heading', { name: 'Sunday evenings', level: 1 })).toBeVisible();
+    await expect(list(window).getByRole('link', { name: 'Sunday evenings' })).toBeVisible();
+  });
+
+  test('borrar: la fila pregunta, Keep, Delete, la abierta y la que contesta', async ({
+    talkApp,
+  }) => {
+    const slow = [{ text: 'A long answer that keeps on going. '.repeat(30), every: 150 }];
+    const { window } = await talkApp(
+      talkOptions({
+        seedNotebook: true,
+        script: { turns: [[{ text: 'One.' }], [{ text: 'Two.' }], slow, [{ text: 'Four.' }]] },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'First talk');
+    await answered(window);
+    await newTalk(window);
+    await say(window, 'Second talk');
+    await answered(window);
+
+    // Pregunta en la propia fila, con el foco en «Keep».
+    let row = await openRowMenu(window, 'First talk');
+    await window.getByRole('button', { name: 'Delete', exact: true }).click();
+    const ask = row.getByRole('group', { name: 'Delete this talk?' });
+    await expect(ask).toContainText('What it learned stays in the notebook.');
+    await expect(ask.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await ask.getByRole('button', { name: 'Keep' }).click();
+    await expect(rowOf(window, 'First talk').getByRole('link')).toBeVisible();
+
+    // Delete: la fila se recoge y se va.
+    row = await openRowMenu(window, 'First talk');
+    await window.getByRole('button', { name: 'Delete', exact: true }).click();
+    await row.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await expect(rowOf(window, 'First talk')).toHaveCount(0);
+    await expect(rowOf(window, 'Second talk')).toHaveCount(1);
+    await expect(window.getByText('Open the notebook, 2 entries')).toBeVisible();
+
+    // La que está abierta, desde la cabecera: a una charla nueva.
+    await window
+      .locator('[data-talk-header]')
+      .getByRole('button', { name: /^More for/ })
+      .click();
+    await window.getByRole('button', { name: 'Delete', exact: true }).click();
+    await window
+      .locator('[data-talk-header]')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
+    await expect(window.locator('[data-talk-row]')).toHaveCount(0);
+
+    // La que está contestando: se para, sin respuesta fantasma ni error.
+    await say(window, 'Third talk');
+    await expect(window.locator('[data-answer] [data-answer-text]')).toContainText('keeps on');
+    await expect(rowOf(window, 'Third talk').locator('[data-talk-answering]')).toBeVisible();
+    const third = await openRowMenu(window, 'Third talk');
+    await window.getByRole('button', { name: 'Delete', exact: true }).click();
+    await third.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(third).toHaveCount(0);
+    await expect(rowOf(window, 'Third talk')).toHaveCount(0);
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
+    await window.waitForTimeout(1_200);
+    await expect(window.locator('[data-talk-error]')).toHaveCount(0);
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+    await expect(window.locator('[data-talk-row]')).toHaveCount(0);
+    // Y se puede seguir: lo siguiente funciona.
+    await say(window, 'Fourth talk');
+    await expect(window.locator('[data-answer]').last()).toContainText('Four.');
+  });
+});
+
+test.describe('el escritorio: la apertura', () => {
+  test('cajas de la biblioteca; coger una no manda y pasa a ser el juego de la charla', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const boxes = window.locator('[data-starter]');
+    await expect(boxes).toHaveCount(3);
+    await expect(boxes.nth(0)).toContainText('How did Invented Kiln go?');
+    await expect(boxes.nth(1)).toContainText('How is Invented Lantern going?');
+    await expect(boxes.nth(1)).toContainText('Played yesterday');
+    await expect(boxes.nth(2)).toContainText('Will I like Invented Harbor?');
+    await expect(boxes.nth(2)).toContainText('First in your Plan');
+
+    // Coger una: la pregunta en la caja de escribir, con el foco; nada se manda.
+    await boxes.nth(0).click();
+    await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
+    await expect(composer(window)).toBeFocused();
+    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      window.getByRole('heading', { name: 'Talking about Invented Kiln' }),
+    ).toBeVisible();
+    await window.waitForTimeout(400);
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+    await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
+    await expect(window.locator('[data-talk-row]')).toHaveCount(0);
+
+    // Pulsar su huella la devuelve y quita su pregunta (no tocada).
+    await boxes.nth(0).locator('[data-box-footprint]').click();
+    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await expect(composer(window)).toHaveValue('');
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
+    await boxes.nth(0).click();
+    await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
+
+    // Otra la cambia; con Enter también se coge.
+    await boxes.nth(2).focus();
+    await window.keyboard.press('Enter');
+    await expect(composer(window)).toHaveValue('Will I like Invented Harbor?');
+    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
+
+    // Al mandar, la charla es de ese juego: su caja en la cabecera.
+    await composer(window).press('Enter');
+    await answered(window);
+    await expect(
+      window.locator('[data-talk-header]').getByRole('link', { name: 'Open Invented Harbor' }),
+    ).toBeVisible();
+    await expect(window.locator('[data-starter]')).toHaveCount(0);
+  });
+
+  test('sin biblioteca: sin cajas, el titular de siempre', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ library: 'empty' }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.getByText('I keep a notebook of what I learn about you')).toBeVisible();
+    await expect(window.locator('[data-starter]')).toHaveCount(0);
+  });
+});
+
+test.describe('el escritorio: una respuesta', () => {
+  test('lo que miró sale de la estantería y se queda; el resguardo con carátula', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [RICH_TURN] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await startRhythm(window);
+    await say(window, 'Will I finish Invented Lantern this time?');
+    const answer = window.locator('[data-answer]').last();
+    // Mientras trabaja, antes del texto, ya hay carátulas.
+    await expect(answer.locator('[data-looked-game]').first()).toBeVisible();
+    await expect(answer.locator('[data-answer-text]')).toHaveCount(0);
+    await answered(window);
+    const samples = await stopRhythm(window);
+    expect(samples.filter((s) => s.answers > 1)).toHaveLength(0);
+    // Seis como mucho, luego «+N»; cada una lleva a su juego.
+    await expect(answer.locator('[data-looked-game]')).toHaveCount(6);
+    await expect(answer.locator('[data-looked-covers]')).toContainText(/\+\d/);
+    await expect(answer.locator('[data-looked-game] a').first()).toHaveAttribute(
+      'href',
+      /#\/games\//,
+    );
+    // El resguardo: la carátula de pie, el titular, la frase y el sello abierto.
+    const stub = answer.locator('[data-verdict]');
+    await expect(stub.locator('[data-game-box]')).toHaveCount(1);
+    await expect(stub.getByRole('heading', { name: "You'll like this one." })).toBeVisible();
+    await expect(stub.locator('[data-stamp="open"]')).toContainText('Open');
+
+    // Guardada: la misma fila, quieta.
+    await newTalk(window);
+    await list(window)
+      .getByRole('link', { name: /Will I finish/ })
+      .click();
+    const saved = window.locator('[data-answer]').last();
+    await expect(saved.locator('[data-looked-game]')).toHaveCount(6);
+    await expect(saved.locator('[data-verdict] [data-game-box]')).toHaveCount(1);
+  });
+
+  test('un resguardo sin carátula sigue compuesto; el carril no repite la nota nueva', async ({
+    talkApp,
+  }) => {
+    const nowhere = [
+      {
+        tool: 'record_call',
+        input: { title: 'Invented Nowhere', stance: 'wont_like', statement: 'Too long for you.' },
+      },
+      {
+        tool: 'add_note',
+        input: { section: 'wears_you_out', text: 'Long maps tire you.', origin: 'talk' },
+      },
+      { text: 'Probably not this one.' },
+    ];
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [nowhere] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'What about Invented Nowhere?');
+    await answered(window);
+    const stub = window.locator('[data-answer] [data-verdict]');
+    await expect(stub).toContainText('Its call on Invented Nowhere');
+    await expect(stub.getByRole('heading', { name: 'Probably not for you.' })).toBeVisible();
+    await expect(stub.locator('[data-game-box]')).toHaveCount(0);
+    // La nota nueva va bajo el texto, no en el cuaderno de la derecha.
+    await expect(
+      window.locator('[data-answer] [data-note-slip]', { hasText: 'Long maps tire you.' }),
+    ).toBeVisible();
+    await expect(
+      window.getByRole('complementary', { name: 'Notebook and calls' }).locator('[data-note-slip]'),
+    ).toHaveCount(0);
+  });
+});
+
+test.describe('el escritorio: los papeles', () => {
+  test('las notas que usó van metidas en el bloc, con sus acciones', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [USED_TURN] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Would I enjoy going back to Invented Kiln?');
+    await answered(window);
+    const pad = window.locator('[data-notebook-pad]');
+    await expect(pad.locator('[data-used-notes] [data-note-slip]')).toHaveCount(2);
+    await expect(pad.getByRole('button', { name: 'Not anymore' })).toHaveCount(2);
+    await expect(pad).toContainText('Confirmed today.');
+    await expect(pad.getByRole('link', { name: 'Open the notebook, 2 entries' })).toBeVisible();
+    await expect(window.locator('[data-answer] [data-note-slip]')).toHaveCount(0);
+  });
+});
+
+test.describe('el escritorio: lo pequeño', () => {
+  test('borrador por charla, ↑ trae lo último, y cuánto queda cerca del tope', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(talkOptions({ script: { turns: [[{ text: 'Sure.' }]] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Remember this line');
+    await answered(window);
+    // ↑ con la caja vacía: tu último mensaje.
+    await composer(window).focus();
+    await composer(window).press('ArrowUp');
+    await expect(composer(window)).toHaveValue('Remember this line');
+    // El cursor va al final en el fotograma siguiente.
+    await window.waitForTimeout(100);
+    // Un borrador es de su charla.
+    await composer(window).fill('half a thought');
+    await newTalk(window);
+    await expect(composer(window)).toHaveValue('');
+    await composer(window).fill('a new beginning');
+    await list(window).getByRole('link', { name: 'Remember this line' }).click();
+    await expect(composer(window)).toHaveValue('half a thought');
+    await newTalk(window);
+    await expect(composer(window)).toHaveValue('a new beginning');
+    // Cerca del tope, cuántas quedan.
+    await expect(window.locator('[data-chars-left]')).toHaveCount(0);
+    await composer(window).fill('x'.repeat(7_700));
+    await expect(window.locator('[data-chars-left]')).toHaveText('300 characters left.');
+  });
+
+  test('una respuesta que acaba en otra charla deja su punto hasta abrirla', async ({
+    talkApp,
+  }) => {
+    const slow = [{ text: 'Thinking it through slowly. '.repeat(8), every: 60 }];
+    const { window } = await talkApp(talkOptions({ script: { turns: [slow] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Take your time');
+    await expect(window.locator('[data-answer] [data-answer-text]')).toContainText('Thinking');
+    await newTalk(window);
+    const row = rowOf(window, 'Take your time');
+    await expect(row.locator('[data-talk-answering]')).toBeVisible();
+    await expect(row.locator('[data-talk-unread]')).toBeVisible({ timeout: 15_000 });
+    await expect(row.locator('[data-talk-answering]')).toHaveCount(0);
+    await row.getByRole('link').click();
+    await expect(window.locator('[data-answer]')).toContainText('slowly');
+    await expect(row.locator('[data-talk-unread]')).toHaveCount(0);
+  });
+
+  test('copiar una respuesta', async ({ talkApp }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ script: { turns: [[{ text: 'Copy me, word for word.' }]] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Say something to copy');
+    await answered(window);
+    const answer = window.locator('[data-answer]').last();
+    await answer.hover();
+    const copy = answer.locator('[data-copy-answer]');
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+      'Copy me, word for word.',
+    );
+    await expect(copy).toHaveText('Copy', { timeout: 3_000 });
+  });
+
+  test('saltar al final cuando hay algo nuevo debajo', async ({ talkApp }) => {
+    const long = (n: number): { text: string; every?: number }[] => [
+      { text: `Answer ${n}. ` + 'A paragraph that takes room on the page. '.repeat(14) },
+    ];
+    const slow = [{ text: 'The last answer arrives slowly. '.repeat(40), every: 80 }];
+    const { app, window } = await talkApp(
+      talkOptions({ script: { turns: [long(1), long(2), long(3), slow] } }),
+    );
+    await resizeTo(app, window, 1440, 820);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    for (const text of ['One?', 'Two?', 'Three?']) {
+      await say(window, text);
+      await answered(window);
+    }
+    await say(window, 'Four?');
+    await expect(window.locator('[data-answer] [data-answer-text]').last()).toContainText(
+      'arrives slowly',
+    );
+    // Sube a leer: nada lo baja, y aparece el atajo.
+    const thread = window.locator('[data-thread-scroll]');
+    await thread.hover();
+    await window.mouse.wheel(0, -3_000);
+    const pill = window.locator('[data-jump-latest]');
+    await expect(pill).toHaveText('Answering below');
+    const top = await thread.evaluate((el) => el.scrollTop);
+    await window.waitForTimeout(400);
+    expect(await thread.evaluate((el) => el.scrollTop)).toBe(top);
+    // El atajo baja al final y se va.
+    await pill.click();
+    await expect(pill).toHaveCount(0);
+    await expect
+      .poll(() => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(96);
   });
 });

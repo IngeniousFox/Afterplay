@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   NotebookCall,
   NotebookNote,
@@ -12,7 +12,9 @@ import type {
   TalkConversationSummary,
   TalkEvent,
   TalkRefusal,
+  TalkSearchResult,
   TalkSettings,
+  TalkStarter,
   TalkStatus,
 } from '../../../shared/companion';
 import { queryKeys } from './queryKeys';
@@ -24,6 +26,9 @@ export const talkKeys = {
   status: ['talk', 'status'] as const,
   conversations: ['talk', 'conversations'] as const,
   conversation: (id: string) => ['talk', 'conversation', id] as const,
+  searchAll: ['talk', 'search'] as const,
+  search: (query: string) => ['talk', 'search', query] as const,
+  starters: ['talk', 'starters'] as const,
 };
 
 /** Cambiar el ajuste Talk (Ajustes → Talk). Fija lo guardado y refresca Talk. */
@@ -89,6 +94,66 @@ export const useStartTalkTurn = (): UseMutationResult<
 
 export const useCancelTalkTurn = (): UseMutationResult<boolean, Error, string, unknown> =>
   useMutation({ mutationFn: (conversationId: string) => window.api.talk.cancel(conversationId) });
+
+// ── Buscar, renombrar, borrar y empezar (fase 4) ────────────────────────────
+//
+// No hay aviso de cambios para la lista de charlas: tras renombrar o borrar se
+// invalidan aquí la lista, el detalle de esa charla y las búsquedas a la vista.
+
+/** Las charlas que casan con lo escrito (vacío: nada). Mientras llega lo nuevo, se queda lo anterior. */
+export const useTalkSearch = (
+  query: string,
+): UseQueryResult<TalkSearchResult[] | TalkRefusal, Error> =>
+  useQuery({
+    queryKey: talkKeys.search(query),
+    queryFn: () => window.api.talk.searchConversations(query),
+    enabled: query.trim() !== '',
+    placeholderData: keepPreviousData,
+  });
+
+/** De qué hablar en una charla vacía (solo de la biblioteca de este PC). */
+export const useTalkStarters = (
+  enabled: boolean,
+): UseQueryResult<TalkStarter[] | TalkRefusal, Error> =>
+  useQuery({
+    queryKey: talkKeys.starters,
+    queryFn: () => window.api.talk.starters(),
+    enabled,
+  });
+
+export const useRenameTalk = (): UseMutationResult<
+  TalkConversationSummary | null | TalkRefusal,
+  Error,
+  { id: string; title: string },
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }) => window.api.talk.renameConversation(id, title),
+    onSettled: (_result, _error, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversations });
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversation(id) });
+      void queryClient.invalidateQueries({ queryKey: talkKeys.searchAll });
+    },
+  });
+};
+
+export const useDeleteTalk = (): UseMutationResult<
+  boolean | TalkRefusal,
+  Error,
+  string,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => window.api.talk.deleteConversation(id),
+    onSettled: (_result, _error, id) => {
+      queryClient.removeQueries({ queryKey: talkKeys.conversation(id) });
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversations });
+      void queryClient.invalidateQueries({ queryKey: talkKeys.searchAll });
+    },
+  });
+};
 
 /**
  * Escucha los eventos de los turnos. Al empezar uno (started) el main ya guardó

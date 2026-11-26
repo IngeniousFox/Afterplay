@@ -39,7 +39,7 @@ export const PlainInline = ({ text }: { text: string }): React.JSX.Element => (
 );
 
 export const AssistantText = ({ text }: { text: string }): React.JSX.Element => (
-  <div className="flex max-w-[68ch] flex-col gap-3 text-lead text-pretty text-bone">
+  <div className="flex max-w-[68ch] flex-col gap-3.5 text-[16px] leading-[25px] text-pretty text-bone min-[1440px]:text-[17px] min-[1440px]:leading-[27px] min-[1800px]:text-[18px] min-[1800px]:leading-[29px]">
     {parseBlocks(text).map((block, index) => {
       switch (block.kind) {
         case 'heading':

@@ -4,6 +4,7 @@ import type {
   TalkErrorReason,
   TalkEvent,
   TalkRefAction,
+  TalkToolGame,
 } from '../../../../shared/companion';
 import { useTalkEvents } from '../../hooks/talk';
 
@@ -18,7 +19,7 @@ export type LiveRef = { kind: 'note' | 'call'; id: string; action: TalkRefAction
 export type LiveTurn = {
   turnId: string;
   text: string;
-  tools: { summary: string; ok: boolean }[];
+  tools: { summary: string; ok: boolean; games?: TalkToolGame[] }[];
   refs: LiveRef[];
   /** El motor del turno (lo dice `started`). */
   engine: TalkEngine | null;
@@ -79,7 +80,13 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
         refsBeforeText: turn.refsBeforeText ?? turn.refs.length,
       };
     case 'tool':
-      return { ...turn, tools: [...turn.tools, { summary: event.summary, ok: event.ok }] };
+      return {
+        ...turn,
+        tools: [
+          ...turn.tools,
+          { summary: event.summary, ok: event.ok, ...(event.games ? { games: event.games } : {}) },
+        ],
+      };
     case 'note':
       return {
         ...turn,

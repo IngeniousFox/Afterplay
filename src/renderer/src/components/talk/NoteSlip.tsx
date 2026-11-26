@@ -61,11 +61,20 @@ export const NoteSlip = ({
   };
 
   const big = variant !== 'rail';
+  // En el carril solo se lee, salvo las notas que usó la respuesta: siguen
+  // pudiéndose confirmar o retirar desde ahí.
+  const acts = variant !== 'rail' || kind === 'used';
   return (
     <article
       data-note-slip={note.id}
       aria-label={`Note: ${note.text}`}
-      className={cn(paperClass, tiltFor(note.id), 'flex min-w-0 flex-col gap-2 px-4 py-3.5')}
+      className={cn(
+        paperClass,
+        tiltFor(note.id),
+        'flex min-w-0 flex-col gap-2 px-4 py-3.5',
+        variant === 'rail' &&
+          'bg-[#f4efe2] px-3.5 py-3 shadow-[0_6px_10px_-4px_rgb(60_40_10/0.45)]',
+      )}
     >
       {variant === 'thread' && kind === 'added' && (
         <p className="text-micro font-semibold text-[#5b4a2c]">New in the notebook</p>
@@ -118,11 +127,11 @@ export const NoteSlip = ({
           {before} <s>“{note.previousText}”</s>
         </p>
       )}
-      {confirmedToday && variant !== 'rail' && (
+      {confirmedToday && acts && (
         <p className="m-0 text-micro font-semibold text-[#5b4a2c]">Confirmed today.</p>
       )}
 
-      {variant !== 'rail' && mode === 'remove' && (
+      {acts && mode === 'remove' && (
         <div
           role="group"
           aria-label="Tear this note out?"
@@ -143,7 +152,7 @@ export const NoteSlip = ({
         </div>
       )}
 
-      {variant !== 'rail' && mode === 'idle' && (
+      {acts && mode === 'idle' && (
         <div className="mt-1 flex flex-wrap gap-2">
           {(kind === 'used' || (variant === 'notebook' && stale)) && !confirmedToday && (
             <button
