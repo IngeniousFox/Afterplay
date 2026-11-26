@@ -77,7 +77,7 @@ test('Talk: capturas', async () => {
       await say(full.window, 'Will I finish Invented Lantern this time?');
       await full.window.getByText('came back each time').waitFor();
       await shot(full.window, `talk-mid-answer-${size.name}`);
-      await full.window.getByRole('heading', { name: 'You will finish this one.' }).waitFor();
+      await full.window.getByRole('heading', { name: "You'll like this one." }).waitFor();
       await full.window.getByText('I wrote down that short evenings').waitFor();
       await full.window.locator('[data-verdict]').last().scrollIntoViewIfNeeded();
       await shot(full.window, `talk-verdict-${size.name}`);

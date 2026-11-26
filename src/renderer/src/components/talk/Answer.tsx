@@ -12,7 +12,7 @@ import { AssistantText, PlainInline } from './assistantText';
 import { NoteSlip } from './NoteSlip';
 import { callsOf, notesOf, type SlipKind } from './refs';
 import type { LiveRef } from './useLiveTurns';
-import { ERROR_ACTION_LABELS, STANCE_WORDS, errorCopy, lookedAtLine } from './words';
+import { ERROR_ACTION_LABELS, VERDICT_HEADLINES, errorCopy, lookedAtLine } from './words';
 
 // UNA RESPUESTA DEL COMPAÑERO (fase 3), guardada o llegando: primero, en una
 // línea callada, lo que miró; si dijo que te gustará o no un juego, el
@@ -43,12 +43,15 @@ export const LookedAt = ({
 
 export const Verdict = ({ call }: { call: NotebookCall }): React.JSX.Element => (
   <div data-verdict={call.id} className="flex flex-col gap-1">
-    <p className="m-0 text-small font-semibold text-phosphor">
-      {STANCE_WORDS[call.stance]}: {call.gameTitle}
+    <p className="m-0 text-small font-semibold [overflow-wrap:anywhere] text-phosphor">
+      {call.gameTitle}
     </p>
-    <h3 className="m-0 font-display text-page font-extrabold text-balance text-bone">
-      {call.statement}
+    <h3 className="m-0 font-display text-page font-extrabold whitespace-nowrap text-bone">
+      {VERDICT_HEADLINES[call.stance]}
     </h3>
+    <p data-verdict-statement className="m-0 text-lead [overflow-wrap:anywhere] text-bone">
+      {call.statement}
+    </p>
   </div>
 );
 
