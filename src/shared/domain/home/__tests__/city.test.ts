@@ -21,6 +21,7 @@ import {
   CITY_MIN_PITCH,
   CITY_ROWS,
   CITY_WINDOW_COLORS,
+  cityConcreteBand,
   cityZoom,
   layoutCity,
   type PlacedBuilding,
@@ -534,6 +535,13 @@ describe('layoutCity con muchas partidas (filas de profundidad)', () => {
       if (JSON.stringify(same) !== JSON.stringify(item)) moved++;
     }
     assert.equal(moved, 0);
+  });
+
+  it('el hormigón de lo emulado: proporcional al alto, al menos 2 px, nunca más de un cuarto', () => {
+    assert.equal(cityConcreteBand(300), 24);
+    assert.equal(cityConcreteBand(100), 8);
+    assert.equal(cityConcreteBand(10), 2);
+    assert.equal(cityConcreteBand(5), 1);
   });
 
   it('las filas de fondo van al lienzo; con pocas partidas, ninguna', () => {
