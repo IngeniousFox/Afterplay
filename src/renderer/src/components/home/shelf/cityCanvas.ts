@@ -25,8 +25,7 @@ const FOOT = 18;
 const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 
-/** `snapshot`: toda la ciudad, cada pieza entera, para la instantánea. */
-export type CityCanvasKind = 'bloom' | 'water' | 'backdrop' | 'snapshot';
+export type CityCanvasKind = 'bloom' | 'water' | 'backdrop';
 
 type Piece = {
   left: number;
@@ -39,9 +38,6 @@ type Piece = {
   gold: boolean;
   backdrop: boolean;
   windows: CityWindows | null;
-  /** En una obra: el plano (px) y, en la de delante, dónde se apoya la grúa. */
-  plan: number | null;
-  crane: number | null;
 };
 
 const piecesOf = (layout: CityLayout): Piece[] =>
@@ -57,8 +53,6 @@ const piecesOf = (layout: CityLayout): Piece[] =>
       gold: item.building.gold,
       backdrop: item.backdrop,
       windows: item.windows,
-      plan: null,
-      crane: null,
     })),
     ...layout.endless.map((item) => ({
       left: item.left,
@@ -71,8 +65,6 @@ const piecesOf = (layout: CityLayout): Piece[] =>
       gold: false,
       backdrop: false,
       windows: item.windows,
-      plan: null,
-      crane: null,
     })),
     ...layout.sites.map((item) => ({
       left: item.left,
@@ -85,28 +77,20 @@ const piecesOf = (layout: CityLayout): Piece[] =>
       gold: false,
       backdrop: false,
       windows: null,
-      plan: item.planHeight,
-      crane: item.site.lead ? item.top : null,
     })),
   ].sort((a, b) => a.z - b.z);
-
-/** Lo que se pinta como carátula: la miniatura o, en la instantánea, la imagen entera. */
-export type CoverSource = ImageBitmap | HTMLImageElement;
-const sizeOf = (source: CoverSource): [number, number] =>
-  source instanceof HTMLImageElement
-    ? [source.naturalWidth, source.naturalHeight]
-    : [source.width, source.height];
 
 /** La carátula recortada como `object-cover`: centrada, llenando la pieza. */
 const drawCover = (
   context: CanvasRenderingContext2D,
-  source: CoverSource,
+  source: ImageBitmap,
   left: number,
   top: number,
   width: number,
   height: number,
 ): void => {
-  const [fullW, fullH] = sizeOf(source);
+  const fullW = source.width;
+  const fullH = source.height;
   if (fullW === 0 || fullH === 0) return;
   const want = width / height;
   const have = fullW / fullH;
@@ -123,7 +107,7 @@ const drawBody = (
   piece: Piece,
   top: number,
   ground: number,
-  coverOf: (url: string | null) => CoverSource | null,
+  coverOf: (url: string | null) => ImageBitmap | null,
 ): void => {
   const { left, width, height } = piece;
   context.fillStyle = BODY;
@@ -181,7 +165,7 @@ const drawPiece = (
   piece: Piece,
   height: number,
   kind: CityCanvasKind,
-  coverOf: (url: string | null) => CoverSource | null,
+  coverOf: (url: string | null) => ImageBitmap | null,
 ): void => {
   const top = height - piece.height;
   if (kind !== 'bloom') drawBody(context, piece, top, height, coverOf);
@@ -196,52 +180,6 @@ const drawPiece = (
     context.fillStyle = '#e9c46a';
     context.fillRect(piece.left, top - 2, piece.width, 2);
   }
-  if (kind === 'snapshot') drawSiteMarks(context, piece, height);
-};
-
-/**
- * En la instantánea, lo que en vivo es SVG o un borde (City.tsx): el plano
- * discontinuo de una obra y la grúa de la de delante, con su luz quieta.
- */
-const drawSiteMarks = (context: CanvasRenderingContext2D, piece: Piece, ground: number): void => {
-  if (piece.plan !== null && piece.plan > piece.height) {
-    context.save();
-    context.setLineDash([3, 2]);
-    context.strokeStyle = 'rgb(233 228 216 / 0.65)';
-    context.lineWidth = 1;
-    context.strokeRect(piece.left - 1.5, ground - piece.plan + 0.5, piece.width + 3, piece.plan);
-    context.restore();
-  }
-  if (piece.crane === null) return;
-  // La grúa de City.tsx: viewBox 34×30, 48×42 px con la obra de 17 px de ancho.
-  const w = (piece.width * 48) / 17;
-  const h = (piece.width * 42) / 17;
-  const left = piece.left + piece.width / 2 - w * 0.3;
-  const top = ground - piece.crane - h;
-  const sx = w / 34;
-  const sy = h / 30;
-  context.save();
-  context.translate(left, top);
-  context.scale(sx, sy);
-  context.strokeStyle = 'rgb(233 228 216 / 0.85)';
-  context.lineWidth = 1 / Math.min(sx, sy);
-  context.stroke(new Path2D('M10 30V3M2 7h31M10 3l-7 4M10 3l15 4M27 7v9'));
-  context.fillStyle = 'rgb(233 228 216 / 0.85)';
-  context.fillRect(25, 16, 4, 3);
-  context.fillStyle = '#ff5e57';
-  context.beginPath();
-  context.arc(10, 2, 1.8, 0, Math.PI * 2);
-  context.fill();
-  context.restore();
-};
-
-/** El muelle de la instantánea (como `data-dock-line` en City.tsx). */
-const drawDock = (context: CanvasRenderingContext2D, pieces: Piece[], height: number): void => {
-  if (pieces.length === 0) return;
-  const from = Math.min(...pieces.map((piece) => piece.left)) - 6;
-  const to = Math.max(...pieces.map((piece) => piece.left + piece.width)) + 6;
-  context.fillStyle = '#05070c';
-  context.fillRect(from, height - 3, to - from, 3);
 };
 
 /** Lo que puede durar cada tanda de `drawCitySliced` antes de ceder el hilo (ms). */
@@ -258,7 +196,7 @@ export const drawCitySliced = async (
   width: number,
   height: number,
   kind: CityCanvasKind,
-  coverOf: (url: string | null) => CoverSource | null,
+  coverOf: (url: string | null) => ImageBitmap | null,
   isStale: () => boolean,
 ): Promise<boolean> => {
   const context = prepare(canvas, width, height);
@@ -275,6 +213,5 @@ export const drawCitySliced = async (
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (isStale()) return false;
   }
-  if (kind === 'snapshot') drawDock(context, pieces, height);
   return true;
 };

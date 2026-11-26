@@ -441,83 +441,144 @@ test.describe('Home › the shelf', () => {
     });
   });
 
-  test('the city comes back at once from its snapshot, and a finished game renews it', async () => {
+  test('the city comes back at once from its saved model, and only new buildings rise', async () => {
     await withApp(async (launched) => {
       const { window } = launched;
       await setSize(launched, 1600, 1000);
       await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      await expect(city(window)).toHaveAttribute('data-city-source', 'live');
 
-      // La instantánea de la ciudad pintada (caché local del renderer).
-      const snapshots = (): Promise<{ key: string; signature: string }[]> =>
-        window.evaluate(
-          () =>
-            new Promise((resolve) => {
-              const open = indexedDB.open('afterplay-city');
-              open.onerror = () => resolve([]);
-              open.onsuccess = () => {
-                const db = open.result;
-                if (!db.objectStoreNames.contains('snapshots')) return resolve([]);
-                const all = db.transaction('snapshots').objectStore('snapshots').getAll();
-                all.onsuccess = () =>
-                  resolve(
-                    (all.result as { key: string; signature: string }[]).map((item) => ({
-                      key: item.key,
-                      signature: item.signature,
-                    })),
-                  );
-              };
-            }),
-        );
-      const frameWidth = Math.round(
-        (await window.locator('[data-window]').boundingBox())?.width ?? 0,
-      );
-      const ofThisSize = async (): Promise<{ key: string; signature: string } | undefined> =>
-        (await snapshots()).find((item) => item.key.startsWith(`${frameWidth}x`));
-      await expect
-        .poll(async () => (await ofThisSize()) !== undefined, { timeout: 20_000 })
-        .toBe(true);
-      const first = await ofThisSize();
+      // El modelo de la ciudad (no una foto) queda guardado en el renderer.
+      const saved = (): Promise<{ buildings: string[] } | null> =>
+        window.evaluate(() => {
+          const text = localStorage.getItem('afterplay-city-model');
+          if (!text) return null;
+          const model = JSON.parse(text) as { city: { buildings: { key: string }[] } };
+          return { buildings: model.city.buildings.map((item) => item.key) };
+        });
+      await expect.poll(async () => (await saved())?.buildings.length ?? 0).toBe(5);
 
-      // Al recargar, la ciudad se ve antes de que exista la de verdad (la
-      // consulta aún no ha llegado): es la instantánea, sin nada que señalar.
+      // Lo que se ve primero al recargar, la consulta aún sin pedir: de dónde
+      // sale la ciudad, cuántos edificios trae y si alguno sube. Los nodos se
+      // marcan para saber después si se han remontado. Antes, una base de la
+      // instantánea retirada, con su tabla: al abrirse, se borra.
       await window.addInitScript(() => {
-        const w = globalThis as unknown as { __snapBeforeCity: boolean | null };
-        w.__snapBeforeCity = null;
+        type Seen = { source: string | null; buildings: number; rising: string[] };
+        const w = globalThis as unknown as { __cityFirst: Seen | null };
+        w.__cityFirst = null;
+        // En cola, antes de que la app abra la suya.
+        indexedDB.deleteDatabase('afterplay-city');
+        const old = indexedDB.open('afterplay-city', 1);
+        old.onupgradeneeded = () => {
+          old.result
+            .createObjectStore('snapshots', { keyPath: 'key' })
+            .put({ key: 'stale', version: 1 });
+        };
+        old.onsuccess = () => old.result.close();
         const observer = new MutationObserver(() => {
-          if (w.__snapBeforeCity !== null) return;
-          if (document.querySelector('[data-city-snapshot] canvas')) {
-            w.__snapBeforeCity = !document.querySelector('[data-city]');
-          } else if (document.querySelector('[data-city]')) {
-            w.__snapBeforeCity = false;
-          }
+          const node = document.querySelector('[data-city]');
+          if (!node || w.__cityFirst) return;
+          const buildings = [...node.querySelectorAll<HTMLElement>('[data-building]')];
+          for (const building of buildings) building.dataset.seenFirst = '';
+          w.__cityFirst = {
+            source: node.getAttribute('data-city-source'),
+            buildings: buildings.length,
+            rising: buildings
+              .filter((building) =>
+                building
+                  .getAnimations()
+                  .some((a) => (a as CSSAnimation).animationName === 'afterplay-city-rise'),
+              )
+              .map((building) => building.dataset.building ?? ''),
+          };
         });
         document.addEventListener('DOMContentLoaded', () =>
           observer.observe(document.body, { childList: true, subtree: true }),
         );
       });
-      await window.reload();
-      await expect
-        .poll(() =>
-          window.evaluate(
-            () => (globalThis as unknown as { __snapBeforeCity: boolean | null }).__snapBeforeCity,
-          ),
-        )
-        .toBe(true);
-      // Los edificios que se cuentan son los de verdad, y la instantánea se va.
-      await expect(city(window).locator('[data-building]')).toHaveCount(5);
-      await expect(window.locator('[data-city-snapshot]')).toHaveCount(0);
+      const first = (): Promise<{ source: string | null; buildings: number; rising: string[] }> =>
+        window.evaluate(async () => {
+          const w = globalThis as unknown as {
+            __cityFirst: { source: string | null; buildings: number; rising: string[] } | null;
+          };
+          while (!w.__cityFirst) await new Promise((resolve) => setTimeout(resolve, 20));
+          return w.__cityFirst;
+        });
+      const stores = (): Promise<string[]> =>
+        window.evaluate(
+          () =>
+            new Promise<string[]>((resolve) => {
+              const open = indexedDB.open('afterplay-city');
+              open.onsuccess = () => {
+                resolve([...open.result.objectStoreNames]);
+                open.result.close();
+              };
+              open.onerror = () => resolve([]);
+            }),
+        );
+      const positions = (): Promise<string[]> =>
+        city(window)
+          .locator('[data-building]')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const box = node.getBoundingClientRect();
+              return `${(node as HTMLElement).dataset.building}:${box.left}:${box.width}:${box.height}`;
+            }),
+          );
+      const rising = (): Promise<(string | undefined)[]> =>
+        city(window)
+          .locator('[data-building]')
+          .evaluateAll((nodes) =>
+            nodes
+              .filter((node) =>
+                node
+                  .getAnimations()
+                  .some((a) => (a as CSSAnimation).animationName === 'afterplay-city-rise'),
+              )
+              .map((node) => (node as HTMLElement).dataset.building),
+          );
+      // Sin nada guardado, la primera vez sube toda; se espera a que acabe.
+      await expect.poll(rising).toEqual([]);
+      const before = await positions();
 
-      // Al terminar un juego, la instantánea se renueva (otra firma, mismo sitio).
+      await window.reload();
+      expect(await first()).toEqual({ source: 'saved', buildings: 5, rising: [] });
+      // La de verdad llega igual: nada se mueve, nada se remonta, nada sube.
+      await expect(city(window)).toHaveAttribute('data-city-source', 'live', { timeout: 15_000 });
+      expect(await positions()).toEqual(before);
+      expect(await city(window).locator('[data-building][data-seen-first]').count()).toBe(5);
+      expect(await rising()).toEqual([]);
+      // La tabla de la instantánea ya no está; la de las miniaturas, sí.
+      await expect.poll(stores).toEqual(['thumbs']);
+
+      // Con un modelo guardado más viejo (le falta el edificio de este año),
+      // solo ese sube al llegar la ciudad de verdad.
+      const fresh = (await saved())?.buildings.at(-1) as string;
+      await window.evaluate(() => {
+        const model = JSON.parse(localStorage.getItem('afterplay-city-model') as string) as {
+          city: { buildings: unknown[] };
+        };
+        model.city.buildings.pop();
+        localStorage.setItem('afterplay-city-model', JSON.stringify(model));
+      });
+      await window.reload();
+      expect(await first()).toEqual({ source: 'saved', buildings: 4, rising: [] });
+      await expect(city(window)).toHaveAttribute('data-city-source', 'live', { timeout: 15_000 });
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      expect(await city(window).locator('[data-building][data-seen-first]').count()).toBe(4);
+      await expect.poll(rising, { intervals: [50] }).toEqual([fresh]);
+      await expect.poll(async () => (await saved())?.buildings.length ?? 0).toBe(5);
+
+      // Una entrada rota no existe: la ciudad espera a la consulta, como siempre.
+      await window.evaluate(() => localStorage.setItem('afterplay-city-model', '{"version":1,'));
+      await window.reload();
+      expect(await first()).toMatchObject({ source: 'live', buildings: 5 });
+
+      // Al terminar un juego, el modelo guardado se renueva.
       await hero(window).getByRole('button', { name: 'Turn the box over', exact: true }).click();
       await window.getByRole('dialog').getByRole('button', { name: 'Finished it' }).click();
       await expect(city(window).locator('[data-building]')).toHaveCount(6);
-      await expect
-        .poll(
-          async () =>
-            (await snapshots()).find((item) => item.key === first?.key)?.signature ?? null,
-          { timeout: 20_000 },
-        )
-        .not.toBe(first?.signature);
+      await expect.poll(async () => (await saved())?.buildings.length ?? 0).toBe(6);
     });
   });
 
