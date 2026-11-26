@@ -7,6 +7,7 @@ import { buildHubTables, ensureSchema, schemaFingerprint } from '../schema';
 import { NodeSqlStorage } from '../node/nodeStorage';
 import { T0, VERSION, clockAt, makeHub, pullAll, push, recordingStorage, wire } from './helpers';
 import { TenantHub } from '../hub';
+import { APP_SCHEMA_VERSION } from '../../../src/main/db/v2/schemaVersion';
 
 const columnsOf = (storage: NodeSqlStorage, table: string): string[] =>
   storage
@@ -186,8 +187,46 @@ describe('migración aditiva al abrir', () => {
     for (const schemaVersion of [1, 2]) {
       const status = reopened.status({ ...VERSION, schemaVersion });
       assert.equal(status.minSchema, 1);
-      assert.equal(status.maxSchema, 2);
+      assert.equal(status.maxSchema, APP_SCHEMA_VERSION);
     }
+  });
+
+  it('esquema 3: un hub del esquema 2 gana el cuaderno sin tocar lo demás y admite clientes 1 a 3', () => {
+    const test = makeHub();
+    push(test.hub, wire({ id: 'g1', at: clockAt(1, A), fields: { title: 'Juego inventado' } }));
+    // El hub desplegado con la app anterior no tenía las tablas del cuaderno.
+    test.storage.exec(`DROP TABLE notebook_notes`);
+    test.storage.exec(`DROP TABLE notebook_calls`);
+    test.storage.exec(`DELETE FROM tenant_meta WHERE k = 'schemaStamp'`);
+
+    const reopened = new TenantHub(test.storage, () => T0, { tenantId: 'tenant1' });
+    assert.equal(pullAll(reopened).length, 1);
+    // Crear tablas no sube la secuencia ni reescribe filas.
+    assert.equal(reopened.status(VERSION).seq, 1);
+    for (const schemaVersion of [1, 2, 3]) {
+      const status = reopened.status({ ...VERSION, schemaVersion });
+      assert.equal(status.minSchema, 1);
+      assert.equal(status.maxSchema, APP_SCHEMA_VERSION);
+    }
+    // Un cliente del esquema 2 sigue subiendo lo suyo; uno del 3 sube notas.
+    const old = reopened.push({
+      ...VERSION,
+      schemaVersion: 2,
+      rows: [wire({ id: 'g1', at: clockAt(2, B), fields: { notes: 'de un PC viejo' } })],
+    });
+    assert.deepEqual(old.rejected, []);
+    push(
+      reopened,
+      wire({
+        table: 'notebook_notes',
+        id: 'n1',
+        at: clockAt(3, A),
+        fields: { text: 'una nota', section: 'where_you_are', originKind: 'user' },
+      }),
+    );
+    const rows = pullAll(reopened);
+    assert.equal(rows.find((r) => r.table === 'games')?.fields.notes, 'de un PC viejo');
+    assert.equal(rows.find((r) => r.table === 'notebook_notes')?.fields.text, 'una nota');
   });
 
   it('crea una tabla que falta sin tocar las demás', () => {

@@ -57,7 +57,11 @@ const all = <T>(query: string): T[] => db.prepare(query).all() as T[];
  * reales: ninguna se borra, se renombra ni se regenera (drizzle.v2.config.ts).
  * Una migración nueva se AÑADE al final de esta lista.
  */
-const PUBLISHED_MIGRATIONS = ['20261115084304_inicial', '20261124113635_controller_sec'];
+const PUBLISHED_MIGRATIONS = [
+  '20261115084304_inicial',
+  '20261124113635_controller_sec',
+  '20261126170036_companion_notebook',
+];
 
 describe('migración 2.0', () => {
   it('las migraciones publicadas siguen ahí, en su orden, y solo se añaden al final', () => {

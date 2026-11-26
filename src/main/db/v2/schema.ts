@@ -13,6 +13,14 @@ import {
   type SQLiteTableWithColumns,
 } from 'drizzle-orm/sqlite-core';
 import type { RecapPayload } from '../../../shared/memory/payload';
+import {
+  CALL_RESOLUTIONS,
+  CALL_STANCES,
+  NOTEBOOK_SECTIONS,
+  NOTE_ORIGINS,
+  TALK_ENGINES,
+  TALK_MESSAGE_ROLES,
+} from '../../../shared/companion';
 
 // ── Esquema de la base local 2.0 (AFTERPLAY-2.0.md §7) ──────────────────────
 //
@@ -129,6 +137,18 @@ export type UnlockOrigin = 'steam' | 'ra' | `emu@${string}`;
 export const MEMORY_SCOPE_TYPES = ['month', 'year'] as const;
 export type MemoryScopeType = (typeof MEMORY_SCOPE_TYPES)[number];
 
+// El compañero «Talk» (esquema 3, §7.4 «Compañero»): sus claves viven en
+// `shared/companion.ts` (las usa también el main y el renderer). Se guardan
+// CLAVES estables, nunca la etiqueta que enseña la interfaz.
+export {
+  CALL_RESOLUTIONS,
+  CALL_STANCES,
+  NOTEBOOK_SECTIONS,
+  NOTE_ORIGINS,
+  TALK_ENGINES,
+  TALK_MESSAGE_ROLES,
+};
+
 // ── Tipos de las columnas JSON ──────────────────────────────────────────────
 
 // Forma compacta de los relojes por columna (§7.3): solo las columnas cuyo
@@ -140,6 +160,12 @@ export type SteamTag = { name: string; votes: number };
 
 // Un logro del catálogo. Son las columnas de la tabla `achievements` de la 1.x,
 // ahora dentro del JSON de `achievement_catalogs.items` (§7.4).
+/**
+ * Lo que un turno del asistente consultó, en forma compacta: el nombre de la
+ * herramienta y un resumen corto de la pregunta. Nunca la respuesta cruda.
+ */
+export type TalkToolUse = { tool: string; summary: string };
+
 export type AchievementCatalogItem = {
   apiName: string;
   displayName: string;
@@ -689,6 +715,59 @@ export const radarGames = syncedTable('radar_games', {
   dismissedAt: int({ mode: 'timestamp_ms' }),
 });
 
+// `notebook_notes` (U, esquema 3): el cuaderno del compañero. Notas cortas en
+// sus palabras sobre el jugador, visibles y editables. Id UUIDv7: no hay clave
+// natural, y el orden de lectura sale de `createdAt` y del id, nunca del orden
+// de inserción.
+//
+// Corregir una nota la REESCRIBE en su sitio guardando un nivel de historia
+// («antes del <fecha> decía …»): `previousText` y `replacedAt` se escriben en
+// la misma escritura que `text` y `updatedAt`, así que comparten reloj y, si
+// dos PCs reescriben a la vez, gana entera la escritura más reciente (§8.3).
+export const notebookNotes = syncedTable('notebook_notes', {
+  text: text().notNull(),
+  section: text({ enum: NOTEBOOK_SECTIONS }).notNull(),
+  originKind: text({ enum: NOTE_ORIGINS }).notNull(),
+  // Detalle corto del origen («talk about a puzzle game», «last 30 days»).
+  originDetail: text(),
+  // Fecha del origen: la de la conversación, la de las sesiones o la de escribirla.
+  originAt: int({ mode: 'timestamp_ms' }).notNull(),
+  createdAt: int({ mode: 'timestamp_ms' }).notNull(),
+  // Última vez que cambió el texto (al crear, igual que `createdAt`).
+  updatedAt: int({ mode: 'timestamp_ms' }).notNull(),
+  // Lo que decía antes de la última reescritura, y cuándo dejó de decirlo.
+  previousText: text(),
+  replacedAt: int({ mode: 'timestamp_ms' }),
+  // «¿Sigue siendo verdad?»: la última vez que alguien dijo que sí.
+  confirmedAt: int({ mode: 'timestamp_ms' }),
+});
+
+// `notebook_calls` (U, esquema 3): cada «te va a gustar / no te va a gustar»
+// es una fila que luego se comprueba contra lo que de verdad se jugó.
+//
+// El juego va por id de la biblioteca si está en ella; si no, título libre y,
+// si se conoce, una clave externa (`igdb:<id>` o `steam:<appid>`). El título se
+// guarda SIEMPRE, también con juego, para que el pronóstico se lea aunque el
+// juego se borre (la referencia es `keep`, ver el registro).
+export const notebookCalls = syncedTable(
+  'notebook_calls',
+  {
+    gameId: text().references(() => games.id),
+    gameTitle: text().notNull(),
+    externalId: text(),
+    stance: text({ enum: CALL_STANCES }).notNull(),
+    // La frase tal como se dijo, en una línea.
+    statement: text().notNull(),
+    madeAt: int({ mode: 'timestamp_ms' }).notNull(),
+    resolution: text({ enum: CALL_RESOLUTIONS }).notNull().default('open'),
+    resolvedAt: int({ mode: 'timestamp_ms' }),
+    resolutionText: text(),
+    // La nota que se reescribió por este pronóstico, si alguna.
+    rewrittenNoteId: text().references(() => notebookNotes.id),
+  },
+  (t) => [index('notebook_calls_game_idx').on(t.gameId)],
+);
+
 // ── Tablas locales (clase L, §7.6) ──────────────────────────────────────────
 //
 // Hechos de este PC que no interesan a los demás. Ni columnas de sync ni
@@ -810,6 +889,55 @@ export const localJobState = localTable(
   (t) => [textPrimaryKey(t.job)],
 );
 
+// Conversaciones del compañero (esquema 3). LOCALES A PROPÓSITO: se quedan en
+// este PC y no viajan nunca, ni al hub ni a otro PC (decisión del compañero,
+// §7.4 «Compañero»). Lo que merezca recordarse cruza de PC como nota del
+// cuaderno, no como conversación. `registry.test.ts` falla si alguien las
+// registra como sincronizadas.
+//
+// Id UUIDv7 (ordenable por creación), generado por quien crea la fila.
+export const localTalkConversations = localTable(
+  'local_talk_conversations',
+  {
+    id: text().notNull(),
+    title: text().notNull(),
+    createdAt: int({ mode: 'timestamp_ms' }).notNull(),
+    lastActivityAt: int({ mode: 'timestamp_ms' }).notNull(),
+    // El juego del que trata, si trata de uno. Sin clave foránea: las tablas
+    // locales no las llevan, y el juego puede borrarse en otro PC.
+    gameId: text(),
+    engine: text({ enum: TALK_ENGINES }).notNull(),
+    // El modelo, si el motor lo dice (el de la API sí; el local, quizá no).
+    model: text(),
+  },
+  (t) => [
+    textPrimaryKey(t.id),
+    index('local_talk_conversations_activity_idx').on(t.lastActivityAt),
+  ],
+);
+
+// Los mensajes de una conversación. El orden es `position` (0, 1, 2…), no el
+// de inserción ni la hora. Del asistente se guarda un registro COMPACTO de lo
+// consultado (herramienta y resumen) y de qué notas del cuaderno usó; nunca
+// las respuestas crudas de las herramientas.
+export const localTalkMessages = localTable(
+  'local_talk_messages',
+  {
+    id: text().notNull(),
+    conversationId: text().notNull(),
+    position: int().notNull(),
+    role: text({ enum: TALK_MESSAGE_ROLES }).notNull(),
+    text: text().notNull(),
+    at: int({ mode: 'timestamp_ms' }).notNull(),
+    toolsUsed: text({ mode: 'json' }).$type<TalkToolUse[]>(),
+    notesUsed: text({ mode: 'json' }).$type<string[]>(),
+  },
+  (t) => [
+    textPrimaryKey(t.id),
+    index('local_talk_messages_conversation_idx').on(t.conversationId, t.position),
+  ],
+);
+
 // ── Tipos de fila ───────────────────────────────────────────────────────────
 
 export type DeviceRow = typeof devices.$inferSelect;
@@ -830,3 +958,7 @@ export type SaveBackupRow = typeof saveBackups.$inferSelect;
 export type GameCuriositiesRow = typeof gameCuriosities.$inferSelect;
 export type GeneratedMemoryRow = typeof generatedMemories.$inferSelect;
 export type RadarGameRow = typeof radarGames.$inferSelect;
+export type NotebookNoteRow = typeof notebookNotes.$inferSelect;
+export type NotebookCallRow = typeof notebookCalls.$inferSelect;
+export type TalkConversationRow = typeof localTalkConversations.$inferSelect;
+export type TalkMessageRow = typeof localTalkMessages.$inferSelect;

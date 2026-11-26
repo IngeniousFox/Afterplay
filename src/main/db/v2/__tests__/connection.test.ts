@@ -45,8 +45,8 @@ describe('conexión 2.0: migrador', () => {
           "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%'",
         )
         .get();
-      assert.equal(tables?.n, 24);
-      assert.equal(count(local, '__drizzle_migrations'), 2);
+      assert.equal(tables?.n, 28);
+      assert.equal(count(local, '__drizzle_migrations'), 3);
     } finally {
       local.close();
     }
@@ -60,7 +60,7 @@ describe('conexión 2.0: migrador', () => {
 
     const second = openTestDb({ path });
     try {
-      assert.equal(count(second, '__drizzle_migrations'), 2);
+      assert.equal(count(second, '__drizzle_migrations'), 3);
       assert.equal(count(second, 'games'), 1);
       assert.equal(count(second, 'devices'), 2);
     } finally {

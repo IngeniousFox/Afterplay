@@ -168,6 +168,12 @@ export const registry = {
       { table: 'achievement_catalogs', column: 'gameId', onParentDelete: 'keep', why: CACHE_REF },
       { table: 'game_curiosities', column: 'gameId', onParentDelete: 'keep', why: CACHE_REF },
       {
+        table: 'notebook_calls',
+        column: 'gameId',
+        onParentDelete: 'keep',
+        why: 'Un pronóstico es historia del compañero, no del juego: guarda su título y se sigue leyendo aunque el juego se borre. Quien lo lea trata el juego borrado como ausente.',
+      },
+      {
         table: 'save_backups',
         column: 'gameId',
         onParentDelete: 'keep',
@@ -355,12 +361,39 @@ export const registry = {
     references: [],
   }),
 
+  // El cuaderno del compañero (esquema 3). Las conversaciones NO están aquí
+  // como sincronizadas: son locales (`local_talk_*`, abajo).
+  notebook_notes: synced(schema.notebookNotes, {
+    dataClass: 'U',
+    id: { kind: 'random' },
+    deletable: true,
+    children: [],
+    references: [
+      {
+        table: 'notebook_calls',
+        column: 'rewrittenNoteId',
+        onParentDelete: 'keep',
+        why: 'Quitar una nota no deshace el pronóstico que la hizo reescribir. Quien lo lea trata la nota borrada como ausente.',
+      },
+    ],
+  }),
+
+  notebook_calls: synced(schema.notebookCalls, {
+    dataClass: 'U',
+    id: { kind: 'random' },
+    deletable: true,
+    children: [],
+    references: [],
+  }),
+
   local_session_beats: local(schema.localSessionBeats),
   local_sync_state: local(schema.localSyncState),
   local_save_state: local(schema.localSaveState),
   local_emu_state: local(schema.localEmuState),
   local_legacy_ids: local(schema.localLegacyIds),
   local_job_state: local(schema.localJobState),
+  local_talk_conversations: local(schema.localTalkConversations),
+  local_talk_messages: local(schema.localTalkMessages),
 } as const;
 
 export type Registry = typeof registry;

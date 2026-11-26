@@ -121,6 +121,32 @@ describe('registro 2.0: test-barrera (§8.6)', () => {
   }
 });
 
+describe('registro 2.0: el compañero (esquema 3)', () => {
+  const synced = syncedEntries.map((entry) => entry.name);
+  const local = localEntries.map((entry) => entry.name);
+
+  it('el cuaderno y los pronósticos sincronizan, como datos del usuario', () => {
+    for (const name of ['notebook_notes', 'notebook_calls']) {
+      assert.ok(synced.includes(name), name);
+      assert.equal(registry[name as 'notebook_notes'].dataClass, 'U');
+      assert.equal(registry[name as 'notebook_notes'].id.kind, 'random');
+    }
+  });
+
+  it('las conversaciones NO están en el registro sincronizado: son locales', () => {
+    for (const name of ['local_talk_conversations', 'local_talk_messages']) {
+      assert.ok(!synced.includes(name), `${name} no puede sincronizar`);
+      assert.ok(local.includes(name), `${name} es local`);
+    }
+    // Ninguna tabla con «talk» o «conversation» en el nombre sincroniza, por
+    // si alguien añade otra sin prefijo `local_`.
+    assert.deepEqual(
+      synced.filter((name) => /talk|conversation|message/i.test(name)),
+      [],
+    );
+  });
+});
+
 // Comprobación en tiempo de compilación: `syncedTable` conserva los tipos de
 // fila de Drizzle (si degeneraran a `any`, `Equal` daría false y no compilaría).
 type Equal<A, B> =

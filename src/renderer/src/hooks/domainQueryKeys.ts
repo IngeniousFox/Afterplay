@@ -48,6 +48,7 @@ export const DOMAIN_QUERY_KEYS: Readonly<Record<Domain, readonly QueryKey[]>> = 
   emulators: [queryKeys.emulators.all],
   radar: [queryKeys.radar.all],
   external: [queryKeys.external.status],
+  notebook: [queryKeys.notebook.all],
 };
 
 /** Las consultas a invalidar para estos dominios, sin repetir y en orden estable. */

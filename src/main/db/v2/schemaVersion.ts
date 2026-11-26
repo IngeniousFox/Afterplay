@@ -5,4 +5,6 @@
 // Historial (una línea por versión; el hub acepta de `minSchema` a esta):
 //   1 — esquema inicial (`20261115084304_inicial`).
 //   2 — `sessions.controllerSec` (`20261124113635_controller_sec`).
-export const APP_SCHEMA_VERSION = 2;
+//   3 — el cuaderno del compañero: `notebook_notes` y `notebook_calls`, más las
+//       conversaciones locales `local_talk_*` (`20261126170036_companion_notebook`).
+export const APP_SCHEMA_VERSION = 3;

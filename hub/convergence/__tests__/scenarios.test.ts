@@ -398,7 +398,9 @@ describe('sessions.controllerSec con un PC sin actualizar (esquema 1) y uno nuev
   // haría la app anterior (RawDevice: ver E-14 para por qué no es un cliente
   // real con otra forma de tabla).
   it('el hub conserva el dato que el viejo no conoce, y lo del viejo llega sin dato', async () => {
-    assert.equal(APP_SCHEMA_VERSION, 2, 'este escenario es el del paso del esquema 1 al 2');
+    // Nació con el paso del esquema 1 al 2; sigue valiendo con cualquier
+    // esquema posterior (el «viejo» habla el 1 y no conoce controllerSec).
+    assert.ok(APP_SCHEMA_VERSION >= 2, 'este escenario necesita sessions.controllerSec');
     const w = start();
     const a = await w.addClient('a');
     const old = new RawDevice(w, 'viejo', 1);

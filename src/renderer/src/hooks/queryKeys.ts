@@ -159,6 +159,12 @@ export const queryKeys = {
   radar: {
     all: ['radar'] as const,
   },
+  // El cuaderno del compañero (notas y pronósticos, §15.10). Sin consultas
+  // todavía: la raíz existe para que un sync que las cambie ya sepa qué
+  // invalidar cuando llegue la pantalla (fase 3).
+  notebook: {
+    all: ['notebook'] as const,
+  },
   // Datos externos de la biblioteca (PLAN-TO-PLAY.md 5): el estado que
   // pinta la tarjeta de Ajustes. Los datos en si no viven aqui — van en la
   // fila de cada juego, bajo ['games'].
@@ -227,6 +233,7 @@ export const queryKeys = {
     recapVoice: ['settings', 'recapVoice'] as const,
     libraryCoverSize: ['settings', 'libraryCoverSize'] as const,
     ambientIdleMinutes: ['settings', 'ambientIdleMinutes'] as const,
+    talk: ['settings', 'talk'] as const,
     overlayEnabled: ['settings', 'overlayEnabled'] as const,
     overlayShortcut: ['settings', 'overlayShortcut'] as const,
     overlayShortcutStatus: ['settings', 'overlayShortcutStatus'] as const,

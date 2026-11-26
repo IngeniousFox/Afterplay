@@ -25,6 +25,8 @@ export const DOMAINS = [
   'emulators',
   'radar',
   'external',
+  // El cuaderno del compañero: notas y pronósticos (AFTERPLAY-2.0.md §15.10).
+  'notebook',
 ] as const;
 
 export type Domain = (typeof DOMAINS)[number];
@@ -59,6 +61,8 @@ export const TABLE_DOMAINS: Readonly<Record<string, readonly Domain[]>> = {
   game_curiosities: ['curiosities'],
   generated_memories: ['memories'],
   radar_games: ['radar'],
+  notebook_notes: ['notebook'],
+  notebook_calls: ['notebook'],
 };
 
 /**
