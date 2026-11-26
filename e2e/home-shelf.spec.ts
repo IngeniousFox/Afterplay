@@ -9,7 +9,9 @@ import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fix
 // devuelve al Plan; «Finished it» desde la caja lo sube a la balda del año y
 // levanta su edificio; la ciudad de la ventana tiene un edificio por partida
 // terminada, una obra por juego en las manos y una torre por enchufado, y un
-// edificio señalado enseña su ficha y pulsado abre su caja; una nota escrita
+// edificio señalado enseña su ficha y pulsado abre su caja; en la ventana pasa
+// una cosa cada vez (estrella fugaz, avión, barca, nube), el avión vuela según
+// lo que está en camino y la grúa trabaja si su juego se jugó estos días; una nota escrita
 // en la tira de papel sigue ahí al recargar; lo dejado no sale y «Set it
 // down» lo saca; nada en letra pixelada; sin scroll horizontal a 1600 × 1000
 // ni a 1000 × 700; con movimiento reducido, nada se mueve en la ventana.
@@ -255,6 +257,32 @@ const setSize = async (launched: LaunchedApp, width: number, height: number): Pr
   await launched.window.waitForFunction((target) => globalThis.innerWidth === target, width);
 };
 
+/**
+ * Pide a la ventana un momento ya (una estrella fugaz, el avión, la barca o la
+ * nube), sin esperar los minutos de su turno.
+ */
+const cue = (
+  window: Page,
+  detail: {
+    kind: 'star' | 'plane' | 'boat' | 'cloud';
+    course?: { kind: 'over' } | { kind: 'coming'; daysLeft: number } | { kind: 'landing' };
+  },
+): Promise<boolean> =>
+  window
+    .locator('[data-window]')
+    .evaluate((el, d) => el.dispatchEvent(new CustomEvent('afterplay:sky', { detail: d })), detail);
+
+/** Para las animaciones de lo que pasa en la ventana en este instante (ms desde su inicio). */
+const freezeAt = (window: Page, ms: number): Promise<void> =>
+  window.locator('[data-window]').evaluate((el, at) => {
+    for (const animation of el.getAnimations({ subtree: true })) {
+      const target = (animation.effect as KeyframeEffect | null)?.target;
+      if (!target?.closest('[data-sky-moment], [data-moon-shade]')) continue;
+      animation.pause();
+      animation.currentTime = at;
+    }
+  }, ms);
+
 /** Un punto del cielo de la ventana, lejos de todo lo que hay en el alféizar. */
 const skyPoint = async (window: Page): Promise<{ x: number; y: number }> => {
   const frame = await window.locator('[data-window]').boundingBox();
@@ -439,6 +467,96 @@ test.describe('Home › the shelf', () => {
       await site.click();
       await expect(box).toContainText('In your hands');
       await window.keyboard.press('Escape');
+    });
+  });
+
+  test('the window lives: one thing at a time, the plane brings what is coming, cranes work', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      const life = window.locator('[data-sky-life]');
+      await expect(life).toHaveCount(1);
+      const moments = window.locator('[data-sky-moment]');
+      const frame = await window.locator('[data-window]').boundingBox();
+      if (!frame) throw new Error('no window');
+      const hz = await window
+        .locator('[data-window]')
+        .evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--hz')));
+      const horizon = frame.y + frame.height - hz;
+
+      // La grúa de delante trabaja: Lantern Bay se jugó hace dos días.
+      const crane = city(window).locator('[data-crane]');
+      await expect(crane).toHaveAttribute('data-crane', 'working');
+      expect(
+        await crane.evaluate((el) =>
+          el.getAnimations().map((a) => (a as CSSAnimation).animationName),
+        ),
+      ).toEqual(['afterplay-city-swing']);
+
+      // Nada en camino (lo de la puerta salió hace días): el avión pasa alto.
+      await expect(life).toHaveAttribute('data-plane-next', 'over');
+      await cue(window, { kind: 'plane' });
+      const plane = window.locator('[data-sky-moment="plane"]');
+      await expect(plane).toHaveAttribute('data-plane-course', 'over');
+      await expect(plane).toHaveAttribute('data-altitude', '0.8');
+      await expect(moments).toHaveCount(1);
+      // Con algo que sale pasado mañana, más bajo; el día que sale, baja tras la ciudad.
+      await cue(window, { kind: 'plane', course: { kind: 'coming', daysLeft: 2 } });
+      await expect(plane).toHaveAttribute('data-plane-course', 'coming');
+      expect(Number(await plane.getAttribute('data-altitude'))).toBeLessThan(0.4);
+      await cue(window, { kind: 'plane', course: { kind: 'landing' } });
+      await expect(plane).toHaveAttribute('data-plane-course', 'landing');
+      const sky = frame.height - hz;
+      expect(
+        await plane.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--to-y'))),
+      ).toBeGreaterThan(sky);
+
+      // La barca, sola, en la franja de agua junto al horizonte (nunca sobre la ciudad).
+      await cue(window, { kind: 'boat' });
+      const boat = window.locator('[data-sky-moment="boat"]');
+      await expect(boat).toHaveCount(1);
+      await expect(moments).toHaveCount(1);
+      await freezeAt(window, 50_000);
+      const hull = await boat.boundingBox();
+      if (!hull) throw new Error('no boat');
+      expect(hull.y).toBeGreaterThan(horizon + 4);
+      expect(hull.y).toBeLessThan(horizon + 40);
+      expect(hull.x).toBeGreaterThan(frame.x);
+      expect(hull.x).toBeLessThan(frame.x + frame.width);
+
+      // La nube cruza la luna, y mientras la luna se apaga un poco.
+      await cue(window, { kind: 'cloud' });
+      await expect(window.locator('[data-sky-moment="boat"]')).toHaveCount(0);
+      const shade = window.locator('[data-moon-shade]');
+      await expect(shade).toHaveCount(1);
+      const middle = await shade.evaluate((el) => {
+        const timing = el.getAnimations()[0]?.effect?.getComputedTiming();
+        return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0) / 2;
+      });
+      await freezeAt(window, middle);
+      const moon = await window.locator('[data-moon]').boundingBox();
+      const cloud = await window.locator('[data-sky-moment="cloud"]').first().boundingBox();
+      if (!moon || !cloud) throw new Error('no moon or cloud');
+      expect(cloud.x).toBeLessThan(moon.x + moon.width / 2);
+      expect(cloud.x + cloud.width).toBeGreaterThan(moon.x + moon.width / 2);
+      expect(cloud.y).toBeLessThan(moon.y + moon.height);
+      expect(cloud.y + cloud.height).toBeGreaterThan(moon.y);
+      expect(Number(await shade.evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(
+        0.9,
+      );
+
+      // La estrella fugaz, también por turno.
+      await cue(window, { kind: 'star' });
+      await expect(window.locator('[data-sky-moment="star"]')).toHaveCount(1);
+      await expect(moments).toHaveCount(1);
+      await expect(shade).toHaveCount(0);
+
+      // Con movimiento reducido no sale nada, y la grúa se queda quieta.
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      await cue(window, { kind: 'plane' });
+      await expect(moments).toHaveCount(0);
+      expect(await crane.evaluate((el) => el.getAnimations().length)).toBe(0);
     });
   });
 
@@ -779,8 +897,9 @@ test.describe('Home › the shelf', () => {
       await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
       await expect(window.locator('[data-step-back]')).toBeFocused();
 
-      // En la ventana algo se mueve (la estrella fugaz espera su turno); con
-      // movimiento reducido, nada: ni subida, ni parpadeo, ni estrella fugaz.
+      // En la ventana algo se mueve (la grúa de lo jugado estos días); con
+      // movimiento reducido, nada: ni subida, ni parpadeo, ni grúa, ni lo que
+      // pasa de vez en cuando.
       const moving = (): Promise<number> =>
         window
           .locator('[data-window]')

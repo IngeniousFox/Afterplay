@@ -2828,11 +2828,55 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
     }
 
     if (kind !== 'normal') return;
-    // Una sesión en marcha en este PC: la caja de delante es la de ese juego.
     await app.evaluate(({ BrowserWindow }) => {
       for (const w of BrowserWindow.getAllWindows())
         if (w.isVisible()) w.setContentSize(1600, 1000);
     });
+
+    // Lo que pasa de vez en cuando en la ventana, pedido ya y parado a media
+    // pasada: el avión con lo encargado (sale en 30 días), el mismo el día que
+    // sale (bajando tras la ciudad), la barca y la nube sobre la luna.
+    await home();
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
+    const skyShot = async (
+      name: string,
+      detail: { kind: string; course?: { kind: string }; seed?: number },
+      at: number | 'shade',
+    ): Promise<void> => {
+      await window
+        .locator('[data-window]')
+        .evaluate(
+          (el, d) => el.dispatchEvent(new CustomEvent('afterplay:sky', { detail: d })),
+          detail,
+        );
+      await window.locator('[data-sky-moment]').first().waitFor({ state: 'attached' });
+      await window.locator('[data-window]').evaluate((el, when) => {
+        const shade = el.querySelector('[data-moon-shade]')?.getAnimations()[0];
+        const timing = shade?.effect?.getComputedTiming();
+        const ms =
+          when === 'shade'
+            ? Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0) / 2
+            : (when as number);
+        for (const animation of el.getAnimations({ subtree: true })) {
+          const target = (animation.effect as KeyframeEffect | null)?.target;
+          if (!target?.closest('[data-sky-moment], [data-moon-shade]')) continue;
+          animation.pause();
+          animation.currentTime = ms;
+        }
+      }, at);
+      await window.waitForTimeout(300);
+      const frame = await window.locator('[data-window]').boundingBox();
+      if (frame) {
+        await window.screenshot({ path: join(OUT, `home-shelf-1600-${name}.png`), clip: frame });
+      }
+    };
+    await skyShot('plane', { kind: 'plane', seed: 7 }, 21_000);
+    await skyShot('plane-landing', { kind: 'plane', course: { kind: 'landing' }, seed: 7 }, 33_000);
+    await skyShot('boat', { kind: 'boat', seed: 3 }, 62_000);
+    await skyShot('cloud', { kind: 'cloud', seed: 5 }, 'shade');
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+
+    // Una sesión en marcha en este PC: la caja de delante es la de ese juego.
     const session = await window.evaluate(
       (id) => globalThis.api.sessions.startForGame(id as never),
       gameIdOf(sandbox, 'Copper Canyon'),
@@ -2840,6 +2884,29 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
     await home();
     await window.locator('[data-slip]').filter({ hasText: 'Playing now' }).waitFor();
     await window.screenshot({ path: join(OUT, 'home-shelf-1600-live.png') });
+    // Con el juego en marcha, la grúa trabaja: su brazo, parado a media vuelta.
+    await window.emulateMedia({ reducedMotion: 'no-preference' });
+    const crane = window.locator('[data-crane="working"]');
+    await crane.waitFor({ state: 'attached' });
+    await crane.evaluate((el) => {
+      for (const animation of el.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 20_000;
+      }
+    });
+    const craneBox = await crane.boundingBox();
+    if (craneBox) {
+      await window.screenshot({
+        path: join(OUT, 'home-shelf-1600-crane.png'),
+        clip: {
+          x: Math.max(0, craneBox.x - 260),
+          y: Math.max(0, craneBox.y - 60),
+          width: 420,
+          height: 260,
+        },
+      });
+    }
+    await window.emulateMedia({ reducedMotion: 'reduce' });
     if (session) {
       await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
     }
