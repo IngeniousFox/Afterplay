@@ -592,7 +592,7 @@ Sin cambios de fondo. `radar_games.dismissedAt` es dato del usuario y se fusiona
 
 `notebook_notes`, id UUIDv7: `text`, `section` (`pulls_you_in` \| `wears_you_out` \| `where_you_are`: la clave, no la etiqueta), `originKind` (`talk` \| `sessions` \| `user`), `originDetail`, `originAt`, `createdAt`, `updatedAt`, `previousText` y `replacedAt` (un nivel de historia: «antes del <fecha> decía …»), `confirmedAt` («¿sigue siendo verdad?»). Se lee por sección y `createdAt`, nunca por orden de inserción. Reescribir pone `text`, `previousText`, `replacedAt` y `updatedAt` en una sola escritura (mismo reloj).
 
-`notebook_calls`, id UUIDv7: `gameId` (si el juego está en la biblioteca), `gameTitle` (siempre), `externalId` (`igdb:<id>` \| `steam:<appid>`, si se sabe), `stance` (`will_like` \| `wont_like` \| `unsure`), `statement` (la frase tal como se dijo), `madeAt`, `resolution` (`open` \| `right` \| `wrong`), `resolvedAt`, `resolutionText`, `rewrittenNoteId`. Las dos claves foráneas son referencias `keep`: borrar el juego o la nota no borra el pronóstico, y al leer se tratan como ausentes.
+`notebook_calls`, id UUIDv7: `gameId` (si el juego está en la biblioteca), `gameTitle` (siempre), `externalId` (`igdb:<id>` \| `steam:<appid>`, si se sabe), `stance` (`will_like` \| `wont_like` \| `unsure`), `statement` (la frase tal como se dijo), `madeAt`, `resolution` (`open` \| `right` \| `wrong`), `resolvedAt`, `resolutionText`, `rewrittenNoteId` y, desde el esquema 4 (§15.10.4), `resolvedBy` (`rule` \| `model` \| `user`) y `followedUpAt`. Las dos claves foráneas son referencias `keep`: borrar el juego o la nota no borra el pronóstico, y al leer se tratan como ausentes.
 
 #### Tablas que desaparecen
 
@@ -809,6 +809,8 @@ No hace falta subir `minSchema`: el cambio es compatible con los clientes viejos
 **Desplegado el 2026-11-24** (esquema 2, desde `v2` en `452f2a4`): `afterplay-dev-hub` versión `4e24e589` y `afterplay-hub` (producción) versión `76e23622`; la anterior de producción era `720e20a8`, por si hubiera que volver (`npx wrangler rollback`). Ambos responden; que anuncian `maxSchema = 2` no se comprobó con una llamada autenticada, se deduce de que salen del mismo código. Los instaladores con el esquema 2 no se han publicado.
 
 **Esquema 3 (2026-11-26, el cuaderno del compañero, §15.10):** solo tablas nuevas, mismo procedimiento y mismo orden de despliegue; sin sellos `BOTTOM` porque no añade columnas a tablas existentes. **No desplegado**: el hub de producción sigue anunciando `maxSchema = 2`.
+
+**Esquema 4 (2026-11-26, los pronósticos contra lo jugado, §15.10.4):** `notebook_calls.resolvedBy` y `notebook_calls.followedUpAt`, con sus sellos `BOTTOM` en la misma migración (`20261126182146_call_check`). Mismo orden de despliegue: un único despliegue del hub cubre los esquemas 3 y 4 y deja `maxSchema = 4`. **No desplegado.**
 
 ### §8.8 Qué no hace el sync
 
@@ -1616,6 +1618,27 @@ El directorio de trabajo es una carpeta temporal vacía, y la configuración MCP
 El system prompt prohíbe destripar la trama, los finales, los giros, las mecánicas, jefes, secretos y zonas tardías de cualquier juego que el jugador no haya terminado, porque no se pueden desleer. Cuenta como no terminado lo dejado, lo aparcado, lo que está en curso, lo del Plan y lo nunca jugado. Un playthrough terminado cubre solo el juego base: DLC, expansiones, post-juego y otras rutas o finales siguen sin ver salvo que la biblioteca diga lo contrario, y ante la duda se dan por no vistos. Vale para todo lo que dice (por qué te gustaría un juego, comparaciones) y sobre todo para notas y calls, que se leen luego fuera de contexto. Solo una petición explícita del jugador lo levanta, para ese juego y esa conversación; si no está claro hasta dónde, lo confirma en una línea; el permiso no se guarda en el cuaderno. Antes de hablar de la historia mira el estado del juego con `get_game`.
 
 Lo que sabe la biblioteca para esto: `get_game` da por playthrough `outcome` (estado actual), `finished` (hubo un `completed` en ese playthrough, aunque luego se volviera a empezar) y `extraContentOnly`, y por juego `completion.finishedBaseGameAtLeastOnce` y `completion.finishedAnExtraContentRun`; `search_library` da `finishedAtLeastOnce` (cualquier playthrough). Lo que NO sabe: qué DLC o expansiones tiene o ha jugado el jugador. El único rastro es la marca `extraContent` de un playthrough («Extra content only»), que dice que una partida fue solo para contenido añadido sin decir cuál; un DLC dado de alta como juego propio sería otra entrada de la biblioteca sin enlace al juego base. Las descripciones de las herramientas lo dicen para que el modelo no lo suponga.
+
+#### §15.10.4 Los pronósticos, contrastados con lo jugado (fase 4)
+
+Un pronóstico se resuelve también solo, con lo que el jugador jugó DESPUÉS de hacerlo. Lo decide una función pura y determinista (`src/shared/callCheck.ts`, `checkCall`), sin trabajos de fondo ni modelo; las cifras viven en `CALL_RULES`:
+
+- `will_like` acierta si el juego base se terminó al menos una vez después del pronóstico o, en juegos sin final (`endless`), si se jugó en **8 tardes distintas** después (dos sesiones el mismo día son una tarde; un `completed` no cuenta en estos).
+- `will_like` falla si un playthrough empezado después (o abierto al hacer el pronóstico) se dejó (`dropped`) o se aparcó (`on_hold`), o si se empezó después y lleva **60 días** sin tocarse con **menos de 3 horas** jugadas desde el pronóstico (la fecha del hecho es la del plazo).
+- `wont_like` es el espejo. `unsure` no se resuelve nunca.
+- Los playthroughs solo de contenido añadido (`extraContent`) no deciden sobre el juego base.
+- Si hay varios hechos, decide el primero (con empate, el bueno). La fecha de resolución es la del hecho, no la de la comprobación: dos PCs con los mismos datos escriben lo mismo.
+- Sin jugarlo desde el pronóstico: abierto. Al año sigue abierto, pero se lee «Not played since <fecha>» y no entra en la cuenta de aciertos y fallos. Se calcula al leer; no hay valor nuevo de `resolution`.
+- La frase la escribe Afterplay en inglés llano a partir de los hechos («You finished it in four evenings.», «You dropped it after 2 h 10 m.», «You started it and left it after 1 h.»): nunca lleva nada de la historia.
+
+**Cuándo se aplica** (`main/companion/callChecks.ts`, `applyCallChecks`): solo en este PC y en momentos naturales: al abrir la pestaña Talk o el cuaderno (canal `notebook:checkCalls`) y antes de cada turno. Nunca en segundo plano, nunca al arrancar y nunca con Talk apagado (el canal responde `talk_off`). Primero engancha los pronósticos de título libre a un juego de la biblioteca: por `externalId` (`igdb:` o `steam:`) y, si no, por título exacto normalizado (sin mayúsculas, acentos, signos ni ™®©); si hay más de un candidato, se queda sin enganchar. Luego aplica la regla a lo abierto y a lo que resolvió la propia regla (que puede reabrir si los hechos desaparecen, por ejemplo al borrar un evento). Lo que resolvieron el modelo (`resolve_call`) o la persona no lo toca. Si el resultado es el mismo que lo guardado no escribe nada: aplicarla dos veces no genera cambios que sincronizar.
+
+**Esquema 4** (`20261126182146_call_check`): dos columnas nuevas en `notebook_calls`, ambas selladas a `BOTTOM`: `resolvedBy` (`rule` \| `model` \| `user`; quién lo resolvió, para que la regla no pise lo hecho a mano) y `followedUpAt` (cuándo se habló de un fallo). Son sincronizadas, y no locales, porque dos PCs deben coincidir en ambas cosas: lo resuelto a mano en un PC no debe pisarlo la regla en otro, y un fallo ya hablado no debe volver a preguntarse en el otro PC.
+
+**Después de un fallo**: el contexto volátil del siguiente turno lista, como mucho, cinco fallos encontrados por la regla y aún no hablados (juego, la frase dicha y la línea de lo jugado) y pide preguntar qué se le escapó, sin spoilers, y reescribir la nota que lo sostenía. Al acabar bien ese turno se marcan con `followedUpAt`. En la pestaña Talk, antes de cualquier mensaje, una línea callada por fallo: «It was wrong about <game>. Tell it why?», que abre una charla sobre ese juego con el cursor en la caja y no manda nada.
+
+**Interfaz**: el carril de Talk, el cuaderno y la entrada de la ficha y la caja muestran cada pronóstico acertado, fallado o abierto con su línea, y la cuenta (aciertos, fallos, abiertos y «not played since» aparte). Un fallo con nota reescrita enlaza a esa nota en el cuaderno. `resolve_call` sigue disponible para el modelo; su descripción dice que Afterplay también los resuelve con lo jugado y que lo que resuelva él no lo pisa la regla.
+
 ---
 
 ## §16. Observabilidad
