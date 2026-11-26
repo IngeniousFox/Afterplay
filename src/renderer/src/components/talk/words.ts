@@ -74,6 +74,15 @@ export function callOutcome(
     case 'wrong':
       return { tone: 'wrong', text: `Wrong.${reason}` };
     case 'open':
+      if (call.notPlayedSince) {
+        return { tone: 'open', text: `Not played since ${longDay(call.madeAt, now)}.` };
+      }
+      if (call.stance === 'unsure') {
+        return {
+          tone: 'open',
+          text: `Said on ${longDay(call.madeAt, now)}. Left open on purpose.`,
+        };
+      }
       return {
         tone: 'open',
         text: `Said on ${longDay(call.madeAt, now)}. Still open: it will check this against what you play.`,

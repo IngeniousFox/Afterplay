@@ -12,16 +12,44 @@ import type {
   TalkConversationSummary,
   TalkEvent,
   TalkRefusal,
+  TalkSettings,
   TalkStatus,
 } from '../../../shared/companion';
 import { queryKeys } from './queryKeys';
+
+// Las claves de Talk viven aquí y no en queryKeys.ts: este módulo se carga
+// aparte y el arranque no paga por ellas.
+export const talkKeys = {
+  all: ['talk'] as const,
+  status: ['talk', 'status'] as const,
+  conversations: ['talk', 'conversations'] as const,
+  conversation: (id: string) => ['talk', 'conversation', id] as const,
+};
+
+/** Cambiar el ajuste Talk (Ajustes → Talk). Fija lo guardado y refresca Talk. */
+export const useSetTalkSettings = (): UseMutationResult<
+  TalkSettings,
+  Error,
+  Partial<TalkSettings>,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Partial<TalkSettings>) => window.api.settings.setTalk(patch),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.settings.talk, saved);
+      // Encender o apagar Talk cambia su estado y lo que se puede leer.
+      void queryClient.invalidateQueries({ queryKey: talkKeys.all });
+    },
+  });
+};
 
 // Los ganchos del compañero Talk (§15.10). Con Talk apagado el main contesta
 // con un rechazo `talk_off`, que aquí llega como dato, no como error.
 
 export const useTalkStatus = (): UseQueryResult<TalkStatus, Error> =>
   useQuery({
-    queryKey: queryKeys.talk.status,
+    queryKey: talkKeys.status,
     queryFn: () => window.api.talk.status(),
     staleTime: 30_000,
   });
@@ -31,7 +59,7 @@ export const useTalkConversations = (): UseQueryResult<
   Error
 > =>
   useQuery({
-    queryKey: queryKeys.talk.conversations,
+    queryKey: talkKeys.conversations,
     queryFn: () => window.api.talk.listConversations(),
   });
 
@@ -39,7 +67,7 @@ export const useTalkConversation = (
   id: string | null,
 ): UseQueryResult<TalkConversationDetail | null | TalkRefusal, Error> =>
   useQuery({
-    queryKey: queryKeys.talk.conversation(id ?? ''),
+    queryKey: talkKeys.conversation(id ?? ''),
     queryFn: () => window.api.talk.getConversation(id ?? ''),
     enabled: id !== null,
   });
@@ -54,7 +82,7 @@ export const useStartTalkTurn = (): UseMutationResult<
   return useMutation({
     mutationFn: (request: StartTurnRequest) => window.api.talk.startTurn(request),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.talk.conversations });
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversations });
     },
   });
 };
@@ -78,9 +106,9 @@ export const useTalkEvents = (onEvent: (event: TalkEvent) => void): void => {
         handler.current(event);
         if (event.type === 'done' || event.type === 'cancelled' || event.type === 'error') {
           void queryClient.invalidateQueries({
-            queryKey: queryKeys.talk.conversation(event.conversationId),
+            queryKey: talkKeys.conversation(event.conversationId),
           });
-          void queryClient.invalidateQueries({ queryKey: queryKeys.talk.conversations });
+          void queryClient.invalidateQueries({ queryKey: talkKeys.conversations });
         }
       }),
     [queryClient],
@@ -94,7 +122,7 @@ export const useCheckTalkAgain = (): UseMutationResult<TalkStatus, Error, void, 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => window.api.talk.status(true),
-    onSuccess: (status) => queryClient.setQueryData(queryKeys.talk.status, status),
+    onSuccess: (status) => queryClient.setQueryData(talkKeys.status, status),
   });
 };
 
@@ -160,3 +188,17 @@ export const useLatestCallForGame = (
 /** Un rechazo de Talk (apagado…) en vez de datos. */
 export const isRefusal = (value: unknown): value is TalkRefusal =>
   typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === false;
+
+/**
+ * Al abrir Talk o el cuaderno: la app contrasta los pronósticos con lo jugado
+ * (§15.10.4) y luego se vuelve a leer el cuaderno. Nunca con Talk apagado.
+ */
+export const useCallChecks = (enabled: boolean): void => {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    void window.api.notebook
+      .checkCalls()
+      .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.notebook.all }));
+  }, [enabled, queryClient]);
+};

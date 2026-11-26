@@ -35,7 +35,9 @@ export const TalkGameEntry = ({
           <p className="m-0 text-[17px] leading-[23px] italic">{call.statement}</p>
           <p className="m-0 text-small text-[#5b4a2c]">
             {call.resolution === 'open'
-              ? 'It will check this against what you play.'
+              ? call.notPlayedSince
+                ? `Not played since ${longDay(call.madeAt)}.`
+                : 'It will check this against what you play.'
               : call.resolution === 'right'
                 ? `It was right${call.resolutionText ? `: ${call.resolutionText}` : '.'}`
                 : `It was wrong${call.resolutionText ? `: ${call.resolutionText}` : '.'}`}

@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { TALK_API_MODELS, type TalkApiModel, type TalkEngine } from '../../../../shared/companion';
-import { useSetTalkSettings, useTalkSettings } from '../../hooks/settings';
-import { useCheckTalkAgain, useTalkStatus } from '../../hooks/talk';
+import { useTalkSettings } from '../../hooks/settings';
+import { useCheckTalkAgain, useSetTalkSettings, useTalkStatus } from '../../hooks/talk';
 import { buttonSize, focusRing, secondaryButtonClass, textLinkClass } from '../shell/controls';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Switch } from '../ui/switch';

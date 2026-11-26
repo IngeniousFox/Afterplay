@@ -103,5 +103,21 @@ test('Talk: capturas', async () => {
       await full.app.close().catch(() => {});
       full.sandbox.cleanup();
     }
+
+    // Un pronóstico que lo jugado dio por fallado (fase 4): la línea y el cuaderno.
+    const checked = await launchAfterplay(talkOptions({ seedNotebook: true, wrongCall: true }));
+    try {
+      await resize(checked, size.width, size.height);
+      await go(checked.window, '/talk');
+      await checked.window.locator('[data-follow-up]').waitFor();
+      await shot(checked.window, `talk-wrong-call-${size.name}`);
+      await go(checked.window, '/talk/notebook');
+      await checked.window.locator('[data-resolution="wrong"]').first().waitFor();
+      await checked.window.locator('[data-resolution="wrong"]').first().scrollIntoViewIfNeeded();
+      await shot(checked.window, `notebook-checked-${size.name}`);
+    } finally {
+      await checked.app.close().catch(() => {});
+      checked.sandbox.cleanup();
+    }
   }
 });

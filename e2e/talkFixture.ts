@@ -41,6 +41,31 @@ export const TALK_SEED: SeedGame[] = [
   },
 ];
 
+// Un juego que se dejó DESPUÉS de un pronóstico de que gustaría (fase 4): al
+// abrir Talk, la regla lo da por fallado y propone preguntar por qué.
+const CALL_MADE = new Date(Date.now() - 25 * DAY);
+export const WRONG_CALL_GAME: SeedGame = {
+  title: 'Invented Ember',
+  steamAppId: null,
+  releaseYear: 2023,
+  genres: ['Strategy'],
+  hltb: { main: 30 },
+  playthroughs: [
+    {
+      platform: 'PC',
+      origin: 'Purchased',
+      events: [
+        { type: 'started', at: new Date(Date.now() - 20 * DAY), precision: 'day' },
+        { type: 'dropped', at: new Date(Date.now() - 15 * DAY), precision: 'day' },
+      ],
+      sessions: [
+        { at: new Date(Date.now() - 20 * DAY), hours: 1 },
+        { at: new Date(Date.now() - 18 * DAY), hours: 1 },
+      ],
+    },
+  ],
+};
+
 export type TalkScriptFile = {
   localClaude?: unknown;
   apiKeyPresent?: boolean;
@@ -71,8 +96,10 @@ export const talkOptions = (options: {
   engine?: 'api-key' | 'local-claude';
   script?: TalkScriptFile;
   seedNotebook?: boolean;
+  /** Añade un juego dejado después de un pronóstico de que gustaría. */
+  wrongCall?: boolean;
 }): SandboxOptions => ({
-  games: TALK_SEED,
+  games: options.wrongCall ? [...TALK_SEED, WRONG_CALL_GAME] : TALK_SEED,
   config: {
     talk: {
       enabled: options.enabled ?? true,
@@ -81,7 +108,21 @@ export const talkOptions = (options: {
     },
   },
   files: { 'talk-e2e.json': JSON.stringify(options.script ?? { turns: [TALK_TURN] }) },
-  afterSeed: options.seedNotebook
+  afterSeed: (ctx, gameIds) => {
+    const emberId = gameIds.get('Invented Ember');
+    if (options.wrongCall && emberId) {
+      // El pronóstico se hizo antes de jugarlo: su fecha es la de entonces.
+      recordCall(
+        { ...ctx, now: () => CALL_MADE },
+        { gameId: emberId, stance: 'will_like', statement: 'You will sink weeks into it.' },
+      );
+    }
+    seedNotebookFor(options.seedNotebook)?.(ctx, gameIds);
+  },
+});
+
+const seedNotebookFor = (seed: boolean | undefined): SandboxOptions['afterSeed'] =>
+  seed
     ? (ctx, gameIds) => {
         addNote(ctx, {
           text: 'Slow openings lose you.',
@@ -103,5 +144,4 @@ export const talkOptions = (options: {
           });
         }
       }
-    : undefined,
-});
+    : undefined;

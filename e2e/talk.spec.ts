@@ -211,6 +211,35 @@ test.describe('el cuaderno', () => {
   });
 });
 
+test.describe('los pronósticos contra lo jugado', () => {
+  test('al abrir Talk, un fallo se ve, se cuenta y propone hablarlo', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ wrongCall: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+
+    // La regla lo resolvió al abrir: fallado, con la frase de lo jugado.
+    const call = window.locator('[data-resolution="wrong"]', {
+      hasText: 'You will sink weeks into it.',
+    });
+    await expect(call).toContainText('You dropped it after 2 h.');
+    await expect(window.locator('[data-call-counts]').first()).toContainText(/1\s*wrong/);
+
+    // La línea discreta, y «Tell it why?» abre una charla del juego sin enviar nada.
+    const line = window.locator('[data-follow-up]');
+    await expect(line).toHaveText('It was wrong about Invented Ember. Tell it why?');
+    await line.getByRole('button', { name: 'Tell it why?' }).click();
+    await expect(window.getByRole('heading', { name: 'Talk about Invented Ember' })).toBeVisible();
+    await expect(window.getByRole('textbox', { name: 'Say something' })).toBeFocused();
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+
+    // Tras un turno, ya se ha hablado: la línea no vuelve.
+    await say(window, 'I got bored of the maps.');
+    await expect(window.locator('[data-answer]').last()).toContainText('short evenings');
+    await go(window, '/talk');
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.locator('[data-follow-up]')).toHaveCount(0);
+  });
+});
+
 test.describe('desde un juego', () => {
   test('la ficha y la caja ofrecen hablar de él, con lo que dijo', async ({ talkApp }) => {
     const { window, sandbox } = await talkApp(talkOptions({ seedNotebook: true }));

@@ -26,6 +26,7 @@ import { useGame } from '../hooks/games';
 import { useTalkSettings } from '../hooks/settings';
 import {
   isRefusal,
+  useCallChecks,
   useCancelTalkTurn,
   useNotebook,
   useStartTalkTurn,
@@ -38,7 +39,11 @@ import {
 // las notas que usó la última respuesta, el enlace al cuaderno y sus
 // pronósticos. En ventanas estrechas cae a una columna: hilo, carril y lista.
 
-const EMPTY_VIEW: NotebookView = { notes: [], calls: [], counts: { right: 0, wrong: 0, open: 0 } };
+const EMPTY_VIEW: NotebookView = {
+  notes: [],
+  calls: [],
+  counts: { right: 0, wrong: 0, open: 0, notPlayedSince: 0 },
+};
 
 const refsOf = (message: TalkMessageView): LiveRef[] =>
   (message.toolsUsed ?? []).flatMap((tool) => (tool.ref ? [tool.ref] : []));
@@ -138,7 +143,7 @@ const SideRail = ({
         ) : (
           <>
             <CallCounts counts={view.counts} size="md" />
-            <CallList calls={shown} now={now} />
+            <CallList calls={shown} now={now} notes={byId} />
           </>
         )}
       </div>
@@ -170,6 +175,7 @@ export const Talk = (): React.JSX.Element => {
   const { data: listData } = useTalkConversations();
   const { data: detailData } = useTalkConversation(conversationId);
   const { data: viewData } = useNotebook(enabled);
+  useCallChecks(enabled);
   const { data: game } = useGame((gameParam as GameId | null) ?? null);
   const start = useStartTalkTurn();
   const cancel = useCancelTalkTurn();
@@ -186,6 +192,10 @@ export const Talk = (): React.JSX.Element => {
   const view = viewData && !isRefusal(viewData) ? viewData : EMPTY_VIEW;
   const notes = useMemo(() => new Map(view.notes.map((n) => [n.id, n])), [view.notes]);
   const calls = useMemo(() => new Map(view.calls.map((c) => [c.id, c])), [view.calls]);
+  // Fallos que lo jugado destapó y de los que aún no se habló (§15.10.4).
+  const followUps = view.calls.filter(
+    (call) => call.resolution === 'wrong' && call.resolvedBy === 'rule' && !call.followedUpAt,
+  );
   const turn = conversationId ? live[conversationId] : undefined;
   const messages = detail?.messages ?? [];
   // Lo vivo se pinta mientras no esté guardado.
@@ -304,6 +314,31 @@ export const Talk = (): React.JSX.Element => {
             )}
           </div>
           {messages.length === 0 && !liveShown && <EmptyThread gameTitle={gameTitle} />}
+          {!conversationId && followUps.length > 0 && (
+            <ul
+              aria-label="Calls that turned out wrong"
+              className="m-0 flex list-none flex-col gap-2 p-0"
+            >
+              {followUps.map((call) => (
+                <li key={call.id} data-follow-up={call.id} className="text-body text-soft">
+                  It was wrong about {call.gameTitle}.{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartError(null);
+                      void navigate(
+                        call.gameId ? `/talk?game=${encodeURIComponent(call.gameId)}` : '/talk',
+                      );
+                      setTimeout(() => composerRef.current?.focus(), 0);
+                    }}
+                    className={cn(textLinkClass, 'text-body')}
+                  >
+                    Tell it why?
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {messages.map((message, index) => {
             const isLastAnswer = message.id === lastAssistant?.id && !liveShown;
             return message.role === 'user' ? (

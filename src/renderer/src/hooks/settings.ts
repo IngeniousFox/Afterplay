@@ -125,23 +125,6 @@ export const useTalkSettings = (): UseQueryResult<TalkSettings, Error> =>
     staleTime: Infinity,
   });
 
-export const useSetTalkSettings = (): UseMutationResult<
-  TalkSettings,
-  Error,
-  Partial<TalkSettings>,
-  unknown
-> => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (patch: Partial<TalkSettings>) => window.api.settings.setTalk(patch),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(queryKeys.settings.talk, saved);
-      // Encender o apagar Talk cambia su estado y lo que se puede leer.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.talk.all });
-    },
-  });
-};
-
 // Cadencia y retención de la copia local automática (db/dailyBackup.ts) — sin
 // efecto en caliente: la próxima comprobación es en el próximo arranque, no
 // hay nada que despertar aquí.

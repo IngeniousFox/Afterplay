@@ -13,14 +13,18 @@ import { paperClass } from '../components/talk/paper';
 import { SECTION_TITLES } from '../components/talk/words';
 import { buttonSize, secondaryButtonClass, textLinkClass } from '../components/shell/controls';
 import { useTalkSettings } from '../hooks/settings';
-import { isRefusal, useAddNote, useNotebook } from '../hooks/talk';
+import { isRefusal, useAddNote, useCallChecks, useNotebook } from '../hooks/talk';
 
 // EL CUADERNO (fase 3, maqueta «Notebook»): lo que sabe de ti, en tres
 // secciones de notas en papel, y a su lado sus pronósticos contrastados. Todo
 // lo que se toca aquí lo hace la persona: escribir una nota, reescribirla
 // (guardando lo que decía), confirmarla o arrancarla (preguntando una vez).
 
-const EMPTY: NotebookView = { notes: [], calls: [], counts: { right: 0, wrong: 0, open: 0 } };
+const EMPTY: NotebookView = {
+  notes: [],
+  calls: [],
+  counts: { right: 0, wrong: 0, open: 0, notPlayedSince: 0 },
+};
 
 const WriteNote = ({ onDone }: { onDone: () => void }): React.JSX.Element => {
   const add = useAddNote();
@@ -107,6 +111,7 @@ export const Notebook = (): React.JSX.Element => {
   const { data: settings } = useTalkSettings();
   const enabled = settings?.enabled === true;
   const { data } = useNotebook(enabled);
+  useCallChecks(enabled);
   const [writing, setWriting] = useState(false);
   const [now] = useState(() => new Date());
   if (settings && !enabled) return <Navigate to="/home" replace />;
@@ -180,7 +185,11 @@ export const Notebook = (): React.JSX.Element => {
             ) : (
               <>
                 <CallCounts counts={view.counts} size="lg" />
-                <CallList calls={view.calls} now={now} />
+                <CallList
+                  calls={view.calls}
+                  now={now}
+                  notes={new Map(view.notes.map((note) => [note.id, note]))}
+                />
               </>
             )}
           </aside>

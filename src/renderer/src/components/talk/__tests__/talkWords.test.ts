@@ -49,6 +49,9 @@ const call = (values: Partial<NotebookCall> = {}): NotebookCall => ({
   resolvedAt: null,
   resolutionText: null,
   rewrittenNoteId: null,
+  resolvedBy: null,
+  followedUpAt: null,
+  notPlayedSince: false,
   ...values,
 });
 
