@@ -9,6 +9,7 @@ import {
   textLinkClass,
 } from '../../shell/controls';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../ui/dialog';
+import { LazyTalkGameEntry } from '../../talk/LazyTalkGameEntry';
 
 // DAR LA VUELTA A LA CAJA: la carátula a la izquierda y, detrás, dónde está,
 // el título, lo que se sabe de él, las notas, los datos, la probabilidad, lo
@@ -35,6 +36,8 @@ export type BoxDialogContent = {
   odds?: { percent: number; text: string } | null;
   actions?: readonly BoxAction[];
   link?: { label: string; to: string } | null;
+  /** El juego de la caja: con Talk encendido, la entrada al compañero. */
+  gameId?: string | null;
   /** Un error de la última acción (lanzar el juego, moverlo). */
   error?: string | null;
 };
@@ -57,12 +60,18 @@ export const BoxDialog = ({
         'max-h-[calc(100dvh-32px)]',
       )}
     >
-      {content && <BoxBody content={content} />}
+      {content && <BoxBody content={content} onClose={() => onOpenChange(false)} />}
     </DialogContent>
   </Dialog>
 );
 
-const BoxBody = ({ content }: { content: BoxDialogContent }): React.JSX.Element => {
+const BoxBody = ({
+  content,
+  onClose,
+}: {
+  content: BoxDialogContent;
+  onClose: () => void;
+}): React.JSX.Element => {
   const cover = useImageSrc(content.coverUrl, 'covers');
   const hero = useImageSrc(content.heroUrl ?? null, 'heroes');
   return (
@@ -122,6 +131,7 @@ const BoxBody = ({ content }: { content: BoxDialogContent }): React.JSX.Element 
               <span>{content.odds.text}</span>
             </div>
           )}
+          {content.gameId && <LazyTalkGameEntry gameId={content.gameId} onLeave={onClose} />}
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             {content.actions?.map((action) => (
               <button

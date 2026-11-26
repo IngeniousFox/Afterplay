@@ -9,6 +9,7 @@ import type {
   TimeFormat,
 } from '../../../shared/types';
 import type { RecapVoice } from '../../../shared/memory/payload';
+import type { TalkSettings } from '../../../shared/companion';
 import { queryKeys } from './queryKeys';
 
 // Ajustes del sistema operativo (arrancar con Windows, formato de hora) que
@@ -114,6 +115,15 @@ export const useSetAmbientIdleMinutes = (): UseMutationResult<void, Error, numbe
     (minutes: number) => window.api.settings.setAmbientIdleMinutes(minutes),
     queryKeys.settings.ambientIdleMinutes,
   );
+
+// El compañero Talk (§15.10): por PC, apagado de serie. El main devuelve el
+// ajuste ya saneado tras guardarlo, y es ESE el que se fija.
+export const useTalkSettings = (): UseQueryResult<TalkSettings, Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.talk,
+    queryFn: () => window.api.settings.getTalk(),
+    staleTime: Infinity,
+  });
 
 // Cadencia y retención de la copia local automática (db/dailyBackup.ts) — sin
 // efecto en caliente: la próxima comprobación es en el próximo arranque, no

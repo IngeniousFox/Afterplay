@@ -4,6 +4,7 @@ import {
   Gamepad2,
   Info,
   KeyRound,
+  MessageCircle,
   Library,
   RefreshCw,
   Save,
@@ -28,6 +29,7 @@ export type SettingsSectionId =
   | 'integrations'
   | 'sync'
   | 'achievements'
+  | 'talk'
   | 'backups'
   | 'about';
 
@@ -81,6 +83,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: 'Achievements',
     blurb: 'Your trophies, and the stories Afterplay writes about your playing.',
     icon: Trophy,
+  },
+  {
+    id: 'talk',
+    label: 'Talk',
+    blurb:
+      'Talk about games with Claude, with what it looks up in your library and keeps in its notebook.',
+    icon: MessageCircle,
   },
   {
     id: 'backups',

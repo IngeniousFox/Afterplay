@@ -23,6 +23,7 @@ const TEST_TEMP_PREFIXES = [
   'afterplay-saves-orch-', // saves/__tests__/orchestrator.test.ts
   'afterplay-cutover-', // migration/__tests__/legacyCutover.test.ts, legacyPending.test.ts
   'afterplay-barrier-', // __tests__/noTursoInMain.test.ts
+  'afterplay-local-engine-test-', // companion/engine/__tests__/localEngine.test.ts
 ] as const;
 
 // Node's mkdtemp appends exactly six random alphanumeric characters. Full

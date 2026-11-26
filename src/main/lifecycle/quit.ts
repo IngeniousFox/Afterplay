@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { appState } from '../bootstrap/appState';
 import { closeAppDb } from '../db/v2/appDb';
+import { shutdownTalk } from '../companion/talkApp';
 import { isE2E } from '../lib/e2e';
 import { flushPendingSaveBackups } from '../saves/sessionHook';
 import { stopEmuWatcher } from '../steam/emu/watcher';
@@ -64,6 +65,9 @@ export const registerQuitLifecycle = (): void => {
       }).finally(() => app.quit());
       return;
     }
+    // El compañero: corta los turnos en marcha (y mata su Claude Code) y para
+    // el conector local. Matar el proceso es inmediato; no se espera a nada.
+    void shutdownTalk();
     appState.networkWatch?.stop();
     appState.watcher?.stop();
     appState.scanWatcher?.stop();

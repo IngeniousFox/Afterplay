@@ -1,0 +1,1 @@
+ALTER TABLE `local_talk_messages` ADD `endedAs` text;

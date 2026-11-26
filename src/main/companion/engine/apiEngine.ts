@@ -1,0 +1,298 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { TalkApiModel, TalkUsage } from '../../../shared/companion';
+import type { NotebookNote } from '../../../shared/companion';
+import type { QueryContext } from '../../db/v2/queries/common/context';
+import { listNotes } from '../../db/v2/queries/companion';
+import { listCompanionTools, runCompanionTool } from '../tools/registry';
+import { TurnRecorder } from './recorder';
+import { dropNulls, toStrictSchema } from './strictSchema';
+import { COMPANION_SYSTEM_PROMPT, turnContext } from './systemPrompt';
+import {
+  TurnCancelled,
+  TurnError,
+  type CompanionEngine,
+  type TurnInput,
+  type TurnOutput,
+} from './types';
+
+// EL MOTOR DE LA CLAVE DE API (§15.10): la clave de Anthropic que ya guarda la
+// app (la misma que usan recaps, curiosidades y Player DNA), el SDK oficial,
+// streaming y las herramientas del registro como herramientas de cliente.
+//
+// Bucle manual y no el «tool runner» del SDK: el runner es beta, y aquí cada
+// herramienta tiene que contarse (evento y registro compacto) en el momento,
+// el turno se puede cancelar a mitad y nunca se ejecuta una herramienta de una
+// respuesta cortada. Las llamadas en paralelo de una respuesta se ejecutan y
+// sus resultados vuelven JUNTOS en un solo mensaje.
+//
+// Pensamiento y esfuerzo (reglas de la API a 2026-11 para estos tres modelos):
+// ninguno admite presupuesto de pensamiento ni `disabled`; se manda
+// `thinking: {type: 'adaptive'}` (equivale a omitirlo) y el esfuerzo va en
+// `output_config.effort`. Opus 5.5 tiene `medium` por defecto (se fija igual);
+// Sonnet 5.5 lo tiene en `high` y aquí basta `medium` para conversar; Fable
+// 5.2 empieza en `high`. Ninguno admite `tool_choice` forzado: va `auto`.
+//
+// Caché del prefijo estable: herramientas (con `cache_control` en la última),
+// system prompt fijo y el cuaderno, cada uno con su marca. Lo que cambia de un
+// turno a otro (fecha, juego) va en el mensaje del jugador, después.
+//
+// El historial sale de las tablas locales: solo texto de los turnos anteriores
+// (sin bloques de pensamiento ni herramientas, que no se guardan). Quitar todo
+// el pensamiento de turnos anteriores es una edición admitida por la regla de
+// «preserved thinking»; dentro de un turno, la respuesta del modelo se devuelve
+// entera, con sus bloques de pensamiento, como pide la API.
+
+export const API_EFFORT: Record<TalkApiModel, 'medium' | 'high'> = {
+  'claude-opus-5-5': 'medium',
+  'claude-sonnet-5-5': 'medium',
+  'claude-fable-5-2': 'high',
+};
+
+/** Tope por respuesta. Streaming: no hay riesgo de timeout HTTP. */
+export const API_MAX_TOKENS = 64_000;
+/** Tope de idas y vueltas con herramientas en un turno. */
+export const API_MAX_STEPS = 12;
+/** Cuántos mensajes anteriores se mandan como historial. */
+export const API_HISTORY_LIMIT = 60;
+
+/** Lo mínimo del cliente que se usa: los tests pasan un doble sin red. */
+export type StreamMessage = (
+  params: Anthropic.MessageCreateParamsNonStreaming,
+  options: { signal: AbortSignal; onText: (delta: string) => void },
+) => Promise<Anthropic.Message>;
+
+let cachedClient: { apiKey: string; client: Anthropic } | null = null;
+
+export const sdkStreamFor =
+  (apiKey: string): StreamMessage =>
+  async (params, { signal, onText }) => {
+    if (cachedClient?.apiKey !== apiKey) {
+      cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+    }
+    const stream = cachedClient.client.messages.stream(params, { signal });
+    stream.on('text', (delta) => onText(delta));
+    return stream.finalMessage();
+  };
+
+const EPHEMERAL = { type: 'ephemeral' } as const;
+
+/** El cuaderno como texto, para el prefijo cacheado. */
+export function notebookBlock(notes: readonly NotebookNote[]): string {
+  if (notes.length === 0) {
+    return 'Your notebook about this player is empty so far. There is no need to call list_notes this turn.';
+  }
+  const lines = notes.map((note) => {
+    const before = note.previousText ? ` (before: ${note.previousText})` : '';
+    return `- [${note.section}] ${note.text}${before} (id ${note.id}, from ${note.originKind})`;
+  });
+  return `Your notebook about this player, as it is now (there is no need to call list_notes this turn):\n${lines.join('\n')}`;
+}
+
+/** Las herramientas en la forma de la API, estrictas, con la marca de caché en la última. */
+export function apiTools(): Anthropic.Tool[] {
+  const listing = listCompanionTools();
+  return listing.map((tool, index) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: toStrictSchema(tool.inputSchema) as Anthropic.Tool.InputSchema,
+    strict: true,
+    ...(index === listing.length - 1 ? { cache_control: EPHEMERAL } : {}),
+  }));
+}
+
+/** Por qué falló una petición, sin el texto de la API (que puede llevar datos). */
+export function reasonOf(error: unknown): TurnError {
+  if (
+    error instanceof Anthropic.AuthenticationError ||
+    error instanceof Anthropic.PermissionDeniedError
+  ) {
+    return new TurnError('bad_key', 'The Anthropic API key was rejected.');
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return new TurnError(
+      'rate_limited',
+      'The Anthropic API is rate limiting this key. Try again in a moment.',
+    );
+  }
+  if (error instanceof Anthropic.APIConnectionError) {
+    return new TurnError('network', 'Could not reach the Anthropic API.');
+  }
+  if (error instanceof Anthropic.APIError && error.status !== undefined) {
+    if (error.status === 529 || error.status >= 500) {
+      return new TurnError(
+        'overloaded',
+        'The Anthropic API is busy right now. Try again in a moment.',
+      );
+    }
+    if (error.status === 413) return new TurnError('too_long', 'This talk is too long to send.');
+    return new TurnError('rejected', `The Anthropic API rejected the request (${error.status}).`);
+  }
+  return new TurnError('engine_failed', 'The talk failed unexpectedly.');
+}
+
+const addUsage = (total: TalkUsage, usage: Anthropic.Usage): void => {
+  total.inputTokens += usage.input_tokens;
+  total.outputTokens += usage.output_tokens;
+  total.cacheReadTokens += usage.cache_read_input_tokens ?? 0;
+  total.cacheWriteTokens += usage.cache_creation_input_tokens ?? 0;
+};
+
+/** El historial de las tablas locales, solo texto, empezando por el jugador. */
+export function historyMessages(history: TurnInput['history']): Anthropic.MessageParam[] {
+  const recent = history.slice(-API_HISTORY_LIMIT).filter((m) => m.text.trim() !== '');
+  const firstUser = recent.findIndex((m) => m.role === 'user');
+  if (firstUser === -1) return [];
+  return recent.slice(firstUser).map((m) => ({ role: m.role, content: m.text }));
+}
+
+export interface ApiEngineOptions {
+  readonly ctx: () => QueryContext;
+  readonly getApiKey: () => string | undefined;
+  readonly getModel: () => TalkApiModel;
+  readonly streamFor?: (apiKey: string) => StreamMessage;
+}
+
+export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
+  const streamFor = options.streamFor ?? sdkStreamFor;
+  return {
+    kind: 'api-key',
+    async runTurn(input: TurnInput): Promise<TurnOutput> {
+      const apiKey = options.getApiKey();
+      if (!apiKey) {
+        throw new TurnError('no_key', 'There is no Anthropic API key in Settings → Integrations.');
+      }
+      const model = options.getModel();
+      const stream = streamFor(apiKey);
+      const ctx = options.ctx();
+      const recorder = new TurnRecorder(input.emit);
+      const usage: TalkUsage = {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsd: null,
+      };
+      const system: Anthropic.TextBlockParam[] = [
+        { type: 'text', text: COMPANION_SYSTEM_PROMPT, cache_control: EPHEMERAL },
+        { type: 'text', text: notebookBlock(listNotes(ctx)), cache_control: EPHEMERAL },
+      ];
+      const tools = apiTools();
+      const messages: Anthropic.MessageParam[] = [
+        ...historyMessages(input.history),
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: turnContext({
+                today: input.today,
+                game: input.game,
+                followUps: input.followUps,
+              }),
+            },
+            { type: 'text', text: input.userText },
+          ],
+        },
+      ];
+      const texts: string[] = [];
+      let current = '';
+      const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+
+      for (let step = 0; step < API_MAX_STEPS; step++) {
+        if (input.signal.aborted) throw new TurnCancelled(partial());
+        let response: Anthropic.Message;
+        current = '';
+        try {
+          response = await stream(
+            {
+              model,
+              max_tokens: API_MAX_TOKENS,
+              thinking: { type: 'adaptive' },
+              output_config: { effort: API_EFFORT[model] },
+              system,
+              tools,
+              tool_choice: { type: 'auto' },
+              // La cuarta marca, automática: la última del historial, para que
+              // cada vuelta del bucle reutilice la anterior.
+              cache_control: EPHEMERAL,
+              messages,
+            },
+            {
+              signal: input.signal,
+              onText: (delta) => {
+                current += delta;
+                input.emit({ type: 'text', delta });
+              },
+            },
+          );
+        } catch (error) {
+          if (input.signal.aborted || error instanceof Anthropic.APIUserAbortError) {
+            throw new TurnCancelled(partial());
+          }
+          const reason = reasonOf(error);
+          console.warn(
+            `[companion] la petición falló: ${reason.reason}${error instanceof Anthropic.APIError ? ` (${error.status ?? 'sin estado'})` : ''}`,
+          );
+          throw new TurnError(reason.reason, reason.message, partial());
+        }
+        addUsage(usage, response.usage);
+        const text = response.content
+          .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+          .map((block) => block.text)
+          .join('');
+        current = '';
+        if (text.trim() !== '') texts.push(text.trim());
+
+        switch (response.stop_reason) {
+          case 'refusal':
+            throw new TurnError('refused', 'Claude declined to answer this.', partial());
+          case 'max_tokens':
+            // Una herramienta cortada a medias no se ejecuta nunca.
+            throw new TurnError(
+              'too_long',
+              'The answer was cut off before it finished.',
+              partial(),
+            );
+          case 'model_context_window_exceeded':
+            throw new TurnError('too_long', 'This talk is too long. Start a new one.', partial());
+          case 'pause_turn':
+            // El modelo pidió seguir: se le devuelve su respuesta tal cual.
+            messages.push({ role: 'assistant', content: response.content });
+            continue;
+          case 'tool_use': {
+            messages.push({ role: 'assistant', content: response.content });
+            const results: Anthropic.ToolResultBlockParam[] = [];
+            for (const block of response.content) {
+              if (block.type !== 'tool_use') continue;
+              const outcome = runCompanionTool(ctx, block.name, dropNulls(block.input));
+              recorder.record(
+                block.name,
+                block.input,
+                outcome.ok,
+                outcome.ok ? outcome.output : null,
+              );
+              results.push({
+                type: 'tool_result',
+                tool_use_id: block.id,
+                content: outcome.text,
+                ...(outcome.ok ? {} : { is_error: true }),
+              });
+            }
+            // Todas las respuestas de una vez, en un solo mensaje.
+            messages.push({ role: 'user', content: results });
+            continue;
+          }
+          default:
+            return {
+              text: partial(),
+              toolsUsed: recorder.toolsUsed,
+              notesUsed: recorder.notesUsed,
+              usage,
+              model,
+            };
+        }
+      }
+      throw new TurnError('too_long', 'The talk took too many steps to answer.', partial());
+    },
+  };
+}

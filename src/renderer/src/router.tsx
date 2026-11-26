@@ -38,6 +38,11 @@ import { BigPictureLayout, TvGameDetail, TvHome, TvJourney, TvLibrary } from './
 // falta un Suspense por pantalla. Inline y no un componente aparte: este
 // fichero solo exporta `router` (no un componente), y react-refresh exige
 // que un componente propio viva en su propio fichero para no perder el HMR.
+// Una sola llamada a import() para las tres rutas del compañero (§15.10): en
+// el arranque cuesta una lista de dependencias, no tres.
+const talkScreens = (): Promise<typeof import('./screens/talkScreens')> =>
+  import('./screens/talkScreens');
+
 const tvFallback = (
   <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#070908]">
     <Loader2
@@ -111,6 +116,22 @@ export const router = createHashRouter([
             path: 'stats',
             // The separate module is warmed after startup and reused on navigation.
             lazy: loadStatsRoute,
+          },
+          {
+            // El compañero Talk (§15.10). Las pantallas se cargan aparte y
+            // cada una vuelve a Home si Talk está apagado.
+            path: 'talk',
+            children: [
+              { index: true, lazy: () => talkScreens().then((m) => ({ Component: m.Talk })) },
+              {
+                path: 'notebook',
+                lazy: () => talkScreens().then((m) => ({ Component: m.Notebook })),
+              },
+              {
+                path: ':conversationId',
+                lazy: () => talkScreens().then((m) => ({ Component: m.Talk })),
+              },
+            ],
           },
           {
             // Ajustes es una página (Fósforo): /settings/<sección>. Sin

@@ -8,6 +8,23 @@ import type { StatsInsights } from '../domain/statsInsights';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
+import {
+  TALK_API_MODELS,
+  TALK_ENGINES,
+  TALK_MESSAGE_MAX,
+  NOTEBOOK_SECTIONS,
+  NOTE_TEXT_MAX,
+  type NotebookCall,
+  type NotebookNote,
+  type NotebookView,
+  type StartTurnResult,
+  type TalkConversationDetail,
+  type TalkConversationSummary,
+  type TalkEvent,
+  type TalkRefusal,
+  type TalkSettings,
+  type TalkStatus,
+} from '../companion';
 import type { PlayerDnaState } from '../playerDna';
 import {
   UPCOMING_PLATFORMS,
@@ -361,6 +378,21 @@ export const contract = {
   'settings:getOverlayShortcut': invoke(none, type<string>()),
   'settings:setOverlayShortcut': invoke(z.tuple([text]), type<void>()),
   'settings:getOverlayShortcutStatus': invoke(none, type<OverlayShortcutStatus>()),
+  // El compañero Talk (§15.10): ajuste por PC, no sincroniza. El set acepta
+  // un parche y devuelve el ajuste resultante, ya saneado.
+  'settings:getTalk': invoke(none, type<TalkSettings>()),
+  'settings:setTalk': invoke(
+    z.tuple([
+      z
+        .object({
+          enabled: z.boolean().optional(),
+          engine: z.enum(TALK_ENGINES).optional(),
+          apiModel: z.enum(TALK_API_MODELS).optional(),
+        })
+        .strict(),
+    ]),
+    type<TalkSettings>(),
+  ),
   'settings:getBackupIntervalHours': invoke(none, type<number>()),
   'settings:setBackupIntervalHours': invoke(z.tuple([z.number()]), type<void>()),
   'settings:getBackupCount': invoke(none, type<number>()),
@@ -419,6 +451,61 @@ export const contract = {
   // ── ask your library (paleta de Ctrl K) ──────────────────────────────────
   'askLibrary:status': invoke(none, type<AskLibraryAvailability>()),
   'askLibrary:interpret': invoke(z.tuple([askLibraryRequestSchema]), type<AskLibraryResult>()),
+  // El compañero Talk (§15.10). Todo menos `status` se rechaza con Talk
+  // apagado; los turnos avisan de lo que pasa por `talk:event`.
+  // `fresh`: vuelve a buscar el Claude Code de este PC sin la caché de 60 s.
+  'talk:status': invoke(z.tuple([z.boolean().optional()]), type<TalkStatus>()),
+  'talk:listConversations': invoke(
+    z.tuple([z.number().int().min(1).max(200).optional()]),
+    type<TalkConversationSummary[] | TalkRefusal>(),
+  ),
+  'talk:getConversation': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<TalkConversationDetail | null | TalkRefusal>(),
+  ),
+  'talk:startTurn': invoke(
+    z.tuple([
+      z
+        .object({
+          conversationId: z.string().min(1).max(64).nullable(),
+          text: z.string().max(TALK_MESSAGE_MAX),
+          gameId: z.string().min(1).max(64).nullable().optional(),
+        })
+        .strict(),
+    ]),
+    type<StartTurnResult>(),
+  ),
+  'talk:cancel': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
+  'talk:event': event(type<TalkEvent>()),
+  // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,
+  // rechazo `talk_off`. Lo que escribe la persona lleva origen `user`.
+  'notebook:get': invoke(none, type<NotebookView | TalkRefusal>()),
+  // Aplica la regla de lo jugado (§15.10.4): al abrir Talk o el cuaderno.
+  'notebook:checkCalls': invoke(none, type<{ attached: number; resolved: number } | TalkRefusal>()),
+  'notebook:addNote': invoke(
+    z.tuple([
+      z
+        .object({ section: z.enum(NOTEBOOK_SECTIONS), text: z.string().max(NOTE_TEXT_MAX) })
+        .strict(),
+    ]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:rewriteNote': invoke(
+    z.tuple([z.string().min(1).max(64), z.string().max(NOTE_TEXT_MAX)]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:confirmNote': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<NotebookNote | null | TalkRefusal>(),
+  ),
+  'notebook:removeNote': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<boolean | TalkRefusal>(),
+  ),
+  'notebook:latestCallForGame': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<NotebookCall | null | TalkRefusal>(),
+  ),
 } as const;
 
 export type Contract = typeof contract;

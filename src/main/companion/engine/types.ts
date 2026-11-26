@@ -1,0 +1,75 @@
+import type {
+  TalkApiModel,
+  TalkEngine,
+  TalkErrorReason,
+  TalkEvent,
+  TalkUsage,
+} from '../../../shared/companion';
+import type { TalkConversation, TalkMessage } from '../../db/v2/queries/companion';
+import type { TalkToolUse } from '../../db/v2/schema';
+import type { TurnContext } from './systemPrompt';
+
+// La interfaz común de los dos motores del compañero (§15.10). El servicio
+// (`service.ts`) guarda los mensajes y reparte los eventos; un motor solo
+// habla con su modelo, ejecuta (o deja ejecutar) las herramientas y cuenta lo
+// que pasa.
+
+/** Un evento sin los campos que pone el servicio. */
+export type EngineEvent = TalkEvent extends infer E
+  ? E extends TalkEvent
+    ? Omit<E, 'conversationId' | 'turnId'>
+    : never
+  : never;
+
+export interface TurnInput {
+  readonly conversation: TalkConversation;
+  /** Los mensajes anteriores de la conversación, en orden (sin el de ahora). */
+  readonly history: readonly TalkMessage[];
+  readonly userText: string;
+  readonly game: { readonly id: string; readonly title: string } | null;
+  /** Hoy, en la zona del PC (`YYYY-MM-DD`). */
+  readonly today: string;
+  /** Pronósticos que resultaron fallidos y de los que aún no se habló. */
+  readonly followUps?: TurnContext['followUps'];
+  readonly signal: AbortSignal;
+  readonly emit: (event: EngineEvent) => void;
+}
+
+export interface TurnOutput {
+  /** El texto del asistente, entero. */
+  readonly text: string;
+  readonly toolsUsed: TalkToolUse[];
+  readonly notesUsed: string[];
+  readonly usage: TalkUsage | null;
+  readonly model: string | null;
+  /** Solo el motor local: la sesión del CLI y cuántos mensajes ha visto tras este turno (sin contar la respuesta). */
+  readonly cliSessionId?: string;
+}
+
+/** Un fallo con su motivo. El texto parcial (si lo hubo) se guarda igual. */
+export class TurnError extends Error {
+  constructor(
+    readonly reason: TalkErrorReason,
+    message: string,
+    readonly partialText = '',
+  ) {
+    super(message);
+    this.name = 'TurnError';
+  }
+}
+
+/** El turno se canceló (la persona, Talk apagado o la app cerrándose). */
+export class TurnCancelled extends Error {
+  constructor(readonly partialText = '') {
+    super('cancelled');
+    this.name = 'TurnCancelled';
+  }
+}
+
+export interface CompanionEngine {
+  readonly kind: TalkEngine;
+  /** Lanza `TurnError` (o lo que sea, que el servicio trata como `engine_failed`). */
+  runTurn(input: TurnInput): Promise<TurnOutput>;
+}
+
+export type { TalkApiModel };

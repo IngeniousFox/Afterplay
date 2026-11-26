@@ -1,0 +1,257 @@
+// El compañero «Talk» (AFTERPLAY-2.0.md §7.4 «Compañero» y §15.10): claves,
+// tipos de lo que viaja por IPC y el ajuste por PC. Sin dependencias: lo
+// importan el esquema, el main y, más adelante, el renderer.
+
+// ── Claves estables (se guardan en la base; la etiqueta es cosa de la UI) ───
+
+/** Sección del cuaderno: qué te engancha / qué te cansa / dónde estás ahora. */
+export const NOTEBOOK_SECTIONS = ['pulls_you_in', 'wears_you_out', 'where_you_are'] as const;
+export type NotebookSection = (typeof NOTEBOOK_SECTIONS)[number];
+
+/** De dónde salió una nota: una conversación, tus sesiones o tú. */
+export const NOTE_ORIGINS = ['talk', 'sessions', 'user'] as const;
+export type NoteOrigin = (typeof NOTE_ORIGINS)[number];
+
+/** Un pronóstico: te va a gustar / no te va a gustar / no lo sé. */
+export const CALL_STANCES = ['will_like', 'wont_like', 'unsure'] as const;
+export type CallStance = (typeof CALL_STANCES)[number];
+
+export const CALL_RESOLUTIONS = ['open', 'right', 'wrong'] as const;
+export type CallResolution = (typeof CALL_RESOLUTIONS)[number];
+
+/** Quién resolvió un pronóstico: la regla de lo jugado, el modelo o la persona. */
+export const CALL_RESOLVERS = ['rule', 'model', 'user'] as const;
+export type CallResolver = (typeof CALL_RESOLVERS)[number];
+
+/** Con qué se habla: el Claude Code de este PC o la clave de API. */
+export const TALK_ENGINES = ['local-claude', 'api-key'] as const;
+export type TalkEngine = (typeof TALK_ENGINES)[number];
+
+export const TALK_MESSAGE_ROLES = ['user', 'assistant'] as const;
+export type TalkMessageRole = (typeof TALK_MESSAGE_ROLES)[number];
+
+/** Modelos que admite el motor de API. El primero es el de serie. */
+export const TALK_API_MODELS = [
+  'claude-opus-5-5',
+  'claude-fable-5-2',
+  'claude-sonnet-5-5',
+] as const;
+export type TalkApiModel = (typeof TALK_API_MODELS)[number];
+
+// ── Límites de texto (lo que cabe en una nota o en una línea) ───────────────
+
+export const NOTE_TEXT_MAX = 280;
+export const ORIGIN_DETAIL_MAX = 80;
+export const CALL_STATEMENT_MAX = 240;
+export const CALL_RESOLUTION_TEXT_MAX = 240;
+export const CALL_TITLE_MAX = 200;
+
+// ── Lo que se lee ───────────────────────────────────────────────────────────
+
+export type NotebookNote = {
+  id: string;
+  text: string;
+  section: NotebookSection;
+  originKind: NoteOrigin;
+  originDetail: string | null;
+  originAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  /** «Antes del <replacedAt> decía …». Un solo nivel. */
+  previousText: string | null;
+  replacedAt: Date | null;
+  /** «¿Sigue siendo verdad?»: la última vez que se confirmó. */
+  confirmedAt: Date | null;
+};
+
+export type NotebookCall = {
+  id: string;
+  /** Null si el juego no está (o ya no está) en la biblioteca. */
+  gameId: string | null;
+  gameTitle: string;
+  /** `igdb:<id>` o `steam:<appid>`, si se conocía. */
+  externalId: string | null;
+  stance: CallStance;
+  statement: string;
+  madeAt: Date;
+  resolution: CallResolution;
+  resolvedAt: Date | null;
+  resolutionText: string | null;
+  /** La nota que se reescribió por este pronóstico, si sigue viva. */
+  rewrittenNoteId: string | null;
+  /** Quién lo resolvió (null mientras está abierto). */
+  resolvedBy: CallResolver | null;
+  /** Cuándo se habló del fallo en una conversación. */
+  followedUpAt: Date | null;
+  /** Abierto y sin jugarse en un año: fuera de la cuenta. */
+  notPlayedSince: boolean;
+};
+
+// ── El ajuste Talk (por PC, NO sincroniza) ──────────────────────────────────
+
+export type TalkSettings = {
+  /** Interruptor maestro. Apagado de serie. */
+  enabled: boolean;
+  engine: TalkEngine;
+  /** Solo para el motor de API. */
+  apiModel: TalkApiModel;
+};
+
+export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
+  enabled: false,
+  engine: 'local-claude',
+  apiModel: 'claude-opus-5-5',
+};
+
+const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
+  typeof value === 'string' && (values as readonly string[]).includes(value);
+
+/**
+ * Lo guardado, saneado: cualquier valor ausente o desconocido (un config.json
+ * editado a mano, o escrito por una versión futura) vuelve a su valor de
+ * serie. Nunca enciende Talk por accidente: solo `true` exacto lo enciende.
+ */
+export function sanitizeTalkSettings(raw: unknown): TalkSettings {
+  const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  return {
+    enabled: value.enabled === true,
+    engine: isOneOf(TALK_ENGINES, value.engine) ? value.engine : TALK_SETTINGS_DEFAULTS.engine,
+    apiModel: isOneOf(TALK_API_MODELS, value.apiModel)
+      ? value.apiModel
+      : TALK_SETTINGS_DEFAULTS.apiModel,
+  };
+}
+
+// ── Conversaciones y motores (fase 2) ───────────────────────────────────────
+
+/** Por qué no salió un turno, en palabras que la interfaz traduce. */
+export const TALK_ERROR_REASONS = [
+  'talk_off',
+  'busy',
+  'not_found',
+  'empty',
+  'no_key',
+  'bad_key',
+  'rate_limited',
+  'overloaded',
+  'network',
+  'refused',
+  'too_long',
+  'rejected',
+  'claude_missing',
+  'claude_too_old',
+  'claude_unsupported',
+  'claude_signed_out',
+  'connector_failed',
+  'engine_failed',
+] as const;
+export type TalkErrorReason = (typeof TALK_ERROR_REASONS)[number];
+
+export type TalkUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Solo el motor local lo da (estimación del propio Claude Code). */
+  costUsd: number | null;
+};
+
+type TalkEventBase = { conversationId: string; turnId: string };
+
+/** Lo que va pasando en un turno, en orden. Siempre acaba en done, cancelled o error. */
+export type TalkEvent = TalkEventBase &
+  (
+    | { type: 'started'; engine: TalkEngine }
+    | { type: 'text'; delta: string }
+    | { type: 'tool'; tool: string; summary: string; ok: boolean }
+    | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
+    | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
+    | { type: 'done'; messageId: string; usage: TalkUsage | null }
+    | { type: 'cancelled'; messageId: string | null }
+    | { type: 'error'; reason: TalkErrorReason; message: string }
+  );
+
+export type LocalClaudeState =
+  | { state: 'found'; version: string }
+  | { state: 'missing' }
+  | { state: 'too_old'; version: string; minimum: string }
+  | { state: 'unsupported'; detail: string }
+  | { state: 'signed_out'; version: string };
+
+export type TalkStatus = {
+  enabled: boolean;
+  engine: TalkEngine;
+  apiModel: TalkApiModel;
+  apiKeyPresent: boolean;
+  /** null mientras no se ha mirado (Talk apagado no mira nada). */
+  localClaude: LocalClaudeState | null;
+};
+
+export type TalkConversationSummary = {
+  id: string;
+  title: string;
+  createdAt: Date;
+  lastActivityAt: Date;
+  gameId: string | null;
+  engine: TalkEngine;
+  model: string | null;
+  running: boolean;
+};
+
+export type TalkMessageView = {
+  id: string;
+  position: number;
+  role: TalkMessageRole;
+  text: string;
+  at: Date;
+  toolsUsed: TalkToolRecord[] | null;
+  notesUsed: string[] | null;
+  endedAs: TalkMessageEnding | null;
+};
+
+export type TalkConversationDetail = {
+  conversation: TalkConversationSummary;
+  messages: TalkMessageView[];
+};
+
+export type StartTurnRequest = {
+  /** null = conversación nueva. */
+  conversationId: string | null;
+  text: string;
+  /** Solo al empezar una conversación: el juego del que trata. */
+  gameId?: string | null;
+};
+
+export type StartTurnResult =
+  | { ok: true; conversationId: string; turnId: string }
+  | { ok: false; reason: TalkErrorReason; message: string };
+
+/** El tope de un mensaje del jugador. */
+export const TALK_MESSAGE_MAX = 8_000;
+
+/** Lo que contesta una petición de Talk que no se puede atender (Talk apagado…). */
+export type TalkRefusal = { ok: false; reason: TalkErrorReason; message: string };
+
+// ── Interfaz (fase 3) ───────────────────────────────────────────────────────
+
+/** Cómo acabó una respuesta que no terminó: la paró la persona o falló a medias. */
+export const TALK_MESSAGE_ENDINGS = ['stopped', 'failed'] as const;
+export type TalkMessageEnding = (typeof TALK_MESSAGE_ENDINGS)[number];
+
+/** Qué hizo una herramienta con una nota o un pronóstico. */
+export type TalkRefAction = 'used' | 'added' | 'rewritten' | 'removed' | 'recorded' | 'resolved';
+
+export type TalkToolRecord = {
+  tool: string;
+  summary: string;
+  ref?: { kind: 'note' | 'call'; id: string; action: TalkRefAction };
+};
+
+/** El cuaderno entero para su página y la de Talk. */
+export type NotebookView = {
+  notes: NotebookNote[];
+  calls: NotebookCall[];
+  /** open sin los de un año sin jugarse, que van en 
+otPlayedSince. */
+  counts: { right: number; wrong: number; open: number; notPlayedSince: number };
+};

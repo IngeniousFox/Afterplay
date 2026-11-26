@@ -47,6 +47,7 @@ import { StatusCard } from '../components/library/detail/StatusCard';
 import { EditGameModal } from '../components/library/EditGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import type { TabItem } from '../components/ui/tabs';
+import { LazyTalkGameEntry } from '../components/talk/LazyTalkGameEntry';
 import { useGameAchievements } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
 import { useGame, useMoveToPlan } from '../hooks/games';
@@ -339,6 +340,8 @@ const GameDetailView = ({
           </div>
 
           <aside className="flex min-w-0 flex-col gap-8">
+            {/* El compañero (§15.10): solo con Talk encendido. */}
+            <LazyTalkGameEntry gameId={gameId} />
             <HowLongToBeatCard
               game={game}
               markerHours={

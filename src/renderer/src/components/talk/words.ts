@@ -1,0 +1,207 @@
+import type {
+  LocalClaudeState,
+  NotebookCall,
+  NotebookNote,
+  NotebookSection,
+  TalkErrorReason,
+} from '../../../../shared/companion';
+
+// Las palabras del compañero en la interfaz (§15.10, fase 3): fechas como las
+// dice una persona, de dónde sale cada nota, cómo acabó cada pronóstico, qué
+// miró en cada respuesta y qué hacer ante cada fallo. Puro: se prueba solo.
+
+export const SECTION_TITLES: Record<NotebookSection, string> = {
+  pulls_you_in: 'What pulls you in',
+  wears_you_out: 'What wears you out',
+  where_you_are: 'Where you are right now',
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** «14 September», o «14 September 2025» si no es de este año. */
+export function longDay(date: Date, now: Date = new Date()): string {
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+/** «Today», «Yesterday» o la fecha larga: la lista de conversaciones. */
+export function relativeDay(date: Date, now: Date = new Date()): string {
+  const start = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(now) - start(date)) / DAY_MS);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return longDay(date, now);
+}
+
+/** De dónde sale una nota, en una línea. */
+export function noteOrigin(note: NotebookNote, now: Date = new Date()): string {
+  const day = longDay(note.originAt, now);
+  switch (note.originKind) {
+    case 'talk':
+      return note.originDetail
+        ? `From our talk on ${day}: ${note.originDetail}`
+        : `From our talk on ${day}`;
+    case 'sessions':
+      return note.originDetail
+        ? `From your sessions: ${note.originDetail}`
+        : `From your sessions, ${day}`;
+    case 'user':
+      return `You wrote this one yourself, ${day}`;
+  }
+}
+
+/** «Before 9 November this said …»: la línea de la nota reescrita (sin las comillas). */
+export function noteBefore(note: NotebookNote, now: Date = new Date()): string | null {
+  if (!note.previousText || !note.replacedAt) return null;
+  return `Before ${longDay(note.replacedAt, now)} this said`;
+}
+
+export type CallTone = 'right' | 'wrong' | 'open';
+
+/** La línea de cómo acabó un pronóstico. */
+export function callOutcome(
+  call: NotebookCall,
+  now: Date = new Date(),
+): { tone: CallTone; text: string } {
+  const reason = call.resolutionText ? ` ${call.resolutionText}` : '';
+  switch (call.resolution) {
+    case 'right':
+      return { tone: 'right', text: `Right.${reason}` };
+    case 'wrong':
+      return { tone: 'wrong', text: `Wrong.${reason}` };
+    case 'open':
+      if (call.notPlayedSince) {
+        return { tone: 'open', text: `Not played since ${longDay(call.madeAt, now)}.` };
+      }
+      if (call.stance === 'unsure') {
+        return {
+          tone: 'open',
+          text: `Said on ${longDay(call.madeAt, now)}. Left open on purpose.`,
+        };
+      }
+      return {
+        tone: 'open',
+        text: `Said on ${longDay(call.madeAt, now)}. Still open: it will check this against what you play.`,
+      };
+  }
+}
+
+/** El sentido de un pronóstico, corto. */
+export const STANCE_WORDS: Record<NotebookCall['stance'], string> = {
+  will_like: 'You will like it',
+  wont_like: "You won't like it",
+  unsure: 'Could go either way',
+};
+
+const lowerFirst = (text: string): string =>
+  text.length > 1 && /^[A-Z][a-z]/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
+
+/**
+ * Lo que miró en una respuesta, en una frase: «Searched the library for
+ * "x", looked at A and read the notebook.» Sin repetir y con tope.
+ */
+export function lookedAtLine(summaries: readonly string[], max = 6): string | null {
+  const unique = [...new Set(summaries.filter((s) => s.trim() !== ''))];
+  if (unique.length === 0) return null;
+  const shown = unique.slice(0, max);
+  const rest = unique.length - shown.length;
+  const parts = shown.map((s, index) => (index === 0 ? s : lowerFirst(s)));
+  if (rest > 0) parts.push(`${rest} more ${rest === 1 ? 'thing' : 'things'}`);
+  const sentence =
+    parts.length === 1
+      ? parts[0]!
+      : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`;
+  return `${sentence}.`;
+}
+
+export type ErrorAction = 'settings_talk' | 'settings_keys' | 'retry' | 'new_talk' | null;
+
+/** Un fallo en una frase llana y la única acción que lo arregla. */
+export function errorCopy(reason: TalkErrorReason): { text: string; action: ErrorAction } {
+  switch (reason) {
+    case 'no_key':
+      return { text: "There's no Anthropic API key on this PC yet.", action: 'settings_keys' };
+    case 'bad_key':
+      return { text: 'Anthropic turned the API key down.', action: 'settings_keys' };
+    case 'rate_limited':
+      return { text: 'Anthropic asked to slow down for a moment.', action: 'retry' };
+    case 'overloaded':
+      return { text: 'Claude is busy right now.', action: 'retry' };
+    case 'network':
+      return { text: "Couldn't reach Anthropic. Check the connection.", action: 'retry' };
+    case 'refused':
+      return { text: 'Claude declined to answer this one.', action: null };
+    case 'too_long':
+      return { text: 'This talk has grown too long to continue.', action: 'new_talk' };
+    case 'claude_missing':
+      return { text: "Claude Code isn't installed on this PC.", action: 'settings_talk' };
+    case 'claude_too_old':
+      return {
+        text: 'Claude Code on this PC is too old. Run `claude update` in a terminal.',
+        action: 'retry',
+      };
+    case 'claude_unsupported':
+      return {
+        text: "This PC's Claude Code can't be started from Afterplay.",
+        action: 'settings_talk',
+      };
+    case 'claude_signed_out':
+      return {
+        text: 'Claude Code on this PC is signed out. Run `claude` in a terminal and sign in.',
+        action: 'retry',
+      };
+    case 'connector_failed':
+      return { text: "Claude Code couldn't reach Afterplay's library tools.", action: 'retry' };
+    case 'talk_off':
+      return { text: 'Talk is turned off on this PC.', action: 'settings_talk' };
+    case 'busy':
+      return { text: 'Wait for the answer before saying more.', action: null };
+    case 'not_found':
+      return { text: 'That talk is gone.', action: 'new_talk' };
+    case 'empty':
+      return { text: 'Say something first.', action: null };
+    case 'rejected':
+    case 'engine_failed':
+      return { text: 'The answer failed partway.', action: 'retry' };
+  }
+}
+
+export const ERROR_ACTION_LABELS: Record<Exclude<ErrorAction, null>, string> = {
+  settings_talk: 'Open Talk settings',
+  settings_keys: 'Open Settings → Integrations',
+  retry: 'Try again',
+  new_talk: 'Start a new talk',
+};
+
+/** El estado del Claude Code de este PC, en una frase y su color. */
+export function localClaudeLine(state: LocalClaudeState | null): {
+  text: string;
+  tone: 'ok' | 'warn';
+  command?: string;
+} {
+  if (!state) return { text: 'Not checked yet.', tone: 'warn' };
+  switch (state.state) {
+    case 'found':
+      return { text: `Claude Code ${state.version} found, signed in.`, tone: 'ok' };
+    case 'signed_out':
+      return {
+        text: `Claude Code ${state.version} found, but signed out. Sign in from a terminal, then check again:`,
+        tone: 'warn',
+        command: 'claude',
+      };
+    case 'too_old':
+      return {
+        text: `Claude Code ${state.version} is too old (Afterplay needs ${state.minimum} or later). Update it from a terminal:`,
+        tone: 'warn',
+        command: 'claude update',
+      };
+    case 'missing':
+      return { text: 'Claude Code was not found on this PC.', tone: 'warn' };
+    case 'unsupported':
+      return { text: state.detail, tone: 'warn' };
+  }
+}

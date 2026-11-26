@@ -13,6 +13,8 @@ import {
   gameMetadata,
   games,
   generatedMemories,
+  notebookCalls,
+  notebookNotes,
   planEntries,
   playthroughs,
   radarGames,
@@ -162,4 +164,8 @@ export const liveRow: { readonly [N in SyncedTableName]: (table?: Registry[N]['t
   game_curiosities: (t = gameCuriosities) => ofLiveGame(t),
   generated_memories: (t = generatedMemories) => alive(t),
   radar_games: (t = radarGames) => alive(t),
+  // El cuaderno no cuelga de nada: un pronóstico sigue vivo aunque su juego o
+  // la nota que reescribió se borren (referencias `keep`, ver el registro).
+  notebook_notes: (t = notebookNotes) => alive(t),
+  notebook_calls: (t = notebookCalls) => alive(t),
 };

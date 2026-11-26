@@ -1,0 +1,268 @@
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { launchAfterplay, type LaunchedApp } from './fixtures';
+import type { SandboxOptions } from './sandbox';
+import { TALK_TURN, talkOptions } from './talkFixture';
+
+// EL COMPAÑERO TALK DE PUNTA A PUNTA (fase 3), con el motor CON GUION de e2e
+// (`src/main/companion/engine/scriptedEngine.ts`): ningún modelo, ningún
+// `claude`. El guion va en `talk-e2e.json`, en la carpeta de datos aislada.
+// Juegos, notas y pronósticos inventados.
+
+const test = base.extend<{ talkApp: (options: SandboxOptions) => Promise<LaunchedApp> }>({
+  talkApp: async ({}, use) => {
+    const launched: LaunchedApp[] = [];
+    await use(async (options) => {
+      const app = await launchAfterplay(options);
+      launched.push(app);
+      return app;
+    });
+    for (const app of launched) {
+      await app.app.close().catch(() => {});
+      app.sandbox.cleanup();
+    }
+  },
+});
+
+const go = async (page: Page, hash: string): Promise<void> => {
+  await page.evaluate((target) => {
+    globalThis.location.hash = `#${target}`;
+  }, hash);
+  await page.waitForFunction((target) => globalThis.location.hash === `#${target}`, hash);
+};
+
+const nav = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
+
+const say = async (page: Page, text: string): Promise<void> => {
+  const box = page.getByRole('textbox', { name: 'Say something' });
+  await box.fill(text);
+  await box.press('Enter');
+};
+
+test.describe('Talk apagado', () => {
+  test('no aparece en ningún sitio', async ({ talkApp }) => {
+    const { window, sandbox } = await talkApp(talkOptions({ enabled: false, seedNotebook: true }));
+    await expect(nav(window).getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+    await expect(nav(window).getByRole('link', { name: 'Talk', exact: true })).toHaveCount(0);
+
+    // La ruta lleva a Home y la ficha de un juego no ofrece hablar de él.
+    // Se pide /talk y la app vuelve a Home (puede ser al instante: no se espera a ver /talk).
+    await window.evaluate(() => {
+      globalThis.location.hash = '#/talk';
+    });
+    await window.waitForFunction(() => globalThis.location.hash === '#/home');
+    await go(window, `/games/${sandbox.gameIds.get('Invented Lantern')}`);
+    await expect(window.getByRole('heading', { name: 'Invented Lantern' }).first()).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Talk about this game' })).toHaveCount(0);
+
+    // Y en Ajustes, el interruptor está apagado.
+    await go(window, '/settings/talk');
+    await expect(
+      window.getByRole('switch', { name: 'Talk about games with Claude' }),
+    ).not.toBeChecked();
+  });
+
+  test('encenderlo en Ajustes trae la pestaña', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ enabled: false }));
+    await go(window, '/settings/talk');
+    await window.getByRole('switch', { name: 'Talk about games with Claude' }).click();
+    await expect(nav(window).getByRole('link', { name: 'Talk', exact: true })).toBeVisible();
+    await expect(window.getByText('Which Claude does the talking')).toBeVisible();
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    // Primera vez: invita a escribir, sin contenido inventado.
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.getByText('Nothing in it yet.')).toBeVisible();
+    await expect(window.getByText('No calls yet.')).toBeVisible();
+  });
+});
+
+test.describe('una conversación', () => {
+  test('la respuesta llega, dice qué miró y trae la nota y el veredicto', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Will I finish Invented Lantern?');
+
+    await expect(window.getByText('Will I finish Invented Lantern?').first()).toBeVisible();
+    const answer = window.locator('[data-answer]').last();
+    await expect(answer.locator('[data-looked-at]')).toHaveText(
+      'Searched the library for "lantern" and read the notebook.',
+    );
+    await expect(answer.getByRole('heading', { name: 'You will finish this one.' })).toBeVisible();
+    await expect(answer.getByText('You will like it: Invented Lantern')).toBeVisible();
+    await expect(
+      answer.getByText('I wrote down that short evenings keep you coming back.'),
+    ).toBeVisible();
+    const slip = answer.locator('[data-note-slip]');
+    await expect(slip).toContainText('Comes back to short evenings.');
+    await expect(slip).toContainText('New in the notebook');
+    // Ni nombres de herramientas ni JSON a la vista.
+    await expect(answer).not.toContainText('search_library');
+    await expect(answer).not.toContainText('{');
+
+    // La conversación queda en la lista de este PC, con su título.
+    await expect(
+      window.getByRole('navigation', { name: 'Talks on this PC' }).getByRole('link', {
+        name: /Will I finish Invented Lantern\?/,
+      }),
+    ).toBeVisible();
+    // Y el cuaderno ya tiene tres entradas (dos sembradas y la nueva).
+    await expect(
+      window.getByRole('link', { name: 'Open the whole notebook, 3 entries' }),
+    ).toBeVisible();
+  });
+
+  test('Stop corta la respuesta y deja lo dicho con la marca', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        script: { turns: [[{ text: 'Let me think about that one, ' }, { hang: true }]] },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Something short?');
+    await expect(window.getByText('Let me think about that one,')).toBeVisible();
+    await window.getByRole('button', { name: 'Stop' }).click();
+    await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
+    await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+  });
+});
+
+test.describe('fallos según el motor', () => {
+  test('Claude Code sin sesión: la frase, el comando y «Try again»', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        engine: 'local-claude',
+        script: { localClaude: { state: 'signed_out', version: '2.1.300' }, turns: [TALK_TURN] },
+      }),
+    );
+    await go(window, '/settings/talk');
+    await expect(window.locator('[data-local-claude="signed_out"]')).toContainText('signed out');
+    await expect(window.locator('[data-local-claude="signed_out"] code')).toHaveText('claude');
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Hello?');
+    const alert = window.locator('[data-talk-error="claude_signed_out"]');
+    await expect(alert).toContainText('signed out');
+    await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+
+  test('Claude Code que no está: lleva a Ajustes de Talk', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        engine: 'local-claude',
+        script: { localClaude: { state: 'missing' }, turns: [TALK_TURN] },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Hello?');
+    const alert = window.locator('[data-talk-error="claude_missing"]');
+    await expect(alert).toContainText("Claude Code isn't installed");
+    await alert.getByRole('link', { name: 'Open Talk settings' }).click();
+    await expect(window.locator('[data-local-claude="missing"]')).toContainText('not found');
+  });
+
+  test('sin clave de API: lleva a Integrations', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({ engine: 'api-key', script: { apiKeyPresent: false, turns: [TALK_TURN] } }),
+    );
+    await go(window, '/settings/talk');
+    await expect(window.locator('[data-api-key="missing"]')).toContainText('No API key yet.');
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Hello?');
+    const alert = window.locator('[data-talk-error="no_key"]');
+    await expect(alert).toContainText('no Anthropic API key');
+    await expect(alert.getByRole('link', { name: 'Open Settings → Integrations' })).toBeVisible();
+  });
+});
+
+test.describe('el cuaderno', () => {
+  test('escribir, reescribir y arrancar una nota', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await go(window, '/talk/notebook');
+    await expect(window.getByRole('heading', { name: 'What it knows about you' })).toBeVisible();
+    await expect(window.getByText('Short and kind: you will see it through.')).toBeVisible();
+
+    await window.getByRole('button', { name: 'Write a note yourself' }).click();
+    await window.getByLabel('Your note, in your own words').fill('Plays co-op on Sundays.');
+    await window.getByLabel('Goes under').selectOption('where_you_are');
+    await window.getByRole('button', { name: 'Put it in the notebook' }).click();
+    const mine = window.locator('[data-note-slip]', { hasText: 'Plays co-op on Sundays.' });
+    await expect(mine).toContainText('You wrote this one yourself');
+
+    const slowId = await window
+      .locator('[data-note-slip]', { hasText: 'Slow openings lose you.' })
+      .getAttribute('data-note-slip');
+    const slow = window.locator(`[data-note-slip="${slowId}"]`);
+    await slow.getByRole('button', { name: 'Rewrite' }).click();
+    await slow
+      .getByLabel('Rewrite this note')
+      .fill('Slow openings lose you, unless the music is good.');
+    await slow.getByRole('button', { name: 'Save' }).click();
+    const rewritten = window.locator('[data-note-slip]', {
+      hasText: 'Slow openings lose you, unless the music is good.',
+    });
+    await expect(rewritten).toContainText('this said');
+    await expect(rewritten.locator('s')).toHaveText('“Slow openings lose you.”');
+
+    const small = window.locator('[data-note-slip]', { hasText: 'Likes small places' });
+    await small.getByRole('button', { name: 'Tear out' }).click();
+    await expect(small.getByText('Tear it out of the notebook?')).toBeVisible();
+    await small.getByRole('button', { name: 'Tear it out' }).click();
+    await expect(window.locator('[data-note-slip]', { hasText: 'Likes small places' })).toHaveCount(
+      0,
+    );
+  });
+});
+
+test.describe('los pronósticos contra lo jugado', () => {
+  test('al abrir Talk, un fallo se ve, se cuenta y propone hablarlo', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ wrongCall: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+
+    // La regla lo resolvió al abrir: fallado, con la frase de lo jugado.
+    const call = window.locator('[data-resolution="wrong"]', {
+      hasText: 'You will sink weeks into it.',
+    });
+    await expect(call).toContainText('You dropped it after 2 h.');
+    await expect(window.locator('[data-call-counts]').first()).toContainText(/1\s*wrong/);
+
+    // La línea discreta, y «Tell it why?» abre una charla del juego sin enviar nada.
+    const line = window.locator('[data-follow-up]');
+    await expect(line).toHaveText('It was wrong about Invented Ember. Tell it why?');
+    await line.getByRole('button', { name: 'Tell it why?' }).click();
+    await expect(window.getByRole('heading', { name: 'Talk about Invented Ember' })).toBeVisible();
+    await expect(window.getByRole('textbox', { name: 'Say something' })).toBeFocused();
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+
+    // Tras un turno, ya se ha hablado: la línea no vuelve.
+    await say(window, 'I got bored of the maps.');
+    await expect(window.locator('[data-answer]').last()).toContainText('short evenings');
+    await go(window, '/talk');
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
+    await expect(window.locator('[data-follow-up]')).toHaveCount(0);
+  });
+});
+
+test.describe('desde un juego', () => {
+  test('la ficha y la caja ofrecen hablar de él, con lo que dijo', async ({ talkApp }) => {
+    const { window, sandbox } = await talkApp(talkOptions({ seedNotebook: true }));
+    const gameId = sandbox.gameIds.get('Invented Lantern');
+    await go(window, `/games/${gameId}`);
+    const entry = window.locator('[data-talk-entry]');
+    await expect(entry).toContainText('What it told you');
+    await expect(entry).toContainText('Short and kind: you will see it through.');
+    await entry.getByRole('button', { name: 'Talk about this game' }).click();
+    await expect(
+      window.getByRole('heading', { name: 'Talk about Invented Lantern' }),
+    ).toBeVisible();
+    await say(window, 'Should I keep going?');
+    await expect(window.getByRole('heading', { name: 'You will finish this one.' })).toBeVisible();
+
+    // La caja, en Home.
+    await go(window, '/home');
+    await window.getByRole('button', { name: 'Turn the box over', exact: true }).click();
+    const box = window.locator('[data-box]');
+    await expect(box.locator('[data-talk-entry]')).toContainText('What it told you');
+    await box.getByRole('button', { name: 'Talk about this game' }).click();
+    await expect(
+      window.getByRole('heading', { name: 'Talk about Invented Lantern' }),
+    ).toBeVisible();
+  });
+});

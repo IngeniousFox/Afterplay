@@ -6,6 +6,7 @@ import { RECAP_VOICES, type RecapVoice } from '../../shared/memory/payload';
 import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
 import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../shared/upcoming';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
+import { TALK_SETTINGS_DEFAULTS, type TalkSettings } from '../../shared/companion';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
 // diferencia de "iniciar con Windows", que vive en el registro vía
@@ -75,6 +76,11 @@ type AppConfig = {
   // clave, qué PC gana al fusionar con el hub. No es secreto: solo nombres y
   // fechas. Las claves que se reciben del hub conservan el sello de origen.
   credentialStamps: Record<string, number>;
+  // El compañero Talk (AFTERPLAY-2.0.md §15.10): interruptor maestro, motor y
+  // modelo. Por PC y SIN sincronizar a propósito: cada PC decide si habla con
+  // Claude y con cuál. Apagado de serie. Se lee siempre saneado
+  // (`companion/settings.ts`), nunca a pelo.
+  talk: TalkSettings;
 };
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -95,6 +101,7 @@ const DEFAULT_CONFIG: AppConfig = {
   backupIntervalHours: 24,
   backupCount: 5,
   credentialStamps: {},
+  talk: { ...TALK_SETTINGS_DEFAULTS },
 };
 
 // Lazy por el mismo motivo que getDbPath() en db/index.ts: app.getPath

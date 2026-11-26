@@ -27,6 +27,7 @@ import { spendApi } from './spend';
 import { stateEventsApi } from './stateEvents';
 import { statsApi } from './stats';
 import { syncApi } from './sync';
+import { notebookApi, talkApi } from './talk';
 import { windowApi } from './window';
 
 export const api = {
@@ -60,6 +61,8 @@ export const api = {
   sync: syncApi,
   cutover: cutoverApi,
   askLibrary: askLibraryApi,
+  talk: talkApi,
+  notebook: notebookApi,
 };
 
 export type Api = typeof api;

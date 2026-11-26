@@ -24,6 +24,11 @@ after(() => {
 });
 
 const FIRST_MIGRATION = '20261115084304_inicial';
+const SECOND_MIGRATION = '20261124113635_controller_sec';
+const THIRD_MIGRATION = '20261126170036_companion_notebook';
+const FOURTH_MIGRATION = '20261126173036_talk_cli_session';
+const FIFTH_MIGRATION = '20261126174919_talk_message_end';
+const SIXTH_MIGRATION = '20261126182146_call_check';
 
 // Relojes inventados (§8.2): creación, y escrituras posteriores de cada PC.
 const C_CREATED = '1763020800000-0000-aaaaaa';
@@ -33,12 +38,22 @@ const C_OPEN = '1763040000000-0000-bbbbbb';
 
 /** Una base con el esquema 1 tal como la dejaba la app 2.0 anterior. */
 function schemaOneDatabase(): { path: string; migrations: string } {
+  return databaseWith([FIRST_MIGRATION]);
+}
+
+/**
+ * Una base creada con SOLO las migraciones dadas (lo que traía una app
+ * anterior) y las mismas filas sintéticas. Las filas valen para el esquema 1
+ * y el 2: `controllerSec` es opcional.
+ */
+function databaseWith(published: readonly string[]): { path: string; migrations: string } {
   const dir = tempDir();
   dirs.push(dir);
-  // Una carpeta de migraciones con SOLO la primera: lo que traía la app anterior.
-  const v1 = join(dir.path, 'drizzle-v1');
+  const v1 = join(dir.path, 'drizzle-old');
   mkdirSync(v1);
-  cpSync(join(MIGRATIONS_FOLDER, FIRST_MIGRATION), join(v1, FIRST_MIGRATION), { recursive: true });
+  for (const name of published) {
+    cpSync(join(MIGRATIONS_FOLDER, name), join(v1, name), { recursive: true });
+  }
   const path = join(dir.path, 'Afterplay2.db');
   const client = new DatabaseSync(path);
   try {
@@ -172,7 +187,14 @@ describe('migración incremental del esquema 1 al 2 (sessions.controllerSec)', (
         .prepare('SELECT name FROM __drizzle_migrations ORDER BY id')
         .all()
         .map((row) => row.name);
-      assert.deepEqual(migrations, [FIRST_MIGRATION, '20261124113635_controller_sec']);
+      assert.deepEqual(migrations, [
+        FIRST_MIGRATION,
+        SECOND_MIGRATION,
+        THIRD_MIGRATION,
+        FOURTH_MIGRATION,
+        FIFTH_MIGRATION,
+        SIXTH_MIGRATION,
+      ]);
 
       for (const id of SESSION_IDS) {
         const was = before[id]!;
@@ -237,6 +259,97 @@ describe('migración incremental del esquema 1 al 2 (sessions.controllerSec)', (
       // Y el hub converge con lo mismo.
       assert.equal(hub.get('sessions', 'session-closed')?.fields.controllerSec, 2400);
       assert.equal(hub.get('sessions', 'session-closed')?.fields.note, 'boss at last');
+    } finally {
+      local.close();
+    }
+  });
+});
+
+/** Todas las filas de todas las tablas de una base, por tabla, en orden estable. */
+function dumpTables(path: string): Record<string, unknown[]> {
+  const client = new DatabaseSync(path);
+  try {
+    const names = client
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%' ORDER BY name",
+      )
+      .all()
+      .map((row) => String(row.name));
+    const out: Record<string, unknown[]> = {};
+    for (const name of names) {
+      out[name] = client
+        .prepare(`SELECT * FROM "${name}" ORDER BY rowid`)
+        .all()
+        .map((row) => ({ ...row }));
+    }
+    return out;
+  } finally {
+    client.close();
+  }
+}
+
+const COMPANION_TABLES = [
+  'notebook_notes',
+  'notebook_calls',
+  'local_talk_conversations',
+  'local_talk_messages',
+];
+
+describe('migración del esquema 2 al 3 (cuaderno del compañero)', () => {
+  it('solo añade tablas: las de antes quedan idénticas y las nuevas, vacías', () => {
+    const { path } = databaseWith([FIRST_MIGRATION, SECOND_MIGRATION]);
+    const before = dumpTables(path);
+    for (const name of COMPANION_TABLES) assert.equal(name in before, false, name);
+
+    openUpgraded(path).close();
+    const after = dumpTables(path);
+    for (const name of COMPANION_TABLES) assert.deepEqual(after[name], [], name);
+    // Ninguna fila sincronizada de antes cambia: ni datos, ni relojes, ni
+    // `syncDirty`. (Las locales de mantenimiento las toca abrir la base: el id
+    // corto del reloj se sortea en `local_sync_state`.)
+    for (const [name, rows] of Object.entries(before)) {
+      if (name.startsWith('local_')) continue;
+      assert.deepEqual(after[name], rows, name);
+    }
+  });
+
+  it('el cuaderno sube en el siguiente ciclo y las conversaciones no salen del PC', async () => {
+    const { path } = databaseWith([FIRST_MIGRATION, SECOND_MIGRATION]);
+    const local = openUpgraded(path);
+    try {
+      const note = local.store.create('notebook_notes', {
+        text: 'Likes short runs that end on a reveal.',
+        section: 'pulls_you_in',
+        originKind: 'talk',
+        originAt: new Date(T0),
+        createdAt: new Date(T0),
+        updatedAt: new Date(T0),
+      });
+      const call = local.store.create('notebook_calls', {
+        gameId: 'game-1',
+        gameTitle: 'Invented Game',
+        stance: 'will_like',
+        statement: 'You will like the second half more than the first.',
+        madeAt: new Date(T0),
+        resolution: 'open',
+      });
+      local.db.$client
+        .prepare(
+          `INSERT INTO local_talk_conversations (id, title, createdAt, lastActivityAt, engine) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run('conversation-1', 'A private talk', T0, T0, 'api-key');
+
+      const hub = new FakeHub(T0 + 10 * 86_400_000);
+      const engine = createSyncEngine({ local, transport: hub, now: () => hub.time });
+      const result = await engine.runCycle();
+      assert.equal(result.status, 'ok', result.error?.message);
+
+      assert.equal(hub.get('notebook_notes', note.id)?.fields.section, 'pulls_you_in');
+      assert.equal(hub.get('notebook_calls', call.id)?.fields.gameId, 'game-1');
+      const pushedTables = new Set(hub.pushBodies.flatMap((body) => body.rows.map((r) => r.table)));
+      assert.ok(pushedTables.has('notebook_notes'));
+      for (const table of pushedTables) assert.ok(!table.startsWith('local_'), table);
+      assert.equal(hub.count('local_talk_conversations'), 0);
     } finally {
       local.close();
     }

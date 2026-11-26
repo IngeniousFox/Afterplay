@@ -82,9 +82,17 @@ it('every source mkdtemp family is covered by pretest cleanup or has an explicit
               prefix === 'afterplay-storage-migrate-' &&
               text.includes('await cleanTemp(dir, tempFile)') &&
               text.includes('await rmdir(dir)');
+            // Cada turno del motor local del compañero (fase 2) crea su carpeta
+            // privada (configuración MCP con el secreto, system prompt y una
+            // carpeta de trabajo vacía) y la borra en su finally. Es de
+            // producción: la limpieza pretest no debe tocar un turno en marcha.
+            const talkTurnSelfCleaning =
+              path.replaceAll('\\', '/').endsWith('src/main/companion/engine/localEngine.ts') &&
+              prefix === 'afterplay-talk-' &&
+              text.includes('rmSync(root, { recursive: true, force: true');
             // The selector tests deliberately use an unrelated parent and
             // remove exactly that parent in after(); never put it in pretest.
-            if (!ownClassifierFixture && !storageMigrationSelfCleaning) {
+            if (!ownClassifierFixture && !storageMigrationSelfCleaning && !talkTurnSelfCleaning) {
               assert.ok(
                 isTestTempDirectoryName(`${prefix}aB19zX`),
                 `${location}: mkdtemp prefix ${JSON.stringify(prefix)} is missing from the cleanup allowlist`,
