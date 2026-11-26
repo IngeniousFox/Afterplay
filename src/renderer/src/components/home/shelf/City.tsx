@@ -9,7 +9,6 @@ import {
   type CityWindows,
   type PlacedBuilding,
   type PlacedEndless,
-  type PlacedShore,
   type PlacedSite,
 } from '../../../../../shared/domain/home/city';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
@@ -105,13 +104,24 @@ const buildingClass = (copy: Copy, rise: boolean): string =>
       'animate-[afterplay-city-rise_.9s_cubic-bezier(.2,.8,.3,1)_backwards] motion-reduce:animate-none',
   );
 
+/**
+ * El velo de la distancia y, abajo, el pie: los últimos píxeles de cada pieza
+ * se oscurecen hacia el agua, para que la base sea lo más firme del edificio
+ * (en el reflejo, igual: arranca oscuro y pegado a la línea del agua).
+ */
 const Veil = ({ veil, copy }: { veil: number; copy: Copy }): React.JSX.Element | null =>
   copy === 'bloom' ? null : (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_1px_0_0_rgb(160_190_255/0.12)] transition-opacity duration-180 group-hover/b:opacity-15 motion-reduce:transition-none"
-      style={veilStyle(veil)}
-    />
+    <>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_1px_0_0_rgb(160_190_255/0.12)] transition-opacity duration-180 group-hover/b:opacity-15 motion-reduce:transition-none"
+        style={veilStyle(veil)}
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[min(55%,18px)] bg-[linear-gradient(0deg,rgb(4_6_11/0.92),rgb(4_6_11/0.5)_45%,transparent)]"
+      />
+    </>
   );
 
 type Pieces = {
@@ -187,7 +197,7 @@ const Building = ({
           left: placed.left,
           width: placed.width,
           height: placed.height,
-          bottom: placed.base,
+          bottom: 0,
           zIndex: placed.z,
           animationDelay: pieces.rise ? `${Math.round(index * pieces.delay)}ms` : undefined,
         }}
@@ -339,59 +349,6 @@ const Endless = ({
   );
 };
 
-/**
- * La tierra de cada capa elevada, con las luces sueltas del barrio bajo de la
- * orilla (tres filas de distinto paso, para que no se vea la rejilla): la
- * lejana, algo más clara por la distancia.
- */
-const SHORE_CLASS = {
-  far: {
-    body: 'bg-[radial-gradient(circle_at_50%_62%,rgb(255_196_120/0.5)_0_0.8px,transparent_1.4px),radial-gradient(circle_at_30%_34%,rgb(198_226_255/0.36)_0_0.7px,transparent_1.3px),radial-gradient(circle_at_70%_80%,rgb(255_224_173/0.42)_0_0.7px,transparent_1.3px),linear-gradient(180deg,#181b2e,#111425)]',
-    roofs: 'bg-[#181b2e]',
-  },
-  mid: {
-    body: 'bg-[radial-gradient(circle_at_50%_58%,rgb(255_190_92/0.55)_0_0.9px,transparent_1.5px),radial-gradient(circle_at_30%_30%,rgb(198_226_255/0.4)_0_0.8px,transparent_1.4px),radial-gradient(circle_at_70%_78%,rgb(255_224_173/0.45)_0_0.8px,transparent_1.4px),linear-gradient(180deg,#131726,#0d101c)]',
-    roofs: 'bg-[#131726]',
-  },
-} as const;
-/** Lo que asoman los tejados bajos de la orilla sobre la base de su capa (px a zoom 1). */
-const SHORE_ROOFS = 6;
-
-/**
- * La orilla de una capa elevada: tierra opaca de su base al agua, para que sus
- * edificios no floten sobre la niebla. Encima de la base asoman, detrás de los
- * edificios, los tejados bajos de la orilla (bloques de dos alturas en
- * máscara); a los lados, en talud.
- */
-const Shore = ({ placed, zoom }: { placed: PlacedShore; zoom: number }): React.JSX.Element => {
-  const roofs = Math.round(SHORE_ROOFS * zoom);
-  const look = SHORE_CLASS[placed.layer];
-  return (
-    <span
-      aria-hidden
-      data-shore={placed.layer}
-      className="pointer-events-none absolute bottom-0 flex flex-col [clip-path:polygon(0_100%,7px_0,calc(100%-7px)_0,100%_100%)]"
-      style={{
-        left: placed.left,
-        width: placed.width,
-        height: placed.height + roofs,
-        zIndex: placed.z,
-      }}
-    >
-      <i
-        className={cn(
-          'block flex-none',
-          '[mask-image:repeating-linear-gradient(90deg,transparent_0_9px,#000_9px_17px,transparent_17px_33px,#000_33px_40px,transparent_40px_58px,#000_58px_64px,transparent_64px_83px),repeating-linear-gradient(90deg,#000_0_23px,transparent_23px_26px,#000_26px_47px,transparent_47px_51px,#000_51px_62px,transparent_62px_64px)]',
-          '[mask-position:bottom] [mask-repeat:repeat-x] [mask-size:auto_100%,auto_55%]',
-          look.roofs,
-        )}
-        style={{ height: roofs }}
-      />
-      <i className={cn('block flex-1 bg-size-[41px_100%,67px_100%,97px_100%,auto]', look.body)} />
-    </span>
-  );
-};
-
 /** Una copia entera de la ciudad. */
 const Skyline = memo(function Skyline({
   layout,
@@ -403,10 +360,6 @@ const Skyline = memo(function Skyline({
   const count = layout.buildings.length;
   return (
     <>
-      {pieces.copy !== 'bloom' &&
-        layout.shores.map((placed) => (
-          <Shore key={`shore:${placed.layer}`} placed={placed} zoom={pieces.zoom} />
-        ))}
       {layout.buildings.map((placed, index) => (
         <Building key={placed.building.key} placed={placed} index={index} pieces={pieces} />
       ))}
@@ -473,6 +426,17 @@ const CityView = ({
       city && width > 0 ? layoutCity(city, { width, sky: Math.max(1, sky), start, zoom }) : null,
     [city, width, sky, start, zoom],
   );
+  // De la primera pieza a la última, con un poco de margen.
+  const dock = useMemo(() => {
+    if (!layout) return null;
+    const spans = [...layout.buildings, ...layout.sites, ...layout.endless].map(
+      (item) => [item.left, item.left + item.width] as const,
+    );
+    if (spans.length === 0) return null;
+    const left = Math.min(...spans.map(([from]) => from)) - 6;
+    const right = Math.max(...spans.map(([, to]) => to)) + 6;
+    return { left, width: right - left };
+  }, [layout]);
   const books = useMemo(
     () => new Map((bookcase?.books ?? []).map((book) => [book.key, book])),
     [bookcase],
@@ -504,7 +468,7 @@ const CityView = ({
     setBoom({
       key: up.building.key,
       left: up.left + up.width / 2,
-      bottom: up.base + up.height + 30,
+      bottom: up.height + 30,
     });
   }, [layout, roof]);
   useEffect(() => {
@@ -565,12 +529,16 @@ const CityView = ({
             style={{ left: boom.left, bottom: boom.bottom }}
           />
         )}
-        {/* La niebla en la base, fina: la orilla de cada capa se ve debajo. */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[5000] bg-[linear-gradient(0deg,rgb(74_52_75/0.42),rgb(74_52_75/0.14)_45%,transparent)]"
-          style={{ height: Math.round(40 * zoom) }}
-        />
+        {/* El muelle: una línea fina y casi negra pegada al agua bajo toda la
+            ciudad, por delante de las bases. */}
+        {dock && (
+          <span
+            aria-hidden
+            data-dock-line
+            className="pointer-events-none absolute bottom-0 z-[5000] h-[3px] bg-[#05070c]"
+            style={{ left: dock.left, width: dock.width }}
+          />
+        )}
       </div>
       <CityTip handle={handle} />
     </>
