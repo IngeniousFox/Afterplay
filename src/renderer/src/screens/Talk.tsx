@@ -14,6 +14,12 @@ import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
 import { CallCounts, CallList } from '../components/talk/Calls';
 import { Composer } from '../components/talk/Composer';
 import { NoteSlip } from '../components/talk/NoteSlip';
+import {
+  NEW_TALK,
+  pendingShown,
+  userMessageCount,
+  type PendingMessage,
+} from '../components/talk/pending';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
 import { modelName, relativeDay } from '../components/talk/words';
 import {
@@ -186,6 +192,10 @@ export const Talk = (): React.JSX.Element => {
   const { live } = useLiveTurns();
   const [startError, setStartError] = useState<TalkErrorReason | null>(null);
   const [lastSent, setLastSent] = useState<string | null>(null);
+  // Lo recién mandado, por conversación (NEW_TALK si aún no tiene id). Una vez
+  // guardado deja de pintarse solo (la cuenta solo crece) y el siguiente envío
+  // a esa conversación lo reemplaza: no hace falta borrarlo.
+  const [pendingBy, setPendingBy] = useState<Record<string, PendingMessage>>({});
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const lastAnswerRef = useRef<HTMLDivElement | null>(null);
@@ -202,6 +212,10 @@ export const Talk = (): React.JSX.Element => {
   );
   const turn = conversationId ? live[conversationId] : undefined;
   const messages = detail?.messages ?? [];
+  const pendingKey = conversationId ?? NEW_TALK;
+  const savedUserCount = userMessageCount(messages);
+  const pendingEntry = pendingBy[pendingKey];
+  const pending = pendingShown(pendingEntry, savedUserCount) ? pendingEntry : null;
   // Lo vivo se pinta mientras no esté guardado.
   const liveShown =
     turn &&
@@ -244,14 +258,23 @@ export const Talk = (): React.JSX.Element => {
   useEffect(() => {
     if (!stickToEnd.current) return;
     threadEndRef.current?.scrollIntoView({ block: 'end', behavior: 'auto' });
-  }, [messages.length, streamed, activity]);
-
+  }, [messages.length, streamed, activity, pending]);
   if (settings && !enabled) return <Navigate to="/home" replace />;
 
   const send = (text: string): boolean => {
     setStartError(null);
     stickToEnd.current = true;
     setLastSent(text);
+    // Se ve ya, antes de que el main conteste.
+    const key = pendingKey;
+    setPendingBy((current) => ({ ...current, [key]: { text, savedUserCount } }));
+    // Si no llegó a empezar, no queda como mandado: el fallo y «Try again» lo cuentan.
+    const drop = (): void =>
+      setPendingBy((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     start.mutate(
       {
         conversationId,
@@ -261,14 +284,26 @@ export const Talk = (): React.JSX.Element => {
       {
         onSuccess: (result) => {
           if (!result.ok) {
+            drop();
             setStartError(result.reason);
             return;
           }
           if (result.conversationId !== conversationId) {
+            // La charla nueva ya tiene id: lo pendiente pasa a ella.
+            setPendingBy((current) => {
+              const moved = current[key];
+              const next = { ...current };
+              delete next[key];
+              if (moved) next[result.conversationId] = { ...moved, savedUserCount: 0 };
+              return next;
+            });
             void navigate(`/talk/${result.conversationId}`);
           }
         },
-        onError: () => setStartError('engine_failed'),
+        onError: () => {
+          drop();
+          setStartError('engine_failed');
+        },
       },
     );
     return true;
@@ -345,7 +380,9 @@ export const Talk = (): React.JSX.Element => {
                 </button>
               )}
             </div>
-            {messages.length === 0 && !liveShown && <EmptyThread gameTitle={gameTitle} />}
+            {messages.length === 0 && !liveShown && !pending && (
+              <EmptyThread gameTitle={gameTitle} />
+            )}
             {!conversationId && followUps.length > 0 && (
               <ul
                 aria-label="Calls that turned out wrong"
@@ -396,6 +433,7 @@ export const Talk = (): React.JSX.Element => {
                 </div>
               );
             })}
+            {pending && <UserBubble text={pending.text} />}
             {turn && liveShown && (
               <div ref={lastAnswerRef} tabIndex={-1} className="outline-hidden">
                 <Answer

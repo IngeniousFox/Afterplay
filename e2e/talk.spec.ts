@@ -146,6 +146,53 @@ test.describe('una conversación', () => {
     expect((await box.boundingBox())!.height).toBeLessThanOrEqual(160);
   });
 
+  test('lo mandado se ve al instante, en charla nueva y en una ya abierta, y una sola vez', async ({
+    talkApp,
+  }) => {
+    // Cada respuesta tarda: lo mandado tiene que verse antes de que llegue.
+    const slow = (answer: string): ({ wait: number } | { text: string })[] => [
+      { wait: 2500 },
+      { text: answer },
+    ];
+    const { window } = await talkApp(
+      talkOptions({
+        script: {
+          turns: [
+            slow('First answer here.'),
+            slow('Second answer here.'),
+            slow('Third answer here.'),
+          ],
+        },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const bubbles = window.locator('[data-user-bubble]');
+    const answers = window.locator('[data-answer]');
+
+    // Charla nueva: el mensaje está antes que la respuesta, y el saludo se va.
+    await say(window, 'Opening question?');
+    await expect(bubbles.filter({ hasText: 'Opening question?' })).toHaveCount(1);
+    await expect(window.getByRole('heading', { name: 'Talk about games' })).toHaveCount(0);
+    await expect(window.getByRole('button', { name: 'Stop' })).toBeVisible();
+    await expect(answers.getByText('First answer here.')).toHaveCount(0);
+    await expect(answers.getByText('First answer here.')).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+    await expect(bubbles.filter({ hasText: 'Opening question?' })).toHaveCount(1);
+
+    // Ya abierta, y el mismo texto dos veces: cada uno se ve al mandarlo y queda una vez.
+    for (const [index, answer] of ['Second answer here.', 'Third answer here.'].entries()) {
+      await say(window, 'ok');
+      await expect(bubbles.filter({ hasText: /^You said: ok$/ })).toHaveCount(index + 1);
+      await expect(window.getByRole('button', { name: 'Stop' })).toBeVisible();
+      await expect(answers.getByText(answer)).toHaveCount(0);
+      await expect(answers.getByText(answer)).toBeVisible();
+      await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+      await expect(bubbles.filter({ hasText: /^You said: ok$/ })).toHaveCount(index + 1);
+    }
+    await expect(bubbles).toHaveCount(3);
+    await expect(answers).toHaveCount(3);
+  });
+
   test('Stop corta la respuesta y deja lo dicho con la marca', async ({ talkApp }) => {
     const { window } = await talkApp(
       talkOptions({

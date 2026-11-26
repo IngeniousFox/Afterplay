@@ -91,8 +91,9 @@ export const useCancelTalkTurn = (): UseMutationResult<boolean, Error, string, u
   useMutation({ mutationFn: (conversationId: string) => window.api.talk.cancel(conversationId) });
 
 /**
- * Escucha los eventos de los turnos. Al terminar uno (done, cancelled, error)
- * refresca la conversación y la lista: el main ya guardó los mensajes.
+ * Escucha los eventos de los turnos. Al empezar uno (started) el main ya guardó
+ * el mensaje de la persona: se relee la conversación para que lo traiga. Al
+ * terminar (done, cancelled, error) refresca la conversación y la lista.
  */
 export const useTalkEvents = (onEvent: (event: TalkEvent) => void): void => {
   const queryClient = useQueryClient();
@@ -104,7 +105,11 @@ export const useTalkEvents = (onEvent: (event: TalkEvent) => void): void => {
     () =>
       window.api.talk.onEvent((event) => {
         handler.current(event);
-        if (event.type === 'done' || event.type === 'cancelled' || event.type === 'error') {
+        if (event.type === 'started') {
+          void queryClient.invalidateQueries({
+            queryKey: talkKeys.conversation(event.conversationId),
+          });
+        } else if (event.type === 'done' || event.type === 'cancelled' || event.type === 'error') {
           void queryClient.invalidateQueries({
             queryKey: talkKeys.conversation(event.conversationId),
           });
