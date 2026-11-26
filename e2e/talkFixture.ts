@@ -4,9 +4,17 @@ import type { SandboxOptions, SeedGame } from './sandbox';
 // La biblioteca, el cuaderno y el guion del motor de e2e del compañero Talk
 // (fase 3). Todo inventado. Lo usan e2e/talk.spec.ts y las capturas.
 
-const DAY = 24 * 60 * 60 * 1000;
+/**
+ * El mediodía (hora local) del día natural de hace `days` días. Las fechas
+ * del fixture se calculan al sembrar, no al cargar el módulo, y van ancladas
+ * al mediodía: «ayer» es ayer aunque la vuelta cruce la medianoche entre que
+ * se carga el spec y la app pinta. Solo falla si el día cambia justo entre
+ * sembrar y pintar, que no tiene arreglo.
+ */
+export const daysAgo = (days: number, now: Date = new Date()): Date =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12, 0, 0, 0);
 
-export const TALK_SEED: SeedGame[] = [
+export const talkSeed = (): SeedGame[] => [
   {
     title: 'Invented Lantern',
     steamAppId: null,
@@ -17,10 +25,10 @@ export const TALK_SEED: SeedGame[] = [
       {
         platform: 'PC',
         origin: 'Purchased',
-        events: [{ type: 'started', at: new Date(Date.now() - 3 * DAY), precision: 'day' }],
+        events: [{ type: 'started', at: daysAgo(3), precision: 'day' }],
         sessions: [
-          { at: new Date(Date.now() - 3 * DAY), hours: 1 },
-          { at: new Date(Date.now() - 1 * DAY), hours: 1 },
+          { at: daysAgo(3), hours: 1 },
+          { at: daysAgo(LANTERN_LAST_PLAYED_DAYS), hours: 1 },
         ],
       },
     ],
@@ -37,8 +45,8 @@ export const TALK_SEED: SeedGame[] = [
         origin: 'Purchased',
         manualHours: 12,
         events: [
-          { type: 'started', at: new Date(Date.now() - 60 * DAY), precision: 'day' },
-          { type: 'completed', at: new Date(Date.now() - 40 * DAY), precision: 'day' },
+          { type: 'started', at: daysAgo(60), precision: 'day' },
+          { type: 'completed', at: daysAgo(KILN_FINISHED_DAYS), precision: 'day' },
         ],
       },
     ],
@@ -54,35 +62,39 @@ export const TALK_SEED: SeedGame[] = [
   },
 ];
 
-// Más biblioteca para lo que mira una respuesta: buscar «invented» toca más de
-// seis juegos, así que la fila de carátulas acaba en «+N».
-export const SHELF_EXTRA: SeedGame[] = [
+/** Hace cuántos días se jugó Invented Lantern por última vez (la caja «Played …»). */
+export const LANTERN_LAST_PLAYED_DAYS = 1;
+/** Hace cuántos días se terminó Invented Kiln (la caja «Finished …»). */
+export const KILN_FINISHED_DAYS = 40;
+
+const SHELF_EXTRA_TITLES = [
   'Invented Orchard',
   'Invented Quarry',
   'Invented Signal',
   'Invented Tideway',
   'Invented Bellows',
-].map((title, index) => ({
-  title,
-  steamAppId: null,
-  releaseYear: 2015 + index,
-  genres: ['Puzzle'],
-  hltb: { main: 8 + index },
-  playthroughs: [
-    {
-      platform: 'PC',
-      origin: 'Purchased',
-      events: [
-        { type: 'started', at: new Date(Date.now() - (200 + index * 30) * DAY), precision: 'day' },
-        {
-          type: 'completed',
-          at: new Date(Date.now() - (180 + index * 30) * DAY),
-          precision: 'day',
-        },
-      ],
-    },
-  ],
-}));
+];
+
+// Más biblioteca para lo que mira una respuesta: buscar «invented» toca más de
+// seis juegos, así que la fila de carátulas acaba en «+N».
+export const shelfExtra = (): SeedGame[] =>
+  SHELF_EXTRA_TITLES.map((title, index) => ({
+    title,
+    steamAppId: null,
+    releaseYear: 2015 + index,
+    genres: ['Puzzle'],
+    hltb: { main: 8 + index },
+    playthroughs: [
+      {
+        platform: 'PC',
+        origin: 'Purchased',
+        events: [
+          { type: 'started', at: daysAgo(200 + index * 30), precision: 'day' },
+          { type: 'completed', at: daysAgo(180 + index * 30), precision: 'day' },
+        ],
+      },
+    ],
+  }));
 
 /** Los títulos con carátula de mentira en las capturas (e2e/covers.ts). */
 export const COVERED_TITLES = [
@@ -90,13 +102,14 @@ export const COVERED_TITLES = [
   'Invented Kiln',
   'Invented Harbor',
   'Invented Ember',
-  ...SHELF_EXTRA.map((game) => game.title),
+  ...SHELF_EXTRA_TITLES,
 ];
 
 // Un juego que se dejó DESPUÉS de un pronóstico de que gustaría (fase 4): al
-// abrir Talk, la regla lo da por fallado y propone preguntar por qué.
-const CALL_MADE = new Date(Date.now() - 25 * DAY);
-export const WRONG_CALL_GAME: SeedGame = {
+// abrir Talk, la regla lo da por fallado y propone preguntar por qué. El
+// pronóstico se hizo hace 25 días.
+const CALL_MADE_DAYS = 25;
+export const wrongCallGame = (): SeedGame => ({
   title: 'Invented Ember',
   steamAppId: null,
   releaseYear: 2023,
@@ -107,16 +120,16 @@ export const WRONG_CALL_GAME: SeedGame = {
       platform: 'PC',
       origin: 'Purchased',
       events: [
-        { type: 'started', at: new Date(Date.now() - 20 * DAY), precision: 'day' },
-        { type: 'dropped', at: new Date(Date.now() - 15 * DAY), precision: 'day' },
+        { type: 'started', at: daysAgo(20), precision: 'day' },
+        { type: 'dropped', at: daysAgo(15), precision: 'day' },
       ],
       sessions: [
-        { at: new Date(Date.now() - 20 * DAY), hours: 1 },
-        { at: new Date(Date.now() - 18 * DAY), hours: 1 },
+        { at: daysAgo(20), hours: 1 },
+        { at: daysAgo(18), hours: 1 },
       ],
     },
   ],
-};
+});
 
 export type TalkScriptFile = {
   localClaude?: unknown;
@@ -291,9 +304,9 @@ export const talkOptions = (options: {
       options.library === 'empty'
         ? []
         : [
-            ...TALK_SEED,
-            ...(options.wrongCall ? [WRONG_CALL_GAME] : []),
-            ...(options.library === 'wide' ? SHELF_EXTRA : []),
+            ...talkSeed(),
+            ...(options.wrongCall ? [wrongCallGame()] : []),
+            ...(options.library === 'wide' ? shelfExtra() : []),
           ],
     config: {
       talk: {
@@ -308,7 +321,7 @@ export const talkOptions = (options: {
       if (options.wrongCall && emberId) {
         // El pronóstico se hizo antes de jugarlo: su fecha es la de entonces.
         recordCall(
-          { ...ctx, now: () => CALL_MADE },
+          { ...ctx, now: () => daysAgo(CALL_MADE_DAYS) },
           { gameId: emberId, stance: 'will_like', statement: 'You will sink weeks into it.' },
         );
       }

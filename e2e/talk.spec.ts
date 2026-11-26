@@ -1,7 +1,17 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
-import { RHYTHM_SCRIPTS, RICH_TURN, TALK_TURN, USED_TURN, talkOptions } from './talkFixture';
+import { dayPhrase } from '../src/renderer/src/components/talk/desk';
+import {
+  KILN_FINISHED_DAYS,
+  LANTERN_LAST_PLAYED_DAYS,
+  RHYTHM_SCRIPTS,
+  RICH_TURN,
+  TALK_TURN,
+  USED_TURN,
+  daysAgo,
+  talkOptions,
+} from './talkFixture';
 import { rhythmStats, startRhythm, stopRhythm, type RhythmSample } from './talkRhythm';
 
 // EL COMPAÑERO TALK DE PUNTA A PUNTA (fase 3), con el motor CON GUION de e2e
@@ -784,7 +794,11 @@ test.describe('el escritorio: la apertura', () => {
     await expect(boxes).toHaveCount(3);
     await expect(boxes.nth(0)).toContainText('How did Invented Kiln go?');
     await expect(boxes.nth(1)).toContainText('How is Invented Lantern going?');
-    await expect(boxes.nth(1)).toContainText('Played yesterday');
+    // La frase sale de la misma cuenta que pinta la app («Played yesterday»).
+    await expect(boxes.nth(1)).toContainText(
+      `Played ${dayPhrase(daysAgo(LANTERN_LAST_PLAYED_DAYS))}`,
+    );
+    await expect(boxes.nth(0)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
     await expect(boxes.nth(2)).toContainText('Will I like Invented Harbor?');
     await expect(boxes.nth(2)).toContainText('First in your Plan');
 
