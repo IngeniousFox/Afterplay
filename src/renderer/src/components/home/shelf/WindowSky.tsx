@@ -3,10 +3,12 @@ import { moonLitPath, moonPhase, mulberry32 } from '../../../../../shared/domain
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import type { CityPick } from './City';
 import { readCityModel } from './cityModelStore';
+import SkyLife from './SkyLife';
 
 // EL CIELO DE LA VENTANA (ShelfWindow): la luna en la fase de esta noche,
-// estrellas fijas (las mismas todas las noches), una estrella fugaz muy de vez
-// en cuando, el camino de la luna en el agua y el cristal. Llega en cuanto Home
+// estrellas fijas (las mismas todas las noches), el camino de la luna en el
+// agua, lo que pasa de vez en cuando (SkyLife: una estrella fugaz, un avión,
+// una barca o una nube, nunca dos a la vez) y el cristal. Llega en cuanto Home
 // se pinta. La ciudad (City), a la vez si hay una guardada (sale de ella y
 // pide la de verdad cuando el renderer está ocioso); si no, cuando el renderer
 // está ocioso: mientras, cielo, luna y agua.
@@ -87,7 +89,6 @@ const WindowSky = ({
         className="pointer-events-none absolute top-0 left-0 size-px rounded-full"
         style={{ boxShadow: stars }}
       />
-      <i className="pointer-events-none absolute top-[11%] left-[58%] h-px w-[74px] -rotate-[28deg] bg-[linear-gradient(90deg,#dfe9ff,transparent)] opacity-0 motion-safe:animate-[afterplay-city-fall_23s_linear_7s_infinite]" />
       <svg
         data-moon={moon.phase.toFixed(2)}
         viewBox="0 0 34 34"
@@ -98,6 +99,13 @@ const WindowSky = ({
         <path d={moonLitPath(moon)} fill="#e8eeff" />
       </svg>
       <i className="pointer-events-none absolute bottom-0 left-[calc(23%-6px)] h-(--hz) w-[42px] bg-[linear-gradient(180deg,rgb(214_226_255/0.26),transparent_72%)] blur-[8px]" />
+      {/* De uno en uno: una estrella fugaz, un avión, una barca o una nube. */}
+      <SkyLife
+        shelf={shelf}
+        width={width}
+        sky={sky}
+        moon={{ left: width * 0.23, top: moonTop, size: moonSize }}
+      />
       {/* El resplandor de la ciudad en el cielo, aunque aún no haya llegado. */}
       <span className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) bg-[radial-gradient(46%_62%_at_70%_100%,rgb(255_170_110/0.2),transparent_70%),radial-gradient(34%_44%_at_40%_100%,rgb(150_140_220/0.12),transparent_70%)]" />
       {(on || saved) && (

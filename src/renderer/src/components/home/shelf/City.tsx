@@ -22,6 +22,7 @@ import {
   type CitySize,
 } from '../../../../../shared/domain/home/cityModel';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
+import { workingSites } from '../../../../../shared/domain/home/windowLife';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { TipBody } from '../../ui/tip';
 import { TooltipContent } from '../../ui/tooltip';
@@ -199,6 +200,8 @@ type Pieces = {
   zoom: number;
   /** Las piezas de delante que lleva cada carátula (para el tamaño de su copia). */
   fronts: Map<string, CitySize[]>;
+  /** Las obras cuya grúa trabaja (`workingSites`). */
+  working: ReadonlySet<string>;
 };
 
 /** Un elemento de la ciudad, con su Tip y su clic. */
@@ -299,42 +302,72 @@ const Building = ({
   );
 };
 
-/** La grúa de la obra de delante; su luz parpadea solo con una sesión en vivo. */
+const craneClass = 'pointer-events-none absolute left-1/2 -translate-x-[30%] overflow-visible';
+
+/**
+ * La grúa de la obra de delante: el mástil con su luz, que parpadea solo con
+ * una sesión en vivo, y el brazo, que gira despacio de un lado a otro solo si
+ * el juego se jugó estos días (`craneWorks`). El brazo es su propio SVG para
+ * que el giro (un `scale` alrededor del mástil) lo haga el compositor.
+ */
 const Crane = ({
   top,
   live,
+  working,
   zoom,
 }: {
   top: number;
   live: boolean;
+  working: boolean;
   zoom: number;
-}): React.JSX.Element => (
-  <svg
-    aria-hidden
-    viewBox="0 0 34 30"
-    fill="none"
-    stroke="#e9e4d8"
-    strokeWidth="1"
-    className="pointer-events-none absolute left-1/2 -translate-x-[30%] overflow-visible"
-    style={{ bottom: top, width: Math.round(48 * zoom), height: Math.round(42 * zoom) }}
-  >
-    <path d="M10 30V3M2 7h31M10 3l-7 4M10 3l15 4M27 7v9" opacity=".85" />
-    <rect x="25" y="16" width="4" height="3" fill="#e9e4d8" stroke="none" opacity=".85" />
-    <circle
-      data-beacon={live ? 'live' : 'still'}
-      cx="10"
-      cy="2"
-      r="1.8"
-      fill="#ff5e57"
-      stroke="none"
-      className={
-        live
-          ? 'animate-[afterplay-city-beacon_1.7s_steps(1)_infinite] motion-reduce:animate-none'
-          : undefined
-      }
-    />
-  </svg>
-);
+}): React.JSX.Element => {
+  const box = { bottom: top, width: Math.round(48 * zoom), height: Math.round(42 * zoom) };
+  return (
+    <>
+      <svg
+        aria-hidden
+        data-crane={working ? 'working' : 'still'}
+        viewBox="0 0 34 30"
+        fill="none"
+        stroke="#e9e4d8"
+        strokeWidth="1"
+        className={cn(
+          craneClass,
+          'origin-[29.41%_50%]',
+          working && 'motion-safe:animate-[afterplay-city-swing_46s_ease-in-out_infinite]',
+        )}
+        style={box}
+      >
+        <path d="M2 7h31M10 3l-7 4M10 3l15 4M27 7v9" opacity=".85" />
+        <rect x="25" y="16" width="4" height="3" fill="#e9e4d8" stroke="none" opacity=".85" />
+      </svg>
+      <svg
+        aria-hidden
+        viewBox="0 0 34 30"
+        fill="none"
+        stroke="#e9e4d8"
+        strokeWidth="1"
+        className={craneClass}
+        style={box}
+      >
+        <path d="M10 30V3" opacity=".85" />
+        <circle
+          data-beacon={live ? 'live' : 'still'}
+          cx="10"
+          cy="2"
+          r="1.8"
+          fill="#ff5e57"
+          stroke="none"
+          className={
+            live
+              ? 'animate-[afterplay-city-beacon_1.7s_steps(1)_infinite] motion-reduce:animate-none'
+              : undefined
+          }
+        />
+      </svg>
+    </>
+  );
+};
 
 const Site = ({
   placed,
@@ -378,7 +411,14 @@ const Site = ({
             style={{ height: plan }}
           />
         )}
-        {site.lead && <Crane top={placed.top} live={site.live} zoom={pieces.zoom} />}
+        {site.lead && (
+          <Crane
+            top={placed.top}
+            live={site.live}
+            working={pieces.working.has(site.id)}
+            zoom={pieces.zoom}
+          />
+        )}
       </span>
     </Spot>
   );
@@ -794,6 +834,13 @@ const CityView = ({
   }, [boom]);
 
   const total = layout ? layout.buildings.length + layout.endless.length + layout.sites.length : 0;
+  // Por su contenido: una estantería recalculada con las mismas grúas no
+  // repinta la ciudad.
+  const workingKey = [...workingSites(shelf.hands)].sort().join('\n');
+  const working = useMemo(
+    () => new Set(workingKey === '' ? [] : workingKey.split('\n')),
+    [workingKey],
+  );
   const pieces = useMemo(
     () => ({
       rise,
@@ -803,8 +850,9 @@ const CityView = ({
       books,
       zoom,
       fronts,
+      working,
     }),
-    [rise, total, handle, onPick, books, zoom, fronts],
+    [rise, total, handle, onPick, books, zoom, fronts, working],
   );
 
   // Con ciudad guardada, los edificios esperan (poco, con tope) a sus
