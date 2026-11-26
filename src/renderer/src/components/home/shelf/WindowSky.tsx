@@ -73,6 +73,9 @@ const WindowSky = ({
   const on = useIdle();
   const stars = useMemo(() => starsOf(width, sky), [width, sky]);
   const moon = useMemo(() => moonPhase(shelf.now), [shelf.now]);
+  // La luna, en lo alto del cielo que haya y algo más grande con mucho cielo.
+  const moonSize = Math.round(30 * Math.min(1.45, Math.sqrt(Math.max(1, sky / 214))));
+  const moonTop = Math.round(Math.max(20, sky * 0.09));
   return (
     <>
       <i
@@ -83,7 +86,8 @@ const WindowSky = ({
       <svg
         data-moon={moon.phase.toFixed(2)}
         viewBox="0 0 34 34"
-        className="pointer-events-none absolute top-5 left-[23%] size-[30px] drop-shadow-[0_0_14px_rgb(214_226_255/0.6)]"
+        className="pointer-events-none absolute left-[23%] drop-shadow-[0_0_14px_rgb(214_226_255/0.6)]"
+        style={{ top: moonTop, width: moonSize, height: moonSize }}
       >
         <circle cx="17" cy="17" r="14" fill="#1b2640" />
         <path d={moonLitPath(moon)} fill="#e8eeff" />

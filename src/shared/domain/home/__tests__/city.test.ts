@@ -3,7 +3,9 @@
 // emulado y dorado; el orden y el `z` (el más bajo delante); que el `layout`
 // sea idéntico entre dos llamadas y que nadie se mueva al añadir un libro al
 // final de otra capa; un edificio más alto que el cielo; las obras con y sin
-// plano y pasadas de él; las torres sin tejado; y fases de luna conocidas.
+// plano y pasadas de él; las torres sin tejado; el zoom (1 = lo de siempre, 2
+// duplica altos, bases y ventanas; los anchos solo con ventana más ancha) y la
+// orilla bajo las capas elevadas; y fases de luna conocidas.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: todo es real; las funciones son puras. Datos
 // sintéticos.
@@ -12,7 +14,10 @@ import { describe, it } from 'node:test';
 import type { BookcaseBook } from '../bookcase';
 import {
   buildCity,
+  CITY_DESIGN_SKY,
+  CITY_MAX_ZOOM,
   CITY_WINDOW_COLORS,
+  cityZoom,
   layoutCity,
   moonLitPath,
   moonPhase,
@@ -324,6 +329,76 @@ describe('layoutCity', () => {
       sites.map((item) => item.left),
       [0, 1, 2].map((index) => Math.round((0.915 * OPTIONS.width + index * step) * 10) / 10),
     );
+  });
+
+  it('una orilla bajo cada capa elevada, de su base al agua y detrás de sus edificios', () => {
+    const layout = layoutCity(buildCity(input({ books })), OPTIONS);
+    assert.deepEqual(
+      layout.shores.map((shore) => [shore.layer, shore.height, shore.z]),
+      [
+        ['far', 26, 999],
+        ['mid', 12, 1999],
+      ],
+    );
+    for (const shore of layout.shores) {
+      for (const item of layout.buildings.filter((entry) => entry.building.layer === shore.layer)) {
+        assert.equal(item.base, shore.height, item.building.key);
+        assert.ok(item.left >= shore.left, item.building.key);
+        assert.ok(item.left + item.width <= shore.left + shore.width, item.building.key);
+      }
+    }
+    // Sin edificios en una capa, sin orilla; la de delante se apoya en el agua.
+    const near = layoutCity(buildCity(input({ books: [book('n', 2026)] })), OPTIONS);
+    assert.deepEqual(near.shores, []);
+  });
+
+  it('zoom 1 es la ciudad de siempre; zoom 2 duplica altos, bases y ventanas', () => {
+    const city = buildCity(
+      input({ books, hands: [hand('h', { hltb: 6 })], plugged: [cartridge('e', 50)] }),
+    );
+    const plain = layoutCity(city, OPTIONS);
+    assert.deepEqual(layoutCity(city, { ...OPTIONS, zoom: 1 }), plain);
+    // Por debajo de 1 no encoge.
+    assert.deepEqual(layoutCity(city, { ...OPTIONS, zoom: 0.5 }), plain);
+
+    // Una ventana el doble de ancha que la de referencia: los anchos también doblan.
+    const wide = { ...OPTIONS, width: 1576 * 2 };
+    const one = layoutCity(city, wide);
+    const two = layoutCity(city, { ...wide, sky: OPTIONS.sky * 2, zoom: 2 });
+    one.buildings.forEach((item, index) => {
+      const big = two.buildings[index];
+      assert.equal(big?.left, item.left, item.building.key);
+      assert.equal(big?.height, item.height * 2, item.building.key);
+      assert.equal(big?.width, item.width * 2, item.building.key);
+      assert.equal(big?.base, item.base * 2, item.building.key);
+      // Las ventanas, al décimo de píxel.
+      assert.ok(Math.abs((big?.windows.width ?? 0) - item.windows.width * 2) <= 0.11);
+      assert.ok(Math.abs((big?.windows.height ?? 0) - item.windows.height * 2) <= 0.11);
+    });
+    assert.deepEqual(
+      two.shores.map((shore) => shore.height),
+      one.shores.map((shore) => shore.height * 2),
+    );
+    assert.equal(two.sites[0]?.height, (one.sites[0]?.height ?? 0) * 2);
+    assert.equal(two.sites[0]?.planHeight, (one.sites[0]?.planHeight ?? 0) * 2);
+    assert.equal(two.endless[0]?.height, (one.endless[0]?.height ?? 0) * 2);
+  });
+
+  it('con zoom en una ventana no más ancha, los edificios no engordan (no se pisan más)', () => {
+    const city = buildCity(input({ books }));
+    const one = layoutCity(city, OPTIONS);
+    const two = layoutCity(city, { ...OPTIONS, zoom: 2 });
+    one.buildings.forEach((item, index) => {
+      assert.equal(two.buildings[index]?.width, item.width, item.building.key);
+      assert.equal(two.buildings[index]?.height, item.height * 2, item.building.key);
+    });
+  });
+
+  it('cityZoom: 1 con el cielo de diseño, en proporción por encima y con tope', () => {
+    assert.equal(cityZoom(120), 1);
+    assert.equal(cityZoom(CITY_DESIGN_SKY), 1);
+    assert.equal(cityZoom(CITY_DESIGN_SKY * 1.5), 1.5);
+    assert.equal(cityZoom(CITY_DESIGN_SKY * 10), CITY_MAX_ZOOM);
   });
 
   it('las torres sin tejado: anchas si se salen del cielo, detrás del barrio si pasan de 200 px', () => {

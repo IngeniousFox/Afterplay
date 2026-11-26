@@ -3,11 +3,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
+  cityZoom,
   layoutCity,
   type CityLayout,
   type CityWindows,
   type PlacedBuilding,
   type PlacedEndless,
+  type PlacedShore,
   type PlacedSite,
 } from '../../../../../shared/domain/home/city';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
@@ -119,6 +121,8 @@ type Pieces = {
   handle: TipHandle;
   onPick: (pick: CityPick) => void;
   books: Map<string, BookcaseBook>;
+  /** El zoom de la ciudad (la grúa crece con él). */
+  zoom: number;
 };
 
 /** Un elemento de la ciudad: en la copia de verdad, con su Tip y su clic. */
@@ -203,15 +207,23 @@ const Building = ({
 };
 
 /** La grúa de la obra de delante; su luz parpadea solo con una sesión en vivo. */
-const Crane = ({ top, live }: { top: number; live: boolean }): React.JSX.Element => (
+const Crane = ({
+  top,
+  live,
+  zoom,
+}: {
+  top: number;
+  live: boolean;
+  zoom: number;
+}): React.JSX.Element => (
   <svg
     aria-hidden
     viewBox="0 0 34 30"
     fill="none"
     stroke="#e9e4d8"
     strokeWidth="1"
-    className="pointer-events-none absolute left-1/2 h-[42px] w-12 -translate-x-[30%] overflow-visible"
-    style={{ bottom: top }}
+    className="pointer-events-none absolute left-1/2 -translate-x-[30%] overflow-visible"
+    style={{ bottom: top, width: Math.round(48 * zoom), height: Math.round(42 * zoom) }}
   >
     <path d="M10 30V3M2 7h31M10 3l-7 4M10 3l15 4M27 7v9" opacity=".85" />
     <rect x="25" y="16" width="4" height="3" fill="#e9e4d8" stroke="none" opacity=".85" />
@@ -274,7 +286,9 @@ const Site = ({
             style={{ height: plan }}
           />
         )}
-        {copy !== 'bloom' && site.lead && <Crane top={placed.top} live={site.live} />}
+        {copy !== 'bloom' && site.lead && (
+          <Crane top={placed.top} live={site.live} zoom={pieces.zoom} />
+        )}
       </span>
     </Spot>
   );
@@ -325,6 +339,59 @@ const Endless = ({
   );
 };
 
+/**
+ * La tierra de cada capa elevada, con las luces sueltas del barrio bajo de la
+ * orilla (tres filas de distinto paso, para que no se vea la rejilla): la
+ * lejana, algo más clara por la distancia.
+ */
+const SHORE_CLASS = {
+  far: {
+    body: 'bg-[radial-gradient(circle_at_50%_62%,rgb(255_196_120/0.5)_0_0.8px,transparent_1.4px),radial-gradient(circle_at_30%_34%,rgb(198_226_255/0.36)_0_0.7px,transparent_1.3px),radial-gradient(circle_at_70%_80%,rgb(255_224_173/0.42)_0_0.7px,transparent_1.3px),linear-gradient(180deg,#181b2e,#111425)]',
+    roofs: 'bg-[#181b2e]',
+  },
+  mid: {
+    body: 'bg-[radial-gradient(circle_at_50%_58%,rgb(255_190_92/0.55)_0_0.9px,transparent_1.5px),radial-gradient(circle_at_30%_30%,rgb(198_226_255/0.4)_0_0.8px,transparent_1.4px),radial-gradient(circle_at_70%_78%,rgb(255_224_173/0.45)_0_0.8px,transparent_1.4px),linear-gradient(180deg,#131726,#0d101c)]',
+    roofs: 'bg-[#131726]',
+  },
+} as const;
+/** Lo que asoman los tejados bajos de la orilla sobre la base de su capa (px a zoom 1). */
+const SHORE_ROOFS = 6;
+
+/**
+ * La orilla de una capa elevada: tierra opaca de su base al agua, para que sus
+ * edificios no floten sobre la niebla. Encima de la base asoman, detrás de los
+ * edificios, los tejados bajos de la orilla (bloques de dos alturas en
+ * máscara); a los lados, en talud.
+ */
+const Shore = ({ placed, zoom }: { placed: PlacedShore; zoom: number }): React.JSX.Element => {
+  const roofs = Math.round(SHORE_ROOFS * zoom);
+  const look = SHORE_CLASS[placed.layer];
+  return (
+    <span
+      aria-hidden
+      data-shore={placed.layer}
+      className="pointer-events-none absolute bottom-0 flex flex-col [clip-path:polygon(0_100%,7px_0,calc(100%-7px)_0,100%_100%)]"
+      style={{
+        left: placed.left,
+        width: placed.width,
+        height: placed.height + roofs,
+        zIndex: placed.z,
+      }}
+    >
+      <i
+        className={cn(
+          'block flex-none',
+          '[mask-image:repeating-linear-gradient(90deg,transparent_0_9px,#000_9px_17px,transparent_17px_33px,#000_33px_40px,transparent_40px_58px,#000_58px_64px,transparent_64px_83px),repeating-linear-gradient(90deg,#000_0_23px,transparent_23px_26px,#000_26px_47px,transparent_47px_51px,#000_51px_62px,transparent_62px_64px)]',
+          '[mask-position:bottom] [mask-repeat:repeat-x] [mask-size:auto_100%,auto_55%]',
+          look.roofs,
+        )}
+        style={{ height: roofs }}
+      />
+      <i className={cn('block flex-1 bg-size-[41px_100%,67px_100%,97px_100%,auto]', look.body)} />
+    </span>
+  );
+};
+
 /** Una copia entera de la ciudad. */
 const Skyline = memo(function Skyline({
   layout,
@@ -336,6 +403,10 @@ const Skyline = memo(function Skyline({
   const count = layout.buildings.length;
   return (
     <>
+      {pieces.copy !== 'bloom' &&
+        layout.shores.map((placed) => (
+          <Shore key={`shore:${placed.layer}`} placed={placed} zoom={pieces.zoom} />
+        ))}
       {layout.buildings.map((placed, index) => (
         <Building key={placed.building.key} placed={placed} index={index} pieces={pieces} />
       ))}
@@ -394,9 +465,13 @@ const CityView = ({
 }): React.JSX.Element | null => {
   const { city, bookcase } = useCity(true, shelf, leadId);
   const handle = useMemo(() => TooltipPrimitive.createHandle<TipPayload>(), []);
+  // La ciudad crece con el cielo: el perfil ocupa una parte parecida a
+  // cualquier tamaño de ventana.
+  const zoom = cityZoom(sky);
   const layout = useMemo(
-    () => (city && width > 0 ? layoutCity(city, { width, sky: Math.max(1, sky), start }) : null),
-    [city, width, sky, start],
+    () =>
+      city && width > 0 ? layoutCity(city, { width, sky: Math.max(1, sky), start, zoom }) : null,
+    [city, width, sky, start, zoom],
   );
   const books = useMemo(
     () => new Map((bookcase?.books ?? []).map((book) => [book.key, book])),
@@ -446,13 +521,14 @@ const CityView = ({
       handle,
       onPick,
       books,
+      zoom,
     };
     return {
       city: { ...base, copy: 'city' as const },
       bloom: { ...base, copy: 'bloom' as const },
       water: { ...base, copy: 'water' as const },
     };
-  }, [rise, total, handle, onPick, books]);
+  }, [rise, total, handle, onPick, books, zoom]);
 
   if (!layout) return null;
 
@@ -489,10 +565,11 @@ const CityView = ({
             style={{ left: boom.left, bottom: boom.bottom }}
           />
         )}
-        {/* La niebla en la base. */}
+        {/* La niebla en la base, fina: la orilla de cada capa se ve debajo. */}
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[5000] h-[46px] bg-[linear-gradient(0deg,rgb(74_52_75/0.72),transparent)]"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[5000] bg-[linear-gradient(0deg,rgb(74_52_75/0.42),rgb(74_52_75/0.14)_45%,transparent)]"
+          style={{ height: Math.round(40 * zoom) }}
         />
       </div>
       <CityTip handle={handle} />

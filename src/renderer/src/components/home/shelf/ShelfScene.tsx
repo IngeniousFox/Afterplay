@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import type { Shelf, ShelfHand } from '../../../../../shared/domain/home/shelf';
@@ -41,6 +50,11 @@ const StartConfirm = lazy(() => import('./StartConfirm'));
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
 const DRAGGABLE: ReadonlySet<ShelfPlace> = new Set(['pile', 'door', 'order', 'hands']);
+
+/** Lo más que se lleva la ventana del alto de la escena (en dos columnas). */
+const WINDOW_SHARE = 0.56;
+/** Lo fijo de las filas de la escena en dos columnas: tapa, baldas y suelo (px). */
+const SCENE_RAILS = 9 + 31 * 3 + 12;
 
 // La trasera del aparador: lamas teñidas, a la sombra de la balda de encima y
 // de los dos laterales.
@@ -196,6 +210,33 @@ export const ShelfScene = ({
     };
   }, []);
 
+  // El tope de la ventana: con mucho alto, la ventana no pasa de ~56 % de la
+  // escena; lo que sobra va a las dos baldas (cada una mide al menos `bay`,
+  // con lo suyo apoyado abajo). Se mide el alto que la escena tiene para
+  // llenar (el del scroll, menos lo de encima y la línea de estado), no el
+  // suyo, que depende de esto.
+  const [bay, setBay] = useState(0);
+  useLayoutEffect(() => {
+    const section = scene.current;
+    const scroller = section?.parentElement;
+    if (!section || !scroller) return;
+    const measure = (): void => {
+      const top =
+        section.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop;
+      const status = (section.nextElementSibling as HTMLElement | null)?.offsetHeight ?? 0;
+      const room = scroller.clientHeight - top - status;
+      const next = Math.max(0, Math.floor((room * (1 - WINDOW_SHARE) - SCENE_RAILS) / 2));
+      setBay((previous) => (previous === next ? previous : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    if (section.nextElementSibling) observer.observe(section.nextElementSibling);
+    return () => observer.disconnect();
+  }, []);
+
   const onPointerDown = (event: React.PointerEvent<HTMLElement>): void => {
     if (event.pointerType === 'touch' || event.button !== 0 || moves.busy) return;
     const el = (event.target as HTMLElement).closest<HTMLElement>('[data-piece]');
@@ -250,10 +291,14 @@ export const ShelfScene = ({
         className="@container relative isolate flex min-h-0 flex-[1_0_auto] flex-col select-none"
       >
         <div
+          style={{ '--bay': `${bay}px` } as React.CSSProperties}
           className={cn(
             'relative isolate grid flex-1 bg-wall-lo',
             'grid-cols-[12px_minmax(0,1fr)_12px] grid-rows-[9px_minmax(392px,auto)_31px_auto_31px_auto_31px_auto_31px_12px]',
-            '@min-[1220px]:grid-cols-[12px_minmax(0,1fr)_12px_minmax(328px,29%)] @min-[1220px]:grid-rows-[9px_minmax(392px,1fr)_31px_auto_31px_auto_31px_12px]',
+            // La ventana se lleva lo que sobra, pero cada balda mide al menos
+            // `--bay` (ver `bay` arriba): así la ventana no pasa de ~56 % de
+            // la escena y el resto da aire a las baldas.
+            '@min-[1220px]:grid-cols-[12px_minmax(0,1fr)_12px_minmax(328px,29%)] @min-[1220px]:grid-rows-[9px_minmax(392px,1fr)_31px_minmax(var(--bay),auto)_31px_minmax(var(--bay),auto)_31px_12px]',
           )}
         >
           {/* La tapa, la jamba y el lateral del aparador. */}

@@ -10,7 +10,9 @@
 //
 // `buildCity` decide qué hay; `layoutCity` dónde, en píxeles, con un azar de
 // semilla estable (sale de la clave de cada partida, no de su posición, para
-// que la ciudad no se mueva al añadir un edificio); `moonPhase` dice qué luna
+// que la ciudad no se mueva al añadir un edificio), crecida con el cielo que
+// haya (`cityZoom`) y con una orilla bajo cada capa elevada para que ningún
+// edificio flote sobre el agua; `moonPhase` dice qué luna
 // hay esta noche (vive en sky.ts, que Home carga sin la ciudad). Puro: sin
 // React, sin DOM, con `now` inyectado.
 
@@ -77,6 +79,26 @@ const ENDLESS_BEHIND_PX = 200;
 /** La luz del mástil solo se ve si la torre acaba bastante por debajo del cielo. */
 const ENDLESS_MAST_MARGIN = 20;
 const MAX_WINDOW_ROWS = 64;
+
+/** El cielo para el que están pensados estos números (px): la ventana a 392. */
+export const CITY_DESIGN_SKY = 214;
+/** Lo más que crece la ciudad con una ventana grande. */
+export const CITY_MAX_ZOOM = 2.6;
+/**
+ * El ancho de ventana (px) cuyo solape entre vecinos es el de referencia (la
+ * ventana a 1600): con zoom, un edificio solo engorda si la ventana es más
+ * ancha en proporción, para que no se pisen más que ahí.
+ */
+export const CITY_REFERENCE_WIDTH = 1576;
+/** Lo que la orilla de una capa sobresale de sus edificios, a cada lado (px). */
+const SHORE_MARGIN = 7;
+
+/**
+ * Cuánto crece la ciudad con el cielo que haya: 1 con el de diseño, en
+ * proporción por encima, con tope.
+ */
+export const cityZoom = (sky: number): number =>
+  Math.round(Math.min(CITY_MAX_ZOOM, Math.max(1, sky / CITY_DESIGN_SKY)) * 1000) / 1000;
 
 export const CITY_WINDOW_COLORS = {
   cold: '#c6e2ff',
@@ -221,6 +243,12 @@ export type CityLayoutOptions = {
   sky: number;
   /** Fracción del ancho donde acaba la caja de delante (0,02 en una franja suelta). */
   start: number;
+  /**
+   * Cuánto crece la ciudad (≥ 1, `cityZoom`): multiplica altos, anchos, la
+   * elevación de cada capa y la rejilla de ventanas; no las posiciones, que ya
+   * son fracciones del ancho. 1 por defecto.
+   */
+  zoom?: number;
 };
 
 /** Las ventanas encendidas, relativas a la esquina de arriba del edificio. */
@@ -267,9 +295,25 @@ export type PlacedEndless = {
   windows: CityWindows;
 };
 
+/**
+ * La orilla de una capa elevada: tierra opaca bajo sus edificios, desde su
+ * base hasta la línea del agua, para que nada flote sobre la niebla.
+ */
+export type PlacedShore = {
+  layer: Exclude<CityLayer, 'near'>;
+  left: number;
+  width: number;
+  /** Del agua a la base de la capa (px). */
+  height: number;
+  /** Justo detrás de los edificios de su capa. */
+  z: number;
+};
+
 export type CityLayout = {
   /** En el mismo orden que `city.buildings` (cronológico). */
   buildings: PlacedBuilding[];
+  /** Una por capa elevada con edificios: la lejana primero. */
+  shores: PlacedShore[];
   sites: PlacedSite[];
   endless: PlacedEndless[];
 };
@@ -278,8 +322,9 @@ const tenth = (value: number): number => Math.round(value * 10) / 10;
 
 /**
  * Las ventanas encendidas de un edificio: una rejilla de 4×5 px (por la escala,
- * nunca por debajo de 0,7) con ventanas de 2×3 centradas, y solo en los pisos
- * que se ven: uno más alto que el cielo empieza a contar desde lo visible.
+ * nunca por debajo de 0,7, y por el zoom) con ventanas de 2×3 centradas, y solo
+ * en los pisos que se ven: uno más alto que el cielo empieza a contar desde lo
+ * visible.
  */
 const windowsOf = (
   random: () => number,
@@ -288,8 +333,9 @@ const windowsOf = (
   share: number,
   scale: number,
   sky: number,
+  zoom: number,
 ): CityWindows => {
-  const k = Math.max(0.7, scale);
+  const k = Math.max(0.7, scale) * zoom;
   const cellW = 4 * k;
   const cellH = 5 * k;
   const cols = Math.max(1, Math.floor((width - 1.5) / cellW));
@@ -317,30 +363,41 @@ const windowsOf = (
 
 const LAYER_ORDER: readonly CityLayer[] = ['far', 'mid', 'near'];
 
-export const layoutCity = (city: City, { width, sky, start }: CityLayoutOptions): CityLayout => {
+export const layoutCity = (
+  city: City,
+  { width, sky, start, zoom: asked = 1 }: CityLayoutOptions,
+): CityLayout => {
+  const zoom = Math.min(CITY_MAX_ZOOM, Math.max(1, asked));
+  // Los anchos crecen con el zoom, pero no más que la ventana sobre la de
+  // referencia: así el solape entre vecinos no pasa del de 1600.
+  const girth = Math.max(1, Math.min(zoom, width / CITY_REFERENCE_WIDTH));
   const span = CITY_END - start;
   const placed = new Map<CityBuilding, PlacedBuilding>();
+  const shores: PlacedShore[] = [];
 
   for (const layer of LAYER_ORDER) {
     const rule = CITY_LAYERS[layer];
     const from = start + span * rule.from;
     const to = start + span * rule.to;
+    const base = tenth(rule.base * zoom);
     const items = city.buildings.filter((building) => building.layer === layer);
     const pitch = ((to - from) * width) / Math.max(1, items.length);
     const built = items.map((building, index): PlacedBuilding => {
       const random = mulberry32(seedOf(building.key));
       const [min, max] = rule.width;
-      const w = Math.round(min + random() * (max - min));
-      const h = Math.max(2, Math.round(building.hours * SHELF_PX_PER_HOUR * rule.scale));
+      const w = tenth(Math.round(min + random() * (max - min)) * girth);
+      const h = tenth(
+        Math.max(2, Math.round(building.hours * SHELF_PX_PER_HOUR * rule.scale)) * zoom,
+      );
       const left = from * width + index * pitch + (random() - 0.5) * pitch * 0.6;
       return {
         building,
         left: tenth(left),
         width: w,
         height: h,
-        base: rule.base,
+        base,
         z: rule.z,
-        windows: windowsOf(random, w, h, building.lit, rule.scale, sky),
+        windows: windowsOf(random, w, h, building.lit, rule.scale, sky, zoom),
       };
     });
     // Los altos detrás, para que de todos se vea al menos el tejado.
@@ -350,30 +407,49 @@ export const layoutCity = (city: City, { width, sky, start }: CityLayoutOptions)
         item.z = rule.z + rank;
       });
     for (const item of built) placed.set(item.building, item);
+
+    // La orilla: de la base de la capa al agua, bajo todos sus edificios.
+    if (layer !== 'near' && built.length > 0) {
+      const margin = SHORE_MARGIN * girth;
+      const left = Math.min(...built.map((item) => item.left)) - margin;
+      const right = Math.max(...built.map((item) => item.left + item.width)) + margin;
+      shores.push({
+        layer,
+        left: tenth(left),
+        width: tenth(right - left),
+        height: base,
+        z: rule.z - 1,
+      });
+    }
   }
 
   const endless = city.endless.map((item, index): PlacedEndless => {
-    const h = Math.round(item.hours * SHELF_PX_PER_HOUR);
-    const w = h > sky ? ENDLESS_WIDE : ENDLESS_WIDTH;
+    const plain = Math.round(item.hours * SHELF_PX_PER_HOUR);
+    const h = tenth(plain * zoom);
+    const w = tenth((h > sky ? ENDLESS_WIDE : ENDLESS_WIDTH) * girth);
     return {
       endless: item,
       left: tenth((start + span * (0.5 + index * 0.05)) * width),
       width: w,
       height: h,
-      z: h > ENDLESS_BEHIND_PX ? CITY_LAYERS.near.z - 1 : 3900 + index,
+      z: plain > ENDLESS_BEHIND_PX ? CITY_LAYERS.near.z - 1 : 3900 + index,
       mast: h < sky - ENDLESS_MAST_MARGIN,
-      windows: windowsOf(mulberry32(seedOf(`endless:${item.id}`)), w, h, LIT_ENDLESS, 1, sky),
+      windows: windowsOf(mulberry32(seedOf(`endless:${item.id}`)), w, h, LIT_ENDLESS, 1, sky, zoom),
     };
   });
 
-  const step = Math.min(SITE_MAX_STEP, (SITE_SPREAD * width) / Math.max(1, city.sites.length));
+  const step = Math.min(
+    SITE_MAX_STEP * girth,
+    (SITE_SPREAD * width) / Math.max(1, city.sites.length),
+  );
   const sites = city.sites.map((site, index): PlacedSite => {
-    const h = Math.max(2, Math.round(site.hours * SHELF_PX_PER_HOUR));
-    const plan = site.plan === null ? null : Math.round(site.plan * SHELF_PX_PER_HOUR);
+    const h = tenth(Math.max(2, Math.round(site.hours * SHELF_PX_PER_HOUR)) * zoom);
+    const plan =
+      site.plan === null ? null : tenth(Math.round(site.plan * SHELF_PX_PER_HOUR) * zoom);
     return {
       site,
       left: tenth(CITY_SITES_FROM * width + index * step),
-      width: SITE_WIDTH,
+      width: tenth(SITE_WIDTH * girth),
       height: h,
       planHeight: plan,
       top: Math.max(h, plan ?? 0),
@@ -383,6 +459,7 @@ export const layoutCity = (city: City, { width, sky, start }: CityLayoutOptions)
 
   return {
     buildings: city.buildings.map((building) => placed.get(building) as PlacedBuilding),
+    shores,
     sites,
     endless,
   };

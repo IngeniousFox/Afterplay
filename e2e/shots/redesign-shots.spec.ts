@@ -2137,8 +2137,19 @@ test('capturas de movimiento de Stats', async () => {
 // la caché de imágenes del sandbox con el nombre que el main espera para su URL
 // (de un dominio .invalid): nada sale a la red. Capturas a 1600 x 1000 y a la
 // mínima de 1000 x 700: Home, la ventana de cerca, la ficha de un edificio, una
-// caja dada la vuelta y un arrastre a medias.
+// caja dada la vuelta y un arrastre a medias; a 2000 x 1090 (una ventana
+// grande, con la ciudad crecida), Home y la ventana de cerca. La variante de
+// pila alta fija una docena de juegos largos más, para ver la pila subir por
+// delante del alféizar y del agua: solo Home, a 2000 y a 1600.
 test('capturas de Home: la estantería', async () => {
+  await shelfShots(false);
+});
+
+test('capturas de Home: la estantería con la pila alta', async () => {
+  await shelfShots(true);
+});
+
+const shelfShots = async (tall: boolean): Promise<void> => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
 
@@ -2189,6 +2200,17 @@ test('capturas de Home: la estantería', async () => {
     ['Nearer Shores', 7],
     ['Haunted Rooms', 12],
     ['Harbor Lamps Remastered', 9],
+    // La pila alta: juegos largos fijados detrás.
+    ...(tall
+      ? ([
+          ['Long Winter Road', 46],
+          ['Atlas of Bells', 38],
+          ['Moss Cathedral', 29],
+          ['Lantern Keepers', 33],
+          ['Paper Satellites', 24],
+          ['Quiet Machines', 4],
+        ] as [string, number | null][])
+      : []),
   ];
   const door: [string, number, number | null][] = [
     ['Million Specks', 11, null],
@@ -2476,10 +2498,16 @@ test('capturas de Home: la estantería', async () => {
       await window.waitForTimeout(1500);
     };
 
-    const plan: [string, number, number][] = [
-      ['1600', 1600, 1000],
-      ['1000', 1000, 700],
-    ];
+    const plan: [string, number, number][] = tall
+      ? [
+          ['2000', 2000, 1090],
+          ['1600', 1600, 1000],
+        ]
+      : [
+          ['2000', 2000, 1090],
+          ['1600', 1600, 1000],
+          ['1000', 1000, 700],
+        ];
     for (const [size, width, height] of plan) {
       await app.evaluate(
         ({ BrowserWindow }, target) => {
@@ -2490,6 +2518,10 @@ test('capturas de Home: la estantería', async () => {
         { width, height },
       );
       await home();
+      if (tall) {
+        await window.screenshot({ path: join(OUT, `home-shelf-${size}-tall.png`) });
+        continue;
+      }
       await window.screenshot({ path: join(OUT, `home-shelf-${size}.png`) });
 
       // La ventana sola, para ver la ciudad de cerca.
@@ -2500,10 +2532,12 @@ test('capturas de Home: la estantería', async () => {
           clip: frame,
         });
       }
+      // A 2000, solo Home y la ventana: lo demás es igual que a 1600.
+      if (size === '2000') continue;
 
       // Un edificio señalado: su ficha.
-      const tall = window.locator('[data-city] [data-building]').last();
-      await tall.hover({ force: true });
+      const building = window.locator('[data-city] [data-building]').last();
+      await building.hover({ force: true });
       await window.waitForTimeout(900);
       await window.screenshot({ path: join(OUT, `home-shelf-${size}-tip.png`) });
       await window.mouse.move(2, 2);
@@ -2571,6 +2605,7 @@ test('capturas de Home: la estantería', async () => {
       await window.waitForTimeout(400);
     }
 
+    if (tall) return;
     // Una sesión en marcha en este PC: la caja de delante es la de ese juego.
     await app.evaluate(({ BrowserWindow }) => {
       for (const w of BrowserWindow.getAllWindows())
@@ -2590,7 +2625,7 @@ test('capturas de Home: la estantería', async () => {
     await app.close().catch(() => {});
     sandbox.cleanup();
   }
-});
+};
 
 // Home, el mueble entero («Step back»): una biblioteca inventada con unas
 // cincuenta partidas terminadas en ocho años (uno vacío), varias emuladas,
