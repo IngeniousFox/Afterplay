@@ -1,6 +1,14 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { cn } from '@/lib/utils';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
+import {
+  EMPTY_WINDOW_BOX,
+  heldCityShift,
+  settleDelay,
+  windowBoxOf,
+  type WindowBox,
+} from '../../../../../shared/domain/home/windowResize';
 import type { CityPick } from './City';
 
 // LA VENTANA, de pared a pared y detrás de todo: el cielo de esta noche, el
@@ -13,6 +21,13 @@ import type { CityPick } from './City';
 // dentro llega aparte: el cielo (WindowSky) en cuanto Home se pinta, y la
 // ciudad (City) cuando además el renderer está ocioso. Nada de eso cuenta en
 // el arranque.
+//
+// Al cambiar de tamaño la app (windowResize.ts), lo que se dibuja con la
+// medida (la ciudad y sus lienzos, la luna, el avión) se queda con la última
+// medida buena mientras se arrastra el borde; el horizonte sigue al tamaño por
+// CSS y la ciudad se corre lo justo para seguir a la caja de delante. Cuando
+// el tamaño se queda quieto, se coloca una vez y la ciudad se desliza a su
+// sitio (City.tsx).
 
 const loadSky = (): Promise<typeof import('./WindowSky')> => import('./WindowSky');
 const WindowSky = lazy(loadSky);
@@ -45,8 +60,6 @@ const HORIZON_MAX = 240;
 /** El horizonte de una ventana de este alto: en proporción, entre 178 y 240. */
 const horizonOf = (height: number): number =>
   Math.min(HORIZON_MAX, Math.max(HORIZON, Math.round((height * HORIZON) / DESIGN_HEIGHT)));
-/** Dónde empieza la ciudad si no hay caja delante (fracción del ancho). */
-const LOOSE_START = 0.02;
 
 export const ShelfWindow = ({
   shelf,
@@ -62,48 +75,55 @@ export const ShelfWindow = ({
   className?: string;
 }): React.JSX.Element => {
   const root = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<{
-    width: number;
-    height: number;
-    start: number;
-    edge: number | null;
-  }>({
-    width: 0,
-    height: 0,
-    start: LOOSE_START,
-    edge: null,
+  // La caja con la que está colocada la ciudad. Mientras se arrastra el borde
+  // de la app no cambia: solo el horizonte (`--hz`) y lo que se corre la
+  // ciudad retenida (`--city-shift`), escritos directamente en el estilo, sin
+  // pasar por React. Cuando el tamaño lleva un momento quieto, se coloca.
+  const [box, setBox] = useState<WindowBox & { shift: number }>({
+    ...EMPTY_WINDOW_BOX,
+    shift: 0,
   });
+  const settled = useRef<WindowBox>(EMPTY_WINDOW_BOX);
 
-  // El ancho y el cielo de la ventana, y dónde acaba la caja de delante (la
-  // ciudad empieza a su derecha).
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let live: WindowBox = settled.current;
+    const settle = (now: boolean): void => {
+      timer = null;
+      // Lo que se corría la ciudad retenida justo antes: los lienzos que aún
+      // enseñan lo anterior se quedan ahí hasta que llega lo nuevo.
+      const shift = heldCityShift(settled.current, live);
+      const next = { ...live, shift };
+      settled.current = live;
+      // Desde el temporizador, la ciudad nueva y el fin del corrimiento van en
+      // el mismo fotograma (si no, uno enseñaría lo viejo sin correr).
+      if (now) setBox(next);
+      else flushSync(() => setBox(next));
+      element.style.setProperty('--city-shift', '0px');
+    };
     const measure = (): void => {
       const rect = element.getBoundingClientRect();
-      const width = Math.round(rect.width);
       const hero = element.parentElement?.querySelector<HTMLElement>('[data-hero-case]');
       const right = hero ? hero.getBoundingClientRect().right - rect.left + 12 : 0;
-      const start = width > 0 && right > 0 ? Math.min(0.6, right / width) : LOOSE_START;
-      const next = {
-        width,
-        height: Math.round(rect.height),
-        start: Math.round(start * 1000) / 1000,
-        edge: right > 0 ? right : null,
-      };
-      setBox((previous) =>
-        previous.width === next.width &&
-        previous.height === next.height &&
-        previous.start === next.start &&
-        previous.edge === next.edge
-          ? previous
-          : next,
-      );
+      live = windowBoxOf(rect.width, rect.height, right);
+      element.style.setProperty('--hz', `${horizonOf(live.height)}px`);
+      element.style.setProperty('--city-shift', `${heldCityShift(settled.current, live)}px`);
+      const wait = settleDelay(settled.current, live);
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (wait === null) return;
+      if (wait === 0) settle(true);
+      else timer = setTimeout(() => settle(false), wait);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
   }, [leadId, shelf.hands.length]);
 
   const horizon = horizonOf(box.height);
@@ -114,7 +134,6 @@ export const ShelfWindow = ({
       aria-hidden
       data-zone="hands"
       data-window
-      style={{ '--hz': `${horizon}px` } as React.CSSProperties}
       className={cn(
         'group/window relative z-1 overflow-hidden',
         'bg-[linear-gradient(180deg,#04070d_0,#0a1322_28%,#15213a_calc(100%-var(--hz)-96px),#2c2a49_calc(100%-var(--hz)-26px),#4a344b_calc(100%-var(--hz)),#0b1424_calc(100%-var(--hz)),#060a13_100%)]',
@@ -130,6 +149,7 @@ export const ShelfWindow = ({
             sky={Math.max(0, box.height - horizon)}
             start={box.start}
             edge={box.edge}
+            shift={box.shift}
             roof={roof}
             onPick={onPick}
           />

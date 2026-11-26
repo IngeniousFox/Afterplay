@@ -42,13 +42,20 @@ const useIdle = (): boolean => {
   return on;
 };
 
-/** Las estrellas: las mismas todas las noches (semilla fija). */
-const starsOf = (width: number, sky: number): string => {
+/**
+ * Las estrellas: las mismas todas las noches (semilla fija) y en un campo de
+ * tamaño fijo, que la ventana solo recorta: al cambiar de tamaño la app, ni se
+ * mueven ni se vuelven a sortear. La densidad es la de siempre (una cada
+ * 8 px de ancho en los 134 px de cielo de la ventana de diseño).
+ */
+const STAR_FIELD = { width: 2600, height: 560 } as const;
+const STARS = Math.round((STAR_FIELD.width * STAR_FIELD.height) / (8 * 134));
+const starsOf = (): string => {
   const random = mulberry32(4242);
   const stars: string[] = [];
-  for (let index = 0; index < Math.round(width / 8); index++) {
-    const x = Math.round(random() * width);
-    const y = Math.round(random() * Math.max(40, sky - 80));
+  for (let index = 0; index < STARS; index++) {
+    const x = Math.round(random() * STAR_FIELD.width);
+    const y = Math.round(random() * STAR_FIELD.height);
     const spread = random() < 0.14 ? 0.5 : 0;
     stars.push(
       `${x}px ${y}px 0 ${spread}px rgb(226 234 255 / ${(0.2 + random() * 0.65).toFixed(2)})`,
@@ -56,6 +63,7 @@ const starsOf = (width: number, sky: number): string => {
   }
   return stars.join(',');
 };
+let starField: string | null = null;
 
 const WindowSky = ({
   shelf,
@@ -64,6 +72,7 @@ const WindowSky = ({
   sky,
   start,
   edge,
+  shift,
   roof,
   onPick,
 }: {
@@ -73,26 +82,29 @@ const WindowSky = ({
   sky: number;
   start: number;
   edge: number | null;
+  /** Lo que se corría la ciudad retenida antes de colocarla para esta medida (px). */
+  shift: number;
   roof: { gameId: string; at: number } | null;
   onPick: (pick: CityPick) => void;
 }): React.JSX.Element => {
   const on = useIdle();
   const [saved] = useState(() => readCityModel() !== null);
-  const stars = useMemo(() => starsOf(width, sky), [width, sky]);
+  const stars = (starField ??= starsOf());
   const moon = useMemo(() => moonPhase(shelf.now), [shelf.now]);
   // La luna, en lo alto del cielo que haya y algo más grande con mucho cielo.
+  // Con la medida nueva tras cambiar de tamaño, se acomoda despacio.
   const moonSize = Math.round(30 * Math.min(1.45, Math.sqrt(Math.max(1, sky / 214))));
   const moonTop = Math.round(Math.max(20, sky * 0.09));
   return (
     <>
-      <i
-        className="pointer-events-none absolute top-0 left-0 size-px rounded-full"
-        style={{ boxShadow: stars }}
-      />
+      {/* Las estrellas, recortadas al cielo y apagándose antes del horizonte. */}
+      <span className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden [mask-image:linear-gradient(0deg,transparent_64px,#000_100px)]">
+        <i className="absolute top-0 left-0 size-px rounded-full" style={{ boxShadow: stars }} />
+      </span>
       <svg
         data-moon={moon.phase.toFixed(2)}
         viewBox="0 0 34 34"
-        className="pointer-events-none absolute left-[23%] drop-shadow-[0_0_14px_rgb(214_226_255/0.6)]"
+        className="pointer-events-none absolute left-[23%] drop-shadow-[0_0_14px_rgb(214_226_255/0.6)] transition-[top,width,height] duration-500 ease-out motion-reduce:transition-none"
         style={{ top: moonTop, width: moonSize, height: moonSize }}
       >
         <circle cx="17" cy="17" r="14" fill="#1b2640" />
@@ -117,6 +129,7 @@ const WindowSky = ({
             sky={sky}
             start={start}
             edge={edge}
+            shift={shift}
             fetch={on}
             roof={roof}
             onPick={onPick}

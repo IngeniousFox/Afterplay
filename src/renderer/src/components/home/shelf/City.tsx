@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
@@ -21,6 +21,18 @@ import {
   freshCityPieces,
   type CitySize,
 } from '../../../../../shared/domain/home/cityModel';
+import {
+  CITY_ARRIVAL_MS,
+  CITY_ARRIVAL_WAVE_DELAY_MS,
+  CITY_GLIDE_MS,
+  cityArrivalOrigin,
+  cityArrivalRects,
+  cityArrivalWave,
+  cityGlide,
+  cityRiseEndMs,
+  type ArrivalRect,
+  type CityFrame,
+} from '../../../../../shared/domain/home/cityMotion';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import { workingSites } from '../../../../../shared/domain/home/windowLife';
 import { useImageSrc } from '../../../hooks/useImageSrc';
@@ -514,6 +526,11 @@ const COPY_FADE_MS = 180;
  * turnan: el nuevo entra con un fundido sobre el anterior, que se apaga
  * después; así lo que cambia (una carátula que llega, la ciudad confirmada
  * con diferencias) no aparece de golpe. Con movimiento reducido, sin fundido.
+ *
+ * Cada lienzo guarda el tamaño con que se pintó y se apoya abajo a la
+ * izquierda: tras cambiar de tamaño la app, el anterior sigue donde estaba
+ * (también lo que se corría la ciudad retenida, `held`) hasta que el nuevo
+ * entra con su fundido; nada se estira mientras.
  */
 const Copy = ({
   layout,
@@ -521,6 +538,7 @@ const Copy = ({
   height,
   kind,
   tick,
+  held = 0,
   ready = true,
   className,
   style,
@@ -530,6 +548,8 @@ const Copy = ({
   height: number;
   kind: CityCanvasKind;
   tick: number;
+  /** Lo que se corría la ciudad retenida antes de esta medida (px). */
+  held?: number;
   /** Con las carátulas guardadas aún por llegar, se espera para no pintar dos veces. */
   ready?: boolean;
   className: string;
@@ -539,12 +559,24 @@ const Copy = ({
   const second = useRef<HTMLCanvasElement>(null);
   const top = useRef<0 | 1 | null>(null);
   const fade = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const offsets = useRef<[number, number]>([0, 0]);
   useEffect(
     () => () => {
       if (fade.current) clearTimeout(fade.current);
     },
     [],
   );
+  // Con una medida nueva, lo que se ve aún se queda donde se veía.
+  const measured = useRef({ width, height });
+  useLayoutEffect(() => {
+    const before = measured.current;
+    measured.current = { width, height };
+    if (before.width === width && before.height === height) return;
+    const shown = top.current === null ? null : [first.current, second.current][top.current];
+    if (!shown || top.current === null || held === 0) return;
+    offsets.current[top.current] += held;
+    shown.style.translate = `${offsets.current[top.current]}px 0`;
+  }, [width, height, held]);
   // Se pinta a tandas cortas en un lienzo aparte (con cientos de carátulas, de
   // golpe sería una tarea larga) y se vuelca entero de una vez.
   useEffect(() => {
@@ -561,6 +593,10 @@ const Copy = ({
         incoming.width = scratch.width;
         incoming.height = scratch.height;
         incoming.getContext('2d')?.drawImage(scratch, 0, 0);
+        incoming.style.width = `${width}px`;
+        incoming.style.height = `${height}px`;
+        incoming.style.translate = '';
+        offsets.current[next] = 0;
         incoming.style.zIndex = '1';
         incoming.style.opacity = '1';
         if (outgoing) outgoing.style.zIndex = '0';
@@ -577,7 +613,7 @@ const Copy = ({
     // `tick` solo pide repintar: las miniaturas viven fuera de React (cityCovers).
   }, [layout, width, height, kind, tick, ready]);
   const layer =
-    'absolute inset-0 block size-full opacity-0 transition-opacity duration-180 ease-out motion-reduce:transition-none';
+    'absolute bottom-0 left-0 block opacity-0 transition-opacity duration-180 ease-out motion-reduce:transition-none';
   return (
     <div
       aria-hidden
@@ -643,6 +679,126 @@ const useBatches = (layout: CityLayout | null): PlacedBuilding[] => {
  */
 let risen = false;
 
+/**
+ * La llegada, una vez por sesión de la app (cityMotion.ts): la ciudad sale de
+ * la bruma como siluetas y se enciende en una ola desde la obra de delante.
+ * Con la ciudad guardada, en cuanto sale; sin ella, oscura mientras sube
+ * (`rise`) y encendida al acabar. Al volver a Home ya está encendida; con
+ * movimiento reducido, simplemente está.
+ */
+let arrived = false;
+type Arrival = 'rise' | 'light' | 'done';
+
+const reducedMotion = (): boolean =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Pinta las siluetas (negro opaco; la opacidad la pone el lienzo). */
+const drawVeil = (
+  canvas: HTMLCanvasElement,
+  rects: readonly ArrivalRect[],
+  width: number,
+  height: number,
+): void => {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.fillStyle = '#000';
+  for (const rect of rects) context.fillRect(rect.x, rect.y, rect.width, rect.height);
+};
+
+const veilHalfClass =
+  'absolute bottom-0 overflow-hidden animate-[afterplay-city-wipe_1s_linear_both]';
+const veilClass =
+  'absolute bottom-0 block opacity-82 animate-[afterplay-city-unwipe_1s_linear_both]';
+
+/**
+ * El velo de la llegada: las siluetas de la ciudad en negro al 82 % (lo que
+ * `CITY_ARRIVAL_DARK` dice), en dos mitades que se retiran hacia fuera desde
+ * el origen de la ola con un borde blando de 48 px (`CITY_ARRIVAL_FEATHER`).
+ * Cada mitad es una ventana que se corre mientras su lienzo se corre al revés
+ * (los dos con la misma animación): el lienzo no se mueve y solo avanza el
+ * borde. Cuatro nodos animados, sea cual sea la ciudad, y todo `translate`.
+ */
+const ArrivalVeil = ({
+  layout,
+  width,
+  height,
+  origin,
+  className,
+}: {
+  layout: CityLayout;
+  width: number;
+  height: number;
+  origin: number;
+  className?: string;
+}): React.JSX.Element => {
+  const left = useRef<HTMLCanvasElement>(null);
+  const right = useRef<HTMLCanvasElement>(null);
+  // Antes de pintar: el primer fotograma ya sale a oscuras.
+  useLayoutEffect(() => {
+    const rects = cityArrivalRects(layout, height);
+    for (const canvas of [left.current, right.current]) {
+      if (canvas) drawVeil(canvas, rects, width, height);
+    }
+  }, [layout, width, height]);
+  const wave = cityArrivalWave(width, origin);
+  const timing = (duration: number): React.CSSProperties => ({
+    animationDuration: `${duration}ms`,
+    animationDelay: `${CITY_ARRIVAL_WAVE_DELAY_MS}ms`,
+  });
+  return (
+    <div
+      aria-hidden
+      data-arrival-veil
+      className={cn('pointer-events-none absolute bottom-0 left-0 motion-reduce:hidden', className)}
+      style={{ width, height }}
+    >
+      <div
+        className={cn(veilHalfClass, '[mask-image:linear-gradient(to_left,transparent,#000_48px)]')}
+        style={
+          {
+            left: wave.left.left,
+            width: wave.left.width,
+            height,
+            '--wipe': `${wave.left.travel}px`,
+            ...timing(wave.left.duration),
+          } as React.CSSProperties
+        }
+      >
+        <canvas
+          ref={left}
+          className={veilClass}
+          style={{ left: -wave.left.left, width, height, ...timing(wave.left.duration) }}
+        />
+      </div>
+      <div
+        className={cn(
+          veilHalfClass,
+          '[mask-image:linear-gradient(to_right,transparent,#000_48px)]',
+        )}
+        style={
+          {
+            left: wave.right.left,
+            width: wave.right.width,
+            height,
+            '--wipe': `${wave.right.travel}px`,
+            ...timing(wave.right.duration),
+          } as React.CSSProperties
+        }
+      >
+        <canvas
+          ref={right}
+          className={veilClass}
+          style={{ left: -wave.right.left, width, height, ...timing(wave.right.duration) }}
+        />
+      </div>
+    </div>
+  );
+};
+
 /** Dónde empieza la ciudad a partir de lo guardado (como en ShelfWindow). */
 const savedStart = (edge: number, width: number): number =>
   Math.round(Math.min(0.6, edge / width) * 1000) / 1000;
@@ -654,6 +810,7 @@ const CityView = ({
   sky,
   start,
   edge,
+  shift,
   fetch,
   roof,
   onPick,
@@ -665,6 +822,8 @@ const CityView = ({
   start: number;
   /** El borde derecho de la caja de delante (px), o null si no hay caja. */
   edge: number | null;
+  /** Lo que se corría la ciudad retenida antes de colocarla para esta medida (px). */
+  shift: number;
   /** Pedir ya la ciudad de verdad (con la guardada en pantalla, puede esperar). */
   fetch: boolean;
   /** El juego que se acaba de terminar desde Home: chispas sobre su tejado. */
@@ -857,14 +1016,62 @@ const CityView = ({
 
   // Con ciudad guardada, los edificios esperan (poco, con tope) a sus
   // carátulas guardadas, para salir con ellas puestas.
-  if (!layout || (saved && !frontsReady)) return null;
+  const visible = layout !== null && !(saved && !frontsReady);
+
+  // La llegada (ver `arrived`): con la ciudad guardada, en cuanto sale; sin
+  // ella, oscura mientras sube y encendida al acabar de subir.
+  const [arrival, setArrival] = useState<Arrival>(() =>
+    arrived || reducedMotion() ? 'done' : rise === 'all' ? 'rise' : 'light',
+  );
+  // La bruma solo si la ciudad sale ya construida (si sube, la subida es su llegada).
+  const [hazed] = useState(() => arrival === 'light');
+  const riseEnd = cityRiseEndMs(total, pieces.delay);
+  useEffect(() => {
+    if (!visible || arrival === 'done') return;
+    arrived = true;
+    const timer = setTimeout(
+      () => setArrival(arrival === 'rise' ? 'light' : 'done'),
+      arrival === 'rise' ? riseEnd : CITY_ARRIVAL_MS + 80,
+    );
+    return () => clearTimeout(timer);
+  }, [visible, arrival, riseEnd]);
+  const origin = layout ? cityArrivalOrigin(layout, Math.round(from * width)) : 0;
+
+  // Tras cambiar de tamaño la app, la ciudad recién colocada sale donde se
+  // veía la retenida y se desliza a su sitio: una sola capa, sin JS por
+  // fotograma (Web Animations). Los lienzos tienen su propio fundido (Copy).
+  const glider = useRef<HTMLDivElement>(null);
+  const frame = useRef<CityFrame | null>(null);
+  useLayoutEffect(() => {
+    if (!layout) return;
+    const next: CityFrame = { width, startPx: Math.round(from * width), zoom };
+    const before = frame.current;
+    frame.current = next;
+    const element = glider.current;
+    if (!before || !element || reducedMotion()) return;
+    const glide = cityGlide(before, next);
+    if (!glide) return;
+    element.style.transformOrigin = `${glide.originX}px 100%`;
+    element.animate(
+      [{ transform: `scale(${glide.scaleX}, ${glide.scaleY})` }, { transform: 'none' }],
+      { duration: CITY_GLIDE_MS, easing: 'cubic-bezier(.2,.8,.3,1)' },
+    );
+  }, [layout, width, from, zoom]);
+
+  if (!layout || !visible) return null;
 
   return (
     <>
-      {/* El resplandor de las ventanas en el aire de la noche. */}
+      {/* El resplandor de las ventanas en el aire de la noche; a la llegada,
+          se enciende con la ola. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden opacity-60 mix-blend-screen blur-[5px] brightness-170"
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) translate-x-(--city-shift) overflow-hidden opacity-60 mix-blend-screen blur-[5px] brightness-170',
+          arrival === 'rise' && 'opacity-0',
+          arrival === 'light' &&
+            'animate-[afterplay-city-lightup_600ms_linear_140ms_both] motion-reduce:animate-none',
+        )}
       >
         <Copy
           layout={layout}
@@ -872,13 +1079,19 @@ const CityView = ({
           height={height}
           kind="bloom"
           tick={0}
+          held={shift}
           className="absolute bottom-0 left-0"
         />
       </div>
       {/* El agua: la misma ciudad del revés, aplastada y borrosa, tras una ondulación. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]"
+        className={cn(
+          'pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) translate-x-(--city-shift) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]',
+          arrival === 'rise' && 'opacity-0',
+          arrival === 'light' &&
+            'animate-[afterplay-city-haze_360ms_ease-out_both] motion-reduce:animate-none',
+        )}
       >
         <div className="absolute bottom-full left-0 origin-bottom scale-y-[-0.82] opacity-62 blur-[2px] brightness-150 saturate-[1.3]">
           <Copy
@@ -887,17 +1100,29 @@ const CityView = ({
             height={height}
             kind="water"
             tick={tick}
+            held={shift}
             ready={restored}
             className="relative"
           />
+          {arrival === 'light' && (
+            <ArrivalVeil layout={layout} width={width} height={height} origin={origin} />
+          )}
         </div>
       </div>
       <div
         data-city
         data-city-source={live ? 'live' : 'saved'}
+        data-city-arrival={arrival}
         data-buildings={layout.buildings.length}
         data-rows={layout.rows}
-        className="absolute inset-x-0 top-0 bottom-(--hz) z-1 overflow-hidden"
+        className={cn(
+          'absolute inset-x-0 top-0 bottom-(--hz) z-1 translate-x-(--city-shift) overflow-hidden',
+          // Mientras sube, a oscuras: lo mismo que el velo de la llegada.
+          arrival === 'rise' && 'brightness-[.18]',
+          arrival === 'light' &&
+            hazed &&
+            'animate-[afterplay-city-haze_360ms_ease-out_both] motion-reduce:animate-none',
+        )}
       >
         {/* Las filas de fondo, pintadas; sus nodos (transparentes) van encima. */}
         <Copy
@@ -906,28 +1131,40 @@ const CityView = ({
           height={height}
           kind="backdrop"
           tick={tick}
+          held={shift}
           ready={restored}
           className="pointer-events-none absolute bottom-0 left-0"
           style={{ zIndex: BACKDROP_Z }}
         />
-        <Skyline buildings={shown} layout={layout} pieces={pieces} />
-        {boom && (
-          <i
-            key={boom.key}
-            aria-hidden
-            data-sparks
-            className="pointer-events-none absolute z-[6500] size-0.5 animate-[afterplay-city-boom_1.2s_ease-out_2_both] rounded-full motion-reduce:hidden"
-            style={{ left: boom.left, bottom: boom.bottom }}
-          />
-        )}
-        {/* El muelle: una línea fina y casi negra pegada al agua bajo toda la
-            ciudad, por delante de las bases. */}
-        {dock && (
-          <span
-            aria-hidden
-            data-dock-line
-            className="pointer-events-none absolute bottom-0 z-[5000] h-[3px] bg-[#05070c]"
-            style={{ left: dock.left, width: dock.width }}
+        <div ref={glider} className="absolute inset-0">
+          <Skyline buildings={shown} layout={layout} pieces={pieces} />
+          {boom && (
+            <i
+              key={boom.key}
+              aria-hidden
+              data-sparks
+              className="pointer-events-none absolute z-[6500] size-0.5 animate-[afterplay-city-boom_1.2s_ease-out_2_both] rounded-full motion-reduce:hidden"
+              style={{ left: boom.left, bottom: boom.bottom }}
+            />
+          )}
+          {/* El muelle: una línea fina y casi negra pegada al agua bajo toda la
+              ciudad, por delante de las bases. */}
+          {dock && (
+            <span
+              aria-hidden
+              data-dock-line
+              className="pointer-events-none absolute bottom-0 z-[5000] h-[3px] bg-[#05070c]"
+              style={{ left: dock.left, width: dock.width }}
+            />
+          )}
+        </div>
+        {arrival === 'light' && (
+          <ArrivalVeil
+            layout={layout}
+            width={width}
+            height={height}
+            origin={origin}
+            className="z-[5900]"
           />
         )}
       </div>
