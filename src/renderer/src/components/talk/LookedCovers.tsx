@@ -72,6 +72,11 @@ export const LookedCovers = ({
       ))}
       {rest > 0 && (
         <li
+          style={
+            animate && shown.length >= before
+              ? { transitionDelay: `${(shown.length - before) * 70}ms` }
+              : undefined
+          }
           className={cn(
             'flex h-12 w-9 items-center justify-center rounded-[2px] border border-line-strong text-small font-semibold text-soft',
             animate &&

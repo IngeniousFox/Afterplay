@@ -134,7 +134,11 @@ test('Talk: el escritorio en movimiento, en fotogramas', async () => {
       await page.getByRole('textbox', { name: 'Say something' }).fill('A second talk');
       await page.getByRole('textbox', { name: 'Say something' }).press('Enter');
       await page.locator('[data-answer][data-phase="settled"]').waitFor({ timeout: 30_000 });
-      const row = page.locator('[data-talk-row]').filter({ hasText: 'How is Invented' });
+      const id = await page
+        .locator('[data-talk-row]')
+        .filter({ hasText: 'How is Invented' })
+        .getAttribute('data-talk-row');
+      const row = page.locator(`[data-talk-row="${id}"]`);
       await row.hover();
       await row.getByRole('button', { name: /^More for/ }).click();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();

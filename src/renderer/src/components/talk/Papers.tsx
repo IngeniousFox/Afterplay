@@ -87,7 +87,7 @@ export const Papers = ({
   return (
     <aside
       aria-label="Notebook and calls"
-      className="flex flex-col gap-10 md:grid md:grid-cols-2 md:items-start md:gap-12 xl:flex"
+      className="flex flex-col gap-10 md:grid md:grid-cols-2 md:items-start md:gap-12 xl:flex xl:items-stretch"
     >
       <Pad count={view.notes.length}>
         {view.notes.length === 0 ? (

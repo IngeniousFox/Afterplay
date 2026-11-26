@@ -22,7 +22,9 @@ import { StampMark } from './Stub';
 /** Una inclinación estable por puesto: colocadas a mano, nunca en fila de tabla. */
 const BOX_TILTS = ['-rotate-[1.5deg]', 'rotate-[1.2deg]', '-rotate-[0.7deg]', 'rotate-[1.6deg]'];
 
-const boxWidth = 'w-[150px] 2xl:w-[178px]';
+// El ancho sale del sitio que hay (la fila es un contenedor): cuatro caben a
+// 1280 px y crecen hasta 190 px en una ventana grande.
+const boxWidth = 'w-[clamp(112px,21cqw,190px)]';
 
 export const OpeningHead = ({
   mode,
@@ -102,7 +104,7 @@ export const OpeningHead = ({
 const ClippedStub = ({ call }: { call: NotebookCall }): React.JSX.Element => (
   <span
     aria-hidden
-    className="absolute -top-3 -right-7 z-1 flex rotate-[7deg] flex-col items-center rounded-[2px] bg-paper px-2 pt-3 pb-2 shadow-[0_8px_12px_-4px_rgb(3_6_7/0.8)]"
+    className="absolute -top-3 -right-4 z-1 flex rotate-[7deg] flex-col items-center rounded-[2px] bg-paper px-2 pt-3 pb-2 shadow-[0_8px_12px_-4px_rgb(3_6_7/0.8)]"
   >
     {/* La grapa. */}
     <span className="absolute -top-1.5 left-1/2 h-4 w-2.5 -translate-x-1/2 rounded-full border-2 border-[#a9b1b3] bg-transparent shadow-[0_1px_1px_rgb(0_0_0/0.4)]" />
@@ -148,7 +150,7 @@ export const OpeningBoxes = forwardRef<
     data-opening-boxes={leaving ? 'leaving' : ''}
     inert={leaving || undefined}
     aria-hidden={leaving || undefined}
-    className="flex flex-wrap justify-center gap-x-9 gap-y-10 min-[1800px]:gap-x-14"
+    className="flex flex-wrap justify-center gap-x-[clamp(20px,4cqw,56px)] gap-y-10"
   >
     {boxes.map((box, index) => {
       const picked = box.key === pickedKey;
@@ -163,17 +165,17 @@ export const OpeningBoxes = forwardRef<
             onPick(box, event.currentTarget.querySelector<HTMLElement>('[data-box-cover]'))
           }
           style={{
-            animationDelay: leaving ? `${index * 50}ms` : entered ? undefined : `${index * 60}ms`,
+            animationDelay: leaving ? `${index * 40}ms` : entered ? undefined : `${index * 60}ms`,
           }}
           className={cn(
-            'group/box flex w-[150px] flex-col items-start gap-3 rounded-md border-0 bg-transparent p-0 text-left 2xl:w-[178px]',
+            'group/box flex w-[clamp(112px,21cqw,190px)] flex-col items-start gap-3 rounded-md border-0 bg-transparent p-0 text-left',
             focusRing,
             'focus-visible:outline-offset-8',
             !entered &&
               !leaving &&
               'motion-safe:animate-in motion-safe:fill-mode-both motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-5 motion-safe:duration-320 motion-safe:ease-out',
             leaving &&
-              'pointer-events-none animate-out fill-mode-forwards fade-out-0 slide-out-to-bottom-10 duration-280 ease-in motion-reduce:hidden',
+              'pointer-events-none animate-out fill-mode-forwards fade-out-0 slide-out-to-bottom-8 duration-220 ease-out motion-reduce:hidden',
           )}
         >
           <span

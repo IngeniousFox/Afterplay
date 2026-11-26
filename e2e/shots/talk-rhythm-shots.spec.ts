@@ -59,7 +59,7 @@ test('Talk: el ritmo de un turno, en fotogramas', async () => {
       const page = launched.window;
       await resize(launched, run.width, run.height);
       await go(page, '/talk');
-      await page.getByRole('heading', { name: 'Talk about games' }).waitFor();
+      await page.getByRole('textbox', { name: 'Say something' }).waitFor();
       await startRhythm(page);
       const box = page.getByRole('textbox', { name: 'Say something' });
       await box.fill('How will Invented Lantern go for me?');

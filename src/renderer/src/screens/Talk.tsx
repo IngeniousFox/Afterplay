@@ -919,7 +919,7 @@ export const Talk = (): React.JSX.Element => {
         <div
           ref={dockRef}
           className={cn(
-            'z-10 flex-none px-6 pt-2 lg:px-10 xl:px-[54px]',
+            'relative z-10 flex-none px-6 pt-2 lg:px-10 xl:px-[54px]',
             opening ? 'pb-2' : 'sticky bottom-0 bg-background pb-6 xl:static xl:bg-transparent',
           )}
         >
@@ -964,7 +964,7 @@ export const Talk = (): React.JSX.Element => {
           </div>
         </div>
         {opening && openingMode === 'boxes' && (
-          <div className="px-6 pt-12 pb-10 lg:px-10">
+          <div className="@container px-6 pt-12 pb-10 lg:px-10">
             <OpeningBoxes ref={boxesRef} boxes={boxes} pickedKey={pickedKey} onPick={pick} />
           </div>
         )}
@@ -988,7 +988,7 @@ export const Talk = (): React.JSX.Element => {
             )}
             {ghost.boxes && (
               <div
-                className="absolute"
+                className="@container absolute"
                 style={{ top: ghost.boxes.top, left: ghost.boxes.left, width: ghost.boxes.width }}
               >
                 <OpeningBoxes
