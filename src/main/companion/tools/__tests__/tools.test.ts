@@ -1,0 +1,448 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import type { StoreChange } from '../../../db/v2/store';
+import {
+  openQueryDb,
+  seedGame,
+  seedPlaythrough,
+  seedSession,
+  seedStateEvent,
+  type QueryFixture,
+} from '../../../db/v2/queries/common/__tests__/fixtures';
+import {
+  COMPANION_TOOLS,
+  TOOL_OUTPUT_MAX_CHARS,
+  listCompanionTools,
+  runCompanionTool,
+} from '../registry';
+
+// La capa de herramientas del compañero: validación, salidas acotadas y que
+// nada escriba fuera del cuaderno. Datos inventados.
+
+let fx: QueryFixture;
+beforeEach(() => {
+  fx = openQueryDb();
+});
+afterEach(() => fx.close());
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/** Ejecuta y exige éxito; devuelve la salida como objeto. */
+function ok(name: string, input: unknown = {}): Record<string, unknown> {
+  const outcome = runCompanionTool(fx.ctx, name, input);
+  assert.ok(outcome.ok, `${name}: ${outcome.text}`);
+  assert.ok(outcome.text.length <= TOOL_OUTPUT_MAX_CHARS);
+  return JSON.parse(outcome.text) as Record<string, unknown>;
+}
+
+function errorCode(name: string, input: unknown): string | null {
+  const outcome = runCompanionTool(fx.ctx, name, input);
+  return outcome.ok ? null : outcome.error.code;
+}
+
+/** Un juego jugado: un playthrough, sesiones en días dados y, si se pide, terminado. */
+function playedGame(
+  title: string,
+  days: readonly number[],
+  options: { finishedOn?: number; genres?: string[]; rating?: 1 | 2 | 3 | 4 | 5 } = {},
+): string {
+  const gameId = seedGame(fx.ctx, {
+    title,
+    genresOverride: options.genres ?? ['Puzzle'],
+    notes: 'My own notes about this invented game.',
+  });
+  const playthroughId = seedPlaythrough(fx.ctx, { gameId, rating: options.rating ?? null });
+  const start = days[0] ?? 0;
+  seedStateEvent(fx.ctx, {
+    playthroughId,
+    type: 'started',
+    occurredAt: new Date(fx.ctx.now().getTime() + start * DAY),
+  });
+  for (const day of days) {
+    const startedAt = new Date(fx.ctx.now().getTime() + day * DAY + 20 * HOUR);
+    seedSession(fx.ctx, {
+      playthroughId,
+      startedAt,
+      endedAt: new Date(startedAt.getTime() + HOUR),
+    });
+  }
+  if (options.finishedOn !== undefined) {
+    seedStateEvent(fx.ctx, {
+      playthroughId,
+      type: 'completed',
+      occurredAt: new Date(fx.ctx.now().getTime() + options.finishedOn * DAY + 23 * HOUR),
+    });
+  }
+  return gameId;
+}
+
+const EXPECTED_TOOLS = [
+  'search_library',
+  'get_game',
+  'recent_activity',
+  'plan',
+  'finished_games',
+  'taste_facts',
+  'list_notes',
+  'add_note',
+  'rewrite_note',
+  'confirm_note',
+  'remove_note',
+  'list_calls',
+  'record_call',
+  'resolve_call',
+];
+
+describe('registro de herramientas', () => {
+  it('tiene exactamente las herramientas acordadas, con esquema de objeto', () => {
+    const listing = listCompanionTools();
+    assert.deepEqual(
+      listing.map((tool) => tool.name),
+      EXPECTED_TOOLS,
+    );
+    for (const tool of listing) {
+      assert.equal(tool.inputSchema.type, 'object', tool.name);
+      assert.ok(tool.description.length > 40, `${tool.name}: descripción para el modelo`);
+      assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name}: estricta`);
+      assert.ok(!/wishlist of|steam wishlist/i.test(tool.description), tool.name);
+    }
+  });
+
+  it('solo escriben las del cuaderno, y cada una en su tabla', () => {
+    const writers = COMPANION_TOOLS.filter((tool) => tool.writes !== 'none').map(
+      (tool) => `${tool.name}:${tool.writes}`,
+    );
+    assert.deepEqual(writers, [
+      'add_note:notebook_notes',
+      'rewrite_note:notebook_notes',
+      'confirm_note:notebook_notes',
+      'remove_note:notebook_notes',
+      'record_call:notebook_calls',
+      'resolve_call:notebook_calls',
+    ]);
+  });
+
+  it('una herramienta desconocida se rechaza', () => {
+    assert.equal(errorCode('delete_game', {}), 'unknown_tool');
+    assert.equal(errorCode('', {}), 'unknown_tool');
+  });
+});
+
+describe('validación', () => {
+  it('toda herramienta rechaza claves desconocidas y tipos erróneos', () => {
+    for (const tool of COMPANION_TOOLS) {
+      assert.equal(errorCode(tool.name, { surprise: 1 }), 'invalid_input', tool.name);
+      assert.equal(errorCode(tool.name, 'not an object'), 'invalid_input', tool.name);
+    }
+  });
+
+  it('límites y formatos concretos', () => {
+    assert.equal(errorCode('search_library', { limit: 26 }), 'invalid_input');
+    assert.equal(errorCode('search_library', { limit: 0 }), 'invalid_input');
+    assert.equal(errorCode('search_library', { status: 'abandoned' }), 'invalid_input');
+    assert.equal(errorCode('search_library', { query: 'x'.repeat(101) }), 'invalid_input');
+    assert.equal(errorCode('get_game', {}), 'invalid_input');
+    assert.equal(errorCode('recent_activity', { days: 91 }), 'invalid_input');
+    assert.equal(
+      errorCode('finished_games', { from: '2026-13-01', to: '2026-12-31' }),
+      'invalid_input',
+    );
+    assert.equal(
+      errorCode('finished_games', { from: '2026-02-01', to: '2026-01-01' }),
+      'invalid_input',
+    );
+    assert.equal(
+      errorCode('add_note', { section: 'mood', text: 'x', origin: 'talk' }),
+      'invalid_input',
+    );
+    assert.equal(
+      errorCode('add_note', { section: 'pulls_you_in', text: 'x'.repeat(281), origin: 'talk' }),
+      'invalid_input',
+    );
+    assert.equal(
+      errorCode('record_call', { stance: 'will_like', statement: 'x' }),
+      'invalid_input',
+      'falta el juego',
+    );
+    assert.equal(
+      errorCode('record_call', { gameId: 'a', title: 'b', stance: 'will_like', statement: 'x' }),
+      'invalid_input',
+      'juego y título a la vez',
+    );
+    assert.equal(
+      errorCode('record_call', { title: 'b', stance: 'will_like', statement: 'two\nlines' }),
+      'invalid_input',
+    );
+    assert.equal(
+      errorCode('record_call', {
+        title: 'b',
+        externalId: 'gog:1',
+        stance: 'unsure',
+        statement: 'x',
+      }),
+      'invalid_input',
+    );
+    assert.equal(errorCode('resolve_call', { callId: 'c', resolution: 'maybe' }), 'invalid_input');
+  });
+
+  it('lo que no existe vuelve como not_found, sin lanzar', () => {
+    assert.equal(errorCode('get_game', { gameId: 'missing' }), 'not_found');
+    assert.equal(errorCode('rewrite_note', { noteId: 'missing', text: 'x' }), 'not_found');
+    assert.equal(errorCode('confirm_note', { noteId: 'missing' }), 'not_found');
+    assert.equal(errorCode('remove_note', { noteId: 'missing' }), 'not_found');
+    assert.equal(
+      errorCode('record_call', { gameId: 'missing', stance: 'unsure', statement: 'x' }),
+      'not_found',
+    );
+    assert.equal(
+      errorCode('resolve_call', { callId: 'missing', resolution: 'right' }),
+      'not_found',
+    );
+  });
+});
+
+describe('biblioteca (solo lectura)', () => {
+  it('search_library filtra por texto, estado y género, y ordena', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    playedGame('Invented Orchard', [-40, -39, -2], { genres: ['Puzzle'] });
+    playedGame('Invented Furnace', [-10], { finishedOn: -9, genres: ['Action'] });
+    seedGame(fx.ctx, { title: 'Invented Shelf Ornament' });
+
+    const byText = ok('search_library', { query: 'orchard' }) as { games: { title: string }[] };
+    assert.deepEqual(
+      byText.games.map((g) => g.title),
+      ['Invented Orchard'],
+    );
+    const finished = ok('search_library', { status: 'finished' }) as { games: { title: string }[] };
+    assert.deepEqual(
+      finished.games.map((g) => g.title),
+      ['Invented Furnace'],
+    );
+    const action = ok('search_library', { genre: 'act' }) as { total: number };
+    assert.equal(action.total, 1);
+    const notStarted = ok('search_library', { status: 'not_started' }) as {
+      games: { title: string }[];
+    };
+    assert.deepEqual(
+      notStarted.games.map((g) => g.title),
+      ['Invented Shelf Ornament'],
+    );
+    const recent = ok('search_library', {}) as { games: { title: string }[] };
+    assert.equal(recent.games[0]?.title, 'Invented Orchard', 'por última vez jugado');
+  });
+
+  it('get_game resume las sesiones por tardes y huecos', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    const gameId = playedGame('Invented Orchard', [-100, -99, -98, -40, -2], { rating: 4 });
+    const game = ok('get_game', { gameId }) as {
+      status: string;
+      hours: number;
+      playerNotes: string;
+      playthroughs: { score: number; outcome: string }[];
+      sessions: {
+        evenings: number;
+        longestGapDays: number;
+        breaksOver30Days: number;
+        typicalMinutesPerEvening: number;
+        recentEvenings: unknown[];
+      };
+    };
+    assert.equal(game.status, 'playing');
+    assert.equal(game.hours, 5);
+    assert.equal(game.playerNotes, 'My own notes about this invented game.');
+    assert.equal(game.playthroughs[0]?.score, 4);
+    assert.equal(game.sessions.evenings, 5);
+    assert.equal(game.sessions.longestGapDays, 58);
+    assert.equal(game.sessions.breaksOver30Days, 2);
+    assert.equal(game.sessions.typicalMinutesPerEvening, 60);
+  });
+
+  it('recent_activity, plan, finished_games y taste_facts responden con lo que hay', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    playedGame('Invented Orchard', [-3, -1]);
+    playedGame('Invented Furnace', [-20], { finishedOn: -19 });
+    seedGame(fx.ctx, { title: 'Invented Plan Entry', planned: { note: 'A friend said so.' } });
+
+    const recent = ok('recent_activity', { days: 7 }) as { eveningsPlayed: number };
+    assert.equal(recent.eveningsPlayed, 2);
+    const planned = ok('plan', {}) as { total: number; games: { title: string; note: string }[] };
+    assert.equal(planned.total, 1);
+    assert.equal(planned.games[0]?.note, 'A friend said so.');
+    const done = ok('finished_games', { from: '2026-01-01', to: '2026-12-31' }) as {
+      games: { title: string }[];
+    };
+    assert.deepEqual(
+      done.games.map((g) => g.title),
+      ['Invented Furnace'],
+    );
+    const taste = ok('taste_facts') as { playedGames: number; facts: unknown[] };
+    assert.equal(taste.playedGames, 2);
+    assert.ok(Array.isArray(taste.facts));
+  });
+
+  it('las salidas siguen acotadas con una biblioteca grande', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    const long = 'L'.repeat(150);
+    let bigGame = '';
+    fx.ctx.store.transaction(() => {
+      for (let i = 0; i < 120; i++) {
+        const gameId = seedGame(fx.ctx, {
+          title: `Invented ${i} ${long}`,
+          genresOverride: ['Puzzle', 'Action', 'Adventure', 'Strategy', 'Shooter', 'Racing'],
+          notes: long.repeat(20),
+        });
+        const playthroughId = seedPlaythrough(fx.ctx, { gameId });
+        for (let d = 0; d < (i === 0 ? 300 : 2); d++) {
+          const startedAt = new Date(fx.ctx.now().getTime() - (d + 1) * DAY);
+          seedSession(fx.ctx, {
+            playthroughId,
+            startedAt,
+            endedAt: new Date(startedAt.getTime() + HOUR),
+          });
+        }
+        seedStateEvent(fx.ctx, {
+          playthroughId,
+          type: 'completed',
+          occurredAt: new Date(fx.ctx.now().getTime() - DAY),
+        });
+        if (i === 0) bigGame = gameId;
+      }
+      for (let i = 0; i < 80; i++) {
+        seedGame(fx.ctx, { title: `Planned ${i} ${long}`, planned: { note: long.repeat(5) } });
+      }
+    });
+    for (let i = 0; i < 80; i++) {
+      const note = ok('add_note', {
+        section: 'pulls_you_in',
+        text: 'N'.repeat(280),
+        origin: 'talk',
+        originDetail: 'D'.repeat(80),
+      }) as { id: string };
+      // El peor caso: con lo que decía antes.
+      ok('rewrite_note', {
+        noteId: note.id,
+        text: 'M'.repeat(280),
+        origin: 'talk',
+        originDetail: 'E'.repeat(80),
+      });
+      ok('record_call', { title: `T ${i}`, stance: 'unsure', statement: 'S'.repeat(240) });
+    }
+
+    const search = ok('search_library', { limit: 25 }) as { total: number; games: unknown[] };
+    assert.equal(search.total, 120);
+    assert.equal(search.games.length, 25);
+    const game = ok('get_game', { gameId: bigGame }) as {
+      sessions: { evenings: number; recentEvenings: unknown[] };
+      playerNotes: string;
+      genres: unknown[];
+    };
+    assert.equal(game.sessions.evenings, 300);
+    assert.equal(game.sessions.recentEvenings.length, 8);
+    assert.ok(game.playerNotes.length <= 800);
+    assert.ok(game.genres.length <= 5);
+    const recent = ok('recent_activity', { days: 90, limit: 30 }) as { evenings: unknown[] };
+    assert.ok(recent.evenings.length <= 30);
+    assert.ok((ok('plan', {}) as { games: unknown[] }).games.length <= 25);
+    assert.ok(
+      (
+        ok('finished_games', { from: '2026-01-01', to: '2026-12-31', limit: 30 }) as {
+          games: unknown[];
+        }
+      ).games.length <= 30,
+    );
+    const notes = ok('list_notes') as { total: number; notes: unknown[] };
+    assert.equal(notes.total, 80);
+    assert.equal(notes.notes.length, 36);
+    assert.equal((ok('list_calls', { limit: 30 }) as { calls: unknown[] }).calls.length, 30);
+    ok('taste_facts');
+  });
+});
+
+describe('cuaderno y pronósticos por herramientas', () => {
+  it('rewrite_note conserva lo de antes', () => {
+    const note = ok('add_note', {
+      section: 'wears_you_out',
+      text: 'Long tutorials.',
+      origin: 'talk',
+      originDetail: 'talk about an invented game',
+    }) as { id: string };
+    fx.wall.advance(DAY);
+    const rewritten = ok('rewrite_note', {
+      noteId: note.id,
+      text: 'Long unskippable tutorials.',
+    }) as {
+      text: string;
+      before: { text: string; until: string };
+    };
+    assert.equal(rewritten.text, 'Long unskippable tutorials.');
+    assert.equal(rewritten.before.text, 'Long tutorials.');
+    assert.match(rewritten.before.until, /^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('ciclo de un pronóstico', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
+    const call = ok('record_call', {
+      gameId,
+      stance: 'will_like',
+      statement: 'You will love the ending.',
+    }) as {
+      id: string;
+      title: string;
+      resolution: string;
+    };
+    assert.equal(call.title, 'Invented Lantern');
+    assert.equal(call.resolution, 'open');
+    const resolved = ok('resolve_call', {
+      callId: call.id,
+      resolution: 'right',
+      text: 'Finished it twice.',
+    }) as {
+      resolution: string;
+      resolutionText: string;
+    };
+    assert.equal(resolved.resolution, 'right');
+    const open = ok('list_calls', { resolution: 'open' }) as { total: number };
+    assert.equal(open.total, 0);
+  });
+});
+
+describe('nada escribe fuera del cuaderno', () => {
+  it('las de lectura no escriben; las de escritura solo tocan su tabla', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    const gameId = playedGame('Invented Orchard', [-3, -1], { finishedOn: -1 });
+    seedGame(fx.ctx, { title: 'Invented Plan Entry', planned: true });
+    const changes: StoreChange[] = [];
+    const off = fx.local.store.onChange((change) => changes.push(change));
+    const before = (): number =>
+      Number(fx.local.db.$client.prepare('SELECT total_changes() AS n').get()?.n);
+
+    const reads: [string, unknown][] = [
+      ['search_library', {}],
+      ['get_game', { gameId }],
+      ['recent_activity', {}],
+      ['plan', {}],
+      ['finished_games', { from: '2026-01-01', to: '2026-12-31' }],
+      ['taste_facts', {}],
+      ['list_notes', {}],
+      ['list_calls', {}],
+    ];
+    const start = before();
+    for (const [name, input] of reads) ok(name, input);
+    assert.deepEqual(changes, []);
+    assert.equal(before(), start, 'ninguna escritura en ninguna tabla, tampoco local');
+
+    const note = ok('add_note', { section: 'pulls_you_in', text: 'x', origin: 'user' }) as {
+      id: string;
+    };
+    ok('rewrite_note', { noteId: note.id, text: 'y' });
+    ok('confirm_note', { noteId: note.id });
+    const call = ok('record_call', { gameId, stance: 'unsure', statement: 'z' }) as { id: string };
+    ok('resolve_call', { callId: call.id, resolution: 'wrong', rewrittenNoteId: note.id });
+    ok('remove_note', { noteId: note.id });
+    off();
+    // deepEqual(changes, []) de arriba estrecha el tipo a never[]: se recupera.
+    const touched = new Set((changes as StoreChange[]).flatMap((change) => change.tables));
+    assert.deepEqual([...touched].sort(), ['notebook_calls', 'notebook_notes']);
+  });
+});
