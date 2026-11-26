@@ -62,6 +62,18 @@ test.describe('arranque de la app', () => {
     const talk = await window.evaluate(() => globalThis.api.settings.getTalk());
     expect(talk).toEqual({ enabled: false, engine: 'local-claude', apiModel: 'claude-opus-5-5' });
 
+    // Y con Talk apagado los canales de conversación lo rechazan todo, sin
+    // buscar siquiera un Claude Code en este PC.
+    const talkOff = await window.evaluate(async () => ({
+      status: await globalThis.api.talk.status(),
+      list: await globalThis.api.talk.listConversations(),
+      start: await globalThis.api.talk.startTurn({ conversationId: null, text: 'hello' }),
+    }));
+    expect(talkOff.status.enabled).toBe(false);
+    expect(talkOff.status.localClaude).toBeNull();
+    expect(talkOff.list).toMatchObject({ ok: false, reason: 'talk_off' });
+    expect(talkOff.start).toMatchObject({ ok: false, reason: 'talk_off' });
+
     // La base que la app tiene abierta lleva el esquema 3: las tablas del
     // cuaderno (vacías) y las conversaciones locales. Se lee en paralelo, en
     // solo lectura, sin tocar nada.
