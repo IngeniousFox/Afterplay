@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { expect, goTo, test } from './fixtures';
 
 // EL ARRANQUE, DE VERDAD Y ENTERO.
@@ -52,6 +53,36 @@ test.describe('arranque de la app', () => {
       return main?.isVisible() ?? false;
     });
     expect(visible).toBe(true);
+  });
+
+  test('arranca con el cuaderno del compañero en la base y Talk apagado', async ({ afterplay }) => {
+    const { window, sandbox } = afterplay;
+
+    // El ajuste por PC: de serie apagado, y así lo devuelve el main por IPC.
+    const talk = await window.evaluate(() => globalThis.api.settings.getTalk());
+    expect(talk).toEqual({ enabled: false, engine: 'local-claude', apiModel: 'claude-opus-5-5' });
+
+    // La base que la app tiene abierta lleva el esquema 3: las tablas del
+    // cuaderno (vacías) y las conversaciones locales. Se lee en paralelo, en
+    // solo lectura, sin tocar nada.
+    const db = new DatabaseSync(sandbox.dbPath, { readOnly: true });
+    try {
+      const tables = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => String(row.name));
+      for (const name of [
+        'notebook_notes',
+        'notebook_calls',
+        'local_talk_conversations',
+        'local_talk_messages',
+      ]) {
+        expect(tables).toContain(name);
+        expect(db.prepare(`SELECT count(*) AS n FROM "${name}"`).get()?.n).toBe(0);
+      }
+    } finally {
+      db.close();
+    }
   });
 
   test('no se queda ningún error sin gestionar en el arranque', async ({ afterplay }) => {
