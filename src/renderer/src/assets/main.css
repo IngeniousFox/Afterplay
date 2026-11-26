@@ -143,6 +143,32 @@
   }
 }
 
+/* La llegada de la ciudad (cityMotion.ts): sale de la bruma y su luz se enciende en una ola; el
+   velo de siluetas se retira corriendo su ventana (--wipe) mientras su lienzo se corre al revés. */
+@keyframes afterplay-city-haze {
+  from {
+    opacity: 0.3;
+  }
+}
+
+@keyframes afterplay-city-lightup {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes afterplay-city-wipe {
+  to {
+    translate: var(--wipe) 0;
+  }
+}
+
+@keyframes afterplay-city-unwipe {
+  to {
+    translate: calc(var(--wipe) * -1) 0;
+  }
+}
+
 @keyframes afterplay-city-beacon {
   50% {
     opacity: 0.12;
