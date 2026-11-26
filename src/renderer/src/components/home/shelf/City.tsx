@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
+  cityConcreteBand,
   cityRowTopZ,
   cityZoom,
   layoutCity,
@@ -158,6 +159,23 @@ const Spot = ({
   <TooltipPrimitive.Trigger handle={handle} payload={payload} render={children} onClick={onClick} />
 );
 
+/**
+ * Lo emulado: su carátula, como todo, con un zócalo y una cornisa de hormigón
+ * (el eco de la caja corta y gris del mueble). Bajo el velo, para que también
+ * se apaguen con la distancia; dos bordes, que pintan barato.
+ */
+const Concrete = ({ height }: { height: number }): React.JSX.Element => {
+  const band = cityConcreteBand(height);
+  return (
+    <span
+      aria-hidden
+      data-concrete
+      className="pointer-events-none absolute inset-0 rounded-[inherit] border-t-[#7d878e] border-b-[#4f585e] border-x-0 border-solid"
+      style={{ borderTopWidth: band, borderBottomWidth: band }}
+    />
+  );
+};
+
 const Building = ({
   placed,
   index,
@@ -190,9 +208,7 @@ const Building = ({
           pieceClass(pieces.rise, placed.row === 0 ? 'row' : 'none'),
           // Las filas de fondo van pintadas en su lienzo: aquí, solo el sitio
           // donde se señalan.
-          placed.backdrop
-            ? 'animate-none bg-transparent'
-            : building.emulated && 'bg-[linear-gradient(90deg,#6b757c,#454e54)]',
+          placed.backdrop && 'animate-none bg-transparent',
         )}
         style={
           {
@@ -208,7 +224,8 @@ const Building = ({
       >
         {!placed.backdrop && (
           <>
-            {!building.emulated && <Facade url={building.coverUrl} />}
+            <Facade url={building.coverUrl} />
+            {building.emulated && <Concrete height={placed.height} />}
             <Veil veil={placed.veil} fade={placed.row === 0} />
             <Lights windows={placed.windows} />
           </>
@@ -504,10 +521,7 @@ const CityView = ({
     const urls = [
       ...layout.sites.map((item) => item.site.coverUrl),
       ...layout.endless.map((item) => item.endless.coverUrl),
-      ...[...layout.buildings]
-        .filter((item) => !item.building.emulated)
-        .sort((a, b) => a.row - b.row)
-        .map((item) => item.building.coverUrl),
+      ...[...layout.buildings].sort((a, b) => a.row - b.row).map((item) => item.building.coverUrl),
     ];
     let stop: (() => void) | null = null;
     const idle = requestIdleCallback(

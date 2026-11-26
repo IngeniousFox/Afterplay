@@ -21,28 +21,40 @@ const pending = new Set<string>();
 export const coverThumb = (url: string | null): ImageBitmap | null =>
   url ? (thumbs.get(url) ?? null) : null;
 
-const loadThumb = async (url: string): Promise<void> => {
+/** Lo que se espera antes del segundo y último intento (ms). */
+const RETRY_MS = 1_500;
+
+/**
+ * Una miniatura, o null si no se puede: sin fichero local (la caché del main
+ * no la tiene y devuelve la URL remota, que no se puede pintar), una imagen
+ * que no decodifica o un formato que `createImageBitmap` no reduce.
+ */
+const tryThumb = async (url: string): Promise<ImageBitmap | null> => {
   try {
     const src = await resolveImageSrc(url, 'covers');
-    if (!src) {
-      thumbs.set(url, null);
-      return;
-    }
+    if (!src) return null;
     const image = new Image();
     image.decoding = 'async';
     image.src = src;
     await image.decode();
-    thumbs.set(
-      url,
-      await createImageBitmap(image, {
-        resizeWidth: THUMB_W,
-        resizeHeight: THUMB_H,
-        resizeQuality: 'medium',
-      }),
-    );
+    return await createImageBitmap(image, {
+      resizeWidth: THUMB_W,
+      resizeHeight: THUMB_H,
+      resizeQuality: 'medium',
+    });
   } catch {
-    thumbs.set(url, null);
+    return null;
   }
+};
+
+/** Dos intentos; si los dos fallan, la pieza se queda en color plano toda la sesión. */
+const loadThumb = async (url: string): Promise<void> => {
+  let thumb = await tryThumb(url);
+  if (!thumb) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    thumb = await tryThumb(url);
+  }
+  thumbs.set(url, thumb);
 };
 
 /**

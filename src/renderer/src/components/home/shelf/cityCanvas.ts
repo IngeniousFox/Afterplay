@@ -1,4 +1,8 @@
-import type { CityLayout, CityWindows } from '../../../../../shared/domain/home/city';
+import {
+  cityConcreteBand,
+  type CityLayout,
+  type CityWindows,
+} from '../../../../../shared/domain/home/city';
 import { coverThumb } from './cityCovers';
 
 // LOS LIENZOS DE LA CIUDAD (City.tsx). Tres:
@@ -15,7 +19,8 @@ import { coverThumb } from './cityCovers';
 
 /** El color de fondo de un edificio (`bg-[#1b2436]`). */
 const BODY = '#1b2436';
-const EMULATED = ['#6b757c', '#454e54'] as const;
+/** La cornisa y el zócalo de lo emulado. */
+const CONCRETE = ['#7d878e', '#4f585e'] as const;
 /** El pie: los últimos píxeles se oscurecen hacia el agua. */
 const FOOT = 18;
 const SITE_VEIL = 0.3;
@@ -44,7 +49,7 @@ const piecesOf = (layout: CityLayout): Piece[] =>
       height: item.height,
       z: item.z,
       veil: item.veil,
-      cover: item.building.emulated ? null : item.building.coverUrl,
+      cover: item.building.coverUrl,
       emulated: item.building.emulated,
       gold: item.building.gold,
       backdrop: item.backdrop,
@@ -112,17 +117,18 @@ const drawBody = (
   ground: number,
 ): void => {
   const { left, width, height } = piece;
-  if (piece.emulated) {
-    const metal = context.createLinearGradient(left, 0, left + width, 0);
-    metal.addColorStop(0, EMULATED[0]);
-    metal.addColorStop(1, EMULATED[1]);
-    context.fillStyle = metal;
-  } else {
-    context.fillStyle = BODY;
-  }
+  context.fillStyle = BODY;
   context.fillRect(left, top, width, height);
   const thumb = coverThumb(piece.cover);
   if (thumb) drawCover(context, thumb, left, top, width, height);
+  // Lo emulado: zócalo y cornisa de hormigón (como `Concrete` en City.tsx).
+  if (piece.emulated) {
+    const band = cityConcreteBand(height);
+    context.fillStyle = CONCRETE[0];
+    context.fillRect(left, top, width, band);
+    context.fillStyle = CONCRETE[1];
+    context.fillRect(left, ground - band, width, band);
+  }
   // El velo de la distancia, como en el DOM (`veilStyle` en City.tsx).
   const veil = context.createLinearGradient(0, top, 0, ground);
   veil.addColorStop(0, `rgb(9 15 29 / ${piece.veil})`);

@@ -2543,6 +2543,32 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
       (from) => (globalThis as unknown as { __coldLT: number[] }).__coldLT.slice(from),
       coldFrom,
     );
+    if (process.env.TAINT_PROBE) {
+      console.log(
+        '[probe]',
+        await window.evaluate(async () => {
+          const src = (document.querySelector('[data-city] img') as HTMLImageElement | null)?.src;
+          if (!src) return 'no img';
+          const out: string[] = [location.href.slice(0, 30), src.slice(0, 40)];
+          for (const cross of [null, 'anonymous']) {
+            const image = new Image();
+            if (cross) image.crossOrigin = cross;
+            image.src = src;
+            try {
+              await image.decode();
+              const bitmap = await createImageBitmap(image, { resizeWidth: 8, resizeHeight: 8 });
+              const canvas = document.createElement('canvas');
+              canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+              canvas.toDataURL();
+              out.push(`${cross}: clean`);
+            } catch (error) {
+              out.push(`${cross}: ${String(error).slice(0, 80)}`);
+            }
+          }
+          return out.join(' | ');
+        }),
+      );
+    }
 
     // Home con la ciudad ya en la ventana (llega aparte, con Home pintado).
     const home = async (): Promise<void> => {

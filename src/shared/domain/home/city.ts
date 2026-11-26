@@ -83,6 +83,12 @@ export const CITY_BACKDROP_ROW = 3;
 /** El primer `z` de la fila de delante; cada fila hacia atrás, 2000 menos. */
 const FRONT_Z = 3000;
 const ROW_Z_STEP = 2000;
+/**
+ * El zócalo y la cornisa de hormigón de un edificio emulado (px): proporcional
+ * a su alto, nunca menos de 2 ni más de un cuarto del edificio.
+ */
+export const cityConcreteBand = (height: number): number =>
+  Math.max(1, Math.min(Math.floor(height / 4), Math.max(2, Math.round(height * 0.08))));
 /** El `z` más alto de una fila: hasta ahí sube un edificio al señalarlo. */
 export const cityRowTopZ = (row: number): number => FRONT_Z - ROW_Z_STEP * row + ROW_Z_STEP - 1;
 
