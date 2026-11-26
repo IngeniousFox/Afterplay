@@ -359,6 +359,83 @@ describe('biblioteca (solo lectura)', () => {
   });
 });
 
+describe('qué ha terminado (para no destripar nada)', () => {
+  it('terminado, dejado, en curso y solo contenido añadido, sin ambigüedad', () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    const at = (days: number): Date => new Date(fx.ctx.now().getTime() + days * DAY);
+    const finished = seedGame(fx.ctx, { title: 'Invented Finished' });
+    const base = seedPlaythrough(fx.ctx, { gameId: finished });
+    seedStateEvent(fx.ctx, { playthroughId: base, type: 'started', occurredAt: at(-30) });
+    seedStateEvent(fx.ctx, { playthroughId: base, type: 'completed', occurredAt: at(-20) });
+    // Luego lo volvió a empezar: sigue habiéndolo terminado una vez.
+    seedStateEvent(fx.ctx, { playthroughId: base, type: 'started', occurredAt: at(-5) });
+
+    const dropped = seedGame(fx.ctx, { title: 'Invented Dropped' });
+    const droppedRun = seedPlaythrough(fx.ctx, { gameId: dropped });
+    seedStateEvent(fx.ctx, { playthroughId: droppedRun, type: 'started', occurredAt: at(-30) });
+    seedStateEvent(fx.ctx, { playthroughId: droppedRun, type: 'dropped', occurredAt: at(-25) });
+
+    const dlcOnly = seedGame(fx.ctx, { title: 'Invented Expansion Run' });
+    const dlcRun = seedPlaythrough(fx.ctx, { gameId: dlcOnly, extraContent: true });
+    seedStateEvent(fx.ctx, { playthroughId: dlcRun, type: 'started', occurredAt: at(-12) });
+    seedStateEvent(fx.ctx, { playthroughId: dlcRun, type: 'completed', occurredAt: at(-10) });
+
+    const playing = seedGame(fx.ctx, { title: 'Invented Playing' });
+    const playingRun = seedPlaythrough(fx.ctx, { gameId: playing });
+    seedStateEvent(fx.ctx, { playthroughId: playingRun, type: 'started', occurredAt: at(-2) });
+
+    type Completion = {
+      completion: { finishedBaseGameAtLeastOnce: boolean; finishedAnExtraContentRun: boolean };
+      playthroughs: { finished: boolean; extraContentOnly: boolean; outcome: string }[];
+    };
+    const game = (gameId: string): Completion => ok('get_game', { gameId }) as Completion;
+
+    assert.deepEqual(game(finished).completion, {
+      finishedBaseGameAtLeastOnce: true,
+      finishedAnExtraContentRun: false,
+    });
+    assert.deepEqual(
+      game(finished).playthroughs.map((p) => [p.outcome, p.finished]),
+      [['playing', true]],
+    );
+    assert.deepEqual(game(dropped).completion.finishedBaseGameAtLeastOnce, false);
+    assert.deepEqual(game(dropped).playthroughs[0], {
+      ...game(dropped).playthroughs[0],
+      outcome: 'dropped',
+      finished: false,
+    });
+    assert.deepEqual(game(dlcOnly).completion, {
+      finishedBaseGameAtLeastOnce: false,
+      finishedAnExtraContentRun: true,
+    });
+    assert.equal(game(dlcOnly).playthroughs[0]?.extraContentOnly, true);
+    assert.equal(game(playing).completion.finishedBaseGameAtLeastOnce, false);
+
+    const search = ok('search_library', { sort: 'title' }) as {
+      games: { title: string; finishedAtLeastOnce: boolean }[];
+    };
+    assert.deepEqual(
+      search.games.map((g) => [g.title, g.finishedAtLeastOnce]),
+      [
+        ['Invented Dropped', false],
+        ['Invented Expansion Run', true],
+        ['Invented Finished', true],
+        ['Invented Playing', false],
+      ],
+    );
+  });
+
+  it('las descripciones dicen que DLC y expansiones no se registran', () => {
+    const listing = new Map(COMPANION_TOOLS.map((tool) => [tool.name, tool.description]));
+    assert.match(listing.get('get_game') ?? '', /does NOT track which DLC, expansions/);
+    assert.match(listing.get('get_game') ?? '', /Treat anything not shown as finished as unseen/);
+    assert.match(
+      listing.get('search_library') ?? '',
+      /Dropped, set-down, in-progress and never-played games are not finished/,
+    );
+  });
+});
+
 describe('cuaderno y pronósticos por herramientas', () => {
   it('rewrite_note conserva lo de antes', () => {
     const note = ok('add_note', {

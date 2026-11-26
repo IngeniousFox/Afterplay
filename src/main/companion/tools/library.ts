@@ -39,7 +39,7 @@ const normalise = (text: string): string =>
 export const searchLibrary = defineTool({
   name: 'search_library',
   description:
-    "Search the player's library (games they own or have played; not the Plan). Filter by words in the title, by status and by genre, and sort. Returns at most `limit` games with id, title, status, hours played, last played day, genres and release year, plus how many matched in total. Use the id with get_game for the full picture. Time-to-beat is not a filter here on purpose.",
+    "Search the player's library (games they own or have played; not the Plan). Filter by words in the title, by status and by genre, and sort. Returns at most `limit` games with id, title, status, whether any playthrough was ever finished (finishedAtLeastOnce), hours played, last played day, genres and release year, plus how many matched in total. Dropped, set-down, in-progress and never-played games are not finished. Use the id with get_game for the full picture, including whether the base game itself was finished. Time-to-beat is not a filter here on purpose.",
   input: z
     .object({
       query: z.string().trim().max(100).optional().describe('Words that must appear in the title.'),
@@ -53,6 +53,12 @@ export const searchLibrary = defineTool({
   handler: (ctx, input) => {
     const words = input.query ? normalise(input.query).split(/\s+/).filter(Boolean) : [];
     const genre = input.genre ? normalise(input.genre) : null;
+    // Juegos con algún playthrough terminado alguna vez (aunque luego se volviera a empezar).
+    const finished = new Set(
+      getAllStateEvents(ctx)
+        .filter((event) => event.type === 'completed')
+        .map((event) => event.gameId),
+    );
     const matches = getGames(ctx).filter((game) => {
       if (words.length > 0) {
         const title = normalise(game.title);
@@ -81,6 +87,7 @@ export const searchLibrary = defineTool({
         id: game.id,
         title: game.title,
         status: statusOf(game.currentState),
+        finishedAtLeastOnce: finished.has(game.id),
         hours: round1(game.totalHours),
         lastPlayed: dayOrNull(game.lastPlayedAt),
         genres: (game.genres ?? []).slice(0, 3),
@@ -96,13 +103,20 @@ export const searchLibrary = defineTool({
 export const getGame = defineTool({
   name: 'get_game',
   description:
-    "The full picture of one game in the player's library or Plan, by id (from search_library, recent_activity, plan or finished_games): status, hours, how the sessions spread over evenings and gaps, each playthrough and how it ended, the player's own score (1-5) and notes, platforms, genres, and time-to-beat data if stored (information only, never a reason to pick or skip a game).",
+    "The full picture of one game in the player's library or Plan, by id (from search_library, recent_activity, plan or finished_games): status, hours, how the sessions spread over evenings and gaps, each playthrough and how it ended, the player's own score (1-5) and notes, platforms, genres, and time-to-beat data if stored (information only, never a reason to pick or skip a game). Completion is explicit: each playthrough says whether it was finished and whether it was an extra-content-only run, and `completion` says whether the base game was ever finished. Afterplay does NOT track which DLC, expansions, post-game content or alternative routes and endings the player owns or has played: an extra-content run only says that some added content was played, not which. Treat anything not shown as finished as unseen.",
   input: z.object({ gameId: id }).strict(),
   writes: 'none',
   handler: (ctx, input) => {
     const game = getGameById(ctx, input.gameId);
     if (!game) throw new ToolFailure('not_found', `No game with id ${input.gameId}.`);
     const allSessions = game.iterations.flatMap((it) => it.sessions);
+    // Terminado = hubo un evento «completed» en ese playthrough, aunque luego
+    // se volviera a empezar. Dejado, aparcado o en curso no es terminado.
+    const finishedRuns = new Set(
+      game.stateHistory
+        .filter((event) => event.type === 'completed')
+        .map((event) => event.iterationId),
+    );
     const playthroughs = game.iterations.slice(-8).map((it) => ({
       label: it.label,
       platform: it.playedPlatform,
@@ -112,6 +126,8 @@ export const getGame = defineTool({
       ended: dayOrNull(it.endedAt),
       // Cómo acabó: el estado actual de ese playthrough.
       outcome: statusOf(it.currentState),
+      finished: finishedRuns.has(it.id),
+      extraContentOnly: it.extraContent,
       score: it.rating,
     }));
     const events = game.stateHistory.slice(-10).map((event) => ({
@@ -139,6 +155,14 @@ export const getGame = defineTool({
       criticScore: game.ratingCritics === null ? null : Math.round(game.ratingCritics),
       playerNotes: clip(game.notes, 800),
       planNote: clip(game.planHistory?.note ?? null, 200),
+      completion: {
+        finishedBaseGameAtLeastOnce: game.iterations.some(
+          (it) => !it.extraContent && finishedRuns.has(it.id),
+        ),
+        finishedAnExtraContentRun: game.iterations.some(
+          (it) => it.extraContent && finishedRuns.has(it.id),
+        ),
+      },
       playthroughCount: game.iterations.length,
       playthroughs,
       sessions: summariseEvenings(allSessions),
@@ -209,7 +233,7 @@ export const recentActivity = defineTool({
 export const plan = defineTool({
   name: 'plan',
   description:
-    "What is in the player's Plan (the games they intend to play, which is also Afterplay's wishlist): pinned \"up next\" games first, then the queue. Includes the player's own note on why they planned it and the release date for games not out yet.",
+    "What is in the player's Plan (the games they intend to play, which is also Afterplay's wishlist): pinned \"up next\" games first, then the queue. Includes the player's own note on why they planned it and the release date for games not out yet. A game in the Plan counts as not finished unless get_game shows a finished playthrough.",
   input: z.object({ limit: z.number().int().min(1).max(LIST_MAX).default(LIST_MAX) }).strict(),
   writes: 'none',
   handler: (ctx, input) => {
@@ -247,7 +271,7 @@ export const plan = defineTool({
 export const finishedGames = defineTool({
   name: 'finished_games',
   description:
-    'Games the player finished in a period (from and to are local days, inclusive), newest first, with hours and their score for that playthrough when they gave one.',
+    'Games the player finished in a period (from and to are local days, inclusive), newest first, with hours and their score for that playthrough when they gave one. extraContentOnly marks a run that was only for some added content (which content is not tracked), not the base game.',
   input: z
     .object({
       from: isoDay,
@@ -284,6 +308,8 @@ export const finishedGames = defineTool({
               ? event.occurredAt.getFullYear().toString()
               : dayKey(event.occurredAt),
           playthrough: event.iterationLabel,
+          // Un playthrough solo de contenido añadido no es haber terminado el juego base.
+          extraContentOnly: playthrough?.extraContent ?? false,
           hours: playthrough ? round1(playthrough.hours) : null,
           score: playthrough?.rating ?? null,
         };

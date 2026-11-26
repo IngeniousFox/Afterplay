@@ -49,6 +49,39 @@ describe('system prompt del compañero', () => {
     assert.match(prompt, /Nothing about wishlists/);
   });
 
+  it('sin spoilers de lo que no ha terminado, y lo dejado cuenta como no terminado', () => {
+    assert.match(prompt, /No spoilers/);
+    assert.match(
+      prompt,
+      /plot, endings, twists, late-game mechanics, bosses, secrets or late areas/,
+    );
+    assert.match(
+      prompt,
+      /Dropped, set-down, in-progress, planned and never-played games are not finished/,
+    );
+    assert.match(prompt, /Check the game's state with get_game before you discuss its story/);
+  });
+
+  it('DLC, expansiones y lo que no se sabe se da por no visto', () => {
+    assert.match(prompt, /A finished playthrough covers the base game only/);
+    assert.match(prompt, /DLC, expansions, post-game and other routes or endings stay unseen/);
+    assert.match(prompt, /when you can't tell, assume unseen/);
+  });
+
+  it('notas y calls nunca llevan spoilers', () => {
+    assert.match(prompt, /above all for notes and calls/);
+    assert.match(prompt, /never put a spoiler in them/);
+  });
+
+  it('solo una petición explícita lo levanta, para ese juego y esta charla, sin guardarlo', () => {
+    assert.match(
+      prompt,
+      /Only an explicit request from the player lifts this, for that game and this talk only/,
+    );
+    assert.match(prompt, /confirm in one short line first/);
+    assert.match(prompt, /Don't write the permission into the notebook/);
+  });
+
   it('contesta y escribe las notas en el idioma del jugador', () => {
     assert.match(prompt, /Write notes in the language the player writes in/);
     assert.match(prompt, /Answer in the language the player writes in/);
