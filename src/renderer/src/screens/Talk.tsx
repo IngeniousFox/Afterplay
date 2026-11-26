@@ -170,6 +170,7 @@ export const Talk = (): React.JSX.Element => {
   const subjectRef = useRef<HTMLSpanElement | null>(null);
   const dockFrom = useRef<number | null>(null);
   const boxFrom = useRef<DOMRect | null>(null);
+  const returnFrom = useRef<{ key: string; rect: DOMRect } | null>(null);
   const [now] = useState(() => new Date());
 
   const conversations = useMemo(
@@ -457,6 +458,27 @@ export const Talk = (): React.JSX.Element => {
   // El viaje de la caja elegida: de la mesa a su sitio en la cabecera.
   const pickedKey = picked?.key ?? null;
   useLayoutEffect(() => {
+    // De vuelta: de junto al titular a su huella en la mesa.
+    const back = returnFrom.current;
+    returnFrom.current = null;
+    if (back && !prefersReducedMotion()) {
+      const art = document.querySelector<HTMLElement>(
+        `[data-starter="${CSS.escape(back.key)}"] [data-box-art]`,
+      );
+      const rect = art?.getBoundingClientRect();
+      if (art && rect && rect.width > 0) {
+        art.animate(
+          [
+            {
+              transformOrigin: 'top left',
+              transform: `translate(${back.rect.left - rect.left}px, ${back.rect.top - rect.top}px) scale(${back.rect.width / rect.width})`,
+            },
+            { transformOrigin: 'top left', transform: 'none' },
+          ],
+          { duration: TRAVEL_MS + 40, easing: TRAVEL_EASE },
+        );
+      }
+    }
     const from = boxFrom.current;
     const to = subjectRef.current;
     boxFrom.current = null;
@@ -600,6 +622,18 @@ export const Talk = (): React.JSX.Element => {
   };
 
   const pick = (box: OpeningBox, cover: HTMLElement | null): void => {
+    // Pulsar la huella de la elegida la devuelve a la mesa; su pregunta sale
+    // de la caja de escribir si nadie la tocó.
+    if (box.key === pickedKey) {
+      const subjectBox = subjectRef.current;
+      returnFrom.current =
+        subjectBox && box.kind === 'game'
+          ? { key: box.key, rect: subjectBox.getBoundingClientRect() }
+          : null;
+      setPicked(null);
+      if (draft === box.question) setDraft('');
+      return;
+    }
     // Elegir no manda: la caja pasa a ser el juego de la charla y su pregunta
     // cae en la caja de escribir, con el cursor al final.
     boxFrom.current = box.kind === 'game' && cover ? cover.getBoundingClientRect() : null;
@@ -886,7 +920,7 @@ export const Talk = (): React.JSX.Element => {
             'flex flex-col px-6 lg:px-10',
             opening
               ? 'flex-none pt-2 pb-8 xl:px-[54px]'
-              : 'flex-auto pt-5 pb-4 xl:min-h-0 xl:pt-9 xl:flex-1 xl:overflow-y-auto xl:pb-8 xl:[mask-image:linear-gradient(180deg,transparent,#000_44px,#000_calc(100%-20px),transparent)] xl:[scrollbar-gutter:stable_both-edges]',
+              : 'flex-auto pt-5 pb-4 xl:min-h-0 xl:pt-6 xl:flex-1 xl:overflow-y-auto xl:pb-8 xl:[mask-image:linear-gradient(180deg,transparent,#000_16px,#000_calc(100%-16px),transparent)] xl:[scrollbar-gutter:stable_both-edges]',
           )}
         >
           <div ref={columnRef} className={threadColumn}>

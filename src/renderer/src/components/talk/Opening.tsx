@@ -23,8 +23,8 @@ import { StampMark } from './Stub';
 const BOX_TILTS = ['-rotate-[1.5deg]', 'rotate-[1.2deg]', '-rotate-[0.7deg]', 'rotate-[1.6deg]'];
 
 // El ancho sale del sitio que hay (la fila es un contenedor): cuatro caben a
-// 1280 px y crecen hasta 190 px en una ventana grande.
-const boxWidth = 'w-[clamp(112px,21cqw,190px)]';
+// 1280 px, crecen hasta 190 px y, desde 1800 px, hasta 230 px.
+const boxWidth = 'w-[clamp(112px,21cqw,190px)] min-[1800px]:w-[clamp(112px,21cqw,230px)]';
 
 export const OpeningHead = ({
   mode,
@@ -162,13 +162,13 @@ export const OpeningBoxes = forwardRef<
           data-follow-up={box.kind === 'game' && box.wrongCall ? box.wrongCall.id : undefined}
           aria-pressed={picked}
           onClick={(event) =>
-            onPick(box, event.currentTarget.querySelector<HTMLElement>('[data-box-cover]'))
+            onPick(box, event.currentTarget.querySelector<HTMLElement>('[data-box-art]'))
           }
           style={{
             animationDelay: leaving ? `${index * 40}ms` : entered ? undefined : `${index * 60}ms`,
           }}
           className={cn(
-            'group/box flex w-[clamp(112px,21cqw,190px)] flex-col items-start gap-3 rounded-md border-0 bg-transparent p-0 text-left',
+            'group/box flex w-[clamp(112px,21cqw,190px)] min-[1800px]:w-[clamp(112px,21cqw,230px)] flex-col items-start gap-3 rounded-md border-0 bg-transparent p-0 text-left',
             focusRing,
             'focus-visible:outline-offset-8',
             !entered &&
@@ -181,35 +181,51 @@ export const OpeningBoxes = forwardRef<
           <span
             data-box-cover
             className={cn(
-              'relative block transition-[translate,rotate] duration-220 ease-out group-hover/box:-translate-y-2 group-hover/box:rotate-0 group-focus-visible/box:-translate-y-2 group-focus-visible/box:rotate-0 motion-reduce:transition-none',
+              'relative block transition-[translate,rotate] duration-220 ease-out motion-reduce:transition-none',
               BOX_TILTS[index % BOX_TILTS.length],
-              // Ya viajó a la cabecera: queda su sitio, vacío.
-              picked && 'opacity-0',
+              !picked &&
+                'group-hover/box:-translate-y-2 group-hover/box:rotate-0 group-focus-visible/box:-translate-y-2 group-focus-visible/box:rotate-0',
             )}
           >
             {/* La sombra de contacto con la mesa. */}
-            <span
-              aria-hidden
-              className="absolute inset-x-1 -bottom-2 h-5 rounded-[50%] bg-black/70 blur-[8px] transition-[opacity,scale] duration-220 ease-out group-hover/box:scale-x-90 group-hover/box:opacity-60"
-            />
-            {box.kind === 'game' ? (
-              <TiltCover className="rounded-[2px_4px_4px_2px]">
-                <GameBox
-                  gameId={box.gameId}
-                  title={box.gameTitle}
-                  print="md"
-                  className={cn(
-                    boxWidth,
-                    'transition-[filter] duration-220 ease-out group-hover/box:brightness-110 group-focus-visible/box:brightness-110',
-                  )}
-                >
-                  <TiltGlare />
-                </GameBox>
-              </TiltCover>
-            ) : (
-              <NotebookObject count={box.noteCount} />
+            {!picked && (
+              <span
+                aria-hidden
+                className="absolute inset-x-1 -bottom-2 h-5 rounded-[50%] bg-black/70 blur-[8px] transition-[opacity,scale] duration-220 ease-out group-hover/box:scale-x-90 group-hover/box:opacity-60"
+              />
             )}
-            {box.kind === 'game' && box.wrongCall && <ClippedStub call={box.wrongCall} />}
+            {/* Ya viajó junto al titular: en la mesa queda su huella, y
+                pulsarla la devuelve a su sitio. */}
+            {picked && (
+              <span
+                data-box-footprint
+                className="absolute inset-0 flex items-center justify-center rounded-[3px] border border-dashed border-bone/22 bg-black/18 shadow-[inset_0_3px_14px_rgb(0_0_0/0.55)] transition-[border-color,background-color] duration-150 ease-out group-hover/box:border-bone/40 group-hover/box:bg-black/10 group-focus-visible/box:border-phosphor/60"
+              >
+                <span className="px-2 text-center text-small font-semibold text-dust opacity-0 transition-opacity duration-150 ease-out group-hover/box:opacity-100 group-focus-visible/box:opacity-100">
+                  Put it back
+                </span>
+              </span>
+            )}
+            <span data-box-art className={cn('block', picked && 'invisible')}>
+              {box.kind === 'game' ? (
+                <TiltCover className="rounded-[2px_4px_4px_2px]">
+                  <GameBox
+                    gameId={box.gameId}
+                    title={box.gameTitle}
+                    print="md"
+                    className={cn(
+                      boxWidth,
+                      'transition-[filter] duration-220 ease-out group-hover/box:brightness-110 group-focus-visible/box:brightness-110',
+                    )}
+                  >
+                    <TiltGlare />
+                  </GameBox>
+                </TiltCover>
+              ) : (
+                <NotebookObject count={box.noteCount} />
+              )}
+              {box.kind === 'game' && box.wrongCall && <ClippedStub call={box.wrongCall} />}
+            </span>
           </span>
           <span
             className={cn(

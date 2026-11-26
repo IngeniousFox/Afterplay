@@ -303,10 +303,11 @@ export const Answer = ({
       className={cn('group/answer flex w-full flex-col gap-4', fresh && enterClass)}
     >
       {liveMode ? (
-        // La frase y «Looked at…» comparten sitio: una se funde en la otra.
-        // Las carátulas, a su izquierda, tienen su alto reservado desde el
-        // principio: lo que llega no empuja el hilo. Sin nada mirado, la fila
-        // se recoge con suavidad al empezar a escribir.
+        // Arriba, a todo el ancho, la frase de lo que hace (y luego, en su
+        // mismo sitio, «Looked at…»); debajo, las carátulas que salen de la
+        // estantería. Los dos altos están reservados desde el principio: lo que
+        // llega no empuja el hilo ni cambia nada de sitio al empezar a
+        // escribir. Sin nada mirado, la fila se recoge con suavidad.
         <div
           className={cn(
             'grid transition-[grid-template-rows,margin,opacity] duration-220 ease-out motion-reduce:transition-none',
@@ -315,11 +316,8 @@ export const Answer = ({
               : 'grid-rows-[1fr]',
           )}
         >
-          <div className="flex min-h-0 items-center gap-3.5 overflow-hidden">
-            <div className="flex min-h-12 items-center">
-              <LookedCovers games={games} animate />
-            </div>
-            <div className="grid min-w-0 flex-1 *:col-start-1 *:row-start-1">
+          <div className="flex min-h-0 flex-col gap-2.5 overflow-hidden">
+            <div className="grid min-h-9 min-w-0 content-start *:col-start-1 *:row-start-1">
               {phase !== 'settled' && <Activity phrase={phrase} fading={phase !== 'waiting'} />}
               {phase !== 'waiting' && looked && (
                 <div className="transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none">
@@ -327,15 +325,27 @@ export const Answer = ({
                 </div>
               )}
             </div>
+            {/* Sin ningún juego mirado, el hueco de las carátulas se recoge
+                al empezar a escribir (creciendo, no de golpe). */}
+            <div
+              className={cn(
+                'grid transition-[grid-template-rows] duration-220 ease-out motion-reduce:transition-none',
+                phase !== 'waiting' && games.length === 0 ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
+              )}
+            >
+              <div className="flex min-h-0 items-end overflow-hidden">
+                <div className="flex min-h-12 items-end">
+                  <LookedCovers games={games} animate />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       ) : (
         (looked || games.length > 0) && (
-          <div className="flex items-center gap-3.5">
+          <div className="flex flex-col gap-2.5">
+            <LookedAt summaries={summaries} />
             <LookedCovers games={games} animate={false} />
-            <div className="min-w-0 flex-1">
-              <LookedAt summaries={summaries} />
-            </div>
           </div>
         )
       )}

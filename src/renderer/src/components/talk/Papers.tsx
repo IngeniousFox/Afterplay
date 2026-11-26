@@ -47,9 +47,6 @@ const Pad = ({
           <h2 className="m-0 font-display text-[30px] leading-[30px] font-extrabold text-ink">
             Its notebook
           </h2>
-          {count > 0 && (
-            <span className="text-small font-semibold text-ink-soft">{entries(count)}</span>
-          )}
         </div>
         {children}
         <Link

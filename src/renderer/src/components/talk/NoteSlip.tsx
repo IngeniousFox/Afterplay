@@ -127,7 +127,7 @@ export const NoteSlip = ({
           {before} <s>“{note.previousText}”</s>
         </p>
       )}
-      {confirmedToday && variant !== 'rail' && (
+      {confirmedToday && acts && (
         <p className="m-0 text-micro font-semibold text-[#5b4a2c]">Confirmed today.</p>
       )}
 

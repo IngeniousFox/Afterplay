@@ -5,7 +5,7 @@ import { test, type Page } from '@playwright/test';
 import { giveCovers } from '../covers';
 import { launchAfterplay, type LaunchedApp } from '../fixtures';
 import type { SandboxOptions } from '../sandbox';
-import { COVERED_TITLES, RICH_TURN, TALK_TURN, talkOptions } from '../talkFixture';
+import { COVERED_TITLES, RICH_TURN, TALK_TURN, USED_TURN, talkOptions } from '../talkFixture';
 
 // CAPTURAS DEL COMPAÑERO TALK (fases 3 y 4, «el escritorio bajo la lámpara»).
 // No es un test: recorre la apertura con cajas y sin biblioteca, una charla de
@@ -165,6 +165,49 @@ test('Talk: capturas', async () => {
         await shot(full.window, `notebook-${size.name}`);
       } finally {
         await close(full);
+      }
+    }
+
+    // Una respuesta que usó notas que ya estaban: metidas en el bloc, a la derecha.
+    if (scene('used')) {
+      const used = await open(
+        talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [USED_TURN] } }),
+      );
+      try {
+        await resize(used, size.width, size.height);
+        await go(used.window, '/talk');
+        await say(used.window, 'Would I enjoy going back to Invented Kiln?');
+        await settled(used.window);
+        await used.window.locator('[data-used-notes] [data-note-slip]').first().waitFor();
+        await shot(used.window, `talk-used-notes-${size.name}`);
+      } finally {
+        await close(used);
+      }
+    }
+
+    // A media respuesta, con «Stop»: las carátulas ya fuera y el texto escribiéndose.
+    if (scene('stop')) {
+      const slowText = [
+        ...RICH_TURN.filter((step) => !('text' in step)),
+        {
+          text: 'You played it three evenings running and came back each time. '.repeat(6),
+          chunk: 4,
+          every: 90,
+        },
+      ];
+      const stop = await open(
+        talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [slowText] } }),
+      );
+      try {
+        await resize(stop, size.width, size.height);
+        await go(stop.window, '/talk');
+        await say(stop.window, 'Will I finish Invented Lantern this time?');
+        await stop.window.locator('[data-answer] [data-answer-text]').waitFor({ timeout: 20_000 });
+        await stop.window.waitForTimeout(900);
+        await stop.window.mouse.move(2, 2);
+        await stop.window.screenshot({ path: join(OUT, `talk-stop-${size.name}.png`) });
+      } finally {
+        await close(stop);
       }
     }
 

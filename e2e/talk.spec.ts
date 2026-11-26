@@ -1,7 +1,7 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
-import { RHYTHM_SCRIPTS, RICH_TURN, TALK_TURN, talkOptions } from './talkFixture';
+import { RHYTHM_SCRIPTS, RICH_TURN, TALK_TURN, USED_TURN, talkOptions } from './talkFixture';
 import { rhythmStats, startRhythm, stopRhythm, type RhythmSample } from './talkRhythm';
 
 // EL COMPAÑERO TALK DE PUNTA A PUNTA (fase 3), con el motor CON GUION de e2e
@@ -801,6 +801,16 @@ test.describe('el escritorio: la apertura', () => {
     await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
     await expect(window.locator('[data-talk-row]')).toHaveCount(0);
 
+    // Pulsar su huella la devuelve y quita su pregunta (no tocada).
+    await boxes.nth(0).locator('[data-box-footprint]').click();
+    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await expect(composer(window)).toHaveValue('');
+    await expect(
+      window.getByRole('heading', { name: 'Which one are we talking about?' }),
+    ).toBeVisible();
+    await boxes.nth(0).click();
+    await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
+
     // Otra la cambia; con Enter también se coge.
     await boxes.nth(2).focus();
     await window.keyboard.press('Enter');
@@ -896,6 +906,23 @@ test.describe('el escritorio: una respuesta', () => {
     await expect(
       window.getByRole('complementary', { name: 'Notebook and calls' }).locator('[data-note-slip]'),
     ).toHaveCount(0);
+  });
+});
+
+test.describe('el escritorio: los papeles', () => {
+  test('las notas que usó van metidas en el bloc, con sus acciones', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [USED_TURN] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Would I enjoy going back to Invented Kiln?');
+    await answered(window);
+    const pad = window.locator('[data-notebook-pad]');
+    await expect(pad.locator('[data-used-notes] [data-note-slip]')).toHaveCount(2);
+    await expect(pad.getByRole('button', { name: 'Not anymore' })).toHaveCount(2);
+    await expect(pad).toContainText('Confirmed today.');
+    await expect(pad.getByRole('link', { name: 'Open the notebook, 2 entries' })).toBeVisible();
+    await expect(window.locator('[data-answer] [data-note-slip]')).toHaveCount(0);
   });
 });
 

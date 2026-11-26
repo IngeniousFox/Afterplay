@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -64,6 +64,7 @@ const SearchResults = ({
   onLeaveTop: () => void;
 }): React.JSX.Element => {
   const listRef = useRef<HTMLUListElement | null>(null);
+  const { conversationId = null } = useParams();
   const move = (event: React.KeyboardEvent, step: number): void => {
     const links = [
       ...(listRef.current?.querySelectorAll<HTMLElement>('[data-search-result]') ?? []),
@@ -97,8 +98,11 @@ const SearchResults = ({
             <Link
               to={to}
               data-search-result={conversation.id}
+              aria-current={conversation.id === conversationId ? 'page' : undefined}
               className={cn(
-                'flex flex-col gap-1 rounded-md px-3 py-2.5 hover:bg-bone/5',
+                // Como las filas: encima se aclara; la charla abierta, en la luz.
+                'flex flex-col gap-1 rounded-md px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-bone/7',
+                'aria-[current=page]:bg-phosphor/8',
                 focusRingInset,
               )}
             >

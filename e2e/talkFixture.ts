@@ -1,4 +1,4 @@
-import { addNote, recordCall } from '../src/main/db/v2/queries/companion';
+import { addNote, listNotes, recordCall } from '../src/main/db/v2/queries/companion';
 import type { SandboxOptions, SeedGame } from './sandbox';
 
 // La biblioteca, el cuaderno y el guion del motor de e2e del compañero Talk
@@ -177,6 +177,26 @@ export const RICH_TURN = [
   },
 ];
 
+/**
+ * Una respuesta que se apoya en notas que ya estaban (con el cuaderno
+ * sembrado): las usa y las confirma, así que van a los papeles de la derecha.
+ */
+export const USED_TURN = [
+  { model: 'claude-opus-5-5' },
+  { tool: 'search_library', input: { query: 'kiln' } },
+  { tool: 'list_notes', input: {} },
+  {
+    tool: 'confirm_note',
+    input: { noteId: '{{note:Likes small places you can learn by heart.}}' },
+  },
+  { tool: 'confirm_note', input: { noteId: '{{note:Slow openings lose you.}}' } },
+  {
+    text: 'Invented Kiln is a small place you learnt by heart, and its opening is quick. Both of those are things you have told me before, so I would expect you to enjoy going back.',
+    chunk: 14,
+    every: 30,
+  },
+];
+
 // ── Cadencias de verdad, para el ritmo de un turno ──────────────────────────
 //
 // Lo que se ha visto con los motores de verdad, imitado con el guion: todo de
@@ -284,10 +304,6 @@ export const talkOptions = (options: {
     },
     files,
     afterSeed: (ctx, gameIds) => {
-      files['talk-e2e.json'] = files['talk-e2e.json'].replace(
-        /\{\{game:([^}]+)\}\}/g,
-        (_, title: string) => gameIds.get(title) ?? '',
-      );
       const emberId = gameIds.get('Invented Ember');
       if (options.wrongCall && emberId) {
         // El pronóstico se hizo antes de jugarlo: su fecha es la de entonces.
@@ -297,6 +313,14 @@ export const talkOptions = (options: {
         );
       }
       seedNotebookFor(options.seedNotebook)?.(ctx, gameIds);
+      // Ya sembrado todo: los juegos y las notas que nombra el guion, por su id.
+      const notes = listNotes(ctx);
+      files['talk-e2e.json'] = files['talk-e2e.json']
+        .replace(/\{\{game:([^}]+)\}\}/g, (_, title: string) => gameIds.get(title) ?? '')
+        .replace(
+          /\{\{note:([^}]+)\}\}/g,
+          (_, text: string) => notes.find((note) => note.text === text)?.id ?? '',
+        );
     },
   };
 };

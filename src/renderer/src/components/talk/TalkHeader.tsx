@@ -70,13 +70,15 @@ export const TalkHeader = ({
                 setMode('idle');
               }}
               onCancel={() => setMode('idle')}
-              className="h-11 w-full max-w-[560px] font-display text-[28px] font-bold"
+              className="h-10 w-full max-w-[560px] font-display text-[22px] font-bold"
             />
           ) : (
             <>
               <h1
                 className={cn(
-                  'm-0 min-w-0 font-display text-[30px] leading-[32px] font-bold text-balance text-bone [overflow-wrap:anywhere]',
+                  // Callado: suele repetir el primer mensaje, que va justo debajo. Se
+                  // aclara al pasar o con el foco en el lápiz (se puede renombrar).
+                  'm-0 min-w-0 font-display text-[23px] leading-[28px] font-bold text-balance text-soft [overflow-wrap:anywhere] transition-colors duration-150 ease-out group-focus-within/title:text-bone group-hover/title:text-bone',
                   onRename && 'cursor-text',
                 )}
                 onClick={onRename ? () => setMode('rename') : undefined}
