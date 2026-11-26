@@ -14,7 +14,27 @@ import type { CityPick } from './City';
 // ciudad (City) cuando además el renderer está ocioso. Nada de eso cuenta en
 // el arranque.
 
-const WindowSky = lazy(() => import('./WindowSky'));
+const loadSky = (): Promise<typeof import('./WindowSky')> => import('./WindowSky');
+const WindowSky = lazy(loadSky);
+
+/**
+ * Con una ciudad guardada (la clave es la de cityModelStore.ts), el cielo, la
+ * ciudad, su modelo y lo guardado de sus carátulas se piden en cuanto carga
+ * la app, a la vez, en vez de esperar a que Home se pinte. Los trozos siguen
+ * siendo aparte: aquí solo está el aviso.
+ */
+const warmCity = (): void => {
+  try {
+    if (!localStorage.getItem('afterplay-city-model')) return;
+  } catch {
+    return;
+  }
+  void loadSky();
+  void import('./City');
+  void import('./cityModelStore').then((store) => store.readCityModel());
+  void import('./cityCovers').then((covers) => covers.restoreCoverThumbs());
+};
+warmCity();
 
 /** Del alféizar al horizonte (px), con la ventana a su alto de diseño (392). */
 const HORIZON = 178;
