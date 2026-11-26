@@ -86,8 +86,13 @@ test.describe('una conversación', () => {
     await expect(answer.locator('[data-looked-at]')).toHaveText(
       'Searched the library for "lantern" and read the notebook.',
     );
-    await expect(answer.getByRole('heading', { name: 'You will finish this one.' })).toBeVisible();
-    await expect(answer.getByText('You will like it: Invented Lantern')).toBeVisible();
+    // El veredicto: el juego en pequeño, un titular corto y la frase debajo.
+    const verdict = answer.locator('[data-verdict]');
+    await expect(verdict.getByRole('heading', { name: "You'll like this one." })).toBeVisible();
+    await expect(verdict).toContainText('Invented Lantern');
+    await expect(verdict.locator('[data-verdict-statement]')).toHaveText(
+      'You will finish this one.',
+    );
     await expect(
       answer.getByText('I wrote down that short evenings keep you coming back.'),
     ).toBeVisible();
@@ -253,7 +258,9 @@ test.describe('desde un juego', () => {
       window.getByRole('heading', { name: 'Talk about Invented Lantern' }),
     ).toBeVisible();
     await say(window, 'Should I keep going?');
-    await expect(window.getByRole('heading', { name: 'You will finish this one.' })).toBeVisible();
+    await expect(window.locator('[data-verdict-statement]').last()).toHaveText(
+      'You will finish this one.',
+    );
 
     // La caja, en Home.
     await go(window, '/home');

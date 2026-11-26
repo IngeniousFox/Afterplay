@@ -10,6 +10,7 @@ import { callsOf, notesOf } from '../refs';
 import { reduceLive } from '../useLiveTurns';
 import {
   ERROR_ACTION_LABELS,
+  VERDICT_HEADLINES,
   callOutcome,
   errorCopy,
   longDay,
@@ -85,6 +86,19 @@ describe('palabras del compañero', () => {
       },
     );
     assert.equal(callOutcome(call(), NOW).tone, 'open');
+  });
+
+  it('el titular del veredicto: corto, uno por postura, sin el juego ni la frase', () => {
+    assert.deepEqual(VERDICT_HEADLINES, {
+      will_like: "You'll like this one.",
+      wont_like: 'Probably not for you.',
+      unsure: 'Could go either way.',
+    });
+    // Letra grande en una línea a 1000 px: unos 22 caracteres como mucho.
+    for (const headline of Object.values(VERDICT_HEADLINES)) {
+      assert.ok(headline.length <= 22, headline);
+    }
+    assert.equal(new Set(Object.values(VERDICT_HEADLINES)).size, 3);
   });
 
   it('lo que miró, en una frase, sin repetir y con tope', () => {

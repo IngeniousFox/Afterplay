@@ -91,10 +91,15 @@ export function callOutcome(
 }
 
 /** El sentido de un pronóstico, corto. */
-export const STANCE_WORDS: Record<NotebookCall['stance'], string> = {
-  will_like: 'You will like it',
-  wont_like: "You won't like it",
-  unsure: 'Could go either way',
+/**
+ * El titular del veredicto grande de una respuesta: la postura en palabras
+ * fijas y cortas, que caben en una línea de letra grande incluso a 1000 px.
+ * La frase del pronóstico va debajo, a tamaño de entradilla.
+ */
+export const VERDICT_HEADLINES: Record<NotebookCall['stance'], string> = {
+  will_like: "You'll like this one.",
+  wont_like: 'Probably not for you.',
+  unsure: 'Could go either way.',
 };
 
 const lowerFirst = (text: string): string =>

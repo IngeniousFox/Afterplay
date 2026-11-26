@@ -187,7 +187,7 @@ export const listCallsTool = defineTool({
 export const recordCallTool = defineTool({
   name: 'record_call',
   description:
-    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Use gameId when the game is in the library (or Plan); otherwise give its title and, if you know it, an external id like "igdb:1234" or "steam:5678". The statement is your one line, as you said it.',
+    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Use gameId when the game is in the library (or Plan); otherwise give its title and, if you know it, an external id like "igdb:1234" or "steam:5678". The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
   input: z
     .object({
       gameId: id.optional(),
