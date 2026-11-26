@@ -8,6 +8,11 @@ export type PendingMessage = {
   readonly text: string;
   /** Mensajes de la persona guardados en esa conversación al mandarlo. */
   readonly savedUserCount: number;
+  /**
+   * El turno en vivo que esa conversación tenía al mandarlo (el anterior), o
+   * null: mientras siga siendo ese, el nuevo aún no ha empezado.
+   */
+  readonly turnBefore: string | null;
 };
 
 /** La clave de una charla nueva, que aún no tiene id. */

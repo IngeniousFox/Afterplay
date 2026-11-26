@@ -147,14 +147,33 @@ export function presentTense(summary: string): string {
   return verb ? [verb, ...rest].join(' ') : summary;
 }
 
+/** Lo que se sabe del turno mientras aún no escribe. */
+export type ActivityState = {
+  /** El motor que contesta: el del turno si ya empezó, si no el del ajuste. */
+  readonly engine: 'api-key' | 'local-claude' | null;
+  /** Si el motor ya dijo algo (su modelo) o el turno ya empezó en el main. */
+  readonly modelKnown: boolean;
+  /** El resumen de la última herramienta, si hubo. */
+  readonly lastTool: string | null;
+};
+
 /**
- * Lo que está haciendo mientras aún no escribe: «Thinking…» o lo que ha ido
- * mirando, en presente y sin punto final («Searching the library and looking
- * at Invented Kiln…»). Cuando llega el texto pasa a `lookedAtLine`.
+ * Lo que está haciendo AHORA mientras aún no escribe, en una frase corta:
+ * arrancando, pensando o el paso en curso en presente («Searching the
+ * library…»). Las del cuaderno se dicen como lo que son. Cuando llega el
+ * texto pasa a `lookedAtLine`.
  */
-export function activityLine(summaries: readonly string[], max = 6): string {
-  const sentence = joinSummaries(summaries.map(presentTense), max);
-  return sentence ? `${sentence}…` : 'Thinking…';
+export function activityPhrase(state: ActivityState): string {
+  if (state.lastTool) {
+    const tool = state.lastTool.replace(/ \(failed\)$/, '');
+    if (/^(Wrote|Rewrote) a note$/.test(tool)) return 'Writing a note…';
+    if (/^Recorded a call\b/.test(tool)) return 'Writing down its call…';
+    return `${presentTense(tool)}…`;
+  }
+  if (state.modelKnown) return 'Thinking…';
+  if (state.engine === 'local-claude') return 'Starting Claude Code on this PC…';
+  if (state.engine === 'api-key') return 'Reaching Claude…';
+  return 'Thinking…';
 }
 
 /** El nombre de un modelo para la persona: «Claude Opus 5.5»; uno desconocido, tal cual. */

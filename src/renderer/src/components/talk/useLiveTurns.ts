@@ -1,5 +1,10 @@
 import { useCallback, useState } from 'react';
-import type { TalkErrorReason, TalkEvent, TalkRefAction } from '../../../../shared/companion';
+import type {
+  TalkEngine,
+  TalkErrorReason,
+  TalkEvent,
+  TalkRefAction,
+} from '../../../../shared/companion';
 import { useTalkEvents } from '../../hooks/talk';
 
 // EL TURNO EN VIVO (fase 3): lo que va llegando por `talk:event` mientras el
@@ -15,8 +20,16 @@ export type LiveTurn = {
   text: string;
   tools: { summary: string; ok: boolean }[];
   refs: LiveRef[];
+  /** El motor del turno (lo dice `started`). */
+  engine: TalkEngine | null;
   /** El modelo que contesta, en cuanto el motor lo dice. */
   model: string | null;
+  /**
+   * Cuántas referencias (notas, pronósticos) había al llegar el primer texto:
+   * las de antes son el titular; las de después llegan tarde y esperan a que
+   * el texto acabe de escribirse. Null mientras no hay texto.
+   */
+  refsBeforeText: number | null;
   status: 'running' | 'done' | 'cancelled' | 'error';
   messageId: string | null;
   error: { reason: TalkErrorReason; message: string } | null;
@@ -30,7 +43,9 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
       text: '',
       tools: [],
       refs: [],
+      engine: event.engine,
       model: null,
+      refsBeforeText: null,
       status: 'running',
       messageId: null,
       error: null,
@@ -45,7 +60,9 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
           text: '',
           tools: [],
           refs: [],
+          engine: null,
           model: null,
+          refsBeforeText: null,
           status: 'running' as const,
           messageId: null,
           error: null,
@@ -56,7 +73,11 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
     case 'model':
       return { ...turn, model: event.model };
     case 'text':
-      return { ...turn, text: turn.text + event.delta };
+      return {
+        ...turn,
+        text: turn.text + event.delta,
+        refsBeforeText: turn.refsBeforeText ?? turn.refs.length,
+      };
     case 'tool':
       return { ...turn, tools: [...turn.tools, { summary: event.summary, ok: event.ok }] };
     case 'note':

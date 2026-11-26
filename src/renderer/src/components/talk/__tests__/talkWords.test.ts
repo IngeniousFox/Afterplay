@@ -212,5 +212,18 @@ describe('lo que tocó una respuesta', () => {
     assert.equal(turn?.status, 'done');
     assert.equal(turn?.messageId, 'm1');
     assert.deepEqual(turn?.refs, [{ kind: 'note', id: 'n', action: 'added' }]);
+    assert.equal(turn?.engine, 'api-key');
+    assert.equal(turn?.refsBeforeText, 0, 'la nota llegó después del primer texto');
+  });
+
+  it('las referencias de antes del primer texto son el titular', () => {
+    const base = { conversationId: 'c', turnId: 't1' };
+    let turn = reduceLive(undefined, { ...base, type: 'started', engine: 'local-claude' });
+    turn = reduceLive(turn, { ...base, type: 'call', kind: 'recorded', callId: 'k' });
+    assert.equal(turn?.refsBeforeText, null);
+    turn = reduceLive(turn, { ...base, type: 'text', delta: 'Yes' });
+    turn = reduceLive(turn, { ...base, type: 'note', kind: 'added', noteId: 'n' });
+    turn = reduceLive(turn, { ...base, type: 'text', delta: ', it is.' });
+    assert.equal(turn?.refsBeforeText, 1);
   });
 });

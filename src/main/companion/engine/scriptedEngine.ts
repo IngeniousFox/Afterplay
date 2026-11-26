@@ -18,8 +18,14 @@ import {
 // el fichero de guion presente: en una instalación normal no hay forma de
 // llegar aquí.
 
+// Para imitar cadencias de verdad: `text` llega en trozos de `chunk` letras
+// cada `every` ms (12 y 25 por defecto); `burst` llega entero de una vez, en
+// trozos de 15 sin espera, como el final de un turno con herramientas;
+// `model` dice el modelo, como la línea init de Claude Code.
 export type ScriptStep =
-  | { readonly text: string }
+  | { readonly text: string; readonly chunk?: number; readonly every?: number }
+  | { readonly burst: string }
+  | { readonly model: string }
   | { readonly tool: string; readonly input?: Record<string, unknown> }
   | { readonly wait: number }
   | { readonly hang: true }
@@ -84,12 +90,20 @@ export function createScriptedEngine(
       for (const step of steps) {
         if (input.signal.aborted) throw new TurnCancelled(text.trim());
         if ('text' in step) {
-          for (const piece of step.text.match(/[\s\S]{1,12}/g) ?? []) {
-            await sleep(25, input.signal);
+          const size = Math.max(1, step.chunk ?? 12);
+          for (const piece of step.text.match(new RegExp(`[\\s\\S]{1,${size}}`, 'g')) ?? []) {
+            await sleep(step.every ?? 25, input.signal);
             if (input.signal.aborted) throw new TurnCancelled(text.trim());
             text += piece;
             input.emit({ type: 'text', delta: piece });
           }
+        } else if ('burst' in step) {
+          for (const piece of step.burst.match(/[\s\S]{1,15}/g) ?? []) {
+            text += piece;
+            input.emit({ type: 'text', delta: piece });
+          }
+        } else if ('model' in step) {
+          input.emit({ type: 'model', model: step.model });
         } else if ('tool' in step) {
           const outcome = runCompanionTool(ctx(), step.tool, step.input ?? {});
           recorder.record(
