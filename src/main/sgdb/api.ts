@@ -1,4 +1,5 @@
 import { getSgdbClient } from './client';
+import { describeSgdbError, isSgdbNotFound } from './errors';
 import { findBestMatch } from './match';
 import { sgdbImageResponseSchema, sgdbSearchResponseSchema } from './schemas';
 import type { GetSgdbImagesInput, SgdbImageCandidate, SgdbImages } from './types';
@@ -64,9 +65,15 @@ export const sgdbSearchBySteamAppId = async (steamAppId: number): Promise<number
     const id = (game as { id?: number } | null)?.id;
     return typeof id === 'number' ? id : null;
   } catch (error) {
-    // Lanza con "Game not found" cuando no lo tiene — no es un fallo que
-    // merezca ruido de error, es una respuesta.
-    console.warn(`[sgdb] sin ficha para el appid ${steamAppId}:`, error);
+    // Lanza con "Game not found" (404) cuando no lo tiene — no es un fallo
+    // que merezca ruido de error, es una respuesta: una línea informativa y
+    // ya. Lo demás (timeout, 5xx, 401) sí avisa, con texto seguro: el error
+    // crudo lleva la clave en sus cabeceras (ver sgdb/errors.ts).
+    if (isSgdbNotFound(error)) {
+      console.log(`[sgdb] sin ficha para el appid ${steamAppId}`);
+    } else {
+      console.warn(`[sgdb] fallo buscando el appid ${steamAppId}: ${describeSgdbError(error)}`);
+    }
     return null;
   }
 };
@@ -97,7 +104,9 @@ export const resolveSgdbId = async (game: {
   try {
     return await sgdbSearch(game.title, game.releaseYear);
   } catch (error) {
-    console.warn(`[sgdb] no se pudo resolver el id de "${game.title}":`, error);
+    console.warn(
+      `[sgdb] no se pudo resolver el id de "${game.title}": ${describeSgdbError(error)}`,
+    );
     return null;
   }
 };
@@ -123,7 +132,14 @@ const safeImageCall = async (call: () => Promise<unknown>): Promise<SgdbImageCan
     const raw = await withSgdbTimeout(call());
     return sgdbImageResponseSchema.parse(raw).map(toCandidate);
   } catch (error) {
-    console.error('[sgdb] fallo pidiendo imagenes, devuelvo lista vacia:', error);
+    // Mismo reparto que con el appid: el 404 es "no hay de este tipo".
+    if (isSgdbNotFound(error)) {
+      console.log('[sgdb] sin imagenes de este tipo, devuelvo lista vacia');
+    } else {
+      console.error(
+        `[sgdb] fallo pidiendo imagenes, devuelvo lista vacia: ${describeSgdbError(error)}`,
+      );
+    }
     return [];
   }
 };
