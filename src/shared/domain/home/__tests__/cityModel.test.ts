@@ -10,17 +10,21 @@
 // sintéticos.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { City, CityBuilding } from '../city';
+import { layoutCity, type City, type CityBuilding } from '../city';
 import {
   CITY_MODEL_VERSION,
   cityCoverUrls,
   citySignature,
   cityThumbKey,
+  cityFrontCoverFits,
+  cityFrontCoverSize,
+  cityFrontKey,
+  cityFrontPieces,
   freshCityPieces,
   parseCityModel,
   sameCity,
   serializeCityModel,
-  staleCityThumbs,
+  staleCityCovers,
 } from '../cityModel';
 
 const building = (key: string, patch: Partial<CityBuilding> = {}): CityBuilding => ({
@@ -221,15 +225,101 @@ describe('the saved thumbnails', () => {
       cityThumbKey('https://images.example.invalid/gone.jpg', 32, 45),
       cityThumbKey('https://images.example.invalid/a.jpg', 80, 113),
     ];
-    assert.deepEqual(staleCityThumbs(stored, urls, 32, 45), [
+    assert.deepEqual(staleCityCovers(stored, urls, [], 32, 45), [
       cityThumbKey('https://images.example.invalid/gone.jpg', 32, 45),
       cityThumbKey('https://images.example.invalid/a.jpg', 80, 113),
     ]);
     // Una carátula cambiada es otra URL: la miniatura vieja sobra.
     const changed = city();
     (changed.buildings[0] as CityBuilding).coverUrl = 'https://images.example.invalid/a2.jpg';
-    assert.deepEqual(staleCityThumbs(stored.slice(0, 3), cityCoverUrls(changed), 32, 45), [
+    assert.deepEqual(staleCityCovers(stored.slice(0, 3), cityCoverUrls(changed), [], 32, 45), [
       cityThumbKey('https://images.example.invalid/a.jpg', 32, 45),
     ]);
+  });
+});
+
+describe('the saved front covers', () => {
+  it('lists the covers drawn in the DOM, with every piece that carries them', () => {
+    const next = city();
+    next.buildings.push(building('e', { coverUrl: 'https://images.example.invalid/a.jpg' }));
+    const layout = layoutCity(next, { width: 1600, sky: 214, start: 0.3 });
+    const pieces = cityFrontPieces(layout);
+    assert.deepEqual([...pieces.keys()].sort(), [
+      'https://images.example.invalid/a.jpg',
+      'https://images.example.invalid/c.jpg',
+      'https://images.example.invalid/s1.jpg',
+    ]);
+    // El juego terminado dos veces: dos piezas con la misma carátula.
+    assert.equal(pieces.get('https://images.example.invalid/a.jpg')?.length, 2);
+    // Lo que va pintado en el fondo no lleva copia de delante.
+    const crowd: City = {
+      ...city(),
+      buildings: Array.from({ length: 600 }, (_, n) =>
+        building(`k${n}`, { year: 2000 + (n % 26), layer: n % 26 > 22 ? 'near' : 'far' }),
+      ),
+    };
+    const deep = layoutCity(crowd, { width: 1600, sky: 214, start: 0.3 });
+    const front = cityFrontPieces(deep);
+    const backdrop = deep.buildings.filter((item) => item.backdrop);
+    assert.ok(backdrop.length > 0);
+    for (const item of backdrop) assert.equal(front.has(item.building.coverUrl as string), false);
+  });
+
+  it('sizes the copy for the largest piece at this density, never above the original', () => {
+    const natural = { width: 600, height: 900 };
+    // Un edificio estrecho y alto: manda el alto.
+    assert.deepEqual(cityFrontCoverSize(natural, [{ width: 19, height: 300 }], 1), {
+      width: 200,
+      height: 300,
+    });
+    // El más grande de los dos, a densidad 1,5.
+    assert.deepEqual(
+      cityFrontCoverSize(
+        natural,
+        [
+          { width: 19, height: 30 },
+          { width: 40, height: 40 },
+        ],
+        1.5,
+      ),
+      { width: 60, height: 90 },
+    );
+    // Más grande que la original: la original.
+    assert.deepEqual(cityFrontCoverSize(natural, [{ width: 40, height: 2000 }], 2), natural);
+    assert.equal(cityFrontCoverSize(natural, [], 1), null);
+    assert.equal(cityFrontCoverSize({ width: 0, height: 0 }, [{ width: 1, height: 1 }], 1), null);
+  });
+
+  it('keeps a stored copy while it is big enough, and redoes it when it is not', () => {
+    assert.equal(cityFrontCoverFits(undefined, { width: 20, height: 30 }), false);
+    assert.equal(cityFrontCoverFits({ width: 20, height: 30 }, { width: 20, height: 30 }), true);
+    assert.equal(cityFrontCoverFits({ width: 19, height: 28 }, { width: 20, height: 30 }), true);
+    assert.equal(cityFrontCoverFits({ width: 20, height: 30 }, { width: 40, height: 60 }), false);
+  });
+
+  it('drops front copies of covers no longer in front, and keeps the thumbnails apart', () => {
+    const stored = [
+      cityThumbKey('https://images.example.invalid/a.jpg', 32, 45),
+      cityFrontKey('https://images.example.invalid/a.jpg'),
+      cityFrontKey('https://images.example.invalid/old.jpg'),
+    ];
+    assert.deepEqual(
+      staleCityCovers(
+        stored,
+        ['https://images.example.invalid/a.jpg'],
+        ['https://images.example.invalid/a.jpg'],
+        32,
+        45,
+      ),
+      [cityFrontKey('https://images.example.invalid/old.jpg')],
+    );
+    // Una carátula que pasa al fondo pierde su copia de delante, no su miniatura.
+    assert.deepEqual(
+      staleCityCovers(stored, ['https://images.example.invalid/a.jpg'], [], 32, 45),
+      [
+        cityFrontKey('https://images.example.invalid/a.jpg'),
+        cityFrontKey('https://images.example.invalid/old.jpg'),
+      ],
+    );
   });
 });

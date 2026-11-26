@@ -1,5 +1,16 @@
 import { resolveImageSrc } from '../../../hooks/useImageSrc';
-import { evictStoredThumbs, readStoredThumbs, storeThumbs } from './cityThumbStore';
+import {
+  cityFrontCoverFits,
+  cityFrontCoverSize,
+  type CitySize,
+} from '../../../../../shared/domain/home/cityModel';
+import {
+  evictStoredCovers,
+  readStoredCovers,
+  storeFrontCovers,
+  storeThumbs,
+  type StoredFront,
+} from './cityThumbStore';
 
 // LAS CARÁTULAS PEQUEÑAS DE LA CIUDAD (City.tsx, cityCanvas.ts): los lienzos
 // del reflejo y de las filas de fondo pintan cada edificio con su carátula,
@@ -15,7 +26,9 @@ import { evictStoredThumbs, readStoredThumbs, storeThumbs } from './cityThumbSto
 //
 // Las ya reducidas se guardan (cityThumbStore.ts): al arrancar llegan todas
 // de una vez (`restoreCoverThumbs`), y la carga de siempre solo pide las que
-// falten; las nuevas se guardan al terminar.
+// falten; las nuevas se guardan al terminar. Con ellas llegan las copias de
+// las carátulas de delante (`frontCover`), hechas a partir de la carátula
+// entera ya pintada (`rememberFrontCover`).
 
 export const THUMB_W = 32;
 export const THUMB_H = 45;
@@ -29,30 +42,138 @@ const pending = new Set<string>();
 export const coverThumb = (url: string | null): ImageBitmap | null =>
   url ? (thumbs.get(url) ?? null) : null;
 
-let restoring: Promise<void> | null = null;
+let restoring: { fronts: Promise<void>; thumbs: Promise<void> } | null = null;
+let frontsRestored = false;
 let restored = false;
 
-/** Si las miniaturas guardadas ya están (o no había ninguna que leer). */
+/** Si las copias de delante guardadas ya están (o no había nada que leer). */
+export const frontCoversRestored = (): boolean => frontsRestored;
+/** Si las miniaturas guardadas ya están (o no había nada que leer). */
 export const coverThumbsRestored = (): boolean => restored;
 
 /**
- * Trae de una vez todas las miniaturas guardadas. Una vez por sesión; las
- * siguientes llamadas esperan a la misma lectura. Nunca falla.
+ * Las copias reducidas de las carátulas de delante (url → copia), ya
+ * decodificadas: un <img> con su `src` se pinta en el mismo fotograma en que
+ * se monta. Se guardan también las imágenes decodificadas, para que el
+ * navegador no las suelte.
  */
-export const restoreCoverThumbs = (): Promise<void> =>
-  (restoring ??= readStoredThumbs(THUMB_W, THUMB_H)
-    .then((stored) => {
-      for (const [url, thumb] of stored) if (!thumbs.has(url)) thumbs.set(url, thumb);
+const fronts = new Map<string, StoredFront>();
+const decoded: HTMLImageElement[] = [];
+
+export const frontCover = (url: string | null): string | null =>
+  url ? (fronts.get(url)?.src ?? null) : null;
+
+const decodeFront = async (front: StoredFront): Promise<void> => {
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = front.src;
+  await image.decode();
+  decoded.push(image);
+};
+
+/**
+ * Trae de una vez todo lo guardado (una sola lectura): las copias de delante,
+ * decodificadas, y después las miniaturas de los lienzos. Una vez por sesión;
+ * las siguientes llamadas esperan a la misma lectura. Nunca falla.
+ */
+const restore = (): { fronts: Promise<void>; thumbs: Promise<void> } => {
+  if (restoring) return restoring;
+  const stored = readStoredCovers(THUMB_W, THUMB_H);
+  const frontsDone = stored.fronts
+    .then(async (found) => {
+      const ready = await Promise.allSettled(
+        [...found].map(([url, front]) => decodeFront(front).then(() => url)),
+      );
+      for (const result of ready) {
+        if (result.status !== 'fulfilled') continue;
+        const front = found.get(result.value);
+        if (front && !fronts.has(result.value)) fronts.set(result.value, front);
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      frontsRestored = true;
+    });
+  const thumbsDone = stored.thumbs
+    .then((found) => {
+      for (const [url, thumb] of found) if (!thumbs.has(url)) thumbs.set(url, thumb);
     })
     .catch(() => {})
     .finally(() => {
       restored = true;
-    }));
+    });
+  restoring = { fronts: frontsDone, thumbs: thumbsDone };
+  return restoring;
+};
 
-/** Borra lo guardado de carátulas que ya no están en la ciudad. */
-export const evictCoverThumbs = (urls: readonly string[]): Promise<void> =>
-  restoreCoverThumbs().then(() => evictStoredThumbs(urls, THUMB_W, THUMB_H));
+/** Las copias de delante guardadas, listas (ver `restore`). */
+export const restoreFrontCovers = (): Promise<void> => restore().fronts;
+/** Las miniaturas guardadas, listas (ver `restore`). */
+export const restoreCoverThumbs = (): Promise<void> => restore().thumbs;
+/** Borra lo guardado de carátulas que ya no están en la ciudad (o ya no delante). */
+export const evictCoverThumbs = (
+  urls: readonly string[],
+  frontUrls: readonly string[],
+): Promise<void> =>
+  restoreCoverThumbs().then(() => evictStoredCovers(urls, frontUrls, THUMB_W, THUMB_H));
 
+// ── Hacer las copias de delante ─────────────────────────────────────────────
+
+/** El tamaño de cada copia guardada (o pedida en esta sesión), para no repetirla. */
+const frontSizes = new Map<string, CitySize>();
+const frontQueue = new Map<string, { image: HTMLImageElement; size: CitySize }>();
+let frontTimer = 0;
+
+const blobOf = async (image: HTMLImageElement, size: CitySize): Promise<Blob | null> => {
+  try {
+    const canvas = new OffscreenCanvas(size.width, size.height);
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, size.width, size.height);
+    return await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 });
+  } catch {
+    return null;
+  }
+};
+
+const flushFronts = async (): Promise<void> => {
+  frontTimer = 0;
+  const batch = [...frontQueue];
+  frontQueue.clear();
+  const rows: { url: string; width: number; height: number; blob: Blob }[] = [];
+  for (const [url, { image, size }] of batch) {
+    const blob = await blobOf(image, size);
+    if (blob) rows.push({ url, ...size, blob });
+  }
+  await storeFrontCovers(rows);
+};
+
+/**
+ * La carátula entera de una pieza de delante ya se ha pintado: si la copia
+ * guardada no basta para estas piezas (o no hay), se hace otra, a ratos
+ * ociosos y en una sola escritura. La imagen tiene que venir limpia
+ * (`crossOrigin`).
+ */
+export const rememberFrontCover = (
+  url: string,
+  image: HTMLImageElement,
+  pieces: readonly CitySize[],
+): void => {
+  const needed = cityFrontCoverSize(
+    { width: image.naturalWidth, height: image.naturalHeight },
+    pieces,
+    Math.min(2, window.devicePixelRatio || 1),
+  );
+  if (!needed) return;
+  const known = frontSizes.get(url) ?? fronts.get(url);
+  if (cityFrontCoverFits(known, needed)) return;
+  frontSizes.set(url, needed);
+  frontQueue.set(url, { image, size: needed });
+  if (!frontTimer) {
+    frontTimer = requestIdleCallback(() => void flushFronts(), { timeout: 3_000 });
+  }
+};
 /** Lo que se espera antes del segundo y último intento (ms). */
 const RETRY_MS = 1_500;
 
