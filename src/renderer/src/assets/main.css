@@ -133,8 +133,10 @@
 /* Custom motion used by Tailwind animate-[...] utilities; durations and reduced-motion variants live in JSX. */
 
 /* Home, la ciudad de la ventana: los edificios suben desde el horizonte (una vez), la luz de la
-   grúa parpadea con una sesión en vivo, una estrella fugaz muy de vez en cuando y chispas sobre
-   el tejado de lo que acabas de terminar. */
+   grúa parpadea con una sesión en vivo y su brazo gira si el juego se jugó estos días, chispas
+   sobre el tejado de lo que acabas de terminar y, de uno en uno (windowLife.ts), una estrella
+   fugaz, un avión, una barca o una nube que pasa por delante de la luna y la apaga un poco.
+   `afterplay-city-pass` lleva de --from-x/--from-y a --to-x/--to-y (los pone el JSX). */
 @keyframes afterplay-city-rise {
   from {
     translate: 0 100%;
@@ -147,19 +149,60 @@
   }
 }
 
-@keyframes afterplay-city-fall {
-  0%,
-  96% {
+@keyframes afterplay-city-shoot {
+  0% {
     opacity: 0;
     translate: 0 0;
   }
-  96.6% {
+  18% {
     opacity: 0.9;
   }
-  99%,
   100% {
     opacity: 0;
     translate: -170px 90px;
+  }
+}
+
+@keyframes afterplay-city-pass {
+  from {
+    translate: var(--from-x) var(--from-y);
+  }
+  to {
+    translate: var(--to-x) var(--to-y);
+  }
+}
+
+@keyframes afterplay-city-nav {
+  0%,
+  44% {
+    opacity: 0.95;
+  }
+  50%,
+  100% {
+    opacity: 0.1;
+  }
+}
+
+@keyframes afterplay-city-swing {
+  0%,
+  14%,
+  92%,
+  100% {
+    scale: 1 1;
+  }
+  40%,
+  58% {
+    scale: -0.55 1;
+  }
+}
+
+@keyframes afterplay-city-dim {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
   }
 }
 
