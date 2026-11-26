@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
@@ -18,8 +18,9 @@ import { useImageSrc } from '../../../hooks/useImageSrc';
 import { TipBody } from '../../ui/tip';
 import { TooltipContent } from '../../ui/tooltip';
 import { bookDay } from '../bookcase/bookcaseWords';
-import { drawCity, type CityCanvasKind } from './cityCanvas';
-import { loadCoverThumbs } from './cityCovers';
+import { drawCitySliced, type CityCanvasKind } from './cityCanvas';
+import { captureCity } from './cityCapture';
+import { coverThumb, loadCoverThumbs } from './cityCovers';
 import { useCity } from './useCity';
 import { hm } from './words';
 
@@ -28,10 +29,14 @@ import { hm } from './words';
 // distancia; las ventanas encendidas; las obras de lo que tienes en las manos
 // (lo construido y el plano discontinuo, con la grúa en la de delante) y las
 // torres sin tejado de lo enchufado. Con muchas partidas, la ciudad gana filas
-// de profundidad (city.ts): las de fondo, más pequeñas y oscuras, sin carátula.
-// Encima, el resplandor de las ventanas; en el agua, la ciudad invertida,
-// aplastada y desenfocada tras una ondulación. Esas dos copias son un lienzo
-// cada una (cityCanvas.ts), no un nodo por edificio.
+// de profundidad (city.ts): las de fondo, más pequeñas y oscuras, pintadas en
+// un lienzo. Encima, el resplandor de las ventanas; en el agua, la ciudad
+// invertida, aplastada y desenfocada tras una ondulación. Esas dos copias son
+// un lienzo cada una (cityCanvas.ts), no un nodo por edificio. Lo emulado lleva
+// su carátula con zócalo y cornisa de hormigón.
+//
+// Cuando está completa, la releva a la instantánea que hubiera en pantalla
+// (WindowSky) y guarda la suya para el próximo arranque (cityCapture.ts).
 //
 // Se carga aparte (React.lazy) cuando Home ya está pintado: ni su código ni su
 // consulta cuentan en el arranque. Es SOLO para ratón: todo cuelga de una
@@ -427,8 +432,23 @@ const Copy = ({
   style?: React.CSSProperties;
 }): React.JSX.Element => {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    if (canvas.current) drawCity(canvas.current, layout, width, height, kind);
+  // Se pinta a tandas cortas en un lienzo aparte (con cientos de carátulas, de
+  // golpe sería una tarea larga) y se vuelca entero de una vez: sin parpadeo.
+  useEffect(() => {
+    let stale = false;
+    const scratch = document.createElement('canvas');
+    void drawCitySliced(scratch, layout, width, height, kind, coverThumb, () => stale).then(
+      (done) => {
+        const element = canvas.current;
+        if (!done || stale || !element) return;
+        element.width = scratch.width;
+        element.height = scratch.height;
+        element.getContext('2d')?.drawImage(scratch, 0, 0);
+      },
+    );
+    return () => {
+      stale = true;
+    };
     // `tick` solo pide repintar: las miniaturas viven fuera de React (cityCovers).
   }, [layout, width, height, kind, tick]);
   return (
@@ -458,7 +478,7 @@ const CityTip = ({ handle }: { handle: TipHandle }): React.JSX.Element => (
  * Los edificios llegan por tandas, de delante atrás, un fotograma cada una:
  * con cientos, montarlos de golpe bloquearía la ventana más de lo que se nota.
  */
-const BATCH = 100;
+const BATCH = 60;
 
 const useBatches = (layout: CityLayout | null): PlacedBuilding[] => {
   const ordered = useMemo(
@@ -490,6 +510,9 @@ const CityView = ({
   start,
   roof,
   onPick,
+  still = false,
+  covered = false,
+  onSettled,
 }: {
   shelf: Shelf;
   leadId: string | null;
@@ -499,6 +522,12 @@ const CityView = ({
   /** El juego que se acaba de terminar desde Home: chispas sobre su tejado. */
   roof: { gameId: string; at: number } | null;
   onPick: (pick: CityPick) => void;
+  /** Hay una instantánea en pantalla (o leyéndose): sin subida. */
+  still?: boolean;
+  /** La instantánea tapa la ciudad: el resplandor y el agua esperan a relevarla. */
+  covered?: boolean;
+  /** La ciudad ya está completa (edificios y carátulas): la instantánea se puede ir. */
+  onSettled?: () => void;
 }): React.JSX.Element | null => {
   const { city, bookcase } = useCity(true, shelf, leadId);
   const handle = useMemo(() => TooltipPrimitive.createHandle<TipPayload>(), []);
@@ -516,6 +545,7 @@ const CityView = ({
   // pocas a la vez, cuando la ciudad ya está pintada; cada tanda que llega
   // repinta los lienzos. Mientras, color plano.
   const [tick, setTick] = useState(0);
+  const [thumbsFor, setThumbsFor] = useState<CityLayout | null>(null);
   useEffect(() => {
     if (!layout) return;
     const urls = [
@@ -523,10 +553,26 @@ const CityView = ({
       ...layout.endless.map((item) => item.endless.coverUrl),
       ...[...layout.buildings].sort((a, b) => a.row - b.row).map((item) => item.building.coverUrl),
     ];
+    // Lo que va en el DOM, en grande: también pinta la instantánea.
+    const large = new Set(
+      [
+        ...layout.sites.map((item) => item.site.coverUrl),
+        ...layout.endless.map((item) => item.endless.coverUrl),
+        ...layout.buildings.filter((item) => !item.backdrop).map((item) => item.building.coverUrl),
+      ].filter((url): url is string => !!url),
+    );
     let stop: (() => void) | null = null;
     const idle = requestIdleCallback(
       () => {
-        stop = loadCoverThumbs(urls, () => setTick((value) => value + 1));
+        stop = loadCoverThumbs(
+          urls,
+          large,
+          () => setTick((value) => value + 1),
+          () => {
+            setTick((value) => value + 1);
+            setThumbsFor(layout);
+          },
+        );
       },
       { timeout: 1_500 },
     );
@@ -552,7 +598,11 @@ const CityView = ({
   );
 
   // La subida: la primera vez que llega la ciudad, y nada más.
-  const [rise, setRise] = useState(() => !risen);
+  const [rise, setRise] = useState(() => {
+    // Con instantánea, la ciudad ya estaba: no sube.
+    if (still) risen = true;
+    return !risen;
+  });
   const ready = layout !== null;
   useEffect(() => {
     if (!ready || !rise) return;
@@ -599,6 +649,27 @@ const CityView = ({
     [rise, total, handle, onPick, books, zoom],
   );
 
+  // Completa: todos los edificios montados y todas las carátulas llegadas (o
+  // dadas por perdidas). Entonces releva a la instantánea y, en un rato
+  // ocioso, se guarda la suya para la próxima vez.
+  const complete =
+    layout !== null && shown.length === layout.buildings.length && thumbsFor === layout;
+  useEffect(() => {
+    if (!complete || !layout) return;
+    onSettled?.();
+    let stale = false;
+    const idle = requestIdleCallback(
+      () => {
+        void captureCity(layout, width, height, () => stale).catch(() => {});
+      },
+      { timeout: 3_000 },
+    );
+    return () => {
+      stale = true;
+      cancelIdleCallback(idle);
+    };
+  }, [complete, layout, width, height, onSettled]);
+
   if (!layout) return null;
 
   return (
@@ -606,7 +677,11 @@ const CityView = ({
       {/* El resplandor de las ventanas en el aire de la noche. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden opacity-60 mix-blend-screen blur-[5px] brightness-170"
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden opacity-60 mix-blend-screen blur-[5px] brightness-170',
+          'transition-opacity duration-300 ease-out motion-reduce:transition-none',
+          covered && 'opacity-0',
+        )}
       >
         <Copy
           layout={layout}
@@ -620,7 +695,11 @@ const CityView = ({
       {/* El agua: la misma ciudad del revés, aplastada y borrosa, tras una ondulación. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]"
+        className={cn(
+          'pointer-events-none absolute inset-x-0 bottom-0 h-(--hz) overflow-hidden [mask-image:linear-gradient(180deg,#000,transparent_86%)] after:absolute after:inset-0 after:bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(5_8_15/0.5)_2px_4px)]',
+          'transition-opacity duration-300 ease-out motion-reduce:transition-none',
+          covered && 'opacity-0',
+        )}
       >
         <div className="absolute bottom-full left-0 origin-bottom scale-y-[-0.82] opacity-62 blur-[2px] brightness-150 saturate-[1.3]">
           <Copy

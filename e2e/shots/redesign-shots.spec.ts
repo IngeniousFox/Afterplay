@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { _electron, test, type Page } from '@playwright/test';
+import { _electron, expect, test, type Page } from '@playwright/test';
 import { openLocalDatabase } from '../../src/main/db/v2/connection';
 import { buildSplashHtml, SPLASH_SIZE } from '../../src/main/splash/splashHtml';
 import {
@@ -2520,56 +2520,55 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
       });
     }
     // Las tareas largas desde el arranque en frío (la ciudad y sus carátulas
-    // llegan por primera vez en esta carga).
+    // Las tareas largas desde el arranque en frío (la ciudad y sus carátulas
+    // llegan por primera vez en esta carga) y cuándo se ve por primera vez la
+    // ciudad: la instantánea (si la hay) o la de verdad.
     await window.addInitScript(() => {
-      const w = globalThis as unknown as { __coldLT: number[] };
+      const w = globalThis as unknown as {
+        __coldLT: number[];
+        __snapAt: number | null;
+        __liveAt: number | null;
+      };
       w.__coldLT = [];
+      w.__snapAt = null;
+      w.__liveAt = null;
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) w.__coldLT.push(Math.round(entry.duration));
       }).observe({ type: 'longtask', buffered: true });
+      const observer = new MutationObserver(() => {
+        if (w.__snapAt === null && document.querySelector('[data-city-snapshot] canvas')) {
+          w.__snapAt = -1;
+          requestAnimationFrame(() => (w.__snapAt = Math.round(performance.now())));
+        }
+        if (w.__liveAt === null && document.querySelector('[data-city] [data-building]')) {
+          w.__liveAt = -1;
+          requestAnimationFrame(() => (w.__liveAt = Math.round(performance.now())));
+        }
+      });
+      document.addEventListener('DOMContentLoaded', () =>
+        observer.observe(document.body, { childList: true, subtree: true }),
+      );
     });
+    type FirstSight = { snapAt: number | null; liveAt: number | null; longTasks: number[] };
+    const firstSight = async (): Promise<FirstSight> => {
+      await window.locator('[data-city] [data-building]').first().waitFor({ state: 'attached' });
+      await window.waitForTimeout(6000);
+      return window.evaluate(() => {
+        const w = globalThis as unknown as {
+          __coldLT: number[];
+          __snapAt: number | null;
+          __liveAt: number | null;
+        };
+        return { snapAt: w.__snapAt, liveAt: w.__liveAt, longTasks: w.__coldLT };
+      });
+    };
     await window.reload();
     await window.waitForLoadState('domcontentloaded');
     await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
     // Sin la subida de la ciudad ni la estrella fugaz a medias en las capturas.
     await window.emulateMedia({ reducedMotion: 'reduce' });
-    // En frío: desde que la ciudad aparece hasta que han llegado sus carátulas.
-    await window.locator('[data-city]').waitFor();
-    const coldFrom = await window.evaluate(
-      () => (globalThis as unknown as { __coldLT: number[] }).__coldLT.length,
-    );
-    await window.waitForTimeout(6000);
-    const cold = await window.evaluate(
-      (from) => (globalThis as unknown as { __coldLT: number[] }).__coldLT.slice(from),
-      coldFrom,
-    );
-    if (process.env.TAINT_PROBE) {
-      console.log(
-        '[probe]',
-        await window.evaluate(async () => {
-          const src = (document.querySelector('[data-city] img') as HTMLImageElement | null)?.src;
-          if (!src) return 'no img';
-          const out: string[] = [location.href.slice(0, 30), src.slice(0, 40)];
-          for (const cross of [null, 'anonymous']) {
-            const image = new Image();
-            if (cross) image.crossOrigin = cross;
-            image.src = src;
-            try {
-              await image.decode();
-              const bitmap = await createImageBitmap(image, { resizeWidth: 8, resizeHeight: 8 });
-              const canvas = document.createElement('canvas');
-              canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-              canvas.toDataURL();
-              out.push(`${cross}: clean`);
-            } catch (error) {
-              out.push(`${cross}: ${String(error).slice(0, 80)}`);
-            }
-          }
-          return out.join(' | ');
-        }),
-      );
-    }
-
+    // En frío y sin instantánea (la biblioteca es nueva).
+    const cold = await firstSight();
     // Home con la ciudad ya en la ventana (llega aparte, con Home pintado).
     const home = async (): Promise<void> => {
       await goTo(window, '/games');
@@ -2735,7 +2734,42 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
         });
         await window.mouse.move(2, 2);
       }
-      console.log(`[city:${kind}] ${JSON.stringify({ query, paints, cold, nodes, sweep })}`);
+      // La instantánea de este tamaño, ya guardada; y una recarga en frío con ella.
+      const snapshots = (): Promise<{ width: number; city: number; bloom: number }[]> =>
+        window.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const open = indexedDB.open('afterplay-city');
+              open.onerror = () => resolve([]);
+              open.onsuccess = () => {
+                const db = open.result;
+                if (!db.objectStoreNames.contains('snapshots')) return resolve([]);
+                const all = db.transaction('snapshots').objectStore('snapshots').getAll();
+                all.onsuccess = () =>
+                  resolve(
+                    (all.result as { width: number; city: Blob; bloom: Blob }[]).map((item) => ({
+                      width: item.width,
+                      city: item.city.size,
+                      bloom: item.bloom.size,
+                    })),
+                  );
+              };
+            }),
+        );
+      const frameWidth = Math.round(frame?.width ?? 0);
+      await expect
+        .poll(async () => (await snapshots()).some((item) => item.width === frameWidth), {
+          timeout: 30_000,
+        })
+        .toBe(true);
+      const stored = (await snapshots()).find((item) => item.width === frameWidth);
+      await window.reload();
+      await window.waitForLoadState('domcontentloaded');
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      const warm = await firstSight();
+      console.log(
+        `[city:${kind}] ${JSON.stringify({ query, paints, cold, warm, stored, nodes, sweep })}`,
+      );
     }
     for (const [size, width, height] of plan) {
       await app.evaluate(
