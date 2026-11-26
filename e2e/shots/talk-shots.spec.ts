@@ -14,7 +14,9 @@ import { TALK_TURN, talkOptions } from '../talkFixture';
 
 const OUT = process.env.TALK_SHOTS_DIR ?? '';
 const SIZES = [
+  { name: '2000', width: 2000, height: 1100 },
   { name: '1440', width: 1440, height: 980 },
+  { name: '1280', width: 1280, height: 900 },
   { name: '1000', width: 1000, height: 900 },
 ] as const;
 
@@ -67,7 +69,13 @@ test('Talk: capturas', async () => {
     }
 
     // A media respuesta y terminada, con cuaderno sembrado.
-    const slow = [...TALK_TURN.slice(0, 3), { wait: 6_000 }, ...TALK_TURN.slice(3)];
+    const slow = [
+      ...TALK_TURN.slice(0, 2),
+      { wait: 3_000 },
+      TALK_TURN[2]!,
+      { wait: 6_000 },
+      ...TALK_TURN.slice(3),
+    ];
     const full = await launchAfterplay(
       talkOptions({ seedNotebook: true, script: { turns: [slow] } }),
     );
@@ -75,10 +83,16 @@ test('Talk: capturas', async () => {
       await resize(full, size.width, size.height);
       await go(full.window, '/talk');
       await say(full.window, 'Will I finish Invented Lantern this time?');
+      await full.window.getByText('reading the notebook…').waitFor();
+      await shot(full.window, `talk-activity-${size.name}`);
       await full.window.getByText('came back each time').waitFor();
       await shot(full.window, `talk-mid-answer-${size.name}`);
       await full.window.getByRole('heading', { name: "You'll like this one." }).waitFor();
-      await full.window.getByText('I wrote down that short evenings').waitFor();
+      await full.window
+        .locator('[data-answer]')
+        .last()
+        .getByText('I wrote down that short evenings')
+        .waitFor();
       await full.window.locator('[data-verdict]').last().scrollIntoViewIfNeeded();
       await shot(full.window, `talk-verdict-${size.name}`);
 
@@ -102,6 +116,33 @@ test('Talk: capturas', async () => {
     } finally {
       await full.app.close().catch(() => {});
       full.sandbox.cleanup();
+    }
+
+    // Un hilo largo: el hilo se desplaza y la caja de escribir se queda, con
+    // un mensaje de varias líneas a medio escribir.
+    const long = await launchAfterplay(
+      talkOptions({ seedNotebook: true, script: { turns: [TALK_TURN, TALK_TURN, TALK_TURN] } }),
+    );
+    try {
+      await resize(long, size.width, size.height);
+      await go(long.window, '/talk');
+      const questions = [
+        'Will I finish Invented Lantern this time?',
+        'And Invented Kiln, would I play it again?',
+        'What about something short for Sunday?',
+      ];
+      for (const [index, text] of questions.entries()) {
+        await say(long.window, text);
+        await long.window.locator('[data-answer] [data-verdict]').nth(index).waitFor();
+        await long.window.getByRole('button', { name: 'Send' }).waitFor();
+      }
+      await long.window
+        .getByRole('textbox', { name: 'Say something' })
+        .fill('A longer message\nthat runs\nover several\nlines in the box\nbefore it is sent');
+      await shot(long.window, `talk-long-${size.name}`);
+    } finally {
+      await long.app.close().catch(() => {});
+      long.sandbox.cleanup();
     }
 
     // Un pronóstico que lo jugado dio por fallado (fase 4): la línea y el cuaderno.

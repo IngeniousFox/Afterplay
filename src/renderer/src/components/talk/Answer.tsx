@@ -12,7 +12,14 @@ import { AssistantText, PlainInline } from './assistantText';
 import { NoteSlip } from './NoteSlip';
 import { callsOf, notesOf, type SlipKind } from './refs';
 import type { LiveRef } from './useLiveTurns';
-import { ERROR_ACTION_LABELS, VERDICT_HEADLINES, errorCopy, lookedAtLine } from './words';
+import { useRevealedText } from './useRevealedText';
+import {
+  ERROR_ACTION_LABELS,
+  VERDICT_HEADLINES,
+  activityLine,
+  errorCopy,
+  lookedAtLine,
+} from './words';
 
 // UNA RESPUESTA DEL COMPAÑERO (fase 3), guardada o llegando: primero, en una
 // línea callada, lo que miró; si dijo que te gustará o no un juego, el
@@ -20,7 +27,10 @@ import { ERROR_ACTION_LABELS, VERDICT_HEADLINES, errorCopy, lookedAtLine } from 
 // reescribió, en papel. Si no terminó, una marca discreta.
 
 export const UserBubble = ({ text }: { text: string }): React.JSX.Element => (
-  <div className="max-w-[520px] self-end rounded-[8px_8px_2px_8px] bg-raised px-4 py-3 text-lead whitespace-pre-wrap text-bone [overflow-wrap:anywhere]">
+  <div
+    data-user-bubble
+    className="max-w-[85%] self-end rounded-[8px_8px_2px_8px] bg-raised px-4 py-3 text-lead whitespace-pre-wrap text-bone [overflow-wrap:anywhere]"
+  >
     <span className="sr-only">You said: </span>
     {text}
   </div>
@@ -40,6 +50,25 @@ export const LookedAt = ({
     </p>
   );
 };
+
+/** Lo que hace mientras aún no escribe, en presente y con una marca de actividad. */
+const Activity = ({ summaries }: { summaries: readonly string[] }): React.JSX.Element => (
+  <p data-activity className="m-0 flex items-start gap-2 text-small text-dust">
+    <span
+      aria-hidden
+      className="mt-[5px] size-2 flex-none rounded-full bg-phosphor motion-safe:animate-pulse"
+    />
+    <span>{activityLine(summaries)}</span>
+  </p>
+);
+
+const RevealedText = ({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming: boolean;
+}): React.JSX.Element => <AssistantText text={useRevealedText(text, streaming)} />;
 
 export const Verdict = ({ call }: { call: NotebookCall }): React.JSX.Element => (
   <div data-verdict={call.id} className="flex flex-col gap-1">
@@ -80,18 +109,17 @@ export const Answer = ({
   const slips = notesOf(refs)
     .map(({ id, kind }) => ({ note: notes.get(id), kind }))
     .filter((slip): slip is { note: NotebookNote; kind: SlipKind } => slip.note !== undefined);
+  const writing = streaming && text.trim() === '';
   return (
-    <section data-answer aria-label="Answer" className="flex max-w-[720px] flex-col gap-4">
-      <LookedAt summaries={summaries} />
+    <section data-answer aria-label="Answer" className="flex w-full flex-col gap-4">
+      {writing ? <Activity summaries={summaries} /> : <LookedAt summaries={summaries} />}
       {verdicts.map((call) => (
         <Verdict key={call.id} call={call} />
       ))}
-      <div aria-live={streaming ? 'polite' : undefined} aria-busy={streaming || undefined}>
-        {text.trim() !== '' ? (
-          <AssistantText text={text} />
-        ) : streaming ? (
-          <p className="m-0 text-body text-dust motion-safe:animate-pulse">Thinking…</p>
-        ) : null}
+      {/* Mientras llega, el texto animado no se lee en voz alta: la página
+          anuncia la respuesta entera una vez, cuando termina. */}
+      <div aria-busy={streaming || undefined} aria-hidden={streaming || undefined}>
+        {text.trim() !== '' && <RevealedText text={text} streaming={streaming} />}
       </div>
       {endedAs && (
         <p data-ended={endedAs} className="m-0 text-small text-dust">
@@ -125,7 +153,7 @@ export const TurnErrorLine = ({
     <div
       role="alert"
       data-talk-error={reason}
-      className="flex max-w-[720px] flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-live/40 bg-live/8 px-4 py-3"
+      className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-live/40 bg-live/8 px-4 py-3"
     >
       <p className="m-0 min-w-0 flex-[1_1_260px] text-body text-bone">
         <PlainInline text={copy.text} />

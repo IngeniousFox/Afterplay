@@ -115,6 +115,37 @@ test.describe('una conversación', () => {
     ).toBeVisible();
   });
 
+  test('el hilo y la caja de escribir son una columna, a 2000 y a 1000 px', async ({ talkApp }) => {
+    const { app, window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Will I finish Invented Lantern?');
+    await expect(window.locator('[data-verdict]')).toBeVisible();
+    for (const width of [2000, 1000]) {
+      await app.evaluate(({ BrowserWindow }, size) => {
+        for (const w of BrowserWindow.getAllWindows())
+          if (w.isVisible()) w.setContentSize(size, 900);
+      }, width);
+      await window.waitForFunction((w) => globalThis.innerWidth === w, width);
+      const bubble = (await window.locator('[data-user-bubble]').first().boundingBox())!;
+      const answer = (await window.locator('[data-answer]').last().boundingBox())!;
+      const composer = (await window.locator('form:has(#talk-composer)').boundingBox())!;
+      // La misma columna: el mensaje se alinea a su borde derecho, la
+      // respuesta al izquierdo, y la columna no pasa de una medida cómoda.
+      expect(Math.abs(answer.x - composer.x)).toBeLessThan(2);
+      expect(Math.abs(answer.width - composer.width)).toBeLessThan(2);
+      expect(Math.abs(bubble.x + bubble.width - (composer.x + composer.width))).toBeLessThan(24);
+      expect(composer.width).toBeLessThanOrEqual(800);
+    }
+    // La caja crece con lo escrito y luego se desplaza.
+    const box = window.getByRole('textbox', { name: 'Say something' });
+    const one = (await box.boundingBox())!.height;
+    await box.fill('one\ntwo\nthree');
+    const three = (await box.boundingBox())!.height;
+    expect(three).toBeGreaterThan(one + 30);
+    await box.fill(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'));
+    expect((await box.boundingBox())!.height).toBeLessThanOrEqual(160);
+  });
+
   test('Stop corta la respuesta y deja lo dicho con la marca', async ({ talkApp }) => {
     const { window } = await talkApp(
       talkOptions({
@@ -161,6 +192,37 @@ test.describe('fallos según el motor', () => {
     await expect(alert).toContainText("Claude Code isn't installed");
     await alert.getByRole('link', { name: 'Open Talk settings' }).click();
     await expect(window.locator('[data-local-claude="missing"]')).toContainText('not found');
+  });
+
+  test('un modelo que la cuenta no tiene: lo dice y lleva a Ajustes de Talk', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        engine: 'local-claude',
+        script: { turns: [[{ error: 'claude_model_rejected' }]] },
+      }),
+    );
+    await go(window, '/settings/talk');
+    const local = window.locator('[data-engine="local-claude"]');
+    await local.getByRole('radio', { name: 'Opus 5.5' }).click();
+    await expect(local.locator('[data-local-model-note]')).toContainText(
+      'depends on your Claude plan',
+    );
+    // El control mide lo que su contenido, no lo ancho de la tarjeta.
+    const group = local.getByRole('radiogroup', { name: 'Model for Claude Code' });
+    const [groupBox, cardBox] = [await group.boundingBox(), await local.boundingBox()];
+    expect(groupBox!.width).toBeLessThan(cardBox!.width - 40);
+
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(
+      window.getByText('Claude Opus 5.5, through the Claude Code on this PC'),
+    ).toBeVisible();
+    await say(window, 'Hello?');
+    const alert = window.locator('[data-talk-error="claude_model_rejected"]');
+    await expect(alert).toContainText("couldn't use the model chosen in Talk settings");
+    await alert.getByRole('link', { name: 'Open Talk settings' }).click();
+    await expect(window.getByRole('radiogroup', { name: 'Model for Claude Code' })).toBeVisible();
   });
 
   test('sin clave de API: lleva a Integrations', async ({ talkApp }) => {

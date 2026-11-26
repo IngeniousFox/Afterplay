@@ -30,7 +30,7 @@ export const Composer = forwardRef<
         event.preventDefault();
         send();
       }}
-      className="flex w-full max-w-[760px] flex-col gap-2"
+      className="flex w-full flex-col gap-2"
     >
       <label htmlFor="talk-composer" className="sr-only">
         Say something
@@ -39,7 +39,7 @@ export const Composer = forwardRef<
         <textarea
           ref={ref}
           id="talk-composer"
-          rows={2}
+          rows={1}
           value={text}
           maxLength={TALK_MESSAGE_MAX}
           placeholder={placeholder}
@@ -50,7 +50,7 @@ export const Composer = forwardRef<
               send();
             }
           }}
-          className="max-h-60 min-w-0 flex-1 resize-none border-0 bg-transparent text-[15px] leading-[21px] text-bone outline-hidden placeholder:text-dust"
+          className="field-sizing-content max-h-[156px] min-h-[42px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent py-[10px] text-[15px] leading-[21px] text-bone outline-hidden placeholder:text-dust"
         />
         {running ? (
           <button
