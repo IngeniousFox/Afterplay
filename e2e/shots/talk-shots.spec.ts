@@ -98,18 +98,6 @@ test('Talk: capturas', async () => {
         await go(opening.window, '/talk');
         await opening.window.locator('[data-starter]').first().waitFor();
         await shot(opening.window, `talk-opening-${size.name}`);
-        if (process.env.TALK_SHOTS_PROBE) {
-          console.log(
-            '[probe]',
-            await opening.window.evaluate(() =>
-              JSON.stringify(
-                [...document.querySelectorAll('main, [data-opening-boxes], [data-starter]')].map(
-                  (el) => [el.tagName, Math.round(el.getBoundingClientRect().width)],
-                ),
-              ),
-            ),
-          );
-        }
         // Coger una caja: viaja junto al titular y su pregunta cae en la caja de escribir.
         await opening.window.locator('[data-starter^="playing:"]').click();
         await shot(opening.window, `talk-opening-picked-${size.name}`);
