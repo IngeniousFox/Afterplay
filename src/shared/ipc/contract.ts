@@ -8,6 +8,7 @@ import type { StatsInsights } from '../domain/statsInsights';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
+import { TALK_API_MODELS, TALK_ENGINES, type TalkSettings } from '../companion';
 import type { PlayerDnaState } from '../playerDna';
 import {
   UPCOMING_PLATFORMS,
@@ -361,6 +362,21 @@ export const contract = {
   'settings:getOverlayShortcut': invoke(none, type<string>()),
   'settings:setOverlayShortcut': invoke(z.tuple([text]), type<void>()),
   'settings:getOverlayShortcutStatus': invoke(none, type<OverlayShortcutStatus>()),
+  // El compañero Talk (§15.10): ajuste por PC, no sincroniza. El set acepta
+  // un parche y devuelve el ajuste resultante, ya saneado.
+  'settings:getTalk': invoke(none, type<TalkSettings>()),
+  'settings:setTalk': invoke(
+    z.tuple([
+      z
+        .object({
+          enabled: z.boolean().optional(),
+          engine: z.enum(TALK_ENGINES).optional(),
+          apiModel: z.enum(TALK_API_MODELS).optional(),
+        })
+        .strict(),
+    ]),
+    type<TalkSettings>(),
+  ),
   'settings:getBackupIntervalHours': invoke(none, type<number>()),
   'settings:setBackupIntervalHours': invoke(z.tuple([z.number()]), type<void>()),
   'settings:getBackupCount': invoke(none, type<number>()),

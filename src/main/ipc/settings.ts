@@ -9,6 +9,8 @@ import {
   takeStartupKeysImport,
 } from '../config/credentials';
 import { getConfigValue, setConfigValue } from '../config/store';
+import { getTalkSettings, setTalkSettings } from '../companion/settings';
+import { applyTalkSettings } from '../companion/connector/manager';
 import { clampLibraryCoverSize } from '../../shared/libraryCoverSize';
 import { invalidateCredentialClients } from '../config/credentialsInvalidate';
 import { appCtx } from '../db/v2/appDb';
@@ -122,6 +124,16 @@ export const registerSettingsHandlers = (): void => {
   });
 
   handle('settings:getOverlayShortcutStatus', () => getOverlayShortcutStatus());
+
+  // El compañero Talk (AFTERPLAY-2.0.md §15.10): por PC, no sincroniza.
+  // Apagarlo cierra el conector local si estaba en marcha.
+  handle('settings:getTalk', () => getTalkSettings());
+
+  handle('settings:setTalk', (_event, patch) => {
+    const next = setTalkSettings(patch);
+    applyTalkSettings(next);
+    return next;
+  });
 
   // Cadencia y retención de la copia local automática (db/dailyBackup.ts).
   // Sin efecto en caliente que avisar: la próxima comprobación es en el

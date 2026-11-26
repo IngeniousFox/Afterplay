@@ -1,4 +1,5 @@
 import type { RecapVoice } from '../../shared/memory/payload';
+import type { TalkSettings } from '../../shared/companion';
 import { invoke, subscribe } from '../ipc';
 import type {
   CredentialsImportResult,
@@ -34,6 +35,10 @@ export const settingsApi = {
     invoke('settings:setOverlayShortcut', accelerator),
   getOverlayShortcutStatus: (): Promise<OverlayShortcutStatus> =>
     invoke('settings:getOverlayShortcutStatus'),
+  // El compañero Talk: por PC, no sincroniza. `setTalk` devuelve el ajuste guardado.
+  getTalk: (): Promise<TalkSettings> => invoke('settings:getTalk'),
+  setTalk: (patch: Partial<TalkSettings>): Promise<TalkSettings> =>
+    invoke('settings:setTalk', patch),
   // Cadencia y retención de la copia local automática.
   getBackupIntervalHours: (): Promise<number> => invoke('settings:getBackupIntervalHours'),
   setBackupIntervalHours: (hours: number): Promise<void> =>
