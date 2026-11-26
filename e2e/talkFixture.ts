@@ -18,6 +18,10 @@ export const TALK_SEED: SeedGame[] = [
         platform: 'PC',
         origin: 'Purchased',
         events: [{ type: 'started', at: new Date(Date.now() - 3 * DAY), precision: 'day' }],
+        sessions: [
+          { at: new Date(Date.now() - 3 * DAY), hours: 1 },
+          { at: new Date(Date.now() - 1 * DAY), hours: 1 },
+        ],
       },
     ],
   },
@@ -39,6 +43,54 @@ export const TALK_SEED: SeedGame[] = [
       },
     ],
   },
+  // El primero del Plan, sin empezar: una caja de la apertura (fase 4).
+  {
+    title: 'Invented Harbor',
+    steamAppId: null,
+    releaseYear: 2025,
+    genres: ['Adventure'],
+    hltb: { main: 11 },
+    planned: true,
+  },
+];
+
+// Más biblioteca para lo que mira una respuesta: buscar «invented» toca más de
+// seis juegos, así que la fila de carátulas acaba en «+N».
+export const SHELF_EXTRA: SeedGame[] = [
+  'Invented Orchard',
+  'Invented Quarry',
+  'Invented Signal',
+  'Invented Tideway',
+  'Invented Bellows',
+].map((title, index) => ({
+  title,
+  steamAppId: null,
+  releaseYear: 2015 + index,
+  genres: ['Puzzle'],
+  hltb: { main: 8 + index },
+  playthroughs: [
+    {
+      platform: 'PC',
+      origin: 'Purchased',
+      events: [
+        { type: 'started', at: new Date(Date.now() - (200 + index * 30) * DAY), precision: 'day' },
+        {
+          type: 'completed',
+          at: new Date(Date.now() - (180 + index * 30) * DAY),
+          precision: 'day',
+        },
+      ],
+    },
+  ],
+}));
+
+/** Los títulos con carátula de mentira en las capturas (e2e/covers.ts). */
+export const COVERED_TITLES = [
+  'Invented Lantern',
+  'Invented Kiln',
+  'Invented Harbor',
+  'Invented Ember',
+  ...SHELF_EXTRA.map((game) => game.title),
 ];
 
 // Un juego que se dejó DESPUÉS de un pronóstico de que gustaría (fase 4): al
@@ -89,6 +141,40 @@ export const TALK_TURN = [
     input: { section: 'pulls_you_in', text: 'Comes back to short evenings.', origin: 'talk' },
   },
   { text: 'I wrote down that short evenings keep you coming back.' },
+];
+
+/**
+ * Una respuesta «rica» (fase 4): mira más de seis juegos (la fila de
+ * carátulas acaba en «+N»), apunta un pronóstico sobre un juego de la
+ * biblioteca (con su carátula en el resguardo) y escribe una nota.
+ */
+export const RICH_TURN = [
+  { model: 'claude-opus-5-5' },
+  { wait: 300 },
+  { tool: 'search_library', input: { query: 'invented' } },
+  { wait: 250 },
+  { tool: 'finished_games', input: { from: '2000-01-01', to: '2099-12-31' } },
+  { wait: 250 },
+  { tool: 'list_notes', input: {} },
+  { wait: 400 },
+  {
+    tool: 'record_call',
+    input: {
+      gameId: '{{game:Invented Lantern}}',
+      stance: 'will_like',
+      statement: 'You will finish this one.',
+    },
+  },
+  { text: 'You played it three evenings running and came back each time. ', chunk: 14, every: 30 },
+  {
+    tool: 'add_note',
+    input: { section: 'pulls_you_in', text: 'Comes back to short evenings.', origin: 'talk' },
+  },
+  {
+    text: 'Short games that let you stop at a good place are the ones you finish, and this one has a clean stop after every chapter. I wrote down that short evenings keep you coming back.',
+    chunk: 14,
+    every: 30,
+  },
 ];
 
 // ── Cadencias de verdad, para el ritmo de un turno ──────────────────────────
@@ -173,28 +259,47 @@ export const talkOptions = (options: {
   seedNotebook?: boolean;
   /** Añade un juego dejado después de un pronóstico de que gustaría. */
   wrongCall?: boolean;
-}): SandboxOptions => ({
-  games: options.wrongCall ? [...TALK_SEED, WRONG_CALL_GAME] : TALK_SEED,
-  config: {
-    talk: {
-      enabled: options.enabled ?? true,
-      engine: options.engine ?? 'api-key',
-      apiModel: 'claude-opus-5-5',
+  /** `empty`: sin biblioteca (la apertura sin cajas). `wide`: más juegos que mirar. */
+  library?: 'seed' | 'empty' | 'wide';
+}): SandboxOptions => {
+  // El guion puede nombrar un juego por su título («{{game:Invented Lantern}}»):
+  // los ids solo existen tras sembrar, así que se ponen entonces (el fichero se
+  // escribe después).
+  const files = { 'talk-e2e.json': JSON.stringify(options.script ?? { turns: [TALK_TURN] }) };
+  return {
+    games:
+      options.library === 'empty'
+        ? []
+        : [
+            ...TALK_SEED,
+            ...(options.wrongCall ? [WRONG_CALL_GAME] : []),
+            ...(options.library === 'wide' ? SHELF_EXTRA : []),
+          ],
+    config: {
+      talk: {
+        enabled: options.enabled ?? true,
+        engine: options.engine ?? 'api-key',
+        apiModel: 'claude-opus-5-5',
+      },
     },
-  },
-  files: { 'talk-e2e.json': JSON.stringify(options.script ?? { turns: [TALK_TURN] }) },
-  afterSeed: (ctx, gameIds) => {
-    const emberId = gameIds.get('Invented Ember');
-    if (options.wrongCall && emberId) {
-      // El pronóstico se hizo antes de jugarlo: su fecha es la de entonces.
-      recordCall(
-        { ...ctx, now: () => CALL_MADE },
-        { gameId: emberId, stance: 'will_like', statement: 'You will sink weeks into it.' },
+    files,
+    afterSeed: (ctx, gameIds) => {
+      files['talk-e2e.json'] = files['talk-e2e.json'].replace(
+        /\{\{game:([^}]+)\}\}/g,
+        (_, title: string) => gameIds.get(title) ?? '',
       );
-    }
-    seedNotebookFor(options.seedNotebook)?.(ctx, gameIds);
-  },
-});
+      const emberId = gameIds.get('Invented Ember');
+      if (options.wrongCall && emberId) {
+        // El pronóstico se hizo antes de jugarlo: su fecha es la de entonces.
+        recordCall(
+          { ...ctx, now: () => CALL_MADE },
+          { gameId: emberId, stance: 'will_like', statement: 'You will sink weeks into it.' },
+        );
+      }
+      seedNotebookFor(options.seedNotebook)?.(ctx, gameIds);
+    },
+  };
+};
 
 const seedNotebookFor = (seed: boolean | undefined): SandboxOptions['afterSeed'] =>
   seed

@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
-  NotebookCall,
-  NotebookNote,
   NotebookView,
   TalkConversationSummary,
   TalkErrorReason,
@@ -11,21 +10,26 @@ import type {
 } from '../../../shared/companion';
 import type { GameId } from '../../../shared/entityIds';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
-import { CallCounts, CallList } from '../components/talk/Calls';
 import { Composer } from '../components/talk/Composer';
-import { NoteSlip } from '../components/talk/NoteSlip';
+import { dayMark, newDay, openingBoxes, type OpeningBox } from '../components/talk/desk';
+import { Lamp, type LampState } from '../components/talk/Lamp';
+import { OpeningBoxes, OpeningHead } from '../components/talk/Opening';
+import { Papers } from '../components/talk/Papers';
 import {
   NEW_TALK,
   pendingShown,
   userMessageCount,
   type PendingMessage,
 } from '../components/talk/pending';
+import { notesOf } from '../components/talk/refs';
+import { TalkHeader } from '../components/talk/TalkHeader';
+import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
-import { activityPhrase, modelName, relativeDay } from '../components/talk/words';
-import { prefersReducedMotion } from '../components/fx/motion';
+import { activityPhrase, modelName } from '../components/talk/words';
+import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
 import {
   buttonSize,
-  focusRingInset,
+  focusRing,
   secondaryButtonClass,
   textLinkClass,
 } from '../components/shell/controls';
@@ -35,16 +39,22 @@ import {
   isRefusal,
   useCallChecks,
   useCancelTalkTurn,
+  useDeleteTalk,
   useNotebook,
+  useRenameTalk,
   useStartTalkTurn,
   useTalkConversation,
   useTalkConversations,
+  useTalkStarters,
 } from '../hooks/talk';
 
-// LA PESTAÑA TALK (fase 3, maqueta «Main»): a la izquierda las conversaciones
-// de este PC y «New talk»; en medio el hilo y donde se escribe; a la derecha
-// las notas que usó la última respuesta, el enlace al cuaderno y sus
-// pronósticos. En ventanas estrechas cae a una columna: hilo, carril y lista.
+// LA PESTAÑA TALK (fase 4): «el escritorio bajo la lámpara». Una escena y no
+// tres cajas con borde: en el centro, en la luz, la conversación; a la
+// izquierda, fuera de la luz, las charlas; a la derecha, en el borde de la
+// luz, sus papeles (el cuaderno y los resguardos de sus pronósticos). Lo que
+// dice es luz; a lo que se compromete, papel; los juegos son cajas sobre la
+// mesa; y la lámpara es su presencia. En ventanas estrechas cae a una
+// columna: hilo, papeles y charlas.
 
 const EMPTY_VIEW: NotebookView = {
   notes: [],
@@ -56,158 +66,61 @@ const EMPTY_VIEW: NotebookView = {
 // la ventana hasta una medida cómoda y se centra.
 const threadColumn = 'mx-auto flex w-full max-w-[800px] flex-col gap-5.5';
 
+/** El viaje de la caja de escribir y de la caja elegida (ms). */
+const TRAVEL_MS = 300;
+const TRAVEL_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+
 const refsOf = (message: TalkMessageView): LiveRef[] =>
   (message.toolsUsed ?? []).flatMap((tool) => (tool.ref ? [tool.ref] : []));
 
-const ConversationList = ({
-  conversations,
-  onNew,
-}: {
-  conversations: readonly TalkConversationSummary[];
-  onNew: () => void;
-}): React.JSX.Element => (
-  <nav aria-label="Talks on this PC" className="flex flex-col gap-4.5">
-    <button
-      type="button"
-      onClick={onNew}
-      className={cn(secondaryButtonClass, buttonSize.md, 'h-11 w-full')}
-    >
-      New talk
-    </button>
-    <div className="flex flex-col gap-1">
-      <h2 className="m-0 mb-1 text-small font-semibold text-dust">Earlier</h2>
-      {conversations.length === 0 ? (
-        <p className="m-0 text-small text-dust">
-          Your talks will be listed here. They stay on this PC.
-        </p>
-      ) : (
-        conversations.map((conversation) => (
-          <NavLink
-            key={conversation.id}
-            to={`/talk/${conversation.id}`}
-            className={cn(
-              'flex flex-col gap-0.5 rounded-sm px-3 py-2.5 text-bone hover:bg-bone/5',
-              'aria-[current=page]:bg-selected',
-              focusRingInset,
-            )}
-          >
-            <span className="font-semibold [overflow-wrap:anywhere]">{conversation.title}</span>
-            <span className="text-micro text-dust">
-              {relativeDay(conversation.lastActivityAt)}
-              {conversation.running ? ' · answering' : ''}
-            </span>
-          </NavLink>
-        ))
-      )}
-    </div>
-  </nav>
-);
-
-const SideRail = ({
-  view,
-  usedNoteIds,
-  now,
-  fade,
-}: {
-  view: NotebookView;
-  usedNoteIds: readonly string[];
-  now: Date;
-  /** Las notas usadas cambiaron por una respuesta en vivo: entran fundiéndose. */
-  fade: boolean;
-}): React.JSX.Element => {
-  const byId = new Map(view.notes.map((note) => [note.id, note]));
-  const used = usedNoteIds
-    .map((id) => byId.get(id))
-    .filter((note): note is NotebookNote => note !== undefined);
-  const resolved = view.calls.filter((call) => call.resolution !== 'open').slice(0, 2);
-  const shown: NotebookCall[] = resolved.length > 0 ? resolved : view.calls.slice(0, 2);
-  return (
-    <aside aria-label="Notebook and calls" className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 font-display text-title font-bold text-bone">Notebook</h2>
-        <p className="m-0 text-body text-dust">
-          {view.notes.length === 0
-            ? 'Nothing in it yet. It writes here when it learns something about you that lasts.'
-            : used.length > 0
-              ? 'What it has learned about you. Used in this answer:'
-              : 'What it has learned about you.'}
-        </p>
-      </div>
-      {used.length > 0 && (
-        <div
-          key={used.map((note) => note.id).join(' ')}
-          className={cn(
-            'flex flex-col gap-3',
-            fade &&
-              'transition-opacity duration-220 ease-out starting:opacity-0 motion-reduce:transition-none',
-          )}
-        >
-          {used.map((note) => (
-            <NoteSlip key={note.id} note={note} variant="rail" now={now} />
-          ))}
-        </div>
-      )}
-      <Link to="/talk/notebook" className={cn(secondaryButtonClass, buttonSize.md, 'h-11 w-full')}>
-        {view.notes.length === 0
-          ? 'Open the notebook'
-          : `Open the whole notebook, ${view.notes.length} ${view.notes.length === 1 ? 'entry' : 'entries'}`}
-      </Link>
-
-      <div className="flex flex-col gap-2.5 border-t border-line pt-4.5">
-        <h2 className="m-0 font-display text-title font-bold text-bone">Its calls</h2>
-        <p className="m-0 text-body text-dust">
-          Every time it says you would or wouldn&apos;t like something, checked against what you
-          then play.
-        </p>
-        {view.calls.length === 0 ? (
-          <p className="m-0 text-body text-soft">No calls yet.</p>
-        ) : (
-          <div
-            key={view.calls.map((call) => call.id).join(' ')}
-            className={cn(
-              'flex flex-col gap-2.5',
-              fade &&
-                'transition-opacity duration-220 ease-out starting:opacity-0 motion-reduce:transition-none',
-            )}
-          >
-            <CallCounts counts={view.counts} size="md" />
-            <CallList calls={shown} now={now} notes={byId} />
-          </div>
-        )}
-      </div>
-    </aside>
-  );
+/** El título que tendrá una charla nueva (lo deriva el main del primer mensaje). */
+const provisionalTitle = (text: string): string => {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= 60 ? clean : `${clean.slice(0, 59).trimEnd()}…`;
 };
 
-const EmptyThread = ({ gameTitle }: { gameTitle: string | null }): React.JSX.Element => (
-  <div className="flex max-w-[620px] flex-col gap-3 pt-6">
-    <h1 className="m-0 font-display text-page font-extrabold text-balance text-bone">
-      {gameTitle ? `Talk about ${gameTitle}` : 'Talk about games'}
-    </h1>
-    <p className="m-0 text-lead text-soft">
-      {gameTitle
-        ? 'Ask whether it is for you, or tell me how it went. I will look at what you played before I answer.'
-        : 'Ask about a game, or tell me how the last one went. I look things up in your library before I answer, and I keep a notebook of what I learn about you.'}
-    </p>
-  </div>
+/** Un separador de día, callado, cuando una charla sigue otro día. */
+const DayMark = ({ date, now }: { date: Date; now: Date }): React.JSX.Element => (
+  <p
+    data-day-mark
+    className="m-0 flex items-center gap-4 py-1 text-small font-medium text-dust before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+  >
+    {dayMark(date, now)}
+  </p>
 );
+
+type Ghost = {
+  head: { top: number; left: number; width: number } | null;
+  boxes: { top: number; left: number; width: number } | null;
+  mode: 'boxes' | 'empty' | 'game';
+  list: readonly OpeningBox[];
+  pickedKey: string | null;
+  gameTitle: string | null;
+  gameId: string | null;
+  subject: { gameId: string; title: string } | null;
+};
 
 export const Talk = (): React.JSX.Element => {
   const { data: settings } = useTalkSettings();
   const { conversationId = null } = useParams();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const gameParam = conversationId ? null : search.get('game');
+  const atParam = conversationId ? search.get('at') : null;
   const navigate = useNavigate();
   const enabled = settings?.enabled === true;
+  const reduced = useReducedMotion();
 
   const { data: listData } = useTalkConversations();
   const { data: detailData } = useTalkConversation(conversationId);
   const { data: viewData } = useNotebook(enabled);
   useCallChecks(enabled);
+  const { data: startersData } = useTalkStarters(enabled && !conversationId);
   const { data: game } = useGame((gameParam as GameId | null) ?? null);
   const start = useStartTalkTurn();
   const cancel = useCancelTalkTurn();
-  const { live } = useLiveTurns();
+  const rename = useRenameTalk();
+  const remove = useDeleteTalk();
+  const { live, clear } = useLiveTurns();
   const [startError, setStartError] = useState<TalkErrorReason | null>(null);
   const [lastSent, setLastSent] = useState<string | null>(null);
   // Lo recién mandado, por conversación (NEW_TALK si aún no tiene id). Una vez
@@ -227,13 +140,45 @@ export const Talk = (): React.JSX.Element => {
   const [railSnapshot, setRailSnapshot] = useState<NotebookView | null>(null);
   // «Stop» pulsado en esta conversación: el botón lo dice al momento.
   const [stopAsked, setStopAsked] = useState<string | null>(null);
+  // Lo escrito y sin mandar, por charla.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // La caja elegida en la apertura (el juego de la charla nueva).
+  const [picked, setPicked] = useState<OpeningBox | null>(null);
+  // El juego y el título de una charla recién mandada, mientras el main no los trae.
+  const [sentAs, setSentAs] = useState<
+    Record<string, { subject: { gameId: string; title: string } | null; title: string }>
+  >({});
+  // Respuestas que acabaron mientras mirabas otra charla, y charlas que se van.
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // La apertura que se va tras el primer envío (copia quieta que cae y se funde).
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  // El mensaje al que llevó una búsqueda, encendido un momento.
+  const [lit, setLit] = useState<{ id: string; fading: boolean } | null>(null);
+  // Arriba leyendo con algo nuevo debajo.
+  const [away, setAway] = useState(false);
+  const [newBelow, setNewBelow] = useState(false);
   const stopOnStart = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const lastAnswerRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const boxesRef = useRef<HTMLDivElement | null>(null);
+  const subjectRef = useRef<HTMLSpanElement | null>(null);
+  const dockFrom = useRef<number | null>(null);
+  const boxFrom = useRef<DOMRect | null>(null);
   const [now] = useState(() => new Date());
 
-  const conversations = listData && !isRefusal(listData) ? listData : [];
+  const conversations = useMemo(
+    () =>
+      (listData && !isRefusal(listData) ? listData : []).filter(
+        (talk) => !gone.has(talk.id) || leaving.has(talk.id),
+      ),
+    [listData, leaving, gone],
+  );
   const detail = detailData && !isRefusal(detailData) ? detailData : null;
   const view = viewData && !isRefusal(viewData) ? viewData : EMPTY_VIEW;
   const notes = useMemo(() => new Map(view.notes.map((n) => [n.id, n])), [view.notes]);
@@ -242,6 +187,9 @@ export const Talk = (): React.JSX.Element => {
   const followUps = view.calls.filter(
     (call) => call.resolution === 'wrong' && call.resolvedBy === 'rule' && !call.followedUpAt,
   );
+  const starters = startersData && !isRefusal(startersData) ? startersData : [];
+  // Las cajas de la apertura (desde un juego, solo ese: sin fila de cajas).
+  const boxes = gameParam ? [] : openingBoxes(starters, followUps, now);
   const messages = detail?.messages ?? [];
   const pendingKey = conversationId ?? NEW_TALK;
   const savedUserCount = userMessageCount(messages);
@@ -272,6 +220,8 @@ export const Talk = (): React.JSX.Element => {
   const threadKey = conversationId
     ? (threadAliases[conversationId] ?? conversationId)
     : `new-${newTalkSeq}`;
+  const draftKey = conversationId ?? `new:${gameParam ?? ''}`;
+  const draft = drafts[draftKey] ?? '';
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   // Las notas que usó lo anterior, mientras lo nuevo no ha acabado de escribirse.
   const writingLive = unsettled === `${threadKey}:${liveKey}`;
@@ -281,14 +231,103 @@ export const Talk = (): React.JSX.Element => {
     if (message.role === 'user') ordinal++;
     else if (ordinal < liveOrdinal) previousAssistant = message;
   }
+  // Las que usó (ya existían): nunca las que escribió o reescribió en ella.
+  const usedOf = (refs: readonly LiveRef[], fallback: readonly string[] | null): string[] => {
+    const written = new Set(
+      notesOf(refs)
+        .filter((note) => note.kind !== 'used')
+        .map((note) => note.id),
+    );
+    const used =
+      refs.length > 0
+        ? notesOf(refs)
+            .filter((n) => n.kind === 'used')
+            .map((n) => n.id)
+        : [];
+    return [...new Set([...used, ...(fallback ?? [])])].filter((id) => !written.has(id));
+  };
   const usedNoteIds = writingLive
-    ? (previousAssistant?.notesUsed ?? [])
+    ? previousAssistant
+      ? usedOf(refsOf(previousAssistant), previousAssistant.notesUsed)
+      : []
     : liveShown && turn
-      ? turn.refs.filter((r) => r.kind === 'note').map((r) => r.id)
-      : (lastAssistant?.notesUsed ?? []);
+      ? usedOf(turn.refs, null)
+      : lastAssistant
+        ? usedOf(refsOf(lastAssistant), lastAssistant.notesUsed)
+        : [];
   const errorReason =
     startError ?? (turn?.status === 'error' ? (turn.error?.reason ?? null) : null);
-  const gameTitle = detail?.conversation.gameId ? null : (game?.title ?? null);
+  const gameTitle = game?.title ?? null;
+  const opening = messages.length === 0 && !liveShown && !pending && !conversationId;
+  const openingMode: Ghost['mode'] =
+    gameParam && gameTitle ? 'game' : boxes.length > 0 ? 'boxes' : 'empty';
+
+  // El juego de la charla: el de la conversación guardada, el que se eligió en
+  // la apertura o el de la ficha desde la que se llegó.
+  const conversationGame = detail?.conversation.gameId ?? null;
+  const { data: conversationGameData } = useGame((conversationGame as GameId | null) ?? null);
+  const sent = sentAs[threadKey];
+  const subject: { gameId: string; title: string } | null = conversationGame
+    ? { gameId: conversationGame, title: conversationGameData?.title ?? sent?.subject?.title ?? '' }
+    : (sent?.subject ??
+      (picked?.kind === 'game'
+        ? { gameId: picked.gameId, title: picked.gameTitle }
+        : gameParam && gameTitle
+          ? { gameId: gameParam, title: gameTitle }
+          : null));
+  const headerTitle = detail?.conversation.title ?? sent?.title ?? null;
+
+  // Lo que hace la lámpara.
+  const lamp: LampState = running
+    ? (turn?.text ?? '') !== ''
+      ? 'writing'
+      : 'working'
+    : writingLive
+      ? 'writing'
+      : 'idle';
+
+  // Las charlas que contestan ahora y las que acabaron mientras mirabas otra.
+  const answeringIds = useMemo(() => {
+    const ids = new Set(conversations.filter((talk) => talk.running).map((talk) => talk.id));
+    for (const [id, entry] of Object.entries(live)) {
+      if (entry.status === 'running' && !gone.has(id)) ids.add(id);
+      else if (entry.status !== 'running') ids.delete(id);
+    }
+    return ids;
+  }, [conversations, live, gone]);
+  // Una respuesta que acaba en otra charla deja su punto hasta que la abres.
+  const [seenLive, setSeenLive] = useState(live);
+  if (seenLive !== live) {
+    setSeenLive(live);
+    const added = Object.entries(live)
+      .filter(
+        ([id, entry]) =>
+          seenLive[id]?.status === 'running' &&
+          entry.status === 'done' &&
+          id !== conversationId &&
+          !gone.has(id),
+      )
+      .map(([id]) => id);
+    if (added.length > 0) setUnread((current) => new Set([...current, ...added]));
+  }
+
+  // Al cambiar de charla: la caja elegida y el aviso de «nuevo debajo» se
+  // van, y la que se abre deja de tener una respuesta sin leer.
+  const routeKey = `${conversationId ?? ''}|${gameParam ?? ''}`;
+  const [seenRoute, setSeenRoute] = useState(routeKey);
+  if (seenRoute !== routeKey) {
+    setSeenRoute(routeKey);
+    setPicked(null);
+    setAway(false);
+    setNewBelow(false);
+    if (conversationId && unread.has(conversationId)) {
+      setUnread((current) => {
+        const next = new Set(current);
+        next.delete(conversationId);
+        return next;
+      });
+    }
+  }
 
   // Al terminar una respuesta, el foco va a ella... salvo que estés escribiendo.
   const finished = turn && turn.status !== 'running' ? turn.turnId : null;
@@ -307,16 +346,21 @@ export const Talk = (): React.JSX.Element => {
   // palabra más, una nota que entra creciendo) se baja al final. Al mandar,
   // un deslizamiento suave; mientras dura, sus propios eventos de scroll no
   // cuentan como «la persona subió a leer».
-  const stickToEnd = useRef(true);
+  const stickToEnd = useRef(!atParam);
   const glideUntil = useRef(0);
   const columnRef = useRef<HTMLDivElement | null>(null);
+  const setStuck = (stuck: boolean): void => {
+    stickToEnd.current = stuck;
+    setAway(!stuck);
+    if (stuck) setNewBelow(false);
+  };
   const onThreadScroll = (event: React.UIEvent<HTMLElement>): void => {
     const el = event.target as HTMLElement;
     // Solo cuenta el hilo (desde 1280 px) o la página entera (por debajo).
     if (!('threadScroll' in el.dataset) && el !== event.currentTarget) return;
     if (performance.now() < glideUntil.current) return;
     if ('threadScroll' in el.dataset) {
-      stickToEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+      setStuck(el.scrollHeight - el.scrollTop - el.clientHeight < 96);
       return;
     }
     // La página entera: debajo del hilo van el carril y la lista, así que
@@ -326,20 +370,123 @@ export const Talk = (): React.JSX.Element => {
     const margin = Number.parseFloat(getComputedStyle(end).scrollMarginBottom) || 0;
     const offset =
       end.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - margin);
-    stickToEnd.current = offset < 96 && (offset > -96 || el.scrollTop < 8);
+    setStuck(offset < 96 && (offset > -96 || el.scrollTop < 8));
   };
   useEffect(() => {
     const column = columnRef.current;
     if (!column) return undefined;
     const observer = new ResizeObserver(() => {
-      if (!stickToEnd.current) return;
+      if (!stickToEnd.current) {
+        setNewBelow(true);
+        return;
+      }
       const glide = performance.now() < glideUntil.current && !prefersReducedMotion();
       threadEndRef.current?.scrollIntoView({ block: 'end', behavior: glide ? 'smooth' : 'auto' });
     });
     observer.observe(column);
     return () => observer.disconnect();
   }, []);
+  const jumpToLatest = (): void => {
+    setStuck(true);
+    glideUntil.current = performance.now() + 450;
+    threadEndRef.current?.scrollIntoView({
+      block: 'end',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  };
+
+  // Llegar desde una búsqueda: al mensaje que casó, encendido un momento.
+  if (atParam && detail && lit?.id !== atParam) setLit({ id: atParam, fading: false });
+  useEffect(() => {
+    if (!atParam || !detail) return undefined;
+    const target = document.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(atParam)}"]`,
+    );
+    stickToEnd.current = false;
+    target?.scrollIntoView({ block: 'center' });
+    setSearch(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('at');
+        return next;
+      },
+      { replace: true },
+    );
+    return undefined;
+  }, [atParam, detail, setSearch]);
+  useEffect(() => {
+    if (!lit || lit.fading) return undefined;
+    if (reduced) {
+      // Sin movimiento: un contorno quieto hasta lo siguiente que hagas.
+      const off = (): void => setLit(null);
+      window.addEventListener('pointerdown', off, { once: true });
+      window.addEventListener('keydown', off, { once: true });
+      return () => {
+        window.removeEventListener('pointerdown', off);
+        window.removeEventListener('keydown', off);
+      };
+    }
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setLit((current) => current && { ...current, fading: true })),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [lit, reduced]);
+  // Ya apagándose: fuera cuando acaba su transición (1,2 s).
+  const litFading = lit?.fading === true;
+  useEffect(() => {
+    if (!litFading) return undefined;
+    const timer = setTimeout(() => setLit(null), 1300);
+    return () => clearTimeout(timer);
+  }, [litFading]);
+
+  // El viaje de la caja de escribir: de bajo el titular al pie de la mesa.
+  useLayoutEffect(() => {
+    const from = dockFrom.current;
+    const el = dockRef.current;
+    if (from === null || opening || !el) return;
+    dockFrom.current = null;
+    if (prefersReducedMotion()) return;
+    const dy = from - el.getBoundingClientRect().top;
+    if (Math.abs(dy) < 2) return;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+      duration: TRAVEL_MS,
+      easing: TRAVEL_EASE,
+    });
+  }, [opening]);
+
+  // El viaje de la caja elegida: de la mesa a su sitio en la cabecera.
+  const pickedKey = picked?.key ?? null;
+  useLayoutEffect(() => {
+    const from = boxFrom.current;
+    const to = subjectRef.current;
+    boxFrom.current = null;
+    if (!from || !to || prefersReducedMotion()) return;
+    const rect = to.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const scale = from.width / rect.width;
+    to.animate(
+      [
+        {
+          transformOrigin: 'top left',
+          transform: `translate(${from.left - rect.left}px, ${from.top - rect.top}px) scale(${scale})`,
+        },
+        { transformOrigin: 'top left', transform: 'none' },
+      ],
+      { duration: TRAVEL_MS + 40, easing: TRAVEL_EASE },
+    );
+  }, [pickedKey]);
+
+  // La apertura que se va: se quita sola cuando ha caído.
+  useEffect(() => {
+    if (!ghost) return undefined;
+    const timer = setTimeout(() => setGhost(null), 520);
+    return () => clearTimeout(timer);
+  }, [ghost]);
+
   if (settings && !enabled) return <Navigate to="/home" replace />;
+
+  const setDraft = (text: string): void =>
+    setDrafts((current) => ({ ...current, [draftKey]: text }));
 
   // Una respuesta acabó de escribirse: si era la que estaba en vivo, el carril
   // y el aviso para el lector de pantalla ya pueden cambiar.
@@ -349,16 +496,52 @@ export const Talk = (): React.JSX.Element => {
     setRailLive(true);
   };
 
+  const relativeTo = (el: HTMLElement | null): Ghost['head'] => {
+    const main = mainRef.current;
+    if (!el || !main) return null;
+    const a = el.getBoundingClientRect();
+    const b = main.getBoundingClientRect();
+    return { top: a.top - b.top, left: a.left - b.left, width: a.width };
+  };
+
   const send = (text: string): boolean => {
     setStartError(null);
     stickToEnd.current = true;
+    setAway(false);
+    setNewBelow(false);
     glideUntil.current = performance.now() + 450;
     setLastSent(text);
     setStopAsked(null);
     stopOnStart.current = false;
-    // Se ve ya, antes de que el main conteste: la burbuja, Stop y la actividad.
     const key = pendingKey;
     const thread = threadKey;
+    // Desde la apertura: la caja de escribir viaja y lo demás se va.
+    if (opening) {
+      dockFrom.current = dockRef.current?.getBoundingClientRect().top ?? null;
+      if (!prefersReducedMotion()) {
+        setGhost({
+          head: relativeTo(headRef.current),
+          boxes: relativeTo(boxesRef.current),
+          mode: openingMode,
+          list: boxes,
+          pickedKey,
+          gameTitle,
+          gameId: gameParam,
+          subject: picked?.kind === 'game' ? subject : null,
+        });
+      }
+      const chosen =
+        picked?.kind === 'game'
+          ? { gameId: picked.gameId, title: picked.gameTitle }
+          : gameParam && gameTitle
+            ? { gameId: gameParam, title: gameTitle }
+            : null;
+      setSentAs((current) => ({
+        ...current,
+        [thread]: { subject: chosen, title: provisionalTitle(text) },
+      }));
+    }
+    // Se ve ya, antes de que el main conteste: la burbuja, Stop y la actividad.
     setPendingBy((current) => ({
       ...current,
       [key]: { text, savedUserCount, turnBefore: anyTurn?.turnId ?? null },
@@ -372,12 +555,13 @@ export const Talk = (): React.JSX.Element => {
         delete next[key];
         return next;
       });
+    const gameId = conversationId
+      ? null
+      : picked?.kind === 'game'
+        ? picked.gameId
+        : (gameParam ?? null);
     start.mutate(
-      {
-        conversationId,
-        text,
-        gameId: conversationId ? null : (gameParam ?? null),
-      },
+      { conversationId, text, gameId },
       {
         onSuccess: (result) => {
           if (!result.ok) {
@@ -415,6 +599,68 @@ export const Talk = (): React.JSX.Element => {
     return true;
   };
 
+  const pick = (box: OpeningBox, cover: HTMLElement | null): void => {
+    // Elegir no manda: la caja pasa a ser el juego de la charla y su pregunta
+    // cae en la caja de escribir, con el cursor al final.
+    boxFrom.current = box.kind === 'game' && cover ? cover.getBoundingClientRect() : null;
+    setPicked(box);
+    setDraft(box.question);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
+  const newTalk = (): void => {
+    setStartError(null);
+    setPicked(null);
+    void navigate('/talk');
+    composerRef.current?.focus();
+  };
+
+  const deleteTalk = (talk: TalkConversationSummary): void => {
+    setGone((current) => new Set([...current, talk.id]));
+    setLeaving((current) => new Set([...current, talk.id]));
+    const wasOpen = talk.id === conversationId;
+    // La fila se recoge y luego se borra (el main para antes lo que estuviera
+    // contestando); lo vivo de esa charla se tira sin aviso ni error.
+    setTimeout(
+      () => {
+        remove.mutate(talk.id, {
+          onSettled: () => {
+            clear(talk.id);
+            setLeaving((current) => {
+              const next = new Set(current);
+              next.delete(talk.id);
+              return next;
+            });
+          },
+        });
+        clear(talk.id);
+        setPendingBy((current) => {
+          if (!(talk.id in current)) return current;
+          const next = { ...current };
+          delete next[talk.id];
+          return next;
+        });
+        setUnread((current) => {
+          if (!current.has(talk.id)) return current;
+          const next = new Set(current);
+          next.delete(talk.id);
+          return next;
+        });
+        if (wasOpen) {
+          setUnsettled(null);
+          setStartError(null);
+          void navigate('/talk');
+        }
+      },
+      reduced ? 0 : 200,
+    );
+  };
+
   // Quién contesta: lo que dijo el motor en el último turno (el Claude Code
   // lo lee de su línea init) o, si aún no habló, lo que se sabe del ajuste.
   const answering =
@@ -430,44 +676,177 @@ export const Talk = (): React.JSX.Element => {
     settings?.engine === 'local-claude'
       ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. It reads your library and its notebook, nothing else.`
       : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. It reads your library and its notebook, nothing else.`;
+  const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
+  // Lo que encendió una búsqueda: un halo de fósforo que se apaga despacio.
+  // 	int: también el fondo (una respuesta); una burbuja conserva el suyo.
+  const litClass = (id: string, tint: boolean): string | false =>
+    lit?.id === id &&
+    cn(
+      'transition-[background-color,box-shadow,outline-color] duration-1200 ease-out',
+      tint && 'rounded-md',
+      lit.fading
+        ? cn(
+            'shadow-[0_0_0_12px_transparent] outline-1 outline-offset-[12px] outline-transparent',
+            tint && 'bg-transparent',
+          )
+        : cn(
+            'shadow-[0_0_0_12px_rgb(255_179_71/0.1)] outline-1 outline-offset-[12px] outline-phosphor/50',
+            tint && 'bg-phosphor/10',
+          ),
+    );
+
+  const thread = (): React.JSX.Element[] => {
+    const items: React.JSX.Element[] = [];
+    const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+    let users = 0;
+    let replies = 0;
+    let previousAt: Date | null = null;
+    const answerItem = (
+      key: string,
+      isLast: boolean,
+      answer: React.JSX.Element,
+      messageId: string | null,
+    ): void => {
+      items.push(
+        <div
+          key={key}
+          ref={isLast ? lastAnswerRef : undefined}
+          tabIndex={isLast ? -1 : undefined}
+          data-message-id={messageId ?? undefined}
+          data-lit={(messageId !== null && lit?.id === messageId) || undefined}
+          className={cn('outline-hidden', messageId && litClass(messageId, true))}
+        >
+          {answer}
+        </div>,
+      );
+    };
+    messages.forEach((message, index) => {
+      if (newDay(previousAt, message.at)) {
+        items.push(<DayMark key={`day-${message.id}`} date={message.at} now={now} />);
+      }
+      previousAt = message.at;
+      if (message.role === 'user') {
+        users++;
+        replies = 0;
+        items.push(
+          <UserBubble
+            key={`user-${users}`}
+            text={message.text}
+            messageId={message.id}
+            lit={lit?.id === message.id}
+            className={litClass(message.id, false) || undefined}
+          />,
+        );
+        return;
+      }
+      const key = `reply-${users}-${replies++}`;
+      answerItem(
+        key,
+        message.id === lastAssistant?.id && !liveShown,
+        <Answer
+          text={message.text}
+          summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
+          toolGames={(message.toolsUsed ?? []).map((tool) => tool.games)}
+          refs={refsOf(message)}
+          notes={notes}
+          calls={calls}
+          endedAs={message.endedAs}
+          hurry={index < lastUserIndex || pending !== null}
+          onSettled={() => settle(`${threadKey}:${key}`)}
+          now={now}
+        />,
+        message.id,
+      );
+    });
+    if (pending) {
+      items.push(<UserBubble key={`user-${liveOrdinal}`} text={pending.text} enter />);
+    }
+    if (liveShown && !items.some((item) => item.key === liveKey)) {
+      answerItem(
+        liveKey,
+        true,
+        <Answer
+          text={turn?.text ?? ''}
+          summaries={(turn?.tools ?? []).map((tool) => tool.summary + (tool.ok ? '' : ' (failed)'))}
+          toolGames={(turn?.tools ?? []).map((tool) => tool.games)}
+          refs={turn?.refs ?? []}
+          notes={notes}
+          calls={calls}
+          endedAs={
+            turn?.status === 'cancelled'
+              ? 'stopped'
+              : turn?.status === 'error' && turn.text.trim() !== ''
+                ? 'failed'
+                : null
+          }
+          live
+          running={running}
+          phrase={activityPhrase({
+            engine: turn?.engine ?? settings?.engine ?? null,
+            modelKnown: Boolean(turn?.model),
+            lastTool: turn?.tools.at(-1)?.summary ?? null,
+          })}
+          refsBeforeText={turn?.refsBeforeText ?? null}
+          onSettled={() => settle(`${threadKey}:${liveKey}`)}
+          now={now}
+        />,
+        null,
+      );
+    }
+    return items;
+  };
 
   return (
     <div
       data-testid="talk-page"
       onScrollCapture={onThreadScroll}
-      className="grid h-full min-h-0 auto-rows-max grid-cols-1 content-start overflow-y-auto xl:auto-rows-auto lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] xl:grid-cols-[minmax(200px,250px)_minmax(0,1fr)_minmax(300px,360px)] 2xl:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_minmax(340px,400px)] xl:content-stretch xl:overflow-hidden"
+      className="isolate grid h-full min-h-0 auto-rows-max grid-cols-1 content-start overflow-x-hidden overflow-y-auto lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] xl:auto-rows-auto xl:grid-cols-[minmax(220px,264px)_minmax(0,1fr)_minmax(320px,380px)] xl:content-stretch xl:overflow-hidden 2xl:grid-cols-[minmax(260px,300px)_minmax(0,1fr)_minmax(370px,430px)]"
     >
+      {/* Las charlas, fuera de la luz: más oscuro, sin línea que separe. */}
       <div
         id="talk-earlier"
         tabIndex={-1}
-        className="order-3 border-t border-line px-5 py-6 outline-hidden lg:order-none lg:row-span-2 lg:border-t-0 lg:border-r xl:row-span-1 xl:overflow-y-auto"
+        className="order-3 border-t border-line px-4 py-6 outline-hidden lg:order-none lg:row-span-2 lg:border-t-0 lg:bg-[linear-gradient(90deg,rgb(5_8_9/0.62),rgb(5_8_9/0.38)_72%,rgb(5_8_9/0))] xl:row-span-1 xl:overflow-y-auto xl:px-5 xl:pt-7"
       >
-        <ConversationList
-          conversations={conversations}
-          onNew={() => {
-            setStartError(null);
-            void navigate('/talk');
-            composerRef.current?.focus();
-          }}
+        <TalkList
+          talks={conversations}
+          answeringIds={answeringIds}
+          unreadIds={unread}
+          leavingIds={leaving}
+          now={now}
+          onNew={newTalk}
+          onRename={(id, title) => rename.mutate({ id, title })}
+          onDelete={deleteTalk}
         />
       </div>
 
-      <main className="order-1 flex min-h-[560px] min-w-0 flex-col lg:order-none xl:min-h-0">
+      <main
+        ref={mainRef}
+        className={cn(
+          'relative order-1 flex min-h-[560px] min-w-0 flex-col lg:order-none xl:min-h-0',
+          // La apertura, un poco por encima del centro.
+          opening && 'xl:justify-center',
+          opening && (openingMode === 'boxes' ? 'xl:pb-[6vh]' : 'xl:pb-[18vh]'),
+        )}
+      >
+        <Lamp state={lamp} />
+        {/* Arriba, fuera del desplazamiento: la cabecera (y, en una columna,
+            «New talk»). Lo que sube por detrás se funde antes de llegar. */}
         <div
-          data-thread-scroll
-          className="flex flex-auto flex-col px-6 pt-7 pb-4 lg:px-10 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:[scrollbar-gutter:stable_both-edges]"
+          className={cn(
+            // 54 px: los 40 del hilo más el hueco de su barra de desplazamiento.
+            'z-10 flex-none px-6 pt-6 lg:px-10 xl:px-[54px] xl:pt-7',
+            !opening &&
+              'sticky top-0 bg-[linear-gradient(180deg,rgb(16_20_22/0.97)_72%,rgb(16_20_22/0))] pb-5 xl:static xl:bg-none xl:pb-0',
+          )}
         >
-          <div ref={columnRef} className={threadColumn}>
+          <div className={threadColumn}>
             {/* En una columna la lista queda abajo: «New talk» y el salto a la
-              lista, arriba del hilo. */}
+            lista, arriba del hilo. */}
             <div className="flex flex-wrap items-center gap-3 lg:hidden">
               <button
                 type="button"
-                onClick={() => {
-                  setStartError(null);
-                  void navigate('/talk');
-                  composerRef.current?.focus();
-                }}
+                onClick={newTalk}
                 className={cn(secondaryButtonClass, buttonSize.md, 'h-11')}
               >
                 New talk
@@ -486,126 +865,48 @@ export const Talk = (): React.JSX.Element => {
                 </button>
               )}
             </div>
-            {messages.length === 0 && !liveShown && !pending && (
-              <EmptyThread gameTitle={gameTitle} />
-            )}
-            {!conversationId && followUps.length > 0 && (
-              <ul
-                aria-label="Calls that turned out wrong"
-                className="m-0 flex list-none flex-col gap-2 p-0"
-              >
-                {followUps.map((call) => (
-                  <li key={call.id} data-follow-up={call.id} className="text-body text-soft">
-                    It was wrong about {call.gameTitle}.{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStartError(null);
-                        void navigate(
-                          call.gameId ? `/talk?game=${encodeURIComponent(call.gameId)}` : '/talk',
-                        );
-                        setTimeout(() => composerRef.current?.focus(), 0);
-                      }}
-                      className={cn(textLinkClass, 'text-body')}
-                    >
-                      Tell it why?
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Fragment key={threadKey}>
-              {(() => {
-                const items: React.JSX.Element[] = [];
-                const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
-                let users = 0;
-                let replies = 0;
-                const answerItem = (
-                  key: string,
-                  isLast: boolean,
-                  answer: React.JSX.Element,
-                ): void => {
-                  items.push(
-                    <div
-                      key={key}
-                      ref={isLast ? lastAnswerRef : undefined}
-                      tabIndex={isLast ? -1 : undefined}
-                      className="outline-hidden"
-                    >
-                      {answer}
-                    </div>,
-                  );
-                };
-                messages.forEach((message, index) => {
-                  if (message.role === 'user') {
-                    users++;
-                    replies = 0;
-                    items.push(<UserBubble key={`user-${users}`} text={message.text} />);
-                    return;
-                  }
-                  const key = `reply-${users}-${replies++}`;
-                  answerItem(
-                    key,
-                    message.id === lastAssistant?.id && !liveShown,
-                    <Answer
-                      text={message.text}
-                      summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
-                      refs={refsOf(message)}
-                      notes={notes}
-                      calls={calls}
-                      endedAs={message.endedAs}
-                      hurry={index < lastUserIndex || pending !== null}
-                      onSettled={() => settle(`${threadKey}:${key}`)}
-                      now={now}
-                    />,
-                  );
-                });
-                if (pending) {
-                  items.push(<UserBubble key={`user-${liveOrdinal}`} text={pending.text} enter />);
+            {!opening && (
+              <TalkHeader
+                key={threadKey}
+                title={headerTitle}
+                subject={subject}
+                onRename={
+                  conversationId && detail
+                    ? (title) => rename.mutate({ id: conversationId, title })
+                    : null
                 }
-                if (liveShown && !items.some((item) => item.key === liveKey)) {
-                  answerItem(
-                    liveKey,
-                    true,
-                    <Answer
-                      text={turn?.text ?? ''}
-                      summaries={(turn?.tools ?? []).map(
-                        (tool) => tool.summary + (tool.ok ? '' : ' (failed)'),
-                      )}
-                      refs={turn?.refs ?? []}
-                      notes={notes}
-                      calls={calls}
-                      endedAs={
-                        turn?.status === 'cancelled'
-                          ? 'stopped'
-                          : turn?.status === 'error' && turn.text.trim() !== ''
-                            ? 'failed'
-                            : null
-                      }
-                      live
-                      running={running}
-                      phrase={activityPhrase({
-                        engine: turn?.engine ?? settings?.engine ?? null,
-                        modelKnown: Boolean(turn?.model),
-                        lastTool: turn?.tools.at(-1)?.summary ?? null,
-                      })}
-                      refsBeforeText={turn?.refsBeforeText ?? null}
-                      onSettled={() => settle(`${threadKey}:${liveKey}`)}
-                      now={now}
-                    />,
-                  );
-                }
-                return items;
-              })()}
-            </Fragment>
+                onDelete={conversationId && detail ? () => deleteTalk(detail.conversation) : null}
+              />
+            )}
+          </div>
+        </div>
+        <div
+          data-thread-scroll
+          className={cn(
+            'flex flex-col px-6 lg:px-10',
+            opening
+              ? 'flex-none pt-2 pb-8 xl:px-[54px]'
+              : 'flex-auto pt-5 pb-4 xl:min-h-0 xl:pt-9 xl:flex-1 xl:overflow-y-auto xl:pb-8 xl:[mask-image:linear-gradient(180deg,transparent,#000_44px,#000_calc(100%-20px),transparent)] xl:[scrollbar-gutter:stable_both-edges]',
+          )}
+        >
+          <div ref={columnRef} className={threadColumn}>
+            {opening && (
+              <div ref={headRef}>
+                <OpeningHead
+                  mode={openingMode}
+                  gameTitle={gameTitle}
+                  gameId={gameParam}
+                  subject={picked?.kind === 'game' ? subject : null}
+                  subjectRef={subjectRef}
+                />
+              </div>
+            )}
+            <Fragment key={threadKey}>{thread()}</Fragment>
             {errorReason && (
               <TurnErrorLine
                 reason={errorReason}
                 onRetry={lastSent ? () => send(lastSent) : null}
-                onNewTalk={() => {
-                  setStartError(null);
-                  void navigate('/talk');
-                }}
+                onNewTalk={newTalk}
               />
             )}
             {/* Por debajo de 1280 px la caja de escribir va pegada abajo y tapa
@@ -615,18 +916,43 @@ export const Talk = (): React.JSX.Element => {
         </div>
         {/* Por debajo de 1280 px se desplaza la página entera: la caja se queda
             pegada abajo mientras el hilo esté a la vista. */}
-        <div className="sticky bottom-0 z-10 flex-none bg-background px-6 pt-2 pb-6 lg:px-10 xl:static xl:bg-transparent">
-          <div className={threadColumn}>
+        <div
+          ref={dockRef}
+          className={cn(
+            'z-10 flex-none px-6 pt-2 lg:px-10 xl:px-[54px]',
+            opening ? 'pb-2' : 'sticky bottom-0 bg-background pb-6 xl:static xl:bg-transparent',
+          )}
+        >
+          <div className={cn(threadColumn, 'relative')}>
+            {/* Leyendo arriba con algo nuevo debajo: un atajo al final. */}
+            {away && newBelow && !opening && (
+              <button
+                type="button"
+                data-jump-latest
+                onClick={jumpToLatest}
+                className={cn(
+                  'absolute -top-12 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/95 px-4 text-small font-semibold text-bone shadow-float',
+                  'transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none hover:border-line-hover',
+                  focusRing,
+                )}
+              >
+                <ArrowDown size={14} aria-hidden className="text-phosphor" />
+                {running ? 'Answering below' : 'New below'}
+              </button>
+            )}
             <Composer
               ref={composerRef}
+              value={draft}
+              onChange={setDraft}
               running={running}
               stopping={running && stopAsked === pendingKey}
               placeholder={
-                gameTitle
-                  ? `Ask about ${gameTitle}`
+                subject && !conversationId
+                  ? `Ask about ${subject.title}`
                   : 'Ask about a game, or tell me how the last one went'
               }
               engineNote={engineNote}
+              lastMessage={lastUserText}
               onSend={send}
               onStop={() => {
                 setStopAsked(pendingKey);
@@ -637,6 +963,44 @@ export const Talk = (): React.JSX.Element => {
             />
           </div>
         </div>
+        {opening && openingMode === 'boxes' && (
+          <div className="px-6 pt-12 pb-10 lg:px-10">
+            <OpeningBoxes ref={boxesRef} boxes={boxes} pickedKey={pickedKey} onPick={pick} />
+          </div>
+        )}
+        {/* Lo de la apertura que se va tras el primer envío: el titular se
+            funde y las cajas caen, una detrás de otra. */}
+        {/* (Si la apertura vuelve, la copia que se iba ya no pinta.) */}
+        {ghost && !opening && (
+          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+            {ghost.head && (
+              <div
+                className="absolute animate-out fill-mode-forwards fade-out-0 duration-200 ease-out"
+                style={{ top: ghost.head.top, left: ghost.head.left, width: ghost.head.width }}
+              >
+                <OpeningHead
+                  mode={ghost.mode}
+                  gameTitle={ghost.gameTitle}
+                  gameId={ghost.gameId}
+                  subject={ghost.subject}
+                />
+              </div>
+            )}
+            {ghost.boxes && (
+              <div
+                className="absolute"
+                style={{ top: ghost.boxes.top, left: ghost.boxes.left, width: ghost.boxes.width }}
+              >
+                <OpeningBoxes
+                  boxes={ghost.list}
+                  pickedKey={ghost.pickedKey}
+                  onPick={() => {}}
+                  leaving
+                />
+              </div>
+            )}
+          </div>
+        )}
         {/* La respuesta entera, una vez, para quien usa un lector de pantalla,
             cuando acaba de escribirse: el texto que se va pintando no se anuncia. */}
         <div aria-live="polite" className="sr-only">
@@ -644,14 +1008,15 @@ export const Talk = (): React.JSX.Element => {
         </div>
       </main>
 
-      <div className="order-2 border-t border-line bg-inset px-5 py-6 lg:order-none lg:col-start-2 xl:col-start-auto xl:overflow-y-auto xl:border-t-0 xl:border-l">
-        <SideRail
+      {/* Sus papeles, en el borde de la luz. */}
+      <div className="order-2 flex flex-col border-t border-line px-6 py-8 lg:order-none lg:col-start-2 xl:col-start-auto xl:overflow-y-auto xl:border-t-0 xl:bg-[linear-gradient(270deg,rgb(5_8_9/0.4),rgb(5_8_9/0))] xl:px-7 xl:pt-9">
+        <Papers
           view={writingLive && railSnapshot ? railSnapshot : view}
           usedNoteIds={usedNoteIds}
           now={now}
           fade={railLive}
         />
-        <p className="mt-6 text-micro text-dust">
+        <p className="mt-10 text-micro text-dust">
           Talks stay on this PC. The notebook and its calls sync to your other PCs.{' '}
           <Link to="/settings/talk" className={textLinkClass}>
             Talk settings

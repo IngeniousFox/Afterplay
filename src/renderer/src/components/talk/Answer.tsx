@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Copy, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
   NotebookCall,
@@ -8,14 +8,17 @@ import type {
   TalkErrorReason,
   TalkMessageEnding,
 } from '../../../../shared/companion';
-import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
+import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { AssistantText, PlainInline } from './assistantText';
+import { lookedGames } from './desk';
+import { LookedCovers } from './LookedCovers';
 import { NoteSlip } from './NoteSlip';
 import { callsOf, notesOf, type SlipKind } from './refs';
 import { PHRASE_MIN_MS, nextPhrase, type PhraseState } from './phrase';
+import { VerdictStub } from './Stub';
 import type { LiveRef } from './useLiveTurns';
 import { useWrittenText } from './useWrittenText';
-import { ERROR_ACTION_LABELS, VERDICT_HEADLINES, errorCopy, lookedAtLine } from './words';
+import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine } from './words';
 
 // UNA RESPUESTA DEL COMPAÑERO (fase 3), guardada o llegando: primero, en una
 // línea callada, lo que miró; si dijo que te gustará o no un juego, el
@@ -56,16 +59,28 @@ const Grow = ({
 export const UserBubble = ({
   text,
   enter = false,
+  messageId,
+  lit = false,
+  className,
 }: {
   text: string;
   /** Recién mandado: entra con un fundido corto. */
   enter?: boolean;
+  /** El mensaje guardado (una búsqueda puede llevar a él). */
+  messageId?: string;
+  /** Encendida por una búsqueda que llevó a ella. */
+  lit?: boolean;
+  className?: string;
 }): React.JSX.Element => (
   <div
     data-user-bubble
+    data-message-id={messageId}
+    data-lit={lit || undefined}
     className={cn(
-      'max-w-[85%] self-end rounded-[8px_8px_2px_8px] bg-raised px-4 py-3 text-lead whitespace-pre-wrap text-bone [overflow-wrap:anywhere]',
+      // Tu lado de la mesa: más callado que lo que contesta.
+      'max-w-[78%] self-end rounded-[10px_10px_3px_10px] bg-raised/85 px-4 py-2.5 text-[15px] leading-[22px] whitespace-pre-wrap text-bone/92 shadow-[inset_0_1px_0_rgb(233_228_216/0.05)] [overflow-wrap:anywhere]',
       enter && enterClass,
+      className,
     )}
   >
     <span className="sr-only">You said: </span>
@@ -148,19 +163,33 @@ const Activity = ({ phrase, fading }: { phrase: string; fading: boolean }): Reac
   );
 };
 
-export const Verdict = ({ call }: { call: NotebookCall }): React.JSX.Element => (
-  <div data-verdict={call.id} className="flex flex-col gap-1">
-    <p className="m-0 text-small font-semibold [overflow-wrap:anywhere] text-phosphor">
-      {call.gameTitle}
-    </p>
-    <h3 className="m-0 font-display text-page font-extrabold whitespace-nowrap text-bone">
-      {VERDICT_HEADLINES[call.stance]}
-    </h3>
-    <p data-verdict-statement className="m-0 text-lead [overflow-wrap:anywhere] text-bone">
-      {call.statement}
-    </p>
-  </div>
-);
+/** «Copy» bajo una respuesta, al pasar por encima o con el foco: «Copied» un momento. */
+const CopyAnswer = ({ text }: { text: string }): React.JSX.Element => {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      data-copy-answer
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => setCopied(true));
+      }}
+      className={cn(
+        '-ml-2 inline-flex h-9 items-center gap-1.5 self-start rounded-sm px-2 text-small font-semibold text-dust transition-[opacity,color] duration-150 ease-out hover:text-bone',
+        'opacity-0 group-hover/answer:opacity-100 group-focus-within/answer:opacity-100 focus-visible:opacity-100',
+        copied && 'opacity-100 text-phosphor',
+        focusRing,
+      )}
+    >
+      <Copy size={14} aria-hidden />
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
+};
 
 /**
  * Una respuesta. Guardada (y montada así) se pinta entera y quieta. Montada
@@ -180,6 +209,7 @@ export const Verdict = ({ call }: { call: NotebookCall }): React.JSX.Element => 
 export const Answer = ({
   text,
   summaries,
+  toolGames = [],
   refs,
   notes,
   calls,
@@ -194,6 +224,8 @@ export const Answer = ({
 }: {
   text: string;
   summaries: readonly string[];
+  /** Los juegos de cada herramienta, en el mismo orden que `summaries`. */
+  toolGames?: readonly ({ id: string; title: string }[] | undefined)[];
   refs: readonly LiveRef[];
   notes: ReadonlyMap<string, NotebookNote>;
   calls: ReadonlyMap<string, NotebookCall>;
@@ -245,47 +277,71 @@ export const Answer = ({
     .filter((id) => phase === 'settled' || (phase === 'writing' && headline?.includes(id)))
     .map((id) => calls.get(id))
     .filter((call): call is NotebookCall => call !== undefined);
+  // Bajo el texto, solo lo que escribió o reescribió en esta respuesta: las
+  // notas que usó y ya existían están en su cuaderno, a la derecha.
   const slips =
     phase === 'settled'
       ? notesOf(refs)
+          .filter(({ kind }) => kind !== 'used')
           .map(({ id, kind }) => ({ note: notes.get(id), kind }))
           .filter((slip): slip is { note: NotebookNote; kind: SlipKind } => slip.note !== undefined)
       : [];
-  const lookedAt =
-    phase === 'writing' && toolsAtStart !== null ? summaries.slice(0, toolsAtStart) : summaries;
+  const upTo = phase === 'writing' && toolsAtStart !== null ? toolsAtStart : summaries.length;
+  const lookedAt = summaries.slice(0, upTo);
   const looked = lookedAtLine(lookedAt);
+  // Mientras trabaja, todo lo que va mirando sale de la estantería; al escribir,
+  // lo de después espera a que acabe, como la línea.
+  const games = lookedGames(
+    toolGames.slice(0, phase === 'waiting' ? toolGames.length : upTo).map((g) => ({ games: g })),
+  );
 
   return (
     <section
       data-answer
       data-phase={liveMode ? phase : undefined}
       aria-label="Answer"
-      className={cn('flex w-full flex-col gap-4', fresh && enterClass)}
+      className={cn('group/answer flex w-full flex-col gap-4', fresh && enterClass)}
     >
       {liveMode ? (
         // La frase y «Looked at…» comparten sitio: una se funde en la otra.
-        // Sin nada mirado, la fila se recoge con suavidad al empezar a escribir.
+        // Las carátulas, a su izquierda, tienen su alto reservado desde el
+        // principio: lo que llega no empuja el hilo. Sin nada mirado, la fila
+        // se recoge con suavidad al empezar a escribir.
         <div
           className={cn(
             'grid transition-[grid-template-rows,margin,opacity] duration-220 ease-out motion-reduce:transition-none',
-            phase !== 'waiting' && !looked ? '-mb-4 grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]',
+            phase !== 'waiting' && !looked && games.length === 0
+              ? '-mb-4 grid-rows-[0fr] opacity-0'
+              : 'grid-rows-[1fr]',
           )}
         >
-          <div className="grid min-h-0 overflow-hidden *:col-start-1 *:row-start-1">
-            {phase !== 'settled' && <Activity phrase={phrase} fading={phase !== 'waiting'} />}
-            {phase !== 'waiting' && looked && (
-              <div className="transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none">
-                <LookedAt summaries={lookedAt} />
-              </div>
-            )}
+          <div className="flex min-h-0 items-center gap-3.5 overflow-hidden">
+            <div className="flex min-h-12 items-center">
+              <LookedCovers games={games} animate />
+            </div>
+            <div className="grid min-w-0 flex-1 *:col-start-1 *:row-start-1">
+              {phase !== 'settled' && <Activity phrase={phrase} fading={phase !== 'waiting'} />}
+              {phase !== 'waiting' && looked && (
+                <div className="transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none">
+                  <LookedAt summaries={lookedAt} />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (
-        <LookedAt summaries={summaries} />
+        (looked || games.length > 0) && (
+          <div className="flex items-center gap-3.5">
+            <LookedCovers games={games} animate={false} />
+            <div className="min-w-0 flex-1">
+              <LookedAt summaries={summaries} />
+            </div>
+          </div>
+        )
       )}
       {verdicts.map((call) => (
         <Grow key={call.id} animate={liveMode}>
-          <Verdict call={call} />
+          <VerdictStub call={call} settle={liveMode} />
         </Grow>
       ))}
       {/* Mientras se escribe, el texto no se lee en voz alta: la página
@@ -313,6 +369,7 @@ export const Answer = ({
           ))}
         </div>
       )}
+      {settled && text.trim() !== '' && <CopyAnswer text={text} />}
     </section>
   );
 };

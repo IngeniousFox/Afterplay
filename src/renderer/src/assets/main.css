@@ -13,6 +13,16 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Tintas sobre el papel (--color-paper) de las notas y los resguardos de Talk:
+   la tinta suave de los datos (6,4:1 sobre el papel) y los sellos de un
+   pronóstico contrastado, verde para «Right» (4,9:1) y rojo para «Wrong»
+   (6,7:1). Fósforo no tenía tintas para papel: solo colores para la oscuridad. */
+@theme {
+  --color-ink-soft: #5b4a2c;
+  --color-stamp-right: #2e6a33;
+  --color-stamp-wrong: #8a2a24;
+}
+
 @theme inline {
   --font-heading: var(--font-display);
   --color-ring: var(--ring);
