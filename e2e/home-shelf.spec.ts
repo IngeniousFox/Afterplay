@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import type { SeedGame, SeedPlaythrough } from './sandbox';
+import { giveCovers } from './covers';
 import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fixtures';
 
 // HOME, LA ESTANTERÍA: la caja de delante es el Playing jugado más
@@ -579,6 +580,90 @@ test.describe('Home › the shelf', () => {
       await window.getByRole('dialog').getByRole('button', { name: 'Finished it' }).click();
       await expect(city(window).locator('[data-building]')).toHaveCount(6);
       await expect.poll(async () => (await saved())?.buildings.length ?? 0).toBe(6);
+    });
+  });
+
+  test('with covers, the front of the saved city comes with its covers already on', async () => {
+    await withApp(async (launched) => {
+      const { app, window, sandbox } = launched;
+      await setSize(launched, 1600, 1000);
+      // Carátulas generadas (600 × 900, por el camino de las de verdad) para
+      // todo lo que sale en la ciudad.
+      await giveCovers(app, window, sandbox, [
+        'Lantern Bay',
+        'Copper Canyon',
+        'Cold Harbor',
+        'Orbit Orchard',
+        'Quiet Valley',
+        'Paper Lighthouse',
+        'Retro Cartridge',
+        'Twice Told',
+      ]);
+      await window.reload();
+      const pieces = city(window).locator('[data-building], [data-site], [data-endless]');
+      await expect(pieces).toHaveCount(9);
+      // Las enteras, pintadas; y sus copias reducidas, guardadas.
+      await expect(city(window).locator('img[data-facade="full"].opacity-100')).toHaveCount(9);
+      const fronts = (): Promise<number> =>
+        window.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const open = indexedDB.open('afterplay-city');
+              open.onerror = () => resolve(0);
+              open.onsuccess = () => {
+                const db = open.result;
+                if (!db.objectStoreNames.contains('thumbs')) return resolve(0);
+                const keys = db.transaction('thumbs').objectStore('thumbs').getAllKeys();
+                keys.onsuccess = () => {
+                  resolve(keys.result.filter((key) => String(key).startsWith('front|')).length);
+                  db.close();
+                };
+              };
+            }),
+        );
+      // Ocho carátulas: «Twice Told» lleva dos edificios con la misma.
+      await expect.poll(fronts, { timeout: 15_000 }).toBe(8);
+
+      // Al volver a abrir, cuando la ciudad aparece por primera vez, cada pieza
+      // de delante ya lleva su carátula pintable (la copia, decodificada).
+      await window.addInitScript(() => {
+        type Seen = { source: string | null; pieces: number; covered: number };
+        const w = globalThis as unknown as { __coversFirst: Seen | null };
+        w.__coversFirst = null;
+        const observer = new MutationObserver(() => {
+          const node = document.querySelector('[data-city]');
+          if (!node || w.__coversFirst) return;
+          const list = [...node.querySelectorAll('[data-building], [data-site], [data-endless]')];
+          w.__coversFirst = {
+            source: node.getAttribute('data-city-source'),
+            pieces: list.length,
+            covered: list.filter((piece) =>
+              [...piece.querySelectorAll('img')].some(
+                (img) => img.complete && img.naturalWidth > 0,
+              ),
+            ).length,
+          };
+        });
+        document.addEventListener('DOMContentLoaded', () =>
+          observer.observe(document.body, { childList: true, subtree: true }),
+        );
+      });
+      await window.reload();
+      expect(
+        await window.evaluate(async () => {
+          const w = globalThis as unknown as { __coversFirst: unknown };
+          while (!w.__coversFirst) await new Promise((resolve) => setTimeout(resolve, 20));
+          return w.__coversFirst;
+        }),
+      ).toEqual({ source: 'saved', pieces: 9, covered: 9 });
+      // Y la entera releva a la copia con un fundido corto.
+      await expect(city(window).locator('img[data-facade="full"].opacity-100')).toHaveCount(9);
+      expect(
+        await city(window)
+          .locator('img[data-facade="full"]')
+          .first()
+          .evaluate((img) => getComputedStyle(img).transitionDuration),
+      ).toBe('0.18s');
     });
   });
 
