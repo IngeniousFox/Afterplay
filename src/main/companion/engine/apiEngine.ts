@@ -182,7 +182,14 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
         {
           role: 'user',
           content: [
-            { type: 'text', text: turnContext({ today: input.today, game: input.game }) },
+            {
+              type: 'text',
+              text: turnContext({
+                today: input.today,
+                game: input.game,
+                followUps: input.followUps,
+              }),
+            },
             { type: 'text', text: input.userText },
           ],
         },

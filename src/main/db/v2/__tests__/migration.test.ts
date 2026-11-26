@@ -63,6 +63,7 @@ const PUBLISHED_MIGRATIONS = [
   '20261126170036_companion_notebook',
   '20261126173036_talk_cli_session',
   '20261126174919_talk_message_end',
+  '20261126182146_call_check',
 ];
 
 describe('migración 2.0', () => {

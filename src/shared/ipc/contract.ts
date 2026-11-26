@@ -480,6 +480,8 @@ export const contract = {
   // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,
   // rechazo `talk_off`. Lo que escribe la persona lleva origen `user`.
   'notebook:get': invoke(none, type<NotebookView | TalkRefusal>()),
+  // Aplica la regla de lo jugado (§15.10.4): al abrir Talk o el cuaderno.
+  'notebook:checkCalls': invoke(none, type<{ attached: number; resolved: number } | TalkRefusal>()),
   'notebook:addNote': invoke(
     z.tuple([
       z

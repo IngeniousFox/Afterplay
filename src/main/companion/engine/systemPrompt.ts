@@ -25,6 +25,12 @@ export interface TurnContext {
   readonly today: string;
   /** El juego del que trata la conversación, si trata de uno. */
   readonly game: { readonly id: string; readonly title: string } | null;
+  /** Pronósticos que lo jugado dio por fallidos y de los que no se ha hablado (§15.10.4). */
+  readonly followUps?: readonly {
+    readonly gameTitle: string;
+    readonly statement: string;
+    readonly resolutionText: string | null;
+  }[];
 }
 
 /**
@@ -38,5 +44,16 @@ export function turnContext(context: TurnContext): string {
       `This talk is about a game in the player's library: "${context.game.title}" (id ${context.game.id}). Use get_game with that id.`,
     );
   }
-  return lines.join(' ');
+  const followUps = context.followUps ?? [];
+  if (followUps.length === 0) return lines.join(' ');
+  const calls = followUps.map(
+    (call) =>
+      `- "${call.gameTitle}": you said "${call.statement}" — ${call.resolutionText ?? 'It turned out the other way.'}`,
+  );
+  return [
+    lines.join(' '),
+    'Calls of yours that what the player played since proved wrong, not talked about yet:',
+    ...calls,
+    'When it fits, ask what you missed (without spoilers) and rewrite the note behind the call if it was wrong.',
+  ].join('\n');
 }

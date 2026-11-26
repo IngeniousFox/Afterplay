@@ -9,6 +9,7 @@ import {
   userRemoveNote,
   userRewriteNote,
 } from '../companion/notebookEdits';
+import { applyCallChecks } from '../companion/callChecks';
 import { getTalkSettings } from '../companion/settings';
 import { getTalkService, setTalkEventSink } from '../companion/talkApp';
 import { emit, handle } from './contractHandlers';
@@ -39,6 +40,7 @@ export const registerTalkHandlers = (): void => {
   handle('talk:cancel', (_event, conversationId) => getTalkService().cancel(conversationId));
 
   handle('notebook:get', () => whenOn(() => notebookView(appCtx())));
+  handle('notebook:checkCalls', () => whenOn(() => applyCallChecks(appCtx())));
   handle('notebook:addNote', (_event, input) => whenOn(() => userAddNote(appCtx(), input)));
   handle('notebook:rewriteNote', (_event, id, text) =>
     whenOn(() => userRewriteNote(appCtx(), id, text)),

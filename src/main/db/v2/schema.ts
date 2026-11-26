@@ -15,6 +15,7 @@ import {
 import type { RecapPayload } from '../../../shared/memory/payload';
 import {
   CALL_RESOLUTIONS,
+  CALL_RESOLVERS,
   CALL_STANCES,
   NOTEBOOK_SECTIONS,
   NOTE_ORIGINS,
@@ -766,6 +767,13 @@ export const notebookCalls = syncedTable(
     resolutionText: text(),
     // La nota que se reescribió por este pronóstico, si alguna.
     rewrittenNoteId: text().references(() => notebookNotes.id),
+    // Esquema 4 (§15.10.4). Quién lo resolvió: la regla de lo jugado
+    // (`rule`), el modelo o la persona. Lo resuelto a mano no lo pisa la
+    // regla; lo de la regla se recalcula. Null en lo abierto.
+    resolvedBy: text({ enum: CALL_RESOLVERS }),
+    // Cuándo se habló de un fallo en una conversación (la pregunta de después):
+    // sincroniza para que ningún PC lo vuelva a preguntar.
+    followedUpAt: int({ mode: 'timestamp_ms' }),
   },
   (t) => [index('notebook_calls_game_idx').on(t.gameId)],
 );

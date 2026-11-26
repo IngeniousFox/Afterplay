@@ -19,6 +19,10 @@ export type CallStance = (typeof CALL_STANCES)[number];
 export const CALL_RESOLUTIONS = ['open', 'right', 'wrong'] as const;
 export type CallResolution = (typeof CALL_RESOLUTIONS)[number];
 
+/** Quién resolvió un pronóstico: la regla de lo jugado, el modelo o la persona. */
+export const CALL_RESOLVERS = ['rule', 'model', 'user'] as const;
+export type CallResolver = (typeof CALL_RESOLVERS)[number];
+
 /** Con qué se habla: el Claude Code de este PC o la clave de API. */
 export const TALK_ENGINES = ['local-claude', 'api-key'] as const;
 export type TalkEngine = (typeof TALK_ENGINES)[number];
@@ -75,6 +79,12 @@ export type NotebookCall = {
   resolutionText: string | null;
   /** La nota que se reescribió por este pronóstico, si sigue viva. */
   rewrittenNoteId: string | null;
+  /** Quién lo resolvió (null mientras está abierto). */
+  resolvedBy: CallResolver | null;
+  /** Cuándo se habló del fallo en una conversación. */
+  followedUpAt: Date | null;
+  /** Abierto y sin jugarse en un año: fuera de la cuenta. */
+  notPlayedSince: boolean;
 };
 
 // ── El ajuste Talk (por PC, NO sincroniza) ──────────────────────────────────
@@ -241,5 +251,7 @@ export type TalkToolRecord = {
 export type NotebookView = {
   notes: NotebookNote[];
   calls: NotebookCall[];
-  counts: { right: number; wrong: number; open: number };
+  /** open sin los de un año sin jugarse, que van en 
+otPlayedSince. */
+  counts: { right: number; wrong: number; open: number; notPlayedSince: number };
 };

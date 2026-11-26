@@ -13,6 +13,9 @@ export {
 } from './notebook';
 export {
   EXTERNAL_ID_PATTERN,
+  applyRuleResolution,
+  attachCallToGame,
+  markCallsFollowedUp,
   getCall,
   listCalls,
   recordCall,

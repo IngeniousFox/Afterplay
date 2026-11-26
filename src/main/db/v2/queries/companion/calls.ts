@@ -40,6 +40,9 @@ function toCall(ctx: QueryContext, row: NotebookCallRow): NotebookCall {
     resolutionText: row.resolutionText,
     rewrittenNoteId:
       row.rewrittenNoteId && getNote(ctx, row.rewrittenNoteId) ? row.rewrittenNoteId : null,
+    resolvedBy: row.resolvedBy,
+    followedUpAt: row.followedUpAt,
+    notPlayedSince: false,
   };
 }
 
@@ -127,6 +130,8 @@ export interface ResolveCallInput {
   readonly text?: string | null;
   /** La nota reescrita por este pronóstico. Tiene que estar viva. */
   readonly rewrittenNoteId?: string | null;
+  /** Quién lo resuelve. Por defecto el modelo (la herramienta resolve_call). */
+  readonly by?: 'model' | 'user';
 }
 
 export type ResolveCallResult =
@@ -152,8 +157,51 @@ export function resolveCall(
       resolution: input.resolution,
       resolvedAt: reopening ? null : ctx.now(),
       resolutionText: reopening ? null : (input.text ?? null),
+      resolvedBy: reopening ? null : (input.by ?? 'model'),
       ...(input.rewrittenNoteId !== undefined ? { rewrittenNoteId: input.rewrittenNoteId } : {}),
     });
     return { ok: true, call: getCall(ctx, id) as NotebookCall } as const;
+  });
+}
+
+// ── Lo que hace la app con lo jugado (§15.10.4) ─────────────────────────────
+
+/** Engancha un pronóstico de título libre a un juego de la biblioteca. */
+export function attachCallToGame(ctx: QueryContext, id: string, gameId: string): void {
+  if (!getCall(ctx, id) || !gameAlive(ctx, gameId)) return;
+  ctx.store.patch('notebook_calls', id, { gameId });
+}
+
+/**
+ * Lo que dice la regla de lo jugado. Sin cambios no escribe nada (la puerta
+ * compara antes): aplicarla dos veces, o en dos PCs, no mueve el sync.
+ */
+export function applyRuleResolution(
+  ctx: QueryContext,
+  id: string,
+  result:
+    | { readonly resolution: 'right' | 'wrong'; readonly at: Date; readonly text: string }
+    | { readonly resolution: 'open' },
+): void {
+  ctx.store.patch(
+    'notebook_calls',
+    id,
+    result.resolution === 'open'
+      ? { resolution: 'open', resolvedAt: null, resolutionText: null, resolvedBy: null }
+      : {
+          resolution: result.resolution,
+          resolvedAt: result.at,
+          resolutionText: result.text,
+          resolvedBy: 'rule',
+        },
+  );
+}
+
+/** Ya se habló de estos fallos en una conversación: no se vuelven a preguntar. */
+export function markCallsFollowedUp(ctx: QueryContext, ids: readonly string[], at: Date): void {
+  ctx.store.transaction(() => {
+    for (const id of ids) {
+      if (getCall(ctx, id)) ctx.store.patch('notebook_calls', id, { followedUpAt: at });
+    }
   });
 }

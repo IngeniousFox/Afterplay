@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/companion';
 import type { TalkConversation, TalkMessage } from '../../db/v2/queries/companion';
 import type { TalkToolUse } from '../../db/v2/schema';
+import type { TurnContext } from './systemPrompt';
 
 // La interfaz común de los dos motores del compañero (§15.10). El servicio
 // (`service.ts`) guarda los mensajes y reparte los eventos; un motor solo
@@ -28,6 +29,8 @@ export interface TurnInput {
   readonly game: { readonly id: string; readonly title: string } | null;
   /** Hoy, en la zona del PC (`YYYY-MM-DD`). */
   readonly today: string;
+  /** Pronósticos que resultaron fallidos y de los que aún no se habló. */
+  readonly followUps?: TurnContext['followUps'];
   readonly signal: AbortSignal;
   readonly emit: (event: EngineEvent) => void;
 }

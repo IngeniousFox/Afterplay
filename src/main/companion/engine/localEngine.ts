@@ -144,7 +144,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           session,
           maxTurns: LOCAL_MAX_TURNS,
         });
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game })}\n\n${input.userText}`;
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps })}\n\n${input.userText}`;
         return await runCli(
           cli,
           args,

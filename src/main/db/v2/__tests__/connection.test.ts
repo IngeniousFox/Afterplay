@@ -46,7 +46,7 @@ describe('conexión 2.0: migrador', () => {
         )
         .get();
       assert.equal(tables?.n, 28);
-      assert.equal(count(local, '__drizzle_migrations'), 5);
+      assert.equal(count(local, '__drizzle_migrations'), 6);
     } finally {
       local.close();
     }
@@ -60,7 +60,7 @@ describe('conexión 2.0: migrador', () => {
 
     const second = openTestDb({ path });
     try {
-      assert.equal(count(second, '__drizzle_migrations'), 5);
+      assert.equal(count(second, '__drizzle_migrations'), 6);
       assert.equal(count(second, 'games'), 1);
       assert.equal(count(second, 'devices'), 2);
     } finally {

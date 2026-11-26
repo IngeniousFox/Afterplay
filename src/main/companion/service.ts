@@ -25,6 +25,9 @@ import {
 import { getGameById } from '../db/v2/queries/library';
 import { dayKey } from './tools/shape';
 import { TurnCancelled, TurnError, type CompanionEngine, type EngineEvent } from './engine/types';
+import type { TurnContext } from './engine/systemPrompt';
+
+type TurnFollowUp = NonNullable<TurnContext['followUps']>[number];
 
 // EL SERVICIO DE CONVERSACIONES (§15.10): la única puerta entre la interfaz y
 // los dos motores. Guarda los mensajes en las tablas locales, reparte los
@@ -41,6 +44,13 @@ export interface TalkServiceOptions {
   readonly emit: (event: TalkEvent) => void;
   readonly apiKeyPresent: () => boolean;
   readonly localClaude: (fresh: boolean) => Promise<LocalClaudeState>;
+  /**
+   * Antes de cada turno (§15.10.4): aplica la regla de lo jugado y devuelve
+   * los fallos de los que aún no se habló, para el contexto del turno.
+   */
+  readonly prepareTurn?: () => readonly (TurnFollowUp & { readonly id: string })[];
+  /** Esos fallos ya estuvieron en un turno: no se vuelven a preguntar. */
+  readonly followedUp?: (ids: readonly string[]) => void;
   /** Al apagar Talk o salir: parar el conector local. */
   readonly stopConnector?: () => Promise<void>;
 }
@@ -113,6 +123,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
     const history = detail ? detail.messages : [];
     appendMessage(ctx, conversation.id, { role: 'user', text });
     const game = conversation.gameId ? getGameById(ctx, conversation.gameId) : null;
+    const followUps = options.prepareTurn?.() ?? [];
     send({ type: 'started', engine: engine.kind });
 
     const saveAssistant = (
@@ -140,6 +151,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         userText: text,
         game: game ? { id: game.id, title: game.title } : null,
         today: dayKey(ctx.now()),
+        followUps,
         signal: controller.signal,
         emit: send,
       });
@@ -151,6 +163,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           ? { cliSession: { id: output.cliSessionId, seen: countMessages(ctx, conversation.id) } }
           : {}),
       });
+      if (followUps.length > 0) options.followedUp?.(followUps.map((call) => call.id));
       send({ type: 'done', messageId: messageId ?? '', usage: output.usage });
     } catch (error) {
       if (error instanceof TurnCancelled) {

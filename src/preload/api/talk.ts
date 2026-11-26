@@ -32,6 +32,8 @@ export const talkApi = {
 // El cuaderno visto y editado por la persona: lo suyo lleva origen `user`.
 export const notebookApi = {
   get: (): Promise<NotebookView | TalkRefusal> => invoke('notebook:get'),
+  checkCalls: (): Promise<{ attached: number; resolved: number } | TalkRefusal> =>
+    invoke('notebook:checkCalls'),
   addNote: (input: {
     section: NotebookSection;
     text: string;

@@ -226,7 +226,7 @@ export const recordCallTool = defineTool({
 export const resolveCallTool = defineTool({
   name: 'resolve_call',
   description:
-    'Resolve a call as right or wrong once what the player played settles it (or reopen it with "open"), with a one-line reason. If it was wrong and you rewrote a note because of it, link that note.',
+    'Resolve a call as right or wrong when you know something the library does not (for example the player told you), or reopen it with "open", with a one-line reason and no spoilers. Afterplay also resolves calls by itself from what the player plays (finished, dropped, set down or left); a call you resolve here is not overwritten by that. If it was wrong and you rewrote a note because of it, link that note.',
   input: z
     .object({
       callId: id,

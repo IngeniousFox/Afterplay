@@ -229,6 +229,35 @@ describe('migración aditiva al abrir', () => {
     assert.equal(rows.find((r) => r.table === 'notebook_notes')?.fields.text, 'una nota');
   });
 
+  it('esquema 4: los pronósticos del esquema 3 ganan resolvedBy y followedUpAt y admite clientes 1 a 4', () => {
+    const test = makeHub();
+    push(
+      test.hub,
+      wire({
+        table: 'notebook_calls',
+        id: 'c1',
+        at: clockAt(1, A),
+        fields: { gameTitle: 'Juego inventado', stance: 'will_like', statement: 'Te gustará.' },
+      }),
+    );
+    // El hub desplegado con la app anterior no tenía las columnas.
+    test.storage.exec(`ALTER TABLE notebook_calls DROP COLUMN resolvedBy`);
+    test.storage.exec(`ALTER TABLE notebook_calls DROP COLUMN followedUpAt`);
+    test.storage.exec(`DELETE FROM tenant_meta WHERE k = 'schemaStamp'`);
+
+    const reopened = new TenantHub(test.storage, () => T0, { tenantId: 'tenant1' });
+    const [row] = pullAll(reopened);
+    assert.equal(row.fields.statement, 'Te gustará.');
+    assert.equal(row.fields.resolvedBy, null);
+    assert.equal(row.clocks.resolvedBy, BOTTOM);
+    assert.equal(row.clocks.followedUpAt, BOTTOM);
+    for (const schemaVersion of [1, 2, 3, 4]) {
+      const status = reopened.status({ ...VERSION, schemaVersion });
+      assert.equal(status.minSchema, 1);
+      assert.equal(status.maxSchema, APP_SCHEMA_VERSION);
+    }
+  });
+
   it('crea una tabla que falta sin tocar las demás', () => {
     const test = makeHub();
     push(test.hub, wire({ id: 'g1', at: clockAt(1, A), fields: { title: 'x' } }));

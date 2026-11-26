@@ -71,7 +71,7 @@ describe('el cuaderno a mano', () => {
     recordCall(fx.ctx, { gameId, stance: 'unsure', statement: 'Not sure about the sequel.' });
     recordCall(fx.ctx, { title: 'Invented Other', stance: 'wont_like', statement: 'Too slow.' });
     const view = notebookView(fx.ctx);
-    assert.deepEqual(view.counts, { right: 1, wrong: 0, open: 2 });
+    assert.deepEqual(view.counts, { right: 1, wrong: 0, open: 2, notPlayedSince: 0 });
     assert.equal(view.calls.length, 3);
     assert.equal(latestCallForGame(fx.ctx, gameId)?.statement, 'Not sure about the sequel.');
     assert.equal(latestCallForGame(fx.ctx, 'missing'), null);

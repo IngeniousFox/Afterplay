@@ -5,7 +5,9 @@ import {
   type NotebookSection,
   type NotebookView,
 } from '../../shared/companion';
+import type { CallGameFacts } from '../../shared/callCheck';
 import type { QueryContext } from '../db/v2/queries/common/context';
+import { notPlayedSince } from './callChecks';
 import {
   addNote,
   confirmNote,
@@ -23,16 +25,30 @@ import {
 /** Cuántos pronósticos viajan a la interfaz (los más recientes). */
 export const VIEW_CALLS_MAX = 100;
 
-export function notebookView(ctx: QueryContext): NotebookView {
-  const total = (resolution: 'right' | 'wrong' | 'open'): number =>
+export function notebookView(ctx: QueryContext, now: Date = ctx.now()): NotebookView {
+  const total = (resolution: 'right' | 'wrong'): number =>
     listCalls(ctx, { resolution, limit: 0 }).total;
+  const cache = new Map<string, CallGameFacts | null>();
+  // «Not played since» se calcula al leer (depende de hoy) y sale de la cuenta.
+  const open = listCalls(ctx, { resolution: 'open' }).calls.map((call) => ({
+    id: call.id,
+    stale: notPlayedSince(ctx, call, now, cache),
+  }));
+  const stale = new Set(open.filter((call) => call.stale).map((call) => call.id));
   return {
     notes: listNotes(ctx),
-    calls: listCalls(ctx, { limit: VIEW_CALLS_MAX }).calls,
-    counts: { right: total('right'), wrong: total('wrong'), open: total('open') },
+    calls: listCalls(ctx, { limit: VIEW_CALLS_MAX }).calls.map((call) => ({
+      ...call,
+      notPlayedSince: stale.has(call.id),
+    })),
+    counts: {
+      right: total('right'),
+      wrong: total('wrong'),
+      open: open.length - stale.size,
+      notPlayedSince: stale.size,
+    },
   };
 }
-
 const cleanText = (text: string): string | null => {
   const trimmed = text.replace(/\s+/g, ' ').trim();
   return trimmed === '' || trimmed.length > NOTE_TEXT_MAX ? null : trimmed;
@@ -60,5 +76,9 @@ export const userRemoveNote = (ctx: QueryContext, id: string): boolean => remove
 
 /** El pronóstico más reciente sobre un juego de la biblioteca, si hay alguno. */
 export function latestCallForGame(ctx: QueryContext, gameId: string): NotebookCall | null {
-  return listCalls(ctx, { gameId, limit: 1 }).calls[0] ?? null;
+  const call = listCalls(ctx, { gameId, limit: 1 }).calls[0];
+  if (!call) return null;
+  return call.resolution === 'open'
+    ? { ...call, notPlayedSince: notPlayedSince(ctx, call, ctx.now()) }
+    : call;
 }

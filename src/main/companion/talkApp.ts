@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { isE2E } from '../lib/e2e';
 import { createScriptedEngine, type TalkScript } from './engine/scriptedEngine';
+import { applyCallChecks, markFollowedUp, pendingFollowUps } from './callChecks';
 import type { LocalClaudeState, TalkEvent } from '../../shared/companion';
 import { appCtx } from '../db/v2/appDb';
 import { connectorLaunchSpec } from './connector/bridge';
@@ -42,6 +43,15 @@ const detectLocalClaude = (
   return value;
 };
 
+/** Antes de un turno: la regla de lo jugado y los fallos de los que hablar. */
+const prepareTurn = (): ReturnType<typeof pendingFollowUps> => {
+  const ctx = appCtx();
+  applyCallChecks(ctx);
+  return pendingFollowUps(ctx);
+};
+
+const followedUp = (ids: readonly string[]): void => markFollowedUp(appCtx(), ids, new Date());
+
 let service: TalkService | null = null;
 let emitter: (event: TalkEvent) => void = () => {};
 
@@ -74,6 +84,8 @@ function createE2EService(script: () => TalkScript): TalkService {
     apiKeyPresent: () => script().apiKeyPresent !== false,
     localClaude: async () => script().localClaude ?? { state: 'found', version: '2.1.300' },
     emit: (event) => emitter(event),
+    prepareTurn,
+    followedUp,
     engines: {
       'api-key': createScriptedEngine('api-key', appCtx, script, next),
       'local-claude': createScriptedEngine('local-claude', appCtx, script, next),
@@ -92,6 +104,8 @@ export function getTalkService(): TalkService {
     apiKeyPresent: () => Boolean(process.env.ANTHROPIC_API_KEY),
     localClaude: async (fresh) => (await detectLocalClaude(fresh)).state,
     emit: (event) => emitter(event),
+    prepareTurn,
+    followedUp,
     stopConnector: stopCompanionConnector,
     engines: {
       'api-key': createApiEngine({
