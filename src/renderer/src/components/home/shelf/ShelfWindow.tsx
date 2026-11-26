@@ -42,7 +42,17 @@ export const ShelfWindow = ({
   className?: string;
 }): React.JSX.Element => {
   const root = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ width: 0, height: 0, start: LOOSE_START });
+  const [box, setBox] = useState<{
+    width: number;
+    height: number;
+    start: number;
+    edge: number | null;
+  }>({
+    width: 0,
+    height: 0,
+    start: LOOSE_START,
+    edge: null,
+  });
 
   // El ancho y el cielo de la ventana, y dónde acaba la caja de delante (la
   // ciudad empieza a su derecha).
@@ -59,11 +69,13 @@ export const ShelfWindow = ({
         width,
         height: Math.round(rect.height),
         start: Math.round(start * 1000) / 1000,
+        edge: right > 0 ? right : null,
       };
       setBox((previous) =>
         previous.width === next.width &&
         previous.height === next.height &&
-        previous.start === next.start
+        previous.start === next.start &&
+        previous.edge === next.edge
           ? previous
           : next,
       );
@@ -97,6 +109,7 @@ export const ShelfWindow = ({
             width={box.width}
             sky={Math.max(0, box.height - horizon)}
             start={box.start}
+            edge={box.edge}
             roof={roof}
             onPick={onPick}
           />
