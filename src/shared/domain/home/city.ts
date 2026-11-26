@@ -89,6 +89,12 @@ const ROW_Z_STEP = 2000;
  */
 export const cityConcreteBand = (height: number): number =>
   Math.max(1, Math.min(Math.floor(height / 4), Math.max(2, Math.round(height * 0.08))));
+/**
+ * El `z` del lienzo de las filas de fondo, por debajo de todo: cualquier pieza
+ * de cualquier fila (también las de atrás, con `z` negativo) queda encima de
+ * él y se puede señalar.
+ */
+export const CITY_BACKDROP_Z = -20000;
 /** El `z` más alto de una fila: hasta ahí sube un edificio al señalarlo. */
 export const cityRowTopZ = (row: number): number => FRONT_Z - ROW_Z_STEP * row + ROW_Z_STEP - 1;
 

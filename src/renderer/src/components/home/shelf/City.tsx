@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { cn } from '@/lib/utils';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
+  CITY_BACKDROP_Z,
   cityConcreteBand,
   cityRowTopZ,
   cityZoom,
@@ -82,8 +83,6 @@ export type CityPick =
 type TipPayload = { title: string; detail: string };
 type TipHandle = TooltipPrimitive.Handle<TipPayload>;
 
-/** El lienzo de las filas de fondo, por debajo de todas ellas. */
-const BACKDROP_Z = -20000;
 const SITE_VEIL = 0.3;
 const ENDLESS_VEIL = 0.46;
 /** La subida de los edificios: ≈ 1 s en total, sea cual sea la ciudad. */
@@ -1134,19 +1133,16 @@ const CityView = ({
           held={shift}
           ready={restored}
           className="pointer-events-none absolute bottom-0 left-0"
-          style={{ zIndex: BACKDROP_Z }}
+          style={{ zIndex: CITY_BACKDROP_Z }}
         />
-        <div ref={glider} className="absolute inset-0">
+        {/* Lo que se desliza tras cambiar de tamaño. Nunca recibe el puntero
+            (las piezas lo vuelven a pedir) y es siempre su propio contexto de
+            apilado (`isolate`): las filas de atrás llevan `z` negativo y, sin
+            él, la caja de este envoltorio quedaba por encima de ellas y se
+            tragaba el ratón; con él, el orden es el mismo animándose o no
+            (encima del lienzo de fondo, debajo del velo y de las chispas). */}
+        <div ref={glider} data-city-glide className="pointer-events-none absolute inset-0 isolate">
           <Skyline buildings={shown} layout={layout} pieces={pieces} />
-          {boom && (
-            <i
-              key={boom.key}
-              aria-hidden
-              data-sparks
-              className="pointer-events-none absolute z-[6500] size-0.5 animate-[afterplay-city-boom_1.2s_ease-out_2_both] rounded-full motion-reduce:hidden"
-              style={{ left: boom.left, bottom: boom.bottom }}
-            />
-          )}
           {/* El muelle: una línea fina y casi negra pegada al agua bajo toda la
               ciudad, por delante de las bases. */}
           {dock && (
@@ -1158,6 +1154,15 @@ const CityView = ({
             />
           )}
         </div>
+        {boom && (
+          <i
+            key={boom.key}
+            aria-hidden
+            data-sparks
+            className="pointer-events-none absolute z-[6500] size-0.5 animate-[afterplay-city-boom_1.2s_ease-out_2_both] rounded-full motion-reduce:hidden"
+            style={{ left: boom.left, bottom: boom.bottom }}
+          />
+        )}
         {arrival === 'light' && (
           <ArrivalVeil
             layout={layout}

@@ -16,6 +16,7 @@ import {
   buildCity,
   CITY_BACKDROP_ROW,
   CITY_DESIGN_SKY,
+  CITY_BACKDROP_Z,
   CITY_MAX_ROWS,
   CITY_MAX_ZOOM,
   CITY_MIN_PITCH,
@@ -430,6 +431,23 @@ describe('layoutCity con muchas partidas (filas de profundidad)', () => {
     for (const item of layout.buildings) rows[item.row]?.push(item);
     return rows;
   };
+
+  it('cada fila queda encima del lienzo de fondo y debajo de la de delante (z), también las de z negativo', () => {
+    for (const total of [10, 500, 1500]) {
+      const layout = layoutOf(total);
+      const rows = byRow(layout);
+      // Con muchas, hay filas con `z` negativo: las que hay que poder señalar.
+      if (total >= 500) assert.ok(layout.buildings.some((item) => item.z < 0));
+      for (const item of [...layout.buildings, ...layout.sites, ...layout.endless]) {
+        assert.ok(item.z > CITY_BACKDROP_Z, `z ${item.z} above the backdrop canvas`);
+      }
+      for (let row = 1; row < rows.length; row++) {
+        const front = Math.min(...(rows[row - 1] ?? []).map((item) => item.z));
+        const back = Math.max(...(rows[row] ?? []).map((item) => item.z));
+        assert.ok(back < front, `row ${row} sits behind row ${row - 1}`);
+      }
+    }
+  });
 
   it('con pocas, las tres capas de siempre: delante, en medio y lejos', () => {
     const layout = layoutOf(10);
