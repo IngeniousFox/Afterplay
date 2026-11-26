@@ -117,6 +117,10 @@ export function getTalkService(): TalkService {
         // Cada turno vuelve a mirar (con caché corta): si el jugador cerró
         // sesión o desinstaló, se dice antes de lanzar nada.
         detect: () => detectLocalClaude(),
+        model: () => {
+          const chosen = getTalkSettings().localModel;
+          return chosen === 'default' ? null : chosen;
+        },
         launchSpec: async () => {
           const connector = await ensureCompanionConnector();
           return connector ? connectorLaunchSpec(connector) : null;

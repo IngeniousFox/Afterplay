@@ -164,6 +164,7 @@ describe('motor de API: un turno entero', () => {
 
     assert.deepEqual(types(), [
       'started',
+      'model',
       'text',
       'text',
       'tool',

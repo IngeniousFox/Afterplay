@@ -190,6 +190,8 @@ export interface ClaudeArgsInput {
   /** Sesión nueva (`--session-id`) o una que sigue (`--resume`). */
   readonly session: { readonly mode: 'new' | 'resume'; readonly id: string };
   readonly maxTurns: number;
+  /** Un modelo elegido en Ajustes (nombre completo); null deja que elija el propio Claude Code. */
+  readonly model?: string | null;
 }
 
 /** Las herramientas que se permiten: SOLO las del conector, por su nombre completo. */
@@ -220,8 +222,10 @@ export const ALLOWED_TOOLS = COMPANION_TOOLS.map((tool) => `${MCP_TOOL_PREFIX}${
  * - `--session-id <uuid>` / `--resume <uuid>`: la conversación sigue con la
  *   sesión del propio CLI (cli-reference; headless «Continue conversations»).
  * - `--max-turns`: tope de vueltas en modo `-p` (cli-reference).
- * Ni `--model` ni `--effort`: el motor local usa lo que tenga elegido el
- * Claude Code del jugador.
+ * - `--model <nombre completo>`: solo si el jugador eligió uno en Ajustes
+ *   (cli-reference: admite un alias o «a model's full name»; model-config:
+ *   con `--resume` vale para cambiar el modelo de una sesión guardada). Sin
+ *   elección no se pasa y decide el propio Claude Code. Nunca `--effort`.
  */
 export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
   return [
@@ -243,6 +247,7 @@ export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
     '--system-prompt-file',
     input.systemPromptPath,
     '--disable-slash-commands',
+    ...(input.model ? ['--model', input.model] : []),
     input.session.mode === 'new' ? '--session-id' : '--resume',
     input.session.id,
     '--max-turns',

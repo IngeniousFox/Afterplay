@@ -39,6 +39,8 @@ export interface LocalEngineOptions {
   /** Arranca (si hace falta) el conector y dice cómo lanzar su puente; null si no pudo. */
   readonly launchSpec: () => Promise<ConnectorLaunchSpec | null>;
   readonly env?: () => NodeJS.ProcessEnv;
+  /** El modelo elegido en Ajustes; null (o sin la opción) deja elegir a Claude Code. */
+  readonly model?: () => string | null;
   readonly tempRoot?: () => string;
 }
 
@@ -163,6 +165,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           systemPromptPath,
           session,
           maxTurns: LOCAL_MAX_TURNS,
+          model: options.model?.() ?? null,
         });
         const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps })}\n\n${input.userText}`;
         return await runCli(
@@ -203,6 +206,7 @@ function runCli(
     let retryCategory: string | null = null;
     let connectorFailed = false;
     let model: string | null = null;
+    let apiError: string | null = null;
     let settled = false;
     let buffer = '';
     const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
@@ -234,7 +238,10 @@ function runCli(
     const handle = (line: CliLine): void => {
       switch (line.type) {
         case 'system':
-          if (line.subtype === 'init' && typeof line.model === 'string') model = line.model;
+          if (line.subtype === 'init' && typeof line.model === 'string') {
+            model = line.model;
+            input.emit({ type: 'model', model: line.model });
+          }
           if (line.subtype === 'init' && Array.isArray(line.mcp_servers)) {
             const ours = (line.mcp_servers as CliLine[]).find((s) => s.name === 'afterplay');
             if (!ours || ours.status === 'failed') {
@@ -259,6 +266,15 @@ function runCli(
           break;
         }
         case 'assistant': {
+          // Un fallo de la API llega como un mensaje «sintético» con `error`
+          // (visto en 2.1.322: `model_not_found` con un `--model` que la
+          // cuenta no tiene). Su texto habla de la línea de órdenes: no se
+          // enseña como respuesta.
+          if (line.is_api_error_message === true) {
+            if (typeof line.error === 'string') apiError = line.error;
+            current = '';
+            break;
+          }
           const text = contentOf(line)
             .filter((block) => block.type === 'text')
             .map((block) => String(block.text ?? ''))
@@ -358,7 +374,18 @@ function runCli(
           reject(new TurnError('too_long', 'The talk took too many steps to answer.', partial()));
           return;
         }
-        const mapped = retryCategory ? RETRY_REASONS[retryCategory] : undefined;
+        if (apiError === 'model_not_found') {
+          reject(
+            new TurnError(
+              'claude_model_rejected',
+              `Claude Code could not use the model ${model ?? 'chosen in Talk settings'}.`,
+              partial(),
+            ),
+          );
+          return;
+        }
+        const category = apiError ?? retryCategory;
+        const mapped = category ? RETRY_REASONS[category] : undefined;
         reject(
           new TurnError(
             mapped ?? 'engine_failed',

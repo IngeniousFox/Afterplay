@@ -90,7 +90,7 @@ let scenarioCount = 0;
 
 function service(
   lines: unknown[],
-  options: { exitCode?: number; hang?: boolean } = {},
+  { model = null, ...options }: { exitCode?: number; hang?: boolean; model?: string | null } = {},
 ): {
   talk: TalkService;
   recorded: () => Recorded;
@@ -118,6 +118,7 @@ function service(
         detect: async () => detection,
         launchSpec: async () => SPEC,
         tempRoot: () => tempRoot,
+        model: () => model,
         // El entorno de la app, con la clave de API que guarda Afterplay: no
         // debe llegar al proceso hijo.
         env: () =>
@@ -267,6 +268,34 @@ describe('motor local: argumentos', () => {
         maxTurns: 3,
       }).slice(-4),
       ['--resume', SESSION, '--max-turns', '3'],
+    );
+    // Sin elección no hay --model; con un modelo elegido va su nombre completo
+    // justo antes de la sesión (probado con 2.1.322, también con --resume).
+    assert.equal(args.includes('--model'), false);
+    const chosen = buildClaudeArgs({
+      mcpConfigPath: 'm',
+      systemPromptPath: 's',
+      session: { mode: 'resume', id: SESSION },
+      maxTurns: 3,
+      model: 'claude-opus-5-5',
+    });
+    assert.deepEqual(chosen.slice(-6), [
+      '--model',
+      'claude-opus-5-5',
+      '--resume',
+      SESSION,
+      '--max-turns',
+      '3',
+    ]);
+    assert.equal(
+      buildClaudeArgs({
+        mcpConfigPath: 'm',
+        systemPromptPath: 's',
+        session: { mode: 'new', id: SESSION },
+        maxTurns: 3,
+        model: null,
+      }).includes('--model'),
+      false,
     );
   });
 
@@ -474,6 +503,65 @@ describe('motor local: cancelar, apagar y errores', () => {
       assert.equal(reason(), expected);
     });
   }
+
+  it('un modelo que la cuenta no tiene: lo dice claro y no enseña el texto del CLI', async () => {
+    // La forma real (Claude Code 2.1.322 con un --model inventado), saneada:
+    // un mensaje «sintético» con `error: model_not_found` y un result con
+    // is_error y api_error_status 404.
+    const { talk, recorded } = service(
+      [
+        { ...init, model: 'claude-invented-model-0' },
+        { type: 'system', subtype: 'status' },
+        {
+          type: 'assistant',
+          message: {
+            model: '<synthetic>',
+            role: 'assistant',
+            stop_reason: 'stop_sequence',
+            type: 'message',
+            content: [
+              {
+                type: 'text',
+                text: "There's an issue with the selected model (claude-invented-model-0). It may not exist or you may not have access to it. Run --model to pick a different model.",
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          session_id: SESSION,
+          error: 'model_not_found',
+          is_api_error_message: true,
+          api_error_status: 404,
+        },
+        {
+          type: 'result',
+          subtype: 'success',
+          is_error: true,
+          api_error_status: 404,
+          terminal_reason: 'api_error',
+          stop_reason: 'stop_sequence',
+          session_id: SESSION,
+          total_cost_usd: 0,
+          num_turns: 1,
+          result:
+            "There's an issue with the selected model (claude-invented-model-0). It may not exist or you may not have access to it. Run --model to pick a different model.",
+          model_usage_since_last_result: {},
+        },
+      ],
+      { model: 'claude-invented-model-0' },
+    );
+    const id = await turn(talk, 'hi');
+    assert.equal(reason(), 'claude_model_rejected');
+    assert.ok(recorded().args.includes('--model'));
+    assert.deepEqual(
+      events.filter((e) => e.type === 'model').map((e) => (e.type === 'model' ? e.model : '')),
+      ['claude-invented-model-0'],
+    );
+    const texts = getConversation(fx.ctx, id)!.messages.map((m) => m.text);
+    assert.ok(
+      !texts.some((t) => t.includes('Run --model')),
+      'el texto del CLI no es una respuesta',
+    );
+  });
 
   for (const [state, expected] of [
     [{ state: 'missing' }, 'claude_missing'],

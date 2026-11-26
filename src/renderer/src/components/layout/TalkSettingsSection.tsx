@@ -1,6 +1,11 @@
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { TALK_API_MODELS, type TalkApiModel, type TalkEngine } from '../../../../shared/companion';
+import {
+  TALK_API_MODELS,
+  TALK_LOCAL_MODELS,
+  type TalkApiModel,
+  type TalkEngine,
+} from '../../../../shared/companion';
 import { useTalkSettings } from '../../hooks/settings';
 import { useCheckTalkAgain, useSetTalkSettings, useTalkStatus } from '../../hooks/talk';
 import { buttonSize, focusRing, secondaryButtonClass, textLinkClass } from '../shell/controls';
@@ -76,6 +81,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
   const enabled = settings?.enabled === true;
   const engine = settings?.engine ?? 'local-claude';
   const model = settings?.apiModel ?? 'claude-opus-5-5';
+  const localModel = settings?.localModel ?? 'default';
   const local = localClaudeLine(status?.localClaude ?? null);
 
   return (
@@ -144,6 +150,25 @@ export const TalkSettingsSection = (): React.JSX.Element => {
                   </>
                 )}
               </p>
+              <div className="mt-1 flex flex-col gap-1.5">
+                <span className="text-small font-semibold text-bone">Model</span>
+                <SegmentedControl
+                  aria-label="Model for Claude Code"
+                  value={localModel}
+                  options={TALK_LOCAL_MODELS.map((value) => ({
+                    value,
+                    label: value === 'default' ? 'Claude Code’s choice' : MODEL_LABELS[value],
+                  }))}
+                  onChange={(next) => setSettings.mutate({ localModel: next })}
+                  className="self-start"
+                />
+                <span data-local-model-note className="text-small text-dust">
+                  {localModel === 'default'
+                    ? 'Whatever model your Claude Code is set to. '
+                    : `Claude ${MODEL_LABELS[localModel]}, on your Claude subscription. `}
+                  Which models you can use depends on your Claude plan.
+                </span>
+              </div>
             </EngineCard>
 
             <EngineCard
@@ -182,6 +207,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
                   value={model}
                   options={TALK_API_MODELS.map((value) => ({ value, label: MODEL_LABELS[value] }))}
                   onChange={(next) => setSettings.mutate({ apiModel: next })}
+                  className="self-start"
                 />
                 <span className="text-small text-dust">{MODEL_NOTES[model]}</span>
               </div>

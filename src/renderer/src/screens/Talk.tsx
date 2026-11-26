@@ -15,7 +15,7 @@ import { CallCounts, CallList } from '../components/talk/Calls';
 import { Composer } from '../components/talk/Composer';
 import { NoteSlip } from '../components/talk/NoteSlip';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
-import { relativeDay } from '../components/talk/words';
+import { modelName, relativeDay } from '../components/talk/words';
 import {
   buttonSize,
   focusRingInset,
@@ -44,6 +44,10 @@ const EMPTY_VIEW: NotebookView = {
   calls: [],
   counts: { right: 0, wrong: 0, open: 0, notPlayedSince: 0 },
 };
+
+// La columna de lectura que comparten el hilo y la caja de escribir: crece con
+// la ventana hasta una medida cómoda y se centra.
+const threadColumn = 'mx-auto flex w-full max-w-[800px] flex-col gap-5.5';
 
 const refsOf = (message: TalkMessageView): LiveRef[] =>
   (message.toolsUsed ?? []).flatMap((tool) => (tool.ref ? [tool.ref] : []));
@@ -225,16 +229,28 @@ export const Talk = (): React.JSX.Element => {
     lastAnswerRef.current?.focus({ preventScroll: true });
   }, [finished, messages.length]);
 
-  // El hilo baja solo con lo nuevo.
+  // El hilo baja solo con lo nuevo, salvo que la persona haya subido a leer.
+  // Por debajo de 1280 px desplaza la página entera y no el hilo: se mira el
+  // elemento que se desplazó, sea cual sea.
+  const stickToEnd = useRef(true);
+  const onThreadScroll = (event: React.UIEvent<HTMLElement>): void => {
+    const el = event.target as HTMLElement;
+    // Solo cuenta el hilo (desde 1280 px) o la página entera (por debajo).
+    if (!('threadScroll' in el.dataset) && el !== event.currentTarget) return;
+    stickToEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+  };
   const streamed = turn?.text.length ?? 0;
+  const activity = turn?.tools.length ?? 0;
   useEffect(() => {
+    if (!stickToEnd.current) return;
     threadEndRef.current?.scrollIntoView({ block: 'end', behavior: 'auto' });
-  }, [messages.length, streamed]);
+  }, [messages.length, streamed, activity]);
 
   if (settings && !enabled) return <Navigate to="/home" replace />;
 
   const send = (text: string): boolean => {
     setStartError(null);
+    stickToEnd.current = true;
     setLastSent(text);
     start.mutate(
       {
@@ -258,15 +274,27 @@ export const Talk = (): React.JSX.Element => {
     return true;
   };
 
+  // Quién contesta: lo que dijo el motor en el último turno (el Claude Code
+  // lo lee de su línea init) o, si aún no habló, lo que se sabe del ajuste.
+  const answering =
+    turn?.model ??
+    detail?.conversation.model ??
+    (settings?.engine === 'api-key'
+      ? settings.apiModel
+      : settings?.localModel && settings.localModel !== 'default'
+        ? settings.localModel
+        : null);
+  const who = answering ? `${modelName(answering)}, ` : '';
   const engineNote =
     settings?.engine === 'local-claude'
-      ? 'Runs on the Claude Code on this PC. It reads your library and its notebook, nothing else.'
-      : 'Runs with your Anthropic API key. It reads your library and its notebook, nothing else.';
+      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. It reads your library and its notebook, nothing else.`
+      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. It reads your library and its notebook, nothing else.`;
 
   return (
     <div
       data-testid="talk-page"
-      className="grid h-full min-h-0 grid-cols-1 content-start overflow-y-auto lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] xl:grid-cols-[minmax(200px,250px)_minmax(0,1fr)_minmax(300px,360px)] xl:content-stretch xl:overflow-hidden"
+      onScrollCapture={onThreadScroll}
+      className="grid h-full min-h-0 auto-rows-max grid-cols-1 content-start overflow-y-auto xl:auto-rows-auto lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] xl:grid-cols-[minmax(200px,250px)_minmax(0,1fr)_minmax(300px,360px)] 2xl:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_minmax(340px,400px)] xl:content-stretch xl:overflow-hidden"
     >
       <div
         id="talk-earlier"
@@ -284,127 +312,141 @@ export const Talk = (): React.JSX.Element => {
       </div>
 
       <main className="order-1 flex min-h-[560px] min-w-0 flex-col lg:order-none xl:min-h-0">
-        <div className="flex min-h-0 flex-1 flex-col gap-5.5 px-6 pt-7 pb-4 lg:px-10 xl:overflow-y-auto">
-          {/* En una columna la lista queda abajo: «New talk» y el salto a la
+        <div
+          data-thread-scroll
+          className="flex flex-auto flex-col px-6 pt-7 pb-4 lg:px-10 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:[scrollbar-gutter:stable_both-edges]"
+        >
+          <div className={threadColumn}>
+            {/* En una columna la lista queda abajo: «New talk» y el salto a la
               lista, arriba del hilo. */}
-          <div className="flex flex-wrap items-center gap-3 lg:hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setStartError(null);
-                void navigate('/talk');
-                composerRef.current?.focus();
-              }}
-              className={cn(secondaryButtonClass, buttonSize.md, 'h-11')}
-            >
-              New talk
-            </button>
-            {conversations.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 lg:hidden">
               <button
                 type="button"
                 onClick={() => {
-                  const list = document.getElementById('talk-earlier');
-                  list?.scrollIntoView({ block: 'start' });
-                  list?.focus({ preventScroll: true });
+                  setStartError(null);
+                  void navigate('/talk');
+                  composerRef.current?.focus();
                 }}
-                className={cn(textLinkClass, 'text-body')}
+                className={cn(secondaryButtonClass, buttonSize.md, 'h-11')}
               >
-                Earlier talks ({conversations.length})
+                New talk
               </button>
-            )}
-          </div>
-          {messages.length === 0 && !liveShown && <EmptyThread gameTitle={gameTitle} />}
-          {!conversationId && followUps.length > 0 && (
-            <ul
-              aria-label="Calls that turned out wrong"
-              className="m-0 flex list-none flex-col gap-2 p-0"
-            >
-              {followUps.map((call) => (
-                <li key={call.id} data-follow-up={call.id} className="text-body text-soft">
-                  It was wrong about {call.gameTitle}.{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStartError(null);
-                      void navigate(
-                        call.gameId ? `/talk?game=${encodeURIComponent(call.gameId)}` : '/talk',
-                      );
-                      setTimeout(() => composerRef.current?.focus(), 0);
-                    }}
-                    className={cn(textLinkClass, 'text-body')}
-                  >
-                    Tell it why?
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {messages.map((message, index) => {
-            const isLastAnswer = message.id === lastAssistant?.id && !liveShown;
-            return message.role === 'user' ? (
-              <UserBubble key={message.id} text={message.text} />
-            ) : (
-              <div
-                key={message.id}
-                ref={isLastAnswer ? lastAnswerRef : undefined}
-                tabIndex={isLastAnswer ? -1 : undefined}
-                className="outline-hidden"
-                data-message-index={index}
+              {conversations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const list = document.getElementById('talk-earlier');
+                    list?.scrollIntoView({ block: 'start' });
+                    list?.focus({ preventScroll: true });
+                  }}
+                  className={cn(textLinkClass, 'text-body')}
+                >
+                  Earlier talks ({conversations.length})
+                </button>
+              )}
+            </div>
+            {messages.length === 0 && !liveShown && <EmptyThread gameTitle={gameTitle} />}
+            {!conversationId && followUps.length > 0 && (
+              <ul
+                aria-label="Calls that turned out wrong"
+                className="m-0 flex list-none flex-col gap-2 p-0"
               >
+                {followUps.map((call) => (
+                  <li key={call.id} data-follow-up={call.id} className="text-body text-soft">
+                    It was wrong about {call.gameTitle}.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStartError(null);
+                        void navigate(
+                          call.gameId ? `/talk?game=${encodeURIComponent(call.gameId)}` : '/talk',
+                        );
+                        setTimeout(() => composerRef.current?.focus(), 0);
+                      }}
+                      className={cn(textLinkClass, 'text-body')}
+                    >
+                      Tell it why?
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {messages.map((message, index) => {
+              const isLastAnswer = message.id === lastAssistant?.id && !liveShown;
+              return message.role === 'user' ? (
+                <UserBubble key={message.id} text={message.text} />
+              ) : (
+                <div
+                  key={message.id}
+                  ref={isLastAnswer ? lastAnswerRef : undefined}
+                  tabIndex={isLastAnswer ? -1 : undefined}
+                  className="outline-hidden"
+                  data-message-index={index}
+                >
+                  <Answer
+                    text={message.text}
+                    summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
+                    refs={refsOf(message)}
+                    notes={notes}
+                    calls={calls}
+                    endedAs={message.endedAs}
+                    streaming={false}
+                    now={now}
+                  />
+                </div>
+              );
+            })}
+            {turn && liveShown && (
+              <div ref={lastAnswerRef} tabIndex={-1} className="outline-hidden">
                 <Answer
-                  text={message.text}
-                  summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
-                  refs={refsOf(message)}
+                  text={turn.text}
+                  summaries={turn.tools.map((tool) => tool.summary + (tool.ok ? '' : ' (failed)'))}
+                  refs={turn.refs}
                   notes={notes}
                   calls={calls}
-                  endedAs={message.endedAs}
-                  streaming={false}
+                  endedAs={turn.status === 'cancelled' ? 'stopped' : null}
+                  streaming={turn.status === 'running'}
                   now={now}
                 />
               </div>
-            );
-          })}
-          {turn && liveShown && (
-            <div ref={lastAnswerRef} tabIndex={-1} className="outline-hidden">
-              <Answer
-                text={turn.text}
-                summaries={turn.tools.map((tool) => tool.summary + (tool.ok ? '' : ' (failed)'))}
-                refs={turn.refs}
-                notes={notes}
-                calls={calls}
-                endedAs={turn.status === 'cancelled' ? 'stopped' : null}
-                streaming={turn.status === 'running'}
-                now={now}
+            )}
+            {errorReason && (
+              <TurnErrorLine
+                reason={errorReason}
+                onRetry={lastSent ? () => send(lastSent) : null}
+                onNewTalk={() => {
+                  setStartError(null);
+                  void navigate('/talk');
+                }}
               />
-            </div>
-          )}
-          {errorReason && (
-            <TurnErrorLine
-              reason={errorReason}
-              onRetry={lastSent ? () => send(lastSent) : null}
-              onNewTalk={() => {
-                setStartError(null);
-                void navigate('/talk');
+            )}
+            <div ref={threadEndRef} />
+          </div>
+        </div>
+        {/* Por debajo de 1280 px se desplaza la página entera: la caja se queda
+            pegada abajo mientras el hilo esté a la vista. */}
+        <div className="sticky bottom-0 z-10 flex-none bg-background px-6 pt-2 pb-6 lg:px-10 xl:static xl:bg-transparent">
+          <div className={threadColumn}>
+            <Composer
+              ref={composerRef}
+              running={running}
+              placeholder={
+                gameTitle
+                  ? `Ask about ${gameTitle}`
+                  : 'Ask about a game, or tell me how the last one went'
+              }
+              engineNote={engineNote}
+              onSend={send}
+              onStop={() => {
+                if (conversationId) cancel.mutate(conversationId);
               }}
             />
-          )}
-          <div ref={threadEndRef} />
+          </div>
         </div>
-        <div className="flex-none px-6 pt-2 pb-6 lg:px-10">
-          <Composer
-            ref={composerRef}
-            running={running}
-            placeholder={
-              gameTitle
-                ? `Ask about ${gameTitle}`
-                : 'Ask about a game, or tell me how the last one went'
-            }
-            engineNote={engineNote}
-            onSend={send}
-            onStop={() => {
-              if (conversationId) cancel.mutate(conversationId);
-            }}
-          />
+        {/* La respuesta entera, una vez, para quien usa un lector de pantalla:
+            el texto que se va descubriendo en pantalla no se anuncia. */}
+        <div aria-live="polite" className="sr-only">
+          {turn?.status === 'done' ? turn.text : ''}
         </div>
       </main>
 

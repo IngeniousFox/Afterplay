@@ -188,6 +188,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         enabled: settings.enabled,
         engine: settings.engine,
         apiModel: settings.apiModel,
+        localModel: settings.localModel,
         apiKeyPresent: options.apiKeyPresent(),
         // Con Talk apagado no se lanza ni `claude --version`.
         localClaude: settings.enabled ? await options.localClaude(fresh) : null,
