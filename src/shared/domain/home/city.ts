@@ -11,9 +11,8 @@
 // `buildCity` decide qué hay; `layoutCity` dónde, en píxeles, con un azar de
 // semilla estable (sale de la clave de cada partida, no de su posición, para
 // que la ciudad no se mueva al añadir un edificio), crecida con el cielo que
-// haya (`cityZoom`) y con una orilla bajo cada capa elevada para que ningún
-// edificio flote sobre el agua; `moonPhase` dice qué luna
-// hay esta noche (vive en sky.ts, que Home carga sin la ciudad). Puro: sin
+// haya (`cityZoom`) y con todo apoyado en la línea del agua; `moonPhase` dice
+// qué luna hay esta noche (vive en sky.ts, que Home carga sin la ciudad). Puro: sin
 // React, sin DOM, con `now` inyectado.
 
 import type { BookcaseBook } from './bookcase';
@@ -36,8 +35,6 @@ type LayerRule = {
   scale: number;
   /** Ancho del edificio, de-a (px). */
   width: readonly [number, number];
-  /** Cuánto se eleva la base sobre el horizonte (px). */
-  base: number;
   /** Primer `z` de la capa: dentro, el más bajo delante. */
   z: number;
   /** Tramo de la ciudad que ocupa, como fracción del tramo total. */
@@ -45,10 +42,12 @@ type LayerRule = {
   to: number;
 };
 
+// Todas las capas pisan la línea del agua: la distancia se cuenta solo con la
+// escala, el velo y el orden (lo lejano detrás), nunca elevando la base.
 export const CITY_LAYERS: Readonly<Record<CityLayer, LayerRule>> = {
-  far: { scale: 0.58, width: [7, 11], base: 26, z: 1000, from: 0, to: 0.44 },
-  mid: { scale: 0.78, width: [10, 15], base: 12, z: 2000, from: 0.31, to: 0.67 },
-  near: { scale: 1, width: [13, 19], base: 0, z: 3000, from: 0.52, to: 1 },
+  far: { scale: 0.58, width: [7, 11], z: 1000, from: 0, to: 0.44 },
+  mid: { scale: 0.78, width: [10, 15], z: 2000, from: 0.31, to: 0.67 },
+  near: { scale: 1, width: [13, 19], z: 3000, from: 0.52, to: 1 },
 };
 
 /** El barrio de delante: el año actual y los dos anteriores. */
@@ -90,8 +89,6 @@ export const CITY_MAX_ZOOM = 2.6;
  * ancha en proporción, para que no se pisen más que ahí.
  */
 export const CITY_REFERENCE_WIDTH = 1576;
-/** Lo que la orilla de una capa sobresale de sus edificios, a cada lado (px). */
-const SHORE_MARGIN = 7;
 
 /**
  * Cuánto crece la ciudad con el cielo que haya: 1 con el de diseño, en
@@ -245,7 +242,7 @@ export type CityLayoutOptions = {
   start: number;
   /**
    * Cuánto crece la ciudad (≥ 1, `cityZoom`): multiplica altos, anchos, la
-   * elevación de cada capa y la rejilla de ventanas; no las posiciones, que ya
+   * y la rejilla de ventanas; no las posiciones, que ya
    * son fracciones del ancho. 1 por defecto.
    */
   zoom?: number;
@@ -265,8 +262,6 @@ export type PlacedBuilding = {
   left: number;
   width: number;
   height: number;
-  /** Cuánto se eleva sobre el horizonte (px). */
-  base: number;
   z: number;
   windows: CityWindows;
 };
@@ -295,25 +290,10 @@ export type PlacedEndless = {
   windows: CityWindows;
 };
 
-/**
- * La orilla de una capa elevada: tierra opaca bajo sus edificios, desde su
- * base hasta la línea del agua, para que nada flote sobre la niebla.
- */
-export type PlacedShore = {
-  layer: Exclude<CityLayer, 'near'>;
-  left: number;
-  width: number;
-  /** Del agua a la base de la capa (px). */
-  height: number;
-  /** Justo detrás de los edificios de su capa. */
-  z: number;
-};
-
+/** Todo se apoya en la línea del agua (`bottom: 0`): ninguna pieza lleva base. */
 export type CityLayout = {
   /** En el mismo orden que `city.buildings` (cronológico). */
   buildings: PlacedBuilding[];
-  /** Una por capa elevada con edificios: la lejana primero. */
-  shores: PlacedShore[];
   sites: PlacedSite[];
   endless: PlacedEndless[];
 };
@@ -373,13 +353,11 @@ export const layoutCity = (
   const girth = Math.max(1, Math.min(zoom, width / CITY_REFERENCE_WIDTH));
   const span = CITY_END - start;
   const placed = new Map<CityBuilding, PlacedBuilding>();
-  const shores: PlacedShore[] = [];
 
   for (const layer of LAYER_ORDER) {
     const rule = CITY_LAYERS[layer];
     const from = start + span * rule.from;
     const to = start + span * rule.to;
-    const base = tenth(rule.base * zoom);
     const items = city.buildings.filter((building) => building.layer === layer);
     const pitch = ((to - from) * width) / Math.max(1, items.length);
     const built = items.map((building, index): PlacedBuilding => {
@@ -395,7 +373,6 @@ export const layoutCity = (
         left: tenth(left),
         width: w,
         height: h,
-        base,
         z: rule.z,
         windows: windowsOf(random, w, h, building.lit, rule.scale, sky, zoom),
       };
@@ -407,20 +384,6 @@ export const layoutCity = (
         item.z = rule.z + rank;
       });
     for (const item of built) placed.set(item.building, item);
-
-    // La orilla: de la base de la capa al agua, bajo todos sus edificios.
-    if (layer !== 'near' && built.length > 0) {
-      const margin = SHORE_MARGIN * girth;
-      const left = Math.min(...built.map((item) => item.left)) - margin;
-      const right = Math.max(...built.map((item) => item.left + item.width)) + margin;
-      shores.push({
-        layer,
-        left: tenth(left),
-        width: tenth(right - left),
-        height: base,
-        z: rule.z - 1,
-      });
-    }
   }
 
   const endless = city.endless.map((item, index): PlacedEndless => {
@@ -459,7 +422,6 @@ export const layoutCity = (
 
   return {
     buildings: city.buildings.map((building) => placed.get(building) as PlacedBuilding),
-    shores,
     sites,
     endless,
   };

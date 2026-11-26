@@ -2139,8 +2139,9 @@ test('capturas de movimiento de Stats', async () => {
 // mínima de 1000 x 700: Home, la ventana de cerca, la ficha de un edificio, una
 // caja dada la vuelta y un arrastre a medias; a 2000 x 1090 (una ventana
 // grande, con la ciudad crecida), Home y la ventana de cerca. La variante de
-// pila alta fija una docena de juegos largos más, para ver la pila subir por
-// delante del alféizar y del agua: solo Home, a 2000 y a 1600.
+// pila alta fija seis juegos largos más (la pila sube por delante del
+// alféizar y del agua) y trae unos 140 terminados (una ciudad llena): Home y
+// la ventana de cerca a los tres tamaños.
 test('capturas de Home: la estantería', async () => {
   await shelfShots(false);
 });
@@ -2183,9 +2184,10 @@ const shelfShots = async (tall: boolean): Promise<void> => {
   const firstWords = ['Old', 'Blue', 'Salt', 'Quiet', 'Long', 'Hollow', 'Paper', 'Ember', 'Glass'];
   const lastWords = ['Lighthouse', 'Quarry', 'Road', 'Engine', 'Summer', 'Garden', 'Orbit'];
   const earlier: [string, number, number, 'emu' | 'gold' | null][] = Array.from(
-    { length: 42 },
+    // La variante alta trae además muchos más terminados (unos 140 en total).
+    { length: tall ? 126 : 42 },
     (_, index) => {
-      const title = `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]}${index >= 21 ? ' II' : ''}`;
+      const title = `${firstWords[index % firstWords.length]} ${lastWords[(index * 5) % lastWords.length]}${['', ' II', ' III', ' IV', ' V', ' VI'][Math.floor(index / 21)] ?? ''}`;
       const year = Y - 1 - (index % 11);
       const hours = [3, 6, 9, 12, 2, 18, 26, 5, 40, 8, 14, 60, 4, 22][index % 14] as number;
       return [title, year, hours, index % 6 === 2 ? 'emu' : index % 7 === 3 ? 'gold' : null];
@@ -2498,16 +2500,12 @@ const shelfShots = async (tall: boolean): Promise<void> => {
       await window.waitForTimeout(1500);
     };
 
-    const plan: [string, number, number][] = tall
-      ? [
-          ['2000', 2000, 1090],
-          ['1600', 1600, 1000],
-        ]
-      : [
-          ['2000', 2000, 1090],
-          ['1600', 1600, 1000],
-          ['1000', 1000, 700],
-        ];
+    const plan: [string, number, number][] = [
+      ['2000', 2000, 1090],
+      ['1600', 1600, 1000],
+      ['1000', 1000, 700],
+    ];
+    const variant = tall ? '-tall' : '';
     for (const [size, width, height] of plan) {
       await app.evaluate(
         ({ BrowserWindow }, target) => {
@@ -2518,22 +2516,19 @@ const shelfShots = async (tall: boolean): Promise<void> => {
         { width, height },
       );
       await home();
-      if (tall) {
-        await window.screenshot({ path: join(OUT, `home-shelf-${size}-tall.png`) });
-        continue;
-      }
-      await window.screenshot({ path: join(OUT, `home-shelf-${size}.png`) });
+      await window.screenshot({ path: join(OUT, `home-shelf-${size}${variant}.png`) });
 
       // La ventana sola, para ver la ciudad de cerca.
       const frame = await window.locator('[data-window]').boundingBox();
       if (frame) {
         await window.screenshot({
-          path: join(OUT, `home-shelf-${size}-window.png`),
+          path: join(OUT, `home-shelf-${size}${variant}-window.png`),
           clip: frame,
         });
       }
-      // A 2000, solo Home y la ventana: lo demás es igual que a 1600.
-      if (size === '2000') continue;
+      // A 2000 y en la variante alta, solo Home y la ventana: lo demás es
+      // igual que a 1600.
+      if (size === '2000' || tall) continue;
 
       // Un edificio señalado: su ficha.
       const building = window.locator('[data-city] [data-building]').last();

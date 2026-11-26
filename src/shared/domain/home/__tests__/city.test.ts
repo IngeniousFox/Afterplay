@@ -4,8 +4,8 @@
 // sea idéntico entre dos llamadas y que nadie se mueva al añadir un libro al
 // final de otra capa; un edificio más alto que el cielo; las obras con y sin
 // plano y pasadas de él; las torres sin tejado; el zoom (1 = lo de siempre, 2
-// duplica altos, bases y ventanas; los anchos solo con ventana más ancha) y la
-// orilla bajo las capas elevadas; y fases de luna conocidas.
+// duplica altos y ventanas; los anchos solo con ventana más ancha); que
+// ninguna capa lleve base (todo pisa el agua); y fases de luna conocidas.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: todo es real; las funciones son puras. Datos
 // sintéticos.
@@ -194,7 +194,7 @@ describe('layoutCity', () => {
     assert.deepEqual(layoutCity(city, OPTIONS), layoutCity(city, OPTIONS));
   });
 
-  it('en orden cronológico, dentro de su tramo, con su ancho, alto y base por capa', () => {
+  it('en orden cronológico, dentro de su tramo, con su ancho y alto por capa', () => {
     const layout = layoutCity(buildCity(input({ books })), OPTIONS);
     assert.deepEqual(
       layout.buildings.map((item) => item.building.key),
@@ -208,7 +208,6 @@ describe('layoutCity', () => {
     } as const;
     const widths = { far: [7, 11], mid: [10, 15], near: [13, 19] } as const;
     const scales = { far: 0.58, mid: 0.78, near: 1 } as const;
-    const bases = { far: 26, mid: 12, near: 0 } as const;
     for (const item of layout.buildings) {
       const layer = item.building.layer;
       const [from, to] = ranges[layer];
@@ -221,7 +220,8 @@ describe('layoutCity', () => {
         item.height,
         Math.max(2, Math.round(item.building.hours * SHELF_PX_PER_HOUR * scales[layer])),
       );
-      assert.equal(item.base, bases[layer]);
+      // Todas las capas pisan el agua: ninguna pieza lleva base.
+      assert.equal('base' in item, false, item.building.key);
     }
     // Los de cada capa, de izquierda a derecha en el orden en que se terminaron.
     for (const layer of ['far', 'mid', 'near'] as const) {
@@ -331,28 +331,7 @@ describe('layoutCity', () => {
     );
   });
 
-  it('una orilla bajo cada capa elevada, de su base al agua y detrás de sus edificios', () => {
-    const layout = layoutCity(buildCity(input({ books })), OPTIONS);
-    assert.deepEqual(
-      layout.shores.map((shore) => [shore.layer, shore.height, shore.z]),
-      [
-        ['far', 26, 999],
-        ['mid', 12, 1999],
-      ],
-    );
-    for (const shore of layout.shores) {
-      for (const item of layout.buildings.filter((entry) => entry.building.layer === shore.layer)) {
-        assert.equal(item.base, shore.height, item.building.key);
-        assert.ok(item.left >= shore.left, item.building.key);
-        assert.ok(item.left + item.width <= shore.left + shore.width, item.building.key);
-      }
-    }
-    // Sin edificios en una capa, sin orilla; la de delante se apoya en el agua.
-    const near = layoutCity(buildCity(input({ books: [book('n', 2026)] })), OPTIONS);
-    assert.deepEqual(near.shores, []);
-  });
-
-  it('zoom 1 es la ciudad de siempre; zoom 2 duplica altos, bases y ventanas', () => {
+  it('zoom 1 es la ciudad de siempre; zoom 2 duplica altos y ventanas', () => {
     const city = buildCity(
       input({ books, hands: [hand('h', { hltb: 6 })], plugged: [cartridge('e', 50)] }),
     );
@@ -370,15 +349,10 @@ describe('layoutCity', () => {
       assert.equal(big?.left, item.left, item.building.key);
       assert.equal(big?.height, item.height * 2, item.building.key);
       assert.equal(big?.width, item.width * 2, item.building.key);
-      assert.equal(big?.base, item.base * 2, item.building.key);
       // Las ventanas, al décimo de píxel.
       assert.ok(Math.abs((big?.windows.width ?? 0) - item.windows.width * 2) <= 0.11);
       assert.ok(Math.abs((big?.windows.height ?? 0) - item.windows.height * 2) <= 0.11);
     });
-    assert.deepEqual(
-      two.shores.map((shore) => shore.height),
-      one.shores.map((shore) => shore.height * 2),
-    );
     assert.equal(two.sites[0]?.height, (one.sites[0]?.height ?? 0) * 2);
     assert.equal(two.sites[0]?.planHeight, (one.sites[0]?.planHeight ?? 0) * 2);
     assert.equal(two.endless[0]?.height, (one.endless[0]?.height ?? 0) * 2);
