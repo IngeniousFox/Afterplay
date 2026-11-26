@@ -7,7 +7,7 @@ import type { SessionId } from '../../../../../shared/entityIds';
 import { useSetSessionNote } from '../../../hooks/sessions';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { lastEveningLine, progressLine } from './piece';
-import { EmptyLine, PieceTip, PlaceLabel } from './parts';
+import { PieceTip, PlaceLabel } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import type { PlayState } from './usePlay';
 import { num, shortDay } from './words';
@@ -285,7 +285,9 @@ export const HandsBay = ({
       data-zone="hands"
       className="pointer-events-none relative flex h-full min-h-[392px] min-w-0 items-end gap-[clamp(12px,1.8cqw,22px)] pt-5.5"
     >
-      {hero ? (
+      {/* Sin nada en las manos, solo la ventana: lo dice el nombre del sitio
+          («In your hands», «nothing on the go»). */}
+      {hero && (
         <>
           <Ambient hand={hero} />
           <div
@@ -308,10 +310,6 @@ export const HandsBay = ({
           </div>
           <Slip hand={hero} />
         </>
-      ) : (
-        <EmptyLine className="pointer-events-auto text-[16px] text-soft">
-          Nothing in your hands. Take something off the pile, or open what is at the door.
-        </EmptyLine>
       )}
       {others.length > 0 && (
         <div className="ml-auto flex min-w-0 flex-[0_1_auto] items-end">
