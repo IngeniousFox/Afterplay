@@ -101,18 +101,23 @@ const useSkyTurn = (
   return moment;
 };
 
-/** De un punto a otro (px), en lo que dura: `afterplay-city-pass`. */
+/**
+ * De un punto a otro, en lo que dura: `afterplay-city-pass`. Las posiciones
+ * son longitudes de CSS, en unidades de su capa (`cqw`, `cqh`) cuando
+ * dependen del tamaño de la ventana: así lo que está pasando sigue a la
+ * ventana mientras se cambia de tamaño la app, sin saltos al recolocarse.
+ */
 const passStyle = (
-  from: { x: number; y: number },
-  to: { x: number; y: number },
+  from: { x: string; y: string },
+  to: { x: string; y: string },
   duration: number,
   delay = 0,
 ): React.CSSProperties =>
   ({
-    '--from-x': `${Math.round(from.x)}px`,
-    '--from-y': `${Math.round(from.y)}px`,
-    '--to-x': `${Math.round(to.x)}px`,
-    '--to-y': `${Math.round(to.y)}px`,
+    '--from-x': from.x,
+    '--from-y': from.y,
+    '--to-x': to.x,
+    '--to-y': to.y,
     animationDuration: `${Math.round(duration)}ms`,
     animationDelay: delay > 0 ? `${Math.round(delay)}ms` : undefined,
   }) as React.CSSProperties;
@@ -135,18 +140,10 @@ const Star = ({ star }: { star: StarFall }): React.JSX.Element => (
  * El avión: de noche, solo sus luces. Una blanca fija y, a los lados, la roja
  * y la verde, que parpadean despacio y por turnos.
  */
-const Plane = ({
-  flight,
-  width,
-  sky,
-}: {
-  flight: PlaneFlight;
-  width: number;
-  sky: number;
-}): React.JSX.Element => {
-  const at = (point: PlaneFlight['from']): { x: number; y: number } => ({
-    x: point.x * width,
-    y: sky * (1 - point.altitude),
+const Plane = ({ flight }: { flight: PlaneFlight }): React.JSX.Element => {
+  const at = (point: PlaneFlight['from']): { x: string; y: string } => ({
+    x: `${(point.x * 100).toFixed(2)}cqw`,
+    y: `${((1 - point.altitude) * 100).toFixed(2)}cqh`,
   });
   const navClass =
     'absolute top-0 size-[2px] rounded-full animate-[afterplay-city-nav_2.6s_steps(1)_infinite]';
@@ -215,7 +212,12 @@ const Clouds = ({
             style={{
               width: w,
               height: h,
-              ...passStyle({ x: -w, y }, { x: width, y }, pass.duration - delay, delay),
+              ...passStyle(
+                { x: `${-w}px`, y: `${Math.round(y)}px` },
+                { x: '100cqw', y: `${Math.round(y)}px` },
+                pass.duration - delay,
+                delay,
+              ),
             }}
           />
         );
@@ -229,21 +231,22 @@ const Clouds = ({
  * apenas detrás. Cruza la franja de agua junto al horizonte, nunca sobre la
  * ciudad.
  */
-const Boat = ({ boat, width }: { boat: BoatPass; width: number }): React.JSX.Element => {
-  const away = 80;
-  const from = boat.ltr ? -away : width + away;
-  const to = boat.ltr ? width + away : -away;
+const Boat = ({ boat }: { boat: BoatPass }): React.JSX.Element => {
+  const near = '-80px';
+  const far = 'calc(100cqw + 80px)';
+  const from = boat.ltr ? near : far;
+  const to = boat.ltr ? far : near;
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-1 h-(--hz) overflow-hidden motion-reduce:hidden"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-1 h-(--hz) overflow-hidden [container-type:size] motion-reduce:hidden"
     >
       <span
         data-sky-moment="boat"
         data-boat-way={boat.ltr ? 'ltr' : 'rtl'}
         className={passClass}
         style={{
-          ...passStyle({ x: from, y: 0 }, { x: to, y: 0 }, boat.duration),
+          ...passStyle({ x: from, y: '0px' }, { x: to, y: '0px' }, boat.duration),
           top: `calc(var(--hz) * ${(0.08 + boat.lane * 0.05).toFixed(3)})`,
         }}
       >
@@ -264,12 +267,10 @@ const Boat = ({ boat, width }: { boat: BoatPass; width: number }): React.JSX.Ele
 const SkyLife = ({
   shelf,
   width,
-  sky,
   moon,
 }: {
   shelf: Shelf;
   width: number;
-  sky: number;
   moon: MoonBox;
 }): React.JSX.Element => {
   const anchor = useRef<HTMLDivElement>(null);
@@ -281,17 +282,15 @@ const SkyLife = ({
         ref={anchor}
         data-sky-life={moment?.kind ?? ''}
         data-plane-next={course.kind}
-        className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden motion-reduce:hidden"
+        className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden [container-type:size] motion-reduce:hidden"
       >
         {moment?.kind === 'star' && <Star key={moment.seed} star={moment.star} />}
-        {moment?.kind === 'plane' && (
-          <Plane key={moment.seed} flight={moment.flight} width={width} sky={sky} />
-        )}
+        {moment?.kind === 'plane' && <Plane key={moment.seed} flight={moment.flight} />}
         {moment?.kind === 'cloud' && (
           <Clouds key={moment.seed} pass={moment.cloud} width={width} moon={moon} />
         )}
       </div>
-      {moment?.kind === 'boat' && <Boat key={moment.seed} boat={moment.boat} width={width} />}
+      {moment?.kind === 'boat' && <Boat key={moment.seed} boat={moment.boat} />}
     </>
   );
 };

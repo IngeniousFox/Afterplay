@@ -79,9 +79,10 @@ export const ShelfWindow = ({
   // de la app no cambia: solo el horizonte (`--hz`) y lo que se corre la
   // ciudad retenida (`--city-shift`), escritos directamente en el estilo, sin
   // pasar por React. Cuando el tamaño lleva un momento quieto, se coloca.
-  const [box, setBox] = useState<WindowBox & { shift: number }>({
+  const [box, setBox] = useState<WindowBox & { shift: number; resized: number }>({
     ...EMPTY_WINDOW_BOX,
     shift: 0,
+    resized: 0,
   });
   const settled = useRef<WindowBox>(EMPTY_WINDOW_BOX);
 
@@ -95,12 +96,16 @@ export const ShelfWindow = ({
       // Lo que se corría la ciudad retenida justo antes: los lienzos que aún
       // enseñan lo anterior se quedan ahí hasta que llega lo nuevo.
       const shift = heldCityShift(settled.current, live);
-      const next = { ...live, shift };
       settled.current = live;
+      const update = (previous: typeof box): typeof box => ({
+        ...live,
+        shift,
+        resized: previous.resized + 1,
+      });
       // Desde el temporizador, la ciudad nueva y el fin del corrimiento van en
       // el mismo fotograma (si no, uno enseñaría lo viejo sin correr).
-      if (now) setBox(next);
-      else flushSync(() => setBox(next));
+      if (now) setBox(update);
+      else flushSync(() => setBox(update));
       element.style.setProperty('--city-shift', '0px');
     };
     const measure = (): void => {
@@ -150,6 +155,7 @@ export const ShelfWindow = ({
             start={box.start}
             edge={box.edge}
             shift={box.shift}
+            resized={box.resized}
             roof={roof}
             onPick={onPick}
           />

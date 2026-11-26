@@ -22,7 +22,7 @@ import {
 import type { BookcaseBook } from '../bookcase';
 import type { ShelfHand } from '../shelf';
 
-const book = (key: string, hours: number): BookcaseBook =>
+const book = (key: string, hours: number, year = 2026): BookcaseBook =>
   ({
     key,
     gameId: `g-${key}`,
@@ -30,9 +30,9 @@ const book = (key: string, hours: number): BookcaseBook =>
     coverUrl: null,
     hours,
     hltb: null,
-    day: Date.UTC(2026, 3, 1),
+    day: Date.UTC(year, 3, 1),
     precision: 'day',
-    year: 2026,
+    year,
     emulated: false,
     achievements: null,
   }) as unknown as BookcaseBook;
@@ -50,7 +50,7 @@ const hand = (id: string): ShelfHand =>
 
 const cityOf = (leadId: string | null): City =>
   buildCity({
-    books: [book('a', 12), book('b', 200), book('c', 3)],
+    books: [book('old', 9, 2016), book('a', 12), book('b', 200), book('c', 3)],
     hands: [hand('h1'), hand('h2')],
     ratio: 1,
     plugged: [],
@@ -64,14 +64,24 @@ describe('the arrival', () => {
     const layout = layoutCity(cityOf('h1'), { width: 1600, sky, start: 0.2 });
     const rects = cityArrivalRects(layout, sky);
     assert.equal(rects.length, layout.buildings.length + layout.sites.length);
-    const first = layout.buildings[0];
-    assert.ok(first);
-    assert.deepEqual(rects[0], {
-      x: first.left - 0.5,
-      y: sky - first.height - 0.5,
-      width: first.width + 1,
-      height: first.height + 0.5,
-    });
+    const front = layout.buildings.find((item) => item.row === 0 && item.height < sky);
+    assert.ok(front);
+    assert.deepEqual(
+      rects.find((rect) => rect.x === front.left - 0.5),
+      {
+        x: front.left - 0.5,
+        y: sky - front.height - 0.5,
+        width: front.width + 1,
+        height: front.height + 0.5,
+        alpha: 1,
+      },
+    );
+    // Las filas de atrás, menos oscuras (ya se ven apagadas), y pintadas antes.
+    const back = layout.buildings.find((item) => item.row > 0);
+    assert.ok(back);
+    const backRect = rects.find((rect) => rect.x === back.left - 0.5);
+    assert.ok(backRect && backRect.alpha < 1 && backRect.alpha > 0);
+    assert.ok(rects.indexOf(backRect) < rects.findIndex((rect) => rect.x === front.left - 0.5));
     // El de 200 horas pasa del cielo: se recorta arriba.
     for (const rect of rects) {
       assert.ok(rect.y >= 0);

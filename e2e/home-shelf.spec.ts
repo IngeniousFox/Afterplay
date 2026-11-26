@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { SeedGame, SeedPlaythrough } from './sandbox';
 import { giveCovers } from './covers';
-import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fixtures';
+import { expect, gameIdOf, goTo, launchAfterplay, test, type LaunchedApp } from './fixtures';
 
 // HOME, LA ESTANTERÍA: la caja de delante es el Playing jugado más
 // recientemente; la pila sale en el orden de Up next; soltar una losa de la
@@ -167,9 +167,36 @@ const shelfLibrary = (): SeedGame[] => [
   })),
 ];
 
-const withApp = async (run: (launched: LaunchedApp) => Promise<void>): Promise<void> => {
+/**
+ * Una ciudad grande: unas 160 partidas terminadas, casi todas en los tres
+ * últimos años (que no caben en una fila y empujan lo de antes hacia atrás) y
+ * unas pocas hace cinco y nueve años, para que haya filas con `z` negativo y
+ * filas de fondo pintadas en su lienzo.
+ */
+const crowdLibrary = (count: number): SeedGame[] =>
+  Array.from({ length: count }, (_, index): SeedGame => {
+    const ago = index % 10 === 0 ? 5 : index % 10 === 1 ? 9 : index % 3;
+    const year = now.getFullYear() - ago;
+    const hours = [3, 6, 9, 12, 2, 18, 26, 5, 40, 8, 14, 60, 4, 22][index % 14] as number;
+    const at =
+      ago === 0
+        ? new Date(
+            Math.min(now.getTime() - 3_600_000, new Date(year, 0, 1 + (index % 20), 12).getTime()),
+          )
+        : new Date(year, index % 12, 10, 12);
+    return {
+      title: `Crowd ${index + 1}`,
+      hltb: { main: hours },
+      playthroughs: [{ events: [{ type: 'completed', at, precision: 'day' }], manualHours: hours }],
+    };
+  });
+
+const withApp = async (
+  run: (launched: LaunchedApp) => Promise<void>,
+  extra: SeedGame[] = [],
+): Promise<void> => {
   const launched = await launchAfterplay({
-    games: shelfLibrary(),
+    games: [...shelfLibrary(), ...extra],
     // «Doorstep One» salió hace diez días: está en la puerta.
     afterSeed: (ctx, ids) => {
       const out = daysAgo(10, 12);
@@ -255,6 +282,116 @@ const setSize = async (launched: LaunchedApp, width: number, height: number): Pr
     { width, height },
   );
   await launched.window.waitForFunction((target) => globalThis.innerWidth === target, width);
+};
+
+/**
+ * Un edificio de esa fila que el puntero alcanza de verdad: un punto suyo
+ * (cerca del tejado, donde menos lo tapan los de delante) cuyo elemento de
+ * arriba del todo es él o algo suyo. Devuelve el punto y su clave.
+ */
+const reachable = (
+  window: Page,
+  rows: { from: number; to: number },
+): Promise<{ key: string; x: number; y: number } | null> =>
+  window.evaluate(({ from, to }) => {
+    const pieces = [...document.querySelectorAll<HTMLElement>('[data-city] [data-building]')];
+    for (const piece of pieces) {
+      const row = Number(piece.dataset.row);
+      if (row < from || row > to) continue;
+      const box = piece.getBoundingClientRect();
+      if (box.width < 3 || box.height < 6) continue;
+      for (const dy of [3, 6, 10, 16]) {
+        const x = box.x + box.width / 2;
+        const y = box.y + Math.min(dy, box.height - 2);
+        const hit = document.elementFromPoint(x, y)?.closest('[data-building]');
+        if (hit === piece) return { key: piece.dataset.building ?? '', x, y };
+      }
+    }
+    return null;
+  }, rows);
+
+/** Señalar un edificio enseña su ficha y pulsarlo abre su caja, con el mismo título. */
+const pointAt = async (window: Page, rows: { from: number; to: number }): Promise<void> => {
+  const spot = await reachable(window, rows);
+  expect(spot, `a reachable building in rows ${rows.from}-${rows.to}`).not.toBeNull();
+  if (!spot) return;
+  await window.mouse.move(spot.x, spot.y);
+  const tip = window.locator('[data-slot="tooltip-content"]');
+  await expect(tip).toContainText('finished');
+  const said = (await tip.textContent()) ?? '';
+  await window.mouse.click(spot.x, spot.y);
+  const box = window.getByRole('dialog');
+  const title = (await box.getByRole('heading').first().textContent()) ?? '';
+  expect(title.length).toBeGreaterThan(0);
+  expect(said).toContain(title);
+  await window.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await window.mouse.move(2, 2);
+  await expect(tip).toHaveCount(0);
+};
+
+/**
+ * Apunta, en cada fotograma, lo que hace la ciudad: su llegada, su colocación
+ * (`data-layout`), lo que se corre la retenida y si hay velo de llegada.
+ */
+const recordCity = (window: Page): Promise<void> =>
+  window.evaluate(() => {
+    type Sample = { arrival: string; layout: string; shift: string; veil: boolean };
+    const w = globalThis as unknown as { __city: Sample[]; __cityRun?: number };
+    w.__city = [];
+    const tick = (): void => {
+      const node = document.querySelector('[data-city]');
+      const frame = document.querySelector('[data-window]');
+      if (node && frame) {
+        const sample = {
+          arrival: node.getAttribute('data-city-arrival') ?? '',
+          layout: node.getAttribute('data-layout') ?? '',
+          shift: getComputedStyle(frame).getPropertyValue('--city-shift').trim(),
+          veil: document.querySelector('[data-arrival-veil]') !== null,
+        };
+        const last = w.__city[w.__city.length - 1];
+        if (
+          !last ||
+          last.arrival !== sample.arrival ||
+          last.layout !== sample.layout ||
+          last.shift !== sample.shift ||
+          last.veil !== sample.veil
+        ) {
+          w.__city.push(sample);
+        }
+      }
+      w.__cityRun = requestAnimationFrame(tick);
+    };
+    tick();
+  });
+type CitySample = { arrival: string; layout: string; shift: string; veil: boolean };
+const cityRecord = (window: Page): Promise<CitySample[]> =>
+  window.evaluate(() => (globalThis as unknown as { __city: CitySample[] }).__city);
+
+/** Lo mismo desde el primer fotograma de la carga siguiente (para ver la llegada entera). */
+const recordCityFromLoad = async (window: Page): Promise<void> => {
+  await window.addInitScript(() => {
+    type Sample = { arrival: string; layout: string; shift: string; veil: boolean };
+    const w = globalThis as unknown as { __city: Sample[] };
+    w.__city = [];
+    const tick = (): void => {
+      const node = document.querySelector('[data-city]');
+      if (node) {
+        const sample = {
+          arrival: node.getAttribute('data-city-arrival') ?? '',
+          layout: node.getAttribute('data-layout') ?? '',
+          shift: '',
+          veil: document.querySelector('[data-arrival-veil]') !== null,
+        };
+        const last = w.__city[w.__city.length - 1];
+        if (!last || last.arrival !== sample.arrival || last.veil !== sample.veil) {
+          w.__city.push(sample);
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
 };
 
 /**
@@ -507,10 +644,12 @@ test.describe('Home › the shelf', () => {
       expect(Number(await plane.getAttribute('data-altitude'))).toBeLessThan(0.4);
       await cue(window, { kind: 'plane', course: { kind: 'landing' } });
       await expect(plane).toHaveAttribute('data-plane-course', 'landing');
-      const sky = frame.height - hz;
-      expect(
-        await plane.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--to-y'))),
-      ).toBeGreaterThan(sky);
+      // Su destino, en alto de cielo (`cqh`): por debajo del horizonte.
+      const landsAt = await plane.evaluate((el) =>
+        getComputedStyle(el).getPropertyValue('--to-y').trim(),
+      );
+      expect(landsAt).toMatch(/cqh$/);
+      expect(parseFloat(landsAt)).toBeGreaterThan(100);
 
       // La barca, sola, en la franja de agua junto al horizonte (nunca sobre la ciudad).
       await cue(window, { kind: 'boat' });
@@ -558,6 +697,171 @@ test.describe('Home › the shelf', () => {
       await expect(moments).toHaveCount(0);
       expect(await crane.evaluate((el) => el.getAnimations().length)).toBe(0);
     });
+  });
+
+  test('every row of a big city can be pointed at, before and after a resize', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      await expect(city(window).locator('[data-building]')).toHaveCount(5 + 160);
+      // Filas con `z` negativo (la 2 y detrás) y filas de fondo, pintadas en su lienzo.
+      expect(Number(await city(window).getAttribute('data-rows'))).toBeGreaterThanOrEqual(4);
+      expect(
+        await city(window)
+          .locator('[data-building]')
+          .evaluateAll(
+            (pieces) => pieces.filter((p) => Number(getComputedStyle(p).zIndex) < 0).length,
+          ),
+      ).toBeGreaterThan(0);
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
+
+      // Delante, la fila 2 (z negativo) y el fondo: ficha al señalarlos y caja al pulsarlos.
+      const rows = [
+        { from: 0, to: 0 },
+        { from: 2, to: 2 },
+        { from: 3, to: 9 },
+      ];
+      for (const range of rows) await pointAt(window, range);
+
+      // Igual después de cambiar de tamaño, ya recolocada.
+      const before = await city(window).getAttribute('data-resized');
+      await setSize(launched, 1400, 900);
+      await expect(city(window)).not.toHaveAttribute('data-resized', before ?? '');
+      await expect(city(window)).toHaveAttribute('data-layout', /^1\d{3}x/);
+      await window.waitForTimeout(600);
+      for (const range of rows) await pointAt(window, range);
+    }, crowdLibrary(160));
+  });
+
+  test('the city lights up once when it first arrives, not on return, not under reduced motion', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      await expect(city(window).locator('[data-building]')).toHaveCount(5);
+      await expect(city(window)).toHaveAttribute('data-city-source', 'live');
+      await expect
+        .poll(() => window.evaluate(() => localStorage.getItem('afterplay-city-model') !== null))
+        .toBe(true);
+      // Lo que se vio de la llegada, sin repetir seguidos.
+      const arrivals = async (): Promise<string[]> =>
+        (await cityRecord(window))
+          .map((sample) => `${sample.arrival}${sample.veil ? '+veil' : ''}`)
+          .filter((value, index, all) => value !== all[index - 1]);
+
+      // Con la ciudad guardada: sale a oscuras y se enciende con la ola, una vez.
+      await recordCityFromLoad(window);
+      await window.reload();
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
+      expect(await arrivals()).toEqual(['light+veil', 'done']);
+
+      // Al volver a Home en la misma sesión, ya está encendida.
+      await goTo(window, '/games');
+      await expect(city(window)).toHaveCount(0);
+      await recordCity(window);
+      await goTo(window, '/home');
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
+      await window.waitForTimeout(1200);
+      expect(await arrivals()).toEqual(['done']);
+
+      // Sin ciudad guardada: sube a oscuras y se enciende al acabar de subir.
+      await window.evaluate(() => localStorage.removeItem('afterplay-city-model'));
+      await window.reload();
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done', { timeout: 20_000 });
+      expect(await arrivals()).toEqual(['rise', 'light+veil', 'done']);
+
+      // Con movimiento reducido, la ciudad simplemente está.
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      await window.reload();
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
+      await window.waitForTimeout(1200);
+      expect(await arrivals()).toEqual(['done']);
+    });
+  });
+
+  test('while the window is resized the city holds, then settles once without rising again', async () => {
+    await withApp(async (launched) => {
+      const { app, window } = launched;
+      await setSize(launched, 1600, 1000);
+      await expect(city(window)).toHaveAttribute('data-city-source', 'live');
+      await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
+      await window.waitForTimeout(2500);
+      const stars = window.locator('[data-window] [data-stars]');
+      const starsBefore = await stars.evaluate((el) => ({
+        shadow: (el as HTMLElement).style.boxShadow,
+        box: JSON.stringify(el.getBoundingClientRect()),
+      }));
+      const layoutBefore = await city(window).getAttribute('data-layout');
+      await recordCity(window);
+
+      // Un arrastre del borde: un paso cada 30 ms durante casi un segundo.
+      await app.evaluate(({ BrowserWindow }) => {
+        const target = BrowserWindow.getAllWindows().find((w) => w.isVisible());
+        if (!target) return;
+        let step = 0;
+        const timer = setInterval(() => {
+          step++;
+          target.setContentSize(1600 - step * 12, 1000 - step * 4);
+          if (step >= 25) clearInterval(timer);
+        }, 30);
+      });
+      await window.waitForFunction(() => globalThis.innerWidth === 1300);
+      await expect(city(window)).toHaveAttribute('data-layout', /^12\d\dx/);
+      await window.waitForTimeout(800);
+      const samples = await cityRecord(window);
+      const layouts = [...new Set(samples.map((sample) => sample.layout))];
+      // Mientras se arrastra, la ciudad se queda colocada como estaba (como mucho
+      // se recoloca alguna vez si el renderer se para) y lo retenido se corre.
+      expect(layouts[0]).toBe(layoutBefore);
+      expect(layouts.length).toBeLessThanOrEqual(3);
+      expect(samples.some((sample) => !['', '0px'].includes(sample.shift))).toBe(true);
+      expect(samples[samples.length - 1]?.shift).toBe('0px');
+      // Ni sube ni se vuelve a encender.
+      expect(samples.every((sample) => sample.arrival === 'done' && !sample.veil)).toBe(true);
+      expect(
+        await city(window)
+          .locator('[data-building]')
+          .evaluateAll(
+            (pieces) =>
+              pieces.filter((piece) =>
+                piece
+                  .getAnimations()
+                  .some((a) => (a as CSSAnimation).animationName === 'afterplay-city-rise'),
+              ).length,
+          ),
+      ).toBe(0);
+      // Las estrellas no se mueven ni se vuelven a sortear.
+      expect(
+        await stars.evaluate((el) => ({
+          shadow: (el as HTMLElement).style.boxShadow,
+          box: JSON.stringify(el.getBoundingClientRect()),
+        })),
+      ).toEqual(starsBefore);
+    });
+  });
+
+  test('with nothing in your hands the window shows no text and the city starts near the edge', async () => {
+    const launched = await launchAfterplay({
+      games: [
+        { title: 'Paper Lighthouse', hltb: { main: 20 }, playthroughs: [finishedOn(Y - 1, 2, 22)] },
+        { title: 'Quiet Valley', hltb: { main: 8 }, playthroughs: [finishedOn(Y - 2, 4, 9)] },
+      ],
+    });
+    try {
+      const { window } = launched;
+      await window.getByRole('region', { name: 'The shelf' }).waitFor();
+      await setSize(launched, 1600, 1000);
+      await expect(city(window).locator('[data-building]')).toHaveCount(2);
+      await expect(window.locator('[data-hero-case]')).toHaveCount(0);
+      // Sobre el cielo, nada escrito: solo el nombre del sitio, en el canto.
+      const hands = window.locator('[data-zone="hands"]:not([data-window])');
+      expect((await hands.innerText()).replace(/\s+/g, ' ').trim()).toMatch(
+        /^In your hands ?nothing on the go$/,
+      );
+      await expect(city(window)).toHaveAttribute('data-city-start', '0.02');
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
   });
 
   test('the city comes back at once from its saved model, and only new buildings rise', async () => {

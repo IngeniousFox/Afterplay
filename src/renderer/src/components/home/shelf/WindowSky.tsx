@@ -73,6 +73,7 @@ const WindowSky = ({
   start,
   edge,
   shift,
+  resized,
   roof,
   onPick,
 }: {
@@ -84,6 +85,8 @@ const WindowSky = ({
   edge: number | null;
   /** Lo que se corría la ciudad retenida antes de colocarla para esta medida (px). */
   shift: number;
+  /** Cuántas veces se ha vuelto a colocar la ventana tras cambiar de tamaño. */
+  resized: number;
   roof: { gameId: string; at: number } | null;
   onPick: (pick: CityPick) => void;
 }): React.JSX.Element => {
@@ -99,7 +102,11 @@ const WindowSky = ({
     <>
       {/* Las estrellas, recortadas al cielo y apagándose antes del horizonte. */}
       <span className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) overflow-hidden [mask-image:linear-gradient(0deg,transparent_64px,#000_100px)]">
-        <i className="absolute top-0 left-0 size-px rounded-full" style={{ boxShadow: stars }} />
+        <i
+          data-stars
+          className="absolute top-0 left-0 size-px rounded-full"
+          style={{ boxShadow: stars }}
+        />
       </span>
       <svg
         data-moon={moon.phase.toFixed(2)}
@@ -115,7 +122,6 @@ const WindowSky = ({
       <SkyLife
         shelf={shelf}
         width={width}
-        sky={sky}
         moon={{ left: width * 0.23, top: moonTop, size: moonSize }}
       />
       {/* El resplandor de la ciudad en el cielo, aunque aún no haya llegado. */}
@@ -130,6 +136,7 @@ const WindowSky = ({
             start={start}
             edge={edge}
             shift={shift}
+            resized={resized}
             fetch={on}
             roof={roof}
             onPick={onPick}
