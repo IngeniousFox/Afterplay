@@ -45,7 +45,10 @@ test.describe('Talk apagado', () => {
     await expect(nav(window).getByRole('link', { name: 'Talk', exact: true })).toHaveCount(0);
 
     // La ruta lleva a Home y la ficha de un juego no ofrece hablar de él.
-    await go(window, '/talk');
+    // Se pide /talk y la app vuelve a Home (puede ser al instante: no se espera a ver /talk).
+    await window.evaluate(() => {
+      globalThis.location.hash = '#/talk';
+    });
     await window.waitForFunction(() => globalThis.location.hash === '#/home');
     await go(window, `/games/${sandbox.gameIds.get('Invented Lantern')}`);
     await expect(window.getByRole('heading', { name: 'Invented Lantern' }).first()).toBeVisible();
