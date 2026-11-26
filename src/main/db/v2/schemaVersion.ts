@@ -7,4 +7,6 @@
 //   2 — `sessions.controllerSec` (`20261124113635_controller_sec`).
 //   3 — el cuaderno del compañero: `notebook_notes` y `notebook_calls`, más las
 //       conversaciones locales `local_talk_*` (`20261126170036_companion_notebook`).
+//   (sin versión) `20261126173036_talk_cli_session` solo añade columnas a una
+//       tabla LOCAL (`local_talk_conversations`): no viaja, así que no sube.
 export const APP_SCHEMA_VERSION = 3;

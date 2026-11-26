@@ -43,9 +43,46 @@ export function createConversation(
     gameId: input.gameId ?? null,
     engine: input.engine,
     model: input.model ?? null,
+    cliSessionId: null,
+    cliSessionSeen: null,
   };
   ctx.db.insert(localTalkConversations).values(row).run();
   return row;
+}
+
+/**
+ * Tras un turno: con qué motor y modelo se habló por última vez y, con el
+ * motor local, qué sesión del Claude Code la lleva y cuántos mensajes ha visto.
+ */
+export function updateConversationEngine(
+  ctx: QueryContext,
+  id: string,
+  values: {
+    readonly engine: TalkEngine;
+    readonly model: string | null;
+    readonly cliSession?: { readonly id: string; readonly seen: number };
+  },
+): void {
+  ctx.db
+    .update(localTalkConversations)
+    .set({
+      engine: values.engine,
+      model: values.model,
+      ...(values.cliSession
+        ? { cliSessionId: values.cliSession.id, cliSessionSeen: values.cliSession.seen }
+        : {}),
+    })
+    .where(eq(localTalkConversations.id, id))
+    .run();
+}
+
+/** Cuántos mensajes tiene una conversación. */
+export function countMessages(ctx: QueryContext, conversationId: string): number {
+  return ctx.db
+    .select({ id: localTalkMessages.id })
+    .from(localTalkMessages)
+    .where(eq(localTalkMessages.conversationId, conversationId))
+    .all().length;
 }
 
 export interface AppendMessageInput {

@@ -26,7 +26,9 @@ export {
 } from './calls';
 export {
   appendMessage,
+  countMessages,
   createConversation,
+  updateConversationEngine,
   deleteConversation,
   getConversation,
   listConversations,

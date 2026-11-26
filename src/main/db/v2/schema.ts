@@ -909,6 +909,12 @@ export const localTalkConversations = localTable(
     engine: text({ enum: TALK_ENGINES }).notNull(),
     // El modelo, si el motor lo dice (el de la API sí; el local, quizá no).
     model: text(),
+    // Motor local (fase 2): la sesión del Claude Code de este PC que lleva esta
+    // conversación (`--session-id` / `--resume`), y cuántos mensajes de la
+    // conversación ha visto ya esa sesión. Los que no ha visto (turnos con el
+    // otro motor) se le repiten como contexto. Null = ninguna todavía.
+    cliSessionId: text(),
+    cliSessionSeen: int(),
   },
   (t) => [
     textPrimaryKey(t.id),
