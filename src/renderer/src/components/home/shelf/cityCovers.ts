@@ -10,17 +10,10 @@ import { resolveImageSrc } from '../../../hooks/useImageSrc';
 // Home, la ciudad las tiene ya.
 //
 // Se piden con `crossOrigin` (el esquema afterplay-image: admite CORS): así
-// los lienzos no quedan «manchados» y la instantánea de la ciudad
-// (citySnapshot.ts) se puede guardar como imagen.
+// la miniatura no queda «manchada» y se puede leer para guardarla.
 
-const THUMB_W = 32;
-const THUMB_H = 45;
-/**
- * Las de lo que va delante (las filas del DOM, las obras y las torres), más
- * grandes: con ellas se pinta también la instantánea, sin volver a pedir nada.
- */
-const LARGE_W = 80;
-const LARGE_H = 113;
+export const THUMB_W = 32;
+export const THUMB_H = 45;
 /** Cuántas a la vez: sin saturar el IPC ni el decodificador. */
 const PARALLEL = 4;
 
@@ -55,13 +48,13 @@ const coverImage = async (url: string): Promise<HTMLImageElement | null> => {
  * no la tiene y devuelve la URL remota, que no se puede pintar), una imagen
  * que no decodifica o un formato que `createImageBitmap` no reduce.
  */
-const tryThumb = async (url: string, large: boolean): Promise<ImageBitmap | null> => {
+const tryThumb = async (url: string): Promise<ImageBitmap | null> => {
   try {
     const image = await coverImage(url);
     if (!image) return null;
     return await createImageBitmap(image, {
-      resizeWidth: large ? LARGE_W : THUMB_W,
-      resizeHeight: large ? LARGE_H : THUMB_H,
+      resizeWidth: THUMB_W,
+      resizeHeight: THUMB_H,
       resizeQuality: 'medium',
     });
   } catch {
@@ -70,13 +63,14 @@ const tryThumb = async (url: string, large: boolean): Promise<ImageBitmap | null
 };
 
 /** Dos intentos; si los dos fallan, la pieza se queda en color plano toda la sesión. */
-const loadThumb = async (url: string, large: boolean): Promise<void> => {
-  let thumb = await tryThumb(url, large);
+const loadThumb = async (url: string): Promise<ImageBitmap | null> => {
+  let thumb = await tryThumb(url);
   if (!thumb) {
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-    thumb = await tryThumb(url, large);
+    thumb = await tryThumb(url);
   }
   thumbs.set(url, thumb);
+  return thumb;
 };
 
 /**
@@ -86,8 +80,6 @@ const loadThumb = async (url: string, large: boolean): Promise<void> => {
  */
 export const loadCoverThumbs = (
   urls: readonly (string | null)[],
-  /** Las que se quieren grandes (ver LARGE_W). */
-  large: ReadonlySet<string>,
   onReady: () => void,
   onDone: () => void = () => {},
   every = 160,
@@ -109,7 +101,7 @@ export const loadCoverThumbs = (
       const url = queue.shift();
       if (!url) return;
       pending.add(url);
-      await loadThumb(url, large.has(url));
+      await loadThumb(url);
       pending.delete(url);
       notify();
     }

@@ -1,9 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { moonLitPath, moonPhase, mulberry32 } from '../../../../../shared/domain/home/sky';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import type { CityPick } from './City';
-import { CitySnapshotView } from './CitySnapshotView';
-import { useCitySnapshot } from './useCitySnapshot';
 
 // EL CIELO DE LA VENTANA (ShelfWindow): la luna en la fase de esta noche,
 // estrellas fijas (las mismas todas las noches), una estrella fugaz muy de vez
@@ -73,24 +71,6 @@ const WindowSky = ({
   onPick: (pick: CityPick) => void;
 }): React.JSX.Element => {
   const on = useIdle();
-  // La instantánea de la última ciudad pintada, mientras llega la de verdad.
-  const [settled, setSettled] = useState(false);
-  const snapshot = useCitySnapshot(width, sky, !settled);
-  const [gone, setGone] = useState(false);
-  const settle = useCallback(() => setSettled(true), []);
-  // Por si la ciudad no llega a completarse (sin datos, un error): la
-  // instantánea no se queda para siempre.
-  useEffect(() => {
-    if (snapshot.status !== 'shown') return;
-    const timer = setTimeout(settle, 10_000);
-    return () => clearTimeout(timer);
-  }, [snapshot.status, settle]);
-  useEffect(() => {
-    if (!settled) return;
-    const timer = setTimeout(() => setGone(true), 400);
-    return () => clearTimeout(timer);
-  }, [settled]);
-  const covering = snapshot.status === 'shown' && !gone;
   const stars = useMemo(() => starsOf(width, sky), [width, sky]);
   const moon = useMemo(() => moonPhase(shelf.now), [shelf.now]);
   // La luna, en lo alto del cielo que haya y algo más grande con mucho cielo.
@@ -115,10 +95,6 @@ const WindowSky = ({
       <i className="pointer-events-none absolute bottom-0 left-[calc(23%-6px)] h-(--hz) w-[42px] bg-[linear-gradient(180deg,rgb(214_226_255/0.26),transparent_72%)] blur-[8px]" />
       {/* El resplandor de la ciudad en el cielo, aunque aún no haya llegado. */}
       <span className="pointer-events-none absolute inset-x-0 top-0 bottom-(--hz) bg-[radial-gradient(46%_62%_at_70%_100%,rgb(255_170_110/0.2),transparent_70%),radial-gradient(34%_44%_at_40%_100%,rgb(150_140_220/0.12),transparent_70%)]" />
-      <i hidden data-city-snapshot-status={snapshot.status} />
-      {snapshot.loaded && !gone && (
-        <CitySnapshotView loaded={snapshot.loaded} width={width} leaving={settled} />
-      )}
       {on && (
         <Suspense fallback={null}>
           <City
@@ -129,9 +105,6 @@ const WindowSky = ({
             start={start}
             roof={roof}
             onPick={onPick}
-            still={snapshot.status !== 'none'}
-            covered={covering && !settled}
-            onSettled={settle}
           />
         </Suspense>
       )}
