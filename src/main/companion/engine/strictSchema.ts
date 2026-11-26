@@ -3,10 +3,13 @@
 // NO se admiten restricciones de longitud ni numéricas (`minLength`,
 // `maxLength`, `minimum`, `maximum`…) y los objetos llevan
 // `additionalProperties: false`; las expresiones regulares sencillas sí, pero
-// por prudencia también se quitan. La página no dice si una propiedad puede
-// faltar de `required`, así que aquí TODAS van en `required` y las opcionales
-// admiten además `null`; quien ejecuta la herramienta quita los null antes de
-// validar con zod (`dropNulls`), que vuelve a imponer todos los límites.
+// por prudencia también se quitan. Las opcionales se quedan FUERA de
+// `required` (la sección «Schema complexity limits» lo admite: como mucho 24
+// opcionales, 16 parámetros con `anyOf` o tipos en lista y 20 herramientas
+// estrictas por petición, sumando todas). Antes eran obligatorias y admitían
+// `null`, y una petición real con Claude Opus 5.5 lo rechazó con un 400: 22
+// parámetros con uniones, más de 16. Zod vuelve a imponer todos los límites
+// al ejecutar; `dropNulls` sigue quitando los null por si llegara alguno.
 
 type Schema = Record<string, unknown>;
 
@@ -54,11 +57,10 @@ function convert(node: unknown): unknown {
     const required = new Set(Array.isArray(source.required) ? (source.required as string[]) : []);
     const properties: Schema = {};
     for (const [name, child] of Object.entries(out.properties as Schema)) {
-      const converted = convert(child) as Schema;
-      properties[name] = required.has(name) ? converted : { anyOf: [converted, { type: 'null' }] };
+      properties[name] = convert(child);
     }
     out.properties = properties;
-    out.required = Object.keys(properties);
+    out.required = Object.keys(properties).filter((name) => required.has(name));
     out.additionalProperties = false;
   }
   return out;

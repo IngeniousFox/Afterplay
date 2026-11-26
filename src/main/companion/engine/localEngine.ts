@@ -96,6 +96,26 @@ const contentOf = (line: CliLine): CliLine[] => {
   return Array.isArray(content) ? (content as CliLine[]) : [];
 };
 
+/**
+ * El coste de ESTE turno. Con `--resume`, `total_cost_usd` es el de toda la
+ * sesión del CLI (visto en v2.1.322: crece turno a turno); el del turno va en
+ * `model_usage_since_last_result`, por modelo. Sin ese campo, nada.
+ */
+export function turnCost(result: CliLine): number | null {
+  const since = result.model_usage_since_last_result;
+  if (typeof since !== 'object' || since === null) return null;
+  let total = 0;
+  let any = false;
+  for (const usage of Object.values(since as Record<string, unknown>)) {
+    const cost = (usage as CliLine | null)?.costUSD;
+    if (typeof cost === 'number') {
+      total += cost;
+      any = true;
+    }
+  }
+  return any ? total : null;
+}
+
 /** Lo que el CLI no ha visto todavía, repetido como contexto. */
 export function unseenPreamble(input: TurnInput): string {
   const seen = input.conversation.cliSessionId ? (input.conversation.cliSessionSeen ?? 0) : 0;
@@ -182,6 +202,7 @@ function runCli(
     let result: CliLine | null = null;
     let retryCategory: string | null = null;
     let connectorFailed = false;
+    let model: string | null = null;
     let settled = false;
     let buffer = '';
     const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
@@ -213,6 +234,7 @@ function runCli(
     const handle = (line: CliLine): void => {
       switch (line.type) {
         case 'system':
+          if (line.subtype === 'init' && typeof line.model === 'string') model = line.model;
           if (line.subtype === 'init' && Array.isArray(line.mcp_servers)) {
             const ours = (line.mcp_servers as CliLine[]).find((s) => s.name === 'afterplay');
             if (!ours || ours.status === 'failed') {
@@ -319,7 +341,7 @@ function runCli(
                 outputTokens: num(usage.output_tokens),
                 cacheReadTokens: num(usage.cache_read_input_tokens),
                 cacheWriteTokens: num(usage.cache_creation_input_tokens),
-                costUsd: typeof done.total_cost_usd === 'number' ? done.total_cost_usd : null,
+                costUsd: turnCost(done),
               }
             : null;
           resolve({
@@ -327,7 +349,7 @@ function runCli(
             toolsUsed: recorder.toolsUsed,
             notesUsed: recorder.notesUsed,
             usage: talkUsage,
-            model: null,
+            model,
             cliSessionId: typeof done.session_id === 'string' ? done.session_id : sessionId,
           });
           return;

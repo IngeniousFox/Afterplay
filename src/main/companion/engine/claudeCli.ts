@@ -51,10 +51,14 @@ export interface FindOptions {
   readonly exists?: (path: string) => boolean;
 }
 
+/** Dónde deja el paquete de npm el ejecutable nativo, junto a su `claude.cmd`. */
+const NPM_NATIVE_EXE = ['node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'];
+
 /**
- * Dónde puede estar. En Windows solo `claude.exe`: el atajo `claude.cmd` de
- * npm solo se puede lanzar a través de una shell, y aquí no se usa ninguna
- * (se informa como «no compatible»). Se busca en el PATH y en `~/.local/bin`,
+ * Dónde puede estar. En Windows solo un `claude.exe`: el atajo `claude.cmd` de
+ * npm solo se puede lanzar a través de una shell, y aquí no se usa ninguna.
+ * Si junto al atajo está el ejecutable nativo que trae el paquete de npm, se
+ * usa ese; si no, se informa como «no compatible». Se busca en el PATH y en `~/.local/bin`,
  * donde deja el ejecutable el instalador nativo (sin verificar en la
  * documentación: solo se comprueba que el fichero existe).
  */
@@ -71,9 +75,15 @@ export function findClaude(
   for (const dir of dirs) {
     const exe = join(dir, windows ? 'claude.exe' : 'claude');
     if (exists(exe)) return { kind: 'found', path: exe };
-    if (windows && !shim) {
+    if (windows) {
       const cmd = join(dir, 'claude.cmd');
-      if (exists(cmd)) shim = cmd;
+      if (exists(cmd)) {
+        // El paquete de npm trae hoy el ejecutable nativo y `claude.cmd` solo
+        // lo llama (visto en v2.1.322): ese .exe se lanza sin shell.
+        const native = join(dir, ...NPM_NATIVE_EXE);
+        if (exists(native)) return { kind: 'found', path: native };
+        shim ??= cmd;
+      }
     }
   }
   return shim ? { kind: 'shim', path: shim } : { kind: 'missing' };

@@ -139,7 +139,16 @@ const addUsage = (total: TalkUsage, usage: Anthropic.Usage): void => {
 
 /** El historial de las tablas locales, solo texto, empezando por el jugador. */
 export function historyMessages(history: TurnInput['history']): Anthropic.MessageParam[] {
-  const recent = history.slice(-API_HISTORY_LIMIT).filter((m) => m.text.trim() !== '');
+  const recent = history
+    .slice(-API_HISTORY_LIMIT)
+    // Una respuesta sin texto (visto con Claude Opus 5.5: un pronóstico
+    // apuntado y nada escrito) sigue contando como respuesta. Si se quitara,
+    // quedarían dos mensajes del jugador seguidos y el modelo volvería a
+    // contestar el anterior.
+    .filter((m) => m.text.trim() !== '' || m.role === 'assistant')
+    .map((m) =>
+      m.role === 'assistant' && m.text.trim() === '' ? { ...m, text: '(No written answer.)' } : m,
+    );
   const firstUser = recent.findIndex((m) => m.role === 'user');
   if (firstUser === -1) return [];
   return recent.slice(firstUser).map((m) => ({ role: m.role, content: m.text }));

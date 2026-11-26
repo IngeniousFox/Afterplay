@@ -258,17 +258,39 @@ describe('motor de API: un turno entero', () => {
       assert.equal('temperature' in params, false, 'sin muestreo');
       const tools = params.tools as Anthropic.Tool[];
       assert.equal(tools.length, 14);
+      // Los topes documentados del «strict tool use», sumando todas las
+      // herramientas: 20 estrictas, 24 opcionales y 16 con uniones. Una
+      // petición real a Claude Opus 5.5 rechazó 22 uniones con un 400.
+      let optional = 0;
+      let unions = 0;
+      const countUnions = (node: unknown): void => {
+        if (Array.isArray(node)) return node.forEach(countUnions);
+        if (typeof node !== 'object' || node === null) return;
+        const record = node as Record<string, unknown>;
+        if ('anyOf' in record || Array.isArray(record.type)) unions++;
+        Object.values(record).forEach(countUnions);
+      };
+      assert.ok(tools.filter((t) => t.strict).length <= 20);
       for (const tool of tools) {
         assert.equal(tool.strict, true, tool.name);
         const schema = tool.input_schema as Record<string, unknown>;
         assert.equal(schema.additionalProperties, false, tool.name);
-        assert.deepEqual(schema.required, Object.keys(schema.properties as object), tool.name);
+        const names = Object.keys(schema.properties as object);
+        const required = schema.required as string[];
+        assert.ok(
+          required.every((name) => names.includes(name)),
+          tool.name,
+        );
+        optional += names.length - required.length;
+        countUnions(schema.properties);
         assert.doesNotMatch(
           JSON.stringify(schema),
           /minLength|maxLength|"minimum"|"maximum"|"pattern"/,
           tool.name,
         );
       }
+      assert.ok(optional <= 24, `optional parameters: ${optional}`);
+      assert.ok(unions <= 16, `union parameters: ${unions}`);
       assert.deepEqual(tools[tools.length - 1]!.cache_control, { type: 'ephemeral' });
       assert.equal(tools[0]!.cache_control, undefined);
       const system = params.system as Anthropic.TextBlockParam[];
@@ -309,6 +331,49 @@ describe('motor de API: un turno entero', () => {
       (third.system as Anthropic.TextBlockParam[])[1]!.text,
       /\[wears_you_out\] Long intros\./,
     );
+  });
+
+  it('una respuesta real sin texto (Claude Opus 5.5) no deja dos mensajes del jugador seguidos', async () => {
+    // La forma de un turno real, saneada: herramientas en paralelo, dos
+    // bloques de pensamiento antes de record_call (el texto entre
+    // herramientas vuelve como pensamiento vacío) y un end_turn solo con
+    // pensamiento.
+    const game = seedGame(fx.ctx, { title: 'Invented Ember' });
+    const { talk, calls } = service([
+      message(
+        [thinking(), toolUse('a', 'search_library', { query: 'Invented Ember' })],
+        'tool_use',
+      ),
+      message(
+        [toolUse('b', 'get_game', { gameId: game }), toolUse('c', 'list_calls', { gameId: game })],
+        'tool_use',
+      ),
+      message(
+        [
+          thinking(),
+          thinking(),
+          toolUse('d', 'record_call', {
+            gameId: game,
+            stance: 'unsure',
+            statement: 'Could go either way.',
+          }),
+        ],
+        'tool_use',
+      ),
+      message([thinking()], 'end_turn'),
+      message([text('Because the start is slow.')], 'end_turn'),
+    ]);
+    const id = await turn(talk, 'Will I like Invented Ember?');
+    assert.equal(last().type, 'done');
+    const results = calls[2]!.messages[calls[2]!.messages.length - 1]!;
+    assert.equal((results.content as unknown[]).length, 2, 'las dos respuestas en un mensaje');
+    await turn(talk, 'How does Invented Lantern end?', id);
+    const next = calls[4]!;
+    assert.deepEqual(
+      next.messages.map((m) => m.role),
+      ['user', 'assistant', 'user'],
+    );
+    assert.match(String(next.messages[1]!.content), /No written answer/);
   });
 
   it('pause_turn sigue con la misma respuesta; refusal y max_tokens paran sin ejecutar herramientas', async () => {
