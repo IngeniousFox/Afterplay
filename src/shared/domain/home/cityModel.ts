@@ -12,7 +12,7 @@
 // (localStorage para el modelo, IndexedDB para las miniaturas) vive en el
 // renderer (components/home/shelf).
 
-import type { City, CityBuilding, CityEndless, CityLayer, CitySite } from './city';
+import type { City, CityBuilding, CityEndless, CityLayer, CityLayout, CitySite } from './city';
 import type { ShelfPrecision } from './shelf';
 
 /** Sube si cambia la forma de `City`: lo guardado con otra versión se ignora. */
@@ -191,16 +191,86 @@ export const cityCoverUrls = (city: City): string[] => [
 export const cityThumbKey = (url: string, width: number, height: number): string =>
   `${width}x${height}|${url}`;
 
+// ── Las carátulas de delante ────────────────────────────────────────────────
+//
+// Lo que va en el DOM (las filas de delante, las obras y las torres) se pinta
+// con la carátula entera, que tarda en llegar (pedir su dirección al main,
+// leerla y decodificarla). Para que salga con su edificio, se guarda una copia
+// reducida de cada una al tamaño más grande al que se pinta, y la entera la
+// releva después sin que se note.
+
+/** Un tamaño en píxeles. */
+export type CitySize = { width: number; height: number };
+
+/** La clave de la copia reducida de una carátula de delante. */
+export const cityFrontKey = (url: string): string => `front|${url}`;
+
+/** Las carátulas que van en el DOM, con el tamaño (px de CSS) de cada pieza que las lleva. */
+export const cityFrontPieces = (layout: CityLayout): Map<string, CitySize[]> => {
+  const pieces = new Map<string, CitySize[]>();
+  const add = (url: string | null, width: number, height: number): void => {
+    if (!url) return;
+    const list = pieces.get(url) ?? [];
+    list.push({ width, height });
+    pieces.set(url, list);
+  };
+  for (const item of layout.buildings) {
+    if (!item.backdrop) add(item.building.coverUrl, item.width, item.height);
+  }
+  for (const item of layout.sites) add(item.site.coverUrl, item.width, item.height);
+  for (const item of layout.endless) add(item.endless.coverUrl, item.width, item.height);
+  return pieces;
+};
+
 /**
- * Qué miniaturas guardadas sobran: las de carátulas que ya no están en la
- * ciudad y las de otro tamaño.
+ * El tamaño de copia que basta para pintar una carátula de este tamaño
+ * natural en estas piezas, recortada como `object-cover`, a esta densidad de
+ * pantalla: nunca más grande que la original. null sin piezas o sin imagen.
  */
-export const staleCityThumbs = (
+export const cityFrontCoverSize = (
+  natural: CitySize,
+  pieces: readonly CitySize[],
+  ratio: number,
+): CitySize | null => {
+  if (pieces.length === 0 || natural.width <= 0 || natural.height <= 0) return null;
+  const scale = Math.min(
+    1,
+    Math.max(
+      ...pieces.map((piece) =>
+        Math.max((piece.width * ratio) / natural.width, (piece.height * ratio) / natural.height),
+      ),
+    ),
+  );
+  return {
+    width: Math.max(1, Math.ceil(natural.width * scale)),
+    height: Math.max(1, Math.ceil(natural.height * scale)),
+  };
+};
+
+/** Margen: una copia algo más pequeña de lo justo aún no se nota. */
+const FRONT_SLACK = 0.9;
+
+/** Si la copia guardada basta para lo que se pinta ahora (si no, se rehace). */
+export const cityFrontCoverFits = (stored: CitySize | undefined, needed: CitySize): boolean =>
+  !!stored &&
+  stored.width >= needed.width * FRONT_SLACK &&
+  stored.height >= needed.height * FRONT_SLACK;
+
+/**
+ * Qué guardado sobra: las miniaturas de carátulas que ya no están en la
+ * ciudad (o de otro tamaño) y las copias de delante de carátulas que ya no
+ * van delante.
+ */
+export const staleCityCovers = (
   stored: Iterable<string>,
-  urls: Iterable<string>,
+  thumbUrls: Iterable<string>,
+  frontUrls: Iterable<string>,
   width: number,
   height: number,
 ): string[] => {
-  const wanted = new Set([...urls].map((url) => cityThumbKey(url, width, height)));
+  const wanted = new Set([
+    ...[...thumbUrls].map((url) => cityThumbKey(url, width, height)),
+    ...[...frontUrls].map(cityFrontKey),
+  ]);
   return [...stored].filter((key) => !wanted.has(key));
 };
