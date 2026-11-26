@@ -1,4 +1,5 @@
 import { resolveImageSrc } from '../../../hooks/useImageSrc';
+import { evictStoredThumbs, readStoredThumbs, storeThumbs } from './cityThumbStore';
 
 // LAS CARÁTULAS PEQUEÑAS DE LA CIUDAD (City.tsx, cityCanvas.ts): los lienzos
 // del reflejo y de las filas de fondo pintan cada edificio con su carátula,
@@ -11,6 +12,10 @@ import { resolveImageSrc } from '../../../hooks/useImageSrc';
 //
 // Se piden con `crossOrigin` (el esquema afterplay-image: admite CORS): así
 // la miniatura no queda «manchada» y se puede leer para guardarla.
+//
+// Las ya reducidas se guardan (cityThumbStore.ts): al arrancar llegan todas
+// de una vez (`restoreCoverThumbs`), y la carga de siempre solo pide las que
+// falten; las nuevas se guardan al terminar.
 
 export const THUMB_W = 32;
 export const THUMB_H = 45;
@@ -23,6 +28,30 @@ const pending = new Set<string>();
 
 export const coverThumb = (url: string | null): ImageBitmap | null =>
   url ? (thumbs.get(url) ?? null) : null;
+
+let restoring: Promise<void> | null = null;
+let restored = false;
+
+/** Si las miniaturas guardadas ya están (o no había ninguna que leer). */
+export const coverThumbsRestored = (): boolean => restored;
+
+/**
+ * Trae de una vez todas las miniaturas guardadas. Una vez por sesión; las
+ * siguientes llamadas esperan a la misma lectura. Nunca falla.
+ */
+export const restoreCoverThumbs = (): Promise<void> =>
+  (restoring ??= readStoredThumbs(THUMB_W, THUMB_H)
+    .then((stored) => {
+      for (const [url, thumb] of stored) if (!thumbs.has(url)) thumbs.set(url, thumb);
+    })
+    .catch(() => {})
+    .finally(() => {
+      restored = true;
+    }));
+
+/** Borra lo guardado de carátulas que ya no están en la ciudad. */
+export const evictCoverThumbs = (urls: readonly string[]): Promise<void> =>
+  restoreCoverThumbs().then(() => evictStoredThumbs(urls, THUMB_W, THUMB_H));
 
 /** Lo que se espera antes del segundo y último intento (ms). */
 const RETRY_MS = 1_500;
@@ -74,9 +103,10 @@ const loadThumb = async (url: string): Promise<ImageBitmap | null> => {
 };
 
 /**
- * Carga las miniaturas que falten, en este orden, y avisa (como mucho una vez
- * cada `every` ms) para que los lienzos se repinten; `onDone`, cuando ya no
- * queda ninguna por llegar. Devuelve con qué parar.
+ * Carga las miniaturas que falten (después de las guardadas), en este orden,
+ * y avisa (como mucho una vez cada `every` ms) para que los lienzos se
+ * repinten; `onDone`, cuando ya no queda ninguna por llegar. Las nuevas se
+ * guardan al final, aunque se pare a medias. Devuelve con qué parar.
  */
 export const loadCoverThumbs = (
   urls: readonly (string | null)[],
@@ -84,9 +114,8 @@ export const loadCoverThumbs = (
   onDone: () => void = () => {},
   every = 160,
 ): (() => void) => {
-  const queue = [
-    ...new Set(urls.filter((url): url is string => !!url && !thumbs.has(url) && !pending.has(url))),
-  ];
+  const queue: string[] = [];
+  const fresh: [string, ImageBitmap][] = [];
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const notify = (): void => {
@@ -101,14 +130,25 @@ export const loadCoverThumbs = (
       const url = queue.shift();
       if (!url) return;
       pending.add(url);
-      await loadThumb(url);
+      const thumb = await loadThumb(url);
       pending.delete(url);
+      if (thumb) fresh.push([url, thumb]);
       notify();
     }
   };
-  void Promise.all(Array.from({ length: PARALLEL }, worker)).then(() => {
-    if (!stopped) onDone();
-  });
+  void restoreCoverThumbs()
+    .then(() => {
+      queue.push(
+        ...new Set(
+          urls.filter((url): url is string => !!url && !thumbs.has(url) && !pending.has(url)),
+        ),
+      );
+      return Promise.all(Array.from({ length: PARALLEL }, worker));
+    })
+    .then(() => {
+      if (!stopped) onDone();
+    })
+    .finally(() => void storeThumbs(fresh.splice(0)));
   return () => {
     stopped = true;
     if (timer !== null) clearTimeout(timer);
