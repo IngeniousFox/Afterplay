@@ -1,0 +1,2003 @@
+[
+  {
+    "type": "system",
+    "subtype": "init",
+    "tools": [
+      "mcp__afterplay__add_note",
+      "mcp__afterplay__confirm_note",
+      "mcp__afterplay__finished_games",
+      "mcp__afterplay__get_game",
+      "mcp__afterplay__list_calls",
+      "mcp__afterplay__list_notes",
+      "mcp__afterplay__plan",
+      "mcp__afterplay__recent_activity",
+      "mcp__afterplay__record_call",
+      "mcp__afterplay__remove_note",
+      "mcp__afterplay__resolve_call",
+      "mcp__afterplay__rewrite_note",
+      "mcp__afterplay__search_library",
+      "mcp__afterplay__taste_facts"
+    ],
+    "mcp_servers": [
+      {
+        "name": "afterplay",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "model": "claude-opus-5-5",
+    "permissionMode": "dontAsk",
+    "slash_commands": [],
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.322",
+    "output_style": "default",
+    "skills": [],
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "cwd": "C:\\Temp\\afterplay-talk-x\\work"
+  },
+  {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_start",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "thinking"
+      }
+    }
+  },
+  {
+    "type": "system",
+    "subtype": "thinking_tokens",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "thinking_delta",
+        "thinking": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "thinking_delta",
+        "thinking": ""
+      }
+    }
+  },
+  {
+    "type": "system",
+    "subtype": "thinking_tokens",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "signature_delta",
+        "signature": ""
+      }
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": ""
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 603,
+        "cache_read_input_tokens": 8485,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 603
+        },
+        "output_tokens": 8,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "tool_use"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_016UqHKW1zo5bybQAYoqr3d9",
+          "name": "mcp__afterplay__list_calls",
+          "input": {
+            "gameId": "01a21930-f4aa-7857-8b45-53d76cfb42e6"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 603,
+        "cache_read_input_tokens": 8485,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 603
+        },
+        "output_tokens": 8,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "tool_use"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "user",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "tool_use_id": "toolu_016UqHKW1zo5bybQAYoqr3d9",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"total\":0,\"calls\":[]}"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_013NrGjbvu29ywyTgVLEj1EA",
+          "name": "mcp__afterplay__taste_facts",
+          "input": {},
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 603,
+        "cache_read_input_tokens": 8485,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 603
+        },
+        "output_tokens": 8,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "user",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "tool_use_id": "toolu_013NrGjbvu29ywyTgVLEj1EA",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"playedGames\":2,\"enoughData\":false,\"facts\":[{\"id\":\"library.games\",\"label\":\"games in your library\",\"value\":3,\"unit\":\"count\"},{\"id\":\"library.played\",\"label\":\"games with play time\",\"value\":2,\"unit\":\"count\"},{\"id\":\"library.hours\",\"label\":\"played in total\",\"value\":14,\"unit\":\"hours\"},{\"id\":\"library.finished\",\"label\":\"games finished\",\"value\":1,\"unit\":\"count\"},{\"id\":\"genre.adventure.hours\",\"label\":\"across 1 Adventure game\",\"value\":12,\"unit\":\"hours\"},{\"id\":\"genre.adventure.share\",\"label\":\"of your hours go to Adventure\",\"value\":85.71428571428571,\"unit\":\"percent\"},{\"id\":\"genre.strategy.hours\",\"label\":\"across 1 Strategy game\",\"value\":2,\"unit\":\"hours\"},{\"id\":\"genre.strategy.share\",\"label\":\"of your hours go to Strategy\",\"value\":14.285714285714285,\"unit\":\"percent\"},{\"id\":\"drop.count\",\"label\":\"games dropped\",\"value\":1,\"unit\":\"count\"},{\"id\":\"age.new_release_share\",\"label\":\"of your tracked hours went to games released that same year\",\"value\":0,\"unit\":\"percent\"},{\"id\":\"age.retro_share\",\"label\":\"of your tracked hours went to games already 10 or more years old\",\"value\":0,\"unit\":\"percent\"},{\"id\":\"top.1\",\"label\":\"on Invented Kiln (#1 by hours, finished, Adventure)\",\"value\":12,\"unit\":\"hours\"},{\"id\":\"top.2\",\"label\":\"on Invented Ember (#2 by hours, dropped, Strategy)\",\"value\":2,\"unit\":\"hours\"},{\"id\":\"drop.nemesis_hours\",\"label\":\"on Invented Ember before you dropped it\",\"value\":2,\"unit\":\"hours\"}]}"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_delta",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "rate_limit_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_start",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "tool_use"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": ""
+      }
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01NngtJX7AqttJS1PmLLDzhX",
+          "name": "mcp__afterplay__record_call",
+          "input": {
+            "gameId": "01a21930-f4aa-7857-8b45-53d76cfb42e6",
+            "stance": "unsure",
+            "statement": "Unsure: if the slow start is what lost you, a second go could work; if strategy itself didn't click, it probably won't."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 880,
+        "cache_read_input_tokens": 9088,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 880
+        },
+        "output_tokens": 24,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_delta",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "user",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "tool_use_id": "toolu_01NngtJX7AqttJS1PmLLDzhX",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"id\":\"01a21931-c081-7934-9514-8e93da6aad0e\",\"gameId\":\"01a21930-f4aa-7857-8b45-53d76cfb42e6\",\"title\":\"Invented Ember\",\"externalId\":null,\"stance\":\"unsure\",\"statement\":\"Unsure: if the slow start is what lost you, a second go could work; if strategy itself didn't click, it probably won't.\",\"made\":\"2026-11-26\",\"resolution\":\"open\",\"resolved\":null,\"resolutionText\":null,\"rewrittenNoteId\":null}"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_start",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "thinking"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "thinking_delta",
+        "thinking": ""
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "signature_delta",
+        "signature": ""
+      }
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": ""
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 347,
+        "cache_read_input_tokens": 9968,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 347
+        },
+        "output_tokens": 3,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "text"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "I can't call it"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " either way yet"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": ".\n\n**What I'm g"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "oing on:**\n- Yo"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "u played two ev"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "enings of an ho"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ur each and dro"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "pped it a few d"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ays later. Two "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "hours is a smal"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "l part of a gam"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "e that takes ab"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "out 30 hours to"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " finish, so you"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " only saw the s"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "tart.\n- My note"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "s say slow open"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ings tend to lo"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "se you. If that"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "'s why you stop"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ped, going back"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " with a bit of "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "patience could "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "pay off.\n- But "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "it's the only s"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "trategy game yo"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "u've played. Yo"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ur one finished"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " game this year"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": ", Invented Kiln"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": ", was an advent"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ure. So it may "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "be that strateg"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "y just isn't yo"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ur kind of game"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": ", and a second "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "try won't chang"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "e that.\n- Your "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "library is stil"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "l small: 3 game"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "s, 2 of them pl"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ayed. Afterplay"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " itself says th"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ere isn't enoug"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "h data to read "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "your taste yet."
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "\n\n**What it dep"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ends on:** why "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "you stopped.\n- "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "If it was slow "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "to get going, a"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "nd you were bor"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ed waiting rath"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "er than disliki"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ng what you did"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": ", give it one m"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ore evening and"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " see whether it"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " picks up.\n- If"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " the game itsel"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "f didn't work f"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "or you (the dec"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "isions, the pac"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "e of turns, the"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " feel), I'd lea"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ve it dropped a"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "nd play Invente"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "d Lantern inste"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ad.\n\nI've saved"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": " this as an \"un"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "sure\" predictio"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "n, so we can ch"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "eck it against "
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "what you actual"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "ly do with Embe"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "r."
+      }
+    }
+  },
+  {
+    "type": "assistant",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_fixture",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "I can't call it either way yet.\n\n**What I'm going on:**\n- You played two evenings of an hour each and dropped it a few days later. Two hours is a small part of a game that takes about 30 hours to finish, so you only saw the start.\n- My notes say slow openings tend to lose you. If that's why you stopped, going back with a bit of patience could pay off.\n- But it's the only strategy game you've played. Your one finished game this year, Invented Kiln, was an adventure. So it may be that strategy just isn't your kind of game, and a second try won't change that.\n- Your library is still small: 3 games, 2 of them played. Afterplay itself says there isn't enough data to read your taste yet.\n\n**What it depends on:** why you stopped.\n- If it was slow to get going, and you were bored waiting rather than disliking what you did, give it one more evening and see whether it picks up.\n- If the game itself didn't work for you (the decisions, the pace of turns, the feel), I'd leave it dropped and play Invented Lantern instead.\n\nI've saved this as an \"unsure\" prediction, so we can check it against what you actually do with Ember."
+        }
+      ],
+      "stop_reason": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 347,
+        "cache_read_input_tokens": 9968,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 347
+        },
+        "output_tokens": 3,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "content_block_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_delta",
+      "index": 0
+    }
+  },
+  {
+    "type": "stream_event",
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0",
+    "parent_tool_use_id": null,
+    "event": {
+      "type": "message_stop",
+      "index": 0
+    }
+  },
+  {
+    "type": "result",
+    "subtype": "success",
+    "is_error": false,
+    "num_turns": 4,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.13145079999999998,
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 1830,
+      "cache_read_input_tokens": 27541,
+      "output_tokens": 784,
+      "output_tokens_details": {
+        "thinking_tokens": 129
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1830,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 411,
+          "cache_read_input_tokens": 9968,
+          "cache_creation_input_tokens": 347,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 347
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-5": {
+        "inputTokens": 14,
+        "outputTokens": 1979,
+        "thinkingTokens": 247,
+        "cacheReadInputTokens": 46474,
+        "cacheCreationInputTokens": 10315,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 10315,
+        "webSearchRequests": 0,
+        "costUSD": 0.13145079999999998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "canonicalModel": "claude-opus-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "model_usage_since_last_result": {
+      "claude-opus-5-5": {
+        "inputTokens": 6,
+        "outputTokens": 784,
+        "cacheReadInputTokens": 27541,
+        "cacheCreationInputTokens": 1830,
+        "webSearchRequests": 0,
+        "costUSD": 0.0358522,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 129,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1830,
+        "canonicalModel": "claude-opus-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "result": "I can't call it either way yet.\n\n**What I'm going on:**\n- You played two evenings of an hour each and dropped it a few days later. Two hours is a small part of a game that takes about 30 hours to finish, so you only saw the start.\n- My notes say slow openings tend to lose you. If that's why you stopped, going back with a bit of patience could pay off.\n- But it's the only strategy game you've played. Your one finished game this year, Invented Kiln, was an adventure. So it may be that strategy just isn't your kind of game, and a second try won't change that.\n- Your library is still small: 3 games, 2 of them played. Afterplay itself says there isn't enough data to read your taste yet.\n\n**What it depends on:** why you stopped.\n- If it was slow to get going, and you were bored waiting rather than disliking what you did, give it one more evening and see whether it picks up.\n- If the game itself didn't work for you (the decisions, the pace of turns, the feel), I'd leave it dropped and play Invented Lantern instead.\n\nI've saved this as an \"unsure\" prediction, so we can check it against what you actually do with Ember.",
+    "api_error_status": null,
+    "session_id": "0194c2f0-0000-7000-8000-00000000c1a0"
+  }
+]

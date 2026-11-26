@@ -185,7 +185,9 @@ const success = {
   is_error: false,
   session_id: SESSION,
   result: 'done',
-  total_cost_usd: 0.0123,
+  // De toda la sesión del CLI; el del turno va en model_usage_since_last_result.
+  total_cost_usd: 0.5,
+  model_usage_since_last_result: { 'claude-opus-5-5': { costUSD: 0.0123 } },
   usage: {
     input_tokens: 100,
     output_tokens: 20,
@@ -326,6 +328,49 @@ describe('motor local: un turno entero', () => {
     assert.equal(saved.conversation.cliSessionId, SESSION);
     assert.equal(saved.conversation.cliSessionSeen, 2);
     assert.equal(saved.conversation.engine, 'local-claude');
+  });
+
+  it('una salida real de Claude Code 2.1.322 (saneada): herramientas, texto, coste del turno y modelo', async () => {
+    // Grabada de un turno real retomado (`--resume`) contra la biblioteca
+    // inventada del sandbox de e2e. Saneada: sin ids de cuenta, rutas, tiempos
+    // ni el texto de los bloques de pensamiento.
+    const lines = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, 'fixtures', 'claude-cli-2.1.322-resumed-turn.json'),
+        'utf8',
+      ),
+    ) as Record<string, unknown>[];
+    const answer = lines
+      .filter((line) => line.type === 'assistant')
+      .flatMap((line) => (line.message as { content: { type: string; text?: string }[] }).content)
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text!.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    const { talk } = service(lines);
+    const id = await turn(talk, 'Will I like Invented Ember if I go back to it?');
+    assert.deepEqual(
+      events
+        .filter((e) => e.type === 'tool')
+        .map((e) => (e.type === 'tool' ? [e.tool, e.ok] : null)),
+      [
+        ['list_calls', true],
+        ['taste_facts', true],
+        ['record_call', true],
+      ],
+    );
+    assert.ok(events.some((e) => e.type === 'call' && e.kind === 'recorded'));
+    const streamed = events.map((e) => (e.type === 'text' ? e.delta : '')).join('');
+    assert.ok(streamed.length > 100, 'el texto llega a trozos');
+    const end = last();
+    assert.equal(end.type, 'done');
+    const usage = end.type === 'done' ? end.usage : null;
+    // total_cost_usd (0.131…) es de toda la sesión; el turno costó 0.0358522.
+    assert.equal(usage?.costUsd, 0.0358522);
+    assert.equal(usage?.cacheReadTokens, 27_541);
+    const saved = getConversation(fx.ctx, id)!;
+    assert.equal(saved.messages[1]!.text, answer);
+    assert.equal(saved.conversation.model, 'claude-opus-5-5');
   });
 
   it('el siguiente turno sigue la sesión con --resume y le repite lo que no vio', async () => {
@@ -472,6 +517,26 @@ describe('detección del Claude Code', () => {
         exists: (p) => p === shim,
       }),
       { kind: 'shim', path: shim },
+    );
+    // El paquete de npm de hoy trae el .exe nativo detrás de su claude.cmd
+    // (visto en un PC real con v2.1.322): ese se lanza sin shell.
+    const npmExe = join(
+      'C:',
+      'npm',
+      'node_modules',
+      '@anthropic-ai',
+      'claude-code',
+      'bin',
+      'claude.exe',
+    );
+    assert.deepEqual(
+      findClaude({
+        platform: 'win32',
+        pathEnv: join('C:', 'npm'),
+        homeDir: home,
+        exists: (p) => p === shim || p === npmExe,
+      }),
+      { kind: 'found', path: npmExe },
     );
     assert.deepEqual(
       findClaude({
