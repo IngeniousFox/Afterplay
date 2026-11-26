@@ -13,6 +13,7 @@ import {
   TALK_LOCAL_MODELS,
   TALK_ENGINES,
   TALK_MESSAGE_MAX,
+  TALK_SEARCH_QUERY_MAX,
   NOTEBOOK_SECTIONS,
   NOTE_TEXT_MAX,
   type NotebookCall,
@@ -23,7 +24,9 @@ import {
   type TalkConversationSummary,
   type TalkEvent,
   type TalkRefusal,
+  type TalkSearchResult,
   type TalkSettings,
+  type TalkStarter,
   type TalkStatus,
 } from '../companion';
 import type { PlayerDnaState } from '../playerDna';
@@ -478,6 +481,23 @@ export const contract = {
     type<StartTurnResult>(),
   ),
   'talk:cancel': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
+  // Buscar (título y mensajes, sin mayúsculas ni tildes, todas las palabras;
+  // vacío = []), renombrar (limpia y recorta a TALK_TITLE_MAX; vacío = rechazo
+  // `empty`), borrar (corta su turno; el cuaderno se queda) y de qué hablar en
+  // una conversación vacía (solo la biblioteca de este PC, sin modelo).
+  'talk:searchConversations': invoke(
+    z.tuple([z.string().max(TALK_SEARCH_QUERY_MAX)]),
+    type<TalkSearchResult[] | TalkRefusal>(),
+  ),
+  'talk:renameConversation': invoke(
+    z.tuple([z.string().min(1).max(64), z.string().max(500)]),
+    type<TalkConversationSummary | null | TalkRefusal>(),
+  ),
+  'talk:deleteConversation': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<boolean | TalkRefusal>(),
+  ),
+  'talk:starters': invoke(none, type<TalkStarter[] | TalkRefusal>()),
   'talk:event': event(type<TalkEvent>()),
   // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,
   // rechazo `talk_off`. Lo que escribe la persona lleva origen `user`.

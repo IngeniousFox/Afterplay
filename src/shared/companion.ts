@@ -180,7 +180,8 @@ export type TalkEvent = TalkEventBase &
     /** El modelo que contesta, en cuanto se sabe (el motor local lo lee de la línea init). */
     | { type: 'model'; model: string }
     | { type: 'text'; delta: string }
-    | { type: 'tool'; tool: string; summary: string; ok: boolean }
+    /** `games`: como en `TalkToolRecord`; ausente si no tocó ningún juego. */
+    | { type: 'tool'; tool: string; summary: string; ok: boolean; games?: TalkToolGame[] }
     | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
     | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
     | { type: 'done'; messageId: string; usage: TalkUsage | null }
@@ -259,11 +260,62 @@ export type TalkMessageEnding = (typeof TALK_MESSAGE_ENDINGS)[number];
 /** Qué hizo una herramienta con una nota o un pronóstico. */
 export type TalkRefAction = 'used' | 'added' | 'rewritten' | 'removed' | 'recorded' | 'resolved';
 
+/** Un juego de la biblioteca (o del Plan) que leyó o tocó una herramienta. */
+export type TalkToolGame = { id: string; title: string };
+
+/** Juegos como mucho por uso de herramienta. */
+export const TALK_TOOL_GAMES_MAX = 6;
+
 export type TalkToolRecord = {
   tool: string;
   summary: string;
   ref?: { kind: 'note' | 'call'; id: string; action: TalkRefAction };
+  /**
+   * Los juegos que leyó o tocó, en el orden en que los devolvió, sin repetir
+   * y como mucho TALK_TOOL_GAMES_MAX. Ausente si no tocó ninguno (y en los
+   * mensajes guardados antes de existir el campo).
+   */
+  games?: TalkToolGame[];
 };
+
+// ── Buscar, renombrar, borrar y empezar (fase 4) ────────────────────────────
+
+/** El tope de un título de conversación (el derivado del primer mensaje y el puesto a mano). */
+export const TALK_TITLE_MAX = 60;
+
+/** El tope de lo que se escribe en el buscador de conversaciones. */
+export const TALK_SEARCH_QUERY_MAX = 200;
+
+/** Un tramo de texto: `start` incluido, `end` excluido, en unidades UTF-16 (índices de JS). */
+export type TalkTextRange = { start: number; end: number };
+
+export type TalkSearchResult = {
+  conversation: TalkConversationSummary;
+  /** Dónde está la mejor coincidencia: el título si tiene todas las palabras; si no, el mensaje. */
+  matchIn: 'title' | TalkMessageRole;
+  /** El mensaje con más palabras de la búsqueda (a igualdad, el primero); null si solo casa el título. */
+  messageId: string | null;
+  /** Texto plano (sin Markdown) de ese mensaje alrededor de la coincidencia; '' si no hay mensaje. */
+  snippet: string;
+  /** Las coincidencias dentro de `snippet`, en orden y sin solaparse. */
+  snippetRanges: TalkTextRange[];
+  /** Las coincidencias dentro del título (vacío si no hay). */
+  titleRanges: TalkTextRange[];
+  /** Cuántos mensajes contienen al menos una de las palabras. */
+  messageMatches: number;
+};
+
+/**
+ * Para una conversación vacía: de qué hablar, sacado SOLO de la biblioteca de
+ * este PC (sin modelo ni red). La frase la escribe la interfaz; aquí van el
+ * tipo, el juego y un dato.
+ */
+export type TalkStarter =
+  | { kind: 'finished'; gameId: string; gameTitle: string; fact: { finishedAt: Date } }
+  | { kind: 'playing'; gameId: string; gameTitle: string; fact: { lastPlayedAt: Date } }
+  /** `planPosition`: su puesto en el Plan (1 = el primero), fijados incluidos. */
+  | { kind: 'plan'; gameId: string; gameTitle: string; fact: { planPosition: number } }
+  | { kind: 'notebook'; fact: { noteCount: number } };
 
 /** El cuaderno entero para su página y la de Talk. */
 export type NotebookView = {

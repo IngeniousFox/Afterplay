@@ -174,7 +174,45 @@ export function getConversation(
   return { conversation, messages };
 }
 
-/** Borra una conversación y sus mensajes de este PC (es local: no hay lápida). */
+/** Si la conversación sigue existiendo. */
+export function conversationExists(ctx: QueryContext, id: string): boolean {
+  return (
+    ctx.db
+      .select({ id: localTalkConversations.id })
+      .from(localTalkConversations)
+      .where(eq(localTalkConversations.id, id))
+      .get() !== undefined
+  );
+}
+
+/**
+ * Cambia el título (ya limpio). No toca `lastActivityAt`: renombrar no
+ * reordena la lista. Null si la conversación no existe.
+ */
+export function renameConversation(
+  ctx: QueryContext,
+  id: string,
+  title: string,
+): TalkConversation | null {
+  return ctx.store.transaction(() => {
+    const result = ctx.db
+      .update(localTalkConversations)
+      .set({ title })
+      .where(eq(localTalkConversations.id, id))
+      .run();
+    if (Number(result.changes) === 0) return null;
+    return (
+      ctx.db.select().from(localTalkConversations).where(eq(localTalkConversations.id, id)).get() ??
+      null
+    );
+  });
+}
+
+/**
+ * Borra una conversación y sus mensajes de este PC, en una transacción (es
+ * local: no hay lápida). Las notas y los pronósticos del cuaderno no se tocan:
+ * lo aprendido se queda, y ninguno guarda el id de la conversación.
+ */
 export function deleteConversation(ctx: QueryContext, id: string): boolean {
   return ctx.store.transaction(() => {
     ctx.db.delete(localTalkMessages).where(eq(localTalkMessages.conversationId, id)).run();

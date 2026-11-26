@@ -10,6 +10,8 @@ import type {
   TalkConversationSummary,
   TalkEvent,
   TalkRefusal,
+  TalkSearchResult,
+  TalkStarter,
   TalkStatus,
 } from '../../shared/companion';
 
@@ -25,6 +27,19 @@ export const talkApi = {
   startTurn: (request: StartTurnRequest): Promise<StartTurnResult> =>
     invoke('talk:startTurn', request),
   cancel: (conversationId: string): Promise<boolean> => invoke('talk:cancel', conversationId),
+  /** Título y mensajes, sin mayúsculas ni tildes, todas las palabras. Vacío = []. */
+  searchConversations: (query: string): Promise<TalkSearchResult[] | TalkRefusal> =>
+    invoke('talk:searchConversations', query),
+  /** Null si no existe; rechazo `empty` si queda vacío. No reordena la lista. */
+  renameConversation: (
+    id: string,
+    title: string,
+  ): Promise<TalkConversationSummary | null | TalkRefusal> =>
+    invoke('talk:renameConversation', id, title),
+  /** Corta su turno si lo hay; las notas y los pronósticos se quedan. */
+  deleteConversation: (id: string): Promise<boolean | TalkRefusal> =>
+    invoke('talk:deleteConversation', id),
+  starters: (): Promise<TalkStarter[] | TalkRefusal> => invoke('talk:starters'),
   onEvent: (callback: (event: TalkEvent) => void): (() => void) =>
     subscribe('talk:event', callback),
 };
