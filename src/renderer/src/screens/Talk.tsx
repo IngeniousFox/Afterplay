@@ -140,9 +140,18 @@ const nightsButtonClass = cn(
   focusRing,
 );
 
-export const Talk = (): React.JSX.Element => {
+export const Talk = ({
+  routeConversationId,
+}: {
+  /**
+   * La charla que se ve, si la decide quien monta Talk (TalkStage: mientras se
+   * mira el cielo, Talk sigue montado con la charla de antes).
+   */
+  routeConversationId?: string | null;
+} = {}): React.JSX.Element => {
   const { data: settings } = useTalkSettings();
-  const { conversationId = null } = useParams();
+  const { conversationId: paramId = null } = useParams();
+  const conversationId = routeConversationId !== undefined ? routeConversationId : paramId;
   const [search, setSearch] = useSearchParams();
   const gameParam = conversationId ? null : search.get('game');
   const atParam = conversationId ? search.get('at') : null;
@@ -577,6 +586,37 @@ export const Talk = (): React.JSX.Element => {
     (id: string) => setLanded((current) => new Set([...current, id])),
     [],
   );
+
+  // Llegar desde el cielo con «Tell it why» (`?pick=<caja>`): esa caja, elegida.
+  const pickParam = conversationId ? null : search.get('pick');
+  const pickBox = pickParam ? (boxes.find((box) => box.key === pickParam) ?? null) : null;
+  const [pickTaken, setPickTaken] = useState<string | null>(null);
+  if (pickBox && pickTaken !== pickBox.key) {
+    setPickTaken(pickBox.key);
+    setPicked(pickBox);
+    setDrafts((current) => ({ ...current, [draftKey]: pickBox.question }));
+  } else if (!pickParam && pickTaken !== null) {
+    setPickTaken(null);
+  }
+  // Ya elegida (la caja puede dejar la lista al cogerla): fuera el parámetro y
+  // el foco al compositor.
+  useEffect(() => {
+    if (!pickTaken) return;
+    setSearch(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('pick');
+        return next;
+      },
+      { replace: true },
+    );
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [pickTaken, setSearch]);
 
   if (settings && !enabled) return <Navigate to="/home" replace />;
 

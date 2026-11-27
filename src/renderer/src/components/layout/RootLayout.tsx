@@ -43,7 +43,12 @@ export const RootLayout = (): React.JSX.Element => {
   // (CrtReveal "screen": sin geometría, nada mide cajas a medio escalar). Las
   // secciones de Ajustes y el ?game= de Stats son la misma pantalla.
   const { pathname } = useLocation();
-  const screenKey = pathname.startsWith('/settings') ? '/settings' : pathname;
+  // Talk y su cielo son una sola escena: entre ellos se inclina la cámara (TalkStage).
+  const screenKey = pathname.startsWith('/settings')
+    ? '/settings'
+    : pathname.startsWith('/talk')
+      ? '/talk'
+      : pathname;
   // Un solo listener de ratón para inclinar TODAS las portadas (fx/TiltCover).
   const tiltRegion = useTiltRegion();
 

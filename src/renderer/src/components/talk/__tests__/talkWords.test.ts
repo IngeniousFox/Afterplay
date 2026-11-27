@@ -6,13 +6,24 @@ import {
   type NotebookNote,
 } from '../../../../../shared/companion';
 import { parseBlocks, parseInline } from '../markdown';
+import {
+  STAR_LANE_ZIGZAG,
+  WATER_ZONE_TITLES,
+  canTellWhy,
+  inWrittenOrder,
+  lanternLastLine,
+  laneX,
+  skySentence,
+  tellWhyKey,
+  waterZoneOf,
+  waterZones,
+} from '../shore/sky';
 import { callsOf, notesOf } from '../refs';
 import { reduceLive } from '../useLiveTurns';
 import {
   ERROR_ACTION_LABELS,
   VERDICT_HEADLINES,
   activityPhrase,
-  callOutcome,
   errorCopy,
   longDay,
   lookedAtLine,
@@ -75,19 +86,71 @@ describe('palabras del compañero', () => {
     assert.equal(noteBefore(note(), NOW), null);
     assert.equal(
       noteBefore(note({ previousText: 'Old.', replacedAt: new Date(2026, 10, 9) }), NOW),
-      'Before 9 November this said',
+      'Before 9 November it said:',
     );
   });
 
-  it('cómo acabó un pronóstico', () => {
+  it('el cielo: el carril de las estrellas y el orden en que se escribieron', () => {
+    assert.deepEqual([0, 1, 2, 7].map(laneX), [10, 66, 28, 10]);
+    for (const x of STAR_LANE_ZIGZAG) assert.ok(x >= 0 && x + 34 <= 128, String(x));
+    const later = note({ id: 'b', createdAt: new Date(2026, 9, 1) });
+    const first = note({ id: 'a', createdAt: new Date(2026, 8, 1) });
     assert.deepEqual(
-      callOutcome(call({ resolution: 'right', resolutionText: 'Five evenings.' }), NOW),
-      {
-        tone: 'right',
-        text: 'Right. Five evenings.',
-      },
+      inWrittenOrder([later, first]).map((n) => n.id),
+      ['a', 'b'],
     );
-    assert.equal(callOutcome(call(), NOW).tone, 'open');
+    assert.match(skySentence(0), /^Nothing yet\./);
+    assert.match(skySentence(1), /^1 note,/);
+    assert.match(skySentence(5), /^5 notes,/);
+  });
+
+  it('el agua del cielo: zonas, última línea y «Tell it why»', () => {
+    const right = call({
+      id: 'r',
+      resolution: 'right',
+      resolutionText: 'Five evenings.',
+      resolvedBy: 'rule',
+    });
+    const wrong = call({ id: 'w', resolution: 'wrong', resolvedBy: 'rule' });
+    const open = call({ id: 'o' });
+    const older = call({ id: 'o2', madeAt: new Date(2026, 9, 1) });
+    const aside = call({ id: 'x', notPlayedSince: true });
+    assert.deepEqual([right, wrong, open, aside].map(waterZoneOf), [
+      'city',
+      'out',
+      'water',
+      'aside',
+    ]);
+    const zones = waterZones([aside, older, wrong, open]);
+    assert.deepEqual(
+      zones.map((zone) => [zone.zone, zone.calls.map((c) => c.id)]),
+      [
+        ['water', ['o', 'o2']],
+        ['out', ['w']],
+        ['aside', ['x']],
+      ],
+    );
+    assert.equal(WATER_ZONE_TITLES.city, 'Reached the city');
+    assert.deepEqual(lanternLastLine(right, NOW), {
+      lead: 'Right.',
+      tone: 'right',
+      rest: 'Five evenings.',
+    });
+    assert.equal(
+      lanternLastLine(
+        call({ resolution: 'wrong', resolvedBy: 'user', resolvedAt: new Date(2026, 10, 20) }),
+        NOW,
+      ).rest,
+      'You said so on 20 November.',
+    );
+    assert.equal(lanternLastLine(open, NOW).rest, 'Set on the water on 1 November');
+    assert.equal(lanternLastLine(call({ madeAt: NOW }), NOW).rest, 'Set on the water tonight');
+    assert.match(lanternLastLine(aside, NOW).rest, /so it is left out\.$/);
+    assert.equal(canTellWhy(wrong), true);
+    assert.equal(canTellWhy(call({ resolution: 'wrong', resolvedBy: 'user' })), false);
+    assert.equal(canTellWhy({ ...wrong, followedUpAt: NOW }), false);
+    assert.equal(canTellWhy(right), false);
+    assert.equal(tellWhyKey(wrong), 'wrong:w');
   });
 
   it('el titular del veredicto: corto, uno por postura, sin el juego ni la frase', () => {

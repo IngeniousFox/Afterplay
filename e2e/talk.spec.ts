@@ -459,42 +459,153 @@ test.describe('fallos según el motor', () => {
   });
 });
 
-test.describe('el cuaderno', () => {
-  test('escribir, reescribir y arrancar una nota', async ({ talkApp }) => {
+test.describe('el cielo', () => {
+  const skyNote = (window: Page, text: string): Locator =>
+    window.locator('[data-sky-note]', { hasText: text });
+
+  test('mirar arriba y volver: la misma escena, inclinada', async ({ talkApp }) => {
     const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const stage = window.locator('[data-talk-stage]');
+    await expect(stage).toHaveAttribute('data-talk-stage', 'shore');
+    await window.locator('[data-look-up]').click();
+    await expect(stage).toHaveAttribute('data-talk-stage', 'sky');
+    await expect(window.getByRole('heading', { name: 'What it knows about you' })).toBeVisible();
+    // Las tres constelaciones, con sus estrellas, y la leyenda.
+    await expect(window.locator('[data-constellation]')).toHaveCount(3);
+    await expect(window.locator('[data-sky-star]')).toHaveCount(2);
+    await expect(window.getByText('Written by you')).toBeVisible();
+    await expect(window.getByText('Nothing here yet.')).toHaveCount(1);
+    // Volver deja la orilla como estaba (la charla sigue montada debajo).
+    await window.getByRole('link', { name: 'Back to the shore' }).first().click();
+    await expect(stage).toHaveAttribute('data-talk-stage', 'shore');
+    await expect(window.getByRole('textbox', { name: 'Say something' })).toBeVisible();
+  });
+
+  test('escribir, reescribir, confirmar y apagar una nota', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ sky: true }));
     await go(window, '/talk/notebook');
     await expect(window.getByRole('heading', { name: 'What it knows about you' })).toBeVisible();
-    await expect(window.getByText('Short and kind: you will see it through.')).toBeVisible();
+    await expect(window.getByText(/^6 notes, written in its own words\./)).toBeVisible();
 
+    // Escribir una a mano.
     await window.getByRole('button', { name: 'Write a note yourself' }).click();
     await window.getByLabel('Your note, in your own words').fill('Plays co-op on Sundays.');
-    await window.getByLabel('Goes under').selectOption('where_you_are');
-    await window.getByRole('button', { name: 'Put it in the notebook' }).click();
-    const mine = window.locator('[data-note-slip]', { hasText: 'Plays co-op on Sundays.' });
+    await window.getByLabel('Which constellation').selectOption('where_you_are');
+    await window.getByRole('button', { name: 'Put it in the sky' }).click();
+    const mine = skyNote(window, 'Plays co-op on Sundays.');
     await expect(mine).toContainText('You wrote this one yourself');
+    await expect(
+      window.locator('[data-constellation="where_you_are"] [data-sky-note]', {
+        hasText: 'Plays co-op on Sundays.',
+      }),
+    ).toHaveCount(1);
 
-    const slowId = await window
-      .locator('[data-note-slip]', { hasText: 'Slow openings lose you.' })
-      .getAttribute('data-note-slip');
-    const slow = window.locator(`[data-note-slip="${slowId}"]`);
+    // Lo que decía antes una nota reescrita.
+    await expect(skyNote(window, 'Plays late on weekdays')).toContainText(
+      /Before .+ it said: “Plays late, after everyone is asleep\.”/,
+    );
+
+    // Reescribir: Rewrite sale al pasar y con el foco.
+    const slowId = await skyNote(window, 'Slow openings lose you.').getAttribute('data-sky-note');
+    const slow = window.locator(`[data-sky-note="${slowId}"]`);
+    await slow.hover();
     await slow.getByRole('button', { name: 'Rewrite' }).click();
     await slow
       .getByLabel('Rewrite this note')
       .fill('Slow openings lose you, unless the music is good.');
     await slow.getByRole('button', { name: 'Save' }).click();
-    const rewritten = window.locator('[data-note-slip]', {
-      hasText: 'Slow openings lose you, unless the music is good.',
-    });
-    await expect(rewritten).toContainText('this said');
-    await expect(rewritten.locator('s')).toHaveText('“Slow openings lose you.”');
+    const rewritten = skyNote(window, 'Slow openings lose you, unless the music is good.');
+    await expect(rewritten).toContainText('it said: “Slow openings lose you.”');
 
-    const small = window.locator('[data-note-slip]', { hasText: 'Likes small places' });
-    await small.getByRole('button', { name: 'Tear out' }).click();
-    await expect(small.getByText('Tear it out of the notebook?')).toBeVisible();
-    await small.getByRole('button', { name: 'Tear it out' }).click();
-    await expect(window.locator('[data-note-slip]', { hasText: 'Likes small places' })).toHaveCount(
-      0,
-    );
+    // La nota que lleva tiempo sin mirarse pregunta; «Still true» la confirma.
+    const stale = skyNote(window, 'Puts a game down when the map gets too big.');
+    await expect(stale).toHaveAttribute('data-brightness', 'dim');
+    await expect(stale).toContainText(/Not checked since .+\. Still true\?/);
+    await stale.getByRole('button', { name: 'Still true' }).click();
+    await expect(stale).toContainText('Checked today');
+    await expect(stale).not.toContainText('Still true?');
+
+    // Apagar, con una sola confirmación.
+    const small = skyNote(window, 'Likes small places');
+    await small.hover();
+    await small.getByRole('button', { name: 'Put it out' }).click();
+    await expect(
+      small.getByText('Put this star out? It stops using it from the next message.'),
+    ).toBeVisible();
+    await small.getByRole('button', { name: 'Put it out' }).click();
+    await expect(skyNote(window, 'Likes small places')).toHaveCount(0);
+  });
+
+  test('un enlace a una nota la elige y la trae a la vista', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ sky: true }));
+    await go(window, '/talk/notebook');
+    const target = skyNote(window, 'Wants one quiet game going at a time.');
+    const id = await target.getAttribute('data-sky-note');
+    await go(window, '/talk');
+    await go(window, `/talk/notebook#note-${id}`);
+    await expect(target).toHaveAttribute('data-selected', 'true');
+    await expect(target).toBeInViewport();
+    await expect(target.getByRole('button', { name: 'Rewrite' })).toBeVisible();
+  });
+
+  test('el agua: el marcador, darlos por buenos o malos y «Tell it why»', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ sky: true, wrongCall: true }));
+    await go(window, '/talk/notebook');
+    // La pestaña de abajo baja al agua; ya en el agua, se va.
+    const tab = window.getByRole('button', { name: 'Its calls are down on the water' });
+    await expect(tab).toBeVisible();
+    await tab.click();
+    const water = window.locator('#water');
+    await expect(water.getByRole('heading', { name: 'Its calls' })).toBeInViewport();
+    await expect(tab).toBeHidden();
+
+    const score = (label: string): Locator =>
+      window.locator(`[data-call-score] [data-score="${label}"] dd`);
+    await expect(score('reached the city')).toHaveText('1');
+    await expect(score('went out')).toHaveText('1');
+    await expect(score('still on the water')).toHaveText('2');
+    await expect(window.locator('[data-water-zone]')).toHaveCount(3);
+
+    // Darlo por bueno a mano: sube a la ciudad y lo dice.
+    const tide = window.locator('[data-sky-call]', { hasText: 'Invented Tideglass' });
+    await expect(tide).toHaveAttribute('data-zone', 'water');
+    await expect(tide).toContainText(/Set on the water on /);
+    await tide.getByRole('button', { name: 'It was right' }).click();
+    const settled = window.locator('[data-sky-call]', { hasText: 'Invented Tideglass' });
+    await expect(settled).toHaveAttribute('data-zone', 'city');
+    await expect(settled.locator('[data-call-last]')).toHaveText(/^Right\. You said so on .+\.$/);
+    await expect(score('reached the city')).toHaveText('2');
+    await expect(score('still on the water')).toHaveText('1');
+
+    // Un fallo de la regla del que no se habló: «Tell it why» lleva a Talk
+    // con su caja elegida y la frase empezada, sin enviar nada.
+    const ember = window.locator('[data-sky-call]', { hasText: 'Invented Ember' });
+    await expect(ember).toHaveAttribute('data-zone', 'out');
+    await ember.getByRole('button', { name: 'Tell it why' }).click();
+    await expect(window.locator('[data-talk-stage]')).toHaveAttribute('data-talk-stage', 'shore');
+    const composer = window.getByRole('textbox', { name: 'Say something' });
+    await expect(composer).toHaveValue('You were wrong about Invented Ember. ');
+    await expect(composer).toBeFocused();
+    await expect(window.locator('[data-follow-up]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(window.locator('[data-answer]')).toHaveCount(0);
+  });
+
+  test('#water baja al agua; sin notas ni pronósticos, el cielo lo dice', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ library: 'empty' }));
+    await go(window, '/talk/notebook#water');
+    await expect(
+      window.locator('#water').getByRole('heading', { name: 'Its calls' }),
+    ).toBeInViewport();
+    await expect(window.getByText('No calls yet.')).toBeVisible();
+    await expect(window.getByText(/^Nothing yet\. It writes short notes here/)).toHaveCount(1);
+    await expect(window.getByText('Nothing here yet.')).toHaveCount(3);
+    await expect(
+      window.getByText(
+        'The notes and its calls sync to your other PCs; your talks stay on this one.',
+        { exact: false },
+      ),
+    ).toBeVisible();
   });
 });
 
