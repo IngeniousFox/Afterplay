@@ -65,8 +65,14 @@ const say = async (page: Page, text: string): Promise<void> => {
   await box.press('Enter');
 };
 
-const landed = (page: Page): Promise<void> =>
-  page.locator('[data-answer][data-landed]').last().waitFor({ timeout: 40_000 });
+/** La ÚLTIMA respuesta ya tiene todo en su sitio (farolillos en el agua, notas en el cielo). */
+const landed = async (page: Page): Promise<void> => {
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('[data-answer]')].at(-1)?.hasAttribute('data-landed'),
+    undefined,
+    { timeout: 40_000 },
+  );
+};
 
 /** La ciudad del panorama ya pintada (llega cuando el renderer está ocioso). */
 const cityDrawn = async (page: Page): Promise<void> => {
@@ -182,7 +188,11 @@ test('Talk: capturas', async () => {
         await full.window.locator('[data-starter^="plan:"]').click();
         await full.window.getByRole('textbox', { name: 'Say something' }).press('Enter');
         // Pensando: las cajas que mira entran a la luz y sus edificios se encienden.
-        await full.window.locator('[data-camp-looked]').nth(3).waitFor({ timeout: 20_000 });
+        // (En una columna las cajas no se ven al hablar: basta con lo que miró en el hilo.)
+        await full.window
+          .locator(size.width >= 1100 ? '[data-camp-looked]' : '[data-answer] [data-looked-game]')
+          .nth(3)
+          .waitFor({ timeout: 20_000 });
         await shot(full.window, `talk-thinking-${size.name}`, 350);
         // Escribiendo: el farolillo en la tarjeta, encendido, y el texto saliendo caliente.
         await full.window

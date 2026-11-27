@@ -139,6 +139,8 @@ export function layoutCamp(input: {
   column: number;
   top: number;
   ring: number;
+  /** Sin pies bajo las cajas (llegando desde un juego: la caja sola, ya elegida). */
+  bare?: boolean;
 }): CampPlace {
   const { width, height, nights } = input;
   if (input.mode === 'talk') {
@@ -160,11 +162,9 @@ export function layoutCamp(input: {
   scale = Math.round(scale * 1000) / 1000;
   // Bajo lo de arriba, en medio del sitio que queda (un poco más arriba que
   // el centro): la base del arco, desde abajo de la orilla.
-  const block = boxHeight(BOX_W * scale) + 26 * scale + CAPTION_ROOM;
+  const caption = input.bare ? 24 : CAPTION_ROOM;
+  const block = boxHeight(BOX_W * scale) + 26 * scale + caption;
   const gap = Math.max(RING_GAP, (height - input.top - block) * 0.42);
-  const y = Math.max(
-    CAPTION_ROOM,
-    height - input.top - gap - boxHeight(BOX_W * scale) - 26 * scale,
-  );
+  const y = Math.max(caption, height - input.top - gap - boxHeight(BOX_W * scale) - 26 * scale);
   return { x, y, scale, hidden: false };
 }

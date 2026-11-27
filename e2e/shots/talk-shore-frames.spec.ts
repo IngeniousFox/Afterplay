@@ -126,7 +126,12 @@ test('Talk: la orilla en movimiento, en fotogramas', async () => {
         page,
         `landing-${tag}`,
         async () => {
-          await page.locator('[data-answer][data-landed]').waitFor({ timeout: 30_000 });
+          await page.waitForFunction(
+            () =>
+              [...document.querySelectorAll('[data-answer]')].at(-1)?.hasAttribute('data-landed'),
+            undefined,
+            { timeout: 30_000 },
+          );
         },
         1_400,
       );

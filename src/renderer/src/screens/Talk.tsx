@@ -411,6 +411,7 @@ export const Talk = (): React.JSX.Element => {
     column: Math.max(250, shore.width * 0.3),
     top: shore.top,
     ring: openingMode === 'game' ? 1 : ringBoxes.length,
+    bare: openingMode === 'game',
   });
 
   // ── El hilo baja solo con lo nuevo ──────────────────────────────────────
