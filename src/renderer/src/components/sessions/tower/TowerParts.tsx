@@ -77,7 +77,7 @@ export const Roof = ({
             'font-display leading-[0.8] font-extrabold tracking-[1px]',
             unlit
               ? 'text-[clamp(40px,4vw,60px)] text-bone/25'
-              : 'text-[clamp(56px,6vw,92px)] text-phosphor [text-shadow:0_0_22px_rgb(255_179_71/0.5),0_0_64px_rgb(255_150_60/0.22)]',
+              : 'text-[clamp(44px,2.9vw,60px)] text-phosphor [text-shadow:0_0_22px_rgb(255_179_71/0.5),0_0_64px_rgb(255_150_60/0.22)]',
           )}
         >
           {big}
@@ -225,6 +225,8 @@ export type FloorRowProps = {
   hand: LightTipPayload | null;
   finished: readonly { title: string; color: string }[];
   selected: boolean;
+  /** Marcado sin elegirlo: el día de arriba del diario, o la fila que se señala en la lista. */
+  marked?: boolean;
   /** Fuera del periodo elegido: el piso entero se apaga un poco. */
   dim: boolean;
   dark: boolean;
@@ -250,6 +252,7 @@ export const FloorRow = ({
   hand,
   finished,
   selected,
+  marked = false,
   dim,
   dark,
   size,
@@ -262,6 +265,7 @@ export const FloorRow = ({
     <div
       data-floor={dayKey}
       data-selected={selected || undefined}
+      data-marked={marked || undefined}
       className={cn(
         towerGridClass,
         'group/floor relative w-full',
@@ -279,15 +283,19 @@ export const FloorRow = ({
       />
       <span
         className={cn(
-          'pointer-events-none flex items-center justify-end pr-2.5 text-micro whitespace-nowrap tabular-nums',
+          'pointer-events-none relative flex items-center justify-end pr-2.5 text-micro whitespace-nowrap tabular-nums',
           'group-hover/floor:text-bone',
+          marked &&
+            'after:absolute after:top-1/2 after:right-0.5 after:h-[calc(100%-6px)] after:w-[3px] after:-translate-y-1/2 after:rounded-full after:bg-phosphor after:shadow-[0_0_6px_rgb(255_179_71/0.8)]',
           selected
             ? 'font-semibold text-bone'
-            : dark
-              ? 'text-dust/45'
-              : weekend
-                ? 'text-[rgb(217_228_255/0.62)]'
-                : 'text-dust/75',
+            : marked
+              ? 'text-phosphor-hi'
+              : dark
+                ? 'text-dust/45'
+                : weekend
+                  ? 'text-[rgb(217_228_255/0.62)]'
+                  : 'text-dust/75',
         )}
       >
         {label}

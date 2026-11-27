@@ -1,0 +1,369 @@
+import { Flag, Flame, Loader2, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
+import type { TimeFormat } from '../../../../../shared/dateTypes';
+import type { AchievementId, SessionId } from '../../../../../shared/entityIds';
+import { momentsBySession, type Moment } from '../../../../../shared/memory/moments';
+import type { SessionsFilter, SessionUnlock, SessionWithGame } from '../../../../../shared/types';
+import { useSessionsJournal } from '../../../hooks/sessions';
+import { useNearViewport } from '../../../hooks/useNearViewport';
+import { buttonSize, focusRing, secondaryButtonClass } from '../../shell/controls';
+import { DiaryRow } from './DiaryRow';
+import { lightsFromSessions } from './towerLights';
+import { diaryDays, isBlip, type TowerLight } from './towerModel';
+import type { DayKey } from './towerTime';
+import { blipsSentence, longDay, plural, shortDuration } from './towerWords';
+
+// EL DIARIO (pestaña Sessions, al lado del edificio): una lista de días que se
+// baja, el más nuevo arriba, a tramos con el diario de siempre
+// (sessions:getJournal). Cada día: su fecha, lo que sumó, lo que pasó (logros,
+// un juego terminado, un récord) y sus sesiones como filas con sus acciones a
+// la vista. Va al paso del edificio en los dos sentidos: elegir un piso baja
+// el diario hasta ese día; el día de arriba del diario se marca en el
+// edificio; pulsar la fecha de un día lleva a su piso.
+
+/** Sesiones por tramo: al menos estas y siempre el día entero. */
+const DIARY_CHUNK = 60;
+const NO_SESSIONS: SessionWithGame[] = [];
+
+const dayTitle = (key: string, kind: 'day' | 'month' | 'year', today: Date): string => {
+  if (kind === 'day') return longDay(key, today);
+  if (kind === 'year') return `${key}, written down by hand`;
+  const [year, month] = key.split('-').map(Number);
+  const name = new Date(year as number, (month as number) - 1, 1).toLocaleDateString('en-GB', {
+    month: 'long',
+    ...(year === today.getFullYear() ? {} : { year: 'numeric' }),
+  });
+  return `${name}, written down by hand`;
+};
+
+const chipClass =
+  'flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-micro font-semibold';
+
+export const Diary = ({
+  filter,
+  now,
+  today,
+  timeFormat,
+  thisDeviceId,
+  unlockTimes,
+  unlocks,
+  finishedOn,
+  picked,
+  request,
+  coverOf,
+  colorOf,
+  onCurrent,
+  onHeading,
+  onOpenGame,
+  onOpenAchievement,
+  onDelete,
+}: {
+  filter: SessionsFilter;
+  now: number;
+  today: Date;
+  timeFormat: TimeFormat;
+  thisDeviceId: string | null;
+  /** El instante de cada logro (de la fachada), para las luces doradas de cada fila. */
+  unlockTimes: readonly { sessionId: string; at: Date }[];
+  unlocks: ReadonlyMap<SessionId, SessionUnlock[]>;
+  /** Los juegos terminados por piso (el título y su color). */
+  finishedOn: ReadonlyMap<DayKey, string[]>;
+  picked: DayKey | null;
+  /** Bajar el diario hasta un día (al elegir su piso). */
+  request: { key: DayKey; at: number } | null;
+  coverOf: (gameId: string) => string | null;
+  colorOf: (gameId: string) => string;
+  /** El día que queda arriba del diario al bajarlo. */
+  onCurrent: (key: DayKey | null) => void;
+  onHeading: (key: DayKey) => void;
+  onOpenGame: (gameId: string) => void;
+  onOpenAchievement: (gameId: string, achievementId: AchievementId) => void;
+  onDelete: (session: SessionWithGame) => void;
+}): React.JSX.Element => {
+  const journal = useSessionsJournal(filter, DIARY_CHUNK);
+  const pages = journal.data?.pages;
+  const items = useMemo(() => pages?.flatMap((page) => page.items) ?? NO_SESSIONS, [pages]);
+  const moments = useMemo(
+    () => momentsBySession(pages?.flatMap((page) => page.moments) ?? []),
+    [pages],
+  );
+  const lights = useMemo(() => {
+    const map = new Map<string, TowerLight>();
+    for (const light of lightsFromSessions(
+      items.map((session) => ({ ...session, hasNote: Boolean(session.note?.trim()) })),
+      unlockTimes,
+      now,
+      thisDeviceId,
+    )) {
+      map.set(light.id, light);
+    }
+    return map;
+  }, [items, unlockTimes, now, thisDeviceId]);
+  const days = useMemo(() => diaryDays(items), [items]);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = journal;
+  const total = pages?.[0]?.total ?? 0;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const { observe: observeEnd, near: nearEnd } = useNearViewport();
+  useEffect(() => {
+    if (nearEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [nearEnd, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  // Bajar hasta el día pedido: si aún no está cargado, se piden tramos hasta él.
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const handled = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request || handled.current === request.at) return;
+    const list = listRef.current;
+    const day = list?.querySelector<HTMLElement>(`[data-diary-day="${request.key}"]`);
+    if (list && day) {
+      handled.current = request.at;
+      list.scrollTo({ top: day.offsetTop - 6 });
+      return;
+    }
+    const oldest = days.at(-1)?.key ?? '';
+    if (hasNextPage && !isFetchingNextPage && (oldest === '' || oldest > request.key)) {
+      void fetchNextPage();
+    }
+  }, [request, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  // El día de arriba del diario, para marcarlo en el edificio.
+  const frame = useRef(0);
+  const current = useRef<string | null>(null);
+  const onScroll = (): void => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (!list) return;
+      const top = list.scrollTop;
+      let key: string | null = null;
+      for (const element of list.querySelectorAll<HTMLElement>('[data-diary-day]')) {
+        if (element.offsetTop + element.offsetHeight > top + 4) {
+          key = element.dataset.diaryDay ?? null;
+          break;
+        }
+      }
+      if (key !== current.current) {
+        current.current = key;
+        onCurrent(key && /^\d{4}-\d\d-\d\d$/.test(key) ? key : null);
+      }
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    if (current.current === null && days[0]) {
+      current.current = days[0].key;
+      onCurrent(days[0].kind === 'day' ? days[0].key : null);
+    }
+  }, [days, onCurrent]);
+
+  const row = (session: SessionWithGame): React.JSX.Element | null => {
+    const light = lights.get(session.id);
+    if (!light) return null;
+    const sessionMoments: Moment[] = moments.get(session.id) ?? [];
+    return (
+      <DiaryRow
+        key={session.id}
+        light={light}
+        session={session}
+        timeFormat={timeFormat}
+        showGame
+        title={session.gameTitle}
+        coverUrl={session.coverUrl ?? coverOf(session.gameId)}
+        color={colorOf(session.gameId)}
+        moments={sessionMoments}
+        achievements={(unlocks.get(session.id) ?? []).map((unlock) => ({
+          achievementId: unlock.achievementId,
+          displayName: unlock.displayName,
+          iconUrl: unlock.iconUrl,
+          globalPercent: unlock.globalPercent,
+        }))}
+        onOpenGame={() => onOpenGame(session.gameId)}
+        onOpenAchievement={(achievementId) => onOpenAchievement(session.gameId, achievementId)}
+        onDelete={() => onDelete(session)}
+      />
+    );
+  };
+
+  return (
+    <section aria-label="Diary" className="flex min-h-0 min-w-0 flex-col">
+      <h2 className="mb-2 font-display text-[24px] leading-none font-bold tracking-[0.3px] text-bone">
+        Diary
+        {total > 0 && (
+          <span className="ml-3 font-sans text-small font-normal tracking-normal text-dust">
+            {plural(total, 'session')}
+          </span>
+        )}
+      </h2>
+      <div
+        ref={listRef}
+        onScroll={onScroll}
+        data-diary
+        className={cn(
+          'relative -mr-1.5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1.5',
+          '[scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]',
+        )}
+      >
+        {journal.isLoading ? (
+          <p className="py-6 text-body text-dust">Loading your diary…</p>
+        ) : days.length === 0 ? (
+          <p className="py-6 text-body text-dust">No sessions in this view.</p>
+        ) : (
+          <ol className="flex flex-col gap-5 pb-4">
+            {days.map((day) => {
+              const realSessions = day.sessions.filter((session) => {
+                const light = lights.get(session.id);
+                return light ? !isBlip(light) : true;
+              });
+              const blips = day.sessions.filter((session) => {
+                const light = lights.get(session.id);
+                return light ? isBlip(light) : false;
+              });
+              const seconds = day.sessions.reduce(
+                (sum, session) => sum + (lights.get(session.id)?.seconds ?? 0),
+                0,
+              );
+              const games = new Set(day.sessions.map((session) => session.gameId)).size;
+              const trophies = day.sessions.reduce(
+                (sum, session) => sum + (unlocks.get(session.id)?.length ?? 0),
+                0,
+              );
+              const records = day.sessions.filter((session) =>
+                (moments.get(session.id) ?? []).some((moment) => moment.type === 'longest_session'),
+              );
+              const finished = finishedOn.get(day.key) ?? [];
+              const isPicked = picked === day.key;
+              const opened = open.has(day.key);
+              return (
+                <li
+                  key={day.key}
+                  data-diary-day={day.key}
+                  data-picked={isPicked || undefined}
+                  className={cn(
+                    'rounded-md border-l-2 pl-3',
+                    isPicked ? 'border-l-phosphor bg-phosphor/4' : 'border-l-transparent',
+                  )}
+                >
+                  <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pt-1 pb-1.5">
+                    {day.kind === 'day' ? (
+                      <button
+                        type="button"
+                        onClick={() => onHeading(day.key)}
+                        className={cn(
+                          'min-h-9 cursor-pointer rounded-xs text-left font-display text-[21px] leading-tight font-bold tracking-[0.3px]',
+                          isPicked ? 'text-phosphor-hi' : 'text-bone hover:text-phosphor-hi',
+                          focusRing,
+                        )}
+                      >
+                        {dayTitle(day.key, day.kind, today)}
+                      </button>
+                    ) : (
+                      <h3 className="min-h-9 font-display text-[21px] leading-9 font-bold text-bone">
+                        {dayTitle(day.key, day.kind, today)}
+                      </h3>
+                    )}
+                    <span className="flex items-baseline gap-2 text-small text-dust tabular-nums">
+                      <span className="font-display text-[20px] font-bold text-phosphor">
+                        {shortDuration(seconds)}
+                      </span>
+                      {plural(day.sessions.length, 'session')}
+                      {games > 1 && `, ${games} games`}
+                    </span>
+                  </header>
+                  {(trophies > 0 || finished.length > 0 || records.length > 0) && (
+                    <ul aria-label="What happened" className="mt-2 flex flex-wrap gap-1.5">
+                      {trophies > 0 && (
+                        <li
+                          className={cn(
+                            chipClass,
+                            'border-st-resting/35 bg-st-resting/8 text-st-resting',
+                          )}
+                        >
+                          <Trophy aria-hidden size={12} className="flex-none" />
+                          {plural(trophies, 'achievement')} unlocked
+                        </li>
+                      )}
+                      {finished.map((title) => (
+                        <li
+                          key={title}
+                          className={cn(
+                            chipClass,
+                            'border-st-beaten/40 bg-st-beaten/10 text-st-beaten',
+                          )}
+                        >
+                          <Flag aria-hidden size={12} className="flex-none" />
+                          Finished {title}
+                        </li>
+                      ))}
+                      {records.map((session) => (
+                        <li
+                          key={session.id}
+                          className={cn(
+                            chipClass,
+                            'border-phosphor/40 bg-phosphor-tint text-phosphor',
+                          )}
+                        >
+                          <Flame aria-hidden size={12} className="flex-none" />
+                          Longest {session.gameTitle} session yet
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="mt-1 flex flex-col">
+                    {realSessions.map(row)}
+                    {blips.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          aria-expanded={opened}
+                          onClick={() =>
+                            setOpen((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(day.key)) next.delete(day.key);
+                              else next.add(day.key);
+                              return next;
+                            })
+                          }
+                          className={cn(
+                            'min-h-9 cursor-pointer rounded-xs py-1 pl-2 text-left text-[13.5px] text-dust underline-offset-3 hover:text-bone hover:underline',
+                            focusRing,
+                          )}
+                        >
+                          {opened
+                            ? 'Hide the short starts'
+                            : blipsSentence(
+                                blips.map((session) => session.startedAt.getTime()),
+                                timeFormat,
+                              )}
+                        </button>
+                        {opened && blips.map(row)}
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <div ref={observeEnd} className="flex min-h-10 items-center justify-center pb-4">
+          {hasNextPage ? (
+            <button
+              type="button"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+              className={cn(secondaryButtonClass, buttonSize.md, 'h-9')}
+            >
+              {isFetchingNextPage && <Loader2 aria-hidden size={14} className="animate-spin" />}
+              {isFetchingNextPage ? 'Loading older days…' : 'Show older days'}
+            </button>
+          ) : (
+            total > 0 && (
+              <span className="text-small text-dust">That is all, {plural(total, 'session')}.</span>
+            )
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};

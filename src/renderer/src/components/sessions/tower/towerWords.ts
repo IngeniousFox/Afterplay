@@ -1,4 +1,5 @@
 import type { TimeFormat } from '../../../../../shared/dateTypes';
+import { formatHours } from '../../../../../shared/format';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
 
@@ -169,3 +170,8 @@ export const weekdayName = (weekday: number): string => WEEKDAYS[weekday] as str
 
 /** El nombre de un mes (0-11). */
 export const monthName = (month: number): string => MONTHS[month] as string;
+
+/** Las cifras del marcador: «340h 49m», «190», «13d». */
+export const hoursFigure = (seconds: number): string => formatHours(seconds / 3600);
+export const countFigure = (value: number): string => String(Math.round(value));
+export const daysFigure = (value: number): string => `${Math.round(value)}d`;

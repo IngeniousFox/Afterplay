@@ -1,4 +1,5 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
+import { Flame, Hourglass, Medal, Sparkles, Undo2, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Moment } from '../../../../../shared/memory/moments';
 import { humanizeSpan } from '../../../lib/dateMath';
@@ -95,5 +96,43 @@ export const momentWords = (moment: Moment): string => {
       return `Crossed ${moment.hours} h in all`;
     case 'sessions_milestone':
       return `Session number ${moment.count}`;
+  }
+};
+
+/** Lo especial de una sesión, con su icono y su color (las de SessionRow de siempre). */
+export const momentBadge = (
+  moment: Moment,
+): { Icon: LucideIcon; className: string; label: string } => {
+  switch (moment.type) {
+    case 'first_session':
+      return {
+        Icon: Sparkles,
+        className: 'border-st-beaten/35 bg-st-beaten/8 text-st-beaten',
+        label: 'First session',
+      };
+    case 'return':
+      return {
+        Icon: Undo2,
+        className: 'border-tube/35 bg-tube/8 text-tube',
+        label: `Back after ${humanizeSpan(moment.awayDays)}`,
+      };
+    case 'longest_session':
+      return {
+        Icon: Flame,
+        className: 'border-phosphor/40 bg-phosphor-tint text-phosphor',
+        label: 'Longest session yet',
+      };
+    case 'hours_milestone':
+      return {
+        Icon: Hourglass,
+        className: 'border-phosphor/40 bg-phosphor-tint text-phosphor',
+        label: `Crossed ${moment.hours}h total`,
+      };
+    case 'sessions_milestone':
+      return {
+        Icon: Medal,
+        className: 'border-st-resting/35 bg-st-resting/8 text-st-resting',
+        label: `Session #${moment.count}`,
+      };
   }
 };

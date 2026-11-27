@@ -610,3 +610,56 @@ export function gameDays(
   for (const day of out) day.lights.sort((a, b) => a.start - b.start);
   return out;
 }
+
+// ── El diario: las sesiones por piso ────────────────────────────────────────
+
+export type DiaryDay<S> = {
+  /** La clave del piso ('YYYY-MM-DD'), o 'YYYY-MM' / 'YYYY' de lo apuntado sin día. */
+  key: string;
+  kind: 'day' | 'month' | 'year';
+  /** La más nueva primero. */
+  sessions: S[];
+};
+
+/**
+ * Las sesiones del diario (de cualquier orden) agrupadas por su piso, el más
+ * nuevo arriba: con hora, por la regla de las 06:00; con solo el día, por su
+ * fecha; con solo el mes o el año, en un grupo propio al pie de ese mes o año.
+ */
+export function diaryDays<S extends { startedAt: Date; datePrecision: string }>(
+  sessions: readonly S[],
+): DiaryDay<S>[] {
+  const groups = new Map<string, DiaryDay<S> & { sort: string }>();
+  for (const session of sessions) {
+    const at = session.startedAt;
+    const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
+    let key: string;
+    let kind: DiaryDay<S>['kind'] = 'day';
+    let sort: string;
+    if (session.datePrecision === 'datetime') {
+      key = dayKeyOf(floorDayOf(at.getTime()));
+      sort = key;
+    } else if (session.datePrecision === 'day') {
+      key = dayKeyOf(at);
+      sort = key;
+    } else if (session.datePrecision === 'month') {
+      key = month;
+      kind = 'month';
+      sort = `${month}-00`;
+    } else {
+      key = String(at.getFullYear());
+      kind = 'year';
+      sort = `${key}-00-00`;
+    }
+    const group = groups.get(key) ?? { key, kind, sessions: [], sort };
+    group.sessions.push(session);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .sort((a, b) => (a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : 0))
+    .map((group) => ({
+      key: group.key,
+      kind: group.kind,
+      sessions: [...group.sessions].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime()),
+    }));
+}

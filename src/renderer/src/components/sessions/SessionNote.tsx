@@ -10,6 +10,14 @@ import type { SessionId } from '../../../../shared/entityIds';
 type SessionNoteProps = {
   sessionId: SessionId;
   note: string | null;
+  /**
+   * Editor controlado desde fuera (el botón de nota que una fila lleva siempre
+   * a la vista). Sin él, la nota abre y cierra su editor sola, como siempre.
+   */
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
+  /** Sin nota y sin editar no pinta la pastilla «Add a note» (la fila ya tiene su botón). */
+  hideAdd?: boolean;
 };
 
 // El diario de una sesión ("dónde lo dejé"), en su sitio de verdad: la propia
@@ -24,10 +32,27 @@ type SessionNoteProps = {
 // solo aparece en hover no existe para quien no sabe que está ahí. Y la
 // edición se confirma con botones explícitos (✓/✕), no solo con Enter o
 // perdiendo el foco — mismo criterio que el editor del History de estados.
-export const SessionNote = ({ sessionId, note }: SessionNoteProps): React.JSX.Element => {
+export const SessionNote = ({
+  sessionId,
+  note,
+  editing: controlled,
+  onEditingChange,
+  hideAdd = false,
+}: SessionNoteProps): React.JSX.Element | null => {
   const setSessionNote = useSetSessionNote();
-  const [editing, setEditing] = useState(false);
+  const [ownEditing, setOwnEditing] = useState(false);
+  const editing = controlled ?? ownEditing;
+  const setEditing = (next: boolean): void => {
+    if (onEditingChange) onEditingChange(next);
+    else setOwnEditing(next);
+  };
   const [draft, setDraft] = useState(note ?? '');
+  // Abierto desde fuera: el borrador se siembra al abrir, igual que al pulsar aquí.
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) setDraft(note ?? '');
+  }
 
   const save = async (): Promise<void> => {
     if ((draft.trim() || null) === note) {
@@ -125,6 +150,8 @@ export const SessionNote = ({ sessionId, note }: SessionNoteProps): React.JSX.El
       </Tip>
     );
   }
+
+  if (hideAdd) return null;
 
   // Pastilla con borde y su color, no un texto gris suelto: escribir "dónde
   // lo dejé" es LA función de esta fila, y sin color no se adivinaba que
