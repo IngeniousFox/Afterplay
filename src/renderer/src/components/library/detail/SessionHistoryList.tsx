@@ -181,6 +181,27 @@ const FlashLine = ({
   );
 };
 
+// Un día de la lista a la vista. Con dos columnas el panel de al lado va
+// pegado y se desplaza solo: se mueve el panel, nunca la página (el piso sigue
+// donde está). En una columna la lista va debajo: solo al elegir un piso se
+// baja hasta ella, como siempre; al llegar desde el Overview, no.
+const showInList = (
+  list: HTMLElement | null,
+  aside: HTMLElement | null,
+  key: DayKey,
+  fromFloor: boolean,
+): void => {
+  const item = list?.querySelector<HTMLElement>(`[data-game-day="${key}"]`);
+  if (!item || !aside) return;
+  if (getComputedStyle(aside).position === 'sticky') {
+    const top = item.getBoundingClientRect().top - aside.getBoundingClientRect().top;
+    const bottom = top + item.offsetHeight;
+    if (top < 0 || bottom > aside.clientHeight) aside.scrollTo({ top: aside.scrollTop + top - 12 });
+  } else if (fromFloor) {
+    item.scrollIntoView({ block: 'nearest' });
+  }
+};
+
 const darkNights = (nights: number): string => plural(nights, 'dark night');
 
 export const SessionsTab = ({
@@ -279,6 +300,10 @@ export const SessionsTab = ({
   // La regla de horas se pega bajo la cabecera de la ficha (que también va
   // pegada arriba): se mide dónde acaba esa cabecera mientras se baja.
   const [scaleTop, setScaleTop] = useState(0);
+  // El alto de la ventana de la ficha: el panel de al lado no pasa de lo que
+  // queda bajo la cabecera.
+  const [room, setRoom] = useState(0);
+  const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     let scroller = towerRef.current?.parentElement ?? null;
     while (scroller && getComputedStyle(scroller).overflowY !== 'auto') {
@@ -294,12 +319,14 @@ export const SessionsTab = ({
       frame = requestAnimationFrame(() => {
         const bottom = header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
         setScaleTop(Math.max(0, Math.round(bottom)));
+        setRoom(scroller.clientHeight);
       });
     };
     measure();
     scroller.addEventListener('scroll', measure, { passive: true });
     const observer = new ResizeObserver(measure);
     observer.observe(header);
+    observer.observe(scroller);
     return () => {
       cancelAnimationFrame(frame);
       scroller.removeEventListener('scroll', measure);
@@ -320,13 +347,22 @@ export const SessionsTab = ({
     : -1;
   if (flashSpell >= 0 && flashSpell !== near) setNearPick(flashSpell);
 
+  // El día que espera a ponerse a la vista en el panel: al llegar desde el
+  // Overview la pestaña acaba de montarse y el panel aún no tiene su alto
+  // (`room`), así que se espera a medirlo.
+  const pendingInList = useRef<DayKey | null>(null);
   useEffect(() => {
     if (!scrollTo) return;
     const floor = towerRef.current?.querySelector<HTMLElement>(`[data-floor="${scrollTo.key}"]`);
-    // Solo el piso: la lista queda resaltada en su sitio. Moverla también (en
-    // una columna está debajo) sacaba el piso de la vista.
+    // La página solo se mueve hasta el piso; la lista se mueve dentro de su panel.
     floor?.scrollIntoView({ block: 'center' });
+    pendingInList.current = scrollTo.key;
   }, [scrollTo]);
+  useEffect(() => {
+    if (pendingInList.current === null || room === 0) return;
+    showInList(listRef.current, asideRef.current, pendingInList.current, false);
+    pendingInList.current = null;
+  }, [scrollTo, room]);
 
   const spellOfKey = (key: DayKey): number =>
     spells.findIndex(
@@ -334,9 +370,7 @@ export const SessionsTab = ({
     );
   const pickFloor = (key: DayKey): void => {
     setPicked(key);
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-game-day="${key}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    showInList(listRef.current, asideRef.current, key, true);
   };
   const go = (key: DayKey): void => {
     const index = spellOfKey(key);
@@ -574,12 +608,15 @@ export const SessionsTab = ({
           </div>
         ) : (
           <>
-            <HourScale
-              labelOf={(hour) => scaleLabel(hour, timeFormat)}
-              className="mt-3"
-              top={scaleTop}
-            />
-            <div onKeyDown={onTowerKeyDown}>{building}</div>
+            {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
+            <div>
+              <HourScale
+                labelOf={(hour) => scaleLabel(hour, timeFormat)}
+                className="mt-3"
+                top={scaleTop}
+              />
+              <div onKeyDown={onTowerKeyDown}>{building}</div>
+            </div>
             {days.length === 0 && (
               <p className="mt-3 text-small text-dust">
                 Its sessions were written down by hand, without a day, so they have no floor.
@@ -599,7 +636,25 @@ export const SessionsTab = ({
         )}
       </div>
 
-      <aside className="flex min-w-0 flex-col gap-[26px]" aria-label="What its lights say">
+      {/* Con dos columnas, el panel va pegado bajo la cabecera de la ficha, no
+          más alto que lo que queda de ventana, y se desplaza solo: la página
+          mide lo que el edificio y la lista queda siempre al lado. */}
+      <aside
+        ref={asideRef}
+        data-game-side
+        className={cn(
+          'flex min-w-0 flex-col gap-[26px]',
+          'min-[1100px]:sticky min-[1100px]:top-(--side-top) min-[1100px]:max-h-(--side-max) min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain min-[1100px]:pr-2 min-[1100px]:pb-4',
+          '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
+        )}
+        style={
+          {
+            '--side-top': `${scaleTop + 14}px`,
+            '--side-max': room > 0 ? `${Math.max(240, room - scaleTop - 28)}px` : 'none',
+          } as React.CSSProperties
+        }
+        aria-label="What its lights say"
+      >
         <LightsSay title="What its lights say" rows={says} onGo={go} />
         {listDays.length > 0 && nearSpell && (
           <section aria-label="Its sessions" ref={listRef}>
