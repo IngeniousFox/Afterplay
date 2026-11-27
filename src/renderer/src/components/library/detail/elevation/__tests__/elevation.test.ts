@@ -83,7 +83,7 @@ describe('ficha: la escala', () => {
       scale,
     );
     assert.equal(above.length, 1);
-    assert.equal(furtherUp(above), 'Further up: everything, 35 h.');
+    assert.equal(furtherUp(above), 'Further up: everything, 35h.');
     for (let i = 1; i < placed.length; i++)
       assert.ok(placed[i]!.labelY - placed[i - 1]!.labelY >= 19);
   });
@@ -210,7 +210,7 @@ describe('ficha: el edificio', () => {
       }),
     );
     assert.equal(e.scale.unit, 25);
-    assert.ok(e.annotations.some((a) => a.title === '386 h written down by hand'));
+    assert.ok(e.annotations.some((a) => a.title === '386h written down by hand'));
     assert.ok(e.annotations.some((a) => a.title === 'Resting since 13 November'));
     assert.ok(e.annotations.some((a) => a.title.startsWith('First timed on')));
     assert.match(e.caption, /One floor is 25 hours of play/);
@@ -263,24 +263,24 @@ describe('ficha: lo que dice', () => {
   const base = { endless: false, finishedHours: null, ratio: 1 };
   it('el titular por estado', () => {
     assert.deepEqual(headline({ ...base, state: 'playing', hours: 17.27, main: 12 }), [
-      '17 h 16 in.',
-      '5 h 16 past the usual ending.',
+      '17h 16m in.',
+      '5h 16m past the usual ending.',
     ]);
     assert.deepEqual(headline({ ...base, state: 'playing', hours: 2.47, main: 4, ratio: 1.12 }), [
-      '2 h 28 in.',
-      'About 2 h 01 from the usual ending, at your pace.',
+      '2h 28m in.',
+      'About 2h 1m from the usual ending, at your pace.',
     ]);
     assert.deepEqual(
       headline({ ...base, state: 'finished', hours: 20.13, finishedHours: 20.13, main: 16 }),
-      ['Finished in 20 h 08.', '4 h 08 more than most people take.'],
+      ['Finished in 20h 8m.', '4h 8m more than most people take.'],
     );
     assert.deepEqual(
       headline({ ...base, endless: true, state: 'resting', hours: 448.73, main: null }),
-      ['448 h 44, and no roof.', 'It has no credits to reach, so its building never gets one.'],
+      ['448h 44m, and no roof.', 'It has no credits to reach, so its building never gets one.'],
     );
     assert.equal(
       headline({ ...base, state: 'dropped', hours: 26.33, main: null })[0],
-      '26 h 20 in, then put down.',
+      '26h 20m in, then put down.',
     );
   });
 
@@ -313,9 +313,9 @@ describe('ficha: lo que dice', () => {
       hours: 17.27,
     });
     const by = Object.fromEntries(facts.map((f) => [f.label, f.value]));
-    assert.equal(by['Last sat down'], 'Thu 12 Nov, 1 h 33 min');
+    assert.equal(by['Last sat down'], 'Thu 12 Nov, 1h 33m');
     assert.equal(by['Came to it'], '3 sessions over 2 days, in two spells');
-    assert.equal(by['Most people take'], '12 h. With the extras, 23 h; everything, 35 h');
+    assert.equal(by['Most people take'], '12h. With the extras, 23h; everything, 35h');
     assert.equal(by.Achievements, '41 of 62. Rarest so far: Far Pass, 6.8% of players');
     assert.equal(by.Paid, '€13.56, which is €0.79 an hour so far');
   });

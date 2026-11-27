@@ -124,7 +124,7 @@ export const placeMarks = (
 
 /** «Usual ending, 12 h», «At your pace, about 68 h». */
 export const markText = (mark: HltbMark): string =>
-  `${mark.label}, ${mark.you ? 'about ' : ''}${Math.max(1, Math.round(mark.hours))} h`;
+  `${mark.label}, ${mark.you ? 'about ' : ''}${Math.max(1, Math.round(mark.hours))}h`;
 
 /** «Further up: with the extras, 23 h; everything, 35 h.» */
 export const furtherUp = (above: readonly HltbMark[]): string | null =>

@@ -1,21 +1,13 @@
-import { hrs, shortDay } from './words';
+import { dateByPrecision, dur, hrs, num, shortDay } from './words';
 
-// LAS CIFRAS DEL PANEL (segunda pasada): lo que la fila de cifras de antes
-// daba de un vistazo, otra vez como cifras: tiempo jugado, sesiones, logros,
-// gastado, por hora y la última vez. Cada una dice adónde lleva, si lleva a
-// algún sitio. Puro: los textos y los destinos; el componente cuenta y pinta.
+// LAS CIFRAS DEL PANEL: lo que la fila de cifras de antes daba de un vistazo,
+// otra vez como cifras, justo bajo el titular. Ninguna repite el titular (el
+// tiempo jugado ya lo dice él: en su sitio va la sentada media), y lo que cada
+// frase añadía va en una línea pequeña bajo su cifra («over 12 days, in two
+// spells»). Cada una dice adónde lleva, si lleva a algún sitio. Puro.
 
 export type FigureKey =
-  | 'played'
-  | 'sessions'
-  | 'achievements'
-  | 'spent'
-  | 'perHour'
-  | 'last'
-  | 'toBeat'
-  | 'pace'
-  | 'waiting'
-  | 'place';
+  'average' | 'sessions' | 'achievements' | 'spent' | 'perHour' | 'last' | 'waiting' | 'place';
 
 export type PanelFigure = {
   key: FigureKey;
@@ -26,8 +18,8 @@ export type PanelFigure = {
   format: (value: number) => string;
   /** Adónde lleva: su pestaña, el gasto o el piso de ese día. */
   goes: 'sessions' | 'achievements' | 'spend' | 'day' | null;
-  /** Una línea pequeña bajo la etiqueta (la sesión en marcha). */
-  hint?: string;
+  /** Lo que la frase de antes añadía, en una línea bajo la etiqueta. */
+  sub?: string;
 };
 
 const money = (value: number): string => `€${value.toFixed(2)}`;
@@ -54,11 +46,9 @@ export const waitingWords = (days: number): string => {
   return years === 1 ? '1 year' : `${years} years`;
 };
 
-/** Las cifras del panel de un juego del Plan. */
+/** Las cifras del panel de un juego del Plan (sin «to beat» ni «a tu ritmo»: los dice el titular). */
 export const planFigures = (input: {
   now: number;
-  main: number | null;
-  yours: number | null;
   plannedAt: number;
   achievementsToEarn: number | null;
   spent: number;
@@ -67,25 +57,12 @@ export const planFigures = (input: {
   const waitingDays = Math.max(0, (input.now - input.plannedAt) / 86_400_000);
   const figures: PanelFigure[] = [
     {
-      key: 'toBeat',
-      label: 'To beat',
-      value: input.main,
-      format: (value) => `${Math.max(1, Math.round(value))} h`,
-      goes: null,
-    },
-    {
-      key: 'pace',
-      label: 'At your pace',
-      value: input.yours,
-      format: (value) => `${Math.max(1, Math.round(value))} h`,
-      goes: null,
-    },
-    {
       key: 'waiting',
       label: 'Waiting',
       value: waitingDays,
       format: waitingWords,
       goes: null,
+      sub: `since ${dateByPrecision(input.plannedAt, 'day', input.now)}`,
     },
   ];
   if (input.achievementsToEarn !== null)
@@ -110,6 +87,7 @@ export const planFigures = (input: {
       value: input.place,
       format: (value) => `#${Math.round(value)}`,
       goes: null,
+      sub: input.place === null ? 'pin it from the header' : undefined,
     },
   );
   return figures;
@@ -119,22 +97,28 @@ export const gameFigures = (input: {
   now: number;
   hours: number;
   sessions: number;
-  achievements: { unlocked: number; total: number } | null;
+  /** Días con luz y rachas (de las sesiones con hora). */
+  days: number;
+  spells: number;
+  /** Sentada media (segundos), de las de dos minutos o más; null sin ninguna. */
+  averageSeconds: number | null;
+  achievements: {
+    unlocked: number;
+    total: number;
+    rarest: { name: string; percent: string } | null;
+  } | null;
   spent: number;
-  /** Inicio de la última sentada, o null. */
-  lastAt: number | null;
-  /** Minutos de la sesión en marcha, o null. */
-  liveMinutes: number | null;
+  /** La última sentada, o null. */
+  last: { at: number; seconds: number } | null;
 }): PanelFigure[] => {
   const { now } = input;
   const figures: PanelFigure[] = [
     {
-      key: 'played',
-      label: 'Time played',
-      value: input.hours,
-      format: (value) => (value <= 0 ? '0 h' : hrs(value)),
+      key: 'average',
+      label: 'Average sitting',
+      value: input.averageSeconds,
+      format: (value) => dur(value),
       goes: null,
-      hint: input.liveMinutes === null ? undefined : `+${input.liveMinutes} min this sitting`,
     },
     {
       key: 'sessions',
@@ -142,16 +126,21 @@ export const gameFigures = (input: {
       value: input.sessions,
       format: (value) => String(Math.round(value)),
       goes: 'sessions',
+      sub:
+        input.days > 0
+          ? `over ${input.days} ${input.days === 1 ? 'day' : 'days'}${input.spells > 1 ? `, in ${num(input.spells)} spells` : ''}`
+          : undefined,
     },
   ];
   if (input.achievements && input.achievements.total > 0) {
-    const { total } = input.achievements;
+    const { total, rarest } = input.achievements;
     figures.push({
       key: 'achievements',
       label: 'Achievements',
       value: input.achievements.unlocked,
       format: (value) => `${Math.round(value)} of ${total}`,
       goes: 'achievements',
+      sub: rarest ? `rarest: ${rarest.name}, ${rarest.percent}` : undefined,
     });
   }
   figures.push(
@@ -172,9 +161,10 @@ export const gameFigures = (input: {
     {
       key: 'last',
       label: 'Last played',
-      value: input.lastAt,
+      value: input.last?.at ?? null,
       format: (value) => shortDay(value, now).replace(/^\w+ /, ''),
-      goes: input.lastAt === null ? null : 'day',
+      goes: input.last === null ? null : 'day',
+      sub: input.last ? `for ${hrs(input.last.seconds / 3600)}` : undefined,
     },
   );
   return figures;

@@ -71,7 +71,7 @@ const Row = ({
             </span>
           )}
           <Figure
-            value={row.live ? `${Math.floor(seconds / 60)} min` : dur(seconds)}
+            value={dur(Math.max(60, seconds))}
             className={cn('ml-auto text-[22px]', row.live ? 'text-live' : 'text-bone')}
           />
         </div>

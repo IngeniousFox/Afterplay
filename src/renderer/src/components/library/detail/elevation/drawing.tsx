@@ -43,7 +43,7 @@ export const Ticks = ({
         className="absolute left-0 -mb-[9px] text-right text-micro leading-[18px] text-dust tabular-nums after:absolute after:top-[9px] after:-right-[10px] after:w-1.5 after:border-t after:border-bone/30"
         style={{ bottom: hours * scale.pxPerHour, width: gutter - 14 }}
       >
-        {hours} h
+        {hours}h
       </span>
     ))}
   </>

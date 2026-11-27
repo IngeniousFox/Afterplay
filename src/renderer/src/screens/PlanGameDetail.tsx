@@ -245,7 +245,6 @@ const PlanGameDetailView = ({
           pace={pace}
           onEditNotes={() => setEditNotesOpen(true)}
           onOpenAchievements={() => setTab('achievements')}
-          panelActions={renderActions(true, false)}
           history={
             <HistoryList
               stateHistory={game.stateHistory}

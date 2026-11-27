@@ -16,6 +16,7 @@ import {
   dur,
   longDay,
   plural,
+  roundH,
   shortDay,
   whenByPrecision,
   type Precision,
@@ -355,7 +356,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
       key: 'hand',
       priority: 2,
       hours: (biggest.offset + biggest.handEnd) / 2,
-      title: `${Math.max(1, Math.round(handHours))} h written down by hand`,
+      title: `${roundH(handHours)} written down by hand`,
       detail: 'From before the app timed it, so they have no days.',
       quote: false,
     });

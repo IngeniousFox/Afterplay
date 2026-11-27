@@ -1,4 +1,4 @@
-// QUÉ BLINDA: las palabras de la ficha (horas en «17 h 16», duraciones,
+// QUÉ BLINDA: las palabras de la ficha (horas en «17h 16m», duraciones,
 // días, fechas por precisión) y el día de juego de 06:00 a 06:00.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -20,13 +20,13 @@ const at = (y: number, m: number, d: number, h = 12, min = 0): number =>
 
 describe('ficha: las palabras', () => {
   it('horas y duraciones', () => {
-    assert.equal(hrs(17.27), '17 h 16');
-    assert.equal(hrs(12), '12 h');
-    assert.equal(hrs(0.75), '45 min');
-    assert.equal(hrs(0), '1 min');
-    assert.equal(dur(5580), '1 h 33 min');
-    assert.equal(dur(7200), '2 h');
-    assert.equal(dur(30), '1 min');
+    assert.equal(hrs(17.27), '17h 16m');
+    assert.equal(hrs(12), '12h');
+    assert.equal(hrs(0.75), '45m');
+    assert.equal(hrs(0), '1m');
+    assert.equal(dur(5580), '1h 33m');
+    assert.equal(dur(7200), '2h');
+    assert.equal(dur(30), '1m');
   });
 
   it('días cortos y largos, con el año solo si no es este', () => {

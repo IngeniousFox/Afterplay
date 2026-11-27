@@ -179,7 +179,7 @@ export const atYourPace = (hours: number, pace: PlanPace): string => {
         : Number.isInteger(halves)
           ? `${num(halves)} weeks`
           : `${num(Math.floor(halves))} and a half weeks`;
-    return `About ${weeks}, at the ${Math.max(1, Math.round(pace.weekHours))} h a week you give the game you are on`;
+    return `About ${weeks}, at the ${Math.max(1, Math.round(pace.weekHours))}h a week you give the game you are on`;
   }
   return `About ${roundH(hours)}`;
 };

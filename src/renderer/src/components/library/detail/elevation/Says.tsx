@@ -20,13 +20,16 @@ export const Says = ({
   second,
   rows,
   children,
+  tight = false,
 }: {
   headline: string;
   second: string;
   rows: readonly SaysRow[];
   children?: React.ReactNode;
+  /** En el panel de trabajo: sin aire debajo, las cifras van justo después. */
+  tight?: boolean;
 }): React.JSX.Element => (
-  <div data-elevation-says className="min-w-0 pb-11 max-[1199px]:pb-0">
+  <div data-elevation-says className={cn('min-w-0', tight ? 'pb-0' : 'pb-11 max-[1199px]:pb-0')}>
     <p
       data-elevation-headline
       className="font-display text-[clamp(40px,4.2vw,70px)] leading-[0.96] font-extrabold tracking-[0.3px] text-balance text-bone"

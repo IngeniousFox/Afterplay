@@ -37,10 +37,10 @@ import {
   timedSessionsOf,
   unlocksOf,
 } from './fromGame';
-import type { ElevationInput } from './model';
+import { formatPercent, type ElevationInput } from './model';
 import { PlanPlotSection } from './PlanOverview';
 import { Says, type SaysRow } from './Says';
-import { gameFacts, headline } from './sentences';
+import { gameFacts, headline, spellsOf } from './sentences';
 import type { Pace } from './usePlaceData';
 import { DEFAULT_LIGHT } from './drawing';
 import { GameLights } from './GameLights';
@@ -90,11 +90,6 @@ const ControllerRow = ({ game }: { game: GameDetail }): SaysRow | null => {
       </Tip>
     ),
   };
-};
-
-const useLiveMinutes = (since: Date | null): number | null => {
-  const seconds = useLiveTimer(since);
-  return since ? Math.floor(seconds / 60) : null;
 };
 
 /** «Sitting down now: 42 min.» mientras hay una sesión en marcha. */
@@ -227,33 +222,41 @@ export const GameOverview = ({
     if (focusStatus === 0) return;
     const form = document.getElementById('status-form');
     form?.scrollIntoView({ block: 'center' });
-    form?.querySelector<HTMLButtonElement>('button')?.focus();
+    form?.querySelector<HTMLButtonElement>('[data-status-form] button')?.focus();
   }, [focusStatus]);
 
-  const lastSitting = timedSessionsOf(game)
-    .filter((session) => session.seconds >= 120)
-    .sort((a, b) => a.start - b.start)
-    .at(-1);
+  // Las cifras, justo bajo el titular, con lo que cada frase añadía debajo.
+  const timed = timedSessionsOf(game).sort((x, y) => x.start - y.start);
+  const sittings = timed.filter((session) => session.seconds >= 120);
+  const lastSitting = sittings.at(-1) ?? timed.at(-1);
   const lastKey = lastSitting ? floorOf({ at: lastSitting.start, precision: 'datetime' }) : null;
-  const liveMinutes = useLiveMinutes(liveSince);
+  const spells = spellsOf(timed);
+  const rarest = rarestOf(achievements);
   const figures: FigureItem[] = gameFigures({
     now,
     hours: game.totalHours,
     sessions: sessions.length,
+    days: spells.reduce((sum, spell) => sum + spell.days, 0),
+    spells: spells.length,
+    averageSeconds: sittings.length
+      ? sittings.reduce((sum, session) => sum + session.seconds, 0) / sittings.length
+      : null,
     achievements:
       achievements && achievements.length > 0
-        ? { unlocked: unlocked.length, total: achievements.length }
+        ? {
+            unlocked: unlocked.length,
+            total: achievements.length,
+            rarest: rarest ? { name: rarest.name, percent: formatPercent(rarest.percent) } : null,
+          }
         : null,
     spent: game.totalSpend,
-    lastAt: lastSitting?.start ?? sessions[0]?.startedAt.getTime() ?? null,
-    liveMinutes,
+    last: lastSitting ? { at: lastSitting.start, seconds: lastSitting.seconds } : null,
   }).map((figure) => ({
     key: figure.key,
     label: figure.label,
     value: figure.value,
     format: figure.format,
-    hint: figure.hint,
-    accent: figure.key === 'played',
+    sub: figure.sub,
     still: figure.key === 'last',
     action:
       figure.goes === 'sessions'
@@ -266,10 +269,7 @@ export const GameOverview = ({
               ? { tip: 'Open that day in Sessions', onPress: () => onGoToDay(lastKey) }
               : undefined,
   }));
-  // Las frases quedan de comentario: lo que no dicen las cifras ni la barra.
-  const commentary = rows.filter((row) =>
-    ['last', 'came', 'achievements', 'hands'].includes(row.key),
-  );
+  void rows;
   const unlockedBySession = new Map<string, number>();
   for (const entry of unlocked)
     if (entry.sessionId)
@@ -299,11 +299,22 @@ export const GameOverview = ({
           data-working-panel
           className="flex min-w-0 flex-col gap-5 min-[1360px]:col-start-2 min-[1360px]:row-span-2 min-[1360px]:row-start-1"
         >
-          <Says headline={big} second={second} rows={commentary}>
+          <Says headline={big} second={second} rows={[]} tight>
             {liveSince && <LiveLine since={liveSince} />}
           </Says>
-          <PanelFigures items={figures} />
-          <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <PanelFigures items={figures} />
+            {/* Lo que no tiene cifra de la que colgar: una sola línea. */}
+            {controller && (
+              <p data-fact="hands" className="text-small text-dust">
+                {controller.value}
+              </p>
+            )}
+          </div>
+          {/* Dos columnas cuando el panel va a todo el ancho; junto al edificio
+              (1360 px y más) una sola, para que el lado de trabajo baje tanto
+              como el edificio con sus luces y no deje un hueco debajo. */}
+          <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2 min-[1360px]:grid-cols-1">
             <div className="flex min-w-0 flex-col gap-5">
               <section
                 id="status-form"

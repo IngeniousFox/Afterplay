@@ -62,7 +62,6 @@ export const PlanOverview = ({
   onEditNotes,
   history,
   onOpenAchievements,
-  panelActions,
 }: {
   game: GameDetail;
   achievements: readonly AchievementEntry[] | undefined;
@@ -70,8 +69,6 @@ export const PlanOverview = ({
   onEditNotes: () => void;
   history: React.ReactNode;
   onOpenAchievements: () => void;
-  /** Las acciones que importan aquí (Add to library, Up next), también en el panel. */
-  panelActions: React.ReactNode;
 }): React.JSX.Element => {
   const [now] = useState(() => Date.now());
   const ready = useAfterFirstPaint();
@@ -135,8 +132,6 @@ export const PlanOverview = ({
       : null;
   const figures: FigureItem[] = planFigures({
     now,
-    main,
-    yours: release.unreleased ? null : yours,
     plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
     achievementsToEarn: toEarn,
     spent: game.totalSpend,
@@ -146,7 +141,7 @@ export const PlanOverview = ({
     label: figure.label,
     value: figure.value,
     format: figure.format,
-    accent: figure.key === 'pace',
+    sub: figure.sub,
     still: figure.key === 'waiting' || figure.key === 'place',
     action:
       figure.goes === 'achievements'
@@ -155,8 +150,12 @@ export const PlanOverview = ({
           ? { spendGameId: game.id }
           : undefined,
   }));
-  // Las frases quedan de comentario: lo que las cifras no dicen.
-  const commentary = rows.filter((row) => ['pace', 'next', 'plan'].includes(row.key));
+  // Lo que no tiene cifra de la que colgar (a tu ritmo en semanas, junto a
+  // los tuyos), en una sola línea bajo las cifras.
+  const aside = rows
+    .filter((row) => row.key === 'pace' || row.key === 'next')
+    .map((row) => `${String(row.value)}.`)
+    .join(' ');
 
   return (
     <div className="flex flex-col">
@@ -165,10 +164,15 @@ export const PlanOverview = ({
           <PlanPlotSection game={game} ratio={pace.ratio} />
         </div>
         <div data-working-panel className="flex min-w-0 flex-col gap-5">
-          <Says headline={big} second={second} rows={commentary}>
-            <div className="mt-5 flex flex-wrap gap-2">{panelActions}</div>
-          </Says>
-          <PanelFigures items={figures} />
+          <Says headline={big} second={second} rows={[]} tight />
+          <div className="flex flex-col gap-2">
+            <PanelFigures items={figures} />
+            {aside && (
+              <p data-fact="aside" className="max-w-[80ch] text-small text-dust">
+                {aside}
+              </p>
+            )}
+          </div>
           <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-5">
               <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />

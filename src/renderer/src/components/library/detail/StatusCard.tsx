@@ -21,6 +21,7 @@ import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { Dropdown } from '../add-game/Dropdown';
 import { Tip } from '../../ui/tip';
+import { primaryButtonClass, secondaryButtonClass, textLinkClass } from '../../shell/controls';
 
 type StatusCardProps = {
   game: GameDetail;
@@ -46,12 +47,14 @@ const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
 export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): React.JSX.Element => {
   const options = game.endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
-  const [pending, setPending] = useState<PastStatusKey>(
+  const initial: PastStatusKey =
     currentKey && (options as string[]).includes(currentKey)
       ? (currentKey as PastStatusKey)
-      : options[0],
-  );
+      : options[0];
+  const [pending, setPending] = useState<PastStatusKey>(initial);
   const [note, setNote] = useState('');
+  // Anotar el estado de ahora sin cambiarlo («Playing: chapter 5»).
+  const [noteOpen, setNoteOpen] = useState(false);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const addIteration = useCreateIteration();
   const addStateEvent = useAddStateEvent();
@@ -103,8 +106,122 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
     // Chispas de fósforo (fx/sparks) saliendo del propio botón; con reduced
     // motion, un destello de luz que se funde.
     if (pending === 'beaten') celebrate('beaten', { origin: saveButtonRef.current });
+    setNoteOpen(false);
     onSaved?.();
   };
+
+  const sinceText = since
+    ? `for ${humanizeSpan(daysBetween(since, new Date()))}`
+    : 'Never played yet';
+  const resetTo = (): void => {
+    setPending(initial);
+    setNote('');
+    setNoteOpen(false);
+    addIteration.reset();
+    addStateEvent.reset();
+  };
+
+  // En el bloque «Playthrough» del Overview: compacto y a la vista. Una fila
+  // con el estado y, al lado, el desplegable; la nota y Save solo aparecen
+  // cuando se elige otro estado (o se pide anotar el mismo), y se van al
+  // guardar o al cancelar. Esc cancela.
+  if (bare) {
+    const open = pending !== currentKey || noteOpen;
+    return (
+      <div data-status-form className="px-4.5 pt-1 pb-3.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="flex min-w-0 items-center gap-2">
+            <StatusIcon meta={status} size={16} />
+            <span className="text-[16px] font-extrabold" style={{ color: status.color }}>
+              {status.label}
+            </span>
+            <span className="text-small text-dust">{sinceText}</span>
+          </span>
+          <div className="ml-auto w-full max-w-[230px] min-w-[180px]">
+            <Dropdown
+              value={pending}
+              options={options}
+              onChange={setPending}
+              renderOption={(option) => {
+                const meta = STATUS_META[option];
+                return (
+                  <span className="flex items-center gap-1.5">
+                    <StatusIcon meta={meta} size={13} />
+                    {STATUS_ITEM_LABEL[option]}
+                  </span>
+                );
+              }}
+            />
+          </div>
+        </div>
+        {open ? (
+          <div
+            className="mt-2.5 flex flex-wrap items-center gap-2"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                resetTo();
+              }
+            }}
+          >
+            <input
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Add a note (e.g. Chapter 3)…"
+              aria-label="Status note"
+              className="h-9 min-w-[180px] flex-1 rounded-sm border border-edge bg-inset px-3 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
+            />
+            <Tip
+              label={
+                isNoOp
+                  ? 'Already ' +
+                    STATUS_ITEM_LABEL[pending].toLowerCase() +
+                    ' — add a note to log it again'
+                  : undefined
+              }
+            >
+              <span className={cn('inline-flex', isNoOp && 'cursor-not-allowed')}>
+                <button
+                  ref={saveButtonRef}
+                  type="button"
+                  onClick={handleSave}
+                  disabled={isSaving || isNoOp}
+                  className={cn(
+                    primaryButtonClass,
+                    'h-9 px-4 text-body disabled:pointer-events-none disabled:opacity-60',
+                    pressClass,
+                  )}
+                >
+                  <Check size={15} />
+                  {isSaving ? 'Saving…' : 'Save status'}
+                </button>
+              </span>
+            </Tip>
+            <button
+              type="button"
+              onClick={resetTo}
+              className={cn(secondaryButtonClass, 'h-9 px-3.5 text-body')}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setNoteOpen(true)}
+            className={cn(textLinkClass, 'mt-1 inline-flex min-h-9 items-center')}
+          >
+            Add a note to this status
+          </button>
+        )}
+        {saveError && (
+          <div className="mt-2 text-micro text-destructive">
+            Couldn&apos;t save — {saveError.message}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div>
