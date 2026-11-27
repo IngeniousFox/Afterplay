@@ -24,7 +24,9 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await window.emulateMedia({ reducedMotion: 'reduce' });
     await goTo(window, '/sessions');
     await expect(window.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
-    await expect(window.locator('[data-tower-sign]')).toContainText(/\d+ h/);
+    // El cartel dice qué se mira (el periodo), no cuánto: las cifras son del marcador.
+    await expect(window.locator('[data-tower-sign]')).toContainText('All time');
+    await expect(window.locator('[data-tower-sign]')).not.toContainText(/\d+h/);
 
     // La sesión que pasa de medianoche está en el piso del día en que empezó, a
     // las 23:10 (71,5 % del ancho), y no en el de después.
@@ -58,9 +60,9 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
 
     // El tooltip de la luz, al pasar el ratón y con el teclado.
     await lateLight.hover();
-    await expect(window.getByText('23:10 to 01:40, 2 h 30 min')).toBeVisible();
+    await expect(window.getByText('23:10 to 01:40, 2h 30m')).toBeVisible();
     await window.mouse.move(2, 2);
-    await expect(window.getByText('23:10 to 01:40, 2 h 30 min')).toHaveCount(0);
+    await expect(window.getByText('23:10 to 01:40, 2h 30m')).toHaveCount(0);
     await window.locator(`[data-floor-button="${startedOn}"]`).focus();
     await window.keyboard.press('ArrowRight');
     const focused = await window.evaluate(() => document.activeElement?.getAttribute('data-light'));

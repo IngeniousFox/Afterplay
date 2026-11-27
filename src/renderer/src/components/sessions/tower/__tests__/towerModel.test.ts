@@ -159,8 +159,8 @@ describe('lo que dicen las luces', () => {
       [by('Longest run')?.value, by('Longest run')?.go],
       ['3 days in a row, 2 to 4 November', '2026-11-04'],
     );
-    assert.equal(by('Longest sitting')?.value, '3 h 00 min, Night Ferry, Mon 2 Nov');
-    assert.equal(by('Brightest day')?.value, 'Monday 2 November, 3 h 00 min');
+    assert.equal(by('Longest sitting')?.value, '3h, Night Ferry, Mon 2 Nov');
+    assert.equal(by('Brightest day')?.value, 'Monday 2 November, 3h');
     assert.equal(by('Longest dark stretch')?.value, '5 nights, 10 to 14 November');
     assert.equal(by('Lit right now')?.value, '2 days in a row, since 15 November');
     assert.equal(by('Most light from')?.only, 'a');
@@ -186,7 +186,7 @@ describe('lo que dicen las luces', () => {
     // 2 de noviembre de 2026 es lunes (fila 0); las 18:00 son la bahÃ­a 12.
     assert.equal(week.grid[0]?.[12], 3600);
     assert.equal(week.brightest, 0);
-    assert.equal(weekSentence(week), 'Mondays are the brightest: 6 h in all.');
+    assert.equal(weekSentence(week), 'Mondays are the brightest: 6h 1m in all.');
   });
 
   it('la leyenda ordena los juegos por tiempo, sin las pendientes', () => {
@@ -200,11 +200,30 @@ describe('lo que dicen las luces', () => {
     );
   });
 
-  it('el cartel del tejado', () => {
-    assert.deepEqual(signLines(facts, '2026-11-02', new Date(NOW)), {
-      big: '10 h',
-      small: 'in 8 sessions of 2 games since 2 November',
+  it('el cartel del tejado dice qué se mira, sin cifras', () => {
+    const base = { since: '2026-11-02', gameTitle: null, today: new Date(NOW) };
+    assert.deepEqual(signLines({ ...base, period: 'all', from: null, to: null }), {
+      big: 'All time',
+      small: 'since 2 November 2026',
     });
+    assert.deepEqual(signLines({ ...base, period: 'week', from: '2026-11-16', to: '2026-11-22' }), {
+      big: 'This week',
+      small: '16 to 22 November',
+    });
+    assert.deepEqual(
+      signLines({
+        ...base,
+        period: 'month',
+        from: '2026-11-01',
+        to: '2026-11-30',
+        gameTitle: 'Night Ferry',
+      }),
+      { big: 'Night Ferry', small: 'November 2026, 1 to 30 November' },
+    );
+    assert.equal(
+      signLines({ ...base, period: 'year', from: '2026-01-01', to: '2026-12-31' }).big,
+      '2026',
+    );
   });
 
   it('pliega los arranques de menos de dos minutos sin nota ni logro', () => {
@@ -289,5 +308,19 @@ describe('el diario por pisos', () => {
     );
     // Dentro del día, la más nueva primero (la de las 02:00 va antes que la de las 20:00).
     assert.equal(days[1]?.sessions[0]?.startedAt.getHours(), 2);
+  });
+});
+
+describe('la duración de la casa', () => {
+  it('«2h 30m», «45m», «12h»; nunca «0h 38m»', async () => {
+    const { houseDuration, longDuration } = await import('../towerWords');
+    assert.equal(houseDuration(2.5 * 3600), '2h 30m');
+    assert.equal(houseDuration(45 * 60), '45m');
+    assert.equal(houseDuration(12 * 3600), '12h');
+    assert.equal(houseDuration(38 * 60), '38m');
+    assert.equal(houseDuration(20), '1m');
+    assert.equal(houseDuration(0), '0m');
+    assert.equal(houseDuration(626 * 3600 + 600), '626h 10m');
+    assert.equal(longDuration(20), 'under a minute');
   });
 });
