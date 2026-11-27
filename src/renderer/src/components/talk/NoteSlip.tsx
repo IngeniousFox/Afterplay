@@ -4,7 +4,7 @@ import { NOTE_TEXT_MAX, type NotebookNote } from '../../../../shared/companion';
 import { isRefusal, useConfirmNote, useRemoveNote, useRewriteNote } from '../../hooks/talk';
 import { paperClass, tiltFor } from './paper';
 import type { SlipKind } from './refs';
-import { longDay, noteBefore, noteOrigin } from './words';
+import { longDay, noteBefore, noteIsStale, noteOrigin } from './words';
 
 // UNA NOTA DEL CUADERNO, EN PAPEL (fase 3). La misma en la página del cuaderno,
 // en la respuesta que la usó o la escribió, y en el carril lateral. Las
@@ -38,8 +38,7 @@ export const NoteSlip = ({
   const editorId = useId();
   const before = noteBefore(note, now);
   // Lleva más de un mes sin cambiar ni confirmarse: se pregunta si sigue valiendo.
-  const stale =
-    now.getTime() - (note.confirmedAt ?? note.updatedAt).getTime() > 30 * 24 * 60 * 60 * 1000;
+  const stale = noteIsStale(note, now);
   const confirmedToday =
     note.confirmedAt !== null && longDay(note.confirmedAt, now) === longDay(now, now);
   const failed =

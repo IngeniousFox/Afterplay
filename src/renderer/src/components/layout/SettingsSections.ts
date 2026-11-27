@@ -88,7 +88,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: 'talk',
     label: 'Talk',
     blurb:
-      'Talk about games with Claude, with what it looks up in your library and keeps in its notebook.',
+      'Talk about games with Claude, with what it looks up in your library and the notes it keeps about you.',
     icon: MessageCircle,
   },
   {

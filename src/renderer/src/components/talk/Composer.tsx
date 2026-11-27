@@ -61,9 +61,9 @@ export const Composer = forwardRef<
         </label>
         <div
           className={cn(
-            'flex items-end gap-2.5 rounded-[10px] border border-line-strong bg-[rgb(12_16_18/0.86)] p-2.5 shadow-[0_18px_40px_-18px_rgb(0_0_0/0.9)]',
+            'flex items-end gap-2.5 rounded-[14px] border border-line-strong bg-[rgb(12_16_18/0.84)] py-2 pr-2 pl-3 shadow-[0_18px_40px_-18px_rgb(0_0_0/0.9)]',
             'transition-[border-color,box-shadow] duration-220 ease-out motion-reduce:transition-none',
-            'focus-within:border-phosphor/40 focus-within:shadow-[0_0_0_3px_rgb(255_179_71/0.1),0_0_38px_-6px_rgb(255_179_71/0.28),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
+            'focus-within:border-phosphor/60 focus-within:shadow-[0_0_0_4px_rgb(255_179_71/0.09),0_0_44px_rgb(255_150_60/0.14),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
           )}
         >
           <textarea
@@ -87,14 +87,14 @@ export const Composer = forwardRef<
                 );
               }
             }}
-            className="field-sizing-content max-h-[156px] min-h-[44px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1.5 py-[11px] text-[16px] leading-[22px] text-bone outline-hidden placeholder:text-dust"
+            className="field-sizing-content max-h-[156px] min-h-[44px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-[10px] text-[16px] leading-[24px] text-bone outline-hidden placeholder:text-dust"
           />
           {running ? (
             <button
               type="button"
               onClick={onStop}
               disabled={stopping}
-              className={cn(secondaryButtonClass, buttonSize.md, 'h-11 px-4.5')}
+              className={cn(secondaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-4.5')}
             >
               {stopping ? 'Stopping…' : 'Stop'}
             </button>
@@ -102,13 +102,13 @@ export const Composer = forwardRef<
             <button
               type="submit"
               disabled={value.trim() === ''}
-              className={cn(primaryButtonClass, buttonSize.md, 'h-11 px-5')}
+              className={cn(primaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-5')}
             >
               Send
             </button>
           )}
         </div>
-        <p className="m-0 flex flex-wrap justify-between gap-x-4 text-micro text-dust">
+        <p className="m-0 flex flex-wrap justify-between gap-x-4 px-0.5 text-micro text-dust">
           <span>{engineNote}</span>
           {left && (
             <span data-chars-left aria-live="polite" className="text-soft">

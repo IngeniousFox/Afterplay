@@ -77,76 +77,8 @@ const notchMask = (from: string): string =>
   `radial-gradient(circle at calc(100% - ${from}) 0, transparent 7px, #000 7.5px), radial-gradient(circle at calc(100% - ${from}) 100%, transparent 7px, #000 7.5px)`;
 
 /**
- * El veredicto de una respuesta: el resguardo grande, puesto sobre la mesa
- * cuando empieza a escribir. `settle`: se posa con un poco de giro.
- */
-export const VerdictStub = ({
-  call,
-  settle = false,
-}: {
-  call: NotebookCall;
-  settle?: boolean;
-}): React.JSX.Element => {
-  const hasGame = call.gameId !== null;
-  return (
-    <div
-      data-verdict={call.id}
-      className={cn(
-        'relative w-full max-w-[600px] drop-shadow-[0_16px_18px_rgb(3_6_7/0.62)] min-[1800px]:max-w-[660px]',
-        tiltFor(call.id),
-        settle &&
-          'transition-[opacity,translate,rotate] duration-240 ease-out starting:-translate-y-1.5 starting:rotate-[1.6deg] starting:opacity-0 motion-reduce:transition-none',
-        hasGame && 'mt-5',
-      )}
-    >
-      {/* De pie sobre el resguardo, asomando por arriba (fuera del papel
-          recortado, que si no se la comería). */}
-      {hasGame && (
-        <Link
-          to={`/games/${call.gameId}`}
-          aria-label={`Open ${call.gameTitle}`}
-          className="absolute -top-5 left-4.5 z-1 rounded-[3px] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
-        >
-          <GameBox
-            gameId={call.gameId}
-            title={call.gameTitle}
-            print="sm"
-            className="w-[90px] shadow-[0_10px_14px_-6px_rgb(3_6_7/0.75)]"
-          />
-        </Link>
-      )}
-      <div
-        className="flex min-h-[132px] items-stretch rounded-[3px] bg-paper text-ink [mask-composite:intersect]"
-        style={{ maskImage: notchMask('128px'), WebkitMaskImage: notchMask('128px') }}
-      >
-        <div
-          className={cn(
-            'flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-4.5 pr-5',
-            hasGame ? 'pl-[126px]' : 'pl-5.5',
-          )}
-        >
-          <p className="m-0 text-small font-semibold [overflow-wrap:anywhere] text-ink-soft">
-            {hasGame ? call.gameTitle : `Its call on ${call.gameTitle}`}
-          </p>
-          <h3 className="m-0 font-display text-[34px] leading-[32px] font-extrabold text-balance text-ink min-[1800px]:text-[38px] min-[1800px]:leading-[36px]">
-            {VERDICT_HEADLINES[call.stance]}
-          </h3>
-          <p data-verdict-statement className="m-0 text-lead [overflow-wrap:anywhere] text-ink">
-            {call.statement}
-          </p>
-        </div>
-        {/* Tras el perforado, el talón con su sello. */}
-        <div className="flex w-[128px] flex-none items-center justify-center border-l-2 border-dashed border-ink/22">
-          <StampMark call={call} size="lg" />
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/**
- * Un pronóstico en pequeño, como resguardo: el carril de Talk y la página del
- * cuaderno. Un fallo enlaza con la nota a la que llevó.
+ * Un pronóstico en pequeño, como resguardo: la página del cuaderno (hasta
+ * que pase a ser el agua del cielo). Un fallo enlaza con la nota a la que llevó.
  */
 export const CallStub = ({
   call,

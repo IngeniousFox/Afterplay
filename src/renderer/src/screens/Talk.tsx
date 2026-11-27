@@ -1,8 +1,17 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown } from 'lucide-react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowDown, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
+  NotebookNote,
   NotebookView,
   TalkConversationSummary,
   TalkErrorReason,
@@ -11,10 +20,13 @@ import type {
 import type { GameId } from '../../../shared/entityIds';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
 import { Composer } from '../components/talk/Composer';
-import { dayMark, newDay, openingBoxes, type OpeningBox } from '../components/talk/desk';
-import { Lamp, type LampState } from '../components/talk/Lamp';
-import { OpeningBoxes, OpeningHead } from '../components/talk/Opening';
-import { Papers } from '../components/talk/Papers';
+import {
+  dayMark,
+  lookedGames,
+  newDay,
+  openingBoxes,
+  type OpeningBox,
+} from '../components/talk/desk';
 import {
   NEW_TALK,
   pendingShown,
@@ -22,17 +34,19 @@ import {
   type PendingMessage,
 } from '../components/talk/pending';
 import { notesOf } from '../components/talk/refs';
+import { layoutCamp, SHORE_WIDE } from '../components/talk/shore/campLayout';
+import { Camp } from '../components/talk/shore/Camp';
+import { openingWords } from '../components/talk/shore/opening';
+import { Panorama, WATER_PX } from '../components/talk/shore/Panorama';
+import { createShoreFx, ShoreFxContext } from '../components/talk/shore/shoreFx';
+import { Star } from '../components/talk/shore/Star';
+import { notesCount } from '../components/talk/shore/stars';
 import { TalkHeader } from '../components/talk/TalkHeader';
 import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
 import { activityPhrase, modelName } from '../components/talk/words';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
-import {
-  buttonSize,
-  focusRing,
-  secondaryButtonClass,
-  textLinkClass,
-} from '../components/shell/controls';
+import { focusRing } from '../components/shell/controls';
 import { useGame } from '../hooks/games';
 import { useTalkSettings } from '../hooks/settings';
 import {
@@ -48,13 +62,19 @@ import {
   useTalkStarters,
 } from '../hooks/talk';
 
-// LA PESTAÑA TALK (fase 4): «el escritorio bajo la lámpara». Una escena y no
-// tres cajas con borde: en el centro, en la luz, la conversación; a la
-// izquierda, fuera de la luz, las charlas; a la derecha, en el borde de la
-// luz, sus papeles (el cuaderno y los resguardos de sus pronósticos). Lo que
-// dice es luz; a lo que se compromete, papel; los juegos son cajas sobre la
-// mesa; y la lámpara es su presencia. En ventanas estrechas cae a una
-// columna: hilo, papeles y charlas.
+// LA PESTAÑA TALK: «LA ORILLA». Home es la ventana a la ciudad de lo que
+// terminaste; Talk es la orilla de enfrente, de noche, donde te sientas con
+// alguien que ha visto todo lo que has jugado. Una sola escena en cuatro
+// profundidades, de arriba abajo: cielo, ciudad, agua y orilla. Arriba, el
+// panorama (Panorama: sus notas como estrellas, sus pronósticos como
+// farolillos, la misma ciudad que Home); abajo, la arena oscura con su grano y
+// el frío que baja del cielo, y tres zonas sin caja: «Other nights» a la
+// izquierda, la charla en medio y, a la derecha, las cajas en la arena (Camp:
+// la del juego de la charla y las que miró). Lo tuyo es luz de luna; lo suyo,
+// luz de farol. Por debajo de 1100 px, una columna: las charlas se abren
+// encima y las cajas se esconden al hablar. La apertura de una charla vacía
+// pone un arco de cajas bajo la caja de escribir; el primer envío lo lleva
+// todo a su sitio en un solo movimiento.
 
 const EMPTY_VIEW: NotebookView = {
   notes: [],
@@ -62,13 +82,21 @@ const EMPTY_VIEW: NotebookView = {
   counts: { right: 0, wrong: 0, open: 0, notPlayedSince: 0 },
 };
 
-// La columna de lectura que comparten el hilo y la caja de escribir: crece con
-// la ventana hasta una medida cómoda y se centra.
-const threadColumn = 'mx-auto flex w-full max-w-[800px] flex-col gap-5.5';
+/** La columna de lectura del hilo y de la caja de escribir. */
+const threadColumn = 'mx-auto flex w-full max-w-[760px] flex-col';
 
-/** El viaje de la caja de escribir y de la caja elegida (ms). */
-const TRAVEL_MS = 300;
-const TRAVEL_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+/** El primer envío: la caja de escribir viaja al pie (ms). */
+const TRAVEL_MS = 680;
+const TRAVEL_EASE = 'cubic-bezier(.3,.7,.2,1)';
+
+const clamp = (min: number, value: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
+
+/** El alto del panorama con una charla abierta y en la apertura (px), por el alto de la pantalla. */
+const panoramaHeights = (height: number): { talk: number; opening: number } => ({
+  talk: Math.round(clamp(190, height * 0.25, 320)),
+  opening: Math.round(clamp(200, height * 0.3, 380)),
+});
 
 const refsOf = (message: TalkMessageView): LiveRef[] =>
   (message.toolsUsed ?? []).flatMap((tool) => (tool.ref ? [tool.ref] : []));
@@ -77,6 +105,14 @@ const refsOf = (message: TalkMessageView): LiveRef[] =>
 const provisionalTitle = (text: string): string => {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length <= 60 ? clean : `${clean.slice(0, 59).trimEnd()}…`;
+};
+
+/** Las notas que usó una respuesta (ya existían): nunca las que escribió o reescribió en ella. */
+const usedOf = (refs: readonly LiveRef[], fallback: readonly string[] | null): string[] => {
+  const all = notesOf(refs);
+  const written = new Set(all.filter((note) => note.kind !== 'used').map((note) => note.id));
+  const used = all.filter((note) => note.kind === 'used').map((note) => note.id);
+  return [...new Set([...used, ...(fallback ?? [])])].filter((id) => !written.has(id));
 };
 
 /** Un separador de día, callado, cuando una charla sigue otro día. */
@@ -89,16 +125,20 @@ const DayMark = ({ date, now }: { date: Date; now: Date }): React.JSX.Element =>
   </p>
 );
 
-type Ghost = {
-  head: { top: number; left: number; width: number } | null;
-  boxes: { top: number; left: number; width: number } | null;
-  mode: 'boxes' | 'empty' | 'game';
-  list: readonly OpeningBox[];
-  pickedKey: string | null;
-  gameTitle: string | null;
-  gameId: string | null;
-  subject: { gameId: string; title: string } | null;
-};
+/** Lo de la apertura que se va con el primer envío: una copia quieta que se funde. */
+type Ghost = { top: number; left: number; width: number; heading: string; line: string | null };
+
+/** La pastilla de las notas (y, en estrecho, las preguntas del corro). */
+const chipClass = cn(
+  'flex min-h-[38px] items-center gap-2.5 rounded-full border border-[rgb(200_215_255/0.18)] bg-[rgb(120_150_220/0.06)] px-3.5 py-1.5 text-body text-moon transition-colors duration-150',
+  'hover:border-[rgb(200_215_255/0.5)] hover:text-white aria-pressed:border-[rgb(200_215_255/0.5)] aria-pressed:text-white',
+  focusRing,
+);
+
+const nightsButtonClass = cn(
+  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1100px]:hidden',
+  focusRing,
+);
 
 export const Talk = (): React.JSX.Element => {
   const { data: settings } = useTalkSettings();
@@ -109,6 +149,7 @@ export const Talk = (): React.JSX.Element => {
   const navigate = useNavigate();
   const enabled = settings?.enabled === true;
   const reduced = useReducedMotion();
+  const [fx] = useState(createShoreFx);
 
   const { data: listData } = useTalkConversations();
   const { data: detailData } = useTalkConversation(conversationId);
@@ -133,16 +174,15 @@ export const Talk = (): React.JSX.Element => {
   const [newTalkSeq, setNewTalkSeq] = useState(0);
   // La respuesta en vivo que aún no ha acabado de escribirse (`hilo:clave`).
   const [unsettled, setUnsettled] = useState<string | null>(null);
-  // Las notas usadas del carril se funden al cambiar por una respuesta en vivo.
-  const [railLive, setRailLive] = useState(false);
-  // El carril, tal como estaba al mandar, mientras la respuesta no ha acabado:
-  // un pronóstico o una nota nuevos no se adelantan al texto.
-  const [railSnapshot, setRailSnapshot] = useState<NotebookView | null>(null);
+  // La respuesta en vivo cuyos farolillos y chispas aún no han llegado (`hilo:clave`),
+  // y lo que ya llegó: hasta entonces, no está ni en el agua ni en el cielo.
+  const [flying, setFlying] = useState<string | null>(null);
+  const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   // «Stop» pulsado en esta conversación: el botón lo dice al momento.
   const [stopAsked, setStopAsked] = useState<string | null>(null);
   // Lo escrito y sin mandar, por charla.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  // La caja elegida en la apertura (el juego de la charla nueva).
+  // La caja elegida en el corro (el juego de la charla nueva).
   const [picked, setPicked] = useState<OpeningBox | null>(null);
   // El juego y el título de una charla recién mandada, mientras el main no los trae.
   const [sentAs, setSentAs] = useState<
@@ -152,25 +192,29 @@ export const Talk = (): React.JSX.Element => {
   const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  // La apertura que se va tras el primer envío (copia quieta que cae y se funde).
   const [ghost, setGhost] = useState<Ghost | null>(null);
   // El mensaje al que llevó una búsqueda, encendido un momento.
   const [lit, setLit] = useState<{ id: string; fading: boolean } | null>(null);
   // Arriba leyendo con algo nuevo debajo.
   const [away, setAway] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
+  // En una columna: «Other nights» abierto encima de la orilla.
+  const [nightsOpen, setNightsOpen] = useState(false);
+  // Lo que mide la escena.
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [shore, setShore] = useState({ width: 0, height: 0, top: 0 });
+  // La ciudad del panorama llega cuando el renderer está ocioso.
+  const [cityOn, setCityOn] = useState(false);
   const stopOnStart = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const lastAnswerRef = useRef<HTMLDivElement | null>(null);
-  const mainRef = useRef<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const shoreRef = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const headRef = useRef<HTMLDivElement | null>(null);
-  const boxesRef = useRef<HTMLDivElement | null>(null);
-  const subjectRef = useRef<HTMLSpanElement | null>(null);
-  const dockFrom = useRef<number | null>(null);
-  const boxFrom = useRef<DOMRect | null>(null);
-  const returnFrom = useRef<{ key: string; rect: DOMRect } | null>(null);
+  const openingEndRef = useRef<HTMLDivElement | null>(null);
+  const dockFrom = useRef<DOMRect | null>(null);
   const [now] = useState(() => new Date());
 
   const conversations = useMemo(
@@ -189,8 +233,12 @@ export const Talk = (): React.JSX.Element => {
     (call) => call.resolution === 'wrong' && call.resolvedBy === 'rule' && !call.followedUpAt,
   );
   const starters = startersData && !isRefusal(startersData) ? startersData : [];
-  // Las cajas de la apertura (desde un juego, solo ese: sin fila de cajas).
+  // Las cajas de la apertura (desde un juego, solo ese).
   const boxes = gameParam ? [] : openingBoxes(starters, followUps, now);
+  const ringBoxes = boxes.filter(
+    (box): box is Extract<OpeningBox, { kind: 'game' }> => box.kind === 'game',
+  );
+  const notebookBox = boxes.find((box) => box.kind === 'notebook') ?? null;
   const messages = detail?.messages ?? [];
   const pendingKey = conversationId ?? NEW_TALK;
   const savedUserCount = userMessageCount(messages);
@@ -224,47 +272,17 @@ export const Talk = (): React.JSX.Element => {
   const draftKey = conversationId ?? `new:${gameParam ?? ''}`;
   const draft = drafts[draftKey] ?? '';
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-  // Las notas que usó lo anterior, mientras lo nuevo no ha acabado de escribirse.
   const writingLive = unsettled === `${threadKey}:${liveKey}`;
-  let previousAssistant: TalkMessageView | undefined;
-  let ordinal = 0;
-  for (const message of messages) {
-    if (message.role === 'user') ordinal++;
-    else if (ordinal < liveOrdinal) previousAssistant = message;
-  }
-  // Las que usó (ya existían): nunca las que escribió o reescribió en ella.
-  const usedOf = (refs: readonly LiveRef[], fallback: readonly string[] | null): string[] => {
-    const written = new Set(
-      notesOf(refs)
-        .filter((note) => note.kind !== 'used')
-        .map((note) => note.id),
-    );
-    const used =
-      refs.length > 0
-        ? notesOf(refs)
-            .filter((n) => n.kind === 'used')
-            .map((n) => n.id)
-        : [];
-    return [...new Set([...used, ...(fallback ?? [])])].filter((id) => !written.has(id));
-  };
-  const usedNoteIds = writingLive
-    ? previousAssistant
-      ? usedOf(refsOf(previousAssistant), previousAssistant.notesUsed)
-      : []
-    : liveShown && turn
-      ? usedOf(turn.refs, null)
-      : lastAssistant
-        ? usedOf(refsOf(lastAssistant), lastAssistant.notesUsed)
-        : [];
   const errorReason =
     startError ?? (turn?.status === 'error' ? (turn.error?.reason ?? null) : null);
   const gameTitle = game?.title ?? null;
   const opening = messages.length === 0 && !liveShown && !pending && !conversationId;
-  const openingMode: Ghost['mode'] =
-    gameParam && gameTitle ? 'game' : boxes.length > 0 ? 'boxes' : 'empty';
+  const openingMode: 'boxes' | 'empty' | 'game' =
+    gameParam && gameTitle ? 'game' : ringBoxes.length > 0 ? 'boxes' : 'empty';
+  const words = openingWords({ mode: openingMode, gameTitle });
 
   // El juego de la charla: el de la conversación guardada, el que se eligió en
-  // la apertura o el de la ficha desde la que se llegó.
+  // el corro o el de la ficha desde la que se llegó.
   const conversationGame = detail?.conversation.gameId ?? null;
   const { data: conversationGameData } = useGame((conversationGame as GameId | null) ?? null);
   const sent = sentAs[threadKey];
@@ -278,15 +296,6 @@ export const Talk = (): React.JSX.Element => {
           : null));
   const headerTitle = detail?.conversation.title ?? sent?.title ?? null;
 
-  // Lo que hace la lámpara.
-  const lamp: LampState = running
-    ? (turn?.text ?? '') !== ''
-      ? 'writing'
-      : 'working'
-    : writingLive
-      ? 'writing'
-      : 'idle';
-
   // Las charlas que contestan ahora y las que acabaron mientras mirabas otra.
   const answeringIds = useMemo(() => {
     const ids = new Set(conversations.filter((talk) => talk.running).map((talk) => talk.id));
@@ -296,7 +305,7 @@ export const Talk = (): React.JSX.Element => {
     }
     return ids;
   }, [conversations, live, gone]);
-  // Una respuesta que acaba en otra charla deja su punto hasta que la abres.
+  // Una respuesta que acaba en otra charla deja su brasa encendida hasta que la abres.
   const [seenLive, setSeenLive] = useState(live);
   if (seenLive !== live) {
     setSeenLive(live);
@@ -312,15 +321,19 @@ export const Talk = (): React.JSX.Element => {
     if (added.length > 0) setUnread((current) => new Set([...current, ...added]));
   }
 
-  // Al cambiar de charla: la caja elegida y el aviso de «nuevo debajo» se
-  // van, y la que se abre deja de tener una respuesta sin leer.
+  // Al cambiar de charla: la caja elegida, el aviso de «nuevo debajo» y lo que
+  // volaba se van, y la que se abre deja de tener una respuesta sin leer.
   const routeKey = `${conversationId ?? ''}|${gameParam ?? ''}`;
   const [seenRoute, setSeenRoute] = useState(routeKey);
   if (seenRoute !== routeKey) {
+    const fromNew = seenRoute.startsWith('|') && conversationId !== null;
     setSeenRoute(routeKey);
     setPicked(null);
     setAway(false);
     setNewBelow(false);
+    setNightsOpen(false);
+    // Una charla nueva que recibe su id sigue siendo la misma escena.
+    if (!fromNew || !flying) setFlying(null);
     if (conversationId && unread.has(conversationId)) {
       setUnread((current) => {
         const next = new Set(current);
@@ -339,14 +352,72 @@ export const Talk = (): React.JSX.Element => {
     lastAnswerRef.current?.focus({ preventScroll: true });
   }, [finished, messages.length]);
 
-  // El hilo baja solo con lo nuevo, salvo que la persona haya subido a leer.
-  // Por debajo de 1280 px desplaza la página entera y no el hilo: se mira el
-  // elemento que se desplazó, sea cual sea.
-  //
+  // ── Lo que mide la escena ───────────────────────────────────────────────
+  const hasNotebookChip = notebookBox !== null;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const shoreEl = shoreRef.current;
+    if (!root || !shoreEl) return undefined;
+    const measure = (): void => {
+      const a = root.getBoundingClientRect();
+      const b = shoreEl.getBoundingClientRect();
+      const end = openingEndRef.current?.getBoundingClientRect();
+      setSize((current) =>
+        current.width === a.width && current.height === a.height
+          ? current
+          : { width: a.width, height: a.height },
+      );
+      // Lo de arriba de la apertura acaba ahí (desde arriba de la orilla).
+      const top = end ? Math.max(0, end.bottom - b.top) : 0;
+      setShore((current) =>
+        current.width === b.width && current.height === b.height && current.top === top
+          ? current
+          : { width: b.width, height: b.height, top },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(shoreEl);
+    if (openingEndRef.current) observer.observe(openingEndRef.current);
+    return () => observer.disconnect();
+  }, [opening, ringBoxes.length, hasNotebookChip]);
+
+  // La ciudad: cuando el renderer está ocioso (como en Home); no cuenta al pintar Talk.
+  useEffect(() => {
+    if (cityOn) return undefined;
+    let idle = 0;
+    const timer = setTimeout(() => {
+      const go = (): void => setCityOn(true);
+      if (typeof window.requestIdleCallback === 'function') {
+        idle = window.requestIdleCallback(go, { timeout: 1_000 });
+      } else {
+        go();
+      }
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(idle);
+    };
+  }, [cityOn]);
+
+  const heights = panoramaHeights(size.height);
+  const wide = shore.width >= SHORE_WIDE;
+  const place = layoutCamp({
+    mode: opening ? 'opening' : 'talk',
+    width: shore.width,
+    height: shore.height,
+    nights: wide ? 272 : 0,
+    column: Math.max(250, shore.width * 0.3),
+    top: shore.top,
+    ring: openingMode === 'game' ? 1 : ringBoxes.length,
+  });
+
+  // ── El hilo baja solo con lo nuevo ──────────────────────────────────────
   // Sigue a lo PINTADO: cada vez que la columna del hilo cambia de alto (una
-  // palabra más, una nota que entra creciendo) se baja al final. Al mandar,
-  // un deslizamiento suave; mientras dura, sus propios eventos de scroll no
-  // cuentan como «la persona subió a leer».
+  // palabra más, una nota que entra) se baja al final, salvo que la persona
+  // haya subido a leer. Al mandar, un deslizamiento suave; mientras dura, sus
+  // propios eventos de scroll no cuentan como «la persona subió a leer».
   const stickToEnd = useRef(!atParam);
   const glideUntil = useRef(0);
   const columnRef = useRef<HTMLDivElement | null>(null);
@@ -356,22 +427,9 @@ export const Talk = (): React.JSX.Element => {
     if (stuck) setNewBelow(false);
   };
   const onThreadScroll = (event: React.UIEvent<HTMLElement>): void => {
-    const el = event.target as HTMLElement;
-    // Solo cuenta el hilo (desde 1280 px) o la página entera (por debajo).
-    if (!('threadScroll' in el.dataset) && el !== event.currentTarget) return;
+    const el = event.currentTarget;
     if (performance.now() < glideUntil.current) return;
-    if ('threadScroll' in el.dataset) {
-      setStuck(el.scrollHeight - el.scrollTop - el.clientHeight < 96);
-      return;
-    }
-    // La página entera: debajo del hilo van el carril y la lista, así que
-    // «al final» es el final del hilo (sobre la caja pegada), no el de la página.
-    const end = threadEndRef.current;
-    if (!end) return;
-    const margin = Number.parseFloat(getComputedStyle(end).scrollMarginBottom) || 0;
-    const offset =
-      end.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - margin);
-    setStuck(offset < 96 && (offset > -96 || el.scrollTop < 8));
+    setStuck(el.scrollHeight - el.scrollTop - el.clientHeight < 96);
   };
   useEffect(() => {
     const column = columnRef.current;
@@ -432,7 +490,6 @@ export const Talk = (): React.JSX.Element => {
     );
     return () => cancelAnimationFrame(frame);
   }, [lit, reduced]);
-  // Ya apagándose: fuera cuando acaba su transición (1,2 s).
   const litFading = lit?.fading === true;
   useEffect(() => {
     if (!litFading) return undefined;
@@ -440,90 +497,85 @@ export const Talk = (): React.JSX.Element => {
     return () => clearTimeout(timer);
   }, [litFading]);
 
-  // El viaje de la caja de escribir: de bajo el titular al pie de la mesa.
+  // El primer envío: la caja de escribir viaja del corro al pie de la charla.
   useLayoutEffect(() => {
     const from = dockFrom.current;
     const el = dockRef.current;
-    if (from === null || opening || !el) return;
+    if (!from || opening || !el) return;
     dockFrom.current = null;
     if (prefersReducedMotion()) return;
-    const dy = from - el.getBoundingClientRect().top;
-    if (Math.abs(dy) < 2) return;
-    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
-      duration: TRAVEL_MS,
-      easing: TRAVEL_EASE,
-    });
+    const to = el.getBoundingClientRect();
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    el.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px)`, width: `${from.width}px` },
+        { transform: 'none', width: `${to.width}px` },
+      ],
+      { duration: TRAVEL_MS, easing: TRAVEL_EASE },
+    );
   }, [opening]);
 
-  // El viaje de la caja elegida: de la mesa a su sitio en la cabecera.
-  const pickedKey = picked?.key ?? null;
-  useLayoutEffect(() => {
-    // De vuelta: de junto al titular a su huella en la mesa.
-    const back = returnFrom.current;
-    returnFrom.current = null;
-    if (back && !prefersReducedMotion()) {
-      const art = document.querySelector<HTMLElement>(
-        `[data-starter="${CSS.escape(back.key)}"] [data-box-art]`,
-      );
-      const rect = art?.getBoundingClientRect();
-      if (art && rect && rect.width > 0) {
-        art.animate(
-          [
-            {
-              transformOrigin: 'top left',
-              transform: `translate(${back.rect.left - rect.left}px, ${back.rect.top - rect.top}px) scale(${back.rect.width / rect.width})`,
-            },
-            { transformOrigin: 'top left', transform: 'none' },
-          ],
-          { duration: TRAVEL_MS + 40, easing: TRAVEL_EASE },
-        );
-      }
-    }
-    const from = boxFrom.current;
-    const to = subjectRef.current;
-    boxFrom.current = null;
-    if (!from || !to || prefersReducedMotion()) return;
-    const rect = to.getBoundingClientRect();
-    if (rect.width === 0) return;
-    const scale = from.width / rect.width;
-    to.animate(
-      [
-        {
-          transformOrigin: 'top left',
-          transform: `translate(${from.left - rect.left}px, ${from.top - rect.top}px) scale(${scale})`,
-        },
-        { transformOrigin: 'top left', transform: 'none' },
-      ],
-      { duration: TRAVEL_MS + 40, easing: TRAVEL_EASE },
-    );
-  }, [pickedKey]);
-
-  // La apertura que se va: se quita sola cuando ha caído.
+  // Lo de la apertura que se va: se quita solo cuando se ha fundido.
   useEffect(() => {
     if (!ghost) return undefined;
-    const timer = setTimeout(() => setGhost(null), 520);
+    const timer = setTimeout(() => setGhost(null), 320);
     return () => clearTimeout(timer);
   }, [ghost]);
+
+  // Lo que la respuesta en vivo trae al cielo y al agua: hasta que llega
+  // volando, no está (ni cuenta).
+  const liveRefs = turn?.refs ?? null;
+  const failedEmpty = turn?.status === 'error' && turn.text.trim() === '';
+  const held = useMemo(() => {
+    if (!liveRefs || flying !== `${threadKey}:${liveKey}` || failedEmpty) {
+      return new Set<string>();
+    }
+    const ids = [
+      ...liveRefs
+        .filter((ref) => ref.kind === 'call' && ref.action === 'recorded')
+        .map((r) => r.id),
+      ...notesOf(liveRefs)
+        .filter((note) => note.kind === 'added')
+        .map((note) => note.id),
+    ];
+    return new Set(ids.filter((id) => !landed.has(id)));
+  }, [liveRefs, flying, threadKey, liveKey, failedEmpty, landed]);
+  // Las notas que está leyendo, encendidas hasta que acaba la respuesta.
+  const litKey =
+    liveShown && liveRefs && (running || writingLive)
+      ? notesOf(liveRefs)
+          .filter((note) => note.kind === 'used')
+          .map((note) => note.id)
+          .join(' ')
+      : '';
+  const litNotes = new Set(litKey === '' ? [] : litKey.split(' '));
+  // Los juegos que mira: entran a la luz y sus edificios se encienden.
+  const liveGames = liveShown && turn ? lookedGames(turn.tools) : [];
+  const seen = liveGames.map((item) => item.id);
+  const campLooked = (
+    liveShown && turn
+      ? liveGames
+      : lastAssistant
+        ? lookedGames((lastAssistant.toolsUsed ?? []).map((tool) => ({ games: tool.games })))
+        : []
+  ).filter((item) => item.id !== subject?.gameId);
+
+  const onLanded = useCallback(
+    (id: string) => setLanded((current) => new Set([...current, id])),
+    [],
+  );
 
   if (settings && !enabled) return <Navigate to="/home" replace />;
 
   const setDraft = (text: string): void =>
     setDrafts((current) => ({ ...current, [draftKey]: text }));
 
-  // Una respuesta acabó de escribirse: si era la que estaba en vivo, el carril
-  // y el aviso para el lector de pantalla ya pueden cambiar.
+  // Una respuesta acabó de escribirse: si era la que estaba en vivo, el aviso para el lector de pantalla ya pueden cambiar.
   const settle = (key: string): void => {
     if (unsettled !== key) return;
     setUnsettled(null);
-    setRailLive(true);
-  };
-
-  const relativeTo = (el: HTMLElement | null): Ghost['head'] => {
-    const main = mainRef.current;
-    if (!el || !main) return null;
-    const a = el.getBoundingClientRect();
-    const b = main.getBoundingClientRect();
-    return { top: a.top - b.top, left: a.left - b.left, width: a.width };
   };
 
   const send = (text: string): boolean => {
@@ -537,19 +589,18 @@ export const Talk = (): React.JSX.Element => {
     stopOnStart.current = false;
     const key = pendingKey;
     const thread = threadKey;
-    // Desde la apertura: la caja de escribir viaja y lo demás se va.
+    // Desde la apertura: la caja de escribir viaja y lo de arriba se funde.
     if (opening) {
-      dockFrom.current = dockRef.current?.getBoundingClientRect().top ?? null;
-      if (!prefersReducedMotion()) {
+      dockFrom.current = dockRef.current?.getBoundingClientRect() ?? null;
+      const head = headRef.current?.getBoundingClientRect();
+      const root = rootRef.current?.getBoundingClientRect();
+      if (head && root && !prefersReducedMotion()) {
         setGhost({
-          head: relativeTo(headRef.current),
-          boxes: relativeTo(boxesRef.current),
-          mode: openingMode,
-          list: boxes,
-          pickedKey,
-          gameTitle,
-          gameId: gameParam,
-          subject: picked?.kind === 'game' ? subject : null,
+          top: head.top - root.top,
+          left: head.left - root.left,
+          width: head.width,
+          heading: words.heading,
+          line: words.line,
         });
       }
       const chosen =
@@ -568,8 +619,10 @@ export const Talk = (): React.JSX.Element => {
       ...current,
       [key]: { text, savedUserCount, turnBefore: anyTurn?.turnId ?? null },
     }));
-    setUnsettled(`${thread}:reply-${savedUserCount + 1}-0`);
-    setRailSnapshot(view);
+    const flight = `${thread}:reply-${savedUserCount + 1}-0`;
+    setUnsettled(flight);
+    setFlying(flight);
+    setLanded(new Set());
     // Si no llegó a empezar, no queda como mandado: el fallo y «Try again» lo cuentan.
     const drop = (): void =>
       setPendingBy((current) => {
@@ -589,6 +642,7 @@ export const Talk = (): React.JSX.Element => {
           if (!result.ok) {
             drop();
             setUnsettled(null);
+            setFlying(null);
             setStartError(result.reason);
             return;
           }
@@ -614,6 +668,7 @@ export const Talk = (): React.JSX.Element => {
         onError: () => {
           drop();
           setUnsettled(null);
+          setFlying(null);
           setStartError('engine_failed');
         },
       },
@@ -621,22 +676,14 @@ export const Talk = (): React.JSX.Element => {
     return true;
   };
 
-  const pick = (box: OpeningBox, cover: HTMLElement | null): void => {
-    // Pulsar la huella de la elegida la devuelve a la mesa; su pregunta sale
-    // de la caja de escribir si nadie la tocó.
-    if (box.key === pickedKey) {
-      const subjectBox = subjectRef.current;
-      returnFrom.current =
-        subjectBox && box.kind === 'game'
-          ? { key: box.key, rect: subjectBox.getBoundingClientRect() }
-          : null;
+  // Coger una caja NO manda: da un paso adelante, pasa a ser el juego de
+  // la charla y su pregunta cae en la caja de escribir. Otra vez, vuelve.
+  const pick = (box: OpeningBox): void => {
+    if (box.key === picked?.key) {
       setPicked(null);
       if (draft === box.question) setDraft('');
       return;
     }
-    // Elegir no manda: la caja pasa a ser el juego de la charla y su pregunta
-    // cae en la caja de escribir, con el cursor al final.
-    boxFrom.current = box.kind === 'game' && cover ? cover.getBoundingClientRect() : null;
     setPicked(box);
     setDraft(box.question);
     requestAnimationFrame(() => {
@@ -650,6 +697,7 @@ export const Talk = (): React.JSX.Element => {
   const newTalk = (): void => {
     setStartError(null);
     setPicked(null);
+    setNightsOpen(false);
     void navigate('/talk');
     composerRef.current?.focus();
   };
@@ -687,6 +735,7 @@ export const Talk = (): React.JSX.Element => {
         });
         if (wasOpen) {
           setUnsettled(null);
+          setFlying(null);
           setStartError(null);
           void navigate('/talk');
         }
@@ -708,11 +757,11 @@ export const Talk = (): React.JSX.Element => {
   const who = answering ? `${modelName(answering)}, ` : '';
   const engineNote =
     settings?.engine === 'local-claude'
-      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. It reads your library and its notebook, nothing else.`
-      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. It reads your library and its notebook, nothing else.`;
+      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. It reads your library and its notes, nothing else.`
+      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. It reads your library and its notes, nothing else.`;
   const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
   // Lo que encendió una búsqueda: un halo de fósforo que se apaga despacio.
-  // 	int: también el fondo (una respuesta); una burbuja conserva el suyo.
+  // `tint`: también el fondo (una respuesta); una burbuja conserva el suyo.
   const litClass = (id: string, tint: boolean): string | false =>
     lit?.id === id &&
     cn(
@@ -728,6 +777,8 @@ export const Talk = (): React.JSX.Element => {
             tint && 'bg-phosphor/10',
           ),
     );
+  const notesFor = (ids: readonly string[]): NotebookNote[] =>
+    ids.map((id) => notes.get(id)).filter((note): note is NotebookNote => note !== undefined);
 
   const thread = (): React.JSX.Element[] => {
     const items: React.JSX.Element[] = [];
@@ -784,9 +835,14 @@ export const Talk = (): React.JSX.Element => {
           refs={refsOf(message)}
           notes={notes}
           calls={calls}
+          usedNotes={notesFor(usedOf(refsOf(message), message.notesUsed))}
           endedAs={message.endedAs}
           hurry={index < lastUserIndex || pending !== null}
           onSettled={() => settle(`${threadKey}:${key}`)}
+          onLanded={onLanded}
+          onLandedAll={() =>
+            setFlying((current) => (current === `${threadKey}:${key}` ? null : current))
+          }
           now={now}
         />,
         message.id,
@@ -806,6 +862,7 @@ export const Talk = (): React.JSX.Element => {
           refs={turn?.refs ?? []}
           notes={notes}
           calls={calls}
+          usedNotes={notesFor(usedOf(turn?.refs ?? [], null))}
           endedAs={
             turn?.status === 'cancelled'
               ? 'stopped'
@@ -822,6 +879,10 @@ export const Talk = (): React.JSX.Element => {
           })}
           refsBeforeText={turn?.refsBeforeText ?? null}
           onSettled={() => settle(`${threadKey}:${liveKey}`)}
+          onLanded={onLanded}
+          onLandedAll={() =>
+            setFlying((current) => (current === `${threadKey}:${liveKey}` ? null : current))
+          }
           now={now}
         />,
         null,
@@ -830,233 +891,281 @@ export const Talk = (): React.JSX.Element => {
     return items;
   };
 
-  return (
-    <div
-      data-testid="talk-page"
-      onScrollCapture={onThreadScroll}
-      className="isolate grid h-full min-h-0 auto-rows-max grid-cols-1 content-start overflow-x-hidden overflow-y-auto lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)] xl:auto-rows-auto xl:grid-cols-[minmax(220px,264px)_minmax(0,1fr)_minmax(320px,380px)] xl:content-stretch xl:overflow-hidden 2xl:grid-cols-[minmax(260px,300px)_minmax(0,1fr)_minmax(370px,430px)]"
+  const nightsButton = (
+    <button
+      type="button"
+      aria-expanded={nightsOpen}
+      aria-controls="talk-earlier"
+      onClick={() => setNightsOpen((open) => !open)}
+      className={nightsButtonClass}
     >
-      {/* Las charlas, fuera de la luz: más oscuro, sin línea que separe. */}
-      <div
-        id="talk-earlier"
-        tabIndex={-1}
-        className="order-3 border-t border-line px-4 py-6 outline-hidden lg:order-none lg:row-span-2 lg:border-t-0 lg:bg-[linear-gradient(90deg,rgb(5_8_9/0.62),rgb(5_8_9/0.38)_72%,rgb(5_8_9/0))] xl:row-span-1 xl:overflow-y-auto xl:px-5 xl:pt-7"
-      >
-        <TalkList
-          talks={conversations}
-          answeringIds={answeringIds}
-          unreadIds={unread}
-          leavingIds={leaving}
-          now={now}
-          onNew={newTalk}
-          onRename={(id, title) => rename.mutate({ id, title })}
-          onDelete={deleteTalk}
-        />
-      </div>
+      <Moon size={14} aria-hidden className="text-moon" />
+      Other nights
+    </button>
+  );
 
-      <main
-        ref={mainRef}
-        className={cn(
-          'relative order-1 flex min-h-[560px] min-w-0 flex-col lg:order-none xl:min-h-0',
-          // La apertura, un poco por encima del centro.
-          opening && 'xl:justify-center',
-          opening && (openingMode === 'boxes' ? 'xl:pb-[6vh]' : 'xl:pb-[18vh]'),
-        )}
+  return (
+    <ShoreFxContext.Provider value={fx}>
+      <div
+        ref={rootRef}
+        data-testid="talk-page"
+        data-mode={opening ? 'opening' : 'talk'}
+        className="relative isolate flex h-full min-h-0 flex-col overflow-hidden bg-[#0d0f10]"
       >
-        <Lamp state={lamp} />
-        {/* Arriba, fuera del desplazamiento: la cabecera (y, en una columna,
-            «New talk»). Lo que sube por detrás se funde antes de llegar. */}
+        <Panorama
+          view={view}
+          held={held}
+          born={landed}
+          lit={litNotes}
+          seen={seen}
+          opening={opening}
+          width={size.width}
+          sky={heights.talk - WATER_PX}
+          room={heights.opening - WATER_PX}
+          cityOn={cityOn}
+          now={now}
+        />
+
         <div
-          className={cn(
-            // 54 px: los 40 del hilo más el hueco de su barra de desplazamiento.
-            'z-10 flex-none px-6 pt-6 lg:px-10 xl:px-[54px] xl:pt-7',
-            !opening &&
-              'sticky top-0 bg-[linear-gradient(180deg,rgb(16_20_22/0.97)_72%,rgb(16_20_22/0))] pb-5 xl:static xl:bg-none xl:pb-0',
-          )}
+          ref={shoreRef}
+          data-shore
+          className="relative grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
         >
-          <div className={threadColumn}>
-            {/* En una columna la lista queda abajo: «New talk» y el salto a la
-            lista, arriba del hilo. */}
-            <div className="flex flex-wrap items-center gap-3 lg:hidden">
-              <button
-                type="button"
-                onClick={newTalk}
-                className={cn(secondaryButtonClass, buttonSize.md, 'h-11')}
+          {/* La arena: grano fino y, arriba, el frío que baja del cielo. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgb(110_140_215/0.11),rgb(110_140_215/0.04)_34px,transparent_30%)]"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-(image:--grain) bg-size-[180px] opacity-[0.07] mix-blend-screen"
+          />
+
+          {/* Otras noches: las charlas de antes. */}
+          {nightsOpen && (
+            <button
+              type="button"
+              aria-label="Close other nights"
+              tabIndex={-1}
+              onClick={() => setNightsOpen(false)}
+              className="absolute inset-0 z-39 bg-black/40 min-[1100px]:hidden"
+            />
+          )}
+          <aside
+            id="talk-earlier"
+            aria-label="Other nights"
+            className={cn(
+              'relative z-2 min-h-0 overflow-y-auto pt-5.5 pr-3 pb-4 pl-4 [scrollbar-width:thin]',
+              'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-[1099px]:w-[min(300px,86%)] max-[1099px]:border-r max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e]',
+              !nightsOpen && 'max-[1099px]:hidden',
+            )}
+          >
+            <TalkList
+              talks={conversations}
+              answeringIds={answeringIds}
+              unreadIds={unread}
+              leavingIds={leaving}
+              now={now}
+              onNew={newTalk}
+              onRename={(id, title) => rename.mutate({ id, title })}
+              onDelete={deleteTalk}
+            />
+          </aside>
+
+          {/* La charla. */}
+          <main
+            className={cn(
+              'relative z-2 flex min-h-0 min-w-0 flex-col px-[clamp(14px,2.4vw,36px)] pb-3.5',
+              opening && 'items-center pt-[clamp(12px,4%,40px)] min-[1100px]:col-span-2',
+            )}
+          >
+            {opening ? (
+              <>
+                <div className="absolute top-3 left-4 z-3">{nightsButton}</div>
+                <div
+                  ref={headRef}
+                  data-opening-head
+                  className="mb-4.5 w-full max-w-[760px] text-center"
+                >
+                  <h1 className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
+                    {words.heading}
+                  </h1>
+                  {words.line && (
+                    <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
+                      {words.line}
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="mx-auto w-full max-w-[788px] flex-none px-3.5">
+                <TalkHeader
+                  key={threadKey}
+                  title={headerTitle}
+                  subjectTitle={subject?.title ?? null}
+                  nightsButton={nightsButton}
+                  onRename={
+                    conversationId && detail
+                      ? (title) => rename.mutate({ id: conversationId, title })
+                      : null
+                  }
+                  onDelete={conversationId && detail ? () => deleteTalk(detail.conversation) : null}
+                />
+              </div>
+            )}
+            <div
+              data-thread-scroll
+              onScroll={onThreadScroll}
+              className={cn(
+                // El hueco de la barra, a los dos lados: la columna queda centrada como la caja de escribir.
+                'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] [mask-image:linear-gradient(transparent_0,#000_26px)]',
+                opening && 'hidden',
+              )}
+            >
+              <div
+                ref={columnRef}
+                className={cn(threadColumn, 'min-h-full justify-end gap-5 pt-4 pb-5')}
               >
-                New talk
-              </button>
-              {conversations.length > 0 && (
+                <Fragment key={threadKey}>{thread()}</Fragment>
+                {errorReason && (
+                  <TurnErrorLine
+                    reason={errorReason}
+                    onRetry={lastSent ? () => send(lastSent) : null}
+                    onNewTalk={newTalk}
+                  />
+                )}
+                <div ref={threadEndRef} />
+              </div>
+            </div>
+            <div
+              ref={dockRef}
+              className={cn(
+                'relative z-10 w-full flex-none',
+                // Los 14 px de cada lado: el hueco de la barra del hilo.
+                opening ? 'max-w-[640px]' : 'mx-auto max-w-[788px] px-3.5',
+              )}
+            >
+              {/* Leyendo arriba con algo nuevo debajo: un atajo al final. */}
+              {away && newBelow && !opening && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const list = document.getElementById('talk-earlier');
-                    list?.scrollIntoView({ block: 'start' });
-                    list?.focus({ preventScroll: true });
-                  }}
-                  className={cn(textLinkClass, 'text-body')}
+                  data-jump-latest
+                  onClick={jumpToLatest}
+                  className={cn(
+                    'absolute -top-12 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/95 px-4 text-small font-semibold text-bone shadow-float',
+                    'transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none hover:border-line-hover',
+                    focusRing,
+                  )}
                 >
-                  Earlier talks ({conversations.length})
+                  <ArrowDown size={14} aria-hidden className="text-phosphor" />
+                  {running ? 'Answering below' : 'New below'}
                 </button>
               )}
-            </div>
-            {!opening && (
-              <TalkHeader
-                key={threadKey}
-                title={headerTitle}
-                subject={subject}
-                onRename={
-                  conversationId && detail
-                    ? (title) => rename.mutate({ id: conversationId, title })
-                    : null
+              <Composer
+                ref={composerRef}
+                value={draft}
+                onChange={setDraft}
+                running={running}
+                stopping={running && stopAsked === pendingKey}
+                placeholder={
+                  subject && !conversationId
+                    ? `Ask about ${subject.title}`
+                    : 'Ask about a game, or tell me how the last one went'
                 }
-                onDelete={conversationId && detail ? () => deleteTalk(detail.conversation) : null}
+                engineNote={engineNote}
+                lastMessage={lastUserText}
+                onSend={send}
+                onStop={() => {
+                  setStopAsked(pendingKey);
+                  // Sin conversación aún (charla nueva recién mandada): al empezar.
+                  if (conversationId) cancel.mutate(conversationId);
+                  else stopOnStart.current = true;
+                }}
               />
-            )}
-          </div>
-        </div>
-        <div
-          data-thread-scroll
-          className={cn(
-            'flex flex-col px-6 lg:px-10',
-            opening
-              ? 'flex-none pt-2 pb-8 xl:px-[54px]'
-              : 'flex-auto pt-5 pb-4 xl:min-h-0 xl:pt-6 xl:flex-1 xl:overflow-y-auto xl:pb-8 xl:[mask-image:linear-gradient(180deg,transparent,#000_16px,#000_calc(100%-16px),transparent)] xl:[scrollbar-gutter:stable_both-edges]',
-          )}
-        >
-          <div ref={columnRef} className={threadColumn}>
+            </div>
             {opening && (
-              <div ref={headRef}>
-                <OpeningHead
-                  mode={openingMode}
-                  gameTitle={gameTitle}
-                  gameId={gameParam}
-                  subject={picked?.kind === 'game' ? subject : null}
-                  subjectRef={subjectRef}
-                />
-              </div>
-            )}
-            <Fragment key={threadKey}>{thread()}</Fragment>
-            {errorReason && (
-              <TurnErrorLine
-                reason={errorReason}
-                onRetry={lastSent ? () => send(lastSent) : null}
-                onNewTalk={newTalk}
-              />
-            )}
-            {/* Por debajo de 1280 px la caja de escribir va pegada abajo y tapa
-                el final: bajar al final deja ese hueco libre. */}
-            <div ref={threadEndRef} className="scroll-mb-[136px] xl:scroll-mb-0" />
-          </div>
-        </div>
-        {/* Por debajo de 1280 px se desplaza la página entera: la caja se queda
-            pegada abajo mientras el hilo esté a la vista. */}
-        <div
-          ref={dockRef}
-          className={cn(
-            'relative z-10 flex-none px-6 pt-2 lg:px-10 xl:px-[54px]',
-            opening ? 'pb-2' : 'sticky bottom-0 bg-background pb-6 xl:static xl:bg-transparent',
-          )}
-        >
-          <div className={cn(threadColumn, 'relative')}>
-            {/* Leyendo arriba con algo nuevo debajo: un atajo al final. */}
-            {away && newBelow && !opening && (
-              <button
-                type="button"
-                data-jump-latest
-                onClick={jumpToLatest}
-                className={cn(
-                  'absolute -top-12 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/95 px-4 text-small font-semibold text-bone shadow-float',
-                  'transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none hover:border-line-hover',
-                  focusRing,
+              <div
+                ref={openingEndRef}
+                className="mt-3 flex max-w-[640px] flex-wrap justify-center gap-2"
+              >
+                {notebookBox && (
+                  <button
+                    type="button"
+                    data-starter={notebookBox.key}
+                    aria-pressed={picked?.key === notebookBox.key}
+                    onClick={() => pick(notebookBox)}
+                    className={chipClass}
+                  >
+                    <Star origin="talk" brightness="bright" size={10} />
+                    {notebookBox.question}
+                    {notebookBox.kind === 'notebook' && notebookBox.noteCount > 0 && (
+                      <span className="text-small text-moon/65">
+                        {notesCount(notebookBox.noteCount)} in the sky
+                      </span>
+                    )}
+                  </button>
                 )}
-              >
-                <ArrowDown size={14} aria-hidden className="text-phosphor" />
-                {running ? 'Answering below' : 'New below'}
-              </button>
+                {/* En estrecho, el corro pasa a ser preguntas. */}
+                {ringBoxes.map((box) => (
+                  <button
+                    key={box.key}
+                    type="button"
+                    data-starter-chip={box.key}
+                    aria-pressed={picked?.key === box.key}
+                    onClick={() => pick(box)}
+                    className={cn(chipClass, 'min-[760px]:hidden')}
+                  >
+                    {box.wrongCall ? box.fact : box.question}
+                  </button>
+                ))}
+              </div>
             )}
-            <Composer
-              ref={composerRef}
-              value={draft}
-              onChange={setDraft}
-              running={running}
-              stopping={running && stopAsked === pendingKey}
-              placeholder={
-                subject && !conversationId
-                  ? `Ask about ${subject.title}`
-                  : 'Ask about a game, or tell me how the last one went'
-              }
-              engineNote={engineNote}
-              lastMessage={lastUserText}
-              onSend={send}
-              onStop={() => {
-                setStopAsked(pendingKey);
-                // Sin conversación aún (charla nueva recién mandada): al empezar.
-                if (conversationId) cancel.mutate(conversationId);
-                else stopOnStart.current = true;
-              }}
-            />
-          </div>
+          </main>
+          <div aria-hidden className="max-[1099px]:hidden" />
+
+          <Camp
+            place={place}
+            mode={opening ? 'opening' : 'talk'}
+            ring={openingMode === 'game' ? [] : ringBoxes}
+            pickedKey={picked?.key ?? null}
+            onPick={pick}
+            subject={subject}
+            looked={campLooked}
+            animateLooked={liveShown}
+          />
         </div>
-        {opening && openingMode === 'boxes' && (
-          <div className="@container px-6 pt-12 pb-10 lg:px-10">
-            <OpeningBoxes ref={boxesRef} boxes={boxes} pickedKey={pickedKey} onPick={pick} />
-          </div>
-        )}
-        {/* Lo de la apertura que se va tras el primer envío: el titular se
-            funde y las cajas caen, una detrás de otra. */}
-        {/* (Si la apertura vuelve, la copia que se iba ya no pinta.) */}
+
+        {/* Lo de la apertura que se va tras el primer envío: el titular se funde. */}
         {ghost && !opening && (
-          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-            {ghost.head && (
-              <div
-                className="absolute animate-out fill-mode-forwards fade-out-0 duration-200 ease-out"
-                style={{ top: ghost.head.top, left: ghost.head.left, width: ghost.head.width }}
-              >
-                <OpeningHead
-                  mode={ghost.mode}
-                  gameTitle={ghost.gameTitle}
-                  gameId={ghost.gameId}
-                  subject={ghost.subject}
-                />
-              </div>
-            )}
-            {ghost.boxes && (
-              <div
-                className="@container absolute"
-                style={{ top: ghost.boxes.top, left: ghost.boxes.left, width: ghost.boxes.width }}
-              >
-                <OpeningBoxes
-                  boxes={ghost.list}
-                  pickedKey={ghost.pickedKey}
-                  onPick={() => {}}
-                  leaving
-                />
-              </div>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute z-50 text-center animate-out fill-mode-forwards fade-out-0 duration-200 ease-out"
+            style={{ top: ghost.top, left: ghost.left, width: ghost.width }}
+          >
+            <p className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
+              {ghost.heading}
+            </p>
+            {ghost.line && (
+              <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
+                {ghost.line}
+              </p>
             )}
           </div>
         )}
+
+        {/* Lo que vuela: farolillos al agua y chispas al cielo. */}
+        <div
+          ref={(element) => fx.setLayer(element)}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-60 overflow-hidden"
+        />
+
         {/* La respuesta entera, una vez, para quien usa un lector de pantalla,
             cuando acaba de escribirse: el texto que se va pintando no se anuncia. */}
         <div aria-live="polite" className="sr-only">
           {turn?.status === 'done' && !writingLive ? turn.text : ''}
         </div>
-      </main>
-
-      {/* Sus papeles, en el borde de la luz. */}
-      <div className="order-2 flex flex-col border-t border-line px-6 py-8 lg:order-none lg:col-start-2 xl:col-start-auto xl:overflow-y-auto xl:border-t-0 xl:bg-[linear-gradient(270deg,rgb(5_8_9/0.4),rgb(5_8_9/0))] xl:px-7 xl:pt-9">
-        <Papers
-          view={writingLive && railSnapshot ? railSnapshot : view}
-          usedNoteIds={usedNoteIds}
-          now={now}
-          fade={railLive}
-        />
-        <p className="mt-10 text-micro text-dust">
-          Talks stay on this PC. The notebook and its calls sync to your other PCs.{' '}
-          <Link to="/settings/talk" className={textLinkClass}>
-            Talk settings
-          </Link>
-        </p>
       </div>
-    </div>
+    </ShoreFxContext.Provider>
   );
 };

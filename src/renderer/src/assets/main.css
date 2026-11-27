@@ -21,6 +21,10 @@
   --color-ink-soft: #5b4a2c;
   --color-stamp-right: #2e6a33;
   --color-stamp-wrong: #8a2a24;
+  /* La luz de luna de Talk (la orilla): lo que dices tú, el panorama, sus
+     pestañas y tooltips. Fósforo no tiene luz fría; la usan varios componentes
+     (panorama, burbuja, pastilla de las notas, el cielo), así que va aquí. */
+  --color-moon: #d9e4ff;
 }
 
 @theme inline {
@@ -266,6 +270,78 @@
       -22px 20px 0 #c6e2ff,
       -30px 0 0 #ffd9a0,
       -22px -22px 0 #ffb347;
+  }
+}
+
+/* Talk, la orilla: los farolillos se mecen en el agua, una estrella se aviva al leerla o nace de una
+   chispa, una estrella fugaz de vez en cuando, las cajas entran a la luz una a una y las palabras
+   recién escritas salen con luz de farol y se templan. */
+@keyframes afterplay-shore-bob {
+  from {
+    translate: 0 -1px;
+  }
+  to {
+    translate: 0 1.5px;
+  }
+}
+
+@keyframes afterplay-shore-flare {
+  0% {
+    scale: 1;
+  }
+  22% {
+    scale: 3;
+    filter: brightness(1.8);
+  }
+  100% {
+    scale: 1.7;
+  }
+}
+
+@keyframes afterplay-shore-born {
+  0% {
+    scale: 0;
+  }
+  35% {
+    scale: 3.6;
+    filter: brightness(2);
+  }
+  100% {
+    scale: 1.7;
+  }
+}
+
+@keyframes afterplay-shore-fall {
+  0%,
+  96% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  96.6% {
+    opacity: 0.9;
+  }
+  99%,
+  100% {
+    opacity: 0;
+    translate: -170px 90px;
+  }
+}
+
+@keyframes afterplay-shore-carry {
+  from {
+    opacity: 0;
+    translate: calc(var(--side) * 44px) 18px;
+    filter: brightness(0.3);
+  }
+}
+
+@keyframes afterplay-shore-cool {
+  from {
+    color: #f4e2bc;
+    text-shadow: 0 0 10px rgb(255 200 120 / 0.42);
+  }
+  to {
+    text-shadow: 0 0 0 rgb(255 200 120 / 0);
   }
 }
 

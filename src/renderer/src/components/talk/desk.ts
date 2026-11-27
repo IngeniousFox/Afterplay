@@ -5,7 +5,7 @@ import type {
 } from '../../../../shared/companion';
 import type { TextRange } from '../../../../shared/talkSearch';
 
-// LAS PALABRAS Y LAS CUENTAS DEL ESCRITORIO DE TALK (fase 4): cómo se agrupan
+// LAS PALABRAS Y LAS CUENTAS DE TALK (fase 4; siguen en la orilla): cómo se agrupan
 // las charlas por tiempo, qué dice cada caja de la apertura, dónde va un
 // separador de día y cómo se trocea un texto con lo que casó en la búsqueda.
 // Puro: se prueba solo.
