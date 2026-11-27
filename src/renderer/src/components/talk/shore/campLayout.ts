@@ -158,10 +158,13 @@ export function layoutCamp(input: {
   const half = (width - nights) / 2 - 20;
   while (scale > 0.5 && ringReach(scale, input.ring) > half) scale = Math.max(0.5, scale - 0.02);
   scale = Math.round(scale * 1000) / 1000;
-  // Justo bajo lo de arriba: la base del arco, desde abajo de la orilla.
+  // Bajo lo de arriba, en medio del sitio que queda (un poco más arriba que
+  // el centro): la base del arco, desde abajo de la orilla.
+  const block = boxHeight(BOX_W * scale) + 26 * scale + CAPTION_ROOM;
+  const gap = Math.max(RING_GAP, (height - input.top - block) * 0.42);
   const y = Math.max(
     CAPTION_ROOM,
-    height - input.top - RING_GAP - boxHeight(BOX_W * scale) - 26 * scale,
+    height - input.top - gap - boxHeight(BOX_W * scale) - 26 * scale,
   );
   return { x, y, scale, hidden: false };
 }

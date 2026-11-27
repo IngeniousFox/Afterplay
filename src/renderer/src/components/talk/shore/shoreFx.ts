@@ -23,6 +23,10 @@ export type ShoreFx = {
 export const LANTERN_FLIGHT_MS = 1_250;
 export const SPARK_FLIGHT_MS = 1_400;
 
+/** El final de una animación, o su tiempo y un poco más si no llega (una ventana oculta la congela). */
+const settled = (animation: Animation, ms: number): Promise<unknown> =>
+  Promise.race([animation.finished, new Promise((resolve) => setTimeout(resolve, ms + 300))]);
+
 const visible = (element: Element | undefined): element is HTMLElement =>
   element instanceof HTMLElement &&
   element.isConnected &&
@@ -76,21 +80,26 @@ export function createShoreFx(): ShoreFx {
       });
       ghost.removeAttribute('data-lantern');
       layer.append(ghost);
+      // Pase lo que pase con la animación (una ventana oculta la congela), se va.
+      setTimeout(() => ghost.remove(), LANTERN_FLIGHT_MS + 400);
       const k = b.width / a.width;
       const dx = b.left - a.left;
       const dy = b.top - a.top;
       try {
-        await ghost.animate(
-          [
-            { transform: 'translate(0, 0) scale(1)' },
-            {
-              transform: `translate(${dx * 0.4}px, ${dy * 0.85}px) scale(${(1 + k) / 2})`,
-              offset: 0.6,
-            },
-            { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
-          ],
-          { duration: LANTERN_FLIGHT_MS, easing: 'cubic-bezier(.4,0,.2,1)' },
-        ).finished;
+        await settled(
+          ghost.animate(
+            [
+              { transform: 'translate(0, 0) scale(1)' },
+              {
+                transform: `translate(${dx * 0.4}px, ${dy * 0.85}px) scale(${(1 + k) / 2})`,
+                offset: 0.6,
+              },
+              { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
+            ],
+            { duration: LANTERN_FLIGHT_MS, easing: 'cubic-bezier(.4,0,.2,1)' },
+          ),
+          LANTERN_FLIGHT_MS,
+        );
       } catch {
         // Cancelada (la escena se fue): no pasa nada.
       }
@@ -129,11 +138,13 @@ export function createShoreFx(): ShoreFx {
       dot.className =
         'absolute top-0 left-0 -m-[3px] size-1.5 rounded-full bg-[#fff4dc] shadow-[0_0_8px_2px_rgb(255_210_150/0.9),0_0_22px_8px_rgb(255_190_120/0.35)]';
       layer.append(dot);
+      // Pase lo que pase con la animación (una ventana oculta la congela), se va.
+      setTimeout(() => dot.remove(), SPARK_FLIGHT_MS + 400);
       try {
-        await dot.animate(frames, {
-          duration: SPARK_FLIGHT_MS,
-          easing: 'cubic-bezier(.45,0,.3,1)',
-        }).finished;
+        await settled(
+          dot.animate(frames, { duration: SPARK_FLIGHT_MS, easing: 'cubic-bezier(.45,0,.3,1)' }),
+          SPARK_FLIGHT_MS,
+        );
       } catch {
         // Cancelada: no pasa nada.
       }

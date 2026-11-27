@@ -30,7 +30,7 @@ import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine } from './words';
 // marca discreta.
 
 /** Lo que espera cada vuelo antes de salir (ms): el farolillo, a estar encendido. */
-const BEFORE_LANTERN_MS = LANTERN_LIGHT_MS;
+const BEFORE_LANTERN_MS = LANTERN_LIGHT_MS + 250;
 const BEFORE_SPARK_MS = 380;
 /** Lo más que espera a que llegue lo que tiene que volar (la consulta de sus notas). */
 const LANDING_WAIT_MS = 3_000;

@@ -310,10 +310,14 @@ describe('las cajas en la arena', () => {
     assert.equal(roomy.x, 272 + (1728 - 272) / 2);
     assert.ok(roomy.scale > tight.scale);
     assert.ok(tight.scale >= 0.5);
-    // El arco cabe a los dos lados, y va justo bajo lo de arriba.
+    // El arco cabe a los dos lados, y va bajo lo de arriba, en medio del sitio que queda (sin tocar el fondo).
     assert.ok(ringReach(roomy.scale, 4) <= (1728 - 272) / 2);
     const top = 760 - roomy.y - (BOX_W * roomy.scale * 4) / 3 - 26 * roomy.scale;
-    assert.ok(top >= 260 && top < 320, `top ${top}`);
+    assert.ok(top >= 260 + 34, `top ${top}`);
+    const bottom = 760 - roomy.y + 112;
+    assert.ok(bottom <= 760, `bottom ${bottom}`);
+    // Más o menos centrado: el hueco de arriba no pasa del de abajo.
+    assert.ok(top - 260 <= 760 - bottom + 40);
   });
 
   it('el arco: centrado y junto, los de fuera más abajo y más inclinados; los pies no se pisan', () => {

@@ -977,6 +977,8 @@ export const Talk = (): React.JSX.Element => {
             className={cn(
               'relative z-2 flex min-h-0 min-w-0 flex-col px-[clamp(14px,2.4vw,36px)] pb-3.5',
               opening && 'items-center pt-[clamp(12px,4%,40px)] min-[1100px]:col-span-2',
+              // Sin cajas debajo, lo de la apertura va en medio de la arena.
+              opening && openingMode === 'empty' && 'justify-center pb-[10vh]',
             )}
           >
             {opening ? (
