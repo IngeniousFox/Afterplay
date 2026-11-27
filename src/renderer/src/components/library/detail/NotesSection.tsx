@@ -12,9 +12,11 @@ type NotesSectionProps = {
   // Abre el editor de notas. Opcional: sin él la sección es de solo lectura
   // (y no se pinta si no hay nada que mostrar).
   onEdit?: () => void;
-  // 'preview' en Overview (altura limitada, "Edit" como enlace); 'full' en la
-  // pestaña Notes (todo el texto y un botón de verdad).
-  variant?: 'preview' | 'full';
+  // 'preview' (altura limitada, "Edit" como enlace); 'full' en la pestaña
+  // Notes (todo el texto y un botón de verdad); 'margin' en «Your notes» del
+  // Overview: la nota al margen con su filete de fósforo, sin caja ni título
+  // propio (lo pone la sección).
+  variant?: 'preview' | 'full' | 'margin';
 };
 
 // SPEC 10.7 — las notas del juego en markdown. Sin notas, en vez de
@@ -27,6 +29,40 @@ export const NotesSection = ({
 }: NotesSectionProps): React.JSX.Element | null => {
   if (!notes && !onEdit) return null;
   const full = variant === 'full';
+
+  if (variant === 'margin') {
+    return notes ? (
+      <div>
+        <div className="max-h-95 max-w-[64ch] overflow-y-auto border-l-2 border-phosphor pl-3.5">
+          <div className={notesProseClass}>
+            <NotesMarkdown>{notes}</NotesMarkdown>
+          </div>
+        </div>
+        <p className="mt-1 flex items-center gap-3 pl-4 text-small text-dust">
+          On the game
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label="Edit notes"
+              className={textLinkClass}
+            >
+              Edit
+            </button>
+          )}
+        </p>
+      </div>
+    ) : (
+      <button
+        type="button"
+        onClick={onEdit}
+        className="flex min-h-11 w-full max-w-[64ch] items-center gap-2.5 rounded-md border border-dashed border-line-strong px-4 py-3 text-left transition-colors duration-150 outline-hidden hover:border-line-hover hover:bg-bone/3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+      >
+        <NotebookPen size={15} className="flex-none text-dust" />
+        <span className="text-body text-dust">Add notes about this game — markdown supported.</span>
+      </button>
+    );
+  }
 
   return (
     <section>

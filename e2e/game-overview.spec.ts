@@ -1,0 +1,214 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, launchAfterplay, type LaunchedApp, test } from './fixtures';
+import {
+  DROPPED,
+  ENDLESS,
+  FINISHED,
+  giveOverviewArt,
+  overviewExtras,
+  overviewLibrary,
+  PLANNED,
+  PLAYING,
+  SHORT,
+  UNPLAYED,
+  UNRELEASED,
+  UNTIMED,
+} from './overviewFixture';
+
+// EL OVERVIEW DE UN JUEGO (B): el edificio en alzado por estado (grúa,
+// tejado, solo esperas), las líneas de cuánto tarda la gente y «a tu ritmo»,
+// los rótulos sin pisarse ni pisar la calle, el tooltip de una franja, el
+// titular por estado, el solar de un juego del Plan con y sin tiempos, y que
+// las acciones de la cabecera siguen funcionando. Biblioteca inventada
+// (e2e/overviewFixture.ts).
+
+let launched: LaunchedApp;
+
+test.beforeAll(async () => {
+  launched = await launchAfterplay({ games: overviewLibrary(), afterSeed: overviewExtras });
+  await launched.window.emulateMedia({ reducedMotion: 'reduce' });
+  await giveOverviewArt(launched.app, launched.window, launched.sandbox);
+});
+
+test.afterAll(async () => {
+  await launched.app.close().catch(() => {});
+  launched.sandbox.cleanup();
+});
+
+const open = async (title: string, planned = false): Promise<Page> => {
+  const { window, sandbox } = launched;
+  const id = sandbox.gameIds.get(title) as string;
+  await window.evaluate(
+    (hash) => {
+      globalThis.location.hash = hash;
+    },
+    `#/${planned ? 'plan' : 'games'}/${id}`,
+  );
+  await expect(window.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect(window.locator('[data-elevation-says]')).toBeVisible();
+  return window;
+};
+
+const box = async (locator: Locator): Promise<{ top: number; bottom: number }> => {
+  const rect = await locator.boundingBox();
+  if (!rect) throw new Error('not visible');
+  return { top: rect.y, bottom: rect.y + rect.height };
+};
+
+test('playing: a building with a crane, its notes apart from each other and the street', async () => {
+  const page = await open(PLAYING);
+  await expect(page.locator('[data-elevation]')).toHaveAttribute('data-elevation', 'crane');
+  await expect(page.locator('[data-detail-kicker]')).toContainText('Playing since');
+  await expect(page.locator('[data-elevation-headline]')).toHaveText(/^17 h \d\d in\.$/);
+  await expect(page.locator('[data-elevation-second]')).toContainText('past the usual ending.');
+  await expect(page.locator('[data-elevation-mark="main"]')).toContainText('Usual ending, 12 h');
+  await expect(page.locator('[data-elevation-above]')).toContainText('Further up');
+  await expect(page.locator('[data-fact="came"]')).toContainText(
+    '12 sessions over 12 days, in two spells',
+  );
+  await expect(page.locator('[data-elevation-light]')).toHaveCount(41);
+
+  const notes = page.locator('[data-elevation-note]');
+  const count = await notes.count();
+  expect(count).toBeGreaterThanOrEqual(5);
+  expect(count).toBeLessThanOrEqual(7);
+  await expect(page.locator('[data-elevation-note="last"]')).toContainText('Last sat down on');
+  await expect(page.locator('[data-elevation-note="rarest"]')).toContainText('Far Pass');
+  await expect(page.locator('[data-elevation-note="burst"]')).toContainText(
+    '9 achievements in one sitting',
+  );
+
+  const street = await box(page.locator('[data-elevation] [data-elevation-band]').first());
+  const boxes = await Promise.all(Array.from({ length: count }, (_, i) => box(notes.nth(i))));
+  const sorted = [...boxes].sort((a, b) => a.top - b.top);
+  for (let i = 1; i < sorted.length; i++)
+    expect(sorted[i]!.top, 'two notes overlap').toBeGreaterThanOrEqual(sorted[i - 1]!.bottom - 0.5);
+  // La calle está bajo la primera franja (la sentada más vieja, abajo del todo).
+  for (const note of boxes) expect(note.bottom).toBeLessThanOrEqual(street.bottom + 1);
+});
+
+test('a band says its day, times and length in the app tooltip', async () => {
+  const page = await open(PLAYING);
+  await page.locator('[data-elevation-band]').nth(3).hover();
+  const tip = page.locator('[data-slot=tooltip-content]');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText(/\d\d:\d\d to \d\d:\d\d/);
+  await expect(tip).toContainText(/\d h|\d+ min/);
+});
+
+test('short and still going: a small house, at your pace and the outline of what is left', async () => {
+  const page = await open(SHORT);
+  await expect(page.locator('[data-elevation]')).toHaveAttribute('data-elevation', 'crane');
+  await expect(page.locator('[data-elevation-mark="pace"]')).toContainText('At your pace, about');
+  await expect(page.locator('[data-elevation-ghost]')).toBeVisible();
+  await expect(page.locator('[data-elevation-second]')).toContainText(
+    'from the usual ending, at your pace.',
+  );
+  await expect(
+    page.locator('[data-elevation-note]').filter({ hasText: 'Just a quick look at the map' }),
+  ).toBeVisible();
+});
+
+test('finished: a roof and a flag, the note of that day and the stars', async () => {
+  const page = await open(FINISHED);
+  await expect(page.locator('[data-elevation]')).toHaveAttribute('data-elevation', 'roof');
+  await expect(page.locator('[data-elevation-headline]')).toHaveText('Finished in 19 h 45.');
+  await expect(page.locator('[data-elevation-second]')).toHaveText(
+    '3 h 45 more than most people take.',
+  );
+  const finished = page.locator('[data-elevation-note]').filter({ hasText: 'Finished on' });
+  await expect(finished).toContainText('You gave it 3 of 5.');
+  await expect(finished).toContainText('“The last stretch dragged a little”');
+});
+
+test('no ending and hours written by hand: rebar only, a hatched base, no marks', async () => {
+  const page = await open(ENDLESS);
+  await expect(page.locator('[data-elevation]')).toHaveAttribute('data-elevation', 'rebar');
+  await expect(page.locator('[data-elevation-headline]')).toContainText(', and no roof.');
+  await expect(page.locator('[data-elevation-mark]')).toHaveCount(0);
+  await expect(page.locator('[data-elevation-base]')).toHaveCount(1);
+  await expect(page.locator('[data-elevation-note="hand"]')).toHaveText(
+    /386 h written down by hand/,
+  );
+  await expect(page.locator('[data-elevation-note="resting"]')).toContainText('Resting since');
+  await expect(page.locator('figcaption').first()).toContainText('One floor is 25 hours of play');
+});
+
+test('put down: rebar and the note of that moment', async () => {
+  const page = await open(DROPPED);
+  await expect(page.locator('[data-elevation]')).toHaveAttribute('data-elevation', 'rebar');
+  await expect(page.locator('[data-elevation-headline]')).toContainText('in, then put down.');
+  await expect(
+    page.locator('[data-elevation-note]').filter({ hasText: 'Put down on' }),
+  ).toContainText('Lost the thread after the flood level');
+});
+
+test('a game you have not played yet: its plot, no building', async () => {
+  const page = await open(UNPLAYED);
+  await expect(page.locator('[data-elevation]')).toHaveCount(0);
+  await expect(page.locator('[data-plot="outline"]')).toBeVisible();
+  await expect(page.locator('[data-elevation-headline]')).toHaveText('Not started yet.');
+});
+
+test('a Plan game with times: the outline at your pace and buildings of yours for scale', async () => {
+  const page = await open(PLANNED, true);
+  await expect(page.locator('[data-detail-kicker]')).toContainText('On your Plan since');
+  await expect(page.locator('[data-plot="outline"]')).toBeVisible();
+  await expect(page.locator('[data-elevation-headline]')).toHaveText('60 h for most people.');
+  await expect(page.locator('[data-elevation-mark="pace"]')).toContainText('At your pace, about');
+  await expect(page.locator('[data-plot-neighbour]').first()).toBeVisible({ timeout: 15_000 });
+  expect(await page.locator('[data-plot-neighbour]').count()).toBeLessThanOrEqual(4);
+  await expect(page.locator('[data-fact="plan"]')).toContainText('Pinned to Up next');
+  await expect(page.locator('[data-fact="achievements"]')).toHaveText(/88 to earn/);
+  await expect(page.locator('[data-fact="next"]')).toContainText('finished games');
+});
+
+test('a Plan game not out yet, and one nobody timed: just the plot and a sign', async () => {
+  let page = await open(UNRELEASED, true);
+  await expect(page.locator('[data-detail-kicker]')).toContainText('On your Plan, not out yet.');
+  await expect(page.locator('[data-plot-sign]')).toHaveText(/^Out on \d+ \w+ \d{4}$/);
+  await expect(page.locator('[data-elevation-second]')).toHaveText(/days to go\.$/);
+  page = await open(UNTIMED, true);
+  await expect(page.locator('[data-plot-sign]')).toHaveText('Not timed yet');
+  await expect(page.locator('[data-elevation-headline]')).toHaveText('On your Plan.');
+});
+
+test('every action of the header still works', async () => {
+  const page = await open(PLAYING);
+  await page.getByRole('button', { name: 'Change status' }).first().click();
+  await expect(page.getByRole('button', { name: 'Save status' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Save status' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Add spend' }).first().click();
+  await expect(page.getByLabel('Note', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  for (const name of [
+    'Change cover / hero',
+    'Open install folder',
+    'Refresh everything for this game',
+    'Delete game',
+  ])
+    await expect(page.getByRole('button', { name }).first()).toBeAttached();
+  await expect(page.getByRole('button', { name: 'Play' }).first()).toBeVisible();
+  for (const name of ['Overview', 'Sessions', 'Achievements', 'Saves', 'Notes'])
+    await expect(page.getByRole('tab', { name: new RegExp(`^${name}`) })).toBeVisible();
+
+  // Lo que era de las tarjetas sigue a mano bajo el pliegue.
+  await expect(page.getByRole('button', { name: 'Edit Steam App ID' })).toBeAttached();
+  await expect(page.getByRole('button', { name: 'Refresh times' })).toBeAttached();
+  await expect(page.getByRole('button', { name: 'Refresh ratings' })).toBeAttached();
+  await expect(page.getByText('Playthrough', { exact: true })).toBeAttached();
+  await expect(page.getByRole('button', { name: 'See in Journey' })).toBeAttached();
+
+  const plan = await open(PLANNED, true);
+  await expect(plan.getByRole('button', { name: 'Add to library' }).first()).toBeVisible();
+  await expect(plan.getByRole('button', { name: 'Up next' }).first()).toBeVisible();
+  await expect(plan.getByRole('button', { name: 'Notes' }).first()).toBeVisible();
+});

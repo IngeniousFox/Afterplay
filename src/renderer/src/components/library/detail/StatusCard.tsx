@@ -24,6 +24,10 @@ import { Tip } from '../../ui/tip';
 
 type StatusCardProps = {
   game: GameDetail;
+  // Dentro del popover «Change status» de la cabecera: sin título ni marco
+  // propio (el popover ya es la tarjeta). `onSaved` lo cierra tras guardar.
+  bare?: boolean;
+  onSaved?: () => void;
 };
 
 const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
@@ -39,7 +43,7 @@ const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
 // nuevo (append-only, SPEC 4.5) — nunca sobrescribe el anterior. Rediseño:
 // el estado actual manda visualmente (banner con el color del propio estado
 // y desde cuándo lo llevas) y el formulario de cambio queda por debajo.
-export const StatusCard = ({ game }: StatusCardProps): React.JSX.Element => {
+export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): React.JSX.Element => {
   const options = game.endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
   const [pending, setPending] = useState<PastStatusKey>(
@@ -99,16 +103,17 @@ export const StatusCard = ({ game }: StatusCardProps): React.JSX.Element => {
     // Chispas de fósforo (fx/sparks) saliendo del propio botón; con reduced
     // motion, un destello de luz que se funde.
     if (pending === 'beaten') celebrate('beaten', { origin: saveButtonRef.current });
+    onSaved?.();
   };
 
   return (
     <div>
-      <SectionLabel className="mb-3.25">Status</SectionLabel>
+      {!bare && <SectionLabel className="mb-3.25">Status</SectionLabel>}
       {/* Sin overflow-hidden en la card: recortaba el panel del dropdown de
           "change status" cuando se despliega hacia abajo saliéndose de ella.
           El redondeo del degradado se consigue redondeando el propio banner
           (rounded-t), no la card entera. */}
-      <div className="rounded-md border border-border bg-card">
+      <div className={bare ? '-m-2.5' : 'rounded-md border border-border bg-card'}>
         {/* Banner del estado actual: el color del propio estado como
             degradado de fondo, para que la respuesta a "¿cómo va este
             juego?" se lea antes de leer nada. rounded-t-[7px] = 8px (rounded-md) de la
