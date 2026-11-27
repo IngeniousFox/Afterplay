@@ -83,8 +83,9 @@ test.describe('Talk apagado', () => {
     await expect(
       window.getByRole('heading', { name: 'Which one are we talking about?' }),
     ).toBeVisible();
-    await expect(window.getByText('Nothing in it yet.')).toBeVisible();
-    await expect(window.getByText('No calls yet.')).toBeVisible();
+    // El cielo y el agua, vacíos: la pestaña lo dice y no hay línea de pronósticos.
+    await expect(window.locator('[data-look-up]')).toContainText('No notes yet');
+    await expect(window.locator('[data-calls-line]')).toHaveCount(0);
   });
 });
 
@@ -99,7 +100,7 @@ test.describe('una conversación', () => {
     // Lo mirado antes del texto; lo de después (el pronóstico, la nota) se
     // suma cuando el texto acaba de escribirse.
     await expect(answer.locator('[data-looked-at]')).toHaveText(
-      'Searched the library for "lantern", read the notebook, recorded a call on Invented Lantern and wrote a note.',
+      'Searched the library for "lantern", read its notes, recorded a call on Invented Lantern and wrote a note.',
     );
     // El veredicto: el juego en pequeño, un titular corto y la frase debajo.
     const verdict = answer.locator('[data-verdict]');
@@ -113,7 +114,7 @@ test.describe('una conversación', () => {
     ).toBeVisible();
     const slip = answer.locator('[data-note-slip]');
     await expect(slip).toContainText('Comes back to short evenings.');
-    await expect(slip).toContainText('New in the notebook');
+    await expect(slip).toContainText('A spark went up. New in the sky');
     // Ni nombres de herramientas ni JSON a la vista.
     await expect(answer).not.toContainText('search_library');
     await expect(answer).not.toContainText('{');
@@ -124,8 +125,8 @@ test.describe('una conversación', () => {
         name: /Will I finish Invented Lantern\?/,
       }),
     ).toBeVisible();
-    // Y el cuaderno ya tiene tres entradas (dos sembradas y la nueva).
-    await expect(window.getByRole('link', { name: 'Open the notebook, 3 entries' })).toBeVisible();
+    // Y el cielo ya tiene tres notas (dos sembradas y la nueva).
+    await expect(window.locator('[data-look-up]')).toContainText('3 notes');
   });
 
   test('el hilo y la caja de escribir son una columna, a 2000 y a 1000 px', async ({ talkApp }) => {
@@ -248,8 +249,10 @@ const rhythmTurn = async (
   await expect(window.locator('[data-answer][data-phase="settled"]')).toBeVisible({
     timeout: 30_000,
   });
-  // Lo que entra al final (las notas, una detrás de otra) tiene su momento.
-  await window.waitForTimeout(700);
+  // Lo que entra al final tiene su momento: los farolillos bajan al agua y las
+  // notas suben como chispas (la orilla); su línea sale cuando llegan.
+  await expect(window.locator('[data-answer][data-landed]')).toBeVisible({ timeout: 15_000 });
+  await window.waitForTimeout(300);
   return { window, samples: await stopRhythm(window) };
 };
 
@@ -500,23 +503,24 @@ test.describe('los pronósticos contra lo jugado', () => {
     const { window } = await talkApp(talkOptions({ wrongCall: true }));
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
 
-    // La regla lo resolvió al abrir: fallado, con la frase de lo jugado.
-    const call = window.locator('[data-resolution="wrong"]', {
-      hasText: 'You will sink weeks into it.',
-    });
-    await expect(call).toContainText('You dropped it after 2 h.');
-    await expect(window.locator('[data-call-counts]').first()).toContainText(/1\s*wrong/);
+    // La regla lo resolvió al abrir: su farolillo se apagó, cerca de esta
+    // orilla, con la frase de lo jugado; la línea del agua lo cuenta.
+    const lantern = window.locator('[data-water-lantern][data-state="out"]');
+    await expect(lantern).toHaveCount(1);
+    await expect(window.locator('[data-calls-line]')).toHaveText('Its calls: 1 went out');
+    await lantern.hover();
+    await expect(window.getByText('Went out. You dropped it after 2 h.')).toBeVisible();
+    await window.mouse.move(2, 2);
 
-    // La primera caja de la apertura, con su resguardo sellado «Wrong» grapado:
-    // cogerla la hace el juego de la charla sin enviar nada.
+    // La primera caja del corro, con su farolillo apagado colgado: cogerla la
+    // adelanta y la hace el juego de la charla, sin enviar nada.
     const box = window.locator('[data-follow-up]');
     await expect(window.locator('[data-starter]').first()).toHaveAttribute('data-follow-up');
     await expect(box).toContainText('It was wrong about Invented Ember. Tell it why?');
-    await expect(box.locator('[data-stamp="wrong"]')).toBeVisible();
+    await expect(window.locator(`[data-camp-box] [data-lantern="out"]`).first()).toBeVisible();
     await box.click();
-    await expect(
-      window.getByRole('heading', { name: 'Talking about Invented Ember' }),
-    ).toBeVisible();
+    await expect(box).toHaveAttribute('aria-pressed', 'true');
+    await expect(box).toContainText('Picked. Press again to put it back');
     const composer = window.getByRole('textbox', { name: 'Say something' });
     await expect(composer).toBeFocused();
     await expect(composer).toHaveValue('You were wrong about Invented Ember. ');
@@ -733,7 +737,7 @@ test.describe('el escritorio: las charlas', () => {
     let row = await openRowMenu(window, 'First talk');
     await window.getByRole('button', { name: 'Delete', exact: true }).click();
     const ask = row.getByRole('group', { name: 'Delete this talk?' });
-    await expect(ask).toContainText('What it learned stays in the notebook.');
+    await expect(ask).toContainText('What it learned stays in the sky.');
     await expect(ask.getByRole('button', { name: 'Keep' })).toBeFocused();
     await ask.getByRole('button', { name: 'Keep' }).click();
     await expect(rowOf(window, 'First talk').getByRole('link')).toBeVisible();
@@ -745,7 +749,7 @@ test.describe('el escritorio: las charlas', () => {
     await expect(row).toHaveCount(0);
     await expect(rowOf(window, 'First talk')).toHaveCount(0);
     await expect(rowOf(window, 'Second talk')).toHaveCount(1);
-    await expect(window.getByText('Open the notebook, 2 entries')).toBeVisible();
+    await expect(window.locator('[data-look-up]')).toContainText('2 notes');
 
     // La que está abierta, desde la cabecera: a una charla nueva.
     await window
@@ -807,18 +811,18 @@ test.describe('el escritorio: la apertura', () => {
     await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
     await expect(composer(window)).toBeFocused();
     await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'true');
-    await expect(
-      window.getByRole('heading', { name: 'Talking about Invented Kiln' }),
-    ).toBeVisible();
+    // La caja da un paso adelante y su dato lo dice.
+    await expect(boxes.nth(0)).toContainText('Picked. Press again to put it back');
     await window.waitForTimeout(400);
     await expect(window.locator('[data-answer]')).toHaveCount(0);
     await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
     await expect(window.locator('[data-talk-row]')).toHaveCount(0);
 
-    // Pulsar su huella la devuelve y quita su pregunta (no tocada).
-    await boxes.nth(0).locator('[data-box-footprint]').click();
+    // Pulsarla otra vez la devuelve y quita su pregunta (no tocada).
+    await boxes.nth(0).click();
     await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
     await expect(composer(window)).toHaveValue('');
+    await expect(boxes.nth(0)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
     await expect(
       window.getByRole('heading', { name: 'Which one are we talking about?' }),
     ).toBeVisible();
@@ -831,20 +835,25 @@ test.describe('el escritorio: la apertura', () => {
     await expect(composer(window)).toHaveValue('Will I like Invented Harbor?');
     await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
 
-    // Al mandar, la charla es de ese juego: su caja en la cabecera.
+    // Al mandar, la charla es de ese juego: su caja, de pie en la arena a la derecha.
     await composer(window).press('Enter');
     await answered(window);
-    await expect(
-      window.locator('[data-talk-header]').getByRole('link', { name: 'Open Invented Harbor' }),
-    ).toBeVisible();
+    const harbor = window
+      .locator('[data-camp]')
+      .getByRole('link', { name: 'Open Invented Harbor' });
+    await expect(harbor).toBeVisible();
     await expect(window.locator('[data-starter]')).toHaveCount(0);
+    // A la derecha de la charla, en la columna de las cajas.
+    const form = (await window.locator('form:has(#talk-composer)').boundingBox())!;
+    const harborBox = (await harbor.boundingBox())!;
+    expect(harborBox.x).toBeGreaterThan(form.x + form.width);
   });
 
   test('sin biblioteca: sin cajas, el titular de siempre', async ({ talkApp }) => {
     const { window } = await talkApp(talkOptions({ library: 'empty' }));
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
-    await expect(window.getByText('I keep a notebook of what I learn about you')).toBeVisible();
+    await expect(window.getByText('I keep notes on what I learn about you')).toBeVisible();
     await expect(window.locator('[data-starter]')).toHaveCount(0);
   });
 });
@@ -873,11 +882,20 @@ test.describe('el escritorio: una respuesta', () => {
       'href',
       /#\/games\//,
     );
-    // El resguardo: la carátula de pie, el titular, la frase y el sello abierto.
+    // El farolillo: la caja del juego con su luz, el titular, la frase y su estado.
     const stub = answer.locator('[data-verdict]');
-    await expect(stub.locator('[data-game-box]')).toHaveCount(1);
+    await expect(stub.locator('[data-lantern-game]')).toHaveCount(1);
+    await expect(stub.locator('[data-lantern="lit"]')).toHaveCount(1);
     await expect(stub.getByRole('heading', { name: "You'll like this one." })).toBeVisible();
-    await expect(stub.locator('[data-stamp="open"]')).toContainText('Open');
+    await expect(stub.locator('[data-lantern-state="open"]')).toHaveText(
+      'On the water since tonight. It reaches the city if it was right.',
+    );
+
+    // En la arena, a la derecha: las que miró (seis como mucho).
+    const camp = window.locator('[data-camp]');
+    const inCamp = await camp.locator('[data-camp-looked]').count();
+    expect(inCamp).toBeGreaterThan(0);
+    expect(inCamp).toBeLessThanOrEqual(6);
 
     // Guardada: la misma fila, quieta.
     await newTalk(window);
@@ -886,10 +904,11 @@ test.describe('el escritorio: una respuesta', () => {
       .click();
     const saved = window.locator('[data-answer]').last();
     await expect(saved.locator('[data-looked-game]')).toHaveCount(6);
-    await expect(saved.locator('[data-verdict] [data-game-box]')).toHaveCount(1);
+    await expect(saved.locator('[data-verdict] [data-lantern-game]')).toHaveCount(1);
+    await expect(camp.locator('[data-camp-looked]')).toHaveCount(inCamp);
   });
 
-  test('un resguardo sin carátula sigue compuesto; el carril no repite la nota nueva', async ({
+  test('un farolillo sin juego sigue compuesto; la nota nueva sube al cielo al acabar', async ({
     talkApp,
   }) => {
     const nowhere = [
@@ -912,31 +931,132 @@ test.describe('el escritorio: una respuesta', () => {
     const stub = window.locator('[data-answer] [data-verdict]');
     await expect(stub).toContainText('Its call on Invented Nowhere');
     await expect(stub.getByRole('heading', { name: 'Probably not for you.' })).toBeVisible();
-    await expect(stub.locator('[data-game-box]')).toHaveCount(0);
-    // La nota nueva va bajo el texto, no en el cuaderno de la derecha.
-    await expect(
-      window.locator('[data-answer] [data-note-slip]', { hasText: 'Long maps tire you.' }),
-    ).toBeVisible();
-    await expect(
-      window.getByRole('complementary', { name: 'Notebook and calls' }).locator('[data-note-slip]'),
-    ).toHaveCount(0);
+    // Sin juego en la biblioteca: un farolillo de papel con el título escrito.
+    await expect(stub.locator('[data-lantern-game]')).toHaveCount(0);
+    await expect(stub.locator('[data-lantern]')).toContainText('Invented Nowhere');
+    // La nota nueva sale bajo el texto cuando su chispa llega al cielo.
+    const line = window.locator('[data-answer] [data-note-slip]', {
+      hasText: 'Long maps tire you.',
+    });
+    await expect(line).toBeVisible();
+    await expect(line).toContainText('A spark went up. New in the sky');
+    const id = await line.getAttribute('data-note-slip');
+    await expect(line.getByRole('link', { name: 'See it in the sky' })).toHaveAttribute(
+      'href',
+      `#/talk/notebook#note-${id}`,
+    );
+    await expect(window.locator(`[data-star="${id}"]`)).toBeVisible();
   });
 });
 
-test.describe('el escritorio: los papeles', () => {
-  test('las notas que usó van metidas en el bloc, con sus acciones', async ({ talkApp }) => {
+test.describe('la orilla: una respuesta en la escena', () => {
+  test('las notas que usó: sus estrellas se encienden y quedan, calladas, bajo la respuesta', async ({
+    talkApp,
+  }) => {
     const { window } = await talkApp(
       talkOptions({ seedNotebook: true, script: { turns: [USED_TURN] } }),
     );
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await say(window, 'Would I enjoy going back to Invented Kiln?');
+    await expect(window.locator('[data-star][data-star-state="lit"]').first()).toBeVisible();
     await answered(window);
-    const pad = window.locator('[data-notebook-pad]');
-    await expect(pad.locator('[data-used-notes] [data-note-slip]')).toHaveCount(2);
-    await expect(pad.getByRole('button', { name: 'Not anymore' })).toHaveCount(2);
-    await expect(pad).toContainText('Confirmed today.');
-    await expect(pad.getByRole('link', { name: 'Open the notebook, 2 entries' })).toBeVisible();
+    const remembered = window.locator('[data-answer] [data-remembered]');
+    await expect(remembered).toContainText('It remembered');
+    await expect(remembered.locator('[data-remembered-note]')).toHaveCount(2);
     await expect(window.locator('[data-answer] [data-note-slip]')).toHaveCount(0);
+    await expect(window.locator('[data-look-up]')).toContainText('2 notes');
+  });
+
+  test('el farolillo y la estrella nuevos, solo al acabar, y en ese orden', async ({ talkApp }) => {
+    const turn = [
+      { wait: 900 },
+      { tool: 'search_library', input: { query: 'lantern' } },
+      { wait: 600 },
+      ...TALK_TURN.filter((step) => !('text' in step)),
+      {
+        text: 'You played it three evenings running and came back each time. '.repeat(3),
+        every: 40,
+      },
+    ];
+    const { window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [turn] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(window.locator('[data-water-lantern]')).toHaveCount(1);
+    await expect(window.locator('[data-calls-line]')).toHaveText('Its calls: 1 on the water');
+
+    // Lo que se ve en cada fotograma: la fase, y si el farolillo y la estrella nuevos ya están.
+    await window.evaluate(() => {
+      const store = globalThis as unknown as { __shore?: { samples: unknown[]; stop: boolean } };
+      const sampler = { samples: [] as unknown[], stop: false };
+      store.__shore = sampler;
+      const tick = (): void => {
+        const answer = [...document.querySelectorAll('[data-answer]')].at(-1);
+        sampler.samples.push({
+          phase: answer?.getAttribute('data-phase') ?? null,
+          stars: document.querySelectorAll('[data-star]:not([data-star-state="held"])').length,
+          lanterns: document.querySelectorAll('[data-water-lantern]:not(.invisible)').length,
+          line: document.querySelector('[data-calls-line]')?.textContent ?? '',
+          notes: document.querySelector('[data-notes-count]')?.textContent ?? '',
+          slips: answer?.querySelectorAll('[data-note-slip]').length ?? 0,
+        });
+        if (!sampler.stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await say(window, 'Will I finish Invented Lantern?');
+    await expect(window.locator('[data-answer][data-landed]')).toBeVisible({ timeout: 20_000 });
+    const samples = (await window.evaluate(() => {
+      const sampler = (globalThis as unknown as { __shore?: { samples: unknown[]; stop: boolean } })
+        .__shore!;
+      sampler.stop = true;
+      return sampler.samples;
+    })) as {
+      phase: string | null;
+      stars: number;
+      lanterns: number;
+      line: string;
+      notes: string;
+      slips: number;
+    }[];
+
+    // Mientras escribe, ni el farolillo nuevo en el agua ni la estrella nueva en el cielo.
+    for (const s of samples.filter((x) => x.phase === 'waiting' || x.phase === 'writing')) {
+      expect(s.lanterns).toBe(1);
+      expect(s.stars).toBe(2);
+      expect(s.line).toBe('Its calls: 1 on the water');
+      expect(s.notes).toBe('2 notes');
+    }
+    // Al acabar: primero el farolillo; luego la línea de la nota, y de ella la
+    // chispa a su estrella. Las cuentas cambian a la vez que llegan.
+    const lanternAt = samples.findIndex((s) => s.lanterns === 2);
+    const starAt = samples.findIndex((s) => s.stars === 3);
+    expect(lanternAt).toBeGreaterThan(0);
+    expect(starAt).toBeGreaterThan(lanternAt);
+    expect(samples[lanternAt]!.line).toBe('Its calls: 2 on the water');
+    expect(samples[starAt]!.notes).toBe('3 notes');
+    expect(samples[starAt - 1]!.notes).toBe('2 notes');
+    // La línea de la nota salió antes de que su estrella naciera.
+    expect(samples[starAt - 1]!.slips).toBe(1);
+    expect(samples.findIndex((s) => s.slips > 0)).toBeGreaterThanOrEqual(lanternAt);
+    // Y la charla, en «Other nights», con su luz de hoy.
+    await expect(
+      rowOf(window, 'Will I finish Invented Lantern?').locator('[data-row-light]'),
+    ).toHaveAttribute('data-row-light', 'bright');
+  });
+
+  test('la luz de una charla late mientras contesta y queda brillante hoy', async ({ talkApp }) => {
+    const slow = [{ text: 'Slowly, word by word. '.repeat(12), every: 80 }];
+    const { window } = await talkApp(talkOptions({ script: { turns: [slow] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Take your time');
+    const light = rowOf(window, 'Take your time').locator('[data-row-light]');
+    await expect(light).toHaveAttribute('data-row-light', 'pulse');
+    await answered(window);
+    await expect(light).toHaveAttribute('data-row-light', 'bright');
+    // La apertura ya no lleva línea callada bajo el titular.
+    await newTalk(window);
+    await expect(window.locator('[data-opening-head] p')).toHaveCount(0);
   });
 });
 

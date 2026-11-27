@@ -1,64 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TALK_TITLE_MAX } from '../../../../shared/companion';
 import { buttonSize, focusRing, liveButtonClass, secondaryButtonClass } from '../shell/controls';
-import { GameBox } from './GameBox';
 import { RenameField, TalkMenu } from './TalkMenu';
 
-// LA CABECERA DEL HILO (fase 4), pegada arriba con un fundido suave debajo y
-// sin borde: la caja del juego del que se habla (si lo hay), de pie y un poco
-// inclinada, que lleva a su ficha; y el título de la charla en la letra de los
-// titulares, que se renombra en su sitio (clic, o el lápiz). «Más»: Rename y
-// Delete, que aquí también pregunta antes.
-
-export const SUBJECT_BOX = 'w-16';
+// LA CABECERA DE UNA CHARLA (la orilla): el título en la letra de los
+// titulares, callado, que se renombra en su sitio (clic, o el lápiz). «Más»:
+// Rename y Delete, que aquí también pregunta antes. En una columna, delante,
+// el botón de «Other nights». La caja del juego está en el campamento.
 
 export const TalkHeader = ({
   title,
-  subject,
+  subjectTitle,
   onRename,
   onDelete,
-  subjectRef,
+  nightsButton,
 }: {
   /** Null: una charla nueva que aún no tiene título (solo el juego). */
   title: string | null;
-  subject: { gameId: string; title: string } | null;
+  /** El juego de la charla, para el título provisional. */
+  subjectTitle: string | null;
   onRename: ((title: string) => void) | null;
   onDelete: (() => void) | null;
-  /** La caja del juego, para el viaje de la caja de la apertura a su sitio. */
-  subjectRef?: React.Ref<HTMLSpanElement>;
+  /** «Other nights», en una columna. */
+  nightsButton?: React.ReactNode;
 }): React.JSX.Element | null => {
   const [mode, setMode] = useState<'idle' | 'rename' | 'ask'>('idle');
   const keepRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (mode === 'ask') keepRef.current?.focus();
   }, [mode]);
-  if (!title && !subject) return null;
-  const heading = title ?? `Talking about ${subject!.title}`;
+  const heading = title ?? (subjectTitle ? `Talking about ${subjectTitle}` : null);
   return (
-    <header data-talk-header className="flex flex-col gap-3">
-      <div className="flex items-center gap-4.5">
-        {subject && (
-          <Link
-            to={`/games/${subject.gameId}`}
-            aria-label={`Open ${subject.title}`}
-            className={cn('flex-none rounded-[3px]', focusRing)}
-          >
-            <span ref={subjectRef} data-subject-box={subject.gameId} className="block">
-              <GameBox
-                gameId={subject.gameId}
-                title={subject.title}
-                print="xs"
-                className={cn(
-                  SUBJECT_BOX,
-                  '-rotate-[2deg] shadow-[0_10px_14px_-6px_rgb(3_6_7/0.85)]',
-                )}
-              />
-            </span>
-          </Link>
-        )}
+    <header data-talk-header className="flex min-h-[50px] flex-col justify-center gap-3 pt-2">
+      <div className="flex items-center gap-3">
+        {nightsButton}
         <div className="group/title flex min-w-0 flex-1 items-center gap-1.5">
           {mode === 'rename' && onRename ? (
             <RenameField
@@ -78,12 +55,12 @@ export const TalkHeader = ({
                 className={cn(
                   // Callado: suele repetir el primer mensaje, que va justo debajo. Se
                   // aclara al pasar o con el foco en el lápiz (se puede renombrar).
-                  'm-0 min-w-0 font-display text-[23px] leading-[28px] font-bold text-balance text-soft [overflow-wrap:anywhere] transition-colors duration-150 ease-out group-focus-within/title:text-bone group-hover/title:text-bone',
+                  'm-0 min-w-0 font-display text-[23px] leading-[28px] font-bold text-balance text-bone/80 [overflow-wrap:anywhere] transition-colors duration-150 ease-out group-focus-within/title:text-bone group-hover/title:text-bone',
                   onRename && 'cursor-text',
                 )}
                 onClick={onRename ? () => setMode('rename') : undefined}
               >
-                {heading}
+                {heading ?? ''}
               </h1>
               {onRename && (
                 <button
@@ -103,7 +80,7 @@ export const TalkHeader = ({
         </div>
         {onRename && onDelete && mode !== 'rename' && (
           <TalkMenu
-            title={heading}
+            title={heading ?? 'this talk'}
             onRename={() => setMode('rename')}
             onDelete={() => setMode('ask')}
           />
@@ -117,7 +94,7 @@ export const TalkHeader = ({
         >
           <p className="m-0 min-w-0 flex-[1_1_260px] text-body text-bone">
             <span className="font-semibold">Delete this talk?</span> What it learned stays in the
-            notebook.
+            sky.
           </p>
           <div className="flex gap-2">
             <button

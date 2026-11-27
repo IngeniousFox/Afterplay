@@ -96,6 +96,76 @@ export const shelfExtra = (): SeedGame[] =>
     ],
   }));
 
+// Una ciudad entera al otro lado del agua (las capturas de la orilla): cuarenta
+// juegos inventados terminados a lo largo de diez años, cortos y largos.
+const CITY_WORDS = [
+  'Alder',
+  'Basalt',
+  'Cinder',
+  'Dune',
+  'Eddy',
+  'Fathom',
+  'Gale',
+  'Hollow',
+  'Isle',
+  'Juniper',
+  'Kestrel',
+  'Loom',
+  'Marrow',
+  'Nettle',
+  'Oxbow',
+  'Pumice',
+  'Quill',
+  'Rook',
+  'Shoal',
+  'Thistle',
+  'Umber',
+  'Vale',
+  'Wicker',
+  'Yarrow',
+  'Zephyr',
+  'Bramble',
+  'Copper',
+  'Drift',
+  'Ferrous',
+  'Gossamer',
+  'Hearth',
+  'Inlet',
+  'Jetty',
+  'Kelp',
+  'Lichen',
+  'Mire',
+  'Nimbus',
+  'Ochre',
+  'Pewter',
+  'Rime',
+] as const;
+const CITY_TITLES = CITY_WORDS.map((word) => `Invented ${word}`);
+
+export const cityExtra = (): SeedGame[] =>
+  CITY_TITLES.map((title, index) => {
+    const ago = 30 + ((index * 97) % 3_400);
+    const hours = [3, 6, 9, 14, 22, 35, 48, 11, 5, 70][index % 10] as number;
+    return {
+      title,
+      steamAppId: null,
+      releaseYear: 2010 + (index % 15),
+      genres: ['Adventure'],
+      hltb: { main: hours },
+      playthroughs: [
+        {
+          platform: 'PC',
+          origin: 'Purchased',
+          manualHours: hours,
+          events: [
+            { type: 'started', at: daysAgo(ago + 20), precision: 'day' },
+            { type: 'completed', at: daysAgo(ago), precision: 'day' },
+          ],
+        },
+      ],
+    };
+  });
+
 /** Los títulos con carátula de mentira en las capturas (e2e/covers.ts). */
 export const COVERED_TITLES = [
   'Invented Lantern',
@@ -103,6 +173,7 @@ export const COVERED_TITLES = [
   'Invented Harbor',
   'Invented Ember',
   ...SHELF_EXTRA_TITLES,
+  ...CITY_TITLES,
 ];
 
 // Un juego que se dejó DESPUÉS de un pronóstico de que gustaría (fase 4): al
@@ -292,8 +363,11 @@ export const talkOptions = (options: {
   seedNotebook?: boolean;
   /** Añade un juego dejado después de un pronóstico de que gustaría. */
   wrongCall?: boolean;
-  /** `empty`: sin biblioteca (la apertura sin cajas). `wide`: más juegos que mirar. */
-  library?: 'seed' | 'empty' | 'wide';
+  /**
+   * `empty`: sin biblioteca (la apertura sin cajas). `wide`: más juegos que
+   * mirar. `city`: además, una ciudad entera al otro lado del agua.
+   */
+  library?: 'seed' | 'empty' | 'wide' | 'city';
 }): SandboxOptions => {
   // El guion puede nombrar un juego por su título («{{game:Invented Lantern}}»):
   // los ids solo existen tras sembrar, así que se ponen entonces (el fichero se
@@ -306,7 +380,8 @@ export const talkOptions = (options: {
         : [
             ...talkSeed(),
             ...(options.wrongCall ? [wrongCallGame()] : []),
-            ...(options.library === 'wide' ? shelfExtra() : []),
+            ...(options.library === 'wide' || options.library === 'city' ? shelfExtra() : []),
+            ...(options.library === 'city' ? cityExtra() : []),
           ],
     config: {
       talk: {

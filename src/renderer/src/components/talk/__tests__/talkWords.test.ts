@@ -11,6 +11,7 @@ import { reduceLive } from '../useLiveTurns';
 import {
   ERROR_ACTION_LABELS,
   VERDICT_HEADLINES,
+  activityPhrase,
   callOutcome,
   errorCopy,
   longDay,
@@ -18,6 +19,7 @@ import {
   noteBefore,
   noteOrigin,
   relativeDay,
+  rewordSummary,
 } from '../words';
 
 // Lo puro de la interfaz del compañero: palabras, el markdown mínimo, qué
@@ -110,7 +112,13 @@ describe('palabras del compañero', () => {
         'Read the notebook',
         'Read the notebook',
       ]),
-      'Searched the library for "lantern", looked at Invented Lantern and read the notebook.',
+      // Lo que sabe de ti son sus notas, no «the notebook» (la orilla).
+      'Searched the library for "lantern", looked at Invented Lantern and read its notes.',
+    );
+    assert.equal(rewordSummary('Read the notebook'), 'Read its notes');
+    assert.equal(
+      activityPhrase({ engine: 'api-key', modelKnown: true, lastTool: 'Read the notebook' }),
+      'Reading its notes…',
     );
     assert.match(lookedAtLine(['A one', 'B two', 'C three'], 2) ?? '', /and 1 more thing\.$/);
     // Nunca nombres de herramientas.

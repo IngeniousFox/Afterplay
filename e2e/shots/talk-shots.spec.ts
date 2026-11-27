@@ -5,28 +5,29 @@ import { test, type Page } from '@playwright/test';
 import { giveCovers } from '../covers';
 import { launchAfterplay, type LaunchedApp } from '../fixtures';
 import type { SandboxOptions } from '../sandbox';
-import { COVERED_TITLES, RICH_TURN, TALK_TURN, USED_TURN, talkOptions } from '../talkFixture';
+import { COVERED_TITLES, RICH_TURN, TALK_TURN, talkOptions } from '../talkFixture';
 
-// CAPTURAS DEL COMPAÑERO TALK (fases 3 y 4, «el escritorio bajo la lámpara»).
-// No es un test: recorre la apertura con cajas y sin biblioteca, una charla de
-// un juego, una respuesta con su resguardo, las carátulas de lo que miró y una
-// nota nueva, un hilo largo, la búsqueda, una fila que pregunta antes de
-// borrarse, los papeles con y sin contenido y el cuaderno, a 1000, 1280, 1440
-// y 2000 px, con el motor con guion de e2e, datos inventados y carátulas de
-// mentira (e2e/covers.ts). Guarda los PNG FUERA del repo (por defecto, en la
-// carpeta temporal):
+// CAPTURAS DE TALK, «LA ORILLA». No es un test: recorre la
+// apertura con el arco (con un fallo, lo terminado, lo jugado y el Plan), la
+// apertura sin biblioteca, la que llega desde un juego, un turno pensando (las
+// cajas que entran a la luz y sus edificios encendidos), escribiendo (el
+// farolillo en la tarjeta) y asentado (el farolillo en el agua, la estrella
+// nueva y la línea de la nota), un hilo largo, la búsqueda y una fila que
+// pregunta antes de borrarse, a 1000, 1280, 1440 y 2000 px, con el motor con
+// guion de e2e, una ciudad inventada y carátulas de mentira (e2e/covers.ts).
+// Guarda los PNG FUERA del repo (por defecto, en la carpeta temporal):
 //
 //   npm run build
 //   $env:TALK_SHOTS_DIR='<carpeta>'; npx playwright test -c playwright.shots.config.ts talk-shots
 //
-// TALK_SHOTS_SIZES='1440,2000' y TALK_SHOTS_SCENES='opening,verdict' acotan la vuelta.
+// TALK_SHOTS_SIZES='1440,2000' y TALK_SHOTS_SCENES='opening,turn' acotan la vuelta.
 
 const OUT = process.env.TALK_SHOTS_DIR ?? join(tmpdir(), 'afterplay-talk-shots');
 const ALL_SIZES = [
   { name: '2000', width: 2000, height: 1100 },
   { name: '1440', width: 1440, height: 980 },
-  { name: '1280', width: 1280, height: 900 },
-  { name: '1000', width: 1000, height: 900 },
+  { name: '1280', width: 1280, height: 800 },
+  { name: '1000', width: 1000, height: 760 },
 ] as const;
 const onlySizes = process.env.TALK_SHOTS_SIZES?.split(',');
 const SIZES = ALL_SIZES.filter((size) => !onlySizes || onlySizes.includes(size.name));
@@ -52,10 +53,9 @@ const resize = async (launched: LaunchedApp, width: number, height: number): Pro
   await launched.window.waitForTimeout(300);
 };
 
-const shot = async (page: Page, name: string): Promise<void> => {
-  // Nada a medio entrar: las cajas, los papeles y las carátulas ya quietos.
+const shot = async (page: Page, name: string, settle = 700): Promise<void> => {
   await page.mouse.move(2, 2);
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(settle);
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 };
 
@@ -65,8 +65,20 @@ const say = async (page: Page, text: string): Promise<void> => {
   await box.press('Enter');
 };
 
-const settled = (page: Page): Promise<void> =>
-  page.locator('[data-answer][data-phase="settled"]').last().waitFor({ timeout: 30_000 });
+/** La ÚLTIMA respuesta ya tiene todo en su sitio (farolillos en el agua, notas en el cielo). */
+const landed = async (page: Page): Promise<void> => {
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('[data-answer]')].at(-1)?.hasAttribute('data-landed'),
+    undefined,
+    { timeout: 40_000 },
+  );
+};
+
+/** La ciudad del panorama ya pintada (llega cuando el renderer está ocioso). */
+const cityDrawn = async (page: Page): Promise<void> => {
+  await page.locator('[data-talk-city]').first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1_400);
+};
 
 /** Abre la app con carátulas para los juegos que haya. */
 const open = async (options: SandboxOptions, covered = true): Promise<LaunchedApp> => {
@@ -83,22 +95,62 @@ const close = async (launched: LaunchedApp): Promise<void> => {
   launched.sandbox.cleanup();
 };
 
+/** Un turno con pausas: piensa un rato mirando juegos, apunta un pronóstico y una nota, y escribe. */
+const SLOW_TURN = [
+  { model: 'claude-opus-5-5' },
+  { wait: 500 },
+  { tool: 'search_library', input: { query: 'invented' } },
+  { wait: 400 },
+  { tool: 'finished_games', input: { from: '2000-01-01', to: '2099-12-31' } },
+  { wait: 400 },
+  { tool: 'list_notes', input: {} },
+  { wait: 2_600 },
+  {
+    tool: 'record_call',
+    input: {
+      gameId: '{{game:Invented Harbor}}',
+      stance: 'will_like',
+      statement: 'You will finish it in chapters, a few evenings at a time.',
+    },
+  },
+  {
+    tool: 'add_note',
+    input: {
+      section: 'pulls_you_in',
+      text: 'Long games work when they come in chapters.',
+      origin: 'talk',
+    },
+  },
+  { wait: 300 },
+  {
+    text: 'Eleven of your finished games went past twenty hours, so this is a real ask. But look at which ones: the long ones you finished were told in chapters, and each chapter ended cleanly.\n\nInvented Harbor is long in that same way. It is eight short stories that share a map. That is the shape you keep coming back to.\n\nSo yes, I think you will like it, and you will finish it in pieces. I have set that call on the water, and I wrote down what I learned about you and long games.',
+    chunk: 6,
+    every: 45,
+  },
+];
+
 test('Talk: capturas', async () => {
-  test.setTimeout(1_200_000);
+  test.setTimeout(1_800_000);
   mkdirSync(OUT, { recursive: true });
 
   for (const size of SIZES) {
-    // La apertura con cajas: un pronóstico fallado, lo terminado, lo jugado, el Plan.
+    // La apertura con el arco: un pronóstico fallado, lo terminado, lo jugado, el Plan.
     if (scene('opening')) {
       const opening = await open(
-        talkOptions({ seedNotebook: true, wrongCall: true, script: { turns: [RICH_TURN] } }),
+        talkOptions({
+          seedNotebook: true,
+          wrongCall: true,
+          library: 'city',
+          script: { turns: [RICH_TURN] },
+        }),
       );
       try {
         await resize(opening, size.width, size.height);
         await go(opening.window, '/talk');
         await opening.window.locator('[data-starter]').first().waitFor();
+        await cityDrawn(opening.window);
         await shot(opening.window, `talk-opening-${size.name}`);
-        // Coger una caja: viaja junto al titular y su pregunta cae en la caja de escribir.
+        // Coger una caja: da un paso adelante y su pregunta cae en la caja de escribir.
         await opening.window.locator('[data-starter^="playing:"]').click();
         await shot(opening.window, `talk-opening-picked-${size.name}`);
       } finally {
@@ -106,7 +158,7 @@ test('Talk: capturas', async () => {
       }
     }
 
-    // Sin biblioteca: sin cajas, el titular de siempre y su explicación; papeles vacíos.
+    // Sin biblioteca: sin arco, el titular de siempre y su explicación.
     if (scene('empty')) {
       const empty = await open(talkOptions({ library: 'empty' }), false);
       try {
@@ -119,36 +171,62 @@ test('Talk: capturas', async () => {
       }
     }
 
-    // Una respuesta entera: resguardo, carátulas de lo que miró, nota nueva y papeles.
-    if (scene('verdict') || scene('search') || scene('delete') || scene('game')) {
+    // Un turno entero: pensando, escribiendo y asentado.
+    if (scene('turn') || scene('game') || scene('search') || scene('delete')) {
       const full = await open(
         talkOptions({
           seedNotebook: true,
-          library: 'wide',
-          script: { turns: [RICH_TURN, TALK_TURN, TALK_TURN] },
+          library: 'city',
+          script: { turns: [SLOW_TURN, TALK_TURN, TALK_TURN] },
         }),
       );
       try {
         await resize(full, size.width, size.height);
         await go(full.window, '/talk');
-        await say(full.window, 'Will I finish Invented Lantern this time?');
-        await settled(full.window);
-        await shot(full.window, `talk-verdict-${size.name}`);
+        await full.window.locator('[data-starter]').first().waitFor();
+        await cityDrawn(full.window);
+        await full.window.locator('[data-starter^="plan:"]').click();
+        await full.window.getByRole('textbox', { name: 'Say something' }).press('Enter');
+        // Pensando: las cajas que mira entran a la luz y sus edificios se encienden.
+        // (En una columna las cajas no se ven al hablar: basta con lo que miró en el hilo.)
+        await full.window
+          .locator(size.width >= 1100 ? '[data-camp-looked]' : '[data-answer] [data-looked-game]')
+          .nth(3)
+          .waitFor({ timeout: 20_000 });
+        await shot(full.window, `talk-thinking-${size.name}`, 350);
+        // Escribiendo: el farolillo en la tarjeta, encendido, y el texto saliendo caliente.
+        await full.window
+          .locator('[data-answer] [data-lantern="lit"]')
+          .waitFor({ timeout: 20_000 });
+        await full.window.waitForTimeout(1_200);
+        await full.window.mouse.move(2, 2);
+        await full.window.screenshot({ path: join(OUT, `talk-writing-${size.name}.png`) });
+        // Asentado: el farolillo en el agua, la estrella nueva y la línea de la nota.
+        await landed(full.window);
+        await shot(full.window, `talk-settled-${size.name}`, 1_600);
 
-        // Una charla de un juego: desde su ficha, la caja grande junto al titular.
+        // Una charla de un juego: desde su ficha, esa caja sola, ya elegida.
         const gameId = full.sandbox.gameIds.get('Invented Kiln');
         await go(full.window, `/talk?game=${gameId}`);
         await full.window.getByRole('heading', { name: 'Talk about Invented Kiln' }).waitFor();
         await shot(full.window, `talk-game-opening-${size.name}`);
         await say(full.window, 'Would I play Invented Kiln again?');
-        await settled(full.window);
-        await shot(full.window, `talk-game-${size.name}`);
+        await landed(full.window);
+        await shot(full.window, `talk-game-${size.name}`, 1_200);
 
         // Buscar: un título y un mensaje.
-        await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('evenings');
-        await full.window.locator('[data-search-result]').first().waitFor();
-        await shot(full.window, `talk-search-${size.name}`);
-        await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('');
+        if (size.width >= 1100) {
+          await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('evenings');
+          await full.window.locator('[data-search-result]').first().waitFor();
+          await shot(full.window, `talk-search-${size.name}`);
+          await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('');
+        } else {
+          await full.window.getByRole('button', { name: 'Other nights' }).first().click();
+          await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('evenings');
+          await full.window.locator('[data-search-result]').first().waitFor();
+          await shot(full.window, `talk-search-${size.name}`);
+          await full.window.getByRole('searchbox', { name: 'Search your talks' }).fill('');
+        }
 
         // Una fila que pregunta antes de borrarse.
         const row = full.window.locator('[data-talk-row]').last();
@@ -158,63 +236,19 @@ test('Talk: capturas', async () => {
         await row.getByRole('button', { name: 'Keep' }).waitFor();
         await shot(full.window, `talk-delete-ask-${size.name}`);
         await row.getByRole('button', { name: 'Keep' }).click();
-
-        // El cuaderno (comparte los resguardos con el carril).
-        await go(full.window, '/talk/notebook');
-        await full.window.getByRole('heading', { name: 'What it knows about you' }).waitFor();
-        await shot(full.window, `notebook-${size.name}`);
       } finally {
         await close(full);
       }
     }
 
-    // Una respuesta que usó notas que ya estaban: metidas en el bloc, a la derecha.
-    if (scene('used')) {
-      const used = await open(
-        talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [USED_TURN] } }),
-      );
-      try {
-        await resize(used, size.width, size.height);
-        await go(used.window, '/talk');
-        await say(used.window, 'Would I enjoy going back to Invented Kiln?');
-        await settled(used.window);
-        await used.window.locator('[data-used-notes] [data-note-slip]').first().waitFor();
-        await shot(used.window, `talk-used-notes-${size.name}`);
-      } finally {
-        await close(used);
-      }
-    }
-
-    // A media respuesta, con «Stop»: las carátulas ya fuera y el texto escribiéndose.
-    if (scene('stop')) {
-      const slowText = [
-        ...RICH_TURN.filter((step) => !('text' in step)),
-        {
-          text: 'You played it three evenings running and came back each time. '.repeat(6),
-          chunk: 4,
-          every: 90,
-        },
-      ];
-      const stop = await open(
-        talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [slowText] } }),
-      );
-      try {
-        await resize(stop, size.width, size.height);
-        await go(stop.window, '/talk');
-        await say(stop.window, 'Will I finish Invented Lantern this time?');
-        await stop.window.locator('[data-answer] [data-answer-text]').waitFor({ timeout: 20_000 });
-        await stop.window.waitForTimeout(900);
-        await stop.window.mouse.move(2, 2);
-        await stop.window.screenshot({ path: join(OUT, `talk-stop-${size.name}.png`) });
-      } finally {
-        await close(stop);
-      }
-    }
-
-    // Un hilo largo, de varios días no (el reloj es el de hoy), con varias respuestas.
+    // Un hilo largo, con varias respuestas.
     if (scene('long')) {
       const long = await open(
-        talkOptions({ seedNotebook: true, script: { turns: [TALK_TURN, TALK_TURN, TALK_TURN] } }),
+        talkOptions({
+          seedNotebook: true,
+          library: 'city',
+          script: { turns: [TALK_TURN, TALK_TURN, TALK_TURN] },
+        }),
       );
       try {
         await resize(long, size.width, size.height);
@@ -224,31 +258,17 @@ test('Talk: capturas', async () => {
           'And Invented Kiln, would I play it again?',
           'What about something short for Sunday?',
         ];
-        for (const [index, text] of questions.entries()) {
+        for (const text of questions) {
           await say(long.window, text);
-          await long.window.locator('[data-answer] [data-verdict]').nth(index).waitFor();
-          await settled(long.window);
+          await landed(long.window);
           await long.window.getByRole('button', { name: 'Send' }).waitFor();
         }
         await long.window
           .getByRole('textbox', { name: 'Say something' })
           .fill('A longer message\nthat runs\nover several\nlines in the box\nbefore it is sent');
-        await shot(long.window, `talk-long-${size.name}`);
+        await shot(long.window, `talk-long-${size.name}`, 1_000);
       } finally {
         await close(long);
-      }
-    }
-
-    // Un pronóstico que lo jugado dio por fallado: el cuaderno con el sello.
-    if (scene('notebook')) {
-      const checked = await open(talkOptions({ seedNotebook: true, wrongCall: true }));
-      try {
-        await resize(checked, size.width, size.height);
-        await go(checked.window, '/talk/notebook');
-        await checked.window.locator('[data-resolution="wrong"]').first().waitFor();
-        await shot(checked.window, `notebook-checked-${size.name}`);
-      } finally {
-        await close(checked);
       }
     }
   }

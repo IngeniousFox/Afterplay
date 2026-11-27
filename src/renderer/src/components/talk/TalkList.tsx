@@ -19,24 +19,45 @@ import {
 import { isRefusal, useTalkSearch } from '../../hooks/talk';
 import { groupTalks, markRanges, type MarkedPiece } from './desk';
 import { GameBox } from './GameBox';
+import { rowLightOf, type RowLight } from './shore/rowLight';
 import { RenameField, TalkMenu } from './TalkMenu';
 
-// LAS CHARLAS, A LA IZQUIERDA, FUERA DE LA LUZ (fase 4). Arriba «New talk» y
-// el buscador; debajo, las charlas por tiempo (Today, Yesterday, This week y
-// los meses). Una charla de un juego lleva su carátula diminuta. La que está
-// contestando respira; la que acabó mientras mirabas otra deja un punto fijo
-// hasta que la abres. Cada fila se renombra en su sitio y, al borrarla, la
-// propia fila pregunta y luego se recoge.
+// OTRAS NOCHES (Talk «la orilla»): las charlas, a la izquierda, en la arena.
+// Arriba «New talk» y el buscador; debajo, las charlas por tiempo (Today,
+// Yesterday, This week y los meses). Cada fila lleva una luz pequeña que se
+// apaga con el tiempo (rowLight.ts): la que contesta late; la que acabó
+// mientras mirabas otra se queda brillante hasta que la abres. Una charla de
+// un juego lleva su carátula diminuta. Cada fila se renombra en su sitio y, al
+// borrarla, la propia fila pregunta y luego se recoge.
 
-/** El punto de fósforo: el de la lámpara, en pequeño. */
-export const PhosphorDot = ({ breathing }: { breathing: boolean }): React.JSX.Element => (
+const LIGHT_CLASS: Record<RowLight, string> = {
+  pulse:
+    'bg-[#ffe2a8] shadow-[0_0_12px_4px_rgb(255_179_71/0.9)] motion-safe:animate-[pulse-soft_1.3s_var(--ease-in-out)_infinite]',
+  bright: 'bg-phosphor shadow-[0_0_10px_3px_rgb(255_179_71/0.7)]',
+  orange: 'bg-[#ff8a3a] shadow-[0_0_8px_2px_rgb(255_130_50/0.65)]',
+  dull: 'bg-[#a8452a] shadow-[0_0_5px_1px_rgb(200_80_40/0.5)]',
+  grey: 'bg-[#4a4f50]',
+};
+
+/** La luz de una charla: lo cerca que está. */
+const RowLightDot = ({
+  light,
+  answering,
+  unread,
+}: {
+  light: RowLight;
+  answering: boolean;
+  unread: boolean;
+}): React.JSX.Element => (
   <span
-    aria-hidden
-    className={cn(
-      'inline-block size-2 flex-none rounded-full bg-phosphor shadow-[0_0_8px_rgb(255_179_71/0.7)]',
-      breathing && 'motion-safe:animate-[pulse-soft_1.6s_var(--ease-in-out)_infinite]',
-    )}
-  />
+    data-row-light={light}
+    data-talk-answering={answering || undefined}
+    data-talk-unread={(!answering && unread) || undefined}
+    className={cn('mt-[6px] block size-[9px] flex-none rounded-full', LIGHT_CLASS[light])}
+  >
+    {answering && <span className="sr-only">Answering</span>}
+    {!answering && unread && <span className="sr-only">New answer</span>}
+  </span>
 );
 
 const Marked = ({ pieces }: { pieces: MarkedPiece[] }): React.JSX.Element => (
@@ -129,6 +150,7 @@ const Row = ({
   answering,
   unread,
   leaving,
+  now,
   onRename,
   onDelete,
 }: {
@@ -136,6 +158,7 @@ const Row = ({
   answering: boolean;
   unread: boolean;
   leaving: boolean;
+  now: Date;
   onRename: (title: string) => void;
   onDelete: () => void;
 }): React.JSX.Element => {
@@ -162,7 +185,7 @@ const Row = ({
           >
             <p className="m-0 text-body text-bone">
               <span className="font-semibold">Delete this talk?</span> What it learned stays in the
-              notebook.
+              sky.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -201,39 +224,30 @@ const Row = ({
             <NavLink
               to={`/talk/${talk.id}`}
               className={cn(
-                'flex items-start gap-3 rounded-md py-2.5 pr-11 pl-3 text-soft transition-colors duration-150 ease-out hover:bg-bone/5 hover:text-bone',
-                'aria-[current=page]:bg-phosphor/8 aria-[current=page]:text-bone',
+                'flex items-start gap-2.5 rounded-[10px] py-2.5 pr-11 pl-2.5 text-[14.5px] leading-[20px] text-bone/88 transition-colors duration-150 ease-out hover:bg-bone/5 hover:text-bone',
+                'aria-[current=page]:bg-phosphor/9 aria-[current=page]:text-bone',
                 focusRingInset,
               )}
             >
+              <RowLightDot
+                light={rowLightOf({
+                  lastActivityAt: talk.lastActivityAt,
+                  now,
+                  answering,
+                  unread,
+                })}
+                answering={answering}
+                unread={unread}
+              />
               {talk.gameId && (
                 <GameBox
                   gameId={talk.gameId}
                   title={talk.title}
                   print="xs"
-                  className="mt-0.5 w-6 -rotate-2 shadow-[0_3px_5px_rgb(0_0_0/0.5)]"
+                  className="-mt-0.5 w-5 rounded-[2px] shadow-[0_1px_3px_rgb(0_0_0/0.6)]"
                 />
               )}
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-body font-semibold [overflow-wrap:anywhere]">
-                  {talk.title}
-                </span>
-                {answering && (
-                  <span
-                    data-talk-answering
-                    className="flex items-center gap-2 text-micro text-phosphor"
-                  >
-                    <PhosphorDot breathing />
-                    answering
-                  </span>
-                )}
-              </span>
-              {!answering && unread && (
-                <span data-talk-unread className="mt-1.5 flex items-center">
-                  <span className="sr-only">New answer</span>
-                  <PhosphorDot breathing={false} />
-                </span>
-              )}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{talk.title}</span>
             </NavLink>
             <TalkMenu
               title={talk.title}
@@ -389,6 +403,7 @@ export const TalkList = ({
                     answering={answeringIds.has(talk.id)}
                     unread={unreadIds.has(talk.id)}
                     leaving={leavingIds.has(talk.id) && !reduced}
+                    now={now}
                     onRename={(title) => onRename(talk.id, title)}
                     onDelete={() => onDelete(talk)}
                   />

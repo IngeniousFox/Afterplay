@@ -54,6 +54,13 @@ export function noteOrigin(note: NotebookNote, now: Date = new Date()): string {
   }
 }
 
+/** Los días sin cambiar ni confirmarse tras los que una nota pregunta si sigue valiendo. */
+export const NOTE_STALE_DAYS = 30;
+
+/** Lleva más de NOTE_STALE_DAYS sin cambiar ni confirmarse: se pregunta «Still true?». */
+export const noteIsStale = (note: NotebookNote, now: Date = new Date()): boolean =>
+  now.getTime() - (note.confirmedAt ?? note.updatedAt).getTime() > NOTE_STALE_DAYS * DAY_MS;
+
 /** «Before 9 November this said …»: la línea de la nota reescrita (sin las comillas). */
 export function noteBefore(note: NotebookNote, now: Date = new Date()): string | null {
   if (!note.previousText || !note.replacedAt) return null;
@@ -109,8 +116,15 @@ const lowerFirst = (text: string): string =>
  * Lo que miró en una respuesta, en una frase: «Searched the library for
  * "x", looked at A and read the notebook.» Sin repetir y con tope.
  */
+/**
+ * Un resumen de herramienta (lo escribe el main) con las palabras de la
+ * orilla: lo que sabe de ti son «its notes», no «the notebook».
+ */
+export const rewordSummary = (summary: string): string =>
+  summary.replace(/\bthe notebook\b/g, 'its notes').replace(/\bThe notebook\b/g, 'Its notes');
+
 const joinSummaries = (summaries: readonly string[], max: number): string | null => {
-  const unique = [...new Set(summaries.filter((s) => s.trim() !== ''))];
+  const unique = [...new Set(summaries.filter((s) => s.trim() !== '').map(rewordSummary))];
   if (unique.length === 0) return null;
   const shown = unique.slice(0, max);
   const rest = unique.length - shown.length;
@@ -165,7 +179,7 @@ export type ActivityState = {
  */
 export function activityPhrase(state: ActivityState): string {
   if (state.lastTool) {
-    const tool = state.lastTool.replace(/ \(failed\)$/, '');
+    const tool = rewordSummary(state.lastTool.replace(/ \(failed\)$/, ''));
     if (/^(Wrote|Rewrote) a note$/.test(tool)) return 'Writing a note…';
     if (/^Recorded a call\b/.test(tool)) return 'Writing down its call…';
     return `${presentTense(tool)}…`;

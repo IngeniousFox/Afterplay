@@ -90,7 +90,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
         <SettingsRow
           labelId="settings-talk-enabled"
           label="Talk about games with Claude"
-          description="Adds a Talk tab where Claude looks things up in your library before it answers and keeps a notebook about you. Nothing leaves this PC until you send a message; then that message, the notebook and the parts of your library it looks up go to Anthropic, through your own API key or the Claude Code you signed in to on this PC."
+          description="Adds a Talk tab where Claude looks things up in your library before it answers and keeps notes about you. Nothing leaves this PC until you send a message; then that message, its notes and the parts of your library it looks up go to Anthropic, through your own API key or the Claude Code you signed in to on this PC."
           control={
             <Switch
               checked={enabled}
@@ -100,7 +100,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
           }
         />
         <div className="border-t border-line px-5 py-3.5 text-small text-dust">
-          Talks stay on this PC. The notebook and its calls sync to your other PCs, like the rest of
+          Talks stay on this PC. Its notes and its calls sync to your other PCs, like the rest of
           your library.
         </div>
       </SettingsCard>
@@ -108,7 +108,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
       {enabled && (
         <SettingsCard
           title="Which Claude does the talking"
-          description="Same notebook either way."
+          description="Same notes either way."
           action={
             <button
               type="button"

@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import type { GameId } from '../../../../shared/entityIds';
-import { useGame } from '../../hooks/games';
-import { useImageSrc } from '../../hooks/useImageSrc';
+import { useCoverSrc } from './useCoverSrc';
 
 // UNA CAJA DE JUEGO SOBRE EL ESCRITORIO DE TALK (fase 4). El mismo lenguaje que
 // las cajas de la estantería de Home: canto oscuro a la izquierda, brillo en
@@ -15,12 +13,6 @@ const caseClass = cn(
   'shadow-[inset_0_0_0_1px_rgb(233_228_216/0.14),inset_5px_0_0_rgb(0_0_0/0.3),inset_6px_0_0_rgb(255_255_255/0.06)]',
   'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(112deg,rgb(255_255_255/0.16),transparent_28%,transparent_68%,rgb(0_0_0/0.3))]',
 );
-
-/** La carátula de un juego de la biblioteca (o del Plan), por su id. */
-const useCoverSrc = (gameId: string | null): string | null => {
-  const { data } = useGame((gameId as GameId | null) ?? null);
-  return useImageSrc(data?.coverUrl ?? null, 'covers');
-};
 
 /**
  * La caja: `className` le da el ancho (el alto sale de la proporción 3:4) y la
