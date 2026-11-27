@@ -190,6 +190,23 @@ function toEntry(
  * despliega de los catálogos de esos logros.
  */
 export function getSessionUnlocks(ctx: QueryContext): SessionUnlock<string>[] {
+  return readSessionUnlocks(ctx).map((unlock) => ({
+    sessionId: unlock.sessionId,
+    achievementId: unlock.achievementId,
+    displayName: unlock.displayName,
+    iconUrl: unlock.iconUrl,
+    globalPercent: unlock.globalPercent,
+  }));
+}
+
+/**
+ * Lo mismo que `getSessionUnlocks`, con el instante del desbloqueo ganador: la
+ * fachada de Sesiones enciende cada logro en el minuto en que cayó
+ * (`getSessionLights`). Solo cuelgan de una sesión los de fecha fiable.
+ */
+export function readSessionUnlocks(
+  ctx: QueryContext,
+): (SessionUnlock<string> & { unlockedAt: Date })[] {
   // 1. Qué logros tienen ALGUNA fila con sesión: entra por el índice de
   //    `sessionId`, sin recorrer la tabla (lo pide el HUD en plena partida).
   const withSession = ctx.db
@@ -265,7 +282,7 @@ export function getSessionUnlocks(ctx: QueryContext): SessionUnlock<string>[] {
     }
   }
 
-  const result: SessionUnlock<string>[] = [];
+  const result: (SessionUnlock<string> & { unlockedAt: Date })[] = [];
   for (const winner of winners) {
     // Sin logro en el catálogo no hay nombre ni icono que pintar (la 1.x
     // unía con `achievements` y ese caso no podía darse).
@@ -277,6 +294,7 @@ export function getSessionUnlocks(ctx: QueryContext): SessionUnlock<string>[] {
       displayName: item.displayName,
       iconUrl: item.iconUrl,
       globalPercent: item.globalPercent,
+      unlockedAt: winner.unlockedAt,
     });
   }
   return result;

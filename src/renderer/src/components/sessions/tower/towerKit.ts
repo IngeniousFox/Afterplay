@@ -1,0 +1,99 @@
+import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
+import { cn } from '@/lib/utils';
+import type { Moment } from '../../../../../shared/memory/moments';
+import { humanizeSpan } from '../../../lib/dateMath';
+import { focusRing } from '../../shell/controls';
+
+// LO QUE COMPARTEN LAS PIEZAS DEL EDIFICIO y no es un componente: los
+// materiales, las columnas, el tooltip de las luces, las flechas entre pisos,
+// el botón pequeño y cómo se dice lo especial de una sesión.
+
+/** Los materiales del edificio, como variables en su raíz. */
+export const towerVars = {
+  '--wall': '#1e282e',
+  '--wall-hi': '#27333a',
+  '--wall-lo': '#172024',
+  '--slab': '#232e34',
+  '--ledge': '#36444d',
+  '--glass': '#070b0f',
+  '--mast': '#3a474e',
+} as React.CSSProperties;
+
+/** Las columnas del edificio: la fecha, el cristal y el total del día. */
+export const towerGridClass =
+  'grid grid-cols-[var(--lw)_minmax(0,1fr)_var(--rw)] [--lw:62px] [--rw:96px] min-[1700px]:[--lw:70px] min-[1700px]:[--rw:110px]';
+
+export type LightTipPayload = { title: string; detail: string };
+
+/** Un solo tooltip para todas las luces (cada luz es un disparador con su texto). */
+export const lightTipHandle = TooltipPrimitive.createHandle<LightTipPayload>();
+
+// ── Ir de piso en piso con el teclado ───────────────────────────────────────
+
+/**
+ * Las flechas dentro de un edificio: arriba y abajo cambian de piso (y lo
+ * eligen), derecha entra en sus luces y las recorre, izquierda vuelve atrás;
+ * desde una luz, arriba, abajo o Escape vuelven a su piso.
+ */
+export const onTowerKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
+  const target = event.target as HTMLElement;
+  const container = event.currentTarget;
+  const row = target.closest<HTMLElement>('[data-floor]');
+  if (!row) return;
+  const floorButton = row.querySelector<HTMLButtonElement>('[data-floor-button]');
+  const lights = [...row.querySelectorAll<HTMLElement>('[data-hand],[data-light]')];
+  const isFloor = target.hasAttribute('data-floor-button');
+  const move = (element: HTMLElement | null | undefined): void => {
+    if (!element) return;
+    event.preventDefault();
+    element.focus();
+  };
+  if (isFloor && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    const all = [...container.querySelectorAll<HTMLButtonElement>('[data-floor-button]')];
+    const next =
+      all[all.indexOf(target as HTMLButtonElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next) {
+      move(next);
+      next.click();
+      next.scrollIntoView({ block: 'nearest' });
+    }
+    return;
+  }
+  if (isFloor && event.key === 'ArrowRight') {
+    move(lights[0]);
+    return;
+  }
+  if (!isFloor) {
+    const index = lights.indexOf(target);
+    if (event.key === 'ArrowRight') move(lights[index + 1]);
+    else if (event.key === 'ArrowLeft') move(index > 0 ? lights[index - 1] : floorButton);
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Escape') {
+      move(floorButton);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      floorButton?.click();
+    }
+  }
+};
+
+export const miniButtonClass = cn(
+  'inline-flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-sm border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-[13px] font-medium whitespace-nowrap text-bone',
+  'transition-[border-color,color] duration-150 hover:border-phosphor',
+  focusRing,
+);
+
+/** Lo que tuvo de especial una sesión, en una frase corta. */
+export const momentWords = (moment: Moment): string => {
+  switch (moment.type) {
+    case 'first_session':
+      return 'Its first session';
+    case 'return':
+      return `Back after ${humanizeSpan(moment.awayDays)}`;
+    case 'longest_session':
+      return 'Its longest session yet';
+    case 'hours_milestone':
+      return `Crossed ${moment.hours} h in all`;
+    case 'sessions_milestone':
+      return `Session number ${moment.count}`;
+  }
+};

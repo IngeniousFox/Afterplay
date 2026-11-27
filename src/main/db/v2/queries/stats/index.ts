@@ -10,3 +10,4 @@ export { getJourneyTimeline } from './journeyTimeline';
 export { getDeviceSessionStats, getSessionStats, readStatsSessionRows } from './sessionStats';
 export { getSessionsPage } from './sessionsPage';
 export { getSessionsJournal, getSessionsSummary } from './sessionsJournal';
+export { getSessionLights } from './sessionLights';

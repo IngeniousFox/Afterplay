@@ -78,6 +78,7 @@ import type {
   SaveStorageProvider,
   Session,
   SessionClosedEvent,
+  SessionLights,
   SessionUnlock,
   SessionWithGame,
   SessionsJournalPage,
@@ -253,6 +254,8 @@ export const contract = {
   // El diario de la pestaña Sessions: por días y con sus filtros, y su resumen.
   'sessions:getJournal': invoke(z.tuple([sessionsJournalInput]), type<SessionsJournalPage>()),
   'sessions:getSummary': invoke(z.tuple([sessionsFilterInput]), type<SessionsSummary>()),
+  // La fachada del edificio de Sesiones: cada sesión en ligero, con sus logros.
+  'sessions:getLights': invoke(z.tuple([sessionsFilterInput]), type<SessionLights>()),
   'sessions:close': invoke(z.tuple([id, z.date()]), type<Session | null>()),
   'sessions:delete': invoke(z.tuple([id]), type<boolean>()),
   'sessions:startForGame': invoke(z.tuple([id]), type<Session | null>()),

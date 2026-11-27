@@ -1,4 +1,4 @@
-import { expect, gameIdOf, goTo, launchAfterplay, test, type Route } from './fixtures';
+import { expect, gameIdOf, goTo, launchAfterplay, test } from './fixtures';
 import type { SeedGame } from './sandbox';
 import type { GameId } from '../src/shared/entityIds';
 
@@ -69,9 +69,10 @@ test('con sesiones medidas para el mando, la pieza, la fila, la línea y el icon
       'Mostly on keyboard and mouse: 66%',
     );
 
-    // El diario: el icono en las tres sesiones con más de la mitad con mando.
-    await goTo(window, `/sessions?game=${id}` as Route);
-    await expect(window.getByText('Pad Game').first()).toBeVisible();
+    // Sus luces (la pestaña Sessions de la ficha): la marca en las tres sesiones
+    // de la temporada de cerca con más de la mitad con mando.
+    await window.getByRole('tab', { name: /Sessions/ }).click();
+    await expect(window.locator('[data-game-lights]')).toBeVisible();
     await expect(window.locator('.afterplay-session-controller')).toHaveCount(3);
   } finally {
     await launched.app.close().catch(() => {});
@@ -100,8 +101,8 @@ test('sin el dato, la pieza es una línea y no hay línea en la ficha', async ()
     await goTo(window, `/games/${id}`);
     await expect(window.getByRole('tab', { name: 'Overview' })).toBeVisible();
     await expect(window.locator('.afterplay-detail-controller')).toHaveCount(0);
-    await goTo(window, `/sessions?game=${id}` as Route);
-    await expect(window.getByText('Old Game').first()).toBeVisible();
+    await window.getByRole('tab', { name: /Sessions/ }).click();
+    await expect(window.locator('[data-game-lights] [data-session]').first()).toBeVisible();
     await expect(window.locator('.afterplay-session-controller')).toHaveCount(0);
   } finally {
     await launched.app.close().catch(() => {});
