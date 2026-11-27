@@ -11,7 +11,12 @@ import {
   startGameSession,
   updateSessionNote,
 } from '../db/v2/queries/sessions';
-import { getSessionsJournal, getSessionsPage, getSessionsSummary } from '../db/v2/queries/stats';
+import {
+  getSessionLights,
+  getSessionsJournal,
+  getSessionsPage,
+  getSessionsSummary,
+} from '../db/v2/queries/stats';
 import { notifyOverlaySessionStarted } from '../windows/overlay';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { getSyncRuntime } from '../sync/instance';
@@ -100,6 +105,11 @@ export const registerSessionsHandlers = (): void => {
 
   handle('sessions:getSummary', async (_event, filter: SessionsFilter) => {
     return getSessionsSummary(appCtx(), filter);
+  });
+
+  // La fachada de Sesiones: cada sesión del filtro en ligero, con sus logros.
+  handle('sessions:getLights', async (_event, filter: SessionsFilter) => {
+    return getSessionLights(appCtx(), filter);
   });
 
   handle('sessions:close', async (_event, id: SessionId, endedAt: Date) => {

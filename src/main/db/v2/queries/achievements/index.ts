@@ -55,7 +55,7 @@ export {
   type UnlockPlacement,
 } from './placement';
 export { replaceUnlockPlacements } from './replacePlacements';
-export { getGameAchievements, getSessionUnlocks } from './gameAchievements';
+export { getGameAchievements, getSessionUnlocks, readSessionUnlocks } from './gameAchievements';
 export { getAchievementsOverview } from './overview';
 export { getGameCompletion } from './completion';
 export { getReliableUnlocks } from './reliableUnlocks';

@@ -78,6 +78,9 @@ export const queryKeys = {
       ['sessions', 'journal', ...sessionsFilterKey(filter)] as const,
     summary: (filter: SessionsFilter) =>
       ['sessions', 'summary', ...sessionsFilterKey(filter)] as const,
+    // La fachada del edificio de Sesiones (sesiones en ligero y sus logros).
+    lights: (filter: SessionsFilter) =>
+      ['sessions', 'lights', ...sessionsFilterKey(filter)] as const,
   },
   // Lo que el main calcula agregando sesiones, eventos de estado y juegos
   // (§15.6, F-41): el resumen de las gráficas y las carátulas del Journey. Raíz

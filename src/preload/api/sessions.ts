@@ -3,6 +3,7 @@ import type {
   PendingSession,
   Session,
   SessionClosedEvent,
+  SessionLights,
   SessionWithGame,
   SessionsFilter,
   SessionsJournalPage,
@@ -26,6 +27,8 @@ export const sessionsApi = {
     invoke('sessions:getJournal', request),
   getSummary: (filter: SessionsFilter): Promise<SessionsSummary> =>
     invoke('sessions:getSummary', filter),
+  getLights: (filter: SessionsFilter): Promise<SessionLights> =>
+    invoke('sessions:getLights', filter),
   close: (id: SessionId, endedAt: Date): Promise<Session | null> =>
     invoke('sessions:close', id, endedAt),
   delete: (id: SessionId): Promise<boolean> => invoke('sessions:delete', id),

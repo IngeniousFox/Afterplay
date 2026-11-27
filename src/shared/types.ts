@@ -1014,6 +1014,33 @@ export type SessionsJournalPage<Id extends EntityIdLike = EntityId> = {
   total: number;
 };
 
+// La fachada de la pestaña Sessions (el edificio): cada sesión del filtro
+// reducida a lo que se pinta en su planta, los juegos que aparecen y el
+// instante de cada logro colgado de una de ellas. Ligera a propósito: tres
+// años de sesiones caben en una sola respuesta, y el detalle de un día (notas,
+// logros con nombre, momentos) se pide aparte al elegirlo.
+export type SessionLight<Id extends EntityIdLike = EntityId> = {
+  id: SessionId<Id>;
+  gameId: GameId<Id>;
+  startedAt: Date;
+  /** Null mientras está abierta. */
+  endedAt: Date | null;
+  durationSec: number | null;
+  datePrecision: EventDatePrecision;
+  hasNote: boolean;
+  isManual: boolean;
+  deviceId: string;
+  /** La última señal de vida (abiertas de otro PC: «No signal for…»). */
+  lastHeartbeatAt: Date | null;
+};
+
+export type SessionLights<Id extends EntityIdLike = EntityId> = {
+  /** Más reciente primero. */
+  sessions: SessionLight<Id>[];
+  games: { id: GameId<Id>; title: string; coverUrl: string | null }[];
+  unlocks: { sessionId: SessionId<Id>; at: Date }[];
+};
+
 // Un juego se acaba de cerrar y el watcher ha cerrado su sesión. Viaja del
 // main al renderer para levantar el aviso con la duración y el atajo de
 // escribir la nota — el renderer no puede saberlo por su cuenta: quien
