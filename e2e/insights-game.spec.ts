@@ -19,9 +19,12 @@ test.describe('Ficha › For you', () => {
       const lines = panel.locator('[data-for-you-line]');
       await expect(lines.first()).toBeVisible();
       const count = await lines.count();
-      expect(count).toBeGreaterThanOrEqual(2);
+      expect(count).toBeGreaterThanOrEqual(1);
       expect(count).toBeLessThanOrEqual(4);
-      await expect(panel.locator('[data-for-you-line="estimate"]')).toContainText('for you');
+      // Lo está jugando y no ha llegado al final: el titular ya dice cuánto le
+      // queda a su ritmo, así que «For you» no repite la estimación.
+      await expect(window.locator('[data-elevation-second]')).toContainText('at your pace');
+      await expect(panel.locator('[data-for-you-line="estimate"]')).toHaveCount(0);
 
       await panel.getByRole('button', { name: 'See it in Stats' }).click();
       await window.waitForFunction(() => globalThis.location.hash.startsWith('#/stats?tab=you'));

@@ -41,6 +41,9 @@ type HistoryListProps = {
   // El paso por el Plan (R-06): "Added to Plan" y "Left the Plan", también
   // derivadas y de solo lectura (lib/planMilestones.ts).
   planHistory?: PlanHistory | null;
+  // Su rótulo pequeño «History»: fuera en el Overview, donde la sección lleva
+  // su título grande.
+  label?: boolean;
 };
 
 const SPEND_COLOR = AMBER;
@@ -140,6 +143,7 @@ export const HistoryList = ({
   spendHistory,
   addedAt,
   planHistory,
+  label = true,
 }: HistoryListProps): React.JSX.Element | null => {
   const updateStateEvent = useUpdateStateEvent();
   const updateSpendEvent = useUpdateSpendEvent();
@@ -262,7 +266,7 @@ export const HistoryList = ({
 
   return (
     <div>
-      <SectionLabel className="mb-3.25">History</SectionLabel>
+      {label && <SectionLabel className="mb-3.25">History</SectionLabel>}
       <StatCard className="max-h-96 overflow-x-hidden overflow-y-auto">
         {entries.map((entry, index) => {
           const isLast = index === entries.length - 1;

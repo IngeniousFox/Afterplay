@@ -19,7 +19,9 @@ import {
 // tejado, solo esperas), las líneas de cuánto tarda la gente y «a tu ritmo»,
 // los rótulos sin pisarse ni pisar la calle, el tooltip de una franja, el
 // titular por estado, el solar de un juego del Plan con y sin tiempos, y que
-// las acciones de la cabecera siguen funcionando. Biblioteca inventada
+// las acciones de la cabecera siguen funcionando. Y la costura (C): sus luces
+// bajo el pliegue, las frases que nombran un día llevan a su piso en la
+// pestaña Sessions, y una sola estimación por página. Biblioteca inventada
 // (e2e/overviewFixture.ts).
 
 let launched: LaunchedApp;
@@ -38,6 +40,11 @@ test.afterAll(async () => {
 const open = async (title: string, planned = false): Promise<Page> => {
   const { window, sandbox } = launched;
   const id = sandbox.gameIds.get(title) as string;
+  // Por Home, para que la ficha se monte de nuevo en Overview aunque sea la misma.
+  await window.evaluate(() => {
+    globalThis.location.hash = '#/home';
+  });
+  await window.waitForFunction(() => globalThis.location.hash === '#/home');
   await window.evaluate(
     (hash) => {
       globalThis.location.hash = hash;
@@ -211,4 +218,65 @@ test('every action of the header still works', async () => {
   await expect(plan.getByRole('button', { name: 'Add to library' }).first()).toBeVisible();
   await expect(plan.getByRole('button', { name: 'Up next' }).first()).toBeVisible();
   await expect(plan.getByRole('button', { name: 'Notes' }).first()).toBeVisible();
+});
+
+const pickedFloorInView = async (page: Page, key: string): Promise<void> => {
+  await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const floor = page.locator(`[data-game-lights] [data-floor="${key}"]`);
+  await expect(floor).toHaveAttribute('data-selected', 'true');
+  await expect(floor).toBeInViewport();
+};
+
+test('when you played it: its latest spell as floors, and a floor goes to its day', async () => {
+  const page = await open(PLAYING);
+  const lights = page.locator('[data-overview-lights]');
+  await expect(page.getByText('Recent sessions', { exact: true })).toHaveCount(0);
+  await expect(lights.locator('[data-floor]')).toHaveCount(8);
+  await expect(lights.locator('[data-overview-spell]')).toContainText(/\d+ days, \d+ h/);
+  await expect(lights.locator('[data-light]').first()).toBeAttached();
+  await expect(lights.getByRole('button', { name: 'See all 12 sessions' })).toBeVisible();
+
+  const key = (await lights.locator('[data-floor]').nth(1).getAttribute('data-floor')) as string;
+  await lights.locator(`[data-floor-button="${key}"]`).click();
+  await pickedFloorInView(page, key);
+});
+
+test('a sentence that names a day goes to its floor, and a far spell comes near', async () => {
+  let page = await open(PLAYING);
+  const last = page.locator('[data-fact="last"] button');
+  await expect(last).toBeVisible();
+  await last.click();
+  const lastKey = (await page
+    .locator('[data-game-lights] [data-floor][data-selected]')
+    .getAttribute('data-floor')) as string;
+  await pickedFloorInView(page, lastKey);
+
+  // «Started on…» habla de la primera temporada, que en la pestaña está lejos.
+  page = await open(PLAYING);
+  const started = page.locator('[data-elevation-note="started"]');
+  const key = (await started.getAttribute('data-goes-to')) as string;
+  expect(key).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await started.click();
+  await pickedFloorInView(page, key);
+  await expect(page.locator(`[data-spell="near"] [data-floor="${key}"]`)).toBeVisible();
+});
+
+test('one estimate per page: For you does not repeat the headline at your pace', async () => {
+  let page = await open(SHORT);
+  await expect(page.locator('[data-elevation-second]')).toContainText('at your pace');
+  await expect(page.locator('[data-for-you-line="estimate"]')).toHaveCount(0);
+  page = await open(PLANNED, true);
+  await expect(page.locator('[data-elevation-second]')).toHaveText(/^About \d+ h for you\.$/);
+  await expect(page.locator('[data-for-you-line="estimate"]')).toHaveCount(0);
+});
+
+test('the building takes the light of its game', async () => {
+  const page = await open(PLAYING);
+  await expect(page.locator('[data-elevation-light-color]')).toHaveAttribute(
+    'data-elevation-light-color',
+    /^#[0-9a-f]{6}$/,
+  );
 });

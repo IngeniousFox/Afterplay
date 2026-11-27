@@ -55,12 +55,18 @@ const NeighbourBuilding = ({
   );
 };
 
+/** El relleno del contorno mientras no se sabe la luz del juego: el fósforo. */
+const DEFAULT_FILL = '#ffb347';
+
 export const Plot = ({
   plot,
   coverUrl,
+  light = null,
 }: {
   plot: PlotModel;
   coverUrl: string | null;
+  /** La luz del juego: tiñe el relleno del contorno (sin ella, el ámbar de siempre). */
+  light?: string | null;
 }): React.JSX.Element => {
   const cover = useImageSrc(coverUrl, 'covers');
 
@@ -138,7 +144,9 @@ export const Plot = ({
               <Mural src={cover} className="opacity-20" />
               <i
                 aria-hidden
-                className="absolute inset-0 border-2 border-b-0 border-dashed border-phosphor-hi/80 bg-[linear-gradient(rgb(255_179_71/0.02),rgb(255_179_71/0.08))]"
+                data-plot-light={light ?? undefined}
+                className="absolute inset-0 border-2 border-b-0 border-dashed border-phosphor-hi/80 bg-[linear-gradient(color-mix(in_srgb,var(--light)_3%,transparent),color-mix(in_srgb,var(--light)_14%,transparent))]"
+                style={{ '--light': light ?? DEFAULT_FILL } as React.CSSProperties}
               />
             </div>
             {right.map((neighbour) => (

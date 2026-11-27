@@ -1,10 +1,6 @@
 import { useMemo } from 'react';
 import { usePersonalModel, usePlanForYou } from '../../../../hooks/personalInsights';
-import {
-  gameForYouLines,
-  roundHours,
-  type StatsChapterLink,
-} from '../../../../lib/personalInsights';
+import { gameForYouLines, type StatsChapterLink } from '../../../../lib/personalInsights';
 import { Emphasis, SeeInStatsLink, type ForYouItem } from '../../../insights/ForYouPanel';
 import { Tip } from '../../../ui/tip';
 
@@ -52,9 +48,23 @@ const Note = ({
   );
 };
 
-export const GameForYouNote = ({ gameId }: { gameId: string }): React.JSX.Element | null => {
+export const GameForYouNote = ({
+  gameId,
+  skip = [],
+}: {
+  gameId: string;
+  /** Líneas que la página ya dice de otra forma (la estimación a tu ritmo). */
+  skip?: readonly string[];
+}): React.JSX.Element | null => {
   const model = usePersonalModel();
-  const lines = useMemo(() => (model ? gameForYouLines(model, gameId) : []), [model, gameId]);
+  const skipped = skip.join();
+  const lines = useMemo(
+    () =>
+      (model ? gameForYouLines(model, gameId) : []).filter(
+        (line) => !skipped.split(',').includes(line.id),
+      ),
+    [model, gameId, skipped],
+  );
   if (lines.length === 0) return null;
   return <Note scope="game" items={lines} link={lines[0]!.link} />;
 };
@@ -62,13 +72,9 @@ export const GameForYouNote = ({ gameId }: { gameId: string }): React.JSX.Elemen
 export const PlanForYouNote = ({ gameId }: { gameId: string }): React.JSX.Element | null => {
   const forYou = usePlanForYou().get(gameId);
   if (!forYou) return null;
-  const items: ForYouItem[] = [
-    {
-      id: 'estimate',
-      text: { before: 'About ', emphasis: roundHours(forYou.estimate.hours), after: ' for you.' },
-      detail: forYou.detail,
-    },
-  ];
+  // La estimación ya la dice el titular de la ficha (con el ritmo de Home):
+  // aquí solo queda lo que no se dice en otro sitio.
+  const items: ForYouItem[] = [];
   if (forYou.finish)
     items.push({
       id: 'finish-rate',

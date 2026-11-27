@@ -112,7 +112,13 @@ export type FactsInput = {
   hours: number;
 };
 
-export type Fact = { key: string; label: string; value: string };
+export type Fact = {
+  key: string;
+  label: string;
+  value: string;
+  /** El inicio de la sesión de la que habla (para ir a su piso). */
+  at?: number;
+};
 
 /** «Most people take»: «12 h. With the extras, 23 h; everything, 35 h». */
 export const mostPeopleTake = (hltb: FactsInput['hltb']): string | null => {
@@ -136,6 +142,7 @@ export const gameFacts = (input: FactsInput): Fact[] => {
       key: 'last',
       label: 'Last sat down',
       value: `${shortDay(last.start, now)}, ${dur(last.seconds)}`,
+      at: last.start,
     });
   if (input.sessionCount > 0) {
     const spells = spellsOf(ordered);

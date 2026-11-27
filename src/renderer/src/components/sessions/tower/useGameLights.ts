@@ -128,6 +128,21 @@ export const useGameLights = (games: readonly GameLightSource[]): ((gameId: stri
   }, [games, tick]);
 };
 
+/**
+ * La luz de un juego solo cuando ya es la definitiva: null mientras su carátula
+ * se está leyendo, para que quien la usa de tinte (el edificio de la ficha) se
+ * quede en su color por defecto y no pase por la luz provisional del id.
+ */
+export const useSettledGameLight = (gameId: string, coverUrl: string | null): string | null => {
+  const tick = useSyncExternalStore(subscribe, () => version);
+  useEffect(() => {
+    if (coverUrl) request(coverUrl);
+  }, [coverUrl]);
+  void tick;
+  if (coverUrl && !known.has(coverUrl)) return null;
+  return lightOf(gameId, coverUrl);
+};
+
 /** La luz de un solo juego (su ficha). */
 export const useGameLight = (gameId: string, coverUrl: string | null): string => {
   const games = useMemo(() => [{ id: gameId, coverUrl }], [gameId, coverUrl]);

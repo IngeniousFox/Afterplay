@@ -20,9 +20,9 @@ test.describe('Plan › About Nh for you', () => {
       await goTo(window, `/plan/${id}`);
       const panel = window.locator('[data-for-you="plan"]');
       await expect(panel).toBeVisible();
-      await expect(panel.locator('[data-for-you-line="estimate"]')).toHaveText(
-        'About 48h for you.',
-      );
+      // La estimación la dice el titular de la ficha (con el ritmo de Home):
+      // «For you» no la repite y se queda con lo demás.
+      await expect(panel.locator('[data-for-you-line="estimate"]')).toHaveCount(0);
       await expect(panel.locator('[data-for-you-line="finish-rate"]')).toContainText(
         'games 25–50h long',
       );

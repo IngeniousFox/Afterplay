@@ -248,7 +248,7 @@ test.describe('biblioteca', () => {
     ).toBeVisible();
 
     await expect(page.getByText('Playthrough', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^#1\s+23h$/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^#2\s+23h 30m$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^#1\s+23 h$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^#2\s+23 h 30$/ })).toBeVisible();
   });
 });

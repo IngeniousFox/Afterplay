@@ -6,6 +6,7 @@ import { SectionTitle, WhatItIs, WhatPeopleSay } from './AboutSections';
 import { PlanForYouNote } from './ForYouNote';
 import { releaseOf } from './fromGame';
 import { Plot } from './Plot';
+import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
 import {
   atYourPace,
   buildPlot,
@@ -46,7 +47,8 @@ export const PlanPlotSection = ({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished, ratio, game]);
-  return <Plot plot={plot} coverUrl={game.coverUrl} />;
+  const light = useSettledGameLight(game.id, game.coverUrl);
+  return <Plot plot={plot} coverUrl={game.coverUrl} light={light} />;
 };
 
 export const PlanOverview = ({
@@ -127,7 +129,8 @@ export const PlanOverview = ({
           <SectionTitle id="your-notes">Your notes</SectionTitle>
           <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
         </section>
-        <section aria-label="Every change" className="min-w-0">
+        <section aria-labelledby="every-change" className="min-w-0">
+          <SectionTitle id="every-change">History</SectionTitle>
           {history}
         </section>
       </div>
