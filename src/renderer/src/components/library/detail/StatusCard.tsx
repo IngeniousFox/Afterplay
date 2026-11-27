@@ -209,7 +209,7 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
           <button
             type="button"
             onClick={() => setNoteOpen(true)}
-            className={cn(textLinkClass, 'mt-1 inline-flex min-h-9 items-center')}
+            className={cn(textLinkClass, 'mt-2.5 inline-flex h-9 items-center')}
           >
             Add a note to this status
           </button>

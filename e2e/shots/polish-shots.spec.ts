@@ -75,6 +75,38 @@ test('polish shots', async () => {
       await window.locator('[data-working-panel]').waitFor();
       await window.waitForTimeout(1500);
     };
+    // El bloque Playthrough arriba del todo, sin fiarse de dónde dejó la
+    // página el foco.
+    const toBlock = async (): Promise<void> => {
+      await window.evaluate(() => {
+        // scroll-mt deja sitio a la cabecera fija que tapa lo alto.
+        document
+          .querySelector('#status-form')
+          ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+      await window.waitForTimeout(300);
+    };
+    // El formulario de estado: cerrado, con otro estado elegido, guardado.
+    const statusShots = async (title: string, name: string, save: boolean): Promise<void> => {
+      await open(title);
+      const block = window.locator('#status-form');
+      await toBlock();
+      await shot(window, `b3-status-closed-${name}`);
+      await block.getByRole('button', { name: /^Mark as / }).click();
+      await window.getByText('Put on Hold', { exact: true }).click();
+      await block.getByPlaceholder('Add a note (e.g. Chapter 3)…').fill('Waiting for a patch');
+      await toBlock();
+      await shot(window, `b3-status-picked-${name}`, 500);
+      if (!save) {
+        await block.getByRole('button', { name: 'Cancel' }).click();
+        return;
+      }
+      await block.getByRole('button', { name: 'Save status' }).click();
+      await window.waitForTimeout(1200);
+      await toBlock();
+      await shot(window, `b3-status-saved-${name}`);
+    };
+
     await go(window, '/home');
     await window.waitForTimeout(2500);
 
@@ -91,6 +123,10 @@ test('polish shots', async () => {
         .waitFor({ timeout: 15_000 })
         .catch(() => {});
       await shot(window, `b3-plan-top-${size.name}`);
+      // Un juego sin logros: cinco cifras, que tampoco dejan una sola debajo.
+      await open(REPLAYED);
+      await shot(window, `b3-five-figures-${size.name}`);
+      if (size.name === '1000') await statusShots(PLAYING, size.name, false);
       if (size.name !== '2000') continue;
       await open(FINISHED);
       await shot(window, `b3-finished-${size.name}`);
@@ -99,18 +135,7 @@ test('polish shots', async () => {
       await open(UNTIMED, true);
       await shot(window, `b3-plan-untimed-${size.name}`);
 
-      // El formulario de estado: cerrado, con otro estado elegido, guardado.
-      await open(REPLAYED);
-      const block = window.locator('#status-form');
-      await block.scrollIntoViewIfNeeded();
-      await shot(window, `b3-status-closed-${size.name}`);
-      await block.getByRole('button', { name: 'Mark as Playing', exact: true }).click();
-      await window.getByText('Put on Hold', { exact: true }).click();
-      await block.getByPlaceholder('Add a note (e.g. Chapter 3)…').fill('Waiting for a patch');
-      await shot(window, `b3-status-picked-${size.name}`, 500);
-      await block.getByRole('button', { name: 'Save status' }).click();
-      await window.waitForTimeout(1200);
-      await shot(window, `b3-status-saved-${size.name}`);
+      await statusShots(REPLAYED, size.name, true);
     }
   } finally {
     await launched.app.close().catch(() => {});

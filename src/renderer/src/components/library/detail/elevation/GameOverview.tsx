@@ -319,7 +319,7 @@ export const GameOverview = ({
               <section
                 id="status-form"
                 aria-label="This playthrough"
-                className="scroll-mt-40 rounded-md border border-line bg-[rgb(12_16_18/0.72)]"
+                className="scroll-mt-48 rounded-md border border-line bg-[rgb(12_16_18/0.72)]"
               >
                 <h3 className="px-4.5 pt-3.5 pb-1 text-[13.5px] font-bold text-bone">
                   Playthrough
