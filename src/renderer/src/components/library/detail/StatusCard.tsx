@@ -24,8 +24,8 @@ import { Tip } from '../../ui/tip';
 
 type StatusCardProps = {
   game: GameDetail;
-  // Dentro del popover «Change status» de la cabecera: sin título ni marco
-  // propio (el popover ya es la tarjeta). `onSaved` lo cierra tras guardar.
+  // Dentro del bloque «Playthrough» del Overview: sin título ni marco propio
+  // (el bloque ya es la tarjeta). `onSaved` avisa tras guardar.
   bare?: boolean;
   onSaved?: () => void;
 };
@@ -113,7 +113,7 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
           "change status" cuando se despliega hacia abajo saliéndose de ella.
           El redondeo del degradado se consigue redondeando el propio banner
           (rounded-t), no la card entera. */}
-      <div className={bare ? '-m-2.5' : 'rounded-md border border-border bg-card'}>
+      <div className={bare ? '' : 'rounded-md border border-border bg-card'}>
         {/* Banner del estado actual: el color del propio estado como
             degradado de fondo, para que la respuesta a "¿cómo va este
             juego?" se lea antes de leer nada. rounded-t-[7px] = 8px (rounded-md) de la

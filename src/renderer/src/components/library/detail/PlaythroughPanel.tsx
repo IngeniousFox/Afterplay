@@ -39,6 +39,9 @@ type PlaythroughPanelProps = {
   // así que la selección vive un nivel más arriba, no aquí dentro.
   selectedIteration: IterationDetail;
   onSelectIteration: (id: IterationId) => void;
+  // Dentro del bloque «Playthrough» del Overview: sin marco ni cabecera propios
+  // (el bloque ya los pone, con el estado y su formulario encima).
+  bare?: boolean;
 };
 
 // La tira de viaje: inicio ──── cuánto duró ──── desenlace. Un playthrough es
@@ -158,6 +161,7 @@ export const PlaythroughPanel = ({
   game,
   selectedIteration,
   onSelectIteration,
+  bare = false,
 }: PlaythroughPanelProps): React.JSX.Element => {
   const updateIteration = useUpdateIteration();
   const { data: timeFormat = '24h' } = useTimeFormat();
@@ -191,19 +195,21 @@ export const PlaythroughPanel = ({
     .slice(currentPage * PER_PAGE, (currentPage + 1) * PER_PAGE);
 
   return (
-    <div className="rounded-md border border-border bg-card px-5 py-4.5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-[13.5px] font-bold text-foreground">Playthrough</div>
-        {/* El estado sube a la cabecera: es la respuesta a "¿en qué quedó
+    <div className={bare ? '' : 'rounded-md border border-border bg-card px-5 py-4.5'}>
+      {!bare && (
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-[13.5px] font-bold text-foreground">Playthrough</div>
+          {/* El estado sube a la cabecera: es la respuesta a "¿en qué quedó
             esto?" y antes estaba enterrado como la tercera fila de ocho. */}
-        <span
-          className="flex items-center gap-1.25 text-[12px] font-semibold"
-          style={{ color: status.color }}
-        >
-          <StatusIcon meta={status} size={13} />
-          {status.label}
-        </span>
-      </div>
+          <span
+            className="flex items-center gap-1.25 text-[12px] font-semibold"
+            style={{ color: status.color }}
+          >
+            <StatusIcon meta={status} size={13} />
+            {status.label}
+          </span>
+        </div>
+      )}
 
       {hasSeveral && (
         // Píldoras paginadas en vez de un desplegable: comparar recorridos es

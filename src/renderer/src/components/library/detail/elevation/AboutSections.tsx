@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../../shared/types';
 import { useCuriosities } from '../../../../hooks/curiosities';
 import { useRefreshGameRatings } from '../../../../hooks/external';
-import { useRefreshGameHltb } from '../../../../hooks/hltb';
 import { formatBytes, formatCount } from '../../../../lib/format';
 import { resolveRatings } from '../../../../lib/ratings';
 import { formatRelease } from '../../../../lib/releaseDate';
@@ -63,44 +62,6 @@ const Row = ({
   </div>
 );
 
-const HltbRefresh = ({ game }: { game: GameDetail }): React.JSX.Element => {
-  const refresh = useRefreshGameHltb();
-  const known = Boolean(game.hltbMain || game.hltbMainExtras || game.hltbCompletionist);
-  const label = known ? 'Refresh times' : 'Fetch times from HowLongToBeat';
-  return (
-    <Tip label={known ? 'Re-fetch times from HowLongToBeat' : label}>
-      <button
-        type="button"
-        aria-label={label}
-        disabled={refresh.isPending}
-        onClick={() =>
-          refresh.mutate(game.id, {
-            onSuccess: (times) => {
-              if (times)
-                toast.success(
-                  known ? 'Times updated from HowLongToBeat.' : 'Times found on HowLongToBeat.',
-                );
-              else
-                toast.info(
-                  known
-                    ? 'HowLongToBeat has no confident match — times kept as they were.'
-                    : 'HowLongToBeat still has no confident match for this game.',
-                );
-            },
-            onError: () => toast.error('Could not reach HowLongToBeat.'),
-          })
-        }
-        className={cn(quietIconButton, '-my-2 ml-1 size-8 align-middle')}
-      >
-        <RefreshCw
-          size={13}
-          className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
-        />
-      </button>
-    </Tip>
-  );
-};
-
 export const WhatItIs = ({
   game,
   owned,
@@ -142,10 +103,7 @@ export const WhatItIs = ({
           <Row label="Out on">{game.officialPlatforms.join(', ')}</Row>
         )}
         {!game.endless && (
-          <Row label="How long people take">
-            {take ?? 'Nobody has timed it yet'}
-            <HltbRefresh game={game} />
-          </Row>
+          <Row label="How long people take">{take ?? 'Nobody has timed it yet'}</Row>
         )}
         <Row label="Steam App ID">
           <button

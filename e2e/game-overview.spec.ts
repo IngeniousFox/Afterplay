@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, launchAfterplay, type LaunchedApp, test } from './fixtures';
 import {
+  BARE,
   DROPPED,
   ENDLESS,
   FINISHED,
@@ -9,6 +10,7 @@ import {
   overviewLibrary,
   PLANNED,
   PLAYING,
+  REPLAYED,
   SHORT,
   UNPLAYED,
   UNRELEASED,
@@ -166,7 +168,7 @@ test('a Plan game with times: the outline at your pace and buildings of yours fo
   await expect(page.locator('[data-plot-neighbour]').first()).toBeVisible({ timeout: 15_000 });
   expect(await page.locator('[data-plot-neighbour]').count()).toBeLessThanOrEqual(4);
   await expect(page.locator('[data-fact="plan"]')).toContainText('Pinned to Up next');
-  await expect(page.locator('[data-fact="achievements"]')).toHaveText(/88 to earn/);
+  await expect(page.locator('[data-figure="achievements"]')).toContainText('88');
   await expect(page.locator('[data-fact="next"]')).toContainText('finished games');
 });
 
@@ -182,10 +184,10 @@ test('a Plan game not out yet, and one nobody timed: just the plot and a sign', 
 
 test('every action of the header still works', async () => {
   const page = await open(PLAYING);
+  // «Change status» de la cabecera lleva al formulario del panel, ya a la vista.
   await page.getByRole('button', { name: 'Change status' }).first().click();
+  await expect(page.locator('#status-form')).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Save status' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Save status' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add spend' }).first().click();
   await expect(page.getByLabel('Note', { exact: true })).toBeVisible();
@@ -237,7 +239,9 @@ test('when you played it: its latest spell as floors, and a floor goes to its da
   await expect(lights.locator('[data-floor]')).toHaveCount(8);
   await expect(lights.locator('[data-overview-spell]')).toContainText(/\d+ days, \d+ h/);
   await expect(lights.locator('[data-light]').first()).toBeAttached();
-  await expect(lights.getByRole('button', { name: 'See all 12 sessions' })).toBeVisible();
+  await expect(
+    page.locator('[data-recent-sessions]').getByRole('button', { name: 'See all 12 sessions' }),
+  ).toBeVisible();
 
   const key = (await lights.locator('[data-floor]').nth(1).getAttribute('data-floor')) as string;
   await lights.locator(`[data-floor-button="${key}"]`).click();
@@ -348,4 +352,101 @@ test("a game's Sessions tab keeps its building in view while its list scrolls on
   } finally {
     await resizeTo(before.width, before.height);
   }
+});
+
+// ── Segunda pasada: el panel de trabajo ──
+
+test('the working panel gives its figures, and the ones that lead somewhere go there', async () => {
+  const page = await open(PLAYING);
+  const panel = page.locator('[data-working-panel]');
+  for (const key of ['played', 'sessions', 'achievements', 'spent', 'perHour', 'last'])
+    await expect(panel.locator(`[data-figure="${key}"]`)).toBeVisible();
+  await expect(panel.locator('[data-figure="played"] [data-value]')).toHaveAttribute(
+    'data-value',
+    /^17 h \d\d$/,
+  );
+  await expect(panel.locator('[data-figure="sessions"] [data-value]')).toHaveAttribute(
+    'data-value',
+    '12',
+  );
+  await expect(panel.locator('[data-figure="achievements"] [data-value]')).toHaveAttribute(
+    'data-value',
+    '41 of 62',
+  );
+  await expect(panel.locator('[data-figure="perHour"]')).toContainText('€0.76');
+  await panel.locator('[data-figure="sessions"]').click();
+  await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('status changes with a note right in the panel, and the stars rate the playthrough', async () => {
+  const page = await open(REPLAYED);
+  const block = page.locator('#status-form');
+  await expect(block).toBeVisible();
+  await expect(block.getByText('Playthrough', { exact: true })).toBeVisible();
+  await block.getByRole('button', { name: 'Mark as Playing', exact: true }).click();
+  await page.getByText('Put on Hold', { exact: true }).click();
+  await block.getByPlaceholder('Add a note (e.g. Chapter 3)…').fill('Waiting for a patch');
+  await block.getByRole('button', { name: 'Save status' }).click();
+  await expect(page.locator('[data-detail-kicker]')).toContainText('Resting since');
+  const history = await page.evaluate(
+    (id) => globalThis.api.games.getById(id as never).then((game) => game?.stateHistory ?? []),
+    launched.sandbox.gameIds.get(REPLAYED) as string,
+  );
+  expect(history.at(-1)?.note).toBe('Waiting for a patch');
+
+  await block.getByRole('button', { name: 'Rate 4 out of 5' }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) =>
+          globalThis.api.games.getById(id as never).then((game) => game?.iterations.at(-1)?.rating),
+        launched.sandbox.gameIds.get(REPLAYED) as string,
+      ),
+    )
+    .toBe(4);
+});
+
+test('notes are in sight in the panel and editable', async () => {
+  const page = await open(PLAYING);
+  const panel = page.locator('[data-working-panel]');
+  await expect(
+    panel.getByRole('button', { name: 'Add notes about this game — markdown supported.' }),
+  ).toBeVisible();
+  await expect(panel.getByText('Stuck in the river again')).toBeVisible();
+});
+
+test('the last sessions are rows with their note and delete buttons in sight', async () => {
+  const page = await open(BARE);
+  const rows = page.locator('[data-recent-sessions] [data-recent-session]');
+  await expect(rows).toHaveCount(5);
+  const first = rows.first();
+  const id = (await first.getAttribute('data-recent-session')) as string;
+  await expect(first.getByRole('button', { name: 'Add a note' })).toBeVisible();
+  const trash = first.getByRole('button', { name: 'Delete session' });
+  await expect(trash).toBeVisible();
+  const box = await trash.boundingBox();
+  expect(box && box.width >= 36 && box.height >= 36).toBe(true);
+  await trash.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
+  await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(0);
+  await expect(
+    page.locator('[data-working-panel] [data-figure="sessions"] [data-value]'),
+  ).toHaveAttribute('data-value', '5');
+});
+
+test('a Plan game: figures and the actions that matter, in the panel', async () => {
+  const page = await open(PLANNED, true);
+  const panel = page.locator('[data-working-panel]');
+  for (const key of ['toBeat', 'pace', 'waiting', 'achievements', 'spent', 'place'])
+    await expect(panel.locator(`[data-figure="${key}"]`)).toBeVisible();
+  await expect(panel.locator('[data-figure="toBeat"]')).toContainText('60 h');
+  await expect(panel.locator('[data-figure="place"]')).toContainText('#1');
+  await expect(panel.getByRole('button', { name: 'Add to library' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Up next' })).toBeVisible();
+  await expect(
+    panel.getByRole('button', { name: 'Add notes about this game — markdown supported.' }),
+  ).toBeVisible();
 });

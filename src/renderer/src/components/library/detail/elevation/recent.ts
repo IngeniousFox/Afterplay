@@ -1,0 +1,66 @@
+// LAS ÚLTIMAS SESIONES DEL OVERVIEW, como filas. Puro: cuáles (las cinco más
+// nuevas) y qué marcas lleva cada una (añadida a mano, sin hora, cerrada sola,
+// casi toda con mando).
+
+export const RECENT_ROWS = 5;
+
+export type RecentSessionInput = {
+  id: string;
+  startedAt: Date;
+  endedAt: Date | null;
+  durationSec: number | null;
+  datePrecision: string;
+  isManual: boolean;
+  note: string | null;
+  closedBy?: string | null;
+  controllerSec?: number | null;
+};
+
+export type RecentMark = { key: 'hand' | 'untimed' | 'auto' | 'controller'; text: string };
+
+export type RecentRow = {
+  id: string;
+  start: number;
+  seconds: number;
+  /** Tiene hora del reloj: se dice de cuándo a cuándo. */
+  timed: boolean;
+  live: boolean;
+  note: string | null;
+  marks: RecentMark[];
+  achievements: number;
+};
+
+export function recentRows(
+  sessions: readonly RecentSessionInput[],
+  unlockedBySession: ReadonlyMap<string, number>,
+  max = RECENT_ROWS,
+): RecentRow[] {
+  return [...sessions]
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+    .slice(0, max)
+    .map((session) => {
+      const seconds = Math.max(0, session.durationSec ?? 0);
+      const timed = !session.isManual && session.datePrecision === 'datetime';
+      const marks: RecentMark[] = [];
+      if (session.isManual) marks.push({ key: 'hand', text: 'Added by hand' });
+      else if (!timed) marks.push({ key: 'untimed', text: 'No time recorded' });
+      if (session.closedBy === 'janitor') marks.push({ key: 'auto', text: 'Closed automatically' });
+      if (
+        session.controllerSec !== null &&
+        session.controllerSec !== undefined &&
+        seconds > 0 &&
+        session.controllerSec / seconds > 0.5
+      )
+        marks.push({ key: 'controller', text: 'Controller' });
+      return {
+        id: session.id,
+        start: session.startedAt.getTime(),
+        seconds,
+        timed,
+        live: session.endedAt === null,
+        note: session.note?.trim() ? session.note : null,
+        marks,
+        achievements: unlockedBySession.get(session.id) ?? 0,
+      };
+    });
+}
