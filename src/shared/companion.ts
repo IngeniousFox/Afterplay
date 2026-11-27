@@ -105,6 +105,11 @@ export type TalkSettings = {
   apiModel: TalkApiModel;
   /** Solo para el motor local (Claude Code). */
   localModel: TalkLocalModel;
+  /**
+   * Puede buscar en la web y abrir páginas (los dos motores). Encendido de
+   * serie: lo que sale es lo que busca y las direcciones que abre.
+   */
+  webSearch: boolean;
 };
 
 export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
@@ -112,6 +117,7 @@ export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
   engine: 'local-claude',
   apiModel: 'claude-opus-5-5',
   localModel: 'default',
+  webSearch: true,
 };
 
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
@@ -133,6 +139,8 @@ export function sanitizeTalkSettings(raw: unknown): TalkSettings {
     localModel: isOneOf(TALK_LOCAL_MODELS, value.localModel)
       ? value.localModel
       : TALK_SETTINGS_DEFAULTS.localModel,
+    // Solo `false` exacto la apaga: lo ausente o raro vuelve al de serie.
+    webSearch: value.webSearch === false ? false : TALK_SETTINGS_DEFAULTS.webSearch,
   };
 }
 
@@ -276,7 +284,69 @@ export type TalkToolRecord = {
    * mensajes guardados antes de existir el campo).
    */
   games?: TalkToolGame[];
+  /**
+   * Solo la web: las páginas que usó una búsqueda (o que encontró, si no
+   * citó ninguna) o la página que abrió; como mucho TALK_TOOL_SOURCES_MAX y
+   * solo http/https. Ausente en lo demás.
+   */
+  sources?: TalkToolSource[];
 };
+
+/** Una página de la web que salió en una búsqueda. */
+export type TalkToolSource = { title: string; url: string };
+
+/** Páginas como mucho por búsqueda. */
+export const TALK_TOOL_SOURCES_MAX = 5;
+/** Tope de un título de página guardado. */
+export const TALK_SOURCE_TITLE_MAX = 160;
+/** Tope de una dirección guardada (más larga, fuera). */
+export const TALK_SOURCE_URL_MAX = 2_000;
+
+/**
+ * Los nombres con los que se guardan la búsqueda en la web y abrir una
+ * página, los mismos en los dos motores (Claude Code los llama WebSearch y
+ * WebFetch; el motor local los traduce).
+ */
+export const TALK_WEB_SEARCH_TOOL = 'web_search';
+export const TALK_WEB_FETCH_TOOL = 'web_fetch';
+
+/**
+ * Una fuente saneada: solo http/https, título de una línea y acotado (sin
+ * título, el sitio). Null si no vale.
+ */
+export function cleanSource(title: unknown, url: unknown): TalkToolSource | null {
+  if (typeof url !== 'string' || url.length > TALK_SOURCE_URL_MAX) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  const site = parsed.hostname.replace(/^www\./, '');
+  const raw = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
+  const clipped =
+    raw.length > TALK_SOURCE_TITLE_MAX ? `${raw.slice(0, TALK_SOURCE_TITLE_MAX - 1)}…` : raw;
+  return { title: clipped || site, url: parsed.href };
+}
+
+/** Las fuentes de una lista, saneadas, sin repetir dirección y con tope. */
+export function cleanSources(
+  list: readonly { title?: unknown; url?: unknown }[],
+  max = TALK_TOOL_SOURCES_MAX,
+): TalkToolSource[] {
+  const out: TalkToolSource[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (out.length >= max) break;
+    const source = cleanSource(item.title, item.url);
+    if (!source || seen.has(source.url)) continue;
+    seen.add(source.url);
+    out.push(source);
+  }
+  return out;
+}
 
 // ── Buscar, renombrar, borrar y empezar (fase 4) ────────────────────────────
 

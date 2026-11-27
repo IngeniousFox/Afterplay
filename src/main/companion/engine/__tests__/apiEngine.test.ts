@@ -226,7 +226,7 @@ describe('motor de API: un turno entero', () => {
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
       {
         tool: 'search_library',
-        summary: 'Searched the library for "lantern"',
+        summary: 'Searched the library and the Plan for "lantern"',
         games: [{ id: gameId, title: 'Invented Lantern' }],
       },
       {
@@ -262,8 +262,19 @@ describe('motor de API: un turno entero', () => {
       assert.equal(params.output_config?.effort, API_EFFORT[model]);
       assert.deepEqual(params.tool_choice, { type: 'auto' }, 'nunca forzada');
       assert.equal('temperature' in params, false, 'sin muestreo');
-      const tools = params.tools as Anthropic.Tool[];
-      assert.equal(tools.length, 14);
+      // Las 14 de Afterplay y, con la web encendida (de serie), las dos de la web.
+      const all = params.tools as Anthropic.ToolUnion[];
+      assert.equal(all.length, 16);
+      assert.deepEqual(
+        all.slice(14).map((t) => ({ ...t, cache_control: undefined })),
+        [
+          { type: 'web_search_20260209', name: 'web_search', cache_control: undefined },
+          { type: 'web_fetch_20260209', name: 'web_fetch', cache_control: undefined },
+        ],
+        'sin max_uses ni dominios: el tope es el del turno',
+      );
+      assert.deepEqual(all[all.length - 1]!.cache_control, { type: 'ephemeral' });
+      const tools = all.slice(0, 14) as Anthropic.Tool[];
       // Los topes documentados del «strict tool use», sumando todas las
       // herramientas: 20 estrictas, 24 opcionales y 16 con uniones. Una
       // petición real a Claude Opus 5.5 rechazó 22 uniones con un 400.
@@ -297,8 +308,10 @@ describe('motor de API: un turno entero', () => {
       }
       assert.ok(optional <= 24, `optional parameters: ${optional}`);
       assert.ok(unions <= 16, `union parameters: ${unions}`);
-      assert.deepEqual(tools[tools.length - 1]!.cache_control, { type: 'ephemeral' });
-      assert.equal(tools[0]!.cache_control, undefined);
+      assert.ok(
+        tools.every((t) => t.cache_control === undefined),
+        'la marca, solo en la última',
+      );
       const system = params.system as Anthropic.TextBlockParam[];
       assert.equal(system.length, 2);
       assert.ok(system.every((block) => block.cache_control?.type === 'ephemeral'));
@@ -423,6 +436,196 @@ describe('motor de API: un turno entero', () => {
     await turn(cut.talk, 'y');
     assert.equal(last().type, 'error');
     assert.equal(listNotes(fx.ctx).length, 0, 'una herramienta cortada no se ejecuta');
+  });
+});
+
+describe('motor de API: la web (herramientas de servidor, respuestas inventadas)', () => {
+  const serverUse = (id: string, name: 'web_search' | 'web_fetch', input: unknown): unknown => ({
+    type: 'server_tool_use',
+    id,
+    name,
+    input,
+    caller: { type: 'direct' },
+  });
+  const searchResult = (id: string, pages: { title: string; url: string }[]): unknown => ({
+    type: 'web_search_tool_result',
+    tool_use_id: id,
+    caller: { type: 'direct' },
+    content: pages.map((page) => ({
+      type: 'web_search_result',
+      title: page.title,
+      url: page.url,
+      encrypted_content: 'opaque',
+      page_age: null,
+    })),
+  });
+  const searchError = (id: string): unknown => ({
+    type: 'web_search_tool_result',
+    tool_use_id: id,
+    caller: { type: 'direct' },
+    content: { type: 'web_search_tool_result_error', error_code: 'unavailable' },
+  });
+  const fetchResult = (id: string, url: string, title: string): unknown => ({
+    type: 'web_fetch_tool_result',
+    tool_use_id: id,
+    caller: { type: 'direct' },
+    content: {
+      type: 'web_fetch_result',
+      url,
+      retrieved_at: null,
+      content: {
+        type: 'document',
+        title,
+        citations: null,
+        source: { type: 'text', media_type: 'text/plain', data: 'An invented page.' },
+      },
+    },
+  });
+  const cited = (value: string, url: string, title: string): unknown => ({
+    type: 'text',
+    text: value,
+    citations: [
+      {
+        type: 'web_search_result_location',
+        url,
+        title,
+        cited_text: 'An invented sentence.',
+        encrypted_index: 'opaque',
+      },
+    ],
+  });
+
+  it('busca y abre una página: actividad al empezar, fuentes saneadas y respuesta entera devuelta', async () => {
+    const paused = message(
+      [
+        thinking(),
+        serverUse('s1', 'web_search', { query: 'Invented Lantern length with DLC' }),
+        searchResult('s1', [
+          { title: 'Invented Lantern guide', url: 'https://www.example.com/lantern' },
+          { title: 'Unrelated page', url: 'https://example.org/other' },
+          { title: 'Bad scheme', url: 'javascript:alert(1)' },
+        ]),
+        serverUse('s2', 'web_search', { query: 'Invented Lantern expansion' }),
+        searchError('s2'),
+      ],
+      'pause_turn',
+    );
+    const answer = message(
+      [
+        serverUse('f1', 'web_fetch', { url: 'https://example.net/lantern-dlc' }),
+        fetchResult('f1', 'https://example.net/lantern-dlc', 'Invented Lantern DLC notes'),
+        text('About twenty hours with the expansion, '),
+        cited(
+          'according to example.com.',
+          'https://www.example.com/lantern',
+          'Invented Lantern guide',
+        ),
+      ],
+      'end_turn',
+    );
+    // Un cliente que también cuenta cada bloque al completarse, como el SDK.
+    const calls: Params[] = [];
+    const steps = [paused, answer];
+    const streamFor =
+      (): StreamMessage =>
+      async (params, { onText, onBlock }) => {
+        calls.push(structuredClone(params));
+        const response = steps.shift()!;
+        for (const block of response.content) {
+          if (block.type === 'text') onText(block.text);
+          onBlock?.(block);
+        }
+        return response;
+      };
+    const talk = createTalkService({
+      ctx: () => fx.ctx,
+      settings: () => settings,
+      emit: (event) => events.push(event),
+      apiKeyPresent: () => true,
+      localClaude: async () => ({ state: 'missing' }),
+      engines: {
+        'api-key': createApiEngine({
+          ctx: () => fx.ctx,
+          getApiKey: () => apiKey,
+          getModel: () => settings.apiModel,
+          streamFor,
+        }),
+        'local-claude': { kind: 'local-claude', runTurn: () => Promise.reject(new Error('no')) },
+      },
+    });
+    const id = await turn(talk, 'How long is Invented Lantern with its DLC?');
+    assert.equal(last().type, 'done');
+
+    // Cada llamada se cuenta UNA vez (en vivo), aunque vuelva en la respuesta entera.
+    assert.deepEqual(
+      events.filter((e) => e.type === 'tool').map((e) => (e.type === 'tool' ? e.summary : '')),
+      [
+        'Searched the web for "Invented Lantern length with DLC"',
+        'Searched the web for "Invented Lantern expansion"',
+        'Read example.net',
+      ],
+    );
+    // pause_turn: la respuesta vuelve tal cual, sin un «Continue» del jugador.
+    assert.equal(calls.length, 2);
+    const resent = calls[1]!.messages[calls[1]!.messages.length - 1]!;
+    assert.equal(resent.role, 'assistant');
+    assert.deepEqual(resent.content, paused.content);
+
+    const saved = getConversation(fx.ctx, id)!.messages[1]!;
+    assert.equal(saved.text, 'About twenty hours with the expansion, according to example.com.');
+    assert.deepEqual(saved.toolsUsed, [
+      {
+        tool: 'web_search',
+        summary: 'Searched the web for "Invented Lantern length with DLC"',
+        // Solo la que citó; la de otro esquema, nunca.
+        sources: [{ title: 'Invented Lantern guide', url: 'https://www.example.com/lantern' }],
+      },
+      { tool: 'web_search', summary: 'Searched the web for "Invented Lantern expansion" (failed)' },
+      {
+        tool: 'web_fetch',
+        summary: 'Read example.net',
+        sources: [{ title: 'Invented Lantern DLC notes', url: 'https://example.net/lantern-dlc' }],
+      },
+    ]);
+    assert.doesNotMatch(JSON.stringify(saved), /encrypted|opaque|An invented page/);
+  });
+
+  it('sin citas, la búsqueda se queda con lo que encontró (con tope)', async () => {
+    const pages = Array.from({ length: 9 }, (_, i) => ({
+      title: `Invented page ${i}`,
+      url: `https://example.com/${i}`,
+    }));
+    const { talk } = service([
+      message(
+        [serverUse('s1', 'web_search', { query: 'x' }), searchResult('s1', pages), text('Hm.')],
+        'end_turn',
+      ),
+    ]);
+    const id = await turn(talk, 'look it up');
+    const [search] = getConversation(fx.ctx, id)!.messages[1]!.toolsUsed!;
+    assert.equal(search!.sources?.length, 5);
+  });
+
+  it('con la web apagada: ni herramientas de la web ni la frase que las permite', async () => {
+    settings = { ...settings, webSearch: false };
+    const { talk, calls } = service([message([text('I cannot look that up.')], 'end_turn')]);
+    await turn(talk, 'search the web');
+    const tools = calls[0]!.tools as Anthropic.ToolUnion[];
+    assert.equal(tools.length, 14);
+    assert.ok(tools.every((t) => !('type' in t) || !String(t.type).startsWith('web_')));
+    assert.deepEqual(tools[13]!.cache_control, { type: 'ephemeral' });
+    const system = calls[0]!.system as Anthropic.TextBlockParam[];
+    assert.match(system[0]!.text, /You cannot browse the web/);
+    assert.doesNotMatch(system[0]!.text, /you can search the web/);
+  });
+
+  it('el mismo ajuste da la misma petición, byte a byte (la caché del prefijo)', async () => {
+    const a = service([message([text('a')], 'end_turn')]);
+    await turn(a.talk, 'one');
+    const b = service([message([text('b')], 'end_turn')]);
+    await turn(b.talk, 'two');
+    assert.equal(JSON.stringify(a.calls[0]!.tools), JSON.stringify(b.calls[0]!.tools));
+    assert.equal(JSON.stringify(a.calls[0]!.system), JSON.stringify(b.calls[0]!.system));
   });
 });
 

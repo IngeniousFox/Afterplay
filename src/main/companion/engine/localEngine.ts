@@ -3,11 +3,24 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { LocalClaudeState, TalkUsage } from '../../../shared/companion';
+import {
+  TALK_WEB_FETCH_TOOL,
+  TALK_WEB_SEARCH_TOOL,
+  type LocalClaudeState,
+  type TalkUsage,
+} from '../../../shared/companion';
 import type { ConnectorLaunchSpec } from '../connector/bridge';
-import { buildClaudeArgs, childEnv, parseCliLine, type ClaudeCli, type CliLine } from './claudeCli';
+import {
+  CLI_WEB_FETCH,
+  CLI_WEB_SEARCH,
+  buildClaudeArgs,
+  childEnv,
+  parseCliLine,
+  type ClaudeCli,
+  type CliLine,
+} from './claudeCli';
 import { TurnRecorder } from './recorder';
-import { COMPANION_SYSTEM_PROMPT, turnContext } from './systemPrompt';
+import { companionSystemPrompt, turnContext } from './systemPrompt';
 import {
   TurnCancelled,
   TurnError,
@@ -19,8 +32,9 @@ import {
 // EL MOTOR DEL CLAUDE CODE DE ESTE PC (§15.10). Afterplay lanza el Claude Code
 // que el jugador ya tiene instalado y con su sesión iniciada, sin modificarlo,
 // en modo `-p` con salida stream-json, y pinta lo que va diciendo. Sus únicas
-// herramientas son las del conector de Afterplay (fase 1); todas las propias
-// (shell, ficheros, web) quedan fuera (`buildClaudeArgs`).
+// herramientas son las del conector de Afterplay (fase 1) y, con el ajuste de
+// la web, buscar y abrir páginas; todas las demás propias (shell, ficheros)
+// quedan fuera (`buildClaudeArgs`).
 //
 // La conversación sigue con la sesión del propio CLI: el primer turno la abre
 // con `--session-id` y los siguientes la retoman con `--resume`. Los mensajes
@@ -118,6 +132,57 @@ export function turnCost(result: CliLine): number | null {
   return any ? total : null;
 }
 
+/** Las herramientas de la web de Claude Code, con el nombre con que se guardan. */
+const WEB_TOOL_OF: Record<string, typeof TALK_WEB_SEARCH_TOOL | typeof TALK_WEB_FETCH_TOOL> = {
+  [CLI_WEB_SEARCH]: TALK_WEB_SEARCH_TOOL,
+  [CLI_WEB_FETCH]: TALK_WEB_FETCH_TOOL,
+};
+
+/** Lo que importa de la entrada de WebSearch (`query`) o WebFetch (`url`). */
+function webInput(name: string, input: unknown): Record<string, unknown> {
+  const args = (typeof input === 'object' && input !== null ? input : {}) as CliLine;
+  return name === CLI_WEB_SEARCH ? { query: args.query } : { url: args.url };
+}
+
+type Page = { title?: unknown; url?: unknown };
+
+const pagesIn = (value: unknown): Page[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is Page => typeof item === 'object' && item !== null)
+    : [];
+
+/**
+ * Las páginas de un resultado de la web de Claude Code. Su forma NO está
+ * documentada (tools-reference solo dice que WebSearch «returns result titles
+ * and URLs»), así que se lee con cuidado y lo que no se reconoce se ignora:
+ * - WebFetch: la página es la dirección que se pidió abrir.
+ * - WebSearch: primero el `tool_use_result` estructurado de la línea `user`
+ *   si lo trae (`results[].content[].{title,url}`); si no, la lista JSON que
+ *   sigue a «Links:» en el texto del resultado.
+ */
+export function webPages(name: string, input: unknown, line: CliLine, text: string): Page[] {
+  if (name === CLI_WEB_FETCH) {
+    const args = (typeof input === 'object' && input !== null ? input : {}) as CliLine;
+    return [{ title: null, url: args.url }];
+  }
+  const structured = line.tool_use_result as CliLine | undefined;
+  if (structured && Array.isArray(structured.results)) {
+    const pages = (structured.results as unknown[]).flatMap((result) =>
+      typeof result === 'object' && result !== null ? pagesIn((result as CliLine).content) : [],
+    );
+    if (pages.length > 0) return pages;
+  }
+  const pages: Page[] = [];
+  for (const match of text.matchAll(/Links:\s*(\[[^\n]*\])/g)) {
+    try {
+      pages.push(...pagesIn(JSON.parse(match[1]!)));
+    } catch {
+      // Una lista que no se entiende: sin fuentes, nada más.
+    }
+  }
+  return pages;
+}
+
 /** Lo que el CLI no ha visto todavía, repetido como contexto. */
 export function unseenPreamble(input: TurnInput): string {
   const seen = input.conversation.cliSessionId ? (input.conversation.cliSessionSeen ?? 0) : 0;
@@ -155,7 +220,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           }),
           { mode: 0o600 },
         );
-        writeFileSync(systemPromptPath, COMPANION_SYSTEM_PROMPT, { mode: 0o600 });
+        writeFileSync(systemPromptPath, companionSystemPrompt(input.webSearch), { mode: 0o600 });
 
         const session = input.conversation.cliSessionId
           ? ({ mode: 'resume', id: input.conversation.cliSessionId } as const)
@@ -166,6 +231,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           session,
           maxTurns: LOCAL_MAX_TURNS,
           model: options.model?.() ?? null,
+          webSearch: input.webSearch,
         });
         const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps })}\n\n${input.userText}`;
         return await runCli(
@@ -283,7 +349,11 @@ function runCli(
           if (text.trim() !== '') texts.push(text.trim());
           for (const block of contentOf(line)) {
             if (block.type === 'tool_use' && typeof block.id === 'string') {
-              pending.set(block.id, { name: String(block.name ?? ''), input: block.input });
+              const name = String(block.name ?? '');
+              pending.set(block.id, { name, input: block.input });
+              // La web se cuenta al empezar: «Searching the web…» mientras busca.
+              const web = WEB_TOOL_OF[name];
+              if (web) recorder.startWeb(web, block.id, webInput(name, block.input));
             }
           }
           break;
@@ -295,6 +365,16 @@ function runCli(
             if (!call) continue;
             pending.delete(block.tool_use_id);
             const ok = block.is_error !== true;
+            const web = WEB_TOOL_OF[call.name];
+            if (web) {
+              recorder.finishWeb(
+                web,
+                block.tool_use_id,
+                ok,
+                ok ? webPages(call.name, call.input, line, resultText(block.content)) : [],
+              );
+              continue;
+            }
             recorder.record(
               call.name,
               call.input,

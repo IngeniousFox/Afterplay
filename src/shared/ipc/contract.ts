@@ -393,6 +393,7 @@ export const contract = {
           engine: z.enum(TALK_ENGINES).optional(),
           apiModel: z.enum(TALK_API_MODELS).optional(),
           localModel: z.enum(TALK_LOCAL_MODELS).optional(),
+          webSearch: z.boolean().optional(),
         })
         .strict(),
     ]),

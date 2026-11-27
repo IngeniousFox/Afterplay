@@ -33,6 +33,7 @@ import type { ConnectorLaunchSpec } from '../../connector/bridge';
 import { createTalkService, type TalkService } from '../../service';
 import {
   ALLOWED_TOOLS,
+  CLI_WEB_TOOLS,
   MIN_CLAUDE_VERSION,
   buildClaudeArgs,
   childEnv,
@@ -40,7 +41,7 @@ import {
   findClaude,
   type ClaudeCli,
 } from '../claudeCli';
-import { createLocalEngine } from '../localEngine';
+import { createLocalEngine, webPages } from '../localEngine';
 import type { CompanionEngine } from '../types';
 
 const STUB = join(import.meta.dirname, 'claudeStub.mjs');
@@ -305,6 +306,137 @@ describe('motor local: argumentos', () => {
   });
 });
 
+describe('motor local: la web', () => {
+  it('con el ajuste encendido: solo WebSearch y WebFetch de las propias, permitidas sin preguntar', () => {
+    const args = buildClaudeArgs({
+      mcpConfigPath: 'm',
+      systemPromptPath: 's',
+      session: { mode: 'new', id: SESSION },
+      maxTurns: 12,
+      webSearch: true,
+    });
+    assert.deepEqual([...CLI_WEB_TOOLS], ['WebSearch', 'WebFetch']);
+    assert.equal(args[args.indexOf('--tools') + 1], 'WebSearch,WebFetch');
+    assert.equal(
+      args[args.indexOf('--allowedTools') + 1],
+      [...ALLOWED_TOOLS, 'WebSearch', 'WebFetch'].join(','),
+    );
+    // Lo demás no cambia: restringido, sin preguntar, y ningún tope de búsquedas.
+    assert.ok(args.includes('--restricted'));
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.doesNotMatch(args.join(' '), /\b(Bash|Edit|Write|Read)\b|max.uses/);
+    const off = buildClaudeArgs({
+      mcpConfigPath: 'm',
+      systemPromptPath: 's',
+      session: { mode: 'new', id: SESSION },
+      maxTurns: 12,
+      webSearch: false,
+    });
+    assert.equal(off[off.indexOf('--tools') + 1], '');
+    assert.equal(off[off.indexOf('--allowedTools') + 1], ALLOWED_TOOLS.join(','));
+  });
+
+  it('busca y abre una página: actividad al empezar, fuentes y nada crudo guardado', async () => {
+    const { talk } = service([
+      init,
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'w1',
+          name: 'WebSearch',
+          input: { query: 'Invented Lantern DLC length' },
+        },
+      ]),
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'w1',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Web search results for query: "Invented Lantern DLC length"\n\nLinks: [{"title":"Invented Lantern guide","url":"https://www.example.com/lantern"},{"title":"Nope","url":"file:///C:/x"}]\n\nAn invented summary.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'w2',
+          name: 'WebFetch',
+          input: { url: 'https://example.net/dlc', prompt: 'How long is the DLC?' },
+        },
+      ]),
+      toolResult('w2', 'About six hours.'),
+      assistant([
+        {
+          type: 'tool_use',
+          id: 'w3',
+          name: 'WebFetch',
+          input: { url: 'https://example.org/broken' },
+        },
+      ]),
+      toolResult('w3', 'Request failed', true),
+      assistant([{ type: 'text', text: 'Around twenty hours with the DLC, per example.com.' }]),
+      success,
+    ]);
+    const id = await turn(talk, 'How long with its DLC?');
+    assert.equal(last().type, 'done');
+    assert.deepEqual(
+      events.filter((e) => e.type === 'tool').map((e) => (e.type === 'tool' ? e.summary : '')),
+      [
+        'Searched the web for "Invented Lantern DLC length"',
+        'Read example.net',
+        'Read example.org',
+      ],
+    );
+    const saved = getConversation(fx.ctx, id)!.messages[1]!;
+    assert.deepEqual(saved.toolsUsed, [
+      {
+        tool: 'web_search',
+        summary: 'Searched the web for "Invented Lantern DLC length"',
+        sources: [{ title: 'Invented Lantern guide', url: 'https://www.example.com/lantern' }],
+      },
+      {
+        tool: 'web_fetch',
+        summary: 'Read example.net',
+        sources: [{ title: 'example.net', url: 'https://example.net/dlc' }],
+      },
+      { tool: 'web_fetch', summary: 'Read example.org (failed)' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(saved), /An invented summary|About six hours/);
+  });
+
+  it('las páginas de WebSearch: primero lo estructurado, si no la lista tras «Links:»', () => {
+    const structured = {
+      tool_use_result: {
+        query: 'q',
+        results: [
+          { tool_use_id: 'x', content: [{ title: 'A', url: 'https://a.example.com/' }] },
+          'a text summary',
+        ],
+      },
+    };
+    assert.deepEqual(webPages('WebSearch', {}, structured, ''), [
+      { title: 'A', url: 'https://a.example.com/' },
+    ]);
+    assert.deepEqual(
+      webPages('WebSearch', {}, {}, 'Links: [{"title":"B","url":"https://b.example.com/"}]'),
+      [{ title: 'B', url: 'https://b.example.com/' }],
+    );
+    assert.deepEqual(webPages('WebSearch', {}, {}, 'Links: [not json'), []);
+    assert.deepEqual(webPages('WebFetch', { url: 'https://c.example.com/' }, {}, 'x'), [
+      { title: null, url: 'https://c.example.com/' },
+    ]);
+  });
+});
+
 describe('motor local: un turno entero', () => {
   it('lanza el doble como se espera, lee el stream y guarda la conversación', async () => {
     const { talk, recorded, tempRoot } = service(FULL_TURN);
@@ -322,6 +454,9 @@ describe('motor local: un turno entero', () => {
       mcpServers: { afterplay: { command: SPEC.command, args: SPEC.args, env: SPEC.env } },
     });
     assert.match(run.systemPrompt, /someone to talk games with/);
+    // La web encendida (de serie): sus dos herramientas y la frase que las permite.
+    assert.equal(run.args[run.args.indexOf('--tools') + 1], 'WebSearch,WebFetch');
+    assert.match(run.systemPrompt, /you can search the web and open the pages you find/);
     // La carpeta temporal (con el secreto del conector) ya no existe.
     assert.deepEqual(readdirSync(tempRoot), []);
 
@@ -348,7 +483,7 @@ describe('motor local: un turno entero', () => {
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
       {
         tool: 'search_library',
-        summary: 'Searched the library for "lantern"',
+        summary: 'Searched the library and the Plan for "lantern"',
         games: [{ id: 'g1', title: 'Invented Lantern' }],
       },
       {

@@ -6,7 +6,7 @@ import { listNotes } from '../../db/v2/queries/companion';
 import { listCompanionTools, runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
 import { dropNulls, toStrictSchema } from './strictSchema';
-import { COMPANION_SYSTEM_PROMPT, turnContext } from './systemPrompt';
+import { companionSystemPrompt, turnContext } from './systemPrompt';
 import {
   TurnCancelled,
   TurnError,
@@ -41,6 +41,15 @@ import {
 // el pensamiento de turnos anteriores es una edición admitida por la regla de
 // «preserved thinking»; dentro de un turno, la respuesta del modelo se devuelve
 // entera, con sus bloques de pensamiento, como pide la API.
+//
+// La web (ajuste de Talk, de serie encendido): buscar y abrir páginas son
+// herramientas de SERVIDOR (`WEB_TOOLS`): las ejecuta la API dentro de la
+// misma respuesta, que trae la llamada (`server_tool_use`) y su resultado
+// (`web_search_tool_result` / `web_fetch_tool_result`, un fallo como objeto de
+// error, no como excepción). Se cuentan al completarse cada bloque
+// (`onBlock`) y se repasan con la respuesta entera. Un turno largo de la API
+// puede parar con `pause_turn`: se devuelve la respuesta tal cual y sigue. El
+// único tope es API_MAX_STEPS, que cuenta también esas vueltas.
 
 export const API_EFFORT: Record<TalkApiModel, 'medium' | 'high'> = {
   'claude-opus-5-5': 'medium',
@@ -58,21 +67,47 @@ export const API_HISTORY_LIMIT = 60;
 /** Lo mínimo del cliente que se usa: los tests pasan un doble sin red. */
 export type StreamMessage = (
   params: Anthropic.MessageCreateParamsNonStreaming,
-  options: { signal: AbortSignal; onText: (delta: string) => void },
+  options: {
+    signal: AbortSignal;
+    onText: (delta: string) => void;
+    /** Cada bloque en cuanto se completa (la búsqueda en la web se cuenta al empezar). */
+    onBlock?: (block: Anthropic.ContentBlock) => void;
+  },
 ) => Promise<Anthropic.Message>;
 
 let cachedClient: { apiKey: string; client: Anthropic } | null = null;
 
 export const sdkStreamFor =
   (apiKey: string): StreamMessage =>
-  async (params, { signal, onText }) => {
+  async (params, { signal, onText, onBlock }) => {
     if (cachedClient?.apiKey !== apiKey) {
       cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
     }
     const stream = cachedClient.client.messages.stream(params, { signal });
     stream.on('text', (delta) => onText(delta));
+    if (onBlock) stream.on('contentBlock', (block) => onBlock(block));
     return stream.finalMessage();
   };
+
+/**
+ * La búsqueda en la web y abrir páginas de Anthropic, herramientas de
+ * servidor (las ejecuta la API, no la app). Forma leída en la skill
+ * `claude-api` (tabla «Server Tools» y `shared/tool-use-concepts.md`),
+ * comprobada contra los tipos del SDK instalado (`WebSearchTool20260209` y
+ * `WebFetchTool20260209` en `resources/messages/messages.d.ts`) y la página
+ * «Web search tool» de platform.claude.com: `type: 'web_search_20260209'` /
+ * `'web_fetch_20260209'`, `name: 'web_search'` / `'web_fetch'`. Esas
+ * variantes (con filtrado dinámico) las admiten los tres modelos de Talk; no
+ * se declara a la vez la ejecución de código. Abrir solo abre direcciones que
+ * ya están en la conversación (las de una búsqueda o las que escribe el
+ * jugador). Sin `max_uses`: el tope del turno es API_MAX_STEPS, como para
+ * todo lo demás. Sin dominios ni ubicación: nada del jugador viaja en la
+ * definición.
+ */
+export const WEB_TOOLS: Anthropic.ToolUnion[] = [
+  { type: 'web_search_20260209', name: 'web_search' },
+  { type: 'web_fetch_20260209', name: 'web_fetch' },
+];
 
 const EPHEMERAL = { type: 'ephemeral' } as const;
 
@@ -88,16 +123,73 @@ export function notebookBlock(notes: readonly NotebookNote[]): string {
   return `Your notebook about this player, as it is now (there is no need to call list_notes this turn):\n${lines.join('\n')}`;
 }
 
-/** Las herramientas en la forma de la API, estrictas, con la marca de caché en la última. */
-export function apiTools(): Anthropic.Tool[] {
-  const listing = listCompanionTools();
-  return listing.map((tool, index) => ({
+/**
+ * Las herramientas en la forma de la API: las de Afterplay, estrictas, y con
+ * el ajuste encendido las de la web al final. Mismo ajuste, misma lista, byte
+ * a byte (el prefijo cacheado). La marca de caché, en la última.
+ */
+export function apiTools(webSearch: boolean): Anthropic.ToolUnion[] {
+  const tools: Anthropic.ToolUnion[] = listCompanionTools().map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: toStrictSchema(tool.inputSchema) as Anthropic.Tool.InputSchema,
     strict: true,
-    ...(index === listing.length - 1 ? { cache_control: EPHEMERAL } : {}),
   }));
+  if (webSearch) tools.push(...WEB_TOOLS.map((tool) => ({ ...tool })));
+  const last = tools.length - 1;
+  tools[last] = { ...tools[last]!, cache_control: EPHEMERAL };
+  return tools;
+}
+
+/** Las páginas citadas en el texto de una respuesta (citas de la búsqueda en la web). */
+export function citedPages(
+  content: readonly Anthropic.ContentBlock[],
+): { title: unknown; url: unknown }[] {
+  const pages: { title: unknown; url: unknown }[] = [];
+  for (const block of content) {
+    if (block.type !== 'text' || !block.citations) continue;
+    for (const citation of block.citations) {
+      if (citation.type === 'web_search_result_location') {
+        pages.push({ title: citation.title, url: citation.url });
+      }
+    }
+  }
+  return pages;
+}
+
+/**
+ * Cuenta lo que hace en la web un bloque: la llamada (empieza) o su
+ * resultado. Un fallo no es una excepción: llega como un resultado cuyo
+ * `content` es un objeto de error (`web_search_tool_result_error` /
+ * `web_fetch_tool_result_error`) en vez de la lista de resultados o la página.
+ */
+export function recordWebBlock(recorder: TurnRecorder, block: Anthropic.ContentBlock): void {
+  if (block.type === 'server_tool_use') {
+    if (block.name === 'web_search' || block.name === 'web_fetch') {
+      recorder.startWeb(block.name, block.id, block.input);
+    }
+  } else if (block.type === 'web_search_tool_result') {
+    const content = block.content;
+    if (Array.isArray(content)) {
+      recorder.finishWeb(
+        'web_search',
+        block.tool_use_id,
+        true,
+        content.map((result) => ({ title: result.title, url: result.url })),
+      );
+    } else {
+      recorder.finishWeb('web_search', block.tool_use_id, false, []);
+    }
+  } else if (block.type === 'web_fetch_tool_result') {
+    const content = block.content;
+    if (content.type === 'web_fetch_result') {
+      recorder.finishWeb('web_fetch', block.tool_use_id, true, [
+        { title: content.content.title, url: content.url },
+      ]);
+    } else {
+      recorder.finishWeb('web_fetch', block.tool_use_id, false, []);
+    }
+  }
 }
 
 /** Por qué falló una petición, sin el texto de la API (que puede llevar datos). */
@@ -183,10 +275,15 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
         costUsd: null,
       };
       const system: Anthropic.TextBlockParam[] = [
-        { type: 'text', text: COMPANION_SYSTEM_PROMPT, cache_control: EPHEMERAL },
+        {
+          type: 'text',
+          text: companionSystemPrompt(input.webSearch),
+          cache_control: EPHEMERAL,
+        },
         { type: 'text', text: notebookBlock(listNotes(ctx)), cache_control: EPHEMERAL },
       ];
-      const tools = apiTools();
+      const tools = apiTools(input.webSearch);
+      const cited: { title: unknown; url: unknown }[] = [];
       const messages: Anthropic.MessageParam[] = [
         ...historyMessages(input.history),
         {
@@ -233,6 +330,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
                 current += delta;
                 input.emit({ type: 'text', delta });
               },
+              onBlock: (block) => recordWebBlock(recorder, block),
             },
           );
         } catch (error) {
@@ -246,6 +344,10 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           throw new TurnError(reason.reason, reason.message, partial());
         }
         addUsage(usage, response.usage);
+        // Lo que no contó el streaming (o un doble sin él), ahora: cada
+        // búsqueda cuenta una vez. Y las páginas que citó el texto.
+        for (const block of response.content) recordWebBlock(recorder, block);
+        cited.push(...citedPages(response.content));
         const text = response.content
           .filter((block): block is Anthropic.TextBlock => block.type === 'text')
           .map((block) => block.text)
@@ -293,6 +395,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
             continue;
           }
           default:
+            recorder.keepCitedSources(cited);
             return {
               text: partial(),
               toolsUsed: recorder.toolsUsed,

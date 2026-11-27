@@ -329,8 +329,13 @@ describe('biblioteca (solo lectura)', () => {
       ok('record_call', { title: `T ${i}`, stance: 'unsure', statement: 'S'.repeat(240) });
     }
 
-    const search = ok('search_library', { limit: 25 }) as { total: number; games: unknown[] };
-    assert.equal(search.total, 120);
+    const search = ok('search_library', { limit: 25 }) as {
+      total: number;
+      inLibrary: number;
+      games: unknown[];
+    };
+    assert.equal(search.total, 200, 'biblioteca y Plan');
+    assert.equal(search.inLibrary, 120);
     assert.equal(search.games.length, 25);
     const game = ok('get_game', { gameId: bigGame }) as {
       sessions: { evenings: number; recentEvenings: unknown[] };
@@ -344,6 +349,10 @@ describe('biblioteca (solo lectura)', () => {
     const recent = ok('recent_activity', { days: 90, limit: 30 }) as { evenings: unknown[] };
     assert.ok(recent.evenings.length <= 30);
     assert.ok((ok('plan', {}) as { games: unknown[] }).games.length <= 25);
+    assert.equal(
+      (ok('search_library', { query: 'planned', limit: 25 }) as { total: number }).total,
+      80,
+    );
     assert.ok(
       (
         ok('finished_games', { from: '2026-01-01', to: '2026-12-31', limit: 30 }) as {
@@ -356,6 +365,148 @@ describe('biblioteca (solo lectura)', () => {
     assert.equal(notes.notes.length, 36);
     assert.equal((ok('list_calls', { limit: 30 }) as { calls: unknown[] }).calls.length, 30);
     ok('taste_facts');
+  });
+});
+
+describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
+  /** Un Plan de 700 inventados; el puesto 400 es «Ëlden Kéeper's Lantern: Part-Two». */
+  function bigPlan(): { target: string } {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    let target = '';
+    fx.ctx.store.transaction(() => {
+      // Sin fijados, la cola va de lo último añadido a lo primero: se añade
+      // al revés para que el puesto N sea el juego N.
+      for (let i = 700; i >= 1; i--) {
+        fx.wall.advance(1000);
+        const title = i === 400 ? "Ëlden Kéeper's Lantern: Part-Two" : `Invented Queue Game ${i}`;
+        const gameId = seedGame(fx.ctx, {
+          title,
+          planned: { note: i === 400 ? 'Saw it at a friend’s.' : null },
+          ...(i === 400
+            ? {
+                metadata: {
+                  hltbMain: 20,
+                  hltbMainExtras: 31,
+                  hltbCompletionist: 48,
+                  ratingCritics: 83.6,
+                },
+                genresOverride: ['Adventure'],
+              }
+            : {}),
+        });
+        if (i === 400) target = gameId;
+      }
+    });
+    // Y una biblioteca con algo que se parece.
+    playedGame('Invented Lantern Classic', [-3]);
+    return { target };
+  }
+
+  type Found = {
+    total: number;
+    inPlan: number;
+    inLibrary: number;
+    nextOffset: number | null;
+    games: {
+      id: string;
+      title: string;
+      where: string;
+      planPosition?: number;
+      upNext?: boolean;
+      timeToBeatHours?: { main: number | null; mainPlusExtras: number | null };
+    }[];
+  };
+
+  it('search_library lo encuentra en el puesto 400, sin tildes, con trozos de palabra y en otro orden', () => {
+    const { target } = bigPlan();
+    for (const query of [
+      'elden keeper lantern',
+      'lantern part two',
+      'KEEPERS lant',
+      'eld kee',
+      "kéeper's: part-two",
+    ]) {
+      const found = ok('search_library', { query }) as Found;
+      const hit = found.games.find((g) => g.id === target);
+      assert.ok(hit, `«${query}» lo encuentra`);
+      assert.equal(hit.where, 'plan');
+      assert.equal(hit.planPosition, 400);
+      assert.equal(hit.upNext, false);
+      assert.deepEqual(hit.timeToBeatHours, { main: 20, mainPlusExtras: 31, completionist: 48 });
+      assert.equal((hit as { criticScore?: number }).criticScore, 84);
+    }
+    // Biblioteca y Plan a la vez, cada uno con su sitio; el mejor parecido, primero.
+    const both = ok('search_library', { query: 'lantern' }) as Found;
+    assert.equal(both.total, 2);
+    assert.deepEqual(both.games.map((g) => g.where).sort(), ['library', 'plan']);
+    // Un estado mira solo la biblioteca.
+    assert.equal((ok('search_library', { query: 'lantern', status: 'playing' }) as Found).total, 1);
+    // Lo que no tiene, no sale.
+    assert.equal((ok('search_library', { query: 'nonexistent invented thing' }) as Found).total, 0);
+  });
+
+  it('get_game funciona con un juego del Plan', () => {
+    const { target } = bigPlan();
+    const game = ok('get_game', { gameId: target }) as {
+      title: string;
+      inPlan: boolean;
+      planPosition: number;
+      upNext: boolean;
+      status: string;
+      planNote: string;
+      timeToBeatHours: { main: number };
+    };
+    assert.equal(game.title, "Ëlden Kéeper's Lantern: Part-Two");
+    assert.equal(game.inPlan, true);
+    assert.equal(game.planPosition, 400);
+    assert.equal(game.upNext, false);
+    assert.equal(game.status, 'planned');
+    assert.equal(game.planNote, 'Saw it at a friend’s.');
+    assert.equal(game.timeToBeatHours.main, 20);
+  });
+
+  it('plan dice cuántos hay, avanza por páginas y busca por título', () => {
+    const { target } = bigPlan();
+    const first = ok('plan', {}) as Found & { offset: number };
+    assert.equal(first.total, 700);
+    assert.equal(first.games.length, 25);
+    assert.equal(first.games[0]?.planPosition, 1);
+    assert.equal(first.nextOffset, 25);
+    // Página a página se llega a todos, y el 400 está donde debe.
+    const seen: string[] = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+      const page = ok('plan', { offset, limit: 25 }) as Found;
+      seen.push(...page.games.map((g) => g.id));
+      offset = page.nextOffset;
+    }
+    assert.equal(seen.length, 700);
+    assert.equal(new Set(seen).size, 700);
+    assert.equal(seen[399], target);
+    const page = ok('plan', { offset: 390, limit: 20 }) as Found;
+    assert.equal(page.games[9]?.id, target);
+    assert.equal(page.games[9]?.planPosition, 400);
+    // Por título, en cualquier sitio del Plan.
+    const query = ok('plan', { query: 'keeper lantern' }) as Found & { matched: number };
+    assert.equal(query.matched, 1);
+    assert.equal(query.games[0]?.id, target);
+    // Más allá del final: vacío, sin error.
+    const past = ok('plan', { offset: 5000 }) as Found;
+    assert.deepEqual(past.games, []);
+    assert.equal(past.nextOffset, null);
+  });
+
+  it('los juegos de cada herramienta incluyen los del Plan que encontró', async () => {
+    const { target } = bigPlan();
+    const { gamesOfTool } = await import('../../engine/recorder');
+    const found = ok('search_library', { query: 'keeper' });
+    assert.deepEqual(gamesOfTool('search_library', found), [
+      { id: target, title: "Ëlden Kéeper's Lantern: Part-Two" },
+    ]);
+    const plan = ok('plan', { query: 'keeper' });
+    assert.deepEqual(gamesOfTool('plan', plan), [
+      { id: target, title: "Ëlden Kéeper's Lantern: Part-Two" },
+    ]);
   });
 });
 
@@ -431,7 +582,7 @@ describe('qué ha terminado (para no destripar nada)', () => {
     assert.match(listing.get('get_game') ?? '', /Treat anything not shown as finished as unseen/);
     assert.match(
       listing.get('search_library') ?? '',
-      /Dropped, set-down, in-progress and never-played games are not finished/,
+      /Dropped, set-down, in-progress, planned and never-played games are not finished/,
     );
   });
 });

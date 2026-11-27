@@ -31,6 +31,8 @@ export interface TurnInput {
   readonly today: string;
   /** Pronósticos que resultaron fallidos y de los que aún no se habló. */
   readonly followUps?: TurnContext['followUps'];
+  /** Puede buscar en la web en este turno (el ajuste de Talk al empezarlo). */
+  readonly webSearch: boolean;
   readonly signal: AbortSignal;
   readonly emit: (event: EngineEvent) => void;
 }

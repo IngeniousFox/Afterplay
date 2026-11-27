@@ -192,10 +192,23 @@ export interface ClaudeArgsInput {
   readonly maxTurns: number;
   /** Un modelo elegido en Ajustes (nombre completo); null deja que elija el propio Claude Code. */
   readonly model?: string | null;
+  /** El ajuste de la web: deja también buscar (WebSearch) y abrir páginas (WebFetch). */
+  readonly webSearch?: boolean;
 }
 
 /** Las herramientas que se permiten: SOLO las del conector, por su nombre completo. */
 export const ALLOWED_TOOLS = COMPANION_TOOLS.map((tool) => `${MCP_TOOL_PREFIX}${tool.name}`);
+
+/**
+ * Las herramientas propias de Claude Code para la web, por su nombre exacto
+ * (tools-reference y permissions: «WebSearch», «WebFetch»). Una entrada sin
+ * especificar en `--allowedTools` cubre toda búsqueda y todo sitio
+ * (tools-reference: «Every site | `WebFetch`»; permissions: WebSearch no
+ * admite especificador).
+ */
+export const CLI_WEB_SEARCH = 'WebSearch';
+export const CLI_WEB_FETCH = 'WebFetch';
+export const CLI_WEB_TOOLS = [CLI_WEB_SEARCH, CLI_WEB_FETCH] as const;
 
 /**
  * Los argumentos exactos. Cada uno, con dónde está documentado:
@@ -209,7 +222,7 @@ export const ALLOWED_TOOLS = COMPANION_TOOLS.map((tool) => `${MCP_TOOL_PREFIX}${
  *   herramientas de ficheros confinadas al directorio de trabajo y solo los
  *   ajustes gestionados y `--settings` (cli-reference, v2.1.248).
  * - `--tools ""`: ninguna herramienta propia de Claude Code (cli-reference;
- *   no afecta a las de MCP).
+ *   no afecta a las de MCP). Con la web, solo las dos de la web (abajo).
  * - `--strict-mcp-config` + `--mcp-config <fichero>`: solo el conector de
  *   Afterplay, ninguno de `.mcp.json`, `~/.claude.json` ni plugins (cli-reference).
  * - `--allowedTools <lista>`: las herramientas del conector, sin pedir permiso
@@ -226,8 +239,17 @@ export const ALLOWED_TOOLS = COMPANION_TOOLS.map((tool) => `${MCP_TOOL_PREFIX}${
  *   (cli-reference: admite un alias o «a model's full name»; model-config:
  *   con `--resume` vale para cambiar el modelo de una sesión guardada). Sin
  *   elección no se pasa y decide el propio Claude Code. Nunca `--effort`.
+ * - Con el ajuste de la web encendido, `--tools "WebSearch,WebFetch"` en vez
+ *   de `--tools ""`: esas dos y ninguna otra propia (`claude --help` de la
+ *   v2.1.322: «specify tool names (e.g. "Bash,Edit,Read")»). `--restricted`
+ *   quita WebFetch salvo que `--tools` la nombre (cli-reference y `claude
+ *   --help`: «removes … WebFetch unless --tools names them»); WebSearch no la
+ *   quita. Y las dos van en `--allowedTools`, porque piden permiso de serie
+ *   (permissions) y con `dontAsk` lo que pediría permiso se deniega. Sin tope
+ *   de búsquedas: el del turno es `--max-turns`.
  */
 export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
+  const web = input.webSearch === true;
   return [
     '-p',
     '--output-format',
@@ -236,12 +258,12 @@ export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
     '--include-partial-messages',
     '--restricted',
     '--tools',
-    '',
+    web ? CLI_WEB_TOOLS.join(',') : '',
     '--strict-mcp-config',
     '--mcp-config',
     input.mcpConfigPath,
     '--allowedTools',
-    ALLOWED_TOOLS.join(','),
+    [...ALLOWED_TOOLS, ...(web ? CLI_WEB_TOOLS : [])].join(','),
     '--permission-mode',
     'dontAsk',
     '--system-prompt-file',

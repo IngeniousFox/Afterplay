@@ -810,10 +810,15 @@ export const Talk = ({
         ? settings.localModel
         : null);
   const who = answering ? `${modelName(answering)}, ` : '';
+  // Lo que lee, según el ajuste de la web (de serie, encendido).
+  const reads =
+    settings?.webSearch === false
+      ? 'It reads your library and its notes, nothing else.'
+      : 'It reads your library and its notes, and can search the web.';
   const engineNote =
     settings?.engine === 'local-claude'
-      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. It reads your library and its notes, nothing else.`
-      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. It reads your library and its notes, nothing else.`;
+      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. ${reads}`
+      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. ${reads}`;
   const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
   // Lo que encendió una búsqueda: un halo de fósforo que se apaga despacio.
   // `tint`: también el fondo (una respuesta); una burbuja conserva el suyo.
@@ -887,6 +892,7 @@ export const Talk = ({
           text={message.text}
           summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
           toolGames={(message.toolsUsed ?? []).map((tool) => tool.games)}
+          sources={(message.toolsUsed ?? []).flatMap((tool) => tool.sources ?? [])}
           refs={refsOf(message)}
           notes={notes}
           calls={calls}
