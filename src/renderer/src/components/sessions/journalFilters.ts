@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, startOfDay } from '../../../../shared/dateMath';
 import { parseEntityId, type GameId } from '../../../../shared/entityIds';
@@ -109,6 +109,30 @@ export type JournalParams = {
   }) => void;
 };
 
+/** Unos parámetros con este cambio aplicado (los que no se nombran se quedan). Puro. */
+export const applyJournalPatch = (
+  params: URLSearchParams,
+  patch: Parameters<JournalParams['update']>[0],
+): URLSearchParams => {
+  const next = new URLSearchParams(params);
+  const set = (key: string, value: string | null | undefined): void => {
+    if (value === undefined) return;
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+  };
+  set('game', patch.game === undefined ? undefined : (patch.game ?? null));
+  set('device', patch.device);
+  set(
+    'period',
+    patch.period === undefined ? undefined : patch.period === 'all' ? null : patch.period,
+  );
+  set(
+    'day',
+    patch.day === undefined ? undefined : patch.day === null ? null : toDayParam(patch.day),
+  );
+  return next;
+};
+
 export const useJournalParams = (): JournalParams => {
   const [searchParams, setSearchParams] = useSearchParams();
   const gameParam = searchParams.get('game');
@@ -119,30 +143,22 @@ export const useJournalParams = (): JournalParams => {
   const dayParam = searchParams.get('day');
   const day = useMemo(() => parseDayParam(dayParam), [dayParam]);
 
+  // Los últimos parámetros ESCRITOS, no los del último render: el `previous`
+  // de setSearchParams es la foto del render, así que dos cambios seguidos
+  // antes de que la pantalla vuelva a pintar (pulsar «All time» y elegir un
+  // juego a la vez) construían el segundo sobre la foto vieja y devolvían el
+  // periodo de antes a la URL. Con esto los cambios se encadenan; una
+  // navegación de fuera (un enlace) los pone al día en cuanto se pinta.
+  const latest = useRef(searchParams);
+  useEffect(() => {
+    latest.current = searchParams;
+  }, [searchParams]);
+
   const update = useCallback<JournalParams['update']>(
     (patch) => {
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          const set = (key: string, value: string | null | undefined): void => {
-            if (value === undefined) return;
-            if (value === null) next.delete(key);
-            else next.set(key, value);
-          };
-          set('game', patch.game === undefined ? undefined : (patch.game ?? null));
-          set('device', patch.device);
-          set(
-            'period',
-            patch.period === undefined ? undefined : patch.period === 'all' ? null : patch.period,
-          );
-          set(
-            'day',
-            patch.day === undefined ? undefined : patch.day === null ? null : toDayParam(patch.day),
-          );
-          return next;
-        },
-        { replace: true },
-      );
+      const next = applyJournalPatch(latest.current, patch);
+      latest.current = next;
+      setSearchParams(next, { replace: true });
     },
     [setSearchParams],
   );
