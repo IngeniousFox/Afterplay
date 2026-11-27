@@ -778,23 +778,17 @@ test('capturas de sesiones pendientes', async () => {
     await window.waitForTimeout(1500);
     await window.screenshot({ path: join(OUT, 't4-pending.png') });
 
-    // Las pendientes viven en el edificio: el aviso de arriba lleva a su día,
-    // y allí cada una ofrece «Assign to a game» y «Delete».
-    await window.locator('[data-pending-link]').click();
-    await window
-      .locator('[data-pending]')
-      .first()
-      .getByRole('button', { name: 'Assign to a game' })
-      .click();
+    // La bandeja de pendientes, arriba: cada una con su Assign y su Delete.
+    const tray = window.getByRole('region', { name: 'Pending sessions' });
+    await tray.getByRole('button', { name: 'Assign' }).nth(1).click();
     await window.keyboard.type('met');
     await window.keyboard.press('ArrowDown');
     await window.waitForTimeout(800);
     await window.screenshot({ path: join(OUT, 't4-assign.png') });
     await window.keyboard.press('Escape');
 
-    // La de hoy sigue en marcha (no se borra): la de ayer, sí.
-    await window.locator('[data-floor-button]').nth(1).click();
-    await window.locator('[data-pending]').getByRole('button', { name: 'Delete' }).first().click();
+    // La que sigue en marcha no se borra: la siguiente, si.
+    await tray.getByRole('button', { name: 'Delete pending session' }).nth(1).click();
     await window.waitForTimeout(800);
     await window.screenshot({ path: join(OUT, 't4-delete.png') });
   } finally {
