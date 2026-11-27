@@ -280,3 +280,72 @@ test('the building takes the light of its game', async () => {
     /^#[0-9a-f]{6}$/,
   );
 });
+
+const resizeTo = async (width: number, height: number): Promise<void> => {
+  await launched.app.evaluate(
+    ({ BrowserWindow }, next) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.isVisible()) w.setContentSize(next.width, next.height);
+    },
+    { width, height },
+  );
+  await launched.window.waitForFunction((w) => globalThis.innerWidth === w, width);
+};
+
+const pageScroller = (page: Page): Promise<number> =>
+  page.evaluate(
+    () => (document.querySelector('[role="tabpanel"]')?.parentElement as HTMLElement).scrollTop,
+  );
+
+test("a game's Sessions tab keeps its building in view while its list scrolls on its own", async () => {
+  const before = await launched.window.evaluate(() => ({
+    width: globalThis.innerWidth,
+    height: globalThis.innerHeight,
+  }));
+  await resizeTo(1440, 900);
+  try {
+    let page = await open(PLAYING);
+    await page.getByRole('tab', { name: /^Sessions/ }).click();
+    const side = page.locator('[data-game-side]');
+    await expect(side).toBeVisible();
+    // La lista es más alta que su panel: se desplaza dentro.
+    const panel = await side.evaluate((el) => ({
+      scroll: el.scrollHeight,
+      client: el.clientHeight,
+    }));
+    expect(panel.scroll).toBeGreaterThan(panel.client + 100);
+
+    // Al final de la página, el edificio sigue a la vista.
+    const pageEnd = await page.evaluate(() => {
+      const scroller = document.querySelector('[role="tabpanel"]')?.parentElement as HTMLElement;
+      scroller.scrollTo({ top: scroller.scrollHeight });
+      return scroller.scrollTop;
+    });
+    await page.waitForTimeout(300);
+    const floors = page.locator('[data-game-lights] [data-floor]');
+    let seen = 0;
+    for (let i = 0; i < (await floors.count()); i++) {
+      const box = await floors.nth(i).boundingBox();
+      if (box && box.y >= 0 && box.y + box.height <= 900) seen += 1;
+    }
+    expect(seen).toBeGreaterThan(0);
+
+    // El panel se desplaza solo, sin mover la página.
+    const moved = await side.evaluate((el) => {
+      el.scrollTo({ top: 300 });
+      return el.scrollTop;
+    });
+    expect(moved).toBeGreaterThan(0);
+    expect(await pageScroller(page)).toBe(pageEnd);
+
+    // Llegar a un día desde el Overview: el piso y su día en el panel, a la vista.
+    page = await open(PLAYING);
+    const started = page.locator('[data-elevation-note="started"]');
+    const key = (await started.getAttribute('data-goes-to')) as string;
+    await started.click();
+    await expect(page.locator(`[data-game-lights] [data-floor="${key}"]`)).toBeInViewport();
+    await expect(page.locator(`[data-game-side] [data-game-day="${key}"]`)).toBeInViewport();
+  } finally {
+    await resizeTo(before.width, before.height);
+  }
+});

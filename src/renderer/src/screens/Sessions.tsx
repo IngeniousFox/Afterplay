@@ -662,12 +662,15 @@ export const Sessions = (): React.JSX.Element => {
                   small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
                   unlit={loading || empty}
                 />
-                <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
-                {empty ? (
-                  <EmptyFloors today={today} />
-                ) : (
-                  <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
-                )}
+                {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
+                <div>
+                  <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
+                  {empty ? (
+                    <EmptyFloors today={today} />
+                  ) : (
+                    <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
+                  )}
+                </div>
                 <Street>
                   {tower.firstTimed ? (
                     <>
