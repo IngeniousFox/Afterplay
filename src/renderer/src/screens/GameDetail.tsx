@@ -15,39 +15,26 @@ import {
   useRemoteStop,
 } from '../components/library/detail/useGameActions';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
-import { ConcurrentPlaythroughsNotice } from '../components/library/detail/ConcurrentPlaythroughsNotice';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
-import { AboutCard } from '../components/library/detail/AboutCard';
 import {
+  DetailKicker,
   DetailLayout,
   DetailMeta,
   DetailStatus,
   MetaSeparator,
 } from '../components/library/detail/DetailHeader';
-import { SagaSection } from '../components/library/detail/SagaSection';
-import { SeeInJourneyLink } from '../components/stats/journey/GameFollow';
-import { DetailsCard } from '../components/library/detail/DetailsCard';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
-import { EndlessBadge } from '../components/library/detail/EndlessBadge';
-import { GameForYou } from '../components/insights/GameForYou';
+import { GameOverview } from '../components/library/detail/elevation/GameOverview';
+import { aboutLine, standingLine } from '../components/library/detail/elevation/head';
+import { usePace } from '../components/library/detail/elevation/usePlaceData';
 import { HistoryList } from '../components/library/detail/HistoryList';
-import { HowLongToBeatCard } from '../components/library/detail/HowLongToBeatCard';
-import {
-  ExecutableMissingNotice,
-  InstalledOnPanel,
-} from '../components/library/detail/InstallNotice';
-import { MetricsRow } from '../components/library/detail/MetricsRow';
+import { ExecutableMissingNotice } from '../components/library/detail/InstallNotice';
 import { NotesSection, SessionNotesList } from '../components/library/detail/NotesSection';
-import { PlaythroughPanel } from '../components/library/detail/PlaythroughPanel';
-import { RatingsCard } from '../components/library/detail/RatingsCard';
 import { SavesSection } from '../components/library/detail/SavesSection';
-import { ScreenshotsCarousel } from '../components/library/detail/ScreenshotsCarousel';
 import { RecentSessions, SessionsTab } from '../components/library/detail/SessionHistoryList';
-import { StatusCard } from '../components/library/detail/StatusCard';
 import { EditGameModal } from '../components/library/EditGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import type { TabItem } from '../components/ui/tabs';
-import { LazyTalkGameEntry } from '../components/talk/LazyTalkGameEntry';
 import { useGameAchievements } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
 import { useGame, useMoveToPlan } from '../hooks/games';
@@ -182,6 +169,9 @@ const GameDetailView = ({
     game.iterations.find((it) => it.id === selectedIterationId) ?? lastIteration(game.iterations);
 
   const actions = useGameActions(game, ownLiveSession?.id ?? null);
+  // Tu ritmo, el mismo de la estantería de Home.
+  const pace = usePace();
+  const [openedAt] = useState(() => Date.now());
   const notInstalledHere = useNotInstalledHere(game);
   const remoteStop = useRemoteStop(remoteLiveSession, actions);
 
@@ -242,6 +232,32 @@ const GameDetailView = ({
       onTabChange={setTab}
       bannerTab="overview"
       status={<DetailStatus game={game} live={liveSession !== null} />}
+      kicker={
+        <DetailKicker
+          standing={standingLine({
+            now: openedAt,
+            planned: false,
+            state: game.currentState,
+            events: game.stateHistory.map((event) => ({
+              type: event.type,
+              at: event.occurredAt.getTime(),
+              precision: event.datePrecision,
+            })),
+            firstSessionAt: allSessions.at(-1)?.startedAt.getTime() ?? null,
+            plannedAt: null,
+            unreleased: false,
+          })}
+          about={aboutLine(game)}
+          extra={
+            notInstalledHere && (
+              <span className="mt-1.5 flex items-center gap-1.5 font-semibold text-phosphor">
+                <AlertTriangle size={14} className="flex-none" />
+                Not installed on this PC
+              </span>
+            )
+          }
+        />
+      }
       meta={
         <DetailMeta
           game={game}
@@ -321,58 +337,21 @@ const GameDetailView = ({
       )}
 
       {tab === 'overview' && (
-        <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div className="flex min-w-0 flex-col gap-9">
-            <MetricsRow game={game} liveSince={liveSession?.startedAt ?? null} />
-            <NotesSection notes={game.notes} onEdit={() => setEditNotesOpen(true)} />
+        <GameOverview
+          game={game}
+          sessions={allSessions}
+          achievements={achievements?.entries}
+          pace={pace}
+          liveSince={liveSession?.startedAt ?? null}
+          selectedIteration={selectedIteration ?? undefined}
+          onSelectIteration={setSelectedIterationId}
+          onEditNotes={() => setEditNotesOpen(true)}
+          onOpenNotes={() => setTab('notes')}
+          history={history}
+          whenYouPlayedIt={
             <RecentSessions sessions={allSessions} onSeeAll={() => setTab('sessions')} />
-            <SeeInJourneyLink gameId={gameId} />
-            {/* StatusCard inicializa su dropdown/nota con useState desde
-                `game`: la vista entera se remonta por juego (key en
-                GameDetail), así el "pending" de un juego no se pega a otro. */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] items-start gap-6">
-              <StatusCard game={game} />
-              {history}
-            </div>
-            {/* Sin id de IGDB no hay capturas ni tráiler que pedir. */}
-            {game.igdbId !== null && <ScreenshotsCarousel igdbId={game.igdbId} />}
-            <SagaSection game={game} />
-          </div>
-
-          <aside className="flex min-w-0 flex-col gap-8">
-            {/* El compañero (§15.10): solo con Talk encendido. */}
-            <LazyTalkGameEntry gameId={gameId} />
-            <HowLongToBeatCard
-              game={game}
-              markerHours={
-                game.endless ? game.totalHours : (selectedIteration?.hours ?? game.totalHours)
-              }
-              markerScope={game.endless ? 'total' : 'playthrough'}
-            />
-            {/* Datos de Stats sobre ti y este juego; sin muestra no ocupa sitio. */}
-            <GameForYou gameId={gameId} />
-            {/* §10.7 — solo existe cuando dos PCs abrieron cada uno su
-                playthrough. */}
-            <div className="empty:hidden">
-              <ConcurrentPlaythroughsNotice gameId={game.id} />
-            </div>
-            {game.endless ? (
-              <EndlessBadge />
-            ) : (
-              selectedIteration && (
-                <PlaythroughPanel
-                  game={game}
-                  selectedIteration={selectedIteration}
-                  onSelectIteration={setSelectedIterationId}
-                />
-              )
-            )}
-            <InstalledOnPanel gameId={gameId} isEmulated={game.isEmulated} />
-            <RatingsCard game={game} />
-            <DetailsCard game={game} />
-            <AboutCard game={game} />
-          </aside>
-        </div>
+          }
+        />
       )}
 
       {tab === 'sessions' && (
@@ -384,7 +363,7 @@ const GameDetailView = ({
           <div className="flex items-center gap-3 rounded-md border border-dashed border-line-strong px-5 py-6 text-body text-dust">
             <Trophy size={16} className="flex-none" />
             {game.steamAppId === null
-              ? 'No achievements yet. Afterplay finds them through the game’s Steam App ID (see Details).'
+              ? 'No achievements yet. Afterplay finds them through the game’s Steam App ID (see What it is, in Overview).'
               : 'No achievements found for this game.'}
           </div>
         ) : (

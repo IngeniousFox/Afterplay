@@ -51,19 +51,22 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Halls of Torment' })).toBeVisible();
 
-    // Estado de partida: el banner dice "Resting" y el dropdown ya trae
-    // seleccionado "Rest" (STATUS_ITEM_LABEL de 'resting'), que es lo que
-    // deja el evento sembrado.
+    // Estado de partida: la frase de la cabecera dice que descansa; el
+    // cambio de estado vive en el popover «Change status» de la cabecera, cuyo
+    // banner dice "Resting" y cuyo dropdown ya trae seleccionado "Rest"
+    // (STATUS_ITEM_LABEL de 'resting'), que es lo que deja el evento sembrado.
+    await expect(page.locator('[data-detail-kicker]')).toContainText('Resting');
+    await page.getByRole('button', { name: 'Change status' }).first().click();
     await expect(page.getByText('Resting', { exact: true }).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Rest', exact: true }).click();
     await page.getByText('Mark as Playing', { exact: true }).click();
     await page.getByRole('button', { name: 'Save status' }).click();
 
-    // El banner cambia de color y de texto solo cuando la mutation resolvió
-    // y react-query refrescó `game` — esperar a ESE hecho, no a un tiempo
+    // La frase de la cabecera cambia solo cuando la mutation resolvió y
+    // react-query refrescó `game` — esperar a ESE hecho, no a un tiempo
     // inventado.
-    await expect(page.getByText('Playing', { exact: true }).first()).toBeVisible();
+    await expect(page.locator('[data-detail-kicker]')).toContainText('Playing since');
 
     // Y lo que de verdad importa: el log CRECIÓ (append-only, SPEC 4.5), no
     // se sobrescribió el evento sembrado. Si StatusCard mutara el estado en
@@ -96,6 +99,7 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Alan Wake' })).toBeVisible();
 
+    await page.getByRole('button', { name: 'Change status' }).first().click();
     const saveButton = page.getByRole('button', { name: 'Save status' });
     await expect(saveButton).toBeDisabled();
 

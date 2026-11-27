@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BookmarkPlus,
+  Flag,
   FolderOpen,
   ImagePlus,
   Link2,
@@ -10,6 +11,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail, Session } from '../../../../../shared/types';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
@@ -19,8 +21,10 @@ import { liveButtonClass, primaryButtonClass, secondaryButtonClass } from '../..
 import { GlowText } from '../../fx/GlowText';
 import { PressButton } from '../../fx/PressButton';
 import { Odometer } from '../../fx/Ticker';
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { Tip } from '../../ui/tip';
 import { AddSpendPopover } from './AddSpendPopover';
+import { StatusCard } from './StatusCard';
 import { HeaderUtilityButton } from './DetailHeader';
 import type { GameActionsState } from './useGameActions';
 
@@ -107,6 +111,14 @@ export const GameHeaderActions = ({
         </Tip>
       )}
 
+      <ChangeStatusPopover
+        game={game}
+        className={cn(secondaryButtonClass, size)}
+        compact={compact}
+      />
+
+      <AddSpendPopover gameId={game.id} triggerClassName={cn(secondaryButtonClass, size)} />
+
       <button type="button" onClick={onEdit} className={cn(secondaryButtonClass, size)}>
         <Pencil size={compact ? 14 : 16} />
         Edit
@@ -123,9 +135,34 @@ export const GameHeaderActions = ({
           {movingToPlan ? 'Moving…' : 'Move to Plan'}
         </button>
       )}
-
-      <AddSpendPopover gameId={game.id} triggerClassName={cn(secondaryButtonClass, size)} />
     </>
+  );
+};
+
+// «Change status» (antes, la tarjeta Status de la columna): el mismo
+// formulario de StatusCard (estado nuevo y nota, cada guardado es un evento
+// más del log) en un popover de la cabecera. Se cierra al guardar.
+const ChangeStatusPopover = ({
+  game,
+  className,
+  compact,
+}: {
+  game: GameDetail;
+  className: string;
+  compact: boolean;
+}): React.JSX.Element => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={className}>
+        <Flag size={compact ? 14 : 16} />
+        Change status
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 overflow-visible p-2.5">
+        {/* Montado al abrir: el desplegable y la nota nacen del estado de ahora. */}
+        {open && <StatusCard game={game} bare onSaved={() => setOpen(false)} />}
+      </PopoverContent>
+    </Popover>
   );
 };
 

@@ -5,34 +5,30 @@ import { cn } from '@/lib/utils';
 import { AchievementsSection } from '../components/library/detail/AchievementsSection';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
-import { AboutCard } from '../components/library/detail/AboutCard';
 import {
+  DetailKicker,
   DetailLayout,
   DetailMeta,
   DetailStatus,
   HeaderUtilityButton,
 } from '../components/library/detail/DetailHeader';
-import { SagaSection } from '../components/library/detail/SagaSection';
-import { DetailsCard } from '../components/library/detail/DetailsCard';
-import { RatingsCard } from '../components/library/detail/RatingsCard';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
+import { aboutLine, standingLine } from '../components/library/detail/elevation/head';
+import { PlanOverview } from '../components/library/detail/elevation/PlanOverview';
+import { usePace } from '../components/library/detail/elevation/usePlaceData';
 import { HistoryList } from '../components/library/detail/HistoryList';
-import { HowLongToBeatCard } from '../components/library/detail/HowLongToBeatCard';
 import { NotesSection } from '../components/library/detail/NotesSection';
-import { PlannedPanel } from '../components/library/detail/PlannedPanel';
-import { ScreenshotsCarousel } from '../components/library/detail/ScreenshotsCarousel';
 import { AddGameModal } from '../components/library/AddGameModal';
-import { PlanForYouPanel } from '../components/insights/PlanForYouPanel';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { PressButton } from '../components/fx/PressButton';
 import { pressClass } from '../components/fx/press';
 import { primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
 import type { TabItem } from '../components/ui/tabs';
-import { LazyTalkGameEntry } from '../components/talk/LazyTalkGameEntry';
 import { Tip } from '../components/ui/tip';
 import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
 import { useRefreshGame } from '../hooks/useRefreshGame';
+import { isUnreleased } from '../lib/releaseDate';
 import type { GameDetail as GameDetailData } from '../../../shared/types';
 import type { GameId } from '../../../shared/entityIds';
 
@@ -86,6 +82,9 @@ const PlanGameDetailView = ({
   const [changeCoverOpen, setChangeCoverOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editNotesOpen, setEditNotesOpen] = useState(false);
+  // Tu ritmo, el mismo de la estantería de Home.
+  const pace = usePace();
+  const [openedAt] = useState(() => Date.now());
 
   const unlocked = achievements?.entries.filter((entry) => entry.unlockedAt !== null).length ?? 0;
   const tabs: TabItem<PlanTab>[] = [
@@ -117,6 +116,20 @@ const PlanGameDetailView = ({
       onTabChange={setTab}
       bannerTab="overview"
       status={<DetailStatus game={game} />}
+      kicker={
+        <DetailKicker
+          standing={standingLine({
+            now: openedAt,
+            planned: true,
+            state: null,
+            events: [],
+            firstSessionAt: null,
+            plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
+            unreleased: isUnreleased(game),
+          })}
+          about={aboutLine(game)}
+        />
+      }
       meta={<DetailMeta game={game} />}
       actions={(compact) => {
         const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
@@ -221,36 +234,19 @@ const PlanGameDetailView = ({
       }
     >
       {tab === 'overview' && (
-        <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div className="flex min-w-0 flex-col gap-9">
-            {/* Arriba y abierta, al revés que en la biblioteca: aquí el juego
-                no lo has jugado, y la sinopsis contesta "qué era esto que
-                apunté hace ocho meses". */}
-            <AboutCard game={game} />
-            <NotesSection notes={game.notes} onEdit={() => setEditNotesOpen(true)} />
-            {game.igdbId !== null && <ScreenshotsCarousel igdbId={game.igdbId} />}
-            {/* Ver que el 1 y el 2 los tienes terminados es justo el contexto
-                que decide si este sube en la lista. */}
-            <SagaSection game={game} />
+        <PlanOverview
+          game={game}
+          achievements={achievements?.entries}
+          pace={pace}
+          onEditNotes={() => setEditNotesOpen(true)}
+          history={
             <HistoryList
               stateHistory={game.stateHistory}
               spendHistory={game.spendHistory}
               planHistory={game.planHistory}
             />
-          </div>
-          <aside className="flex min-w-0 flex-col gap-8">
-            <PlannedPanel game={game} />
-            {/* El compañero (§15.10): solo con Talk encendido. */}
-            <LazyTalkGameEntry gameId={game.id} />
-            <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />
-            {/* Ese HLTB pasado por tu ritmo (datos de Stats); sin muestra, nada. */}
-            <PlanForYouPanel gameId={game.id} />
-            {/* Cuánto dura y si vale la pena, una debajo de la otra, ANTES de
-                comprometerte a jugarlo. */}
-            <RatingsCard game={game} />
-            <DetailsCard game={game} />
-          </aside>
-        </div>
+          }
+        />
       )}
 
       {/* Sí, también en un planeado: el catálogo de Steam responde tengas el
