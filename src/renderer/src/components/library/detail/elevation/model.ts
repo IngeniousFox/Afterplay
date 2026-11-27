@@ -273,6 +273,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
         title: `${segment.handEnd > segment.offset ? 'First timed' : 'Started'} on ${longDay(firstOwn.start, now)}`,
         detail: null,
         quote: false,
+        day: { at: firstOwn.start, precision: 'datetime' },
       });
     } else if (index > 0) {
       const startEvent = segment.playthrough.events.find((event) => event.type === 'started');
@@ -286,6 +287,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
           title: `Started again${whenByPrecision(at, precision, now)}`,
           detail: null,
           quote: false,
+          day: firstOwn ? { at, precision: 'datetime' } : { at, precision },
         });
     }
     const events = segment.playthrough.events.filter((event) => event.type !== 'plan_to_play');
@@ -306,6 +308,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
           title: said ? `Finished${whenByPrecision(event.at, event.precision, now)}` : 'Finished',
           detail: detail || null,
           quote: false,
+          day: { at: event.at, precision: event.precision },
         });
       } else if (event.type === 'dropped' && lastEvent) {
         notes.push({
@@ -315,6 +318,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
           title: said ? `Put down${whenByPrecision(event.at, event.precision, now)}` : 'Put down',
           detail: quoteOf(event.note),
           quote: false,
+          day: { at: event.at, precision: event.precision },
         });
       } else if ((event.type === 'resting' || event.type === 'on_hold') && lastEvent && isLast) {
         notes.push({
@@ -324,6 +328,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
           title: said ? `Resting since ${said}` : 'Resting',
           detail: quoteOf(event.note),
           quote: false,
+          day: { at: event.at, precision: event.precision },
         });
       } else if (
         event.type === 'started' &&
@@ -338,6 +343,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
           title: `Picked up again${whenByPrecision(event.at, event.precision, now)}`,
           detail: null,
           quote: false,
+          day: { at: event.at, precision: event.precision },
         });
       }
     });
@@ -365,6 +371,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
       title: `${lastSitting.live ? 'Sitting down now, since' : 'Last sat down on'} ${shortDay(lastSitting.start, now)}`,
       detail: dur(lastSitting.seconds),
       quote: false,
+      day: { at: lastSitting.start, precision: 'datetime' },
     });
   }
 
@@ -378,6 +385,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
       title: quote,
       detail: `Your note, ${shortDay(band.start, now)}`,
       quote: true,
+      day: { at: band.start, precision: 'datetime' },
     });
   }
 
@@ -392,6 +400,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
       title: rarest.unlock.name,
       detail: `Only ${formatPercent(rarest.unlock.percent ?? 0)} of players have this achievement.`,
       quote: false,
+      day: { at: rarest.band.start, precision: 'datetime' },
     });
 
   const lastHand = segments.at(-1) ? segments.at(-1)!.handEnd - base : 0;
@@ -407,6 +416,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
         title: `Passed the usual ending on ${shortDay(crossing.start, now)}`,
         detail: null,
         quote: false,
+        day: { at: crossing.start, precision: 'datetime' },
       });
   }
 
@@ -426,6 +436,7 @@ export const buildElevation = (input: ElevationInput): Elevation => {
       title: `${burst.count} achievements in one sitting`,
       detail: longDay(burst.band.start, now),
       quote: false,
+      day: { at: burst.band.start, precision: 'datetime' },
     });
 
   void firstBand;

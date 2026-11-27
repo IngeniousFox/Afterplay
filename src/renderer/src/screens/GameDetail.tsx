@@ -31,7 +31,8 @@ import { HistoryList } from '../components/library/detail/HistoryList';
 import { ExecutableMissingNotice } from '../components/library/detail/InstallNotice';
 import { NotesSection, SessionNotesList } from '../components/library/detail/NotesSection';
 import { SavesSection } from '../components/library/detail/SavesSection';
-import { RecentSessions, SessionsTab } from '../components/library/detail/SessionHistoryList';
+import { SessionsTab } from '../components/library/detail/SessionHistoryList';
+import type { DayKey } from '../components/sessions/tower/towerTime';
 import { EditGameModal } from '../components/library/EditGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import type { TabItem } from '../components/ui/tabs';
@@ -129,6 +130,9 @@ const GameDetailView = ({
   const [tab, setTab] = useState<DetailTab>(
     pendingAchievement !== null ? 'achievements' : sessionIsMine ? 'sessions' : 'overview',
   );
+  // El día al que lleva una frase o un piso del Overview: la pestaña Sessions
+  // lo elige y lo pone a la vista (acercando su temporada si estaba lejos).
+  const [landOn, setLandOn] = useState<{ key: DayKey; at: number } | null>(null);
   const [seenAchievement, setSeenAchievement] = useState(pendingAchievement);
   if (pendingAchievement !== seenAchievement) {
     setSeenAchievement(pendingAchievement);
@@ -221,6 +225,16 @@ const GameDetailView = ({
       spendHistory={game.spendHistory}
       addedAt={game.addedAt}
       planHistory={game.planHistory}
+    />
+  );
+  // En el Overview, el título de la sección lo pone la página.
+  const overviewHistory = (
+    <HistoryList
+      stateHistory={game.stateHistory}
+      spendHistory={game.spendHistory}
+      addedAt={game.addedAt}
+      planHistory={game.planHistory}
+      label={false}
     />
   );
 
@@ -347,15 +361,20 @@ const GameDetailView = ({
           onSelectIteration={setSelectedIterationId}
           onEditNotes={() => setEditNotesOpen(true)}
           onOpenNotes={() => setTab('notes')}
-          history={history}
-          whenYouPlayedIt={
-            <RecentSessions sessions={allSessions} onSeeAll={() => setTab('sessions')} />
-          }
+          history={overviewHistory}
+          onGoToDay={(key) => {
+            setLandOn({ key, at: Date.now() });
+            setTab('sessions');
+          }}
+          onSeeAllSessions={() => {
+            setLandOn(null);
+            setTab('sessions');
+          }}
         />
       )}
 
       {tab === 'sessions' && (
-        <SessionsTab gameId={gameId} iterations={game.iterations} aside={history} />
+        <SessionsTab gameId={gameId} iterations={game.iterations} aside={history} landOn={landOn} />
       )}
 
       {tab === 'achievements' &&

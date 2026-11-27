@@ -15,7 +15,11 @@ import { useTimeFormat } from '../../../hooks/settings';
 import { useCountUp } from '../../../hooks/useCountUp';
 import { AMBER, BLUE, GREEN, RED } from '../../../lib/colors';
 import { humanizeSpanByPrecision, UNKNOWN_SPAN_LABEL } from '../../../lib/dateMath';
-import { formatByPrecision, formatHours, formatMoney } from '../../../lib/format';
+import { formatByPrecision, formatMoney } from '../../../lib/format';
+import { hrs } from './elevation/words';
+
+// «17 h 53», como el resto de la ficha; un playthrough sin horas dice «0 h».
+const hoursText = (hours: number): string => (hours <= 0 ? '0 h' : hrs(hours));
 import { getGameStatusMeta } from '../../../lib/gameStatus';
 import { StatusIcon } from '../../StatusIcon';
 import { InfoChip } from './InfoChip';
@@ -260,7 +264,7 @@ export const PlaythroughPanel = ({
                     />
                   )}
                   <span>#{index + 1}</span>
-                  <span className="opacity-60">{formatHours(it.hours)}</span>
+                  <span className="opacity-60">{hoursText(it.hours)}</span>
                 </button>
               );
             })}
@@ -272,7 +276,7 @@ export const PlaythroughPanel = ({
         <JourneyStrip iteration={iteration} timeFormat={timeFormat} />
 
         <div className="grid grid-cols-2 gap-2">
-          <StatTile color={GREEN} label="Played" value={formatHours(hours)} />
+          <StatTile color={GREEN} label="Played" value={hoursText(hours)} />
           <StatTile
             color={AMBER}
             label="Spent"

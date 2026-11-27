@@ -19,6 +19,9 @@ import {
 import { useWidth } from './useWidth';
 import { buildElevation, type ElevationInput, type ElevBand } from './model';
 import { dur, longDay } from './words';
+import type { NamedDay } from './lightsSlot';
+import type { DayKey } from '../../../sessions/tower/towerTime';
+import { focusRing } from '../../../shell/controls';
 
 // EL EDIFICIO DE UN JUEGO, EN ALZADO (B2). Lo calcula `buildElevation`; aquí
 // solo se pinta: el cuerpo con la carátula de mural bajo las plantas, la base
@@ -83,15 +86,20 @@ export const Building = ({
   input,
   title,
   coverUrl,
-  light = DEFAULT_LIGHT,
+  light,
   timeFormat,
+  floorOf,
+  onGoToDay,
 }: {
   input: Omit<ElevationInput, 'labelWidth'>;
   title: string;
   coverUrl: string | null;
-  /** El color de la luz del juego (Part C); por defecto, un azul de luna. */
-  light?: string;
+  /** La luz del juego (`useSettledGameLight`); null mientras se lee: el azul de luna. */
+  light?: string | null;
   timeFormat: TimeFormat;
+  /** El piso de la pestaña Sessions del que habla una nota (o null). */
+  floorOf?: (day: NamedDay | null | undefined) => DayKey | null;
+  onGoToDay?: (key: DayKey) => void;
 }): React.JSX.Element => {
   const [measure, width] = useWidth();
   const labelWidth = Math.max(180, Math.min(LABEL_MAX_W, (width || 900) - LABELS_X));
@@ -131,13 +139,14 @@ export const Building = ({
           <div
             role="img"
             aria-label={`${title}, drawn as a building as tall as its hours`}
-            className="absolute bottom-0 bg-[color-mix(in_srgb,var(--light)_30%,#141c21)] shadow-[0_0_70px_-10px_color-mix(in_srgb,var(--light)_42%,transparent)]"
+            data-elevation-light-color={light ?? undefined}
+            className="absolute bottom-0 bg-[color-mix(in_srgb,var(--light)_30%,#141c21)] shadow-[0_0_70px_-10px_color-mix(in_srgb,var(--light)_42%,transparent)] transition-[background-color,box-shadow] duration-700 ease-out motion-reduce:transition-none"
             style={
               {
                 left: GUTTER,
                 width: BUILDING_W,
                 height,
-                '--light': light,
+                '--light': light ?? DEFAULT_LIGHT,
                 '--floor': `${y(scale.unit).toFixed(2)}px`,
               } as React.CSSProperties
             }
@@ -217,26 +226,50 @@ export const Building = ({
               </g>
             ))}
           </svg>
-          {elevation.annotations.map((note) => (
-            <div
-              key={note.key}
-              data-elevation-note={note.key}
-              className="absolute"
-              style={{ left: LABELS_X, top: note.top, width: labelWidth }}
-            >
-              <p
-                className={cn(
-                  'text-[14.5px] leading-5 text-bone [overflow-wrap:anywhere]',
-                  note.quote ? 'font-normal italic' : 'font-semibold',
+          {elevation.annotations.map((note) => {
+            const key = floorOf?.(note.day) ?? null;
+            const body = (
+              <>
+                <span
+                  className={cn(
+                    'block text-[14.5px] leading-5 text-bone [overflow-wrap:anywhere]',
+                    note.quote ? 'font-normal italic' : 'font-semibold',
+                    key && 'transition-colors duration-150 group-hover/note:text-phosphor-hi',
+                  )}
+                >
+                  {note.title}
+                </span>
+                {note.detail && (
+                  <span className="block text-small text-dust [overflow-wrap:anywhere]">
+                    {note.detail}
+                  </span>
                 )}
+              </>
+            );
+            const style = { left: LABELS_X, top: note.top, width: labelWidth };
+            return key && onGoToDay ? (
+              <button
+                key={note.key}
+                type="button"
+                data-elevation-note={note.key}
+                data-goes-to={key}
+                onClick={() => onGoToDay(key)}
+                className={cn(
+                  'group/note absolute cursor-pointer rounded-xs text-left',
+                  // El blanco crece sin mover el rótulo: 36 px aunque sea una línea.
+                  'before:absolute before:-inset-x-1 before:-top-2 before:-bottom-2',
+                  focusRing,
+                )}
+                style={style}
               >
-                {note.title}
-              </p>
-              {note.detail && (
-                <p className="text-small text-dust [overflow-wrap:anywhere]">{note.detail}</p>
-              )}
-            </div>
-          ))}
+                {body}
+              </button>
+            ) : (
+              <div key={note.key} data-elevation-note={note.key} className="absolute" style={style}>
+                {body}
+              </div>
+            );
+          })}
           <Street />
         </div>
       </div>

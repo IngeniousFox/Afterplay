@@ -244,6 +244,7 @@ const PlanGameDetailView = ({
               stateHistory={game.stateHistory}
               spendHistory={game.spendHistory}
               planHistory={game.planHistory}
+              label={false}
             />
           }
         />

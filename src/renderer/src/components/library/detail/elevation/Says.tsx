@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { focusRing } from '../../../shell/controls';
 
 // LO QUE DICE EL EDIFICIO (columna derecha, a la altura de la calle): un
 // titular en la letra grande, una segunda línea en fósforo y las frases de
@@ -10,6 +11,8 @@ export type SaysRow = {
   value: React.ReactNode;
   /** Clase extra para el valor (contratos de e2e como `afterplay-detail-controller`). */
   valueClassName?: string;
+  /** La frase nombra un día: pulsarla lleva a su piso en la pestaña Sessions. */
+  onGo?: () => void;
 };
 
 export const Says = ({
@@ -49,7 +52,21 @@ export const Says = ({
                 row.valueClassName,
               )}
             >
-              {row.value}
+              {row.onGo ? (
+                <button
+                  type="button"
+                  onClick={row.onGo}
+                  className={cn(
+                    'relative cursor-pointer rounded-xs text-left transition-colors duration-150 hover:text-phosphor-hi',
+                    'before:absolute before:-inset-x-1 before:-inset-y-2',
+                    focusRing,
+                  )}
+                >
+                  {row.value}
+                </button>
+              ) : (
+                row.value
+              )}
             </dd>
           </div>
         ))}

@@ -10,22 +10,14 @@ import { useGames } from '../../../hooks/games';
 import { useTimeFormat } from '../../../hooks/settings';
 import { useStateEvents } from '../../../hooks/stateEvents';
 import { useFlashLanding } from '../../../hooks/useFlashLanding';
-import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { useNow } from '../../../hooks/useNow';
-import { useSessionDevice } from '../../../hooks/sessionDevice';
 import {
   consumeSessionFlash,
   getPendingSessionFlash,
   subscribeSessionFlash,
 } from '../../../hooks/useSessionClosedToast';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
-import {
-  formatByPrecision,
-  formatElapsed,
-  formatHours,
-  formatTime,
-  pluralize,
-} from '../../../lib/format';
+import { formatByPrecision, formatElapsed, pluralize } from '../../../lib/format';
 import { DeleteSessionDialog } from '../../sessions/DeleteSessionDialog';
 import type { SessionAchievementEntry } from '../../sessions/SessionAchievements';
 import { BlipsLine, SessionLine } from '../../sessions/tower/SessionLine';
@@ -67,108 +59,16 @@ import {
 } from '../../sessions/tower/towerWords';
 import { useGameLight } from '../../sessions/tower/useGameLights';
 import { focusRing, focusRingInset, textLinkClass } from '../../shell/controls';
-import { Stagger } from '../../fx/Stagger';
 
 // LAS SESIONES DE LA FICHA.
 //
-// En Overview, las tres más recientes en filas compactas con "See all"
-// (`RecentSessions`). En la pestaña Sessions, «Its lights» (`SessionsTab`): los
+// En la pestaña Sessions, «Its lights» (`SessionsTab`): los
 // mismos pisos que el edificio de Sesiones, solo con las luces de este juego y
 // solo sus días. Los días se agrupan en temporadas (tramos con no más de seis
 // noches a oscuras en medio): la última se ve de cerca, las de antes de lejos,
 // y entre temporadas se dice cuántas noches estuvo a oscuras. Al lado, lo que
 // dicen sus luces y sus sesiones por día, con su nota, sus logros y sus
 // acciones; elegir un piso resalta su día en la lista y al revés.
-
-// "22m" y no "0h 22m": por debajo de la hora las horas no dicen nada.
-const formatDuration = (seconds: number): string =>
-  seconds < 3600 ? `${Math.round(seconds / 60)}m` : formatHours(seconds / 3600);
-
-const sessionSeconds = (session: Session, liveSeconds: number): number =>
-  session.endedAt === null ? liveSeconds : (session.durationSec ?? 0);
-
-const dayLabel = (session: Session, timeFormat: '12h' | '24h'): string => {
-  if (session.datePrecision !== 'datetime' && session.datePrecision !== 'day') {
-    return formatByPrecision(session.startedAt, session.datePrecision, timeFormat);
-  }
-  return session.startedAt
-    .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-    .replace(',', '');
-};
-
-const timeRange = (session: Session, timeFormat: '12h' | '24h'): string | null => {
-  if (session.datePrecision !== 'datetime') return null;
-  const start = formatTime(session.startedAt, timeFormat);
-  if (session.endedAt === null) return `since ${start}`;
-  return `${start} to ${formatTime(session.endedAt, timeFormat)}`;
-};
-
-// ── Overview ────────────────────────────────────────────────────────────────
-
-const RECENT_LIMIT = 3;
-
-const RecentRow = ({ session }: { session: Session }): React.JSX.Element => {
-  const isLive = session.endedAt === null;
-  const liveSeconds = useLiveTimer(isLive ? session.startedAt : null);
-  const device = useSessionDevice(session);
-  const { data: timeFormat = '24h' } = useTimeFormat();
-  const seconds = sessionSeconds(session, liveSeconds);
-  return (
-    <li
-      className={cn(
-        'flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-4 py-3 last:border-b-0',
-        isLive && 'border-l-2 border-l-live bg-live/6',
-      )}
-    >
-      <span className="w-24 flex-none text-body text-bone">{dayLabel(session, timeFormat)}</span>
-      <span className="w-32 flex-none text-body text-bone tabular-nums">
-        {timeRange(session, timeFormat) ?? ''}
-      </span>
-      <span
-        className={cn(
-          'w-22 flex-none font-display text-[24px] leading-none font-bold tabular-nums',
-          isLive ? 'text-live' : 'text-bone',
-        )}
-      >
-        {isLive ? formatElapsed(seconds) : formatDuration(seconds)}
-      </span>
-      <span className="min-w-0 flex-1 text-body text-bone [overflow-wrap:anywhere]">
-        {isLive
-          ? device.remote
-            ? `Playing on ${device.deviceName}`
-            : 'Playing now'
-          : session.isManual
-            ? 'Added by hand'
-            : (device.deviceTag ?? 'Tracked')}
-      </span>
-    </li>
-  );
-};
-
-export const RecentSessions = ({
-  sessions,
-  onSeeAll,
-}: {
-  sessions: Session[];
-  onSeeAll: () => void;
-}): React.JSX.Element | null => {
-  if (sessions.length === 0) return null;
-  return (
-    <section>
-      <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <h2 className="text-small font-semibold text-dust">Recent sessions</h2>
-        <button type="button" onClick={onSeeAll} className={textLinkClass}>
-          See all
-        </button>
-      </div>
-      <Stagger as="ul" className="overflow-hidden rounded-md border border-line bg-panel">
-        {sessions.slice(0, RECENT_LIMIT).map((session) => (
-          <RecentRow key={session.id} session={session} />
-        ))}
-      </Stagger>
-    </section>
-  );
-};
 
 // ── Pestaña Sessions: «Its lights» ──────────────────────────────────────────
 
@@ -287,11 +187,15 @@ export const SessionsTab = ({
   gameId,
   iterations,
   aside,
+  landOn = null,
 }: {
   gameId: GameId;
   iterations: IterationDetail[];
   // La columna derecha que pone la ficha (el History).
   aside?: React.ReactNode;
+  // Llegar a un día desde el Overview (una frase o un piso): se elige, su
+  // temporada se acerca si estaba lejos y el piso se pone a la vista.
+  landOn?: { key: DayKey; at: number } | null;
 }): React.JSX.Element => {
   const navigate = useNavigate();
   const [pendingDelete, setPendingDelete] = useState<Session | null>(null);
@@ -419,10 +323,9 @@ export const SessionsTab = ({
   useEffect(() => {
     if (!scrollTo) return;
     const floor = towerRef.current?.querySelector<HTMLElement>(`[data-floor="${scrollTo.key}"]`);
+    // Solo el piso: la lista queda resaltada en su sitio. Moverla también (en
+    // una columna está debajo) sacaba el piso de la vista.
     floor?.scrollIntoView({ block: 'center' });
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-game-day="${scrollTo.key}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
   }, [scrollTo]);
 
   const spellOfKey = (key: DayKey): number =>
@@ -441,6 +344,15 @@ export const SessionsTab = ({
     setPicked(key);
     setScrollTo({ key, at: Date.now() });
   };
+
+  const [seenLanding, setSeenLanding] = useState<number | null>(null);
+  if (landOn && landOn.at !== seenLanding && days.length > 0) {
+    setSeenLanding(landOn.at);
+    const index = spellOfKey(landOn.key);
+    if (index >= 0) setNearPick(index);
+    setPicked(landOn.key);
+    setScrollTo({ key: landOn.key, at: landOn.at });
+  }
 
   const tipOf = (light: TowerLight): LightTipPayload => {
     const parts = [

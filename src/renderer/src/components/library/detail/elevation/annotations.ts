@@ -16,6 +16,8 @@ export type Annotation = {
   detail: string | null;
   /** Una cita (una nota tuya): en cursiva. */
   quote: boolean;
+  /** El día del que habla (para ir a su piso), o null si no nombra uno. */
+  day?: { at: number; precision: 'datetime' | 'day' | 'month' | 'year' | 'unknown' } | null;
 };
 
 export type PlacedAnnotation = Annotation & {

@@ -37,12 +37,17 @@ import { PlanPlotSection } from './PlanOverview';
 import { Says, type SaysRow } from './Says';
 import { gameFacts, headline } from './sentences';
 import type { Pace } from './usePlaceData';
+import { DEFAULT_LIGHT } from './drawing';
+import { GameLights } from './GameLights';
+import { floorOfNamedDay, type NamedDay } from './lightsSlot';
+import { useGameTower } from './useGameTower';
+import type { DayKey } from '../../../sessions/tower/towerTime';
+import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
 import { dur, longDay } from './words';
 
 // EL OVERVIEW DE UN JUEGO QUE TIENES (B2). Arriba, su edificio en alzado a la
 // izquierda y lo que dice a la derecha, alineado con la calle. Bajo el pliegue:
-// cuándo lo jugaste (el hueco que rellena la Parte C; de momento, las sesiones
-// recientes), tus notas, el playthrough con lo que se edita (nota, cambiar de
+// cuándo lo jugaste (sus luces, como en su pestaña Sessions), tus notas, el playthrough con lo que se edita (nota, cambiar de
 // playthrough, dónde está instalado), el historial entero y lo que es el
 // juego y lo que dice la gente. Un juego sin jugar todavía no tiene edificio:
 // se ve su solar, como uno del Plan.
@@ -103,7 +108,8 @@ export const GameOverview = ({
   onEditNotes,
   onOpenNotes,
   history,
-  whenYouPlayedIt,
+  onGoToDay,
+  onSeeAllSessions,
 }: {
   game: GameDetail;
   /** Todas las sesiones, la más nueva primero. */
@@ -116,14 +122,35 @@ export const GameOverview = ({
   onEditNotes: () => void;
   onOpenNotes: () => void;
   history: React.ReactNode;
-  /** PARTE C: el hueco de «When you played it» (hoy, las sesiones recientes). */
-  whenYouPlayedIt: React.ReactNode;
+  /** Ir a la pestaña Sessions con ese día elegido y a la vista. */
+  onGoToDay: (key: DayKey) => void;
+  onSeeAllSessions: () => void;
 }): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
   // El instante en que se abrió la ficha (se remonta por juego): las fechas relativas.
   const [now] = useState(() => Date.now());
 
   const hasSessions = sessions.length > 0;
+  // Las luces del juego (las de su pestaña Sessions) y su color, ya definitivo.
+  const tower = useGameTower(game.id, sessions, achievements, now);
+  const today = useMemo(() => {
+    const at = new Date(now);
+    return new Date(at.getFullYear(), at.getMonth(), at.getDate());
+  }, [now]);
+  const light = useSettledGameLight(game.id, game.coverUrl);
+  const floorOf = (day: NamedDay | null | undefined): DayKey | null =>
+    floorOfNamedDay(day, tower.days);
+  const finishedKeys = new Set(
+    game.stateHistory
+      .filter((event) => event.type === 'completed')
+      .map((event) =>
+        floorOfNamedDay(
+          { at: event.occurredAt.getTime(), precision: event.datePrecision },
+          tower.days,
+        ),
+      )
+      .filter((key): key is DayKey => key !== null),
+  );
   const state = stateOfGame(game, hasSessions);
   const unlocked = achievements?.filter((entry) => entry.unlockedAt !== null) ?? [];
 
@@ -167,7 +194,15 @@ export const GameOverview = ({
     hours: game.totalHours,
   });
   const controller = ControllerRow({ game });
-  const rows: SaysRow[] = [...facts, ...(controller ? [controller] : [])];
+  const rows: SaysRow[] = [
+    ...facts.map((fact): SaysRow => {
+      const key = fact.at === undefined ? null : floorOf({ at: fact.at, precision: 'datetime' });
+      return key ? { ...fact, onGo: () => onGoToDay(key) } : fact;
+    }),
+    ...(controller ? [controller] : []),
+  ];
+  // «For you» no repite la estimación cuando la segunda línea ya habla de tu ritmo.
+  const paceSaid = second.includes('at your pace');
   const sessionNotes = sessions.filter((session) => session.note?.trim());
 
   const drawn = input !== null && (game.totalHours > 0 || liveSince !== null);
@@ -183,6 +218,9 @@ export const GameOverview = ({
               title={game.title}
               coverUrl={game.coverUrl}
               timeFormat={timeFormat}
+              light={light}
+              floorOf={floorOf}
+              onGoToDay={onGoToDay}
             />
           ) : (
             <PlanPlotSection game={game} ratio={pace.ratio} />
@@ -190,26 +228,38 @@ export const GameOverview = ({
         </div>
         <Says headline={big} second={second} rows={rows}>
           {liveSince && <LiveLine since={liveSince} />}
-          <GameForYouNote gameId={game.id} />
+          <GameForYouNote gameId={game.id} skip={paceSaid ? ['estimate'] : []} />
         </Says>
       </div>
 
       {/* ── Bajo el pliegue ── */}
       <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-        {/* PARTE C: aquí van las luces del juego («When you played it», su
-            última racha, hasta ocho plantas). Mientras tanto, las sesiones
-            recientes de siempre. */}
+        {/* Sus luces: la última temporada, hasta ocho pisos; elegir uno lleva
+            a ese día en la pestaña Sessions. */}
         <section
           aria-labelledby="when-you-played-it"
           data-overview-slot="when-you-played-it"
           className="min-w-0"
         >
           <SectionTitle id="when-you-played-it">When you played it</SectionTitle>
-          {hasSessions ? (
-            whenYouPlayedIt
+          {tower.spells.length > 0 ? (
+            <GameLights
+              days={tower.days}
+              spells={tower.spells}
+              color={light ?? DEFAULT_LIGHT}
+              today={today}
+              timeFormat={timeFormat}
+              sessionCount={sessions.length}
+              finishedKeys={finishedKeys}
+              title={game.title}
+              onPickDay={onGoToDay}
+              onSeeAll={onSeeAllSessions}
+            />
           ) : (
             <p className="text-body text-dust">
-              No sessions yet. They show up here once you play it.
+              {hasSessions
+                ? 'Its sessions were written down by hand, without a time, so they have no floor yet.'
+                : 'No sessions yet. Its first light goes on the first evening you play it.'}
             </p>
           )}
           <SeeInJourneyLink gameId={game.id} className="mt-4" />
@@ -268,7 +318,8 @@ export const GameOverview = ({
             <InstalledOnPanel gameId={game.id} isEmulated={game.isEmulated} />
           </div>
         </section>
-        <section aria-label="Every change" className="min-w-0">
+        <section aria-labelledby="every-change" className="min-w-0">
+          <SectionTitle id="every-change">History</SectionTitle>
           {history}
         </section>
       </div>
