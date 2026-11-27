@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { applyJournalPatch } from '../journalFilters';
+
+// Los filtros de Sesiones en la URL: cada cambio deja los demás como estaban,
+// y dos cambios seguidos se encadenan (el segundo parte del primero).
+
+describe('applyJournalPatch', () => {
+  it('cambia solo lo que se nombra', () => {
+    const next = applyJournalPatch(new URLSearchParams('period=week&device=pc'), {
+      game: 'g1',
+    });
+    assert.equal(next.toString(), 'period=week&device=pc&game=g1');
+  });
+
+  it('«All time» y null quitan el parámetro', () => {
+    const next = applyJournalPatch(new URLSearchParams('period=week&game=g1&day=2026-11-14'), {
+      period: 'all',
+      game: null,
+      day: null,
+    });
+    assert.equal(next.toString(), '');
+  });
+
+  it('dos cambios seguidos, cada uno sobre el anterior, quedan los dos', () => {
+    const first = applyJournalPatch(new URLSearchParams('period=week'), { period: 'all' });
+    const second = applyJournalPatch(first, { game: 'g1' });
+    assert.equal(second.get('period'), null);
+    assert.equal(second.get('game'), 'g1');
+  });
+
+  it('el día va como YYYY-MM-DD', () => {
+    const next = applyJournalPatch(new URLSearchParams(), { day: new Date(2026, 10, 4) });
+    assert.equal(next.get('day'), '2026-11-04');
+  });
+});

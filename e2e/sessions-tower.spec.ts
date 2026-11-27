@@ -114,15 +114,35 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await tray.getByRole('button', { name: 'Assign' }).first().click();
     await expect(window.getByRole('dialog')).toBeVisible();
     await window.keyboard.press('Escape');
+    // El modal deja la pantalla inerte mientras se cierra: se espera a que se vaya.
+    await expect(window.getByRole('dialog')).toHaveCount(0);
 
     // El marcador sigue al periodo: la semana tiene menos sesiones que todo.
     const sessionsFigure = window.locator('[data-figure="Sessions"] [data-value]');
     const allTime = Number(await sessionsFigure.getAttribute('data-value'));
+    expect(allTime).toBeGreaterThan(0);
     await window.getByRole('radio', { name: 'Week' }).click();
+    await expect.poll(() => hash(window)).toContain('period=week');
     await expect
       .poll(async () => Number(await sessionsFigure.getAttribute('data-value')))
       .toBeLessThan(allTime);
     await window.getByRole('radio', { name: 'All time' }).click();
+    await expect.poll(() => hash(window)).not.toContain('period=');
+
+    // Dos filtros seguidos, antes de que la pantalla vuelva a pintar: los dos
+    // quedan en la URL (antes el segundo devolvía el periodo de antes).
+    await window.getByRole('radio', { name: 'Week' }).click();
+    await expect.poll(() => hash(window)).toContain('period=week');
+    const moonsId = gameIdOf(sandbox, 'Paper Moons');
+    await window.evaluate((gameId) => {
+      const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+      radios.find((radio) => radio.textContent === 'All time')?.click();
+      document.querySelector<HTMLButtonElement>(`[data-legend="${gameId}"]`)?.click();
+    }, moonsId);
+    await expect.poll(() => hash(window)).toContain(`game=${moonsId}`);
+    expect(await hash(window)).not.toContain('period=');
+    await window.getByRole('button', { name: 'Show every game' }).click();
+    await expect.poll(() => hash(window)).not.toContain('game=');
 
     // El juego, con su buscador, en la fila del título.
     await window
