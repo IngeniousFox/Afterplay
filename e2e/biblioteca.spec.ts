@@ -100,6 +100,10 @@ test.describe('biblioteca', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Alan Wake' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Change status' }).first().click();
+    // El formulario va compacto: con el mismo estado, nota y Save solo
+    // aparecen al pedir anotarlo, y Save nace bloqueado hasta que hay nota.
+    await expect(page.getByRole('button', { name: 'Save status' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add a note to this status' }).click();
     const saveButton = page.getByRole('button', { name: 'Save status' });
     await expect(saveButton).toBeDisabled();
 
@@ -248,7 +252,7 @@ test.describe('biblioteca', () => {
     ).toBeVisible();
 
     await expect(page.getByText('Playthrough', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^#1\s+23 h$/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^#2\s+23 h 30$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^#1\s+23h$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^#2\s+23h 30m$/ })).toBeVisible();
   });
 });

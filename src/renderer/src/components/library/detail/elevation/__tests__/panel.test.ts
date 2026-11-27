@@ -9,48 +9,56 @@ import { recentRows, type RecentSessionInput } from '../recent';
 const NOW = new Date(2026, 10, 20, 12).getTime();
 
 describe('ficha: las cifras del panel', () => {
-  it('tiempo, sesiones, logros, gastado, por hora y la última vez, con su destino', () => {
+  it('ninguna repite el titular: sentada media, sesiones, logros, gastado, por hora, la última vez', () => {
     const figures = gameFigures({
       now: NOW,
       hours: 17.88,
       sessions: 12,
-      achievements: { unlocked: 41, total: 62 },
+      days: 12,
+      spells: 2,
+      averageSeconds: 5400,
+      achievements: { unlocked: 41, total: 62, rarest: { name: 'Far Pass', percent: '6.8%' } },
       spent: 13.56,
-      lastAt: new Date(2026, 10, 19, 21).getTime(),
-      liveMinutes: null,
+      last: { at: new Date(2026, 10, 19, 21).getTime(), seconds: 5580 },
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
     assert.deepEqual(
       figures.map((f) => f.key),
-      ['played', 'sessions', 'achievements', 'spent', 'perHour', 'last'],
+      ['average', 'sessions', 'achievements', 'spent', 'perHour', 'last'],
     );
-    assert.equal(by.played!.format(17.88), '17 h 53');
+    assert.equal(by.average!.format(5400), '1h 30m');
+    assert.equal(by.sessions!.sub, 'over 12 days, in two spells');
     assert.equal(by.achievements!.format(41), '41 of 62');
+    assert.equal(by.achievements!.sub, 'rarest: Far Pass, 6.8%');
     assert.equal(by.perHour!.format(by.perHour!.value as number), '€0.76');
     assert.equal(by.last!.format(by.last!.value as number), '19 Nov');
+    assert.equal(by.last!.sub, 'for 1h 33m');
     assert.equal(by.sessions!.goes, 'sessions');
     assert.equal(by.spent!.goes, 'spend');
     assert.equal(by.last!.goes, 'day');
   });
 
-  it('sin gasto no hay por hora; sin catálogo no hay logros; la sesión en marcha suma', () => {
+  it('sin gasto no hay por hora; sin catálogo no hay logros; sin sentadas, sin media ni última vez', () => {
     const figures = gameFigures({
       now: NOW,
       hours: 2,
       sessions: 1,
+      days: 1,
+      spells: 1,
+      averageSeconds: null,
       achievements: null,
       spent: 0,
-      lastAt: null,
-      liveMinutes: 42,
+      last: null,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
     assert.equal(by.achievements, undefined);
     assert.equal(by.perHour!.value, null);
+    assert.equal(by.average!.value, null);
     assert.equal(by.last!.goes, null);
-    assert.equal(by.played!.hint, '+42 min this sitting');
+    assert.equal(by.sessions!.sub, 'over 1 day');
   });
 
-  it('un juego del Plan: su sitio en Up next y cuánto lleva esperando', () => {
+  it('un juego del Plan: sin «to beat» ni «a tu ritmo»; su sitio en Up next y la espera', () => {
     const pinned = [
       { id: 'a', pinnedAt: 3 },
       { id: 'b', pinnedAt: 1 },
@@ -62,16 +70,17 @@ describe('ficha: las cifras del panel', () => {
     assert.equal(waitingWords(9), '9 days');
     const figures = planFigures({
       now: NOW,
-      main: 60,
-      yours: 67.4,
-      plannedAt: NOW - 124 * 86_400_000,
+      plannedAt: new Date(2026, 6, 19).getTime(),
       achievementsToEarn: 88,
       spent: 0,
       place: 2,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
-    assert.equal(by.toBeat!.format(60), '60 h');
-    assert.equal(by.pace!.format(67.4), '67 h');
+    assert.deepEqual(
+      figures.map((f) => f.key),
+      ['waiting', 'achievements', 'spent', 'place'],
+    );
+    assert.equal(by.waiting!.sub, 'since 19 July');
     assert.equal(by.place!.format(2), '#2');
     assert.equal(by.place!.label, 'In Up next');
   });

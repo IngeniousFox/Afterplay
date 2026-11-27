@@ -18,13 +18,14 @@ export type FigureItem = {
   /** No contar (una fecha no se cuenta desde cero). */
   still?: boolean;
   accent?: boolean;
-  hint?: string;
+  /** Lo que la frase de antes añadía, bajo la etiqueta. */
+  sub?: string;
   /** Qué hace al pulsarla (y su tooltip), o el gasto. */
   action?: { tip: string; onPress: () => void } | { spendGameId: string };
 };
 
 const cell = cn(
-  'group/fig relative flex min-h-[76px] min-w-0 flex-col justify-end rounded-sm px-3 py-2 text-left',
+  'group/fig relative flex min-h-[76px] min-w-0 flex-col justify-start rounded-sm px-3 py-2 text-left',
 );
 
 const Value = ({ item }: { item: FigureItem }): React.JSX.Element => {
@@ -56,55 +57,62 @@ const Value = ({ item }: { item: FigureItem }): React.JSX.Element => {
   );
 };
 
-const Body = ({ item }: { item: FigureItem }): React.JSX.Element => (
+// Cifra y etiqueta arriba, a la misma altura en toda la fila; la línea de
+// debajo (si alguna cifra la tiene) se reserva en todas, así nada se descuadra.
+const Body = ({ item, withSubs }: { item: FigureItem; withSubs: boolean }): React.JSX.Element => (
   <>
     <Value item={item} />
     <span className="mt-1.5 text-small text-dust">{item.label}</span>
-    {item.hint && (
-      <span className="text-small font-semibold text-phosphor tabular-nums">{item.hint}</span>
+    {withSubs && (
+      <span data-figure-sub className="min-h-[18px] text-micro leading-[18px] text-bone/70">
+        {item.sub ?? ''}
+      </span>
     )}
   </>
 );
 
-export const PanelFigures = ({ items }: { items: readonly FigureItem[] }): React.JSX.Element => (
-  <div
-    data-panel-figures
-    className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] gap-x-1 gap-y-2 border-y border-line py-2"
-  >
-    {items.map((item) => {
-      const action = item.action;
-      if (action && 'spendGameId' in action)
+export const PanelFigures = ({ items }: { items: readonly FigureItem[] }): React.JSX.Element => {
+  const withSubs = items.some((item) => item.sub);
+  return (
+    <div
+      data-panel-figures
+      className="grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-x-1 gap-y-2 border-y border-line py-2"
+    >
+      {items.map((item) => {
+        const action = item.action;
+        if (action && 'spendGameId' in action)
+          return (
+            <AddSpendPopover
+              key={item.key}
+              gameId={action.spendGameId as never}
+              triggerClassName={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
+              trigger={
+                <span data-figure={item.key} className="contents">
+                  <Body item={item} withSubs={withSubs} />
+                  <span className="sr-only">, add spend</span>
+                </span>
+              }
+            />
+          );
+        if (action)
+          return (
+            <Tip key={item.key} label={action.tip}>
+              <button
+                type="button"
+                data-figure={item.key}
+                onClick={action.onPress}
+                className={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
+              >
+                <Body item={item} withSubs={withSubs} />
+              </button>
+            </Tip>
+          );
         return (
-          <AddSpendPopover
-            key={item.key}
-            gameId={action.spendGameId as never}
-            triggerClassName={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
-            trigger={
-              <span data-figure={item.key} className="contents">
-                <Body item={item} />
-                <span className="sr-only">, add spend</span>
-              </span>
-            }
-          />
+          <div key={item.key} data-figure={item.key} className={cell}>
+            <Body item={item} withSubs={withSubs} />
+          </div>
         );
-      if (action)
-        return (
-          <Tip key={item.key} label={action.tip}>
-            <button
-              type="button"
-              data-figure={item.key}
-              onClick={action.onPress}
-              className={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
-            >
-              <Body item={item} />
-            </button>
-          </Tip>
-        );
-      return (
-        <div key={item.key} data-figure={item.key} className={cell}>
-          <Body item={item} />
-        </div>
-      );
-    })}
-  </div>
-);
+      })}
+    </div>
+  );
+};

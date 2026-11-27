@@ -8,24 +8,22 @@ export type Precision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** «17 h 16», «12 h», «45 min». Nunca menos de un minuto. */
+// Las duraciones, en el formato de la casa (el de Home, Library, Stats y
+// `formatHours`): «17h 53m», «45m», «12h». Nunca «0h 38m» ni «1 h 33 min».
+
+/** «17h 53m», «12h», «45m». Nunca menos de un minuto. */
 export const hrs = (hours: number): string => {
   const minutes = Math.max(1, Math.round(hours * 60));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return `${minutes}m`;
   const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${String(rest).padStart(2, '0')}` : ''}`;
+  return `${Math.floor(minutes / 60)}h${rest ? ` ${rest}m` : ''}`;
 };
 
-/** «1 h 33 min», «45 min», «2 h». */
-export const dur = (seconds: number): string => {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
-};
+/** Lo mismo, a partir de segundos: «1h 33m», «45m», «2h». */
+export const dur = (seconds: number): string => hrs(seconds / 3600);
 
-/** «12 h»: una duración de HowLongToBeat, redondeada a la hora. */
-export const roundH = (hours: number): string => `${Math.max(1, Math.round(hours))} h`;
+/** «12h»: una duración de HowLongToBeat, redondeada a la hora. */
+export const roundH = (hours: number): string => `${Math.max(1, Math.round(hours))}h`;
 
 const sameYear = (at: number, now: number): boolean =>
   new Date(at).getFullYear() === new Date(now).getFullYear();

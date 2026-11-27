@@ -51,7 +51,7 @@ describe('ficha del Plan: el solar', () => {
     if (plot.kind !== 'outline') return;
     assert.ok(Math.abs(plot.yours - 67.8) < 1e-9);
     assert.equal(plot.scale.height, 470);
-    assert.equal(plot.furtherUp, 'Further up: everything, 104 h.');
+    assert.equal(plot.furtherUp, 'Further up: everything, 104h.');
     assert.ok(plot.marks.some((m) => m.you));
   });
 
@@ -93,8 +93,8 @@ describe('ficha del Plan: el solar', () => {
 describe('ficha del Plan: lo que dice', () => {
   it('el titular', () => {
     assert.deepEqual(planHeadline({ now: NOW, main: 60, ratio: 1.13, release: released }), [
-      '60 h for most people.',
-      'About 68 h for you.',
+      '60h for most people.',
+      'About 68h for you.',
     ]);
     assert.deepEqual(
       planHeadline({
@@ -116,19 +116,19 @@ describe('ficha del Plan: lo que dice', () => {
     assert.equal(atYourPace(3, { eveningMin: 100, weekHours: 11 }), 'About two evenings');
     assert.equal(
       atYourPace(68, { eveningMin: 100, weekHours: 10.6 }),
-      'About six and a half weeks, at the 11 h a week you give the game you are on',
+      'About six and a half weeks, at the 11h a week you give the game you are on',
     );
-    assert.equal(atYourPace(68, { eveningMin: null, weekHours: null }), 'About 68 h');
+    assert.equal(atYourPace(68, { eveningMin: null, weekHours: null }), 'About 68h');
   });
 
   it('junto a los tuyos y en tu Plan', () => {
     assert.equal(
       nextToYours(finished, 60),
-      'Three of your 6 finished games took you more than 60 h. The longest was Dune Letters, 81 h 42',
+      'Three of your 6 finished games took you more than 60h. The longest was Dune Letters, 81h 42m',
     );
     assert.equal(
       nextToYours(finished, 100),
-      'None of your 6 finished games took you this long. The longest was Dune Letters, 81 h 42',
+      'None of your 6 finished games took you this long. The longest was Dune Letters, 81h 42m',
     );
     assert.equal(
       onYourPlan(new Date(2026, 6, 19).getTime(), true, NOW),
