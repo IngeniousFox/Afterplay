@@ -131,6 +131,30 @@ test('capturas del edificio de Sesiones', async () => {
     }
     if (live) await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), live.id);
 
+    // Sin pendientes: el edificio y el diario suben al primer pantallazo.
+    const pendingIds = await window.evaluate(async () =>
+      (await globalThis.api.sessions.getPending()).map((session) => session.id),
+    );
+    for (const id of pendingIds) {
+      await window.evaluate((sessionId) => globalThis.api.sessions.deletePending(sessionId), id);
+    }
+    for (const [width, height] of [
+      [2000, 1100],
+      [1440, 900],
+      [1000, 760],
+    ] as [number, number][]) {
+      await resizeTower(app, window, width, height);
+      await goTo(window, '/home');
+      await goTo(window, '/sessions');
+      await window.locator('[data-floor]').first().waitFor();
+      await window.mouse.move(2, 2);
+      await shot(`tab-top-no-pending-${width}`);
+    }
+    await resizeTower(app, window, 1440, 900);
+    await goTo(window, `/sessions?game=${gameIdOf(sandbox, 'Night Ferry')}` as Route);
+    await window.mouse.move(2, 2);
+    await shot('tab-only-game-1440');
+
     // Un juego de años, en su ficha.
     for (const [width, height] of [
       [2000, 1100],

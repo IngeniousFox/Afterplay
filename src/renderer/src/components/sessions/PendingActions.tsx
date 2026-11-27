@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { PendingSession } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
-import { formatByPrecision, formatElapsed } from '../../lib/format';
+import { formatByPrecision } from '../../lib/format';
+import { houseDuration } from './tower/towerWords';
 import { AddGameModal } from '../library/AddGameModal';
 import { AssignSessionModal } from './AssignSessionModal';
 import { DeleteSessionDialog } from './DeleteSessionDialog';
@@ -63,7 +64,7 @@ export const usePendingActions = (): PendingActions => {
                   discarding.startedAt,
                   'day',
                   timeFormat,
-                )} · ${formatElapsed(discarding.durationSec ?? 0)}`,
+                )} · ${houseDuration(discarding.durationSec ?? 0)}`,
               }
             : null
         }

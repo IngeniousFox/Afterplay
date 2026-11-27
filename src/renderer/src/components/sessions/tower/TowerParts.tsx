@@ -67,7 +67,7 @@ export const Roof = ({
       <p
         data-tower-sign
         className={cn(
-          'pointer-events-none relative z-1 mb-4 ml-[5%] flex max-w-[calc(74%-160px)] flex-wrap items-baseline gap-x-4 gap-y-2',
+          'pointer-events-none relative z-1 mb-4 ml-[5%] flex max-w-[calc(74%-160px)] max-[1299px]:max-w-[86%] flex-wrap items-baseline gap-x-4 gap-y-2',
           'before:absolute before:-bottom-4 before:left-[18px] before:h-4 before:w-0.5 before:bg-(--ledge)',
           'after:absolute after:-bottom-4 after:left-[150px] after:h-4 after:w-0.5 after:bg-(--ledge)',
         )}
@@ -91,12 +91,12 @@ export const Roof = ({
           'bg-[linear-gradient(90deg,var(--wall-lo)_0_3px,transparent_3px_calc(100%-3px),var(--wall-lo)_calc(100%-3px)),linear-gradient(90deg,var(--wall-hi),var(--wall-lo))]',
           'bg-[position:bottom,top] bg-[size:100%_16px,100%_calc(100%-16px)] bg-no-repeat',
           'before:absolute before:-top-[11px] before:-right-[3px] before:-left-[3px] before:h-3 before:bg-(--wall-hi) before:[clip-path:polygon(50%_0,100%_100%,0_100%)]',
-          'max-[599px]:hidden',
+          'max-[1299px]:hidden',
         )}
       />
       <i
         aria-hidden
-        className="absolute right-[21%] bottom-0 h-[30px] w-[76px] border-t-[3px] border-t-(--ledge) bg-[linear-gradient(90deg,var(--wall-hi),var(--wall-lo))] max-[599px]:hidden"
+        className="absolute right-[21%] bottom-0 h-[30px] w-[76px] border-t-[3px] border-t-(--ledge) bg-[linear-gradient(90deg,var(--wall-hi),var(--wall-lo))] max-[1299px]:hidden"
       />
       <i
         aria-hidden

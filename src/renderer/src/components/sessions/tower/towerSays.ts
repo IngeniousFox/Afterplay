@@ -4,9 +4,11 @@ import type { LegendGame, TowerFacts, UsualWeek } from './towerModel';
 import {
   daySpan,
   dayMonth,
+  fullDate as fullDateOf,
   hourOf,
   longDay,
   longDuration,
+  MONTHS as MONTH_NAMES,
   numberWord,
   plural,
   roundHours,
@@ -143,18 +145,42 @@ export function cameBackRow(spells: number, lastStart: DayKey, today: Date): Say
   };
 }
 
-/** El cartel del tejado: «221 h» y «in 283 sessions of 22 games since 18 July». */
-export function signLines(
-  facts: Pick<TowerFacts, 'seconds' | 'sessions' | 'games'>,
-  since: DayKey | null,
-  today: Date,
-): { big: string; small: string } {
-  if (facts.sessions === 0) return { big: '0 h', small: 'No lights in this view yet' };
-  const games = facts.games > 1 ? ` of ${facts.games} games` : '';
-  return {
-    big: roundHours(facts.seconds),
-    small: `in ${plural(facts.sessions, 'session')}${games}${since ? ` since ${dayMonth(since, today)}` : ''}`,
-  };
+export type SignPeriod = 'week' | 'month' | 'year' | 'all';
+
+/**
+ * El cartel del tejado: dice QUÉ se mira, no cuánto (las cifras son del
+ * marcador). En grande, el periodo («All time», «This week», «November 2026»,
+ * «2026») o el juego elegido; debajo, el tramo («since 21 February 2024»,
+ * «23 to 29 November»).
+ */
+export function signLines(options: {
+  period: SignPeriod;
+  /** El primer y el último día del periodo (claves), o null sin bordes. */
+  from: DayKey | null;
+  to: DayKey | null;
+  /** El primer piso con luz del alcance (para «since …»). */
+  since: DayKey | null;
+  gameTitle: string | null;
+  today: Date;
+}): { big: string; small: string } {
+  const { period, from, to, since, gameTitle, today } = options;
+  const name =
+    period === 'all'
+      ? 'All time'
+      : period === 'week'
+        ? 'This week'
+        : period === 'year'
+          ? String(today.getFullYear())
+          : `${MONTH_NAMES[today.getMonth()]} ${today.getFullYear()}`;
+  const span =
+    period === 'all' || from === null || to === null
+      ? since
+        ? `since ${fullDateOf(since)}`
+        : 'No lights in this view yet'
+      : daySpan(from, to, today);
+  return gameTitle
+    ? { big: gameTitle, small: period === 'all' ? span : `${name}, ${span}` }
+    : { big: name, small: span };
 }
 
 /** «And 13 more games». */

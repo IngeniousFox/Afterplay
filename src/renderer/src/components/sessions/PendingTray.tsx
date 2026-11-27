@@ -2,7 +2,8 @@ import { Joystick, Link2, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PendingSession } from '../../../../shared/types';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
-import { formatByPrecision, formatElapsed, formatHours, formatTime } from '../../lib/format';
+import { formatByPrecision, formatElapsed, formatTime } from '../../lib/format';
+import { houseDuration } from './tower/towerWords';
 import { buttonSize, iconButtonClass, primaryButtonClass } from '../shell/controls';
 import { Tip, TipBody } from '../ui/tip';
 import type { PendingActions } from './PendingActions';
@@ -29,37 +30,32 @@ const PendingRow = ({
   return (
     <li
       data-pending-row={session.id}
-      className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line px-5 py-3 first:border-t-0"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-1.5 first:border-t-0"
     >
-      <span className="flex size-10 flex-none items-center justify-center rounded-sm bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.35)_0_3px,rgb(143_154_166/0.2)_3px_6px)]">
-        <Joystick aria-hidden size={17} className="text-bone" />
+      <span className="flex size-7 flex-none items-center justify-center rounded-sm bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.35)_0_3px,rgb(143_154_166/0.2)_3px_6px)]">
+        <Joystick aria-hidden size={14} className="text-bone" />
       </span>
-      <div className="w-44 min-w-0">
-        <div className="text-body font-semibold text-bone">{session.emulatorName}</div>
-        <div className="text-small text-dust">Emulator session</div>
-      </div>
-      <div className="min-w-48 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 text-small text-bone tabular-nums">
-          {isLive && (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-live">
-              <span
-                aria-hidden
-                className="size-2 flex-none animate-led-live rounded-full bg-live motion-reduce:animate-none"
-              />
-              Live
-            </span>
-          )}
-          <span>
-            {formatByPrecision(session.startedAt, 'datetime', timeFormat)}
-            {session.endedAt !== null && ` to ${formatTime(session.endedAt, timeFormat)}`}
+      <span className="w-40 min-w-0 text-body font-semibold text-bone">{session.emulatorName}</span>
+      <span className="flex min-w-48 flex-1 flex-wrap items-center gap-x-2 text-small text-bone tabular-nums">
+        {isLive && (
+          <span className="inline-flex items-center gap-1.5 font-semibold text-live">
+            <span
+              aria-hidden
+              className="size-2 flex-none animate-led-live rounded-full bg-live motion-reduce:animate-none"
+            />
+            Live
           </span>
-        </div>
-        <div className="mt-0.5 text-small text-dust tabular-nums">
+        )}
+        <span>
+          {formatByPrecision(session.startedAt, 'datetime', timeFormat)}
+          {session.endedAt !== null && ` to ${formatTime(session.endedAt, timeFormat)}`}
+        </span>
+        <span className="text-dust">
           {isLive
-            ? `Running for ${formatElapsed(elapsed)}`
-            : formatHours((session.durationSec ?? 0) / 3600)}
-        </div>
-      </div>
+            ? `running for ${formatElapsed(elapsed)}`
+            : houseDuration(session.durationSec ?? 0)}
+        </span>
+      </span>
       <div className="ml-auto flex flex-none items-center gap-2">
         <button
           type="button"

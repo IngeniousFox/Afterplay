@@ -53,6 +53,8 @@ import {
 } from '../components/sessions/tower/towerModel';
 import { saysRows, signLines } from '../components/sessions/tower/towerSays';
 import {
+  addDaysTo,
+  dateOfKey,
   dayKeyOf,
   floorKeyOf,
   monthKeyOf,
@@ -64,6 +66,7 @@ import {
   daysFigure,
   fullDate,
   hoursFigure,
+  houseDuration,
   floorLabel,
   longDay,
   longDuration,
@@ -87,7 +90,6 @@ import { useTimeFormat } from '../hooks/settings';
 import { useStateEvents } from '../hooks/stateEvents';
 import { useNow } from '../hooks/useNow';
 import { requestAchievementFlash } from '../lib/achievementFlash';
-import { formatHours } from '../lib/format';
 
 // LA PESTAÑA SESSIONS: TU EDIFICIO.
 //
@@ -223,8 +225,15 @@ export const Sessions = (): React.JSX.Element => {
   );
   const week = useMemo(() => usualWeek(scopeDays), [scopeDays]);
   const legend = useMemo(() => legendGames(periodDays), [periodDays]);
-  const firstLit = periodDays.find((entry) => entry.seconds > 0)?.key ?? null;
-  const sign = signLines(periodFacts, firstLit, today);
+  const firstLit = scopeDays.find((entry) => entry.seconds > 0)?.key ?? null;
+  const sign = signLines({
+    period,
+    from: scope.from,
+    to: scope.to ? dayKeyOf(addDaysTo(dateOfKey(scope.to), -1)) : null,
+    since: firstLit,
+    gameTitle: gameId ? (gameInfo.get(gameId)?.title ?? null) : null,
+    today,
+  });
 
   // El piso elegido: el de la URL o, si no, el último con una sentada de verdad.
   const opening = useMemo(() => openingFloor(tower), [tower]);
@@ -712,12 +721,15 @@ export const Sessions = (): React.JSX.Element => {
             <div
               className={cn(
                 'mt-3 grid items-start gap-x-8 gap-y-7',
-                "[grid-template-areas:'numbers'_'building'_'diary']",
-                "min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] min-[1100px]:[grid-template-areas:'numbers_numbers'_'building_diary']",
+                "grid-cols-[minmax(0,42fr)_minmax(0,58fr)] [grid-template-areas:'building_diary'_'numbers_numbers']",
+                'min-[1300px]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)]',
                 "min-[1700px]:grid-cols-[minmax(0,48fr)_minmax(0,52fr)_minmax(340px,380px)] min-[1700px]:[grid-template-areas:'building_diary_numbers']",
               )}
             >
-              <div className="min-w-0 [grid-area:building]" data-tower>
+              <div
+                className="min-w-0 [grid-area:building] max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:70px]"
+                data-tower
+              >
                 <Roof
                   big={loading ? '' : empty ? 'No lights yet' : sign.big}
                   small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
@@ -748,7 +760,7 @@ export const Sessions = (): React.JSX.Element => {
               {empty ? (
                 <aside
                   aria-label="How it lights up"
-                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] min-[1100px]:pt-[150px]"
+                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] pt-[150px]"
                 >
                   <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
                     How it lights up
@@ -768,7 +780,7 @@ export const Sessions = (): React.JSX.Element => {
                 </aside>
               ) : (
                 <>
-                  <div className="flex h-[80dvh] min-w-0 flex-col [grid-area:diary] min-[1100px]:sticky min-[1100px]:top-3.5 min-[1100px]:h-[calc(100dvh-7.5rem)]">
+                  <div className="sticky top-3.5 flex h-[calc(100dvh-7.5rem)] min-w-0 flex-col [grid-area:diary]">
                     <Diary
                       filter={diaryFilter}
                       now={now}
@@ -809,7 +821,7 @@ export const Sessions = (): React.JSX.Element => {
                 label: `${pendingDelete.gameTitle} — ${pendingDelete.startedAt.toLocaleDateString(
                   'en-US',
                   { month: 'short', day: 'numeric', year: 'numeric' },
-                )} · ${formatHours((pendingDelete.durationSec ?? 0) / 3600)}`,
+                )} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
               }
             : null
         }

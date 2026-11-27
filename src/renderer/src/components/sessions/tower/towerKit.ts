@@ -22,7 +22,7 @@ export const towerVars = {
 
 /** Las columnas del edificio: la fecha, el cristal y el total del día. */
 export const towerGridClass =
-  'grid grid-cols-[var(--lw)_minmax(0,1fr)_var(--rw)] [--lw:62px] [--rw:96px] min-[1700px]:[--lw:70px] min-[1700px]:[--rw:110px]';
+  'grid grid-cols-[var(--lw)_minmax(0,1fr)_var(--rw)] [--lw:var(--tower-lw,62px)] [--rw:var(--tower-rw,96px)] min-[1700px]:[--lw:var(--tower-lw,70px)] min-[1700px]:[--rw:var(--tower-rw,110px)]';
 
 export type LightTipPayload = { title: string; detail: string };
 

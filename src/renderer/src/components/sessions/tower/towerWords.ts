@@ -1,5 +1,4 @@
 import type { TimeFormat } from '../../../../../shared/dateTypes';
-import { formatHours } from '../../../../../shared/format';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
 
@@ -45,26 +44,27 @@ export const numberWord = (n: number): string => NUMBER_WORDS[n] ?? String(n);
 export const plural = (n: number, one: string, many = `${one}s`): string =>
   `${n} ${n === 1 ? one : many}`;
 
-/** «under a minute», «40 min», «3 h 19 min». */
-export const longDuration = (seconds: number): string => {
-  if (seconds < 60) return 'under a minute';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
+/**
+ * La duración de la casa (la de Home, Library, Stats y `formatHours`):
+ * «2h 30m», «45m», «12h»; nunca «0h 38m» ni «2 h 30». Al menos «1m» si hubo algo.
+ */
+export const houseDuration = (seconds: number): string => {
+  if (seconds <= 0) return '0m';
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes}m`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60).toLocaleString('en-GB')}h${rest ? ` ${rest}m` : ''}`;
 };
 
-/** «12 min», «2 h 53»: la cifra de un piso o de una sesión. */
-export const shortDuration = (seconds: number): string => {
-  const minutes = Math.max(1, Math.floor(seconds / 60));
-  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
-  return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)}`;
-};
+/** En una frase: «under a minute» por debajo del minuto; si no, la duración de la casa. */
+export const longDuration = (seconds: number): string =>
+  seconds > 0 && seconds < 60 ? 'under a minute' : houseDuration(seconds);
 
-/** «221 h» (o «35 min» por debajo de la hora). */
-export const roundHours = (seconds: number): string =>
-  seconds < 3600
-    ? `${Math.max(seconds > 0 ? 1 : 0, Math.round(seconds / 60))} min`
-    : `${Math.round(seconds / 3600).toLocaleString('en-GB')} h`;
+/** La cifra de un piso o de una sesión: la duración de la casa. */
+export const shortDuration = (seconds: number): string => houseDuration(seconds);
+
+/** Un total grande (cornisas, temporadas): la duración de la casa. */
+export const roundHours = (seconds: number): string => houseDuration(seconds);
 
 /** «18:01» o «6:01 PM», según el ajuste de la app. */
 export const clockOf = (ms: number, timeFormat: TimeFormat): string => {
@@ -172,6 +172,6 @@ export const weekdayName = (weekday: number): string => WEEKDAYS[weekday] as str
 export const monthName = (month: number): string => MONTHS[month] as string;
 
 /** Las cifras del marcador: «340h 49m», «190», «13d». */
-export const hoursFigure = (seconds: number): string => formatHours(seconds / 3600);
+export const hoursFigure = (seconds: number): string => houseDuration(seconds);
 export const countFigure = (value: number): string => String(Math.round(value));
 export const daysFigure = (value: number): string => `${Math.round(value)}d`;

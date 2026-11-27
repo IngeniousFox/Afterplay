@@ -18,7 +18,7 @@ import {
 } from '../../../hooks/useSessionClosedToast';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
 import { deriveMoments, momentsBySession } from '../../../../../shared/memory/moments';
-import { formatByPrecision, formatElapsed, pluralize } from '../../../lib/format';
+import { formatByPrecision, pluralize } from '../../../lib/format';
 import { DeleteSessionDialog } from '../../sessions/DeleteSessionDialog';
 import type { SessionAchievementEntry } from '../../sessions/SessionAchievements';
 import { DiaryRow } from '../../sessions/tower/DiaryRow';
@@ -58,6 +58,7 @@ import {
   longDuration,
   plural,
   hoursFigure,
+  houseDuration,
   roundHours,
   scaleLabel,
   shortDay,
@@ -504,8 +505,8 @@ export const SessionsTab = ({
       );
     }
     const header = (
-      <span className={cn(towerGridClass, 'h-[30px] items-end')}>
-        <span className="col-start-2 flex min-w-0 items-baseline justify-between gap-3 px-3 pb-1.5 text-[13.5px] leading-[18px] text-dust">
+      <span className={cn(towerGridClass, 'min-h-[30px] items-end pt-1')}>
+        <span className="col-start-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 px-3 pb-1.5 text-[13.5px] leading-[18px] text-dust">
           <b className="font-semibold text-bone group-hover/far:text-phosphor-hi">
             {spellTitle(spell)}
           </b>
@@ -702,12 +703,15 @@ export const SessionsTab = ({
       <div
         className={cn(
           'grid items-start gap-x-8 gap-y-8',
-          "[grid-template-areas:'building'_'list'_'side']",
-          "min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1100px]:[grid-template-areas:'building_list'_'side_side']",
+          "grid-cols-[minmax(0,42fr)_minmax(0,58fr)] [grid-template-areas:'building_list'_'side_side']",
+          'min-[1300px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]',
           "min-[1700px]:grid-cols-[minmax(0,34fr)_minmax(0,46fr)_minmax(320px,360px)] min-[1700px]:[grid-template-areas:'building_list_side']",
         )}
       >
-        <div className="min-w-0 [grid-area:building]" ref={towerRef}>
+        <div
+          className="min-w-0 [grid-area:building] max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:64px]"
+          ref={towerRef}
+        >
           <h2 className="font-display text-[26px] leading-none font-bold tracking-[0.3px] text-bone">
             Its lights
           </h2>
@@ -755,7 +759,7 @@ export const SessionsTab = ({
           data-game-side
           className={cn(
             'min-w-0 [grid-area:list]',
-            'min-[1100px]:sticky min-[1100px]:top-(--side-top) min-[1100px]:max-h-(--side-max) min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain min-[1100px]:pr-2',
+            'sticky top-(--side-top) max-h-(--side-max) overflow-y-auto overscroll-contain pr-2',
             '[scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]',
           )}
         >
@@ -876,7 +880,7 @@ export const SessionsTab = ({
         </section>
 
         <aside
-          className="flex min-w-0 flex-col gap-[26px] [grid-area:side] min-[1100px]:max-[1699px]:grid min-[1100px]:max-[1699px]:grid-cols-2 min-[1100px]:max-[1699px]:items-start"
+          className="flex min-w-0 flex-col gap-[26px] [grid-area:side] max-[1699px]:grid max-[1699px]:grid-cols-2 max-[1699px]:items-start"
           aria-label="What its lights say"
         >
           <LightsSay title="What its lights say" rows={says} onGo={go} />
@@ -890,7 +894,7 @@ export const SessionsTab = ({
           pendingDelete
             ? {
                 id: pendingDelete.id,
-                label: `${formatByPrecision(pendingDelete.startedAt, pendingDelete.datePrecision, timeFormat)} · ${formatElapsed(pendingDelete.durationSec ?? 0)}`,
+                label: `${formatByPrecision(pendingDelete.startedAt, pendingDelete.datePrecision, timeFormat)} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
               }
             : null
         }
