@@ -237,7 +237,7 @@ test('when you played it: its latest spell as floors, and a floor goes to its da
   const lights = page.locator('[data-overview-lights]');
   await expect(page.getByText('Recent sessions', { exact: true })).toHaveCount(0);
   await expect(lights.locator('[data-floor]')).toHaveCount(8);
-  await expect(lights.locator('[data-overview-spell]')).toContainText(/\d+ days, \d+ h/);
+  await expect(lights.locator('[data-overview-spell]')).toContainText(/\d+ days, \d+h( \d+m)?/);
   await expect(lights.locator('[data-light]').first()).toBeAttached();
   await expect(
     page.locator('[data-recent-sessions]').getByRole('button', { name: 'See all 12 sessions' }),

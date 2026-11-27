@@ -25,7 +25,7 @@ export type FigureItem = {
 };
 
 const cell = cn(
-  'group/fig relative flex min-h-[76px] min-w-0 flex-col justify-start rounded-sm px-3 py-2 text-left',
+  'group/fig relative flex min-h-[76px] min-w-0 flex-col justify-start rounded-sm px-2 py-2 text-left',
 );
 
 const Value = ({ item }: { item: FigureItem }): React.JSX.Element => {
@@ -71,48 +71,65 @@ const Body = ({ item, withSubs }: { item: FigureItem; withSubs: boolean }): Reac
   </>
 );
 
+// Columnas iguales que parten siempre parejo: todas en una línea si caben,
+// si no en dos mitades (3 + 3, 3 + 2, 2 + 2); nunca una cifra sola debajo.
+// Según el ancho del propio panel, no de la ventana.
+const COLUMNS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-2 @min-[540px]/figures:grid-cols-4',
+  5: 'grid-cols-3 @min-[680px]/figures:grid-cols-5',
+  6: 'grid-cols-3 @min-[820px]/figures:grid-cols-6',
+};
+
 export const PanelFigures = ({ items }: { items: readonly FigureItem[] }): React.JSX.Element => {
   const withSubs = items.some((item) => item.sub);
   return (
-    <div
-      data-panel-figures
-      className="grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-x-1 gap-y-2 border-y border-line py-2"
-    >
-      {items.map((item) => {
-        const action = item.action;
-        if (action && 'spendGameId' in action)
-          return (
-            <AddSpendPopover
-              key={item.key}
-              gameId={action.spendGameId as never}
-              triggerClassName={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
-              trigger={
-                <span data-figure={item.key} className="contents">
+    <div className="@container/figures min-w-0">
+      <div
+        data-panel-figures
+        className={cn(
+          'grid gap-x-0 gap-y-2 border-y border-line py-2',
+          COLUMNS[items.length] ?? 'grid-cols-[repeat(auto-fit,minmax(128px,1fr))]',
+        )}
+      >
+        {items.map((item) => {
+          const action = item.action;
+          if (action && 'spendGameId' in action)
+            return (
+              <AddSpendPopover
+                key={item.key}
+                gameId={action.spendGameId as never}
+                triggerClassName={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
+                trigger={
+                  <span data-figure={item.key} className="contents">
+                    <Body item={item} withSubs={withSubs} />
+                    <span className="sr-only">, add spend</span>
+                  </span>
+                }
+              />
+            );
+          if (action)
+            return (
+              <Tip key={item.key} label={action.tip}>
+                <button
+                  type="button"
+                  data-figure={item.key}
+                  onClick={action.onPress}
+                  className={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
+                >
                   <Body item={item} withSubs={withSubs} />
-                  <span className="sr-only">, add spend</span>
-                </span>
-              }
-            />
-          );
-        if (action)
+                </button>
+              </Tip>
+            );
           return (
-            <Tip key={item.key} label={action.tip}>
-              <button
-                type="button"
-                data-figure={item.key}
-                onClick={action.onPress}
-                className={cn(cell, 'cursor-pointer hover:bg-bone/[0.04]', focusRing)}
-              >
-                <Body item={item} withSubs={withSubs} />
-              </button>
-            </Tip>
+            <div key={item.key} data-figure={item.key} className={cell}>
+              <Body item={item} withSubs={withSubs} />
+            </div>
           );
-        return (
-          <div key={item.key} data-figure={item.key} className={cell}>
-            <Body item={item} withSubs={withSubs} />
-          </div>
-        );
-      })}
+        })}
+      </div>
     </div>
   );
 };
