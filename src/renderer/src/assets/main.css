@@ -479,6 +479,23 @@
   }
 }
 
+/* El edificio de Sesiones: la luz de una sesión en marcha respira despacio. */
+@keyframes afterplay-tower-breathe {
+  from {
+    filter: brightness(0.85);
+  }
+  to {
+    filter: brightness(1.35);
+  }
+}
+
+/* El edificio de Sesiones: la baliza de la antena del tejado, a golpes. */
+@keyframes afterplay-tower-beacon {
+  50% {
+    opacity: 0.2;
+  }
+}
+
 @keyframes afterplay-grow-x {
   from {
     transform: scaleX(0);

@@ -1,164 +1,293 @@
-import { ArrowRight, CalendarSearch, Gamepad2, Loader2, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { startOfDayMs } from '../../../shared/dateMath';
-import { EMPTY_SESSIONS_SUMMARY } from '../../../shared/domain/sessionsSummary';
-import { momentsBySession } from '../../../shared/memory/moments';
-import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
 import type { SessionId } from '../../../shared/entityIds';
-import { ActivityCalendar } from '../components/sessions/ActivityCalendar';
+import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
 import { DeleteSessionDialog } from '../components/sessions/DeleteSessionDialog';
-import { JournalDay, type DayBeaten, type JournalDayData } from '../components/sessions/JournalDay';
-import { JournalFilterBar } from '../components/sessions/JournalFilterBar';
-import {
-  journalFilter,
-  periodLabel,
-  periodRange,
-  periodTitle,
-  startOfMonth,
-  useJournalParams,
-} from '../components/sessions/journalFilters';
+import { DevicePicker } from '../components/sessions/JournalFilterBar';
+import { PERIODS, periodRange, useJournalParams } from '../components/sessions/journalFilters';
 import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
-import { PendingSessionsSection } from '../components/sessions/PendingSessionsSection';
-import { PeriodInsights } from '../components/sessions/PeriodInsights';
-import { PeriodSummary } from '../components/sessions/PeriodSummary';
-import { SessionsHero } from '../components/sessions/SessionsHero';
-import { GlowText, ScanLines, Stagger } from '../components/fx';
-import { buttonSize, secondaryButtonClass } from '../components/shell/controls';
+import { usePendingActions } from '../components/sessions/PendingActions';
+import { DayPanel } from '../components/sessions/tower/DayPanel';
+import { PENDING_LIGHT } from '../components/sessions/tower/gameLight';
+import { LightLegend, LightsSay, UsualWeekView } from '../components/sessions/tower/SidePieces';
+import {
+  Cornice,
+  FarFloors,
+  FloorRow,
+  HourScale,
+  LightTipRoot,
+  NightSky,
+  Roof,
+  Street,
+  type FarFloor,
+  type FloorLook,
+} from '../components/sessions/tower/TowerParts';
+import {
+  onTowerKeyDown,
+  towerGridClass,
+  towerVars,
+  type LightTipPayload,
+} from '../components/sessions/tower/towerKit';
+import { lightsFromPending, lightsFromSessions } from '../components/sessions/tower/towerLights';
+import {
+  buildTower,
+  inPeriod,
+  isNearMonth,
+  legendGames,
+  lightIsOn,
+  openingFloor,
+  scopedDays,
+  towerFacts,
+  usualWeek,
+  type FinishMark,
+  type Scope,
+  type TowerFloor,
+  type TowerLight,
+  type TowerMonth,
+} from '../components/sessions/tower/towerModel';
+import { saysRows, signLines } from '../components/sessions/tower/towerSays';
+import {
+  dayKeyOf,
+  floorKeyOf,
+  monthKeyOf,
+  type DayKey,
+} from '../components/sessions/tower/towerTime';
+import {
+  clockOf,
+  fullDate,
+  floorLabel,
+  longDay,
+  longDuration,
+  monthName,
+  numberWord,
+  plural,
+  roundHours,
+  scaleLabel,
+  shortDuration,
+} from '../components/sessions/tower/towerWords';
+import { useGameLights } from '../components/sessions/tower/useGameLights';
+import { useSessionLights } from '../components/sessions/tower/useSessionLights';
+import { buttonSize, focusRing, secondaryButtonClass } from '../components/shell/controls';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { useSessionUnlocks } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
-import {
-  useOpenSessions,
-  usePendingSessions,
-  useSessionsJournal,
-  useSessionsSummary,
-} from '../hooks/sessions';
+import { usePendingSessions } from '../hooks/sessions';
+import { useTimeFormat } from '../hooks/settings';
 import { useStateEvents } from '../hooks/stateEvents';
-import { useNearViewport } from '../hooks/useNearViewport';
+import { useNow } from '../hooks/useNow';
 import { requestAchievementFlash } from '../lib/achievementFlash';
-import { formatDateOnly, formatHours, pluralize } from '../lib/format';
-import { getSessionGroup } from '../lib/sessionGroups';
+import { formatHours } from '../lib/format';
 
-// Sesiones por tramo del diario: al menos estas y siempre el día entero.
-const JOURNAL_CHUNK = 40;
-const NO_SESSIONS: SessionWithGame[] = [];
-
-// Entrada escalonada de los bloques de la pantalla, la misma de Home.
-const enter = (index: number): React.CSSProperties => ({
-  animationDelay: `${Math.min(index, 5) * 40}ms`,
-});
-
-// Las sesiones (más reciente primero) en días. Con hora o con día, por día
-// local; una manual con precisión de mes o año forma su propio "día" con la
-// fecha que se sabe, sin inventar un número de día.
-const groupDays = (sessions: readonly SessionWithGame[], currentYear: number): JournalDayData[] => {
-  const days: JournalDayData[] = [];
-  for (const session of sessions) {
-    const date = session.startedAt;
-    const precision = session.datePrecision;
-    const coarse = precision === 'datetime' || precision === 'day' ? null : precision;
-    const key =
-      coarse === null
-        ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-        : `${coarse}-${formatDateOnly(date, coarse)}`;
-    const last = days.at(-1);
-    if (last && last.key === key) {
-      last.sessions.push(session);
-      continue;
-    }
-    days.push(
-      coarse === null
-        ? {
-            key,
-            dayStart: new Date(date.getFullYear(), date.getMonth(), date.getDate()),
-            weekday: date.toLocaleDateString('en-US', { weekday: 'long' }),
-            dayNumber: String(date.getDate()),
-            caption: date.toLocaleDateString('en-US', {
-              month: 'long',
-              ...(date.getFullYear() === currentYear ? {} : { year: 'numeric' }),
-            }),
-            sessions: [session],
-          }
-        : {
-            key,
-            dayStart: null,
-            weekday: null,
-            dayNumber: null,
-            caption: formatDateOnly(date, coarse),
-            sessions: [session],
-          },
-    );
-  }
-  return days;
-};
-
-// LA PESTAÑA SESSIONS: el diario de juego de la app.
+// LA PESTAÑA SESSIONS: TU EDIFICIO.
 //
-// · Cabecera viva: la sesión en marcha (o la última) y, al lado, el marcador
-//   del periodo elegido.
-// · Filtros en la URL (journalFilters.ts): periodo, juego, dispositivo y día.
-// · El diario por días (JournalDay), a tramos que se cargan al acercarse al
-//   final; cada tramo trae días enteros (sessions:getJournal).
-// · Al lado, el calendario del mes (con su propio rango: nunca la historia
-//   entera) y los insights del periodo.
-// · Se mantiene todo lo de antes: la bandeja de pendientes con Assign, borrar,
-//   las notas, las sesiones en directo de otros PCs y la tarjeta del mes.
+// Estás en la calle, de noche, mirando el edificio donde juegas. Un piso por
+// día (de 06:00 a 06:00), una ventana por hora; una franja encendida es una
+// sesión, del color de su juego. El edificio ES el dato: no hay gráficas al
+// lado. En el tejado, el cartel con lo jugado; abajo, la calle y lo que se
+// apuntó a mano antes de que la app midiera.
+//
+// · Los tres últimos meses se ven de cerca; los de antes, de lejos (pisos finos
+//   en un lienzo), y se acercan al pulsar su cornisa.
+// · Elegir un piso (clic, Intro, flechas) abre ese día al lado.
+// · Al lado: lo que dicen las luces (cada frase lleva a su piso), una semana de
+//   costumbre y qué juego es cada luz (elegir uno deja encendidas solo las suyas).
+// · Los filtros siguen en la URL (journalFilters.ts): el juego es la leyenda, el
+//   día es el piso elegido, el periodo recorta el cartel, las frases, la semana
+//   y la leyenda, y el dispositivo, solo con más de uno.
+// · Se mantiene lo de antes: la sesión en marcha (también la de otro PC), las
+//   de emulador sin asignar con Assign y Delete, las notas, los logros, borrar,
+//   la tarjeta del mes y los juegos terminados.
+
+const prefersReducedMotion = (): boolean =>
+  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+const chipClass = cn(
+  'h-9 flex-none cursor-pointer rounded-full border border-line-strong bg-[rgb(12_16_18/0.6)] px-[13px] text-[13.5px] font-medium text-bone transition-[border-color] duration-150 hover:border-phosphor',
+  focusRing,
+);
+
 export const Sessions = (): React.JSX.Element => {
   const navigate = useNavigate();
-  const params = useJournalParams();
-  const { gameId, deviceId, period, day, update } = params;
+  const { gameId, deviceId, period, day, update } = useJournalParams();
+  const { data: timeFormat = '24h' } = useTimeFormat();
+  const { devices, hasSeveral, thisDeviceId, nameOf } = useDeviceContext();
 
-  // "Hoy" estable durante el día: los rangos (y con ellos las claves de las
-  // consultas) no cambian en cada render.
-  const todayMs = startOfDayMs(new Date());
-  const journal = useMemo(
-    () => journalFilter({ gameId, deviceId, period, day }, new Date(todayMs)),
-    [gameId, deviceId, period, day, todayMs],
+  const lightsFilter = useMemo(
+    () => ({ gameId: null, deviceId, from: null, to: null }),
+    [deviceId],
   );
-  const periodFilter = useMemo(
-    () => ({ gameId, deviceId, ...periodRange(period, new Date(todayMs)) }),
-    [gameId, deviceId, period, todayMs],
-  );
-
-  // El mes del calendario: el del día elegido o el actual. Si el día de la URL
-  // cambia a otro mes, el calendario lo sigue ("estado ajustado en render").
-  const [month, setMonth] = useState(() => startOfMonth(day ?? new Date(todayMs)));
-  const [seenDay, setSeenDay] = useState(day);
-  if (day !== seenDay) {
-    setSeenDay(day);
-    if (day && startOfMonth(day).getTime() !== month.getTime()) setMonth(startOfMonth(day));
-  }
-  const calendarFilter = useMemo(
-    () => ({
-      gameId,
-      deviceId,
-      from: month,
-      to: new Date(month.getFullYear(), month.getMonth() + 1, 1),
-    }),
-    [gameId, deviceId, month],
-  );
-
-  const journalQuery = useSessionsJournal(journal, JOURNAL_CHUNK);
-  const { data: summary = EMPTY_SESSIONS_SUMMARY } = useSessionsSummary(periodFilter);
-  const calendarQuery = useSessionsSummary(calendarFilter);
-  const { data: openSessions = NO_SESSIONS } = useOpenSessions();
+  const lightsQuery = useSessionLights(lightsFilter);
   const { data: pending = [] } = usePendingSessions();
-  const { data: games = [] } = useGames();
-  const { devices, hasSeveral, thisDeviceId } = useDeviceContext();
-  const { data: memories = [] } = useMemories();
   const { data: stateEvents = [] } = useStateEvents();
-  const { data: sessionUnlocks = [] } = useSessionUnlocks();
+  const { data: library = [] } = useGames();
+  const { data: memories = [] } = useMemories();
+  const unlocksQuery = useSessionUnlocks();
+  const sessionUnlocks = unlocksQuery.data;
 
-  const pages = journalQuery.data?.pages;
-  const items = useMemo(() => pages?.flatMap((page) => page.items) ?? NO_SESSIONS, [pages]);
-  const momentsIndex = useMemo(
-    () => momentsBySession(pages?.flatMap((page) => page.moments) ?? []),
-    [pages],
+  // Los logros llegan por su propio aviso (no por el de sesiones): cuando
+  // cambian, la fachada vuelve a pedir sus instantes.
+  const { refetch: refetchLights } = lightsQuery;
+  const unlocksSeen = useRef(unlocksQuery.dataUpdatedAt);
+  useEffect(() => {
+    if (unlocksQuery.dataUpdatedAt === unlocksSeen.current) return;
+    unlocksSeen.current = unlocksQuery.dataUpdatedAt;
+    void refetchLights();
+  }, [unlocksQuery.dataUpdatedAt, refetchLights]);
+
+  const data = lightsQuery.data;
+  const hasLive =
+    (data?.sessions.some((session) => session.endedAt === null) ?? false) ||
+    pending.some((session) => session.endedAt === null);
+  const now = useNow(hasLive, 30_000);
+  const todayMs = startOfDayMs(new Date(now));
+  const today = useMemo(() => new Date(todayMs), [todayMs]);
+
+  // Los juegos que salen en el edificio: título y carátula (de la fachada, y si
+  // un terminado no tiene sesiones, de la biblioteca).
+  const gameInfo = useMemo(() => {
+    const map = new Map<string, { title: string; coverUrl: string | null }>();
+    for (const game of library) map.set(game.id, { title: game.title, coverUrl: game.coverUrl });
+    for (const game of data?.games ?? []) {
+      map.set(game.id, { title: game.title, coverUrl: game.coverUrl });
+    }
+    return map;
+  }, [library, data]);
+  const lightSources = useMemo(
+    () => [...gameInfo].map(([id, info]) => ({ id, coverUrl: info.coverUrl })),
+    [gameInfo],
   );
-  const total = pages?.[0]?.total ?? 0;
+  const lightOf = useGameLights(lightSources);
+  const pendingById = useMemo(
+    () => new Map(pending.map((session) => [session.id, session])),
+    [pending],
+  );
+  const titleOf = (id: string): string => gameInfo.get(id)?.title ?? 'A game';
+  const colorOf = (id: string): string => (id.startsWith('pending:') ? PENDING_LIGHT : lightOf(id));
+
+  const lights = useMemo<TowerLight[]>(
+    () => [
+      ...lightsFromSessions(data?.sessions ?? [], data?.unlocks ?? [], now, thisDeviceId),
+      // Las pendientes no tienen dispositivo en la bandeja: solo sin filtro de dispositivo.
+      ...(deviceId === null ? lightsFromPending(pending, now) : []),
+    ],
+    [data, pending, now, thisDeviceId, deviceId],
+  );
+  const finished = useMemo<FinishMark[]>(
+    () =>
+      stateEvents.flatMap((event) => {
+        if (event.type !== 'completed') return [];
+        if (event.datePrecision === 'datetime') {
+          return [{ gameId: event.gameId, key: floorKeyOf(event.occurredAt.getTime()) }];
+        }
+        if (event.datePrecision === 'day') {
+          return [{ gameId: event.gameId, key: dayKeyOf(event.occurredAt) }];
+        }
+        return [];
+      }),
+    [stateEvents],
+  );
+  const tower = useMemo(() => buildTower(lights, finished, now), [lights, finished, now]);
+
+  // El alcance: el periodo (por pisos) y el juego elegido en la leyenda.
+  const scope = useMemo<Scope>(() => {
+    const range = periodRange(period, today);
+    return {
+      from: range.from ? dayKeyOf(range.from) : null,
+      to: range.to ? dayKeyOf(range.to) : null,
+      gameId,
+    };
+  }, [period, today, gameId]);
+  const periodScope = useMemo<Scope>(() => ({ ...scope, gameId: null }), [scope]);
+  const periodDays = useMemo(() => scopedDays(tower, periodScope), [tower, periodScope]);
+  const scopeDays = useMemo(
+    () => (gameId === null ? periodDays : scopedDays(tower, scope)),
+    [tower, scope, periodDays, gameId],
+  );
+  const periodFacts = useMemo(() => towerFacts(periodDays, tower.today), [periodDays, tower.today]);
+  const facts = useMemo(
+    () => (gameId === null ? periodFacts : towerFacts(scopeDays, tower.today)),
+    [periodFacts, scopeDays, tower.today, gameId],
+  );
+  const week = useMemo(() => usualWeek(scopeDays), [scopeDays]);
+  const legend = useMemo(() => legendGames(periodDays), [periodDays]);
+  const firstLit = periodDays.find((entry) => entry.seconds > 0)?.key ?? null;
+  const sign = signLines(periodFacts, firstLit, today);
+
+  // El piso elegido: el de la URL o, si no, el último con una sentada de verdad.
+  const opening = useMemo(() => openingFloor(tower), [tower]);
+  const picked: DayKey | null = day ? dayKeyOf(day) : opening;
+  const pickedFloor = picked ? (tower.floors.get(picked) ?? null) : null;
+
+  // El mes de lejos que se ha acercado (uno a la vez).
+  // Un día enlazado de un mes lejano (desde Stats, por ejemplo) acerca su mes.
+  const [pickedOpen, setOpened] = useState<string | null>(null);
+  const pickedMonth = picked ? monthKeyOf(picked) : null;
+  const opened =
+    pickedOpen ??
+    (day && pickedMonth && !isNearMonth(pickedMonth, tower.today, null) ? pickedMonth : null);
+  const [scrollTo, setScrollTo] = useState<{ key: DayKey; at: number } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollToFloor = (key: DayKey, smooth: boolean): void => {
+    const scroller = scrollRef.current;
+    const floor = scroller?.querySelector<HTMLElement>(`[data-floor="${key}"]`);
+    if (!scroller || !floor) return;
+    const top =
+      floor.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top +
+      scroller.scrollTop -
+      scroller.clientHeight * 0.4;
+    scroller.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' });
+  };
+
+  useEffect(() => {
+    if (scrollTo) scrollToFloor(scrollTo.key, true);
+  }, [scrollTo]);
+
+  // Al llegar con un día en la URL, el edificio se abre en ese piso.
+  const landed = useRef(false);
+  const hasFloors = tower.months.length > 0;
+  useEffect(() => {
+    if (landed.current || !hasFloors) return;
+    landed.current = true;
+    if (day) scrollToFloor(dayKeyOf(day), false);
+  }, [hasFloors, day]);
+
+  const pick = (key: DayKey): void => update({ day: new Date(`${key}T00:00:00`) });
+  const go = (key: DayKey): void => {
+    const month = monthKeyOf(key);
+    if (!isNearMonth(month, tower.today, opened)) setOpened(month);
+    pick(key);
+    setScrollTo({ key, at: Date.now() });
+  };
+  const jumpTo = (id: string | null): void => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const target = id ? scroller.querySelector<HTMLElement>(`#${id}`) : null;
+    const top = target
+      ? target.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop -
+        34
+      : 0;
+    scroller.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  };
+
+  // Las luces de cada sesión (los trofeos con nombre, para el día elegido).
+  const unlocksBySession = useMemo(() => {
+    const map = new Map<SessionId, SessionUnlock[]>();
+    for (const unlock of sessionUnlocks ?? []) {
+      const list = map.get(unlock.sessionId) ?? [];
+      list.push(unlock);
+      map.set(unlock.sessionId, list);
+    }
+    return map;
+  }, [sessionUnlocks]);
 
   const recapByMonth = useMemo(
     () =>
@@ -170,374 +299,418 @@ export const Sessions = (): React.JSX.Element => {
     [memories],
   );
 
-  // Los trofeos de cada sesión, de UNA consulta global, indexados por sesión.
-  const unlocksBySession = useMemo(() => {
-    const map = new Map<SessionId, SessionUnlock[]>();
-    for (const unlock of sessionUnlocks) {
-      const list = map.get(unlock.sessionId) ?? [];
-      list.push(unlock);
-      map.set(unlock.sessionId, list);
+  // Lo apuntado a mano antes del primer piso medido: lo que suman los juegos
+  // menos lo que se midió de ellos (solo sin filtro de dispositivo).
+  const handWritten = useMemo(() => {
+    if (deviceId !== null) return null;
+    const measured = new Map<string, number>();
+    for (const light of lights) {
+      if (light.precision !== 'datetime' || light.manual || light.pending) continue;
+      measured.set(light.gameId, (measured.get(light.gameId) ?? 0) + light.seconds);
     }
-    return map;
-  }, [sessionUnlocks]);
-
-  const gamesById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games]);
-  const selectedGame = gameId === null ? null : (gamesById.get(gameId) ?? null);
-
-  // Juegos terminados por día (eventos «completed» con día de verdad), para
-  // los momentos del diario. Con filtro de juego, solo los de ese juego.
-  const beatenByDay = useMemo(() => {
-    const map = new Map<number, DayBeaten[]>();
-    for (const event of stateEvents) {
-      if (event.type !== 'completed') continue;
-      if (event.datePrecision !== 'day' && event.datePrecision !== 'datetime') continue;
-      if (gameId !== null && event.gameId !== gameId) continue;
-      const key = startOfDayMs(event.occurredAt);
-      const list = map.get(key) ?? [];
-      if (list.some((entry) => entry.gameId === event.gameId)) continue;
-      list.push({
-        gameId: event.gameId,
-        gameTitle: gamesById.get(event.gameId)?.title ?? 'a game',
-      });
-      map.set(key, list);
+    let seconds = 0;
+    let games = 0;
+    for (const game of library) {
+      const hand = game.totalHours * 3600 - (measured.get(game.id) ?? 0);
+      if (hand >= 1800) {
+        seconds += hand;
+        games += 1;
+      }
     }
-    return map;
-  }, [stateEvents, gameId, gamesById]);
-
-  const currentYear = new Date(todayMs).getFullYear();
-  // Los días agrupados por tramo (Today, This Week, Last Month, October…),
-  // con la tarjeta del recap en los meses cerrados.
-  const sections = useMemo(() => {
-    const now = new Date();
-    const result: { label: string; monthScopeKey: string | null; days: JournalDayData[] }[] = [];
-    for (const journalDay of groupDays(items, currentYear)) {
-      const bucket = getSessionGroup(journalDay.sessions[0].startedAt, now);
-      const last = result.at(-1);
-      if (last && last.label === bucket.label) last.days.push(journalDay);
-      else result.push({ ...bucket, days: [journalDay] });
-    }
-    return result;
-  }, [items, currentYear]);
-
-  // La cabecera viva: una sesión en marcha que encaje con los filtros (la de
-  // este PC antes que la de otro) o, si no, la más reciente del diario.
-  const liveSession =
-    openSessions
-      .filter((session) => gameId === null || session.gameId === gameId)
-      .filter((session) => deviceId === null || session.deviceId === deviceId)
-      .sort(
-        (a, b) => Number(b.deviceId === thisDeviceId) - Number(a.deviceId === thisDeviceId),
-      )[0] ?? null;
-  const heroSession = liveSession ?? items[0] ?? null;
-
-  // Carga progresiva: el siguiente tramo se pide al acercarse al final.
-  const { observe: observeEnd, near: nearEnd } = useNearViewport();
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = journalQuery;
-  useEffect(() => {
-    if (nearEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [nearEnd, hasNextPage, isFetchingNextPage, fetchNextPage]);
-
-  // Cambiar de filtro lleva arriba: el diario nuevo empieza por su principio.
-  const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
-  }, [gameId, deviceId, period]);
+    return { seconds, games };
+  }, [lights, library, deviceId]);
 
   const [pendingDelete, setPendingDelete] = useState<SessionWithGame | null>(null);
+  const pendingActions = usePendingActions();
 
-  const hasFilters = gameId !== null || deviceId !== null || period !== 'all' || day !== null;
-  const longestSessionId = summary.longest?.sessionId ?? null;
-  const maxDurationSec = summary.longest?.durationSec ?? 0;
+  // ── Una luz: su color, si está encendida y lo que dice al señalarla ──
+  const tipOf = (light: TowerLight): LightTipPayload => {
+    const waiting = light.pending ? pendingById.get(light.id) : undefined;
+    const title = waiting
+      ? `${waiting.emulatorName}, not linked to a game yet`
+      : titleOf(light.gameId);
+    const parts = [
+      light.live
+        ? light.remote
+          ? `Playing on ${nameOf(light.deviceId)} now, since ${clockOf(light.start, timeFormat)}`
+          : `Playing now, since ${clockOf(light.start, timeFormat)}`
+        : `${clockOf(light.start, timeFormat)} to ${clockOf(light.end, timeFormat)}, ${longDuration(light.seconds)}`,
+    ];
+    if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
+    if (light.note) parts.push('With a note');
+    return { title, detail: parts.join('. ') };
+  };
 
-  const caption = periodLabel(period, new Date(todayMs));
-  // Ni una sesión en toda la historia: en vez de un tablero a ceros, una sola
-  // bienvenida (los filtros no aplican; todavía no hay nada que filtrar).
-  const noHistory = !journalQuery.isLoading && !journalQuery.isError && !hasFilters && total === 0;
+  const floorRow = (floor: TowerFloor): React.JSX.Element => {
+    const own = gameId
+      ? [...floor.lights, ...floor.hand]
+          .filter((light) => light.gameId === gameId)
+          .reduce((sum, light) => sum + light.seconds, 0)
+      : floor.seconds;
+    const looks: FloorLook[] = floor.lights.map((light) => ({
+      light,
+      color: colorOf(light.gameId),
+      on: lightIsOn(light, floor.key, scope),
+      tip: tipOf(light),
+    }));
+    const hand = floor.hand.filter((light) => gameId === null || light.gameId === gameId);
+    const count = [...floor.lights, ...floor.hand].filter(
+      (light) => gameId === null || light.gameId === gameId,
+    ).length;
+    return (
+      <FloorRow
+        key={floor.key}
+        dayKey={floor.key}
+        label={floorLabel(floor.key)}
+        total={own > 0 ? shortDuration(own) : ''}
+        lights={looks}
+        hand={
+          hand.length > 0
+            ? {
+                title: 'No time recorded',
+                detail: `${longDuration(hand.reduce((sum, light) => sum + light.seconds, 0))} written down by hand, ${[...new Set(hand.map((light) => titleOf(light.gameId)))].join(', ')}`,
+              }
+            : null
+        }
+        finished={floor.finished
+          .filter((mark) => gameId === null || mark.gameId === gameId)
+          .map((mark) => ({ title: titleOf(mark.gameId), color: colorOf(mark.gameId) }))}
+        selected={floor.key === picked}
+        dim={!inPeriod(floor.key, scope)}
+        dark={own === 0}
+        size="tab"
+        ariaLabel={`${longDay(floor.key, today)}: ${own > 0 ? `${longDuration(own)} in ${plural(count, 'session')}` : 'no lights'}`}
+        onPick={pick}
+      />
+    );
+  };
 
-  // Elegir un día en el calendario lleva al diario, que ya es solo ese día.
-  const diaryRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (day === null) return;
-    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    diaryRef.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
-  }, [day]);
+  const farFloors = (month: TowerMonth): FarFloor[] =>
+    month.floors.map((floor) => ({
+      key: floor.key,
+      lights: floor.lights.map((light) => ({
+        start: light.start,
+        end: light.end,
+        color: light.pending ? PENDING_LIGHT : colorOf(light.gameId),
+        on: lightIsOn(light, floor.key, scope),
+      })),
+    }));
 
-  const calendar = (
-    <ActivityCalendar
-      month={month}
-      days={calendarQuery.data?.days ?? []}
-      loading={calendarQuery.isLoading}
-      selectedDay={day}
-      onSelectDay={(next) => update({ day: next })}
-      onMonthChange={setMonth}
-    />
-  );
+  const monthTitle = (month: TowerMonth): string =>
+    `${monthName(month.month)}${month.year === today.getFullYear() ? '' : ` ${month.year}`}`;
+  const monthDetail = (month: TowerMonth): string =>
+    month.litDays === 0
+      ? 'No lights'
+      : `${roundHours(month.seconds)} across ${plural(month.litDays, 'day')}`;
 
-  const diary = journalQuery.isLoading ? (
-    <p className="text-body text-dust">Loading sessions…</p>
-  ) : journalQuery.isError ? (
-    <div className="flex flex-col items-start gap-3">
-      <p className="text-body text-live">
-        Something went wrong loading your sessions. Try again in a moment.
+  const monthBlock = (month: TowerMonth): React.JSX.Element => {
+    const near = isNearMonth(month.key, tower.today, opened);
+    const recap = deviceId === null ? recapByMonth.get(month.key) : undefined;
+    const coarse = month.coarse.map((note) => (
+      <p key={note.label} className={cn(towerGridClass, 'py-2 text-[13px] text-dust')}>
+        <span className="col-start-2 px-1">
+          Also in{' '}
+          {note.label.endsWith(String(today.getFullYear())) ? note.label.slice(0, -5) : note.label}:{' '}
+          {roundHours(note.seconds)} written down by hand, in{' '}
+          {note.games === 1 ? 'one game' : `${numberWord(note.games)} games`}.
+        </span>
       </p>
-      <button
-        type="button"
-        onClick={() => void journalQuery.refetch()}
-        className={cn(secondaryButtonClass, buttonSize.md)}
-      >
-        <RefreshCw aria-hidden size={14} />
-        Try again
-      </button>
-    </div>
-  ) : total === 0 ? (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-line-strong px-6 py-16 text-center">
-      <CalendarSearch aria-hidden size={28} strokeWidth={1.5} className="text-dust/70" />
-      <p className="text-lead font-semibold text-bone">
-        {hasFilters ? 'Nothing here for these filters' : 'No sessions yet'}
-      </p>
-      <p className="max-w-md text-small text-dust">
-        {hasFilters
-          ? 'Try another period, game or device, or clear the filters to see your whole diary.'
-          : selectedGame
-            ? 'Sessions you play (or log manually) for this game will show up here.'
-            : 'Play a game with the watcher running, or log one manually, to see it here.'}
-      </p>
-      {hasFilters && (
-        <button
-          type="button"
-          onClick={() => update({ game: null, device: null, period: 'all', day: null })}
-          className={cn(secondaryButtonClass, buttonSize.md, 'mt-1')}
-        >
-          Clear filters
-        </button>
-      )}
-    </div>
-  ) : (
-    <div className="flex flex-col gap-9">
-      {sections.map((section, sectionIndex) => {
-        const sectionSeconds = section.days.reduce(
-          (sum, journalDay) =>
-            sum +
-            journalDay.sessions.reduce(
-              (daySum, session) =>
-                session.endedAt !== null ? daySum + (session.durationSec ?? 0) : daySum,
-              0,
-            ),
-          0,
-        );
-        const sessionsInSection = section.days.reduce(
-          (sum, journalDay) => sum + journalDay.sessions.length,
-          0,
-        );
-        // La tarjeta del recap, solo en el diario global y en meses cerrados.
-        const recap =
-          gameId === null && deviceId === null && section.monthScopeKey !== null
-            ? recapByMonth.get(section.monthScopeKey)
-            : undefined;
-        return (
-          <section
-            key={`${section.label}-${sectionIndex}`}
-            aria-label={section.label}
-            className="flex flex-col gap-5"
-          >
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line pb-2">
-              <h2 className="font-display text-title font-bold text-bone">{section.label}</h2>
-              <span className="text-small text-dust tabular-nums">
-                {pluralize(sessionsInSection, 'session')}
-                {sectionSeconds > 0 && ` · ${formatHours(sectionSeconds / 3600)}`}
-              </span>
-            </div>
-            {recap && (
-              <MonthStoryCard
-                recap={recap}
-                onOpen={() => navigate(`/stats?view=journey&month=${section.monthScopeKey}`)}
-              />
-            )}
-            <Stagger step={50} max={6} className="flex flex-col gap-8">
-              {section.days.map((journalDay) => (
-                <JournalDay
-                  key={journalDay.key}
-                  day={journalDay}
-                  moments={momentsIndex}
-                  unlocks={unlocksBySession}
-                  beaten={
-                    journalDay.dayStart
-                      ? (beatenByDay.get(journalDay.dayStart.getTime()) ?? [])
-                      : []
-                  }
-                  maxDurationSec={maxDurationSec}
-                  longestSessionId={longestSessionId}
-                  // Cada trofeo es un enlace: se pide el parpadeo ANTES de
-                  // navegar; la ficha lee el pendiente al montar.
-                  onOpenAchievement={(session, achievementId) => {
-                    requestAchievementFlash(achievementId);
-                    navigate(`/games/${session.gameId}`);
-                  }}
-                  onDelete={setPendingDelete}
-                />
-              ))}
-            </Stagger>
-          </section>
-        );
-      })}
-
-      <div ref={observeEnd} className="flex min-h-10 items-center justify-center">
-        {hasNextPage ? (
+    ));
+    if (!near) {
+      return (
+        <section key={month.key} aria-label={monthTitle(month)}>
           <button
             type="button"
-            disabled={isFetchingNextPage}
-            onClick={() => void fetchNextPage()}
-            className={cn(secondaryButtonClass, buttonSize.md)}
+            id={`month-${month.key}`}
+            data-far-month={month.key}
+            onClick={() => setOpened(month.key)}
+            aria-label={`Look closer at ${monthTitle(month)}`}
+            className={cn(
+              'group/far block w-full scroll-mt-10 cursor-pointer text-left',
+              focusRing,
+            )}
           >
-            {isFetchingNextPage && <Loader2 aria-hidden size={14} className="animate-spin" />}
-            {isFetchingNextPage ? 'Loading older days…' : 'Show older days'}
+            <Cornice
+              title={monthTitle(month)}
+              detail={monthDetail(month)}
+              aside={
+                <span className="text-[12.5px] whitespace-nowrap text-dust group-hover/far:text-phosphor-hi">
+                  Look closer
+                </span>
+              }
+            />
+            <span className={cn(towerGridClass, 'group-hover/far:brightness-125')}>
+              <FarFloors floors={farFloors(month)} className="col-start-2" />
+            </span>
           </button>
-        ) : (
-          <span className="text-small text-dust">
-            {total > 0 && `That's all · ${pluralize(total, 'session')}`}
-          </span>
+          {coarse}
+        </section>
+      );
+    }
+    return (
+      <section key={month.key} aria-label={monthTitle(month)}>
+        <Cornice id={`month-${month.key}`} title={monthTitle(month)} detail={monthDetail(month)} />
+        {recap && (
+          <div className={cn(towerGridClass, 'pt-1.5 pb-2')}>
+            <div className="col-start-2">
+              <MonthStoryCard
+                recap={recap}
+                onOpen={() => navigate(`/stats?view=journey&month=${month.key}`)}
+              />
+            </div>
+          </div>
+        )}
+        {month.floors.map(floorRow)}
+        {coarse}
+      </section>
+    );
+  };
+
+  // Los saltos: hoy, los meses de cerca y, con varios años, uno por año.
+  const years = [...new Set(tower.months.map((month) => month.year))];
+  const jumps: { label: string; target: string | null }[] = [{ label: 'Today', target: null }];
+  for (const month of tower.months) {
+    const near = isNearMonth(month.key, tower.today, null);
+    if (near || years.length === 1)
+      jumps.push({ label: monthTitle(month), target: `month-${month.key}` });
+  }
+  if (years.length > 1) {
+    for (const year of years) {
+      const newest = tower.months.find(
+        (month) => month.year === year && !isNearMonth(month.key, tower.today, null),
+      );
+      if (newest) jumps.push({ label: String(year), target: `month-${newest.key}` });
+    }
+  }
+
+  const onlyTitle = gameId ? titleOf(gameId) : null;
+  const newestPending = [...pending].sort(
+    (a, b) => b.startedAt.getTime() - a.startedAt.getTime(),
+  )[0];
+  const loading = lightsQuery.isLoading;
+  const empty = !loading && !lightsQuery.isError && tower.months.length === 0;
+
+  const side = (
+    <aside
+      aria-label="The day you picked and what the lights say"
+      className={cn(
+        'flex min-w-0 flex-col gap-[26px] pb-5',
+        'min-[1100px]:sticky min-[1100px]:top-3.5 min-[1100px]:max-h-[calc(100dvh-7.5rem)] min-[1100px]:overflow-y-auto min-[1100px]:pt-[18px] min-[1100px]:pr-1.5',
+        '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedControl
+          aria-label="Period"
+          value={period}
+          options={PERIODS}
+          onChange={(next) => update({ period: next })}
+          className="bg-[rgb(12_16_18/0.6)]"
+        />
+        {(hasSeveral || deviceId !== null) && (
+          <DevicePicker
+            devices={devices}
+            selected={deviceId}
+            onChange={(next) => update({ device: next })}
+            quiet
+          />
         )}
       </div>
-    </div>
+      {pickedFloor && (
+        <DayPanel
+          floor={pickedFloor}
+          deviceId={deviceId}
+          today={today}
+          todayKey={tower.today}
+          timeFormat={timeFormat}
+          titleOf={titleOf}
+          coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
+          colorOf={colorOf}
+          unlocks={unlocksBySession}
+          pending={pending}
+          pendingActions={pendingActions}
+          onOpenGame={(id) => navigate(`/games/${id}`)}
+          onOpenAchievement={(id, achievementId) => {
+            requestAchievementFlash(achievementId);
+            navigate(`/games/${id}`);
+          }}
+          onDelete={setPendingDelete}
+        />
+      )}
+      <LightsSay
+        title="What the lights say"
+        rows={saysRows(facts, {
+          today,
+          timeFormat,
+          titleOf,
+          withGame: gameId === null,
+        })}
+        onGo={go}
+        onOnly={(id) => update({ game: id })}
+      />
+      {facts.sessions > 0 && <UsualWeekView week={week} timeFormat={timeFormat} />}
+      <LightLegend
+        games={legend}
+        only={gameId}
+        titleOf={titleOf}
+        colorOf={colorOf}
+        onOnly={(id) => update({ game: id })}
+        onOpen={(id) => navigate(`/games/${id}`)}
+      />
+    </aside>
   );
 
   return (
-    <div ref={scrollRef} className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[2400px] flex-col gap-6 px-7 pt-5 pb-12">
-        <header
-          className="flex animate-screen-in flex-wrap items-end justify-between gap-x-6 gap-y-3"
-          style={enter(0)}
-        >
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h1 className="font-display text-page font-bold text-bone">
-              {selectedGame ? selectedGame.title : 'Sessions'}
-            </h1>
-            <span className="text-small text-dust">
-              {selectedGame
-                ? `${formatHours(selectedGame.totalHours)} played in total`
-                : 'Your play diary'}
-            </span>
-          </div>
-          {selectedGame && (
-            <div className="flex flex-none flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => navigate(`/games/${selectedGame.id}`)}
-                className={cn(secondaryButtonClass, buttonSize.md)}
-              >
-                Open game
-                <ArrowRight aria-hidden size={15} />
-              </button>
-              <button
-                type="button"
-                onClick={() => update({ game: null })}
-                className={cn(secondaryButtonClass, buttonSize.md)}
-              >
-                All sessions
-              </button>
+    <div
+      ref={scrollRef}
+      data-sessions-building
+      className="relative h-full overflow-x-hidden overflow-y-auto bg-cabinet [scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]"
+      style={towerVars}
+    >
+      <div className="relative isolate min-h-full">
+        <NightSky />
+        <LightTipRoot />
+        <div className="relative mx-auto max-w-[1760px] px-7 pt-[26px] pb-10">
+          <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3.5">
+            <div>
+              <h1 className="font-display text-[clamp(40px,4.6vw,68px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone">
+                Sessions
+              </h1>
+              <p className="mt-2 max-w-[60ch] text-[16px] leading-6 text-[rgb(217_228_255/0.82)]">
+                Your building, one floor per day. A light is on when you were playing.
+              </p>
+            </div>
+            {!empty && !loading && (
+              <nav aria-label="Jump to" className="flex flex-wrap gap-1.5 pb-1.5">
+                {jumps.map((jump) => (
+                  <button
+                    key={jump.label}
+                    type="button"
+                    onClick={() => jumpTo(jump.target)}
+                    className={chipClass}
+                  >
+                    {jump.label}
+                  </button>
+                ))}
+              </nav>
+            )}
+          </header>
+
+          {(onlyTitle || pending.length > 0) && (
+            <div className="mt-3 flex flex-col">
+              {onlyTitle && (
+                <p className="flex flex-wrap items-center gap-x-2.5 text-[14px] text-phosphor-hi">
+                  Only {onlyTitle}&rsquo;s lights are on
+                  {facts.sessions > 0
+                    ? `: ${shortDuration(facts.seconds)} in ${plural(facts.sessions, 'session')}.`
+                    : '.'}
+                  <button
+                    type="button"
+                    onClick={() => update({ game: null })}
+                    className={cn(
+                      'min-h-9 cursor-pointer rounded-xs text-[13.5px] text-dust underline underline-offset-3 hover:text-bone',
+                      focusRing,
+                    )}
+                  >
+                    Show every game
+                  </button>
+                </p>
+              )}
+              {pending.length > 0 && newestPending && (
+                <p className="flex flex-wrap items-center gap-x-2.5 text-[14px] text-bone">
+                  <span
+                    aria-hidden
+                    className="inline-block h-3 w-5 rounded-[1px] bg-[repeating-linear-gradient(135deg,#cdd6e0_0_3px,#8f9aa6_3px_6px)]"
+                  />
+                  {pending.length === 1
+                    ? 'One emulator session is not linked to a game yet.'
+                    : `${numberWord(pending.length).replace(/^./, (c) => c.toUpperCase())} emulator sessions are not linked to a game yet.`}
+                  <button
+                    type="button"
+                    data-pending-link
+                    onClick={() => go(floorKeyOf(newestPending.startedAt.getTime()))}
+                    className={cn(
+                      'min-h-9 cursor-pointer rounded-xs text-[13.5px] text-phosphor-hi underline underline-offset-3 hover:text-phosphor',
+                      focusRing,
+                    )}
+                  >
+                    {pending.length === 1 ? 'Show it' : 'Show the latest'}
+                  </button>
+                </p>
+              )}
             </div>
           )}
-        </header>
-
-        <div className="animate-screen-in" style={enter(1)}>
-          <JournalFilterBar
-            period={period}
-            onPeriodChange={(next) => update({ period: next, day: null })}
-            games={games}
-            selectedGame={selectedGame}
-            onGameChange={(next) => update({ game: next })}
-            devices={hasSeveral ? devices : []}
-            deviceId={deviceId}
-            onDeviceChange={(next) => update({ device: next })}
-            day={day}
-            onClearDay={() => update({ day: null })}
-          />
-        </div>
-
-        {/* Bandeja de sesiones de emulador sin asignar (EMULADORES.md §6) —
-            solo en la vista global: una pendiente no pertenece a ningún juego
-            todavía. */}
-        {gameId === null && (
-          <div
-            className={cn('animate-screen-in', pending.length === 0 && 'hidden')}
-            style={enter(2)}
-          >
-            <PendingSessionsSection />
-          </div>
-        )}
-
-        {noHistory ? (
-          <div className="relative isolate flex min-h-96 animate-screen-in flex-col items-center justify-center gap-3 overflow-hidden rounded-md border border-dashed border-line-strong bg-panel/60 px-8 py-16 text-center">
-            <ScanLines className="-z-10 opacity-70" />
-            <span
-              aria-hidden
-              className="absolute top-1/2 left-1/2 -z-10 size-96 -translate-1/2 rounded-full bg-phosphor/6 blur-3xl"
-            />
-            <Gamepad2 aria-hidden size={40} strokeWidth={1.3} className="text-phosphor" />
-            <GlowText as="h2" tone="bone" className="font-display text-page font-bold text-bone">
-              Your diary starts with your first session
-            </GlowText>
-            <p className="max-w-lg text-body text-dust">
-              {selectedGame
-                ? 'Sessions you play (or log manually) for this game will show up here.'
-                : 'Play a game with the watcher running, or log one manually. Afterplay writes each session here: when, for how long, on which PC and what happened.'}
-            </p>
-          </div>
-        ) : (
-          <>
-            <div
-              className="grid animate-screen-in gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
-              style={enter(3)}
-            >
-              {heroSession ? (
-                <SessionsHero
-                  session={heroSession}
-                  heroUrl={gamesById.get(heroSession.gameId)?.heroUrl ?? null}
+          {lightsQuery.isError ? (
+            <div className="mt-10 flex flex-col items-start gap-3">
+              <p className="text-body text-live">
+                Something went wrong loading your sessions. Try again in a moment.
+              </p>
+              <button
+                type="button"
+                onClick={() => void lightsQuery.refetch()}
+                className={cn(secondaryButtonClass, buttonSize.md)}
+              >
+                <RefreshCw aria-hidden size={14} />
+                Try again
+              </button>
+            </div>
+          ) : (
+            <div className="mt-2 grid items-start gap-7 min-[1100px]:grid-cols-[minmax(0,1fr)_clamp(330px,27%,470px)]">
+              <div className="min-w-0" data-tower>
+                <Roof
+                  big={loading ? '' : empty ? 'No lights yet' : sign.big}
+                  small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
+                  unlit={loading || empty}
                 />
-              ) : (
-                <div className="flex min-h-64 flex-col items-start justify-center gap-2 rounded-md border border-dashed border-line-strong bg-panel/50 px-8 py-8">
-                  <CalendarSearch
-                    aria-hidden
-                    size={30}
-                    strokeWidth={1.4}
-                    className="text-phosphor/70"
-                  />
-                  <p className="font-display text-title font-bold text-bone">
-                    No session in this view
-                  </p>
-                  <p className="max-w-md text-small text-dust">
-                    Try another period, game or device to bring your sessions back.
-                  </p>
-                </div>
-              )}
-              <PeriodSummary title={periodTitle[period]} caption={caption} summary={summary} />
-            </div>
-
-            {/* Los insights del periodo y, hasta xl, el calendario a su lado. */}
-            <div className="animate-screen-in" style={enter(4)}>
-              <PeriodInsights
-                summary={summary}
-                leading={<div className="xl:hidden">{calendar}</div>}
-              />
-            </div>
-
-            {/* El diario y, desde xl, el calendario pegado a su lado mientras
-                se baja: siempre a mano para saltar a un día. */}
-            <div
-              className="grid animate-screen-in gap-x-8 gap-y-6 xl:grid-cols-[minmax(0,1fr)_23rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]"
-              style={enter(5)}
-            >
-              <div ref={diaryRef} className="min-w-0 scroll-mt-5">
-                {diary}
+                <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
+                {empty ? (
+                  <EmptyFloors today={today} />
+                ) : (
+                  <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
+                )}
+                <Street>
+                  {tower.firstTimed ? (
+                    <>
+                      <b>{fullDate(tower.firstTimed)}: the first timed session.</b>{' '}
+                      {handWritten && handWritten.seconds >= 3600
+                        ? `Before it, ${roundHours(handWritten.seconds)} across ${plural(handWritten.games, 'game')} were written down by hand.`
+                        : 'Nothing was written down by hand before it.'}
+                    </>
+                  ) : (
+                    'The street is quiet. Nothing has been timed yet.'
+                  )}
+                </Street>
               </div>
-              <aside aria-label="Calendar" className="hidden xl:block">
-                <div className="sticky top-5">{calendar}</div>
-              </aside>
+              {empty ? (
+                <aside
+                  aria-label="How it lights up"
+                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] min-[1100px]:pt-[150px]"
+                >
+                  <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
+                    How it lights up
+                  </h2>
+                  <p>
+                    Every floor is a day, from six in the morning to six the next morning, and every
+                    window is an hour.
+                  </p>
+                  <p>
+                    When you play, the hours you played light up in the colour of the game. A gold
+                    light is an achievement, a small white flag a note you left.
+                  </p>
+                  <p className="text-dust">
+                    Play a game with Afterplay running, or log a session by hand, and the first
+                    light goes on.
+                  </p>
+                </aside>
+              ) : (
+                side
+              )}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
+      {pendingActions.dialogs}
       <DeleteSessionDialog
         session={
           pendingDelete
@@ -555,3 +728,30 @@ export const Sessions = (): React.JSX.Element => {
     </div>
   );
 };
+
+/** Sin una sola sesión: unos pisos a oscuras hasta hoy, esperando la primera luz. */
+const EmptyFloors = ({ today }: { today: Date }): React.JSX.Element => (
+  <div data-empty-building>
+    {Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - index);
+      const key = dayKeyOf(date);
+      return (
+        <FloorRow
+          key={key}
+          dayKey={key}
+          label={floorLabel(key)}
+          total=""
+          lights={[]}
+          hand={null}
+          finished={[]}
+          selected={false}
+          dim={false}
+          dark
+          size="tab"
+          ariaLabel={`${longDay(key, today)}: no lights`}
+          onPick={() => {}}
+        />
+      );
+    })}
+  </div>
+);
