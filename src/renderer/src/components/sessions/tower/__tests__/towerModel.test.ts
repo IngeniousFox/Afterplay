@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildTower,
+  diaryDays,
   gameDays,
   isBlip,
   isNearMonth,
@@ -256,5 +257,37 @@ describe('las temporadas de un juego', () => {
         ['2026-09-01', '2026-09-28', true],
       ],
     );
+  });
+});
+
+describe('el diario por pisos', () => {
+  it('agrupa por la regla de las 06:00, el más nuevo arriba, y deja lo de solo mes al pie', () => {
+    const session = (
+      start: Date,
+      precision: string,
+    ): { startedAt: Date; datePrecision: string } => ({
+      startedAt: start,
+      datePrecision: precision,
+    });
+    const days = diaryDays([
+      session(new Date(2026, 10, 14, 20), 'datetime'),
+      session(new Date(2026, 10, 15, 2), 'datetime'),
+      session(new Date(2026, 10, 15, 19), 'datetime'),
+      session(new Date(2026, 10, 13, 0), 'day'),
+      session(new Date(2026, 10, 1, 0), 'month'),
+      session(new Date(2025, 0, 1, 0), 'year'),
+    ]);
+    assert.deepEqual(
+      days.map((day) => [day.key, day.kind, day.sessions.length]),
+      [
+        ['2026-11-15', 'day', 1],
+        ['2026-11-14', 'day', 2],
+        ['2026-11-13', 'day', 1],
+        ['2026-11', 'month', 1],
+        ['2025', 'year', 1],
+      ],
+    );
+    // Dentro del día, la más nueva primero (la de las 02:00 va antes que la de las 20:00).
+    assert.equal(days[1]?.sessions[0]?.startedAt.getHours(), 2);
   });
 });

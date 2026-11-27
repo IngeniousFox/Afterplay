@@ -37,6 +37,8 @@ export const TOWER_GAMES = [
 export const YEARS_GAME = 'Long Haul Express';
 /** Un juego de una sola temporada corta, sin carátula. */
 export const ONE_SPELL_GAME = 'Small Lighthouse';
+/** Un juego con dos playthroughs. */
+export const TWICE_GAME = 'Twice Told Tale';
 /** Un juego sin una sola sesión. */
 export const UNTOUCHED_GAME = 'Unopened Parcel';
 
@@ -62,6 +64,32 @@ export const seedTowerLibrary = async (
     }),
   );
   games.push({ title: 'Cartridge Shelf', isEmulated: true, steamAppId: null });
+  // Un juego con dos playthroughs, cada uno con sus sesiones.
+  games.push({
+    title: TWICE_GAME,
+    releaseYear: 2019,
+    playthroughs: [
+      {
+        label: 'Playthrough 1',
+        events: [
+          { type: 'started', at: at(now, 300, 12), precision: 'day' },
+          { type: 'completed', at: at(now, 280, 12), precision: 'day' },
+        ],
+        sessions: [300, 298, 297, 290, 284, 281].map((daysAgo, index) => ({
+          at: at(now, daysAgo, 19 + (index % 3)),
+          hours: 1 + (index % 4) * 0.5,
+        })),
+      },
+      {
+        label: 'Playthrough 2',
+        events: [{ type: 'started', at: at(now, 20, 12), precision: 'day' }],
+        sessions: [20, 19, 17, 8, 7].map((daysAgo, index) => ({
+          at: at(now, daysAgo, 20 + (index % 2)),
+          hours: 0.75 + index * 0.4,
+        })),
+      },
+    ],
+  });
   const sandbox = await createSandbox({ games });
   const midnight = {
     title: 'Night Ferry',

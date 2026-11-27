@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { gameIdOf, goTo, type Route } from './fixtures';
-import { launchTower, seedTowerLibrary, YEARS_GAME } from './towerFixture';
+import { launchTower, seedTowerLibrary, TWICE_GAME, YEARS_GAME } from './towerFixture';
 
 // EL EDIFICIO DE SESIONES (pestaña Sessions) y «Its lights» de un juego, sobre
 // la biblioteca inventada de towerFixture.ts: los pisos a su hora, la regla de
@@ -48,13 +48,13 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     expect(left).toBeGreaterThan(71);
     expect(left).toBeLessThan(72);
 
-    // Elegir ese piso abre su día al lado, y va a la URL.
+    // Elegir ese piso lleva el diario hasta su día y lo marca, y va a la URL.
     await window.locator(`[data-floor-button="${startedOn}"]`).click();
     await expect.poll(() => hash(window)).toContain(`day=${startedOn}`);
-    const panel = window.locator(`[data-day-panel="${startedOn}"]`);
-    await expect(panel).toBeVisible();
-    await expect(panel.locator(`[data-session="${late!.id}"]`)).toContainText('Night Ferry');
-    await expect(panel.locator(`[data-session="${late!.id}"]`)).toContainText('23:10 to 01:40');
+    const pickedDay = window.locator(`[data-diary-day="${startedOn}"]`);
+    await expect(pickedDay).toHaveAttribute('data-picked', 'true');
+    await expect(pickedDay.locator(`[data-session="${late!.id}"]`)).toContainText('Night Ferry');
+    await expect(pickedDay.locator(`[data-session="${late!.id}"]`)).toContainText('23:10 to 01:40');
 
     // El tooltip de la luz, al pasar el ratón y con el teclado.
     await lateLight.hover();
@@ -73,6 +73,7 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
 
     // Solo las luces de un juego: la leyenda lo pone en la URL y apaga las demás.
     const ferryId = gameIdOf(sandbox, 'Night Ferry');
+    await window.getByRole('button', { name: /^And \d+ more games$/ }).click();
     await window.locator(`[data-legend="${ferryId}"]`).click();
     await expect.poll(() => hash(window)).toContain(`game=${ferryId}`);
     await expect(window.getByText(/Only Night Ferry.s lights are on/)).toBeVisible();
@@ -105,24 +106,58 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await far.click();
     await expect(window.locator(`[data-floor^="${month}-"]`).first()).toBeVisible();
 
-    // Una sesión pendiente: el aviso de arriba lleva a su día, con Assign.
-    await window.locator('[data-pending-link]').click();
-    const pendingLine = window.locator('[data-pending]').first();
-    await expect(pendingLine).toContainText('RetroArch');
-    await pendingLine.getByRole('button', { name: 'Assign to a game' }).click();
+    // La bandeja de pendientes, arriba: una fila por sesión con su Assign.
+    const tray = window.getByRole('region', { name: 'Pending sessions' });
+    await expect(tray.locator('[data-pending-row]')).toHaveCount(2);
+    await tray.getByRole('button', { name: 'Assign' }).first().click();
     await expect(window.getByRole('dialog')).toBeVisible();
     await window.keyboard.press('Escape');
 
-    // Una sesión en marcha: su luz respira y el día lo dice.
+    // El marcador sigue al periodo: la semana tiene menos sesiones que todo.
+    const sessionsFigure = window.locator('[data-figure="Sessions"] [data-value]');
+    const allTime = Number(await sessionsFigure.getAttribute('data-value'));
+    await window.getByRole('radio', { name: 'Week' }).click();
+    await expect
+      .poll(async () => Number(await sessionsFigure.getAttribute('data-value')))
+      .toBeLessThan(allTime);
+    await window.getByRole('radio', { name: 'All time' }).click();
+
+    // El juego, con su buscador, en la fila del título.
+    await window
+      .getByRole('toolbar', { name: 'Session filters' })
+      .getByRole('button', { name: /All games/ })
+      .click();
+    await window.getByRole('textbox', { name: 'Find a game' }).fill('paper');
+    await window.keyboard.press('Enter');
+    await expect.poll(() => hash(window)).toContain(`game=${gameIdOf(sandbox, 'Paper Moons')}`);
+    await expect(window.locator('[data-diary] [data-session]').first()).toContainText(
+      'Paper Moons',
+    );
+    await window.getByRole('button', { name: 'Show every game' }).click();
+
+    // Bajar el diario marca en el edificio el día que queda arriba.
+    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 3000 }));
+    await expect(window.locator('[data-floor][data-marked]')).toHaveCount(1);
+
+    // Borrar una sesión desde el diario, sin elegir antes su piso.
+    const row = window.locator(`[data-diary] [data-session="${late!.id}"]`);
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole('button', { name: 'Delete session' }).click();
+    await window.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
+    await expect(row).toHaveCount(0);
+    await expect(lateLight).toHaveCount(0);
+
+    // Una sesión en marcha: su luz respira y su fila cuenta el tiempo.
     const live = await window.evaluate(
       (id) => globalThis.api.sessions.startForGame(id as never),
       gameIdOf(sandbox, 'Paper Moons'),
     );
     expect(live).toBeTruthy();
     await expect(window.locator('[data-light][data-live]')).toHaveCount(1);
-    const today = keyOf(new Date(Date.now() - 6 * 3600_000));
-    await window.locator(`[data-floor-button="${today}"]`).click();
-    await expect(window.locator(`[data-day-panel="${today}"]`)).toContainText('Playing now, since');
+    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 0 }));
+    await expect(window.locator('[data-diary] [data-session][data-live]')).toContainText(
+      'Playing now, since',
+    );
     await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), live!.id);
   } finally {
     await app.close().catch(() => {});
@@ -161,9 +196,37 @@ test("a game's Sessions tab shows its spells, near and far", async () => {
     const floor = lights.locator('[data-spell="near"] [data-floor-button]').first();
     const key = await floor.getAttribute('data-floor-button');
     await floor.click();
-    await expect(lights.locator(`[data-game-day="${key}"] button`).first()).toHaveClass(
-      /text-phosphor-hi/,
+    await expect(lights.locator(`[data-game-day="${key}"]`)).toHaveClass(/bg-phosphor/);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
+test("a game's Sessions tab lists every session of a playthrough, with delete in sight", async () => {
+  test.setTimeout(180_000);
+  const { sandbox } = await seedTowerLibrary();
+  const { app, window } = await launchTower(sandbox);
+  try {
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await goTo(window, `/games/${gameIdOf(sandbox, TWICE_GAME)}` as Route);
+    await window.getByRole('tab', { name: /Sessions/ }).click();
+    const list = window.locator('[data-game-lights] [data-game-side]');
+    // Todas: once sesiones en dos playthroughs, cada una con su papelera a la vista.
+    await expect(list.locator('[data-session]')).toHaveCount(11);
+    await expect(list.getByRole('button', { name: 'Delete session' })).toHaveCount(11);
+    await expect(list.getByRole('button', { name: 'Delete session' }).first()).toBeVisible();
+    await expect(window.locator('[data-figure="Sessions"] [data-value]')).toHaveAttribute(
+      'data-value',
+      '11',
     );
+    // Un playthrough: solo las suyas.
+    await window.getByRole('radio', { name: /Playthrough 2/ }).click();
+    await expect(list.locator('[data-session]')).toHaveCount(5);
+    // Borrar una desde su fila.
+    await list.getByRole('button', { name: 'Delete session' }).first().click();
+    await window.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
+    await expect(list.locator('[data-session]')).toHaveCount(4);
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

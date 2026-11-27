@@ -6,13 +6,16 @@ import { startOfDayMs } from '../../../shared/dateMath';
 import type { SessionId } from '../../../shared/entityIds';
 import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
 import { DeleteSessionDialog } from '../components/sessions/DeleteSessionDialog';
-import { DevicePicker } from '../components/sessions/JournalFilterBar';
+import { DayChip, DevicePicker, GamePicker } from '../components/sessions/JournalFilterBar';
 import { PERIODS, periodRange, useJournalParams } from '../components/sessions/journalFilters';
 import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
 import { usePendingActions } from '../components/sessions/PendingActions';
-import { DayPanel } from '../components/sessions/tower/DayPanel';
+import { PendingTray } from '../components/sessions/PendingTray';
+import { Diary } from '../components/sessions/tower/Diary';
 import { PENDING_LIGHT } from '../components/sessions/tower/gameLight';
-import { LightLegend, LightsSay, UsualWeekView } from '../components/sessions/tower/SidePieces';
+import { HowLongYouSit, MostPlayed, WhenYouPlay } from '../components/sessions/tower/NumbersRail';
+import { RunningNow, Scoreboard, type ScoreFigure } from '../components/sessions/tower/Scoreboard';
+import { LightsSay } from '../components/sessions/tower/SidePieces';
 import {
   Cornice,
   FarFloors,
@@ -57,7 +60,10 @@ import {
 } from '../components/sessions/tower/towerTime';
 import {
   clockOf,
+  countFigure,
+  daysFigure,
   fullDate,
+  hoursFigure,
   floorLabel,
   longDay,
   longDuration,
@@ -105,6 +111,8 @@ import { formatHours } from '../lib/format';
 
 const prefersReducedMotion = (): boolean =>
   globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+const NO_UNLOCK_TIMES: { sessionId: string; at: Date }[] = [];
 
 const chipClass = cn(
   'h-9 flex-none cursor-pointer rounded-full border border-line-strong bg-[rgb(12_16_18/0.6)] px-[13px] text-[13.5px] font-medium text-bone transition-[border-color] duration-150 hover:border-phosphor',
@@ -221,7 +229,6 @@ export const Sessions = (): React.JSX.Element => {
   // El piso elegido: el de la URL o, si no, el último con una sentada de verdad.
   const opening = useMemo(() => openingFloor(tower), [tower]);
   const picked: DayKey | null = day ? dayKeyOf(day) : opening;
-  const pickedFloor = picked ? (tower.floors.get(picked) ?? null) : null;
 
   // El mes de lejos que se ha acercado (uno a la vez).
   // Un día enlazado de un mes lejano (desde Stats, por ejemplo) acerca su mes.
@@ -376,11 +383,12 @@ export const Sessions = (): React.JSX.Element => {
           .filter((mark) => gameId === null || mark.gameId === gameId)
           .map((mark) => ({ title: titleOf(mark.gameId), color: colorOf(mark.gameId) }))}
         selected={floor.key === picked}
+        marked={floor.key === currentKey && floor.key !== picked}
         dim={!inPeriod(floor.key, scope)}
         dark={own === 0}
         size="tab"
         ariaLabel={`${longDay(floor.key, today)}: ${own > 0 ? `${longDuration(own)} in ${plural(count, 'session')}` : 'no lights'}`}
-        onPick={pick}
+        onPick={pickFloor}
       />
     );
   };
@@ -484,79 +492,104 @@ export const Sessions = (): React.JSX.Element => {
   }
 
   const onlyTitle = gameId ? titleOf(gameId) : null;
-  const newestPending = [...pending].sort(
-    (a, b) => b.startedAt.getTime() - a.startedAt.getTime(),
-  )[0];
   const loading = lightsQuery.isLoading;
   const empty = !loading && !lightsQuery.isError && tower.months.length === 0;
 
-  const side = (
+  // El diario va al paso del edificio: elegir un piso lo baja hasta ese día;
+  // el día de arriba del diario se marca en el edificio.
+  const [currentKey, setCurrentKey] = useState<DayKey | null>(null);
+  const [diaryRequest, setDiaryRequest] = useState<{ key: DayKey; at: number } | null>(
+    day ? { key: dayKeyOf(day), at: 0 } : null,
+  );
+  const pickFloor = (key: DayKey): void => {
+    pick(key);
+    setDiaryRequest({ key, at: Date.now() });
+  };
+  const goAndShow = (key: DayKey): void => {
+    go(key);
+    setDiaryRequest({ key, at: Date.now() });
+  };
+  const diaryFilter = useMemo(
+    () => ({ gameId, deviceId, ...periodRange(period, today) }),
+    [gameId, deviceId, period, today],
+  );
+  const finishedOn = useMemo(() => {
+    const map = new Map<DayKey, string[]>();
+    for (const floor of tower.floors.values()) {
+      const titles = floor.finished
+        .filter((mark) => gameId === null || mark.gameId === gameId)
+        .map((mark) => gameInfo.get(mark.gameId)?.title ?? 'A game');
+      if (titles.length > 0) map.set(floor.key, titles);
+    }
+    return map;
+  }, [tower, gameId, gameInfo]);
+
+  const selectedGame = gameId ? (library.find((game) => game.id === gameId) ?? null) : null;
+  const figures: ScoreFigure[] = [
+    { label: 'Played', value: facts.seconds, format: hoursFigure, lead: true },
+    { label: 'Sessions', value: facts.sessions, format: countFigure },
+    ...(gameId === null ? [{ label: 'Games', value: facts.games, format: countFigure }] : []),
+    {
+      label: 'Longest sitting',
+      value: facts.longest?.light.seconds ?? 0,
+      format: hoursFigure,
+      detail: facts.longest && gameId === null ? titleOf(facts.longest.light.gameId) : undefined,
+    },
+    {
+      label: 'Best run',
+      value: facts.run?.days ?? 0,
+      format: daysFigure,
+      detail: facts.current ? <RunningNow days={facts.current.days} /> : undefined,
+    },
+    { label: 'Days lit', value: facts.litDays, format: countFigure },
+  ];
+
+  const bandCard =
+    'max-[1699px]:rounded-md max-[1699px]:border max-[1699px]:border-line max-[1699px]:bg-[rgb(12_16_18/0.55)] max-[1699px]:p-4';
+  const numbers = (
     <aside
-      aria-label="The day you picked and what the lights say"
+      aria-label="Your numbers"
+      data-numbers
       className={cn(
-        'flex min-w-0 flex-col gap-[26px] pb-5',
-        'min-[1100px]:sticky min-[1100px]:top-3.5 min-[1100px]:max-h-[calc(100dvh-7.5rem)] min-[1100px]:overflow-y-auto min-[1100px]:pt-[18px] min-[1100px]:pr-1.5',
+        'grid min-w-0 items-start gap-[26px] [grid-area:numbers]',
+        'min-[700px]:grid-cols-2 min-[1400px]:grid-cols-4',
+        'min-[1700px]:sticky min-[1700px]:top-3.5 min-[1700px]:max-h-[calc(100dvh-7.5rem)] min-[1700px]:grid-cols-1 min-[1700px]:overflow-y-auto min-[1700px]:pr-1.5 min-[1700px]:pb-5',
         '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
       )}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl
-          aria-label="Period"
-          value={period}
-          options={PERIODS}
-          onChange={(next) => update({ period: next })}
-          className="bg-[rgb(12_16_18/0.6)]"
-        />
-        {(hasSeveral || deviceId !== null) && (
-          <DevicePicker
-            devices={devices}
-            selected={deviceId}
-            onChange={(next) => update({ device: next })}
-            quiet
-          />
-        )}
-      </div>
-      {pickedFloor && (
-        <DayPanel
-          floor={pickedFloor}
-          deviceId={deviceId}
-          today={today}
-          todayKey={tower.today}
-          timeFormat={timeFormat}
+      <div className={bandCard}>
+        <MostPlayed
+          games={legend}
+          total={periodFacts.seconds}
+          only={gameId}
           titleOf={titleOf}
-          coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
           colorOf={colorOf}
-          unlocks={unlocksBySession}
-          pending={pending}
-          pendingActions={pendingActions}
-          onOpenGame={(id) => navigate(`/games/${id}`)}
-          onOpenAchievement={(id, achievementId) => {
-            requestAchievementFlash(achievementId);
-            navigate(`/games/${id}`);
-          }}
-          onDelete={setPendingDelete}
+          onOnly={(id) => update({ game: id })}
+          onOpen={(id) => navigate(`/games/${id}`)}
         />
+      </div>
+      {facts.sessions > 0 && (
+        <div className={bandCard}>
+          <WhenYouPlay week={week} peakHour={facts.hour} timeFormat={timeFormat} />
+        </div>
       )}
-      <LightsSay
-        title="What the lights say"
-        rows={saysRows(facts, {
-          today,
-          timeFormat,
-          titleOf,
-          withGame: gameId === null,
-        })}
-        onGo={go}
-        onOnly={(id) => update({ game: id })}
-      />
-      {facts.sessions > 0 && <UsualWeekView week={week} timeFormat={timeFormat} />}
-      <LightLegend
-        games={legend}
-        only={gameId}
-        titleOf={titleOf}
-        colorOf={colorOf}
-        onOnly={(id) => update({ game: id })}
-        onOpen={(id) => navigate(`/games/${id}`)}
-      />
+      {facts.sittings > 0 && (
+        <div className={bandCard}>
+          <HowLongYouSit facts={facts} />
+        </div>
+      )}
+      <div className={bandCard}>
+        <LightsSay
+          title="What the lights say"
+          rows={saysRows(facts, {
+            today,
+            timeFormat,
+            titleOf,
+            withGame: gameId === null,
+          }).filter((row) => row.go !== null)}
+          onGo={goAndShow}
+        />
+      </div>
     </aside>
   );
 
@@ -570,18 +603,53 @@ export const Sessions = (): React.JSX.Element => {
       <div className="relative isolate min-h-full">
         <NightSky />
         <LightTipRoot />
-        <div className="relative mx-auto max-w-[1760px] px-7 pt-[26px] pb-10">
-          <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3.5">
-            <div>
-              <h1 className="font-display text-[clamp(40px,4.6vw,68px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone">
-                Sessions
-              </h1>
-              <p className="mt-2 max-w-[60ch] text-[16px] leading-6 text-[rgb(217_228_255/0.82)]">
-                Your building, one floor per day. A light is on when you were playing.
-              </p>
+        <div className="relative mx-auto max-w-[2200px] px-7 pt-[22px] pb-10">
+          <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <h1 className="font-display text-[clamp(40px,4vw,60px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone">
+              Sessions
+            </h1>
+            <div
+              role="toolbar"
+              aria-label="Session filters"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <SegmentedControl
+                aria-label="Period"
+                value={period}
+                options={PERIODS}
+                onChange={(next) => update({ period: next })}
+                className="h-9 bg-[rgb(12_16_18/0.6)] [&>button]:h-full"
+              />
+              <GamePicker
+                games={library}
+                selected={selectedGame}
+                onChange={(next) => update({ game: next })}
+              />
+              {(hasSeveral || deviceId !== null) && (
+                <DevicePicker
+                  devices={devices}
+                  selected={deviceId}
+                  onChange={(next) => update({ device: next })}
+                />
+              )}
+              {day && (
+                <DayChip
+                  label={day.toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                  onClear={() => update({ day: null })}
+                />
+              )}
             </div>
+          </header>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <p className="max-w-[60ch] text-[15px] leading-6 text-[rgb(217_228_255/0.82)]">
+              Your building, one floor per day. A light is on when you were playing.
+            </p>
             {!empty && !loading && (
-              <nav aria-label="Jump to" className="flex flex-wrap gap-1.5 pb-1.5">
+              <nav aria-label="Jump to" className="flex flex-wrap gap-1.5">
                 {jumps.map((jump) => (
                   <button
                     key={jump.label}
@@ -594,52 +662,38 @@ export const Sessions = (): React.JSX.Element => {
                 ))}
               </nav>
             )}
-          </header>
+          </div>
 
-          {(onlyTitle || pending.length > 0) && (
-            <div className="mt-3 flex flex-col">
-              {onlyTitle && (
-                <p className="flex flex-wrap items-center gap-x-2.5 text-[14px] text-phosphor-hi">
-                  Only {onlyTitle}&rsquo;s lights are on
-                  {facts.sessions > 0
-                    ? `: ${shortDuration(facts.seconds)} in ${plural(facts.sessions, 'session')}.`
-                    : '.'}
-                  <button
-                    type="button"
-                    onClick={() => update({ game: null })}
-                    className={cn(
-                      'min-h-9 cursor-pointer rounded-xs text-[13.5px] text-dust underline underline-offset-3 hover:text-bone',
-                      focusRing,
-                    )}
-                  >
-                    Show every game
-                  </button>
-                </p>
-              )}
-              {pending.length > 0 && newestPending && (
-                <p className="flex flex-wrap items-center gap-x-2.5 text-[14px] text-bone">
-                  <span
-                    aria-hidden
-                    className="inline-block h-3 w-5 rounded-[1px] bg-[repeating-linear-gradient(135deg,#cdd6e0_0_3px,#8f9aa6_3px_6px)]"
-                  />
-                  {pending.length === 1
-                    ? 'One emulator session is not linked to a game yet.'
-                    : `${numberWord(pending.length).replace(/^./, (c) => c.toUpperCase())} emulator sessions are not linked to a game yet.`}
-                  <button
-                    type="button"
-                    data-pending-link
-                    onClick={() => go(floorKeyOf(newestPending.startedAt.getTime()))}
-                    className={cn(
-                      'min-h-9 cursor-pointer rounded-xs text-[13.5px] text-phosphor-hi underline underline-offset-3 hover:text-phosphor',
-                      focusRing,
-                    )}
-                  >
-                    {pending.length === 1 ? 'Show it' : 'Show the latest'}
-                  </button>
-                </p>
-              )}
+          {onlyTitle && (
+            <p className="mt-2 flex flex-wrap items-center gap-x-2.5 text-[14px] text-phosphor-hi">
+              Only {onlyTitle}&rsquo;s lights are on.
+              <button
+                type="button"
+                onClick={() => update({ game: null })}
+                className={cn(
+                  'min-h-9 cursor-pointer rounded-xs text-[13.5px] text-dust underline underline-offset-3 hover:text-bone',
+                  focusRing,
+                )}
+              >
+                Show every game
+              </button>
+            </p>
+          )}
+
+          {deviceId === null && pending.length > 0 && (
+            <div className="mt-4">
+              <PendingTray pending={pending} actions={pendingActions} timeFormat={timeFormat} />
             </div>
           )}
+
+          {!empty && !loading && !lightsQuery.isError && (
+            <Scoreboard
+              figures={figures}
+              label="This period"
+              className="mt-5 border-b border-line pb-4"
+            />
+          )}
+
           {lightsQuery.isError ? (
             <div className="mt-10 flex flex-col items-start gap-3">
               <p className="text-body text-live">
@@ -655,8 +709,15 @@ export const Sessions = (): React.JSX.Element => {
               </button>
             </div>
           ) : (
-            <div className="mt-2 grid items-start gap-7 min-[1100px]:grid-cols-[minmax(0,1fr)_clamp(330px,27%,470px)]">
-              <div className="min-w-0" data-tower>
+            <div
+              className={cn(
+                'mt-3 grid items-start gap-x-8 gap-y-7',
+                "[grid-template-areas:'numbers'_'building'_'diary']",
+                "min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] min-[1100px]:[grid-template-areas:'numbers_numbers'_'building_diary']",
+                "min-[1700px]:grid-cols-[minmax(0,48fr)_minmax(0,52fr)_minmax(340px,380px)] min-[1700px]:[grid-template-areas:'building_diary_numbers']",
+              )}
+            >
+              <div className="min-w-0 [grid-area:building]" data-tower>
                 <Roof
                   big={loading ? '' : empty ? 'No lights yet' : sign.big}
                   small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
@@ -687,7 +748,7 @@ export const Sessions = (): React.JSX.Element => {
               {empty ? (
                 <aside
                   aria-label="How it lights up"
-                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] min-[1100px]:pt-[150px]"
+                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] min-[1100px]:pt-[150px]"
                 >
                   <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
                     How it lights up
@@ -706,7 +767,33 @@ export const Sessions = (): React.JSX.Element => {
                   </p>
                 </aside>
               ) : (
-                side
+                <>
+                  <div className="flex h-[80dvh] min-w-0 flex-col [grid-area:diary] min-[1100px]:sticky min-[1100px]:top-3.5 min-[1100px]:h-[calc(100dvh-7.5rem)]">
+                    <Diary
+                      filter={diaryFilter}
+                      now={now}
+                      today={today}
+                      timeFormat={timeFormat}
+                      thisDeviceId={thisDeviceId}
+                      unlockTimes={data?.unlocks ?? NO_UNLOCK_TIMES}
+                      unlocks={unlocksBySession}
+                      finishedOn={finishedOn}
+                      picked={picked}
+                      request={diaryRequest}
+                      coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
+                      colorOf={colorOf}
+                      onCurrent={setCurrentKey}
+                      onHeading={(key) => go(key)}
+                      onOpenGame={(id) => navigate(`/games/${id}`)}
+                      onOpenAchievement={(id, achievementId) => {
+                        requestAchievementFlash(achievementId);
+                        navigate(`/games/${id}`);
+                      }}
+                      onDelete={setPendingDelete}
+                    />
+                  </div>
+                  {numbers}
+                </>
               )}
             </div>
           )}

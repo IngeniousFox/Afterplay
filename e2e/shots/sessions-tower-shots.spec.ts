@@ -9,6 +9,7 @@ import {
   resizeTower,
   seedTowerLibrary,
   TOWER_GAMES,
+  TWICE_GAME,
   UNTOUCHED_GAME,
   YEARS_GAME,
 } from '../towerFixture';
@@ -66,6 +67,23 @@ test('capturas del edificio de Sesiones', async () => {
       await scroller(window, '[data-tower]', 900);
       await shot(`tab-down-${width}`);
     }
+
+    // Las acciones de una fila del diario: bajo el puntero y con el foco del teclado.
+    await resizeTower(app, window, 2000, 1100);
+    await goTo(window, '/sessions');
+    const firstRow = window.locator('[data-diary] [data-session]').nth(1);
+    await firstRow.waitFor();
+    await firstRow.hover();
+    await shot('tab-row-hover-2000');
+    await window.mouse.move(2, 2);
+    await firstRow.getByRole('button', { name: 'Delete session' }).focus();
+    await window.keyboard.press('Shift+Tab');
+    await window.keyboard.press('Tab');
+    await shot('tab-row-focus-2000');
+
+    // El diario bajado: el día de arriba se marca en el edificio.
+    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 2600 }));
+    await shot('tab-diary-scrolled-2000');
 
     // De lejos: los meses viejos, y uno que se acerca.
     await resizeTower(app, window, 2000, 1100);
@@ -146,6 +164,20 @@ test('capturas del edificio de Sesiones', async () => {
       await window.locator('[data-game-lights] [data-floor]').first().waitFor();
       await window.mouse.move(2, 2);
       await shot(`game-one-spell-${width}`);
+    }
+
+    // Un juego con dos playthroughs.
+    for (const [width, height] of [
+      [2000, 1100],
+      [1440, 900],
+      [1000, 760],
+    ] as [number, number][]) {
+      await resizeTower(app, window, width, height);
+      await goTo(window, `/games/${gameIdOf(sandbox, TWICE_GAME)}` as Route);
+      await window.getByRole('tab', { name: /Sessions/ }).click();
+      await window.locator('[data-game-lights] [data-floor]').first().waitFor();
+      await window.mouse.move(2, 2);
+      await shot(`game-two-playthroughs-${width}`);
     }
 
     // Un juego sin sesiones.

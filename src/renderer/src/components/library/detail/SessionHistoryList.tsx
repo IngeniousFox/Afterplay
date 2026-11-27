@@ -17,10 +17,12 @@ import {
   subscribeSessionFlash,
 } from '../../../hooks/useSessionClosedToast';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
+import { deriveMoments, momentsBySession } from '../../../../../shared/memory/moments';
 import { formatByPrecision, formatElapsed, pluralize } from '../../../lib/format';
 import { DeleteSessionDialog } from '../../sessions/DeleteSessionDialog';
 import type { SessionAchievementEntry } from '../../sessions/SessionAchievements';
-import { BlipsLine, SessionLine } from '../../sessions/tower/SessionLine';
+import { DiaryRow } from '../../sessions/tower/DiaryRow';
+import { Scoreboard, type ScoreFigure } from '../../sessions/tower/Scoreboard';
 import { LightsSay, sideTitleClass } from '../../sessions/tower/SidePieces';
 import {
   Cornice,
@@ -47,14 +49,18 @@ import {
 import { cameBackRow, saysRows } from '../../sessions/tower/towerSays';
 import { dayKeyOf, floorKeyOf, type DayKey } from '../../sessions/tower/towerTime';
 import {
+  blipsSentence,
   clockOf,
+  countFigure,
   daySpan,
   floorLabelWithMonth,
   longDay,
   longDuration,
   plural,
+  hoursFigure,
   roundHours,
   scaleLabel,
+  shortDay,
   shortDuration,
 } from '../../sessions/tower/towerWords';
 import { useGameLight } from '../../sessions/tower/useGameLights';
@@ -294,6 +300,9 @@ export const SessionsTab = ({
   const near = nearPick !== null && nearPick < spells.length ? nearPick : spells.length - 1;
   const multi = spells.length > 1;
   const [picked, setPicked] = useState<DayKey | null>(null);
+  // El día de la fila bajo el puntero: su piso se marca en el edificio.
+  const [hoverKey, setHoverKey] = useState<DayKey | null>(null);
+  const shortDayOf = (key: DayKey): string => shortDay(key, today);
   const listRef = useRef<HTMLDivElement>(null);
   const towerRef = useRef<HTMLDivElement>(null);
 
@@ -376,7 +385,7 @@ export const SessionsTab = ({
     const index = spellOfKey(key);
     if (index >= 0) setNearPick(index);
     setPicked(key);
-    setScrollTo({ key, at: Date.now() });
+    setScrollTo((previous) => ({ key, at: (previous?.at ?? 0) + 1 }));
   };
 
   const [seenLanding, setSeenLanding] = useState<number | null>(null);
@@ -454,6 +463,7 @@ export const SessionsTab = ({
           }
           finished={finishedOn.has(day.key) ? [{ title, color }] : []}
           selected={picked === day.key}
+          marked={hoverKey === day.key && picked !== day.key}
           dim={false}
           dark={day.seconds === 0}
           size="game"
@@ -523,7 +533,21 @@ export const SessionsTab = ({
           key={`spell-${index}`}
           type="button"
           data-spell="far"
-          onClick={() => setNearPick(index)}
+          onClick={() => {
+            setNearPick(index);
+            // La lista baja hasta esa temporada (dentro de su panel).
+            const panel = asideRef.current;
+            const target = panel?.querySelector<HTMLElement>(`[data-list-spell="${index}"]`);
+            if (panel && target) {
+              panel.scrollTo({
+                top:
+                  panel.scrollTop +
+                  target.getBoundingClientRect().top -
+                  panel.getBoundingClientRect().top -
+                  8,
+              });
+            }
+          }}
           aria-label={`Look closer at ${spellTitle(spell)}`}
           className={cn('group/far block w-full cursor-pointer text-left', focusRing)}
         >
@@ -547,172 +571,319 @@ export const SessionsTab = ({
     }
   }
 
-  // Sus sesiones por día: las de la temporada de cerca (o todas, con una sola).
-  const nearSpell = spells[near];
-  const listDays = nearSpell
-    ? days
-        .slice(nearSpell.from, nearSpell.to + 1)
-        .filter((day) => day.lights.length > 0)
-        .reverse()
-    : [];
+  // La lista entera, por temporada y dentro por día: cada sesión del
+  // playthrough que se mira, con sus acciones a la vista.
+  const coarseLights = lights
+    .filter((light) => light.precision === 'month' || light.precision === 'year')
+    .sort((a, b) => b.start - a.start);
+  const closed = sessions.filter((session) => session.endedAt !== null);
+  const maxSeconds = Math.max(0, ...closed.map((session) => session.durationSec ?? 0));
+  const moments = useMemo(
+    () =>
+      momentsBySession(
+        deriveMoments(
+          allSessions.map((session) => ({
+            id: session.id,
+            gameId,
+            startedAt: session.startedAt,
+            endedAt: session.endedAt,
+            durationSec: session.durationSec,
+            isManual: session.isManual,
+          })),
+        ),
+      ),
+    [allSessions, gameId],
+  );
+  const [openBlips, setOpenBlips] = useState<ReadonlySet<string>>(new Set());
+
+  const rowOf = (light: TowerLight, dayLabel: string, hit: boolean): React.JSX.Element => {
+    const session = sessionsById.get(light.id) ?? null;
+    return (
+      <FlashLine key={light.id} flash={light.id === flashSessionId}>
+        <DiaryRow
+          light={light}
+          session={session}
+          timeFormat={timeFormat}
+          showGame={false}
+          title={title}
+          coverUrl={coverUrl}
+          color={color}
+          dayLabel={dayLabel}
+          moments={moments.get(light.id) ?? []}
+          achievements={unlocks.bySession.get(light.id) ?? []}
+          isRecord={
+            closed.length > 1 &&
+            session !== null &&
+            session.endedAt !== null &&
+            (session.durationSec ?? 0) > 0 &&
+            session.durationSec === maxSeconds
+          }
+          landing={light.id === flashSessionId}
+          highlighted={hit}
+          onOpenAchievement={requestAchievementFlash}
+          onDelete={session ? () => setPendingDelete(session) : undefined}
+          onHover={(on) => setHoverKey(on ? floorKeyOf(light.start) : null)}
+        />
+      </FlashLine>
+    );
+  };
+
+  const shownHours = shownIterations.reduce((sum, iteration) => sum + iteration.hours, 0);
+  const figures: ScoreFigure[] = [
+    { label: 'Played', value: shownHours * 3600, format: hoursFigure, lead: true },
+    { label: 'Sessions', value: sessions.length, format: countFigure },
+    { label: 'Average sitting', value: facts.average, format: hoursFigure },
+    {
+      label: 'Longest sitting',
+      value: facts.longest?.light.seconds ?? 0,
+      format: hoursFigure,
+      detail: facts.longest ? shortDayOf(facts.longest.key) : undefined,
+    },
+    { label: 'Days lit', value: facts.litDays, format: countFigure },
+  ];
 
   const playthroughs = iterations.length > 1;
 
   return (
     <div
       data-game-lights
-      className="relative grid items-start gap-x-10 gap-y-8 min-[1100px]:grid-cols-[minmax(0,1fr)_clamp(330px,30%,500px)]"
-      style={towerVars}
+      className="relative flex flex-col gap-6"
+      style={
+        {
+          ...towerVars,
+          '--side-top': `${scaleTop + 14}px`,
+          '--side-max': room > 0 ? `${Math.max(320, room - scaleTop - 28)}px` : 'none',
+        } as React.CSSProperties
+      }
     >
       <LightTipRoot />
-      <div className="min-w-0" ref={towerRef}>
-        <div className="mb-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-          <h2 className="font-display text-[30px] leading-none font-bold tracking-[0.3px] text-bone">
-            Its lights
-          </h2>
-          {playthroughs && (
-            <div role="radiogroup" aria-label="Playthrough" className="flex flex-wrap gap-1.5">
-              {[
-                { id: null, label: 'All playthroughs' },
-                ...iterations.map((entry) => ({ id: entry.id, label: entry.label })),
-              ].map((option) => (
-                <button
-                  key={option.id ?? 'all'}
-                  type="button"
-                  role="radio"
-                  aria-checked={iterationId === option.id}
-                  onClick={() => {
-                    setIterationId(option.id);
-                    setNearPick(null);
-                    setPicked(null);
-                  }}
-                  className={cn(
-                    'h-9 cursor-pointer rounded-full border px-[13px] text-[13.5px] font-medium',
-                    iterationId === option.id
-                      ? 'border-phosphor/60 bg-phosphor/10 text-phosphor-hi'
-                      : 'border-line-strong bg-[rgb(12_16_18/0.6)] text-bone hover:border-phosphor',
-                    focusRing,
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        {sessions.length === 0 ? (
-          <div className="mt-4 flex items-center gap-3 rounded-md border border-dashed border-line-strong bg-[rgb(7_11_15/0.5)] px-5 py-6 text-body text-dust">
-            <NotebookPen aria-hidden size={16} className="flex-none" />
-            No sessions yet. Play it from here or let Afterplay notice it running, and its first
-            light goes on.
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+        <Scoreboard figures={figures} label="This playthrough" />
+        {playthroughs && (
+          <div role="radiogroup" aria-label="Playthrough" className="flex flex-wrap gap-1.5">
+            {[
+              {
+                id: null,
+                label: 'All playthroughs',
+                hours: iterations.reduce((sum, entry) => sum + entry.hours, 0),
+              },
+              ...iterations.map((entry) => ({
+                id: entry.id,
+                label: entry.label,
+                hours: entry.hours,
+              })),
+            ].map((option) => (
+              <button
+                key={option.id ?? 'all'}
+                type="button"
+                role="radio"
+                aria-checked={iterationId === option.id}
+                onClick={() => {
+                  setIterationId(option.id);
+                  setNearPick(null);
+                  setPicked(null);
+                }}
+                className={cn(
+                  'flex h-9 cursor-pointer items-baseline gap-2 rounded-full border px-[13px] text-[13.5px] leading-9 font-medium',
+                  iterationId === option.id
+                    ? 'border-phosphor/60 bg-phosphor/10 text-phosphor-hi'
+                    : 'border-line-strong bg-[rgb(12_16_18/0.6)] text-bone hover:border-phosphor',
+                  focusRing,
+                )}
+              >
+                {option.label}
+                <span className="text-dust tabular-nums">{hoursFigure(option.hours * 3600)}</span>
+              </button>
+            ))}
           </div>
-        ) : (
-          <>
-            {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
-            <div>
-              <HourScale
-                labelOf={(hour) => scaleLabel(hour, timeFormat)}
-                className="mt-3"
-                top={scaleTop}
-              />
-              <div onKeyDown={onTowerKeyDown}>{building}</div>
-            </div>
-            {days.length === 0 && (
-              <p className="mt-3 text-small text-dust">
-                Its sessions were written down by hand, without a day, so they have no floor.
-              </p>
-            )}
-          </>
-        )}
-        {allSessions.length > 0 && (
-          <button
-            type="button"
-            onClick={() => navigate(`/sessions?game=${gameId}`)}
-            className={cn(textLinkClass, 'mt-5 inline-flex min-h-9 items-center gap-1.5')}
-          >
-            See it in your building ({pluralize(allSessions.length, 'session')})
-            <ArrowRight aria-hidden size={14} />
-          </button>
         )}
       </div>
 
-      {/* Con dos columnas, el panel va pegado bajo la cabecera de la ficha, no
-          más alto que lo que queda de ventana, y se desplaza solo: la página
-          mide lo que el edificio y la lista queda siempre al lado. */}
-      <aside
-        ref={asideRef}
-        data-game-side
+      <div
         className={cn(
-          'flex min-w-0 flex-col gap-[26px]',
-          'min-[1100px]:sticky min-[1100px]:top-(--side-top) min-[1100px]:max-h-(--side-max) min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain min-[1100px]:pr-2 min-[1100px]:pb-4',
-          '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
+          'grid items-start gap-x-8 gap-y-8',
+          "[grid-template-areas:'building'_'list'_'side']",
+          "min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1100px]:[grid-template-areas:'building_list'_'side_side']",
+          "min-[1700px]:grid-cols-[minmax(0,34fr)_minmax(0,46fr)_minmax(320px,360px)] min-[1700px]:[grid-template-areas:'building_list_side']",
         )}
-        style={
-          {
-            '--side-top': `${scaleTop + 14}px`,
-            '--side-max': room > 0 ? `${Math.max(240, room - scaleTop - 28)}px` : 'none',
-          } as React.CSSProperties
-        }
-        aria-label="What its lights say"
       >
-        <LightsSay title="What its lights say" rows={says} onGo={go} />
-        {listDays.length > 0 && nearSpell && (
-          <section aria-label="Its sessions" ref={listRef}>
-            <h3 className={sideTitleClass}>
-              {multi ? `Its sessions, ${spellTitle(nearSpell)}` : 'Every session'}
-            </h3>
-            <ol className="flex flex-col gap-[18px]">
-              {listDays.map((day) => {
-                const shown = [...day.lights].reverse().filter((light) => !isBlip(light));
-                const blips = day.lights.filter(isBlip);
-                const hit = picked === day.key;
-                return (
-                  <li key={day.key} data-game-day={day.key} className="scroll-mt-10">
+        <div className="min-w-0 [grid-area:building]" ref={towerRef}>
+          <h2 className="font-display text-[26px] leading-none font-bold tracking-[0.3px] text-bone">
+            Its lights
+          </h2>
+          {sessions.length === 0 ? (
+            <div className="mt-4 flex items-center gap-3 rounded-md border border-dashed border-line-strong bg-[rgb(7_11_15/0.5)] px-5 py-6 text-body text-dust">
+              <NotebookPen aria-hidden size={16} className="flex-none" />
+              No sessions yet. Play it from here or let Afterplay notice it running, and its first
+              light goes on.
+            </div>
+          ) : (
+            <>
+              {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
+              <div>
+                <HourScale
+                  labelOf={(hour) => scaleLabel(hour, timeFormat)}
+                  className="mt-3"
+                  top={scaleTop}
+                />
+                <div onKeyDown={onTowerKeyDown}>{building}</div>
+              </div>
+              {days.length === 0 && (
+                <p className="mt-3 text-small text-dust">
+                  Its sessions were written down by hand, without a day, so they have no floor.
+                </p>
+              )}
+            </>
+          )}
+          {allSessions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate(`/sessions?game=${gameId}`)}
+              className={cn(textLinkClass, 'mt-5 inline-flex min-h-9 items-center gap-1.5')}
+            >
+              See it in your building ({pluralize(allSessions.length, 'session')})
+              <ArrowRight aria-hidden size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* La lista: el panel va pegado bajo la cabecera de la ficha, no más alto
+            que lo que queda de ventana, y se desplaza solo. */}
+        <section
+          ref={asideRef}
+          aria-label="Its sessions"
+          data-game-side
+          className={cn(
+            'min-w-0 [grid-area:list]',
+            'min-[1100px]:sticky min-[1100px]:top-(--side-top) min-[1100px]:max-h-(--side-max) min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain min-[1100px]:pr-2',
+            '[scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]',
+          )}
+        >
+          <h2 className="mb-2 font-display text-[26px] leading-none font-bold tracking-[0.3px] text-bone">
+            Its sessions
+            <span className="ml-3 font-sans text-small font-normal tracking-normal text-dust">
+              {plural(sessions.length, 'session')}
+            </span>
+          </h2>
+          <div ref={listRef} className="flex flex-col gap-5 pb-4">
+            {[...spells.keys()].reverse().map((index) => {
+              const spell = spells[index] as Spell;
+              const spellDays = days
+                .slice(spell.from, spell.to + 1)
+                .filter((day) => day.lights.length > 0)
+                .reverse();
+              return (
+                <section
+                  key={`list-${index}`}
+                  data-list-spell={index}
+                  aria-label={spellTitle(spell)}
+                  className="scroll-mt-2"
+                >
+                  <header className="sticky top-0 z-2 flex flex-wrap items-baseline justify-between gap-x-4 border-b border-line-strong bg-[rgb(10_14_18/0.94)] px-2 py-2 backdrop-blur-sm">
                     <button
                       type="button"
-                      onClick={() => go(day.key)}
+                      onClick={() => go(days[spell.from]?.key ?? '')}
                       className={cn(
-                        'min-h-9 cursor-pointer rounded-xs text-left text-[14px] leading-tight font-semibold',
-                        hit ? 'text-phosphor-hi' : 'text-[rgb(217_228_255/0.78)] hover:text-bone',
+                        'min-h-8 cursor-pointer rounded-xs text-left text-[14.5px] font-semibold text-bone hover:text-phosphor-hi',
                         focusRingInset,
                       )}
                     >
-                      {longDay(day.key, today)}
+                      {spellTitle(spell)}
                     </button>
-                    <ul className="flex flex-col gap-2">
-                      {shown.map((light) => {
-                        const session = sessionsById.get(light.id) ?? null;
-                        return (
-                          <FlashLine key={light.id} flash={light.id === flashSessionId}>
-                            <SessionLine
-                              as="div"
-                              light={light}
-                              session={session}
-                              moments={[]}
-                              achievements={unlocks.bySession.get(light.id) ?? []}
-                              timeFormat={timeFormat}
-                              showGame={false}
-                              title={title}
-                              coverUrl={coverUrl}
-                              color={color}
-                              highlighted={hit}
-                              onOpenAchievement={requestAchievementFlash}
-                              onDelete={session ? () => setPendingDelete(session) : undefined}
-                            />
-                          </FlashLine>
-                        );
-                      })}
-                      <BlipsLine blips={blips} timeFormat={timeFormat} />
-                    </ul>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        )}
-        <TimeByDevice sessions={allSessions} />
-        {aside}
-      </aside>
+                    <span className="text-small text-dust tabular-nums">{spellDetail(spell)}</span>
+                  </header>
+                  <ul className="flex flex-col">
+                    {spellDays.map((day) => {
+                      const ordered = [...day.lights].reverse();
+                      const shown = ordered.filter((light) => !isBlip(light));
+                      const blips = ordered.filter(isBlip);
+                      const hit = picked === day.key;
+                      const label = shortDayOf(day.key);
+                      const opened = openBlips.has(day.key);
+                      return (
+                        <li
+                          key={day.key}
+                          data-game-day={day.key}
+                          className={cn(
+                            'scroll-mt-12 border-b border-line last:border-b-0',
+                            hit && 'bg-phosphor/4',
+                          )}
+                        >
+                          <ul className="flex flex-col">
+                            {shown.map((light, row) => rowOf(light, row === 0 ? label : '', hit))}
+                            {blips.length > 0 && (
+                              <li>
+                                <button
+                                  type="button"
+                                  aria-expanded={opened}
+                                  onClick={() =>
+                                    setOpenBlips((previous) => {
+                                      const next = new Set(previous);
+                                      if (next.has(day.key)) next.delete(day.key);
+                                      else next.add(day.key);
+                                      return next;
+                                    })
+                                  }
+                                  className={cn(
+                                    'min-h-9 cursor-pointer rounded-xs py-1 pl-2 text-left text-[13.5px] text-dust hover:text-bone hover:underline',
+                                    focusRingInset,
+                                  )}
+                                >
+                                  {opened
+                                    ? 'Hide the short starts'
+                                    : `${shown.length === 0 ? `${label}. ` : ''}${blipsSentence(
+                                        blips.map((light) => light.start),
+                                        timeFormat,
+                                      )}`}
+                                </button>
+                              </li>
+                            )}
+                            {opened &&
+                              blips.map((light, row) =>
+                                rowOf(light, shown.length === 0 && row === 0 ? label : '', hit),
+                              )}
+                          </ul>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+            {coarseLights.length > 0 && (
+              <section aria-label="Written down by hand, without a day">
+                <header className="border-b border-line-strong px-2 py-2 text-[14.5px] font-semibold text-bone">
+                  Written down by hand, without a day
+                </header>
+                <ul className="flex flex-col">
+                  {coarseLights.map((light) =>
+                    rowOf(
+                      light,
+                      new Date(light.start).toLocaleDateString('en-GB', {
+                        month: light.precision === 'month' ? 'short' : undefined,
+                        year: 'numeric',
+                      }),
+                      false,
+                    ),
+                  )}
+                </ul>
+              </section>
+            )}
+            {sessions.length === 0 && (
+              <p className="px-2 py-4 text-body text-dust">No sessions in this playthrough yet.</p>
+            )}
+          </div>
+        </section>
+
+        <aside
+          className="flex min-w-0 flex-col gap-[26px] [grid-area:side] min-[1100px]:max-[1699px]:grid min-[1100px]:max-[1699px]:grid-cols-2 min-[1100px]:max-[1699px]:items-start"
+          aria-label="What its lights say"
+        >
+          <LightsSay title="What its lights say" rows={says} onGo={go} />
+          <TimeByDevice sessions={allSessions} />
+          {aside}
+        </aside>
+      </div>
 
       <DeleteSessionDialog
         session={
