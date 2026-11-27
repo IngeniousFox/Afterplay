@@ -218,8 +218,10 @@ export const Camp = ({
               left: slot.x - width / 2,
               bottom: slot.y,
               width,
-              // Elegida: un paso adelante, hacia quien mira.
-              translate: picked ? '0 14px' : undefined,
+              // Elegida en el arco: un paso adelante, hacia quien mira. La caja
+              // sola de un juego no da el paso: su borde de arriba queda donde
+              // el de las cajas de dentro del arco.
+              translate: picked && item.kind === 'ring' ? '0 14px' : undefined,
             }}
           >
             {item.kind === 'ring' && (

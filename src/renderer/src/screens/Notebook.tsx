@@ -722,115 +722,116 @@ export const Notebook = ({
         ref={scroller}
         className="h-full overflow-x-hidden overflow-y-auto bg-[#04070d] [&::-webkit-scrollbar-thumb]:bg-bone/6 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16"
       >
-        {/* El cielo. */}
-        <section
-          aria-labelledby="sky-heading"
-          className="relative overflow-hidden bg-[linear-gradient(180deg,#04070d_0,#0a1322_38%,#15213a_100%)] px-4 pt-5 min-[1100px]:px-8"
+        {/* Un solo cielo, del alto de la página al horizonte: el degradado se
+            mide desde el agua hacia arriba (noche arriba, el crepúsculo solo
+            en los ~150 px sobre el horizonte), sea cual sea el largo de la
+            página; la nebulosa y las estrellas van encima, sin fondo propio. */}
+        <div
+          className="relative isolate overflow-hidden"
+          style={{ '--water': `${HORIZON_WATER}px` } as React.CSSProperties}
         >
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_420px_at_28%_300px,rgb(80_100_190/0.16),transparent_70%),radial-gradient(48%_380px_at_80%_620px,rgb(120_90_170/0.12),transparent_70%)]"
+            className="pointer-events-none absolute inset-0 -z-1 bg-[linear-gradient(0deg,#0b1424_0,#0b1424_var(--water),#4a344b_var(--water),#2c2a49_calc(var(--water)+45px),#15213a_calc(var(--water)+150px),#0a1322_calc(var(--water)+560px),#04070d_calc(var(--water)+980px),#04070d_100%)]"
           />
-          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-            <i
-              className="absolute top-0 left-0 size-px rounded-full"
-              style={{ boxShadow: stars }}
-            />
-          </span>
-          <div className="relative z-2 mx-auto max-w-[1480px]">
-            <Link to={backTo} className={linkBack}>
-              <ChevronDown size={15} aria-hidden />
-              Back to the shore
-            </Link>
-            <div className="mt-1 flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
-              <div className="min-w-0">
-                <h1
-                  id="sky-heading"
-                  className="m-0 font-display text-[clamp(40px,5.4vw,84px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone"
-                >
-                  What it knows about you
-                </h1>
-                <p className="m-0 mt-3 max-w-[64ch] text-lead leading-[24px] text-moon/85">
-                  {skySentence(count)}
-                </p>
-                <ul className="m-0 mt-3.5 flex list-none flex-wrap gap-x-5.5 gap-y-1.5 p-0 text-small text-dust">
-                  <li className="flex items-center gap-2.5">
-                    <Star origin="talk" brightness="bright" size={9} />
-                    Rose from one of your talks
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <Star origin="sessions" brightness="bright" size={9} />
-                    Seen in your sessions
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <Star origin="user" brightness="bright" size={9} />
-                    Written by you
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <Star origin="talk" brightness="dim" size={9} />
-                    Dim: nobody has checked it in a while
-                  </li>
-                </ul>
-              </div>
-              {!writing && (
-                <button
-                  type="button"
-                  onClick={() => setWriting(true)}
-                  className={cn(
-                    'inline-flex h-11 flex-none items-center rounded-[10px] border border-[rgb(200_215_255/0.24)] bg-[rgb(120_150_220/0.09)] px-4 text-body font-semibold text-bone transition-colors hover:border-[rgb(200_215_255/0.55)]',
-                    focusRing,
-                  )}
-                >
-                  Write a note yourself
-                </button>
-              )}
-            </div>
-            {writing && <WriteNote onDone={() => setWriting(false)} />}
-            <div className="mt-9 grid grid-cols-1 gap-x-[clamp(20px,3.6vw,64px)] gap-y-10 pb-24 min-[980px]:grid-cols-3">
-              {NOTEBOOK_SECTIONS.map((section) => (
-                <Constellation
-                  key={section}
-                  section={section}
-                  notes={inWrittenOrder(view.notes.filter((note) => note.section === section))}
-                  selected={selected}
-                  onSelect={select}
-                  now={now}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* El horizonte: la misma ciudad, más grande, con su reflejo. */}
-        <div
-          aria-hidden
-          className="relative bg-[linear-gradient(180deg,#15213a_0,#2c2a49_calc(100%-var(--water)-30px),#4a344b_calc(100%-var(--water)),#0b1424_calc(100%-var(--water)),#0b1424_100%)]"
-          style={
-            {
-              height: HORIZON_SKY + HORIZON_WATER,
-              '--water': `${HORIZON_WATER}px`,
-            } as React.CSSProperties
-          }
-        >
-          {/* Las estrellas siguen hasta el horizonte, más tenues. */}
-          <span className="pointer-events-none absolute inset-x-0 top-0 bottom-(--water) overflow-hidden opacity-60 [mask-image:linear-gradient(#000,transparent)]">
-            <i
-              className="absolute -top-[700px] left-0 size-px rounded-full"
-              style={{ boxShadow: stars }}
-            />
-          </span>
-          {width > 0 && (
-            <Suspense fallback={null}>
-              <CityBand
-                width={width}
-                sky={HORIZON_SKY}
-                room={HORIZON_SKY}
-                seen={[]}
-                onPlaces={onPlaces}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 bottom-(--water) -z-1 bg-[radial-gradient(60%_420px_at_28%_300px,rgb(80_100_190/0.16),transparent_70%),radial-gradient(48%_380px_at_80%_620px,rgb(120_90_170/0.12),transparent_70%)]"
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 bottom-(--water) -z-1 overflow-hidden [mask-image:linear-gradient(0deg,transparent,#000_220px)]"
+          >
+            {/* El campo mide 1500 px: en una página más alta, se repite. */}
+            {[0, 1, 2].map((tile) => (
+              <i
+                key={tile}
+                className="absolute left-0 size-px rounded-full"
+                style={{ top: tile * SKY_FIELD.height, boxShadow: stars }}
               />
-            </Suspense>
-          )}
-          <i className="absolute inset-x-0 bottom-0 h-(--water) bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(6_10_19/0.45)_2px_3px)]" />
+            ))}
+          </span>
+          {/* El cielo. */}
+          <section aria-labelledby="sky-heading" className="relative px-4 pt-5 min-[1100px]:px-8">
+            <div className="relative z-2 mx-auto max-w-[1480px]">
+              <Link to={backTo} className={linkBack}>
+                <ChevronDown size={15} aria-hidden />
+                Back to the shore
+              </Link>
+              <div className="mt-1 flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+                <div className="min-w-0">
+                  <h1
+                    id="sky-heading"
+                    className="m-0 font-display text-[clamp(40px,5.4vw,84px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone"
+                  >
+                    What it knows about you
+                  </h1>
+                  <p className="m-0 mt-3 max-w-[64ch] text-lead leading-[24px] text-moon/85">
+                    {skySentence(count)}
+                  </p>
+                  <ul className="m-0 mt-3.5 flex list-none flex-wrap gap-x-5.5 gap-y-1.5 p-0 text-small text-dust">
+                    <li className="flex items-center gap-2.5">
+                      <Star origin="talk" brightness="bright" size={9} />
+                      Rose from one of your talks
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <Star origin="sessions" brightness="bright" size={9} />
+                      Seen in your sessions
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <Star origin="user" brightness="bright" size={9} />
+                      Written by you
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <Star origin="talk" brightness="dim" size={9} />
+                      Dim: nobody has checked it in a while
+                    </li>
+                  </ul>
+                </div>
+                {!writing && (
+                  <button
+                    type="button"
+                    onClick={() => setWriting(true)}
+                    className={cn(
+                      'inline-flex h-11 flex-none items-center rounded-[10px] border border-[rgb(200_215_255/0.24)] bg-[rgb(120_150_220/0.09)] px-4 text-body font-semibold text-bone transition-colors hover:border-[rgb(200_215_255/0.55)]',
+                      focusRing,
+                    )}
+                  >
+                    Write a note yourself
+                  </button>
+                )}
+              </div>
+              {writing && <WriteNote onDone={() => setWriting(false)} />}
+              <div className="mt-9 grid grid-cols-1 gap-x-[clamp(20px,3.6vw,64px)] gap-y-10 pb-24 min-[980px]:grid-cols-3">
+                {NOTEBOOK_SECTIONS.map((section) => (
+                  <Constellation
+                    key={section}
+                    section={section}
+                    notes={inWrittenOrder(view.notes.filter((note) => note.section === section))}
+                    selected={selected}
+                    onSelect={select}
+                    now={now}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* El horizonte: la misma ciudad, más grande, con su reflejo. */}
+          <div aria-hidden className="relative" style={{ height: HORIZON_SKY + HORIZON_WATER }}>
+            {width > 0 && (
+              <Suspense fallback={null}>
+                <CityBand
+                  width={width}
+                  sky={HORIZON_SKY}
+                  room={HORIZON_SKY}
+                  seen={[]}
+                  onPlaces={onPlaces}
+                />
+              </Suspense>
+            )}
+            <i className="absolute inset-x-0 bottom-0 h-(--water) bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(6_10_19/0.45)_2px_3px)]" />
+          </div>
         </div>
 
         {/* El agua: sus pronósticos. */}

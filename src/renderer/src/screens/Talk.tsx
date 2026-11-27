@@ -389,6 +389,10 @@ export const Talk = ({
     observer.observe(root);
     observer.observe(shoreEl);
     if (openingEndRef.current) observer.observe(openingEndRef.current);
+    // Lo de arriba puede crecer sin que cambie nada de lo anterior (el titular
+    // de un juego y su línea llegan después): también cuenta.
+    if (headRef.current) observer.observe(headRef.current);
+    if (dockRef.current) observer.observe(dockRef.current);
     return () => observer.disconnect();
   }, [opening, ringBoxes.length, hasNotebookChip]);
 
@@ -980,7 +984,7 @@ export const Talk = ({
         <div
           ref={shoreRef}
           data-shore
-          className="relative grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
+          className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
         >
           {/* La arena: grano fino y, arriba, el frío que baja del cielo. */}
           <div
@@ -1184,7 +1188,10 @@ export const Talk = ({
               </div>
             )}
           </main>
-          <div aria-hidden className="max-[1099px]:hidden" />
+          {/* La columna de las cajas en una charla (en la apertura, la charla
+              ocupa las dos: un hueco de más abriría otra fila y «Other nights»
+              no llegaría al pie). */}
+          {!opening && <div aria-hidden className="max-[1099px]:hidden" />}
 
           <Camp
             place={place}
