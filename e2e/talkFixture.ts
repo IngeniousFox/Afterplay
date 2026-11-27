@@ -1,4 +1,10 @@
-import { addNote, listNotes, recordCall } from '../src/main/db/v2/queries/companion';
+import {
+  addNote,
+  listNotes,
+  recordCall,
+  resolveCall,
+  rewriteNote,
+} from '../src/main/db/v2/queries/companion';
 import type { SandboxOptions, SeedGame } from './sandbox';
 
 // La biblioteca, el cuaderno y el guion del motor de e2e del compañero Talk
@@ -368,6 +374,12 @@ export const talkOptions = (options: {
    * mirar. `city`: además, una ciudad entera al otro lado del agua.
    */
   library?: 'seed' | 'empty' | 'wide' | 'city';
+  /**
+   * El cielo con más que mirar (implica `seedNotebook`): una nota que ya
+   * pregunta si sigue valiendo, una reescrita, una tuya y pronósticos que
+   * llegaron a la ciudad o se quedaron en el agua.
+   */
+  sky?: boolean;
 }): SandboxOptions => {
   // El guion puede nombrar un juego por su título («{{game:Invented Lantern}}»):
   // los ids solo existen tras sembrar, así que se ponen entonces (el fichero se
@@ -400,7 +412,8 @@ export const talkOptions = (options: {
           { gameId: emberId, stance: 'will_like', statement: 'You will sink weeks into it.' },
         );
       }
-      seedNotebookFor(options.seedNotebook)?.(ctx, gameIds);
+      seedNotebookFor(options.seedNotebook || options.sky)?.(ctx, gameIds);
+      if (options.sky) seedSky(ctx, gameIds);
       // Ya sembrado todo: los juegos y las notas que nombra el guion, por su id.
       const notes = listNotes(ctx);
       files['talk-e2e.json'] = files['talk-e2e.json']
@@ -411,6 +424,59 @@ export const talkOptions = (options: {
         );
     },
   };
+};
+
+/** Los días sin mirar de la nota que ya pregunta «Still true?» (más de 30). */
+export const SKY_STALE_DAYS = 64;
+type SeedContext = Parameters<NonNullable<SandboxOptions['afterSeed']>>[0];
+
+const seedSky = (ctx: SeedContext, gameIds: ReadonlyMap<string, string>): void => {
+  const at = (days: number): SeedContext => ({ ...ctx, now: () => daysAgo(days) });
+  addNote(at(SKY_STALE_DAYS), {
+    text: 'Puts a game down when the map gets too big.',
+    section: 'wears_you_out',
+    originKind: 'talk',
+  });
+  const turned = addNote(at(48), {
+    text: 'Plays late, after everyone is asleep.',
+    section: 'where_you_are',
+    originKind: 'sessions',
+    originDetail: 'most sessions start after 23:00',
+  });
+  rewriteNote(at(6), turned.id, {
+    text: 'Plays late on weekdays, earlier on Sundays.',
+    originKind: 'talk',
+    originDetail: null,
+  });
+  addNote(at(12), {
+    text: 'Wants one quiet game going at a time.',
+    section: 'where_you_are',
+    originKind: 'user',
+  });
+  addNote(at(20), {
+    text: 'Likes a story that trusts you to notice things.',
+    section: 'pulls_you_in',
+    originKind: 'talk',
+  });
+  const kiln = gameIds.get('Invented Kiln');
+  if (kiln) {
+    const made = recordCall(at(40), {
+      gameId: kiln,
+      stance: 'will_like',
+      statement: 'The slow start pays off for you here.',
+    });
+    if (made.ok) {
+      resolveCall(at(30), made.call.id, {
+        resolution: 'right',
+        text: 'You finished it in four evenings.',
+      });
+    }
+  }
+  recordCall(at(9), {
+    title: 'Invented Tideglass',
+    stance: 'wont_like',
+    statement: 'Too many menus between you and the sea.',
+  });
 };
 
 const seedNotebookFor = (seed: boolean | undefined): SandboxOptions['afterSeed'] =>

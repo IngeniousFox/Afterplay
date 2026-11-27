@@ -152,6 +152,22 @@ export const Panorama = ({
         <i className="absolute inset-0 bg-[repeating-linear-gradient(180deg,transparent_0_2px,rgb(6_10_19/0.6)_2px_3px)]" />
       </div>
 
+      {/* Mirar arriba: la pestaña que cuelga del borde (la primera parada del teclado). */}
+      <Link
+        to="/talk/notebook"
+        data-look-up
+        className={cn(
+          'absolute top-0 left-1/2 z-30 flex h-9 -translate-x-1/2 items-center gap-2 rounded-b-[12px] border border-t-0 border-[rgb(200_215_255/0.16)] bg-[rgb(8_12_22/0.78)] pr-3.5 pl-2.5 text-small font-medium whitespace-nowrap text-moon transition-colors duration-150 hover:border-[rgb(200_215_255/0.4)] hover:text-white',
+          focusRing,
+        )}
+      >
+        <ChevronUp size={15} aria-hidden />
+        Look up
+        <span data-notes-count className="font-normal text-moon/75 max-[1099px]:sr-only">
+          {notesCount(shownNotes)}
+        </span>
+      </Link>
+
       {/* Sus notas: tres constelaciones sobre la ciudad. */}
       <div
         data-constellations
@@ -293,22 +309,6 @@ export const Panorama = ({
           );
         })}
       </div>
-
-      {/* Mirar arriba: la pestaña que cuelga del borde. */}
-      <Link
-        to="/talk/notebook"
-        data-look-up
-        className={cn(
-          'absolute top-0 left-1/2 z-30 flex h-9 -translate-x-1/2 items-center gap-2 rounded-b-[12px] border border-t-0 border-[rgb(200_215_255/0.16)] bg-[rgb(8_12_22/0.78)] pr-3.5 pl-2.5 text-small font-medium whitespace-nowrap text-moon transition-colors duration-150 hover:border-[rgb(200_215_255/0.4)] hover:text-white',
-          focusRing,
-        )}
-      >
-        <ChevronUp size={15} aria-hidden />
-        Look up
-        <span data-notes-count className="font-normal text-moon/75 max-[1099px]:sr-only">
-          {notesCount(shownNotes)}
-        </span>
-      </Link>
 
       {/* Lo que dice el agua, en una línea que lleva a ella. */}
       {line && (

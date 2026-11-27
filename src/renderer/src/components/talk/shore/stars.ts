@@ -16,34 +16,40 @@ import { noteIsStale } from '../words';
 /** Un sitio en el cielo del panorama: x en % del ancho, y en % del alto del cielo (0 arriba). */
 export type StarSpot = { x: number; y: number };
 
+/**
+ * La franja del centro (en % del ancho) que ocupa la pestaña de «Look up» a
+ * 1000 px, con su margen: ninguna estrella cae ahí, a ningún ancho.
+ */
+export const LOOK_UP_CLEAR = { from: 41, to: 59 } as const;
+
 /** Los sitios de cada constelación, de la primera nota a la última. */
 export const STAR_SPOTS: Record<NotebookSection, readonly StarSpot[]> = {
   pulls_you_in: [
-    { x: 26, y: 58 },
-    { x: 30, y: 28 },
-    { x: 34, y: 50 },
-    { x: 38, y: 20 },
-    { x: 42, y: 42 },
-    { x: 45.5, y: 14 },
-    { x: 48.5, y: 36 },
+    { x: 22, y: 58 },
+    { x: 25.5, y: 28 },
+    { x: 29, y: 50 },
+    { x: 32.5, y: 20 },
+    { x: 35.5, y: 44 },
+    { x: 38, y: 14 },
+    { x: 40.5, y: 38 },
   ],
   wears_you_out: [
-    { x: 53.5, y: 30 },
-    { x: 56.5, y: 56 },
-    { x: 59.5, y: 22 },
-    { x: 62.5, y: 46 },
-    { x: 65.5, y: 16 },
-    { x: 68, y: 38 },
-    { x: 70.5, y: 60 },
+    { x: 59.5, y: 30 },
+    { x: 62, y: 56 },
+    { x: 64.5, y: 22 },
+    { x: 67, y: 46 },
+    { x: 69.5, y: 16 },
+    { x: 71.5, y: 38 },
+    { x: 73.5, y: 60 },
   ],
   where_you_are: [
-    { x: 74.5, y: 18 },
-    { x: 78.5, y: 36 },
-    { x: 82.5, y: 12 },
-    { x: 86.5, y: 30 },
-    { x: 90, y: 14 },
-    { x: 93, y: 40 },
-    { x: 96, y: 22 },
+    { x: 77, y: 18 },
+    { x: 80.5, y: 36 },
+    { x: 84, y: 12 },
+    { x: 87.5, y: 30 },
+    { x: 90.5, y: 14 },
+    { x: 93.5, y: 40 },
+    { x: 96.5, y: 22 },
   ],
 };
 

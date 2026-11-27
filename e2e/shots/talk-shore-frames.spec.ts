@@ -11,7 +11,8 @@ import { COVERED_TITLES, TALK_TURN, talkOptions } from '../talkFixture';
 // primer envío (el arco que se va, la caja elegida que viaja a la derecha, la caja de escribir que baja y el panorama que
 // se encoge) y lo que pasa al acabar la respuesta (el farolillo que deja la
 // tarjeta y baja al agua, y la línea de la nota de la que sube una chispa
-// que se vuelve estrella). Datos inventados y carátulas de mentira. Guarda FUERA del repo:
+// que se vuelve estrella), y la cámara que se inclina al cielo y vuelve a la
+// orilla. Datos inventados y carátulas de mentira. Guarda FUERA del repo:
 //
 //   npm run build
 //   $env:TALK_SHORE_FRAMES_DIR='<carpeta>'; npx playwright test -c playwright.shots.config.ts talk-shore-frames
@@ -134,6 +135,29 @@ test('Talk: la orilla en movimiento, en fotogramas', async () => {
           );
         },
         1_400,
+      );
+
+      // 4 y 5. Mirar arriba y volver: la cámara se inclina al cielo y baja a la orilla.
+      await page.mouse.move(2, 2);
+      await page.waitForTimeout(400);
+      await record(
+        page,
+        `tilt-up-${tag}`,
+        async () => {
+          await page.locator('[data-look-up]').click();
+          await page.getByRole('heading', { name: 'What it knows about you' }).waitFor();
+          await page.waitForTimeout(700);
+        },
+        0,
+      );
+      await record(
+        page,
+        `tilt-down-${tag}`,
+        async () => {
+          await page.getByRole('link', { name: 'Back to the shore' }).first().click();
+          await page.waitForTimeout(800);
+        },
+        0,
       );
     } finally {
       await launched.app.close().catch(() => {});

@@ -61,43 +61,12 @@ export const NOTE_STALE_DAYS = 30;
 export const noteIsStale = (note: NotebookNote, now: Date = new Date()): boolean =>
   now.getTime() - (note.confirmedAt ?? note.updatedAt).getTime() > NOTE_STALE_DAYS * DAY_MS;
 
-/** «Before 9 November this said …»: la línea de la nota reescrita (sin las comillas). */
+/** «Before 9 November it said:»: la línea de la nota reescrita (sin las comillas). */
 export function noteBefore(note: NotebookNote, now: Date = new Date()): string | null {
   if (!note.previousText || !note.replacedAt) return null;
-  return `Before ${longDay(note.replacedAt, now)} this said`;
+  return `Before ${longDay(note.replacedAt, now)} it said:`;
 }
 
-export type CallTone = 'right' | 'wrong' | 'open';
-
-/** La línea de cómo acabó un pronóstico. */
-export function callOutcome(
-  call: NotebookCall,
-  now: Date = new Date(),
-): { tone: CallTone; text: string } {
-  const reason = call.resolutionText ? ` ${call.resolutionText}` : '';
-  switch (call.resolution) {
-    case 'right':
-      return { tone: 'right', text: `Right.${reason}` };
-    case 'wrong':
-      return { tone: 'wrong', text: `Wrong.${reason}` };
-    case 'open':
-      if (call.notPlayedSince) {
-        return { tone: 'open', text: `Not played since ${longDay(call.madeAt, now)}.` };
-      }
-      if (call.stance === 'unsure') {
-        return {
-          tone: 'open',
-          text: `Said on ${longDay(call.madeAt, now)}. Left open on purpose.`,
-        };
-      }
-      return {
-        tone: 'open',
-        text: `Said on ${longDay(call.madeAt, now)}. Still open: it will check this against what you play.`,
-      };
-  }
-}
-
-/** El sentido de un pronóstico, corto. */
 /**
  * El titular del veredicto grande de una respuesta: la postura en palabras
  * fijas y cortas, que caben en una línea de letra grande incluso a 1000 px.

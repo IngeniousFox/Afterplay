@@ -2,3 +2,4 @@
 // paga un import dinámico y una lista de dependencias para las tres rutas.
 export { Notebook } from './Notebook';
 export { Talk } from './Talk';
+export { TalkStage } from './TalkStage';

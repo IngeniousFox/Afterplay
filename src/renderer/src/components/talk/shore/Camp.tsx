@@ -218,8 +218,10 @@ export const Camp = ({
               left: slot.x - width / 2,
               bottom: slot.y,
               width,
-              // Elegida: un paso adelante, hacia quien mira.
-              translate: picked ? '0 14px' : undefined,
+              // Elegida en el arco: un paso adelante, hacia quien mira. La caja
+              // sola de un juego no da el paso: su borde de arriba queda donde
+              // el de las cajas de dentro del arco.
+              translate: picked && item.kind === 'ring' ? '0 14px' : undefined,
             }}
           >
             {item.kind === 'ring' && (
@@ -248,6 +250,19 @@ export const Camp = ({
                   {item.picked ? 'Picked. Press again to put it back' : ringFact(item.box)}
                 </span>
               </button>
+            )}
+            {item.kind === 'subject' && item.stepped && (
+              // Llegando desde un juego: su pie, como el de una caja elegida del arco.
+              <p
+                data-subject-caption
+                className="absolute top-full m-0 flex flex-col items-center pt-3.5 text-center"
+                style={{ left: (width - caption) / 2, width: caption }}
+              >
+                <span className="text-[15px] leading-[19px] font-semibold text-balance text-bone [overflow-wrap:anywhere]">
+                  {item.title}
+                </span>
+                <span className="mt-1 text-small text-phosphor-hi">Picked</span>
+              </p>
             )}
             {/* La caja de pie; gira, la pregunta no. */}
             <div

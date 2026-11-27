@@ -12,8 +12,10 @@ import {
   userAddNote,
   userConfirmNote,
   userRemoveNote,
+  userResolveCall,
   userRewriteNote,
 } from '../notebookEdits';
+import { applyCallChecks } from '../callChecks';
 
 // Lo que la persona hace a mano en el cuaderno: su origen es «tú» y una
 // reescritura guarda lo que decía. Datos inventados.
@@ -75,5 +77,36 @@ describe('el cuaderno a mano', () => {
     assert.equal(view.calls.length, 3);
     assert.equal(latestCallForGame(fx.ctx, gameId)?.statement, 'Not sure about the sequel.');
     assert.equal(latestCallForGame(fx.ctx, 'missing'), null);
+  });
+
+  it('la persona da por bueno o por malo un pronóstico abierto, y la regla no lo toca', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const open = recordCall(fx.ctx, {
+      gameId,
+      stance: 'will_like',
+      statement: 'You will like it.',
+    });
+    const other = recordCall(fx.ctx, {
+      title: 'Invented Other',
+      stance: 'wont_like',
+      statement: 'Too slow.',
+    });
+    assert.ok(open.ok && other.ok);
+    fx.wall.advance(60_000);
+    const right = userResolveCall(fx.ctx, open.call.id, 'right');
+    assert.equal(right?.resolution, 'right');
+    assert.equal(right?.resolvedBy, 'user');
+    assert.equal(right?.resolutionText, null);
+    assert.equal(right?.resolvedAt?.getTime(), fx.ctx.now().getTime());
+    assert.equal(userResolveCall(fx.ctx, other.call.id, 'wrong')?.resolution, 'wrong');
+    // Ya resuelto, o que no existe: no cambia.
+    assert.equal(userResolveCall(fx.ctx, open.call.id, 'wrong'), null);
+    assert.equal(userResolveCall(fx.ctx, 'missing', 'right'), null);
+    // La regla de lo jugado deja en paz lo que decidió la persona.
+    applyCallChecks(fx.ctx);
+    const view = notebookView(fx.ctx);
+    assert.equal(view.calls.find((call) => call.id === open.call.id)?.resolution, 'right');
+    assert.equal(view.calls.find((call) => call.id === open.call.id)?.resolvedBy, 'user');
+    assert.deepEqual(view.counts, { right: 1, wrong: 1, open: 0, notPlayedSince: 0 });
   });
 });

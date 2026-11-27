@@ -209,7 +209,8 @@ test('Talk: capturas', async () => {
         const gameId = full.sandbox.gameIds.get('Invented Kiln');
         await go(full.window, `/talk?game=${gameId}`);
         await full.window.getByRole('heading', { name: 'Talk about Invented Kiln' }).waitFor();
-        await shot(full.window, `talk-game-opening-${size.name}`);
+        // La caja viaja desde su sitio en la charla (0,7 s): que llegue.
+        await shot(full.window, `talk-game-opening-${size.name}`, 1_600);
         await say(full.window, 'Would I play Invented Kiln again?');
         await landed(full.window);
         await shot(full.window, `talk-game-${size.name}`, 1_200);
@@ -238,6 +239,93 @@ test('Talk: capturas', async () => {
         await row.getByRole('button', { name: 'Keep' }).click();
       } finally {
         await close(full);
+      }
+    }
+
+    // El cielo: arriba, una nota reescribiéndose, la que pregunta, el agua y la orilla.
+    if (scene('sky')) {
+      const sky = await open(
+        talkOptions({
+          sky: true,
+          wrongCall: true,
+          library: 'city',
+          script: { turns: [TALK_TURN] },
+        }),
+      );
+      try {
+        await resize(sky, size.width, size.height);
+        await go(sky.window, '/talk/notebook');
+        await sky.window.getByRole('heading', { name: 'What it knows about you' }).waitFor();
+        await sky.window.locator('[data-sky-call][data-zone="out"]').waitFor();
+        await shot(sky.window, `talk-sky-${size.name}`, 1_000);
+        // La que lleva tiempo sin mirarse: pregunta.
+        const stale = sky.window.locator('[data-sky-note][data-brightness="dim"]').first();
+        await stale.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await shot(sky.window, `talk-sky-stale-${size.name}`);
+        // Una nota reescribiéndose, en su sitio.
+        const note = sky.window.locator('[data-sky-note]', { hasText: 'Slow openings lose you.' });
+        await note.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await note.hover();
+        await note.getByRole('button', { name: 'Rewrite' }).click();
+        await sky.window
+          .getByLabel('Rewrite this note')
+          .fill('Slow openings lose you, unless the music is good');
+        await sky.window.mouse.move(2, 2);
+        await sky.window.waitForTimeout(500);
+        await sky.window.screenshot({ path: join(OUT, `talk-sky-rewrite-${size.name}.png`) });
+        await sky.window.getByRole('button', { name: 'Cancel' }).click();
+        // El agua: el marcador y los farolillos por zonas.
+        await go(sky.window, '/talk/notebook#water');
+        await shot(sky.window, `talk-sky-water-${size.name}`, 1_200);
+        // El cielo hasta el horizonte, de una pieza (con la página de siempre
+        // y con una mucho más alta).
+        const page = sky.window.locator('[data-testid="notebook-page"] > div');
+        const toHorizon = async (): Promise<void> => {
+          await page.evaluate((el) => {
+            const water = el.querySelector('#water') as HTMLElement;
+            el.scrollTop = water.offsetTop - el.clientHeight + 140;
+          });
+        };
+        await toHorizon();
+        await shot(sky.window, `talk-sky-horizon-${size.name}`);
+        await page.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        for (let index = 0; index < 7; index++) {
+          await sky.window.getByRole('button', { name: 'Write a note yourself' }).click();
+          await sky.window
+            .getByLabel('Your note, in your own words')
+            .fill(`An invented note number ${index + 1}, long enough to wrap onto a second line.`);
+          await sky.window
+            .getByLabel('Which constellation')
+            .selectOption(index % 2 === 0 ? 'pulls_you_in' : 'where_you_are');
+          await sky.window.getByRole('button', { name: 'Put it in the sky' }).click();
+          await sky.window
+            .locator('[data-sky-note]', { hasText: `An invented note number ${index + 1},` })
+            .waitFor();
+        }
+        await toHorizon();
+        await shot(sky.window, `talk-sky-tall-horizon-${size.name}`);
+        // La orilla, al pie.
+        await sky.window.locator('[data-testid="notebook-page"] > div').evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await shot(sky.window, `talk-sky-foot-${size.name}`);
+      } finally {
+        await close(sky);
+      }
+    }
+
+    // El cielo sin nada todavía.
+    if (scene('sky-empty')) {
+      const empty = await open(talkOptions({ library: 'empty' }), false);
+      try {
+        await resize(empty, size.width, size.height);
+        await go(empty.window, '/talk/notebook');
+        await empty.window.getByRole('heading', { name: 'What it knows about you' }).waitFor();
+        await shot(empty.window, `talk-sky-empty-${size.name}`, 1_000);
+      } finally {
+        await close(empty);
       }
     }
 

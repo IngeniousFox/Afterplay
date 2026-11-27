@@ -244,6 +244,17 @@ export const useConfirmNote = (): UseMutationResult<
 export const useRemoveNote = (): UseMutationResult<boolean | TalkRefusal, Error, string, unknown> =>
   useNotebookMutation((id: string) => window.api.notebook.removeNote(id));
 
+/** La persona da por bueno o por malo un pronóstico abierto. */
+export const useResolveCall = (): UseMutationResult<
+  NotebookCall | null | TalkRefusal,
+  Error,
+  { id: string; resolution: 'right' | 'wrong' },
+  unknown
+> =>
+  useNotebookMutation(({ id, resolution }: { id: string; resolution: 'right' | 'wrong' }) =>
+    window.api.notebook.resolveCall(id, resolution),
+  );
+
 /** El pronóstico más reciente sobre un juego (la caja y la ficha). */
 export const useLatestCallForGame = (
   gameId: string,

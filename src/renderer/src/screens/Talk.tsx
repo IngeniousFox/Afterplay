@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
@@ -46,7 +46,7 @@ import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
 import { activityPhrase, modelName } from '../components/talk/words';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
-import { focusRing } from '../components/shell/controls';
+import { focusRing, textLinkClass } from '../components/shell/controls';
 import { useGame } from '../hooks/games';
 import { useTalkSettings } from '../hooks/settings';
 import {
@@ -140,9 +140,18 @@ const nightsButtonClass = cn(
   focusRing,
 );
 
-export const Talk = (): React.JSX.Element => {
+export const Talk = ({
+  routeConversationId,
+}: {
+  /**
+   * La charla que se ve, si la decide quien monta Talk (TalkStage: mientras se
+   * mira el cielo, Talk sigue montado con la charla de antes).
+   */
+  routeConversationId?: string | null;
+} = {}): React.JSX.Element => {
   const { data: settings } = useTalkSettings();
-  const { conversationId = null } = useParams();
+  const { conversationId: paramId = null } = useParams();
+  const conversationId = routeConversationId !== undefined ? routeConversationId : paramId;
   const [search, setSearch] = useSearchParams();
   const gameParam = conversationId ? null : search.get('game');
   const atParam = conversationId ? search.get('at') : null;
@@ -380,6 +389,10 @@ export const Talk = (): React.JSX.Element => {
     observer.observe(root);
     observer.observe(shoreEl);
     if (openingEndRef.current) observer.observe(openingEndRef.current);
+    // Lo de arriba puede crecer sin que cambie nada de lo anterior (el titular
+    // de un juego y su línea llegan después): también cuenta.
+    if (headRef.current) observer.observe(headRef.current);
+    if (dockRef.current) observer.observe(dockRef.current);
     return () => observer.disconnect();
   }, [opening, ringBoxes.length, hasNotebookChip]);
 
@@ -411,7 +424,6 @@ export const Talk = (): React.JSX.Element => {
     column: Math.max(250, shore.width * 0.3),
     top: shore.top,
     ring: openingMode === 'game' ? 1 : ringBoxes.length,
-    bare: openingMode === 'game',
   });
 
   // ── El hilo baja solo con lo nuevo ──────────────────────────────────────
@@ -422,6 +434,7 @@ export const Talk = (): React.JSX.Element => {
   const stickToEnd = useRef(!atParam);
   const glideUntil = useRef(0);
   const columnRef = useRef<HTMLDivElement | null>(null);
+  const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const setStuck = (stuck: boolean): void => {
     stickToEnd.current = stuck;
     setAway(!stuck);
@@ -444,7 +457,17 @@ export const Talk = (): React.JSX.Element => {
       threadEndRef.current?.scrollIntoView({ block: 'end', behavior: glide ? 'smooth' : 'auto' });
     });
     observer.observe(column);
-    return () => observer.disconnect();
+    // Si lo que se achica es el hueco del hilo (la caja de escribir crece con
+    // varias líneas), el final sigue a la vista si estaba al final.
+    const scroller = threadScrollRef.current;
+    const room = new ResizeObserver(() => {
+      if (stickToEnd.current) threadEndRef.current?.scrollIntoView({ block: 'end' });
+    });
+    if (scroller) room.observe(scroller);
+    return () => {
+      observer.disconnect();
+      room.disconnect();
+    };
   }, []);
   const jumpToLatest = (): void => {
     setStuck(true);
@@ -567,6 +590,37 @@ export const Talk = (): React.JSX.Element => {
     (id: string) => setLanded((current) => new Set([...current, id])),
     [],
   );
+
+  // Llegar desde el cielo con «Tell it why» (`?pick=<caja>`): esa caja, elegida.
+  const pickParam = conversationId ? null : search.get('pick');
+  const pickBox = pickParam ? (boxes.find((box) => box.key === pickParam) ?? null) : null;
+  const [pickTaken, setPickTaken] = useState<string | null>(null);
+  if (pickBox && pickTaken !== pickBox.key) {
+    setPickTaken(pickBox.key);
+    setPicked(pickBox);
+    setDrafts((current) => ({ ...current, [draftKey]: pickBox.question }));
+  } else if (!pickParam && pickTaken !== null) {
+    setPickTaken(null);
+  }
+  // Ya elegida (la caja puede dejar la lista al cogerla): fuera el parámetro y
+  // el foco al compositor.
+  useEffect(() => {
+    if (!pickTaken) return;
+    setSearch(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('pick');
+        return next;
+      },
+      { replace: true },
+    );
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [pickTaken, setSearch]);
 
   if (settings && !enabled) return <Navigate to="/home" replace />;
 
@@ -930,7 +984,7 @@ export const Talk = (): React.JSX.Element => {
         <div
           ref={shoreRef}
           data-shore
-          className="relative grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
+          className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
         >
           {/* La arena: grano fino y, arriba, el frío que baja del cielo. */}
           <div
@@ -956,7 +1010,8 @@ export const Talk = (): React.JSX.Element => {
             id="talk-earlier"
             aria-label="Other nights"
             className={cn(
-              'relative z-2 min-h-0 overflow-y-auto pt-5.5 pr-3 pb-4 pl-4 [scrollbar-width:thin]',
+              'relative z-2 flex min-h-0 flex-col overflow-y-auto pt-5.5 pr-3 pb-4 pl-4',
+              '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
               'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-[1099px]:w-[min(300px,86%)] max-[1099px]:border-r max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e]',
               !nightsOpen && 'max-[1099px]:hidden',
             )}
@@ -971,6 +1026,12 @@ export const Talk = (): React.JSX.Element => {
               onRename={(id, title) => rename.mutate({ id, title })}
               onDelete={deleteTalk}
             />
+            <p data-talks-notice className="m-0 mt-auto px-1 pt-8 text-micro text-dust">
+              Talks stay on this PC.{' '}
+              <Link to="/settings/talk" className={cn(textLinkClass, 'text-micro')}>
+                Talk settings
+              </Link>
+            </p>
           </aside>
 
           {/* La charla. */}
@@ -1017,11 +1078,14 @@ export const Talk = (): React.JSX.Element => {
               </div>
             )}
             <div
+              ref={threadScrollRef}
               data-thread-scroll
               onScroll={onThreadScroll}
               className={cn(
                 // El hueco de la barra, a los dos lados: la columna queda centrada como la caja de escribir.
                 'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] [mask-image:linear-gradient(transparent_0,#000_26px)]',
+                // Una barra callada: casi invisible quieta, algo más al pasar por el hilo.
+                '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
                 opening && 'hidden',
               )}
             >
@@ -1124,7 +1188,10 @@ export const Talk = (): React.JSX.Element => {
               </div>
             )}
           </main>
-          <div aria-hidden className="max-[1099px]:hidden" />
+          {/* La columna de las cajas en una charla (en la apertura, la charla
+              ocupa las dos: un hueco de más abriría otra fila y «Other nights»
+              no llegaría al pie). */}
+          {!opening && <div aria-hidden className="max-[1099px]:hidden" />}
 
           <Camp
             place={place}

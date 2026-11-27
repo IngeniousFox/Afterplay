@@ -123,15 +123,12 @@ export const router = createHashRouter([
             path: 'talk',
             children: [
               {
-                path: 'notebook',
-                lazy: () => talkScreens().then((m) => ({ Component: m.Notebook })),
-              },
-              {
-                // Una sola ruta para /talk y /talk/<id>: al mandar el primer
-                // mensaje de una charla nueva la pantalla no se vuelve a montar
-                // y lo que se está escribiendo sigue en su sitio.
+                // Una sola ruta para /talk, /talk/<id> y el cielo (/talk/notebook):
+                // al mandar el primer mensaje de una charla nueva la pantalla no
+                // se vuelve a montar, y mirar el cielo es inclinar la cámara sobre
+                // la misma escena (TalkStage), sin desmontar la charla.
                 path: ':conversationId?',
-                lazy: () => talkScreens().then((m) => ({ Component: m.Talk })),
+                lazy: () => talkScreens().then((m) => ({ Component: m.TalkStage })),
               },
             ],
           },

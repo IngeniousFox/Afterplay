@@ -7,6 +7,7 @@ import {
   userAddNote,
   userConfirmNote,
   userRemoveNote,
+  userResolveCall,
   userRewriteNote,
 } from '../companion/notebookEdits';
 import { applyCallChecks } from '../companion/callChecks';
@@ -55,6 +56,9 @@ export const registerTalkHandlers = (): void => {
   );
   handle('notebook:confirmNote', (_event, id) => whenOn(() => userConfirmNote(appCtx(), id)));
   handle('notebook:removeNote', (_event, id) => whenOn(() => userRemoveNote(appCtx(), id)));
+  handle('notebook:resolveCall', (_event, id, resolution) =>
+    whenOn(() => userResolveCall(appCtx(), id, resolution)),
+  );
   handle('notebook:latestCallForGame', (_event, gameId) =>
     whenOn(() => latestCallForGame(appCtx(), gameId)),
   );
