@@ -11,9 +11,11 @@ import { notPlayedSince } from './callChecks';
 import {
   addNote,
   confirmNote,
+  getCall,
   listCalls,
   listNotes,
   removeNote,
+  resolveCall,
   rewriteNote,
 } from '../db/v2/queries/companion';
 
@@ -73,6 +75,23 @@ export const userConfirmNote = (ctx: QueryContext, id: string): NotebookNote | n
   confirmNote(ctx, id);
 
 export const userRemoveNote = (ctx: QueryContext, id: string): boolean => removeNote(ctx, id);
+
+/**
+ * La persona da por bueno o por malo un pronóstico abierto (el agua del
+ * cielo): `by: 'user'`, sin frase (la interfaz dice «You said so on…»). La
+ * regla de lo jugado no toca lo que no decidió ella. Uno ya resuelto, o que no
+ * existe, no cambia: null.
+ */
+export function userResolveCall(
+  ctx: QueryContext,
+  id: string,
+  resolution: 'right' | 'wrong',
+): NotebookCall | null {
+  const call = getCall(ctx, id);
+  if (!call || call.resolution !== 'open') return null;
+  const result = resolveCall(ctx, id, { resolution, by: 'user', text: null });
+  return result.ok ? { ...result.call, notPlayedSince: false } : null;
+}
 
 /** El pronóstico más reciente sobre un juego de la biblioteca, si hay alguno. */
 export function latestCallForGame(ctx: QueryContext, gameId: string): NotebookCall | null {

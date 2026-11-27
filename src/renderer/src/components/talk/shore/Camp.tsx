@@ -249,6 +249,19 @@ export const Camp = ({
                 </span>
               </button>
             )}
+            {item.kind === 'subject' && item.stepped && (
+              // Llegando desde un juego: su pie, como el de una caja elegida del arco.
+              <p
+                data-subject-caption
+                className="absolute top-full m-0 flex flex-col items-center pt-3.5 text-center"
+                style={{ left: (width - caption) / 2, width: caption }}
+              >
+                <span className="text-[15px] leading-[19px] font-semibold text-balance text-bone [overflow-wrap:anywhere]">
+                  {item.title}
+                </span>
+                <span className="mt-1 text-small text-phosphor-hi">Picked</span>
+              </p>
+            )}
             {/* La caja de pie; gira, la pregunta no. */}
             <div
               className={cn(

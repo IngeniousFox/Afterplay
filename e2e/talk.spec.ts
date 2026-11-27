@@ -114,7 +114,7 @@ test.describe('una conversación', () => {
     ).toBeVisible();
     const slip = answer.locator('[data-note-slip]');
     await expect(slip).toContainText('Comes back to short evenings.');
-    await expect(slip).toContainText('A spark went up. New in the sky');
+    await expect(slip).toContainText('New in the sky');
     // Ni nombres de herramientas ni JSON a la vista.
     await expect(answer).not.toContainText('search_library');
     await expect(answer).not.toContainText('{');
@@ -939,13 +939,47 @@ test.describe('el escritorio: una respuesta', () => {
       hasText: 'Long maps tire you.',
     });
     await expect(line).toBeVisible();
-    await expect(line).toContainText('A spark went up. New in the sky');
+    await expect(line).toContainText('New in the sky');
     const id = await line.getAttribute('data-note-slip');
     await expect(line.getByRole('link', { name: 'See it in the sky' })).toHaveAttribute(
       'href',
       `#/talk/notebook#note-${id}`,
     );
     await expect(window.locator(`[data-star="${id}"]`)).toBeVisible();
+  });
+});
+
+test.describe('la orilla: el teclado', () => {
+  test('las estrellas y los farolillos se alcanzan con Tab y su tooltip se abre con el foco', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(window.locator('[data-star]')).toHaveCount(2);
+    // El orden: la pestaña de «Look up», las estrellas (por constelación),
+    // los farolillos y la línea de sus pronósticos.
+    await window.locator('[data-look-up]').focus();
+    await window.keyboard.press('Tab');
+    const first = window.locator('[data-star]').first();
+    await expect(first).toBeFocused();
+    await expect(window.getByText('Likes small places you can learn by heart.')).toBeVisible();
+    await window.keyboard.press('Tab');
+    await expect(window.locator('[data-star]').nth(1)).toBeFocused();
+    await expect(window.getByText('Slow openings lose you.')).toBeVisible();
+    await window.keyboard.press('Tab');
+    await expect(window.locator('[data-water-lantern]').first()).toBeFocused();
+    await expect(
+      window.getByText('On the water since tonight. It reaches the city if it was right.'),
+    ).toBeVisible();
+    await window.keyboard.press('Tab');
+    await expect(window.locator('[data-calls-line]')).toBeFocused();
+    // Enter en una estrella lleva al cielo, a esa nota.
+    await window.keyboard.press('Shift+Tab');
+    await window.keyboard.press('Shift+Tab');
+    await expect(window.locator('[data-star]').nth(1)).toBeFocused();
+    const id = await window.locator('[data-star]').nth(1).getAttribute('data-star');
+    await window.keyboard.press('Enter');
+    await window.waitForFunction((note) => globalThis.location.hash.endsWith(`#note-${note}`), id);
   });
 });
 

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
@@ -46,7 +46,7 @@ import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
 import { activityPhrase, modelName } from '../components/talk/words';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
-import { focusRing } from '../components/shell/controls';
+import { focusRing, textLinkClass } from '../components/shell/controls';
 import { useGame } from '../hooks/games';
 import { useTalkSettings } from '../hooks/settings';
 import {
@@ -411,7 +411,6 @@ export const Talk = (): React.JSX.Element => {
     column: Math.max(250, shore.width * 0.3),
     top: shore.top,
     ring: openingMode === 'game' ? 1 : ringBoxes.length,
-    bare: openingMode === 'game',
   });
 
   // ── El hilo baja solo con lo nuevo ──────────────────────────────────────
@@ -422,6 +421,7 @@ export const Talk = (): React.JSX.Element => {
   const stickToEnd = useRef(!atParam);
   const glideUntil = useRef(0);
   const columnRef = useRef<HTMLDivElement | null>(null);
+  const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const setStuck = (stuck: boolean): void => {
     stickToEnd.current = stuck;
     setAway(!stuck);
@@ -444,7 +444,17 @@ export const Talk = (): React.JSX.Element => {
       threadEndRef.current?.scrollIntoView({ block: 'end', behavior: glide ? 'smooth' : 'auto' });
     });
     observer.observe(column);
-    return () => observer.disconnect();
+    // Si lo que se achica es el hueco del hilo (la caja de escribir crece con
+    // varias líneas), el final sigue a la vista si estaba al final.
+    const scroller = threadScrollRef.current;
+    const room = new ResizeObserver(() => {
+      if (stickToEnd.current) threadEndRef.current?.scrollIntoView({ block: 'end' });
+    });
+    if (scroller) room.observe(scroller);
+    return () => {
+      observer.disconnect();
+      room.disconnect();
+    };
   }, []);
   const jumpToLatest = (): void => {
     setStuck(true);
@@ -956,7 +966,8 @@ export const Talk = (): React.JSX.Element => {
             id="talk-earlier"
             aria-label="Other nights"
             className={cn(
-              'relative z-2 min-h-0 overflow-y-auto pt-5.5 pr-3 pb-4 pl-4 [scrollbar-width:thin]',
+              'relative z-2 flex min-h-0 flex-col overflow-y-auto pt-5.5 pr-3 pb-4 pl-4',
+              '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
               'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-[1099px]:w-[min(300px,86%)] max-[1099px]:border-r max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e]',
               !nightsOpen && 'max-[1099px]:hidden',
             )}
@@ -971,6 +982,12 @@ export const Talk = (): React.JSX.Element => {
               onRename={(id, title) => rename.mutate({ id, title })}
               onDelete={deleteTalk}
             />
+            <p data-talks-notice className="m-0 mt-auto px-1 pt-8 text-micro text-dust">
+              Talks stay on this PC.{' '}
+              <Link to="/settings/talk" className={cn(textLinkClass, 'text-micro')}>
+                Talk settings
+              </Link>
+            </p>
           </aside>
 
           {/* La charla. */}
@@ -1017,11 +1034,14 @@ export const Talk = (): React.JSX.Element => {
               </div>
             )}
             <div
+              ref={threadScrollRef}
               data-thread-scroll
               onScroll={onThreadScroll}
               className={cn(
                 // El hueco de la barra, a los dos lados: la columna queda centrada como la caja de escribir.
                 'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] [mask-image:linear-gradient(transparent_0,#000_26px)]',
+                // Una barra callada: casi invisible quieta, algo más al pasar por el hilo.
+                '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
                 opening && 'hidden',
               )}
             >

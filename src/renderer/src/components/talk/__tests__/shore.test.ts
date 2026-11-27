@@ -14,7 +14,14 @@ import {
 } from '../shore/campLayout';
 import { openingWords } from '../shore/opening';
 import { rowLightOf, type RowLight } from '../shore/rowLight';
-import { notesCount, placeStars, STAR_SPOTS, starBrightness, starStaleLine } from '../shore/stars';
+import {
+  LOOK_UP_CLEAR,
+  notesCount,
+  placeStars,
+  STAR_SPOTS,
+  starBrightness,
+  starStaleLine,
+} from '../shore/stars';
 import {
   callsLine,
   lanternStateLine,
@@ -100,6 +107,8 @@ describe('las estrellas', () => {
     for (const spots of Object.values(STAR_SPOTS)) {
       for (const spot of spots) {
         assert.ok(spot.x > 20 && spot.x < 98 && spot.y >= 10 && spot.y <= 62);
+        // Lejos de la pestaña de «Look up», que cuelga en el centro.
+        assert.ok(spot.x < LOOK_UP_CLEAR.from || spot.x > LOOK_UP_CLEAR.to, `${spot.x}`);
       }
     }
   });

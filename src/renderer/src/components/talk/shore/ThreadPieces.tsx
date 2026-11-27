@@ -156,7 +156,7 @@ export const NoteLine = ({
     </span>
     <div className="flex min-w-0 flex-col gap-0.5">
       <p className="m-0 text-small text-phosphor-hi">
-        {kind === 'added' ? 'A spark went up. New in the sky' : 'It rewrote a star'}
+        {kind === 'added' ? 'New in the sky' : 'It rewrote a star'}
       </p>
       <p className="m-0 text-[16px] leading-[24px] text-bone italic [overflow-wrap:anywhere]">
         {note.text}

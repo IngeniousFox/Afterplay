@@ -58,6 +58,10 @@ export const notebookApi = {
   confirmNote: (id: string): Promise<NotebookNote | null | TalkRefusal> =>
     invoke('notebook:confirmNote', id),
   removeNote: (id: string): Promise<boolean | TalkRefusal> => invoke('notebook:removeNote', id),
+  resolveCall: (
+    id: string,
+    resolution: 'right' | 'wrong',
+  ): Promise<NotebookCall | null | TalkRefusal> => invoke('notebook:resolveCall', id, resolution),
   latestCallForGame: (gameId: string): Promise<NotebookCall | null | TalkRefusal> =>
     invoke('notebook:latestCallForGame', gameId),
 };
