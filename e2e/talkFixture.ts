@@ -234,6 +234,38 @@ export const TALK_TURN = [
 ];
 
 /**
+ * Una respuesta que busca en la web (con resultados inventados en dominios de
+ * ejemplo) y abre una página: el juego está en el Plan, no en la biblioteca.
+ * Las esperas dejan ver la frase de actividad de cada paso.
+ */
+export const WEB_TURN = [
+  { model: 'claude-opus-5-5' },
+  { tool: 'search_library', input: { query: 'harbor' } },
+  { wait: 300 },
+  {
+    webSearch: 'Invented Harbor length with DLC',
+    takes: 1500,
+    results: [
+      {
+        title: 'Invented Harbor: how long to beat',
+        url: 'https://www.example.com/invented-harbor',
+      },
+      { title: 'Invented Harbor expansion notes', url: 'https://example.org/harbor-expansion' },
+    ],
+  },
+  {
+    webFetch: 'https://example.org/harbor-expansion',
+    title: 'Invented Harbor expansion notes',
+    takes: 1500,
+  },
+  {
+    text: 'It is in your Plan, at the top. Afterplay has about 11 hours for the main story; example.com puts the story DLC at another 6 or so, and example.org agrees. Both are fan sites, so take the DLC number as rough.',
+    chunk: 14,
+    every: 25,
+  },
+];
+
+/**
  * Una respuesta «rica» (fase 4): mira más de seis juegos (la fila de
  * carátulas acaba en «+N»), apunta un pronóstico sobre un juego de la
  * biblioteca (con su carátula en el resguardo) y escribe una nota.
@@ -365,6 +397,8 @@ export const RHYTHM_SCRIPTS = {
 export const talkOptions = (options: {
   enabled?: boolean;
   engine?: 'api-key' | 'local-claude';
+  /** El ajuste de la web; sin decirlo, el de serie (encendido). */
+  webSearch?: boolean;
   script?: TalkScriptFile;
   seedNotebook?: boolean;
   /** Añade un juego dejado después de un pronóstico de que gustaría. */
@@ -400,6 +434,7 @@ export const talkOptions = (options: {
         enabled: options.enabled ?? true,
         engine: options.engine ?? 'api-key',
         apiModel: 'claude-opus-5-5',
+        ...(options.webSearch === undefined ? {} : { webSearch: options.webSearch }),
       },
     },
     files,

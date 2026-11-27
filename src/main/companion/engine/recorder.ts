@@ -1,4 +1,13 @@
-import { TALK_TOOL_GAMES_MAX, type TalkToolGame } from '../../../shared/companion';
+import {
+  TALK_TOOL_GAMES_MAX,
+  TALK_TOOL_SOURCES_MAX,
+  TALK_WEB_FETCH_TOOL,
+  TALK_WEB_SEARCH_TOOL,
+  cleanSource,
+  cleanSources,
+  type TalkToolGame,
+  type TalkToolSource,
+} from '../../../shared/companion';
 import type { TalkToolUse } from '../../db/v2/schema';
 import type { EngineEvent } from './types';
 
@@ -15,17 +24,30 @@ export const bareToolName = (name: string): string =>
 
 type Json = Record<string, unknown>;
 
+type WebTool = typeof TALK_WEB_SEARCH_TOOL | typeof TALK_WEB_FETCH_TOOL;
+
+/** Páginas de una búsqueda que se miran al cruzar con las citas (se guardan menos). */
+const PAGES_KEPT = 20;
+
 const str = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
 const quote = (value: string, max = 40): string =>
   `"${value.length > max ? `${value.slice(0, max - 1)}…` : value}"`;
 
+/** El sitio de una dirección http/https («example.com»), o null. */
+const siteOf = (url: unknown): string | null => {
+  const source = cleanSource(null, url);
+  return source ? new URL(source.url).hostname.replace(/^www\./, '') : null;
+};
+
 /** Una línea que una persona entiende. Sin datos que no estén ya en la conversación. */
 export function summariseTool(name: string, input: Json, output: Json | null): string {
   switch (name) {
     case 'search_library': {
-      const parts = ['Searched the library'];
+      // Con un estado solo mira la biblioteca; si no, biblioteca y Plan.
+      const where = str(input.status) ? 'the library' : 'the library and the Plan';
+      const parts = [`Searched ${where}`];
       const query = str(input.query);
       if (query) parts.push(`for ${quote(query)}`);
       const status = str(input.status);
@@ -38,8 +60,21 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
       return `Looked at ${str(output?.title) ?? 'a game'}`;
     case 'recent_activity':
       return `Checked the last ${typeof input.days === 'number' ? input.days : 14} days`;
-    case 'plan':
-      return 'Looked at the Plan';
+    case 'plan': {
+      const query = str(input.query);
+      if (query) return `Searched the Plan for ${quote(query)}`;
+      return typeof input.offset === 'number' && input.offset > 0
+        ? `Looked further down the Plan`
+        : 'Looked at the Plan';
+    }
+    case TALK_WEB_SEARCH_TOOL: {
+      const query = str(input.query);
+      return query ? `Searched the web for ${quote(query, 60)}` : 'Searched the web';
+    }
+    case TALK_WEB_FETCH_TOOL: {
+      const site = siteOf(input.url);
+      return site ? `Read ${site}` : 'Read a page';
+    }
     case 'finished_games':
       return `Checked what you finished from ${str(input.from) ?? '?'} to ${str(input.to) ?? '?'}`;
     case 'taste_facts':
@@ -116,11 +151,75 @@ export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
 export class TurnRecorder {
   readonly toolsUsed: TalkToolUse[] = [];
   private readonly notes = new Set<string>();
+  /** Lo que hizo en la web en el turno (búsquedas y páginas), por el id de su llamada. */
+  private readonly web = new Map<
+    string,
+    { kind: WebTool; entry: TalkToolUse; done: boolean; pages: TalkToolSource[] }
+  >();
 
   constructor(private readonly emit: (event: EngineEvent) => void) {}
 
   get notesUsed(): string[] {
     return [...this.notes];
+  }
+
+  /**
+   * Una búsqueda en la web o una página que empieza (la API o Claude Code ya
+   * dijeron qué buscan o qué abren): se cuenta YA, para que la frase de
+   * actividad diga «Searching the web…» o «Reading <sitio>…» mientras tanto.
+   * Su resultado llega después (`finishWeb`). La misma llamada dos veces (el
+   * bloque en vivo y luego en la respuesta entera) cuenta una.
+   */
+  startWeb(kind: WebTool, callId: string, input: unknown): void {
+    if (this.web.has(callId)) return;
+    const args = (typeof input === 'object' && input !== null ? input : {}) as Json;
+    const summary = summariseTool(kind, args, null);
+    const entry: TalkToolUse = { tool: kind, summary };
+    this.web.set(callId, { kind, entry, done: false, pages: [] });
+    this.toolsUsed.push(entry);
+    this.emit({ type: 'tool', tool: kind, summary, ok: true });
+  }
+
+  /**
+   * El resultado: falló (se dice en su línea) o trajo páginas (saneadas: solo
+   * http/https, sin repetir, con tope). Una página abierta es su propia
+   * fuente. Una vez por llamada.
+   */
+  finishWeb(
+    kind: WebTool,
+    callId: string,
+    ok: boolean,
+    pages: readonly { title?: unknown; url?: unknown }[],
+  ): void {
+    if (!this.web.has(callId)) this.startWeb(kind, callId, {});
+    const call = this.web.get(callId)!;
+    if (call.done) return;
+    call.done = true;
+    if (!ok) {
+      call.entry.summary += ' (failed)';
+      return;
+    }
+    call.pages = cleanSources(pages, PAGES_KEPT);
+    const sources = call.pages.slice(0, TALK_TOOL_SOURCES_MAX);
+    if (sources.length > 0) call.entry.sources = sources;
+  }
+
+  /**
+   * Si la respuesta citó páginas, cada búsqueda se queda solo con las que
+   * citó (las que usó de verdad). Sin citas, se quedan las que encontró. Las
+   * páginas que abrió cuentan siempre.
+   */
+  keepCitedSources(cited: readonly { title?: unknown; url?: unknown }[]): void {
+    const urls = new Set(cleanSources(cited, Number.POSITIVE_INFINITY).map((s) => s.url));
+    if (urls.size === 0) return;
+    for (const { kind, entry, pages } of this.web.values()) {
+      if (kind !== TALK_WEB_SEARCH_TOOL) continue;
+      const used: TalkToolSource[] = pages
+        .filter((s) => urls.has(s.url))
+        .slice(0, TALK_TOOL_SOURCES_MAX);
+      if (used.length > 0) entry.sources = used;
+      else delete entry.sources;
+    }
   }
 
   /**

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { activityPhrase, modelName, presentTense } from '../words';
+import {
+  WEB_SOURCES_SHOWN,
+  activityPhrase,
+  lookedAtLine,
+  modelName,
+  presentTense,
+  webSourcesOf,
+} from '../words';
 
 describe('lo que hace mientras piensa', () => {
   it('una sola frase: el paso en curso, en presente', () => {
@@ -42,5 +49,48 @@ describe('lo que hace mientras piensa', () => {
   it('el nombre del modelo que contesta', () => {
     assert.equal(modelName('claude-opus-5-5'), 'Claude Opus 5.5');
     assert.equal(modelName('claude-other-1'), 'claude-other-1');
+  });
+});
+
+describe('la web, en la frase de actividad y en «Looked at…»', () => {
+  const base = { engine: 'api-key', modelKnown: true } as const;
+  it('busca y lee en presente mientras lo hace', () => {
+    assert.equal(
+      activityPhrase({ ...base, lastTool: 'Searched the web for "Invented Lantern DLC"' }),
+      'Searching the web for "Invented Lantern DLC"…',
+    );
+    assert.equal(activityPhrase({ ...base, lastTool: 'Read example.com' }), 'Reading example.com…');
+  });
+
+  it('lo que hizo, en la línea callada', () => {
+    assert.equal(
+      lookedAtLine([
+        'Searched the library and the Plan for "lantern"',
+        'Searched the web for "Invented Lantern DLC"',
+        'Read example.com',
+      ]),
+      'Searched the library and the Plan for "lantern", searched the web for "Invented Lantern DLC" and read example.com.',
+    );
+  });
+});
+
+describe('las páginas de la web bajo la respuesta', () => {
+  it('sin repetir, solo http/https, con su sitio y con tope', () => {
+    const shown = webSourcesOf([
+      { title: 'Invented guide', url: 'https://www.example.com/a' },
+      { title: 'Again', url: 'https://www.example.com/a' },
+      { title: 'Bad', url: 'javascript:alert(1)' },
+      { title: '', url: 'http://example.org/b' },
+      { title: 'Not a url', url: 'nope' },
+    ]);
+    assert.deepEqual(shown, [
+      { title: 'Invented guide', url: 'https://www.example.com/a', site: 'example.com' },
+      { title: 'example.org', url: 'http://example.org/b', site: 'example.org' },
+    ]);
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      title: `P${i}`,
+      url: `https://e.com/${i}`,
+    }));
+    assert.equal(webSourcesOf(many).length, WEB_SOURCES_SHOWN);
   });
 });

@@ -1,4 +1,10 @@
-import type { LocalClaudeState, TalkEngine, TalkErrorReason } from '../../../shared/companion';
+import {
+  TALK_WEB_FETCH_TOOL,
+  TALK_WEB_SEARCH_TOOL,
+  type LocalClaudeState,
+  type TalkEngine,
+  type TalkErrorReason,
+} from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import { runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
@@ -27,6 +33,21 @@ export type ScriptStep =
   | { readonly burst: string }
   | { readonly model: string }
   | { readonly tool: string; readonly input?: Record<string, unknown> }
+  // Una búsqueda en la web inventada: se cuenta al empezar, espera `takes` ms
+  // (lo que tarda) y vuelve con estas páginas, o falla.
+  | {
+      readonly webSearch: string;
+      readonly results?: readonly { readonly title: string; readonly url: string }[];
+      readonly takes?: number;
+      readonly fails?: boolean;
+    }
+  // Una página inventada que abre: igual, con su título.
+  | {
+      readonly webFetch: string;
+      readonly title?: string;
+      readonly takes?: number;
+      readonly fails?: boolean;
+    }
   | { readonly wait: number }
   | { readonly hang: true }
   | { readonly error: TalkErrorReason; readonly message?: string };
@@ -87,6 +108,7 @@ export function createScriptedEngine(
       const steps = current.turns[Math.min(index, current.turns.length - 1)] ?? [];
       const recorder = new TurnRecorder(input.emit);
       let text = '';
+      let webCalls = 0;
       for (const step of steps) {
         if (input.signal.aborted) throw new TurnCancelled(text.trim());
         if ('text' in step) {
@@ -112,6 +134,24 @@ export function createScriptedEngine(
             outcome.ok,
             outcome.ok ? outcome.output : null,
           );
+        } else if ('webSearch' in step || 'webFetch' in step) {
+          // Como los motores de verdad: con la web apagada no hay herramienta,
+          // así que el paso no ocurre.
+          if (!input.webSearch) continue;
+          const callId = `scripted-web-${webCalls++}`;
+          const search = 'webSearch' in step;
+          const kind = search ? TALK_WEB_SEARCH_TOOL : TALK_WEB_FETCH_TOOL;
+          recorder.startWeb(
+            kind,
+            callId,
+            search ? { query: step.webSearch } : { url: step.webFetch },
+          );
+          await sleep(step.takes ?? 0, input.signal);
+          if (input.signal.aborted) throw new TurnCancelled(text.trim());
+          const pages = search
+            ? (step.results ?? [])
+            : [{ title: step.title ?? null, url: step.webFetch }];
+          recorder.finishWeb(kind, callId, step.fails !== true, step.fails ? [] : pages);
         } else if ('wait' in step) {
           await sleep(step.wait, input.signal);
         } else if ('hang' in step) {

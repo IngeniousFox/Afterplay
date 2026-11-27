@@ -179,6 +179,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         game: game ? { id: game.id, title: game.title } : null,
         today: dayKey(ctx.now()),
         followUps,
+        webSearch: settings.webSearch,
         signal: controller.signal,
         emit: send,
       });

@@ -9,6 +9,7 @@ import {
   RICH_TURN,
   TALK_TURN,
   USED_TURN,
+  WEB_TURN,
   daysAgo,
   talkOptions,
 } from './talkFixture';
@@ -100,7 +101,7 @@ test.describe('una conversación', () => {
     // Lo mirado antes del texto; lo de después (el pronóstico, la nota) se
     // suma cuando el texto acaba de escribirse.
     await expect(answer.locator('[data-looked-at]')).toHaveText(
-      'Searched the library for "lantern", read its notes, recorded a call on Invented Lantern and wrote a note.',
+      'Searched the library and the Plan for "lantern", read its notes, recorded a call on Invented Lantern and wrote a note.',
     );
     // El veredicto: el juego en pequeño, un titular corto y la frase debajo.
     const verdict = answer.locator('[data-verdict]');
@@ -284,6 +285,101 @@ const expectChoreography = (samples: readonly RhythmSample[]): void => {
   expect(stats.maxStep).toBeLessThanOrEqual(MAX_STEP);
   expect(stats.maxPauseMs).toBeLessThanOrEqual(MAX_PAUSE_MS);
 };
+
+test.describe('la web', () => {
+  // Las capturas para revisar a mano (fuera del repo), solo si se piden.
+  const shotsDir = process.env.TALK_WEB_SHOTS_DIR;
+  const resize = async (app: LaunchedApp['app'], window: Page, width: number): Promise<void> => {
+    await app.evaluate(({ BrowserWindow }, size) => {
+      for (const w of BrowserWindow.getAllWindows()) if (w.isVisible()) w.setContentSize(size, 900);
+    }, width);
+    await window.waitForFunction((w) => globalThis.innerWidth === w, width);
+  };
+
+  test('busca y abre una página: lo dice mientras, lo resume y deja las fuentes', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(talkOptions({ script: { turns: [WEB_TURN] } }));
+    await resize(app, window, 1440);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    // La letra pequeña lo dice antes de empezar.
+    await expect(
+      window.getByText(/It reads your library and its notes, and can search the web\./),
+    ).toBeVisible();
+    await say(window, 'How long is Invented Harbor with its DLC?');
+
+    const answer = window.locator('[data-answer]').last();
+    // Mientras busca y mientras lee, en presente.
+    await expect(answer.locator('[data-activity-phrase]')).toHaveText(
+      'Searching the web for "Invented Harbor length with DLC"…',
+    );
+    await expect(answer.locator('[data-activity-phrase]')).toHaveText('Reading example.org…');
+    // Luego, en la línea callada, lo que hizo.
+    await expect(answer.locator('[data-looked-at]')).toHaveText(
+      'Searched the library and the Plan for "harbor", searched the web for "Invented Harbor length with DLC" and read example.org.',
+    );
+    await expect(answer.getByText(/Both are fan sites/)).toBeVisible();
+
+    // Bajo la respuesta, las páginas, como enlaces que se abren fuera.
+    const sources = answer.locator('[data-web-sources]');
+    await expect(sources).toContainText('From the web:');
+    const links = sources.locator('a[data-web-source]');
+    await expect(links).toHaveCount(2);
+    await expect(links.nth(0)).toHaveText('Invented Harbor: how long to beat');
+    await expect(links.nth(0)).toHaveAttribute('href', 'https://www.example.com/invented-harbor');
+    await expect(links.nth(0)).toHaveAttribute('target', '_blank');
+    await expect(links.nth(1)).toHaveAttribute('href', 'https://example.org/harbor-expansion');
+    await expect(sources).toContainText('(example.com)');
+    // Ni nombres de herramientas ni nada crudo.
+    await expect(answer).not.toContainText('web_search');
+    await expect(answer).not.toContainText('{');
+
+    // Guardada: al volver a la charla sigue igual.
+    await window.reload();
+    const saved = window.locator('[data-answer]').last();
+    await expect(saved.locator('[data-web-sources] a[data-web-source]')).toHaveCount(2);
+    await expect(saved.locator('[data-looked-at]')).toContainText('read example.org');
+    if (shotsDir) {
+      await saved.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shotsDir}/talk-web-answer-1440.png` });
+    }
+  });
+
+  test('apagarla en Ajustes: el interruptor, la letra pequeña y nada de web en el turno', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(talkOptions({ script: { turns: [WEB_TURN] } }));
+    await resize(app, window, 1440);
+    await go(window, '/settings/talk');
+    const toggle = window.getByRole('switch', { name: 'Let it look things up on the web' });
+    await expect(toggle).toBeChecked();
+    const card = window.locator('[data-testid="talk-settings"]');
+    await expect(card).toContainText('It can search the web and open the pages it finds');
+    // Con la clave de API, lo que cobra Anthropic aparte.
+    await expect(card.locator('[data-web-billing]')).toContainText(
+      'Anthropic bills each web search on top of the tokens',
+    );
+    if (shotsDir) {
+      await toggle.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shotsDir}/talk-web-setting-1440.png` });
+    }
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    expect((await window.evaluate(() => globalThis.api.settings.getTalk())).webSearch).toBe(false);
+
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(
+      window.getByText(/It reads your library and its notes, nothing else\./),
+    ).toBeVisible();
+    await say(window, 'How long is Invented Harbor with its DLC?');
+    const answer = window.locator('[data-answer]').last();
+    await expect(answer.getByText(/Both are fan sites/)).toBeVisible();
+    await expect(answer.locator('[data-looked-at]')).toHaveText(
+      'Searched the library and the Plan for "harbor".',
+    );
+    await expect(answer.locator('[data-web-sources]')).toHaveCount(0);
+  });
+});
 
 test.describe('el ritmo de un turno', () => {
   test('todo de golpe al final: se escribe y acaba en menos de un segundo', async ({ talkApp }) => {

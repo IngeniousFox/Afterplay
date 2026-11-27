@@ -82,6 +82,8 @@ export const TalkSettingsSection = (): React.JSX.Element => {
   const engine = settings?.engine ?? 'local-claude';
   const model = settings?.apiModel ?? 'claude-opus-5-5';
   const localModel = settings?.localModel ?? 'default';
+  // De serie, encendida: solo un `false` guardado la apaga.
+  const webSearch = settings?.webSearch !== false;
   const local = localClaudeLine(status?.localClaude ?? null);
 
   return (
@@ -130,8 +132,8 @@ export const TalkSettingsSection = (): React.JSX.Element => {
             >
               <p className="m-0 text-body text-soft">
                 On your Claude subscription. Afterplay starts the Claude Code you installed and
-                signed in to yourself, with only Afterplay&apos;s library tools. It never sees your
-                login.
+                signed in to yourself, with only Afterplay&apos;s library tools (and the web, if you
+                let it below). It never sees your login.
               </p>
               <p
                 data-local-claude={status?.localClaude?.state ?? 'unknown'}
@@ -213,6 +215,37 @@ export const TalkSettingsSection = (): React.JSX.Element => {
               </div>
             </EngineCard>
           </div>
+        </SettingsCard>
+      )}
+
+      {enabled && (
+        <SettingsCard title="The web" flush>
+          <SettingsRow
+            labelId="settings-talk-web"
+            label="Let it look things up on the web"
+            description={
+              <>
+                It can search the web and open the pages it finds, for facts Afterplay doesn&apos;t
+                have, like how long a game and its DLC take. What leaves this PC is what it searches
+                for and the addresses it opens, through Anthropic; it is told never to put your
+                notes or your library in them.
+                {engine === 'api-key' && (
+                  <span data-web-billing>
+                    {' '}
+                    With your API key, Anthropic bills each web search on top of the tokens, and the
+                    pages it reads count as tokens.
+                  </span>
+                )}
+              </>
+            }
+            control={
+              <Switch
+                checked={webSearch}
+                onCheckedChange={(next) => setSettings.mutate({ webSearch: next })}
+                aria-labelledby="settings-talk-web"
+              />
+            }
+          />
         </SettingsCard>
       )}
     </div>

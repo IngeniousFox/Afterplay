@@ -109,6 +109,36 @@ export function lookedAtLine(summaries: readonly string[], max = 6): string | nu
   return sentence ? `${sentence}.` : null;
 }
 
+/** Páginas de la web como mucho bajo una respuesta. */
+export const WEB_SOURCES_SHOWN = 8;
+
+/**
+ * Las páginas de la web de una respuesta, para enseñar: sin repetir, solo
+ * http/https (lo guardado ya viene saneado; se vuelve a mirar por si acaso),
+ * con su sitio y con tope.
+ */
+export function webSourcesOf(
+  sources: readonly { title: string; url: string }[],
+  max = WEB_SOURCES_SHOWN,
+): { title: string; url: string; site: string }[] {
+  const out: { title: string; url: string; site: string }[] = [];
+  const seen = new Set<string>();
+  for (const source of sources) {
+    if (out.length >= max) break;
+    let url: URL;
+    try {
+      url = new URL(source.url);
+    } catch {
+      continue;
+    }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || seen.has(url.href)) continue;
+    seen.add(url.href);
+    const site = url.hostname.replace(/^www\./, '');
+    out.push({ title: source.title.trim() || site, url: url.href, site });
+  }
+  return out;
+}
+
 /** Los verbos de los resúmenes de herramientas, en presente: «Looked at» → «Looking at». */
 const PRESENT: Record<string, string> = {
   Searched: 'Searching',

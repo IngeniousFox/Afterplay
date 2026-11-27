@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Search } from 'lucide-react';
+import { Copy, Globe, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
   NotebookCall,
   NotebookNote,
   TalkErrorReason,
   TalkMessageEnding,
+  TalkToolSource,
 } from '../../../../shared/companion';
 import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { AssistantText, PlainInline } from './assistantText';
@@ -20,7 +21,7 @@ import { useShoreFx } from './shore/shoreFx';
 import { LANTERN_LIGHT_MS, LanternCard, NoteLine, Remembered } from './shore/ThreadPieces';
 import type { LiveRef } from './useLiveTurns';
 import { useWrittenText } from './useWrittenText';
-import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine } from './words';
+import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine, webSourcesOf } from './words';
 
 // UNA RESPUESTA DEL COMPAÑERO (fase 3; la orilla), guardada o llegando:
 // primero, en una línea callada, lo que miró; si dijo que te gustará o no un
@@ -113,6 +114,47 @@ export const LookedAt = ({
       <Search aria-hidden size={14} className="mt-0.5 flex-none" />
       <span>{line}</span>
     </p>
+  );
+};
+
+/**
+ * Las páginas de la web que usó, calladas bajo la respuesta: el título como
+ * enlace y el sitio al lado. Se abren en el navegador del sistema (un enlace
+ * a otra ventana lo manda fuera el main, `setWindowOpenHandler`).
+ */
+export const WebSources = ({
+  sources,
+}: {
+  sources: readonly TalkToolSource[];
+}): React.JSX.Element | null => {
+  const shown = webSourcesOf(sources);
+  if (shown.length === 0) return null;
+  return (
+    <div data-web-sources className="flex items-start gap-2 text-small text-dust">
+      <Globe aria-hidden size={14} className="mt-0.5 flex-none" />
+      <p className="m-0 min-w-0">
+        <span>From the web: </span>
+        {shown.map((source, index) => (
+          <span key={source.url}>
+            {index > 0 && <span aria-hidden> · </span>}
+            <a
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+              data-web-source
+              title={source.url}
+              className={cn(
+                'rounded-xs text-dust underline decoration-dust/40 underline-offset-[3px] [overflow-wrap:anywhere] transition-colors duration-150 ease-out hover:text-bone hover:decoration-bone/60',
+                focusRing,
+              )}
+            >
+              {source.title}
+            </a>
+            {source.site !== source.title && <span className="text-dust/70"> ({source.site})</span>}
+          </span>
+        ))}
+      </p>
+    </div>
   );
 };
 
@@ -225,6 +267,7 @@ export const Answer = ({
   text,
   summaries,
   toolGames = [],
+  sources = [],
   refs,
   notes,
   calls,
@@ -250,6 +293,8 @@ export const Answer = ({
   summaries: readonly string[];
   /** Los juegos de cada herramienta, en el mismo orden que `summaries`. */
   toolGames?: readonly ({ id: string; title: string }[] | undefined)[];
+  /** Las páginas de la web que usó (las de lo guardado), en orden. */
+  sources?: readonly TalkToolSource[];
   refs: readonly LiveRef[];
   notes: ReadonlyMap<string, NotebookNote>;
   calls: ReadonlyMap<string, NotebookCall>;
@@ -467,6 +512,11 @@ export const Answer = ({
         <div data-answer-text aria-busy={!settled || undefined} aria-hidden={!settled || undefined}>
           <AssistantText text={display} />
         </div>
+      )}
+      {settled && sources.length > 0 && (
+        <Grow animate={liveMode}>
+          <WebSources sources={sources} />
+        </Grow>
       )}
       {endedAs && settled && (
         <p data-ended={endedAs} className={cn('m-0 text-small text-dust', liveMode && enterClass)}>
