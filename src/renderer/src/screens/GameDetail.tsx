@@ -133,6 +133,8 @@ const GameDetailView = ({
   // El día al que lleva una frase o un piso del Overview: la pestaña Sessions
   // lo elige y lo pone a la vista (acercando su temporada si estaba lejos).
   const [landOn, setLandOn] = useState<{ key: DayKey; at: number } | null>(null);
+  // «Change status» en la cabecera: lleva al formulario del panel del Overview.
+  const [focusStatus, setFocusStatus] = useState(0);
   const [seenAchievement, setSeenAchievement] = useState(pendingAchievement);
   if (pendingAchievement !== seenAchievement) {
     setSeenAchievement(pendingAchievement);
@@ -310,6 +312,10 @@ const GameDetailView = ({
           onEdit={() => setEditOpen(true)}
           movingToPlan={moveToPlan.isPending}
           onMoveToPlan={handleMoveToPlan}
+          onChangeStatus={() => {
+            setTab('overview');
+            setFocusStatus((count) => count + 1);
+          }}
         />
       )}
       utilities={
@@ -370,6 +376,8 @@ const GameDetailView = ({
             setLandOn(null);
             setTab('sessions');
           }}
+          onOpenAchievements={() => setTab('achievements')}
+          focusStatus={focusStatus}
         />
       )}
 

@@ -11,7 +11,6 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail, Session } from '../../../../../shared/types';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
@@ -21,10 +20,8 @@ import { liveButtonClass, primaryButtonClass, secondaryButtonClass } from '../..
 import { GlowText } from '../../fx/GlowText';
 import { PressButton } from '../../fx/PressButton';
 import { Odometer } from '../../fx/Ticker';
-import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { Tip } from '../../ui/tip';
 import { AddSpendPopover } from './AddSpendPopover';
-import { StatusCard } from './StatusCard';
 import { HeaderUtilityButton } from './DetailHeader';
 import type { GameActionsState } from './useGameActions';
 
@@ -38,6 +35,8 @@ type GameHeaderActionsProps = {
   onEdit: () => void;
   movingToPlan: boolean;
   onMoveToPlan: () => void;
+  // Llevar al formulario de estado del Overview y enfocarlo.
+  onChangeStatus: () => void;
 };
 
 // Play (o Stop en Live con la sesión de este PC), Link installation si toca,
@@ -50,6 +49,7 @@ export const GameHeaderActions = ({
   onEdit,
   movingToPlan,
   onMoveToPlan,
+  onChangeStatus,
 }: GameHeaderActionsProps): React.JSX.Element => {
   const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
   // Por qué no se puede jugar. El botón deshabilitado no recibe el ratón: el
@@ -111,11 +111,11 @@ export const GameHeaderActions = ({
         </Tip>
       )}
 
-      <ChangeStatusPopover
-        game={game}
-        className={cn(secondaryButtonClass, size)}
-        compact={compact}
-      />
+      {/* Un atajo al formulario de estado del Overview (a la vista en su panel). */}
+      <button type="button" onClick={onChangeStatus} className={cn(secondaryButtonClass, size)}>
+        <Flag size={compact ? 14 : 16} />
+        Change status
+      </button>
 
       <AddSpendPopover gameId={game.id} triggerClassName={cn(secondaryButtonClass, size)} />
 
@@ -136,33 +136,6 @@ export const GameHeaderActions = ({
         </button>
       )}
     </>
-  );
-};
-
-// «Change status» (antes, la tarjeta Status de la columna): el mismo
-// formulario de StatusCard (estado nuevo y nota, cada guardado es un evento
-// más del log) en un popover de la cabecera. Se cierra al guardar.
-const ChangeStatusPopover = ({
-  game,
-  className,
-  compact,
-}: {
-  game: GameDetail;
-  className: string;
-  compact: boolean;
-}): React.JSX.Element => {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={className}>
-        <Flag size={compact ? 14 : 16} />
-        Change status
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 overflow-visible p-2.5">
-        {/* Montado al abrir: el desplegable y la nota nacen del estado de ahora. */}
-        {open && <StatusCard game={game} bare onSaved={() => setOpen(false)} />}
-      </PopoverContent>
-    </Popover>
   );
 };
 

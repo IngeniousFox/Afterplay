@@ -291,7 +291,7 @@ const HeroSky = ({
     <div
       aria-hidden
       data-detail-sky={heroSrc ? 'hero' : 'cover'}
-      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[440px] overflow-hidden [mask-image:linear-gradient(#000_24%,transparent)]"
+      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[360px] overflow-hidden [mask-image:linear-gradient(#000_24%,transparent)]"
     >
       <img
         src={src}
@@ -332,12 +332,12 @@ const DetailBanner = ({
       {utilities}
     </div>
 
-    <div className="relative mx-auto flex w-full max-w-[1760px] flex-wrap items-end gap-x-7 gap-y-4.5 px-6 pt-18 pb-1">
+    <div className="relative mx-auto flex w-full max-w-[1760px] flex-wrap items-end gap-x-6 gap-y-4 px-6 pt-9 pb-1">
       {/* La caja, de pie y algo inclinada. */}
       <GameBoxArt
         coverUrl={game.coverUrl}
         title={game.title}
-        className="w-[clamp(92px,8.4vw,148px)] -rotate-[1.5deg]"
+        className="w-[clamp(80px,6.4vw,118px)] -rotate-[1.5deg]"
       />
       <div className="min-w-0 flex-[1_1_380px]">
         {/* Bloom de fósforo sobre el arte (tono bone: halo ámbar suave) y,
@@ -346,7 +346,7 @@ const DetailBanner = ({
           as="h1"
           tone="bone"
           flicker={firstOpen}
-          className="m-0 font-display text-[clamp(40px,5vw,80px)] leading-[0.94] font-extrabold tracking-[0.3px] text-balance text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_26px_rgb(0_0_0/0.65)]"
+          className="m-0 font-display text-[clamp(38px,4.2vw,66px)] leading-[0.94] font-extrabold tracking-[0.3px] text-balance text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_26px_rgb(0_0_0/0.65)]"
         >
           {game.title}
         </GlowText>

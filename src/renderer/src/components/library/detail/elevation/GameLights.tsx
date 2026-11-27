@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../../shared/types';
 import { FloorRow, HourScale, LightTipRoot } from '../../../sessions/tower/TowerParts';
@@ -16,7 +15,7 @@ import {
   scaleLabel,
   shortDuration,
 } from '../../../sessions/tower/towerWords';
-import { textLinkClass } from '../../../shell/controls';
+
 import { latestSpellFloors } from './lightsSlot';
 
 // «WHEN YOU PLAYED IT» (Parte C): las luces del juego en su Overview. Su
@@ -33,23 +32,19 @@ export const GameLights = ({
   color,
   today,
   timeFormat,
-  sessionCount,
   finishedKeys,
   title,
   onPickDay,
-  onSeeAll,
 }: {
   days: readonly Day[];
   spells: readonly Spell[];
   color: string;
   today: Date;
   timeFormat: TimeFormat;
-  sessionCount: number;
   /** Los pisos en que se terminó (el cartel «Finished …»). */
   finishedKeys: ReadonlySet<DayKey>;
   title: string;
   onPickDay: (key: DayKey) => void;
-  onSeeAll: () => void;
 }): React.JSX.Element | null => {
   const slot = latestSpellFloors(days, spells);
   if (!slot) return null;
@@ -121,19 +116,6 @@ export const GameLights = ({
             />
           );
         })}
-      </div>
-      <div className={towerGridClass}>
-        <button
-          type="button"
-          onClick={onSeeAll}
-          className={cn(
-            textLinkClass,
-            'col-start-2 mt-3 inline-flex min-h-9 items-center gap-1.5 justify-self-start',
-          )}
-        >
-          {sessionCount > 1 ? `See all ${sessionCount} sessions` : 'See its session'}
-          <ArrowRight aria-hidden size={14} />
-        </button>
       </div>
     </div>
   );

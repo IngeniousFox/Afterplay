@@ -1,5 +1,5 @@
 import { Gamepad2, Keyboard } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { controllerVerdictOf } from '../../../../../../shared/domain/insights/controllerShare';
 import type {
@@ -20,7 +20,12 @@ import { EndlessBadge } from '../EndlessBadge';
 import { InstalledOnPanel } from '../InstallNotice';
 import { NotesSection } from '../NotesSection';
 import { PlaythroughPanel } from '../PlaythroughPanel';
+import { HowLongToBeatCard } from '../HowLongToBeatCard';
+import { StatusCard } from '../StatusCard';
 import { SectionTitle, WhatItIs, WhatPeopleSay } from './AboutSections';
+import { gameFigures } from './figures';
+import { PanelFigures, type FigureItem } from './PanelFigures';
+import { RecentRows } from './RecentRows';
 import { Building } from './Building';
 import { GameForYouNote } from './ForYouNote';
 import {
@@ -87,6 +92,11 @@ const ControllerRow = ({ game }: { game: GameDetail }): SaysRow | null => {
   };
 };
 
+const useLiveMinutes = (since: Date | null): number | null => {
+  const seconds = useLiveTimer(since);
+  return since ? Math.floor(seconds / 60) : null;
+};
+
 /** «Sitting down now: 42 min.» mientras hay una sesión en marcha. */
 const LiveLine = ({ since }: { since: Date }): React.JSX.Element => {
   const seconds = useLiveTimer(since);
@@ -110,6 +120,8 @@ export const GameOverview = ({
   history,
   onGoToDay,
   onSeeAllSessions,
+  onOpenAchievements,
+  focusStatus,
 }: {
   game: GameDetail;
   /** Todas las sesiones, la más nueva primero. */
@@ -125,6 +137,9 @@ export const GameOverview = ({
   /** Ir a la pestaña Sessions con ese día elegido y a la vista. */
   onGoToDay: (key: DayKey) => void;
   onSeeAllSessions: () => void;
+  onOpenAchievements: () => void;
+  /** Cambia cada vez que la cabecera pide el formulario de estado. */
+  focusStatus: number;
 }): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
   // El instante en que se abrió la ficha (se remonta por juego): las fechas relativas.
@@ -207,10 +222,63 @@ export const GameOverview = ({
 
   const drawn = input !== null && (game.totalHours > 0 || liveSince !== null);
 
+  // El atajo «Change status» de la cabecera: el formulario del panel, a la vista y enfocado.
+  useEffect(() => {
+    if (focusStatus === 0) return;
+    const form = document.getElementById('status-form');
+    form?.scrollIntoView({ block: 'center' });
+    form?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [focusStatus]);
+
+  const lastSitting = timedSessionsOf(game)
+    .filter((session) => session.seconds >= 120)
+    .sort((a, b) => a.start - b.start)
+    .at(-1);
+  const lastKey = lastSitting ? floorOf({ at: lastSitting.start, precision: 'datetime' }) : null;
+  const liveMinutes = useLiveMinutes(liveSince);
+  const figures: FigureItem[] = gameFigures({
+    now,
+    hours: game.totalHours,
+    sessions: sessions.length,
+    achievements:
+      achievements && achievements.length > 0
+        ? { unlocked: unlocked.length, total: achievements.length }
+        : null,
+    spent: game.totalSpend,
+    lastAt: lastSitting?.start ?? sessions[0]?.startedAt.getTime() ?? null,
+    liveMinutes,
+  }).map((figure) => ({
+    key: figure.key,
+    label: figure.label,
+    value: figure.value,
+    format: figure.format,
+    hint: figure.hint,
+    accent: figure.key === 'played',
+    still: figure.key === 'last',
+    action:
+      figure.goes === 'sessions'
+        ? { tip: 'Open its sessions', onPress: onSeeAllSessions }
+        : figure.goes === 'achievements'
+          ? { tip: 'Open its achievements', onPress: onOpenAchievements }
+          : figure.goes === 'spend'
+            ? { spendGameId: game.id }
+            : figure.goes === 'day' && lastKey
+              ? { tip: 'Open that day in Sessions', onPress: () => onGoToDay(lastKey) }
+              : undefined,
+  }));
+  // Las frases quedan de comentario: lo que no dicen las cifras ni la barra.
+  const commentary = rows.filter((row) =>
+    ['last', 'came', 'achievements', 'hands'].includes(row.key),
+  );
+  const unlockedBySession = new Map<string, number>();
+  for (const entry of unlocked)
+    if (entry.sessionId)
+      unlockedBySession.set(entry.sessionId, (unlockedBySession.get(entry.sessionId) ?? 0) + 1);
+
   return (
     <div className="flex flex-col">
-      {/* ── El edificio y lo que dice ── */}
-      <div className="mt-4.5 grid grid-cols-1 items-start gap-x-14 gap-y-7 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] min-[1200px]:items-end">
+      {/* ── El edificio y el panel de trabajo, los dos desde arriba ── */}
+      <div className="mt-3 grid grid-cols-1 items-start gap-x-12 gap-y-8 min-[1360px]:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         <div className="min-w-0 overflow-x-auto pb-1">
           {drawn && input ? (
             <Building
@@ -226,105 +294,143 @@ export const GameOverview = ({
             <PlanPlotSection game={game} ratio={pace.ratio} />
           )}
         </div>
-        <Says headline={big} second={second} rows={rows}>
-          {liveSince && <LiveLine since={liveSince} />}
-          <GameForYouNote gameId={game.id} skip={paceSaid ? ['estimate'] : []} />
-        </Says>
-      </div>
 
-      {/* ── Bajo el pliegue ── */}
-      <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-        {/* Sus luces: la última temporada, hasta ocho pisos; elegir uno lleva
-            a ese día en la pestaña Sessions. */}
+        <div
+          data-working-panel
+          className="flex min-w-0 flex-col gap-5 min-[1360px]:col-start-2 min-[1360px]:row-span-2 min-[1360px]:row-start-1"
+        >
+          <Says headline={big} second={second} rows={commentary}>
+            {liveSince && <LiveLine since={liveSince} />}
+          </Says>
+          <PanelFigures items={figures} />
+          <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <section
+                id="status-form"
+                aria-label="This playthrough"
+                className="scroll-mt-40 rounded-md border border-line bg-[rgb(12_16_18/0.72)]"
+              >
+                <h3 className="px-4.5 pt-3.5 pb-1 text-[13.5px] font-bold text-bone">
+                  Playthrough
+                </h3>
+                <div className="px-4.5 empty:hidden">
+                  <ConcurrentPlaythroughsNotice gameId={game.id} />
+                </div>
+                <StatusCard game={game} bare />
+                <div className="border-t border-line px-4.5 pt-3.5 pb-4">
+                  {game.endless ? (
+                    <EndlessBadge />
+                  ) : (
+                    selectedIteration && (
+                      <PlaythroughPanel
+                        game={game}
+                        selectedIteration={selectedIteration}
+                        onSelectIteration={onSelectIteration}
+                        bare
+                      />
+                    )
+                  )}
+                </div>
+              </section>
+            </div>
+            <div className="flex min-w-0 flex-col gap-5">
+              <section aria-labelledby="your-notes" className="min-w-0">
+                <h3 id="your-notes" className="mb-2 text-small font-semibold text-dust">
+                  Your notes
+                </h3>
+                <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
+                {sessionNotes.length > 0 && (
+                  <ul className="mt-4 flex flex-col gap-3">
+                    {sessionNotes.slice(0, SESSION_NOTES_SHOWN).map((session) => (
+                      <li key={session.id}>
+                        <p className="max-w-[60ch] border-l-2 border-phosphor pl-3 text-body leading-6 text-bone italic [overflow-wrap:anywhere]">
+                          {session.note}
+                        </p>
+                        <p className="mt-0.5 pl-3.5 text-small text-dust">
+                          {session.datePrecision === 'datetime'
+                            ? `${longDay(session.startedAt.getTime(), now)}, after ${dur(session.durationSec ?? 0)}`
+                            : longDay(session.startedAt.getTime(), now)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {sessionNotes.length > SESSION_NOTES_SHOWN && (
+                  <button
+                    type="button"
+                    onClick={onOpenNotes}
+                    className={cn(textLinkClass, 'mt-2 inline-flex min-h-9 items-center')}
+                  >
+                    See all {sessionNotes.length} session notes
+                  </button>
+                )}
+              </section>
+              <HowLongToBeatCard
+                game={game}
+                markerHours={
+                  game.endless ? game.totalHours : (selectedIteration?.hours ?? game.totalHours)
+                }
+                markerScope={game.endless ? 'total' : 'playthrough'}
+              />
+              <GameForYouNote gameId={game.id} skip={paceSaid ? ['estimate'] : []} />
+              <InstalledOnPanel gameId={game.id} isEmulated={game.isEmulated} />
+            </div>
+          </div>
+        </div>
+
+        {/* ── Sus luces y sus últimas sesiones: bajo el edificio a 1700 px y
+            más (la columna no se queda medio vacía junto al panel), a todo el
+            ancho por debajo; lado a lado cuando su caja es ancha. ── */}
         <section
           aria-labelledby="when-you-played-it"
           data-overview-slot="when-you-played-it"
-          className="min-w-0"
+          className="@container mt-4 min-w-0 min-[1360px]:col-start-1 min-[1360px]:mt-2"
         >
           <SectionTitle id="when-you-played-it">When you played it</SectionTitle>
-          {tower.spells.length > 0 ? (
-            <GameLights
-              days={tower.days}
-              spells={tower.spells}
-              color={light ?? DEFAULT_LIGHT}
-              today={today}
-              timeFormat={timeFormat}
-              sessionCount={sessions.length}
-              finishedKeys={finishedKeys}
+          <div className="grid grid-cols-1 items-start gap-x-12 gap-y-6 @min-[1000px]:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+            {tower.spells.length > 0 ? (
+              <GameLights
+                days={tower.days}
+                spells={tower.spells}
+                color={light ?? DEFAULT_LIGHT}
+                today={today}
+                timeFormat={timeFormat}
+                finishedKeys={finishedKeys}
+                title={game.title}
+                onPickDay={onGoToDay}
+              />
+            ) : (
+              <p className="text-body text-dust">
+                {hasSessions
+                  ? 'Its sessions were written down by hand, without a time, so they have no floor yet.'
+                  : 'No sessions yet. Its first light goes on the first evening you play it.'}
+              </p>
+            )}
+            <RecentRows
+              sessions={sessions}
+              unlockedBySession={unlockedBySession}
               title={game.title}
-              onPickDay={onGoToDay}
+              timeFormat={timeFormat}
+              now={now}
               onSeeAll={onSeeAllSessions}
             />
-          ) : (
-            <p className="text-body text-dust">
-              {hasSessions
-                ? 'Its sessions were written down by hand, without a time, so they have no floor yet.'
-                : 'No sessions yet. Its first light goes on the first evening you play it.'}
-            </p>
-          )}
-          <SeeInJourneyLink gameId={game.id} className="mt-4" />
-        </section>
-
-        <section aria-labelledby="your-notes" className="min-w-0">
-          <SectionTitle id="your-notes">Your notes</SectionTitle>
-          <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
-          {sessionNotes.length > 0 && (
-            <ul className="mt-4 flex flex-col gap-3">
-              {sessionNotes.slice(0, SESSION_NOTES_SHOWN).map((session) => (
-                <li key={session.id}>
-                  <p className="max-w-[60ch] border-l-2 border-phosphor pl-3 text-lead leading-6 italic text-bone [overflow-wrap:anywhere]">
-                    {session.note}
-                  </p>
-                  <p className="mt-0.5 pl-3.5 text-small text-dust">
-                    {session.datePrecision === 'datetime'
-                      ? `${longDay(session.startedAt.getTime(), now)}, after ${dur(session.durationSec ?? 0)}`
-                      : longDay(session.startedAt.getTime(), now)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-          {sessionNotes.length > SESSION_NOTES_SHOWN && (
-            <button type="button" onClick={onOpenNotes} className={cn(textLinkClass, 'mt-3')}>
-              See all {sessionNotes.length} session notes
-            </button>
-          )}
-          <LazyTalkGameEntry gameId={game.id} className="mt-5" />
+          </div>
         </section>
       </div>
 
-      {/* ── El playthrough y todo lo que pasó ── */}
-      <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-        <section aria-labelledby="your-playthrough" className="flex min-w-0 flex-col gap-5">
-          <SectionTitle id="your-playthrough">
-            {game.iterations.length > 1 ? 'Your playthroughs' : 'Your playthrough'}
-          </SectionTitle>
-          {/* §10.7: solo existe cuando dos PCs abrieron cada uno su playthrough. */}
-          <div className="empty:hidden">
-            <ConcurrentPlaythroughsNotice gameId={game.id} />
-          </div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,420px))] items-start gap-5">
-            {game.endless ? (
-              <EndlessBadge />
-            ) : (
-              selectedIteration && (
-                <PlaythroughPanel
-                  game={game}
-                  selectedIteration={selectedIteration}
-                  onSelectIteration={onSelectIteration}
-                />
-              )
-            )}
-            <InstalledOnPanel gameId={game.id} isEmulated={game.isEmulated} />
-          </div>
-        </section>
+      {/* ── Todo lo que pasó, la entrada a Talk y el Journey ── */}
+      <div className="mt-12 grid grid-cols-1 items-start gap-x-12 gap-y-10 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
         <section aria-labelledby="every-change" className="min-w-0">
           <SectionTitle id="every-change">History</SectionTitle>
           {history}
         </section>
+        <div className="flex min-w-0 flex-col gap-5 min-[1200px]:pt-11">
+          <LazyTalkGameEntry gameId={game.id} />
+          <SeeInJourneyLink gameId={game.id} />
+        </div>
       </div>
 
-      <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-8 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+      <div className="mt-12 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-8 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
         <WhatItIs game={game} owned />
         <WhatPeopleSay game={game} />
       </div>

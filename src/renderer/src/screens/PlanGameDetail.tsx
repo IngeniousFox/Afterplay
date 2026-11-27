@@ -108,6 +108,62 @@ const PlanGameDetailView = ({
     );
   };
 
+  // Las acciones del Plan: en la cabecera y, las que importan, en el panel.
+  const renderActions = (compact: boolean, withNotes: boolean): React.JSX.Element => {
+    const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
+    return (
+      <>
+        {/* La acción principal del Plan: se hunde y suelta el anillo ámbar. */}
+        <PressButton
+          burst="phosphor"
+          onClick={() => setPromoteOpen(true)}
+          className={cn(primaryButtonClass, size)}
+        >
+          Add to library
+          <ArrowRight size={compact ? 14 : 16} />
+        </PressButton>
+        {/* "Up next" (PLAN-TO-PLAY.md §2.2) también desde la ficha: el
+                estado del botón ES la respuesta a "¿está en Up next?", así que
+                va encendido (Tube, el color del Plan) mientras está fijado. */}
+        {/* Sin fijar, el botón ya dice «Pin to Up next»: el tooltip solo
+                hace falta cuando el rótulo es el estado («Up next»). */}
+        <Tip label={game.planPinnedAt ? 'Remove from Up next' : undefined}>
+          <button
+            type="button"
+            onClick={togglePinned}
+            disabled={setPinned.isPending}
+            aria-pressed={Boolean(game.planPinnedAt)}
+            className={cn(
+              secondaryButtonClass,
+              size,
+              game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
+              pressClass,
+            )}
+          >
+            {game.planPinnedAt ? (
+              <PinOff size={compact ? 14 : 16} />
+            ) : (
+              <Pin size={compact ? 14 : 16} />
+            )}
+            {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
+          </button>
+        </Tip>
+        {withNotes && (
+          <Tip label="Edit notes">
+            <button
+              type="button"
+              onClick={() => setEditNotesOpen(true)}
+              className={cn(secondaryButtonClass, size)}
+            >
+              <NotebookPen size={compact ? 14 : 16} />
+              Notes
+            </button>
+          </Tip>
+        )}
+      </>
+    );
+  };
+
   return (
     <DetailLayout
       game={game}
@@ -131,58 +187,7 @@ const PlanGameDetailView = ({
         />
       }
       meta={<DetailMeta game={game} />}
-      actions={(compact) => {
-        const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
-        return (
-          <>
-            {/* La acción principal del Plan: se hunde y suelta el anillo ámbar. */}
-            <PressButton
-              burst="phosphor"
-              onClick={() => setPromoteOpen(true)}
-              className={cn(primaryButtonClass, size)}
-            >
-              Add to library
-              <ArrowRight size={compact ? 14 : 16} />
-            </PressButton>
-            {/* "Up next" (PLAN-TO-PLAY.md §2.2) también desde la ficha: el
-                estado del botón ES la respuesta a "¿está en Up next?", así que
-                va encendido (Tube, el color del Plan) mientras está fijado. */}
-            {/* Sin fijar, el botón ya dice «Pin to Up next»: el tooltip solo
-                hace falta cuando el rótulo es el estado («Up next»). */}
-            <Tip label={game.planPinnedAt ? 'Remove from Up next' : undefined}>
-              <button
-                type="button"
-                onClick={togglePinned}
-                disabled={setPinned.isPending}
-                aria-pressed={Boolean(game.planPinnedAt)}
-                className={cn(
-                  secondaryButtonClass,
-                  size,
-                  game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
-                  pressClass,
-                )}
-              >
-                {game.planPinnedAt ? (
-                  <PinOff size={compact ? 14 : 16} />
-                ) : (
-                  <Pin size={compact ? 14 : 16} />
-                )}
-                {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
-              </button>
-            </Tip>
-            <Tip label="Edit notes">
-              <button
-                type="button"
-                onClick={() => setEditNotesOpen(true)}
-                className={cn(secondaryButtonClass, size)}
-              >
-                <NotebookPen size={compact ? 14 : 16} />
-                Notes
-              </button>
-            </Tip>
-          </>
-        );
-      }}
+      actions={(compact) => renderActions(compact, true)}
       utilities={
         <>
           <HeaderUtilityButton
@@ -239,6 +244,8 @@ const PlanGameDetailView = ({
           achievements={achievements?.entries}
           pace={pace}
           onEditNotes={() => setEditNotesOpen(true)}
+          onOpenAchievements={() => setTab('achievements')}
+          panelActions={renderActions(true, false)}
           history={
             <HistoryList
               stateHistory={game.stateHistory}

@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react';
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
 import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
 import { NotesSection } from '../NotesSection';
+import { usePlannedGames } from '../../../../hooks/games';
+import { HowLongToBeatCard } from '../HowLongToBeatCard';
 import { SectionTitle, WhatItIs, WhatPeopleSay } from './AboutSections';
+import { planFigures, upNextPlace } from './figures';
+import { PanelFigures, type FigureItem } from './PanelFigures';
 import { PlanForYouNote } from './ForYouNote';
 import { releaseOf } from './fromGame';
 import { Plot } from './Plot';
@@ -57,12 +61,17 @@ export const PlanOverview = ({
   pace,
   onEditNotes,
   history,
+  onOpenAchievements,
+  panelActions,
 }: {
   game: GameDetail;
   achievements: readonly AchievementEntry[] | undefined;
   pace: Pace;
   onEditNotes: () => void;
   history: React.ReactNode;
+  onOpenAchievements: () => void;
+  /** Las acciones que importan aquí (Add to library, Up next), también en el panel. */
+  panelActions: React.ReactNode;
 }): React.JSX.Element => {
   const [now] = useState(() => Date.now());
   const ready = useAfterFirstPaint();
@@ -112,30 +121,78 @@ export const PlanOverview = ({
   if (game.totalSpend > 0)
     rows.push({ key: 'spent', label: 'Already spent', value: `€${game.totalSpend.toFixed(2)}` });
 
+  const { data: plannedList } = usePlannedGames();
+  const place = upNextPlace(
+    (plannedList ?? []).map((entry) => ({
+      id: entry.id,
+      pinnedAt: entry.planPinnedAt ? entry.planPinnedAt.getTime() : null,
+    })),
+    game.id,
+  );
+  const toEarn =
+    achievements && achievements.length > 0
+      ? achievements.filter((entry) => entry.unlockedAt === null).length
+      : null;
+  const figures: FigureItem[] = planFigures({
+    now,
+    main,
+    yours: release.unreleased ? null : yours,
+    plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
+    achievementsToEarn: toEarn,
+    spent: game.totalSpend,
+    place,
+  }).map((figure) => ({
+    key: figure.key,
+    label: figure.label,
+    value: figure.value,
+    format: figure.format,
+    accent: figure.key === 'pace',
+    still: figure.key === 'waiting' || figure.key === 'place',
+    action:
+      figure.goes === 'achievements'
+        ? { tip: 'Open its achievements', onPress: onOpenAchievements }
+        : figure.goes === 'spend'
+          ? { spendGameId: game.id }
+          : undefined,
+  }));
+  // Las frases quedan de comentario: lo que las cifras no dicen.
+  const commentary = rows.filter((row) => ['pace', 'next', 'plan'].includes(row.key));
+
   return (
     <div className="flex flex-col">
-      <div className="mt-4.5 grid grid-cols-1 items-start gap-x-14 gap-y-7 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] min-[1200px]:items-end">
+      <div className="mt-3 grid grid-cols-1 items-start gap-x-12 gap-y-8 min-[1360px]:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         <div className="min-w-0 overflow-x-auto pb-1">
           <PlanPlotSection game={game} ratio={pace.ratio} />
         </div>
-        <Says headline={big} second={second} rows={rows}>
-          <PlanForYouNote gameId={game.id} />
-          <LazyTalkGameEntry gameId={game.id} className="mt-5" />
-        </Says>
+        <div data-working-panel className="flex min-w-0 flex-col gap-5">
+          <Says headline={big} second={second} rows={commentary}>
+            <div className="mt-5 flex flex-wrap gap-2">{panelActions}</div>
+          </Says>
+          <PanelFigures items={figures} />
+          <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-5">
+              <section aria-labelledby="your-notes" className="min-w-0">
+                <h3 id="your-notes" className="mb-2 text-small font-semibold text-dust">
+                  Your notes
+                </h3>
+                <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
+              </section>
+              <PlanForYouNote gameId={game.id} />
+              <LazyTalkGameEntry gameId={game.id} />
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-        <section aria-labelledby="your-notes" className="min-w-0">
-          <SectionTitle id="your-notes">Your notes</SectionTitle>
-          <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
-        </section>
-        <section aria-labelledby="every-change" className="min-w-0">
-          <SectionTitle id="every-change">History</SectionTitle>
-          {history}
-        </section>
-      </div>
+      <section aria-labelledby="every-change" className="mt-12 min-w-0">
+        <SectionTitle id="every-change">History</SectionTitle>
+        {history}
+      </section>
 
-      <div className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-8 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+      <div className="mt-12 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-8 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
         <WhatItIs game={game} owned={false} />
         <WhatPeopleSay game={game} />
       </div>

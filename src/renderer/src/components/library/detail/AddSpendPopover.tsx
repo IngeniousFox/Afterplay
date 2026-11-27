@@ -16,6 +16,9 @@ type AddSpendPopoverProps = {
   gameId: GameId;
   // La clase del botón que lo abre: la cabecera lo pinta a dos tamaños.
   triggerClassName: string;
+  // Otro disparador (la cifra «Spent» del Overview); su nombre accesible sigue
+  // siendo «Add spend».
+  trigger?: React.ReactNode;
 };
 
 const TYPE_OPTIONS: { value: SpendEvent['type']; label: string }[] = [
@@ -29,6 +32,7 @@ const TYPE_OPTIONS: { value: SpendEvent['type']; label: string }[] = [
 export const AddSpendPopover = ({
   gameId,
   triggerClassName,
+  trigger,
 }: AddSpendPopoverProps): React.JSX.Element => {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<SpendEvent['type']>('purchase');
@@ -71,8 +75,12 @@ export const AddSpendPopover = ({
       }}
     >
       <PopoverTrigger className={triggerClassName}>
-        <Plus size={16} />
-        Add spend
+        {trigger ?? (
+          <>
+            <Plus size={16} />
+            Add spend
+          </>
+        )}
       </PopoverTrigger>
       <PopoverContent className={`w-80 ${floatingPanelClass} p-4`}>
         <div className="flex flex-col gap-3.5">
