@@ -6,6 +6,7 @@ import { mark } from '../bootstrap/startupClock';
 import icon from '../lib/appIcon';
 import { registerContextMenu } from '../lib/contextMenu';
 import { isDevProfile, withDevProfileSuffix } from '../lib/devProfileRules';
+import { isOpenableExternally, schemeOf } from '../lib/externalUrl';
 import { wasOpenedHiddenAtLogin } from '../lib/loginItem';
 import { getSavedWindowOptions, trackWindowState } from '../lib/windowState';
 import { isAppQuitting } from '../lifecycle/quit';
@@ -332,8 +333,14 @@ export function createWindow(): void {
     }
   });
 
+  // Solo páginas web al navegador del sistema (ver lib/externalUrl.ts); lo
+  // demás se descarta en silencio. Nunca se abre otra ventana de Electron.
   window.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url);
+    if (isOpenableExternally(details.url)) {
+      void shell.openExternal(details.url);
+    } else {
+      console.warn(`[window-open] enlace rechazado (${schemeOf(details.url)})`);
+    }
     return { action: 'deny' };
   });
 
