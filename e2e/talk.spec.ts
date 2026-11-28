@@ -5,6 +5,9 @@ import { dayPhrase } from '../src/renderer/src/components/talk/desk';
 import {
   KILN_FINISHED_DAYS,
   LANTERN_LAST_PLAYED_DAYS,
+  OLD_TALK_TITLE,
+  OUTSIDE_TITLE,
+  OUTSIDE_TURNS,
   RHYTHM_SCRIPTS,
   RICH_TURN,
   TALK_TURN,
@@ -145,11 +148,12 @@ test.describe('una conversación', () => {
       const answer = (await window.locator('[data-answer]').last().boundingBox())!;
       const composer = (await window.locator('form:has(#talk-composer)').boundingBox())!;
       // La misma columna: el mensaje se alinea a su borde derecho, la
-      // respuesta al izquierdo, y la columna no pasa de una medida cómoda.
+      // respuesta al izquierdo, y la columna no pasa de una medida cómoda
+      // (880 px; 960 en ventanas de 2000 px o más).
       expect(Math.abs(answer.x - composer.x)).toBeLessThan(2);
       expect(Math.abs(answer.width - composer.width)).toBeLessThan(2);
       expect(Math.abs(bubble.x + bubble.width - (composer.x + composer.width))).toBeLessThan(24);
-      expect(composer.width).toBeLessThanOrEqual(800);
+      expect(composer.width).toBeLessThanOrEqual(width >= 2000 ? 960 : 880);
     }
     // La caja crece con lo escrito y luego se desplaza.
     const box = window.getByRole('textbox', { name: 'Say something' });
@@ -320,16 +324,24 @@ test.describe('la web', () => {
     );
     await expect(answer.getByText(/Both are fan sites/)).toBeVisible();
 
-    // Bajo la respuesta, las páginas, como enlaces que se abren fuera.
-    const sources = answer.locator('[data-web-sources]');
-    await expect(sources).toContainText('From the web:');
-    const links = sources.locator('a[data-web-source]');
-    await expect(links).toHaveCount(2);
-    await expect(links.nth(0)).toHaveText('Invented Harbor: how long to beat');
-    await expect(links.nth(0)).toHaveAttribute('href', 'https://www.example.com/invented-harbor');
-    await expect(links.nth(0)).toHaveAttribute('target', '_blank');
-    await expect(links.nth(1)).toHaveAttribute('href', 'https://example.org/harbor-expansion');
-    await expect(sources).toContainText('(example.com)');
+    // Bajo la respuesta, un chip callado; las páginas, en la arena, como
+    // enlaces que se abren fuera (el sitio delante y el título).
+    const chip = answer.locator('[data-pages-chip]');
+    await expect(chip).toHaveText('2 pages read, listed on the sand');
+    const rows = window.locator('[data-sand-group="pages"] a[data-sand-page]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveText(/^example\.com\s*Invented Harbor: how long to beat$/);
+    await expect(rows.nth(0)).toHaveAttribute('href', 'https://www.example.com/invented-harbor');
+    await expect(rows.nth(0)).toHaveAttribute('target', '_blank');
+    await expect(rows.nth(1)).toHaveAttribute('href', 'https://example.org/harbor-expansion');
+    await expect(window.locator('[data-sand-group="pages"]')).toContainText('Pages it read2');
+    // El chip las trae a la vista y marca un momento las de esta respuesta.
+    await chip.click();
+    await expect(rows.and(window.locator('[data-marked]'))).toHaveCount(2);
+    await expect(rows.first()).toBeInViewport();
+    await expect(window.locator('a[data-sand-page][data-marked]')).toHaveCount(0, {
+      timeout: 4_000,
+    });
     // Ni nombres de herramientas ni nada crudo.
     await expect(answer).not.toContainText('web_search');
     await expect(answer).not.toContainText('{');
@@ -337,7 +349,8 @@ test.describe('la web', () => {
     // Guardada: al volver a la charla sigue igual.
     await window.reload();
     const saved = window.locator('[data-answer]').last();
-    await expect(saved.locator('[data-web-sources] a[data-web-source]')).toHaveCount(2);
+    await expect(saved.locator('[data-pages-chip]')).toHaveText('2 pages read, listed on the sand');
+    await expect(window.locator('a[data-sand-page]')).toHaveCount(2);
     await expect(saved.locator('[data-looked-at]')).toContainText('read example.org');
     if (shotsDir) {
       await saved.scrollIntoViewIfNeeded();
@@ -377,7 +390,8 @@ test.describe('la web', () => {
     await expect(answer.locator('[data-looked-at]')).toHaveText(
       'Searched the library and the Plan for "harbor".',
     );
-    await expect(answer.locator('[data-web-sources]')).toHaveCount(0);
+    await expect(answer.locator('[data-pages-chip]')).toHaveCount(0);
+    await expect(window.locator('[data-sand-group="pages"]')).toHaveCount(0);
   });
 });
 
@@ -1042,15 +1056,22 @@ test.describe('el escritorio: la apertura', () => {
     await expect(composer(window)).toHaveValue('Will I like Invented Harbor?');
     await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
 
-    // Al mandar, la charla es de ese juego: su caja, de pie en la arena a la derecha.
+    // Al mandar, la charla es de ese juego: la primera fila de la arena, a la
+    // derecha, marcada como el juego de la charla; las cajas del corro se van.
     await composer(window).press('Enter');
     await answered(window);
     const harbor = window
-      .locator('[data-camp]')
+      .locator('[data-sand]')
       .getByRole('link', { name: 'Open Invented Harbor' });
     await expect(harbor).toBeVisible();
+    await expect(harbor).toHaveAttribute('href', /#\/plan\//);
+    const first = window.locator('[data-sand-game]').first();
+    await expect(first).toContainText('What this talk is about');
+    await expect(first.locator('[data-sand-line]')).toHaveText(
+      'On your Plan. About 11h for the main story.',
+    );
     await expect(window.locator('[data-starter]')).toHaveCount(0);
-    // A la derecha de la charla, en la columna de las cajas.
+    await expect(window.locator('[data-camp-box]')).toHaveCount(0);
     const form = (await window.locator('form:has(#talk-composer)').boundingBox())!;
     const harborBox = (await harbor.boundingBox())!;
     expect(harborBox.x).toBeGreaterThan(form.x + form.width);
@@ -1098,11 +1119,24 @@ test.describe('el escritorio: una respuesta', () => {
       'On the water since tonight. It reaches the city if it was right.',
     );
 
-    // En la arena, a la derecha: las que miró (seis como mucho).
-    const camp = window.locator('[data-camp]');
-    const inCamp = await camp.locator('[data-camp-looked]').count();
-    expect(inCamp).toBeGreaterThan(0);
-    expect(inCamp).toBeLessThanOrEqual(6);
+    // En la arena, a la derecha: las que miró, una fila cada una (seis a la
+    // vista y un botón con el resto), con su estado en cifras.
+    const rows = window.locator('[data-sand-game]');
+    await expect(rows).toHaveCount(6);
+    const showAll = window.locator('[data-sand-group="games"]').getByRole('button', {
+      name: /^Show all \d+$/,
+    });
+    await expect(showAll).toBeVisible();
+    const total = Number((await showAll.textContent())!.replace(/\D/g, ''));
+    expect(total).toBeGreaterThan(6);
+    await showAll.click();
+    await expect(rows).toHaveCount(total);
+    await expect(
+      window
+        .locator('[data-sand-game]')
+        .filter({ hasText: 'Invented Kiln' })
+        .locator('[data-sand-line]'),
+    ).toHaveText(/^Beaten, 12h\./);
 
     // Guardada: la misma fila, quieta.
     await newTalk(window);
@@ -1112,7 +1146,7 @@ test.describe('el escritorio: una respuesta', () => {
     const saved = window.locator('[data-answer]').last();
     await expect(saved.locator('[data-looked-game]')).toHaveCount(6);
     await expect(saved.locator('[data-verdict] [data-lantern-game]')).toHaveCount(1);
-    await expect(camp.locator('[data-camp-looked]')).toHaveCount(inCamp);
+    await expect(window.locator('[data-sand-game]')).toHaveCount(6);
   });
 
   test('un farolillo sin juego sigue compuesto; la nota nueva sube al cielo al acabar', async ({
@@ -1153,6 +1187,174 @@ test.describe('el escritorio: una respuesta', () => {
       `#/talk/notebook#note-${id}`,
     );
     await expect(window.locator(`[data-star="${id}"]`)).toBeVisible();
+  });
+});
+
+test.describe('la arena: lo que trae la charla', () => {
+  /** Los tres turnos de la charla sobre un juego que no tienes. */
+  const outsideTalk = async (page: Page): Promise<void> => {
+    await nav(page).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(page, 'Is Invented Meridian worth a try?');
+    await answered(page);
+    await say(page, 'Is it like anything I finished?');
+    await answered(page);
+    await say(page, 'And with the expansions?');
+    await answered(page);
+  };
+
+  test('un juego que no tienes: su caja, las páginas, lo guardado y los pasos', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: OUTSIDE_TURNS } }),
+    );
+    await resizeTo(app, window, 1680, 1000);
+    // El buscador del alta, sin red: el catálogo contesta lo que dice el test.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('igdb:search');
+      ipcMain.handle('igdb:search', () => []);
+      ipcMain.removeHandler('igdb:searchSteam');
+      ipcMain.handle('igdb:searchSteam', () => []);
+    });
+    await outsideTalk(window);
+    const sand = window.locator('[data-sand]');
+    await expect(sand.getByRole('heading', { name: 'On the sand' })).toBeVisible();
+
+    // 1. La caja en contorno del juego que no tienes.
+    const outside = sand.locator('[data-sand-outside]');
+    await expect(outside).toContainText(OUTSIDE_TITLE);
+    await expect(outside).toContainText('Not in your library or your Plan.');
+    // 2. Lo que miró de tu biblioteca, con cifras.
+    await expect(sand.locator('[data-sand-game]')).toHaveCount(1);
+    await expect(sand.locator('[data-sand-game] [data-sand-line]')).toHaveText(
+      /^Beaten, 12h\. Last played /,
+    );
+    // 3. Las páginas: una por dirección (una se leyó dos veces), lo más nuevo
+    // primero, el sitio delante y el camino si el título solo dice el sitio.
+    const pages = sand.locator('a[data-sand-page]');
+    await expect(pages).toHaveCount(5);
+    await expect(pages.nth(0)).toHaveText(/^forum\.example\.net/);
+    await expect(pages.nth(1)).toHaveText(
+      /^lengthguide\.example\s*How long is Invented Meridian\?/,
+    );
+    await expect(pages.nth(2)).toHaveText(
+      /^wiki\.example\.com\s*Expansions \| Invented Meridian Wiki$/,
+    );
+    await expect(pages.nth(4)).toHaveText(/^pressroom\.example\s*\/meridian\/launch-notes$/);
+    // 4. Lo que guardó: la nota y el pronóstico, cada uno a su sitio.
+    const kept = sand.locator('[data-sand-group="kept"]');
+    await expect(kept.locator('[data-sand-kept="note"]')).toContainText(
+      'Takes a little longer than the main story says.',
+    );
+    await expect(kept.locator('[data-sand-kept="note"]')).toHaveAttribute(
+      'href',
+      /#\/talk\/notebook#note-/,
+    );
+    await expect(kept.locator('[data-sand-kept="call"]')).toContainText(
+      'You will finish the base game and stop before the last expansion.',
+    );
+    await expect(kept.locator('[data-sand-kept="call"]')).toHaveAttribute(
+      'href',
+      '#/talk/notebook#water',
+    );
+    // 5. Tus pasos: saltar a una pregunta la trae y la enciende un momento.
+    const steps = sand.locator('[data-sand-step]');
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(0)).toContainText('Is Invented Meridian worth a try?');
+    await steps.nth(0).click();
+    const question = window.locator('[data-user-bubble]').first();
+    await expect(question).toBeInViewport();
+    await expect(question).toHaveAttribute('data-lit', 'true');
+
+    // El chip de la segunda respuesta marca las suyas.
+    await window.locator('[data-answer]').nth(1).locator('[data-pages-chip]').click();
+    await expect(sand.locator('a[data-sand-page][data-marked]')).toHaveCount(3);
+
+    // Add to Plan: el alta del Plan, con su nombre ya buscado; cerrarla deja la charla.
+    await outside.getByRole('button', { name: 'Add to Plan' }).click();
+    const dialog = window.getByRole('dialog');
+    await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue(OUTSIDE_TITLE);
+    await window.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(outside).toBeVisible();
+  });
+
+  test('una caja de una charla vieja cuyo juego ya está en el Plan es una fila más', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(talkOptions({ oldTalk: true }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await list(window).getByRole('link', { name: OLD_TALK_TITLE }).click();
+    const sand = window.locator('[data-sand]');
+    await expect(sand.locator('[data-sand-game]')).toHaveCount(1);
+    await expect(sand.locator('[data-sand-game]')).toContainText('Invented Harbor');
+    await expect(sand.locator('[data-sand-line]')).toHaveText(
+      'On your Plan. About 11h for the main story.',
+    );
+    await expect(sand.locator('[data-sand-outside]')).toHaveCount(0);
+    // Una sola pregunta: sin pasos.
+    await expect(sand.locator('[data-sand-group="steps"]')).toHaveCount(0);
+  });
+
+  test('sin nada traído, la charla va sola en medio; con tres preguntas salen los pasos', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ script: { turns: [[{ text: 'Just talking.' }]] } }),
+    );
+    await resizeTo(app, window, 1440, 900);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Hello there');
+    await answered(window);
+    await say(window, 'Still here?');
+    await answered(window);
+    await expect(window.locator('[data-sand]')).toHaveCount(0);
+    // En medio del sitio a la derecha de la lista.
+    const main = (await window.locator('[data-talk-column]').locator('..').boundingBox())!;
+    const column = (await window.locator('[data-talk-column]').boundingBox())!;
+    const left = column.x - main.x;
+    const right = main.x + main.width - (column.x + column.width);
+    expect(Math.abs(left - right)).toBeLessThan(4);
+    // La tercera pregunta trae la arena (solo los pasos), y ya se queda.
+    await say(window, 'One more thing');
+    await answered(window);
+    const sand = window.locator('[data-sand]');
+    await expect(sand.locator('[data-sand-step]')).toHaveCount(3);
+    await expect(sand.locator('[data-sand-group="pages"]')).toHaveCount(0);
+  });
+
+  test('el grupo va centrado a 2560 px; por debajo de 1100, la arena es un cajón', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: OUTSIDE_TURNS } }),
+    );
+    await resizeTo(app, window, 1680, 1000);
+    await outsideTalk(window);
+    await resizeTo(app, window, 2560, 1300);
+    const main = (await window.locator('[data-talk-column]').locator('..').boundingBox())!;
+    const column = (await window.locator('[data-talk-column]').boundingBox())!;
+    const sandBox = (await window.locator('[data-sand]').boundingBox())!;
+    const left = column.x - main.x;
+    const right = main.x + main.width - (sandBox.x + sandBox.width);
+    expect(Math.abs(left - right)).toBeLessThan(4);
+    expect(sandBox.x).toBeGreaterThan(column.x + column.width);
+    expect(sandBox.width).toBeLessThanOrEqual(440);
+
+    await resizeTo(app, window, 1040, 800);
+    const sand = window.locator('[data-sand]');
+    await expect(sand).toBeHidden();
+    const button = window.getByRole('button', { name: 'On the sand, 9' });
+    await button.click();
+    await expect(sand).toBeVisible();
+    await expect(sand.getByRole('heading', { name: 'On the sand' })).toBeFocused();
+    await window.keyboard.press('Escape');
+    await expect(sand).toBeHidden();
+    await expect(button).toBeFocused();
+    // El chip abre el cajón en las páginas.
+    await window.locator('[data-answer]').nth(1).locator('[data-pages-chip]').click();
+    await expect(sand).toBeVisible();
+    await expect(sand.locator('a[data-sand-page]').first()).toBeInViewport();
   });
 });
 

@@ -1,5 +1,7 @@
 import {
   addNote,
+  appendMessage,
+  createConversation,
   listNotes,
   recordCall,
   resolveCall,
@@ -265,6 +267,91 @@ export const WEB_TURN = [
   },
 ];
 
+/** El juego de fuera del que trata una charla: no está ni en la biblioteca ni en el Plan. */
+export const OUTSIDE_TITLE = 'Invented Meridian';
+
+/**
+ * Una charla sobre un juego que el jugador no tiene, en tres turnos: lo busca
+ * en Afterplay y no está, lo nombra (`name_game`), lee páginas inventadas en
+ * dominios de ejemplo (una se repite entre turnos), deja una nota y un
+ * pronóstico y, la tercera vez, solo habla. Lo de «On the sand».
+ */
+export const OUTSIDE_TURNS = [
+  [
+    { model: 'claude-opus-5-5' },
+    { tool: 'search_library', input: { query: 'meridian' } },
+    { tool: 'name_game', input: { title: OUTSIDE_TITLE } },
+    {
+      webSearch: 'Invented Meridian how long to beat',
+      results: [
+        {
+          title: 'How long is Invented Meridian? Every chapter timed',
+          url: 'https://www.lengthguide.example/invented-meridian',
+        },
+        {
+          title: 'Invented Meridian review: a slow tide worth waiting for',
+          url: 'https://reviews.example.org/invented-meridian',
+        },
+        { title: 'pressroom.example', url: 'https://pressroom.example/meridian/launch-notes' },
+      ],
+    },
+    {
+      text: 'It is not in your library or your Plan. The guides put the story at about 20 hours, and the reviews say the second half is slower. Your short-evening habit fits its chapters well.',
+      chunk: 20,
+      every: 15,
+    },
+  ],
+  [
+    { tool: 'search_library', input: { query: 'kiln' } },
+    {
+      webSearch: 'Invented Meridian DLC',
+      results: [
+        {
+          title: 'Invented Meridian: the two expansions, in order',
+          url: 'https://forum.example.net/t/meridian-expansions-in-order',
+        },
+        {
+          title: 'How long is Invented Meridian? Every chapter timed',
+          url: 'https://www.lengthguide.example/invented-meridian',
+        },
+      ],
+    },
+    {
+      webFetch: 'https://wiki.example.com/Invented_Meridian/Expansions',
+      title: 'Expansions | Invented Meridian Wiki',
+    },
+    {
+      tool: 'add_note',
+      input: {
+        section: 'pulls_you_in',
+        text: 'Takes a little longer than the main story says.',
+        origin: 'talk',
+      },
+    },
+    {
+      tool: 'record_call',
+      input: {
+        title: OUTSIDE_TITLE,
+        stance: 'will_like',
+        statement: 'You will finish the base game and stop before the last expansion.',
+      },
+    },
+    {
+      text: 'Two expansions, both out. Like Invented Kiln, it ends each chapter at a good stopping place. I noted that you usually take a little longer than the main story says.',
+      chunk: 20,
+      every: 15,
+    },
+  ],
+  [{ text: 'About 30 hours with both expansions, then.', chunk: 20, every: 15 }],
+];
+
+/**
+ * Una charla de antes (sembrada): nombró como «de fuera» un juego que luego se
+ * añadió al Plan (Invented Harbor, con otras mayúsculas). Su caja ya no se
+ * ofrece: es una fila más.
+ */
+export const OLD_TALK_TITLE = 'Is Invented Harbor any good?';
+
 /**
  * Una respuesta «rica» (fase 4): mira más de seis juegos (la fila de
  * carátulas acaba en «+N»), apunta un pronóstico sobre un juego de la
@@ -414,6 +501,8 @@ export const talkOptions = (options: {
    * llegaron a la ciudad o se quedaron en el agua.
    */
   sky?: boolean;
+  /** Una charla de antes que nombró como «de fuera» un juego que ya está en el Plan. */
+  oldTalk?: boolean;
 }): SandboxOptions => {
   // El guion puede nombrar un juego por su título («{{game:Invented Lantern}}»):
   // los ids solo existen tras sembrar, así que se ponen entonces (el fichero se
@@ -449,6 +538,7 @@ export const talkOptions = (options: {
       }
       seedNotebookFor(options.seedNotebook || options.sky)?.(ctx, gameIds);
       if (options.sky) seedSky(ctx, gameIds);
+      if (options.oldTalk) seedOldTalk(ctx);
       // Ya sembrado todo: los juegos y las notas que nombra el guion, por su id.
       const notes = listNotes(ctx);
       files['talk-e2e.json'] = files['talk-e2e.json']
@@ -459,6 +549,24 @@ export const talkOptions = (options: {
         );
     },
   };
+};
+
+const seedOldTalk = (ctx: SeedContext): void => {
+  const at = (days: number): SeedContext => ({ ...ctx, now: () => daysAgo(days) });
+  const talk = createConversation(at(5), { title: OLD_TALK_TITLE, engine: 'api-key' });
+  appendMessage(at(5), talk.id, { role: 'user', text: OLD_TALK_TITLE });
+  appendMessage(at(5), talk.id, {
+    role: 'assistant',
+    text: 'It is not in Afterplay yet. People say it is short and kind.',
+    toolsUsed: [
+      { tool: 'search_library', summary: 'Searched the library and the Plan for "harbor"' },
+      {
+        tool: 'name_game',
+        summary: "Noted invented HARBOR as a game you don't have",
+        outside: { title: 'invented HARBOR' },
+      },
+    ],
+  });
 };
 
 /** Los días sin mirar de la nota que ya pregunta «Still true?» (más de 30). */
