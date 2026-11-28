@@ -160,3 +160,63 @@ describe('orden, repetidos y tope', () => {
     assert.deepEqual(gamesOfTool('taste_facts', { facts: [] }), []);
   });
 });
+
+// QUÉ BLINDA: `name_game` dice de qué juego fuera de Afterplay trata la charla
+// (para su caja con «Add to Plan») sin tocar nada; si el título resulta estar
+// en la biblioteca o el Plan (plegado como la búsqueda de títulos), cuenta
+// como un juego mirado. Títulos inventados.
+describe('name_game', () => {
+  it('un juego que no está: outside, con su título, en lo guardado y en el evento', () => {
+    seedGame(fx.ctx, { title: 'Quiet Harbour Lights', addedAt: ago(10) });
+    const before = runCompanionTool(fx.ctx, 'search_library', {});
+    const { events, recorder } = run('name_game', { title: '  Saltmarsh Engine  ' });
+    const [entry] = recorder.toolsUsed;
+    assert.deepEqual(entry?.outside, { title: 'Saltmarsh Engine' });
+    assert.equal(entry?.summary, "Noted Saltmarsh Engine as a game you don't have");
+    assert.equal(entry?.games, undefined);
+    const tool = events.find((e) => e.type === 'tool');
+    assert.deepEqual(tool?.type === 'tool' ? tool.outside : null, { title: 'Saltmarsh Engine' });
+    // No añade nada: la biblioteca y el Plan siguen igual.
+    assert.equal(runCompanionTool(fx.ctx, 'search_library', {}).text, before.text);
+  });
+
+  it('un título que sí está (biblioteca o Plan, sin mayúsculas ni puntuación): in_afterplay y mirado', () => {
+    const owned = seedGame(fx.ctx, { title: "Keeper's Lantern: Part Two", addedAt: ago(10) });
+    const planned = seedGame(fx.ctx, { title: 'Glass Orchard', planned: true });
+    const library = runCompanionTool(fx.ctx, 'name_game', { title: 'keepers lantern part two' });
+    assert.ok(library.ok);
+    assert.deepEqual(library.output, {
+      status: 'in_afterplay',
+      id: owned,
+      title: "Keeper's Lantern: Part Two",
+      where: 'library',
+    });
+    const { recorder } = run('name_game', { title: 'GLASS ORCHARD' });
+    assert.deepEqual(recorder.toolsUsed[0]?.games, [{ id: planned, title: 'Glass Orchard' }]);
+    assert.equal(recorder.toolsUsed[0]?.outside, undefined);
+    assert.equal(recorder.toolsUsed[0]?.summary, 'Looked at Glass Orchard');
+  });
+
+  it('solo casa el título entero, y la entrada es estricta y acotada', () => {
+    seedGame(fx.ctx, { title: 'Glass Orchard Deluxe', addedAt: ago(10) });
+    const partial = runCompanionTool(fx.ctx, 'name_game', { title: 'Glass Orchard' });
+    assert.ok(partial.ok);
+    assert.equal((partial.output as { status: string }).status, 'outside');
+    for (const input of [{ title: '' }, { title: '   ' }, { title: 'x'.repeat(121) }, {}]) {
+      const outcome = runCompanionTool(fx.ctx, 'name_game', input);
+      assert.equal(outcome.ok ? null : outcome.error.code, 'invalid_input', JSON.stringify(input));
+    }
+    const extra = runCompanionTool(fx.ctx, 'name_game', { title: 'A', gameId: 'b' });
+    assert.equal(extra.ok ? null : extra.error.code, 'invalid_input');
+  });
+
+  it('un fallo no deja caja', () => {
+    const recorder = new TurnRecorder(() => undefined);
+    recorder.record(`${MCP_TOOL_PREFIX}name_game`, { title: 'Saltmarsh Engine' }, false, null);
+    assert.equal(recorder.toolsUsed[0]?.outside, undefined);
+    assert.equal(
+      recorder.toolsUsed[0]?.summary,
+      "Noted Saltmarsh Engine as a game you don't have (failed)",
+    );
+  });
+});

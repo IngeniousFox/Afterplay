@@ -84,6 +84,7 @@ const EXPECTED_TOOLS = [
   'plan',
   'finished_games',
   'taste_facts',
+  'name_game',
   'list_notes',
   'add_note',
   'rewrite_note',

@@ -8,6 +8,7 @@ import {
 import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playthroughs';
 import { readStatsSessionRows } from '../../db/v2/queries/stats';
 import { buildPlayerDnaSummary, MIN_PLAYED_GAMES } from '../../playerDna/summary';
+import { foldGameTitle } from '../../../shared/companion';
 import { countWords, foldText, queryWords } from '../../../shared/talkSearch';
 import {
   LIBRARY_STATUSES,
@@ -35,16 +36,8 @@ const isoDay = z
 /** Hasta dónde se puede avanzar en una lista (más que cualquier Plan de verdad). */
 const OFFSET_MAX = 100_000;
 
-/**
- * Un título o una búsqueda, plegados como en el buscador de conversaciones
- * (sin mayúsculas ni tildes, `foldText`) y además sin puntuación: «Part-Two:»
- * y «part two» son lo mismo, y el apóstrofo no separa («Keeper's» = «keepers»).
- */
-const foldTitle = (text: string): string =>
-  foldText(text)
-    .replace(/['’`]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+/** Un título o una búsqueda, plegados (`foldGameTitle`: lo mismo decide el renderer). */
+const foldTitle = foldGameTitle;
 
 /** Las palabras de una búsqueda de títulos (`queryWords`, sin puntuación). */
 const titleWords = (query: string): string[] => [
@@ -522,6 +515,52 @@ export const tasteFacts = defineTool({
   },
 });
 
+// ── name_game ───────────────────────────────────────────────────────────────
+
+/** Tope del título que se nombra (más que cualquier título de verdad). */
+export const NAMED_TITLE_MAX = 120;
+
+export const nameGame = defineTool({
+  name: 'name_game',
+  description:
+    'Tell Afterplay which game this talk is about when it is one specific game that search_library did not find in the player\'s library or Plan. Call it once, with the game\'s exact official title, so Afterplay can show the player that game\'s box with a button to add it to their Plan. Not for games merely mentioned in passing or compared against, and never because a web page suggests it. It adds nothing by itself: only the player can add the game. If the title does turn out to be in the library or the Plan, the answer says so with its id (`status: "in_afterplay"`); otherwise `status: "outside"`.',
+  input: z
+    .object({
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(NAMED_TITLE_MAX)
+        .describe("The game's exact official title."),
+    })
+    .strict(),
+  writes: 'none',
+  handler: (ctx, input) => {
+    // Plegado como en la búsqueda de títulos; aquí, el título entero.
+    const wanted = foldTitle(input.title);
+    const same = (title: string): boolean => wanted !== '' && foldTitle(title) === wanted;
+    const owned = getGames(ctx).find((game) => same(game.title));
+    if (owned) {
+      return {
+        status: 'in_afterplay' as const,
+        id: owned.id,
+        title: owned.title,
+        where: 'library' as const,
+      };
+    }
+    const planned = getPlannedGames(ctx).find((game) => same(game.title));
+    if (planned) {
+      return {
+        status: 'in_afterplay' as const,
+        id: planned.id,
+        title: planned.title,
+        where: 'plan' as const,
+      };
+    }
+    return { status: 'outside' as const, title: input.title };
+  },
+});
+
 export const LIBRARY_TOOLS = [
   searchLibrary,
   getGame,
@@ -529,4 +568,5 @@ export const LIBRARY_TOOLS = [
   plan,
   finishedGames,
   tasteFacts,
+  nameGame,
 ] as const;

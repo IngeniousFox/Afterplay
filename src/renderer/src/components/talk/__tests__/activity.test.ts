@@ -13,6 +13,15 @@ describe('lo que hace mientras piensa', () => {
   it('una sola frase: el paso en curso, en presente', () => {
     assert.equal(presentTense('Looked at Invented Kiln'), 'Looking at Invented Kiln');
     assert.equal(presentTense('Something else'), 'Something else');
+    // name_game: el juego que no tienes, también en presente mientras lo apunta.
+    assert.equal(
+      activityPhrase({
+        engine: 'api-key',
+        modelKnown: true,
+        lastTool: "Noted Invented Meridian as a game you don't have",
+      }),
+      "Noting Invented Meridian as a game you don't have…",
+    );
     const base = { engine: 'api-key', modelKnown: true } as const;
     assert.equal(
       activityPhrase({ ...base, lastTool: 'Searched the library (on hold)' }),

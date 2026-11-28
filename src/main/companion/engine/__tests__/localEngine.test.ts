@@ -260,7 +260,7 @@ describe('motor local: argumentos', () => {
     assert.ok(!joined.includes(homedir()), 'ninguna ruta del usuario');
     assert.doesNotMatch(joined, /api[-_]?key|token|oauth|\.claude|credential|bypass|dangerously/i);
     assert.ok(ALLOWED_TOOLS.every((tool) => tool.startsWith('mcp__afterplay__')));
-    assert.equal(ALLOWED_TOOLS.length, 14);
+    assert.equal(ALLOWED_TOOLS.length, 15);
     assert.deepEqual(
       buildClaudeArgs({
         mcpConfigPath: 'm',

@@ -4,28 +4,19 @@ import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
 import type { OpeningBox } from '../desk';
 import { GameBox } from '../GameBox';
-import {
-  boxHeight,
-  captionWidth,
-  lookedSlots,
-  LOOKED_IN_CAMP,
-  ringSlots,
-  subjectSlot,
-  type BoxSlot,
-  type CampPlace,
-} from './campLayout';
+import { boxHeight, captionWidth, ringSlots, type BoxSlot, type CampPlace } from './campLayout';
 import { Lantern } from './Lantern';
 
 // LAS CAJAS EN LA ARENA (Talk «la orilla»). En la apertura, el arco: hasta
 // cuatro cajas de pie bajo la caja de escribir, con su pregunta y un dato
 // callado debajo (que no gira con la caja); a la luz de la luna, un poco
 // apagadas y frías; al pasar o con el foco, una se endereza, se levanta y coge
-// su color. Coger una NO manda: da un paso adelante. En una charla, abajo a la
-// derecha, un grupo suelto: la caja del juego de la charla, más grande, y las
-// que miró la última respuesta, traídas una a una mientras trabaja. Todas con
-// la luz fría de arriba a la izquierda y una sombra de contacto blanda en la
-// arena. Sin juego ni nada mirado, solo arena. Todo en px de pantalla desde el
-// origen del grupo (campLayout.ts).
+// su color. Coger una NO manda: da un paso adelante. Llegando desde un juego,
+// su caja sola, ya elegida. Al empezar la charla las cajas se van, un momento,
+// hundiéndose en la arena: lo que mira la charla va en «On the sand», a la
+// derecha. Todas con la luz fría de arriba a la izquierda y una sombra de
+// contacto blanda. Todo en px de pantalla desde el origen del grupo
+// (campLayout.ts).
 
 /** El viaje de las cajas: un solo movimiento. */
 const travel =
@@ -54,11 +45,11 @@ type RingBox = Extract<OpeningBox, { kind: 'game' }>;
 
 type CampBox =
   | { kind: 'ring'; box: RingBox; slot: BoxSlot; picked: boolean }
-  | { kind: 'subject'; gameId: string; title: string; slot: BoxSlot; stepped?: boolean }
-  | { kind: 'leaving'; box: RingBox; slot: BoxSlot };
+  | { kind: 'subject'; gameId: string; title: string; slot: BoxSlot }
+  | { kind: 'leaving'; gameId: string; title: string; slot: BoxSlot; wrongCall: boolean };
 
-const keyOf = (item: CampBox): string =>
-  `game:${item.kind === 'subject' ? item.gameId : item.box.gameId}`;
+const gameOf = (item: CampBox): { gameId: string; title: string } =>
+  item.kind === 'ring' ? { gameId: item.box.gameId, title: item.box.gameTitle } : item;
 
 /** El dato callado de una caja del arco (la de un fallo dice cuándo se apagó). */
 const ringFact = (box: RingBox): string => {
@@ -75,8 +66,6 @@ export const Camp = ({
   pickedKey,
   onPick,
   subject,
-  looked,
-  animateLooked,
 }: {
   place: CampPlace;
   mode: 'opening' | 'talk';
@@ -84,21 +73,37 @@ export const Camp = ({
   ring: readonly RingBox[];
   pickedKey: string | null;
   onPick: (box: OpeningBox) => void;
-  /** El juego de la charla. */
+  /** El juego de la ficha desde la que se llegó (la caja sola de la apertura). */
   subject: { gameId: string; title: string } | null;
-  /** Lo que miró la última respuesta. */
-  looked: readonly { id: string; title: string }[];
-  /** En vivo: lo que llega entra, una caja detrás de otra. */
-  animateLooked: boolean;
 }): React.JSX.Element => {
   const { scale } = place;
 
-  // Las cajas que no se eligieron se van al empezar la charla (un momento).
-  const [leaving, setLeaving] = useState<{ ring: readonly RingBox[] } | null>(null);
+  // Las cajas de la apertura se van al empezar la charla (un momento), la
+  // elegida también: en una charla, lo suyo está en la arena de la derecha.
+  const [leaving, setLeaving] = useState<readonly CampBox[] | null>(null);
   const [seenMode, setSeenMode] = useState(mode);
   if (seenMode !== mode) {
     setSeenMode(mode);
-    setLeaving(mode === 'talk' && ring.length > 0 ? { ring } : null);
+    const standing =
+      ring.length > 0
+        ? ring.slice(0, 4).map((box) => ({
+            gameId: box.gameId,
+            title: box.gameTitle,
+            wrongCall: box.wrongCall !== undefined,
+          }))
+        : subject
+          ? [{ ...subject, wrongCall: false }]
+          : [];
+    const slots = ringSlots(standing.length, scale);
+    setLeaving(
+      mode === 'talk' && standing.length > 0
+        ? standing.map((box, index) => ({
+            kind: 'leaving' as const,
+            ...box,
+            slot: slots[index] as BoxSlot,
+          }))
+        : null,
+    );
   }
   useEffect(() => {
     if (!leaving) return undefined;
@@ -109,12 +114,7 @@ export const Camp = ({
   const items: CampBox[] = [];
   if (mode === 'opening' && ring.length === 0 && subject) {
     // Llegando desde un juego: esa caja sola, ya elegida, delante.
-    items.push({
-      kind: 'subject',
-      ...subject,
-      slot: ringSlots(1, scale)[0] as BoxSlot,
-      stepped: true,
-    });
+    items.push({ kind: 'subject', ...subject, slot: ringSlots(1, scale)[0] as BoxSlot });
   } else if (mode === 'opening') {
     const slots = ringSlots(ring.length, scale);
     ring.slice(0, 4).forEach((box, index) => {
@@ -126,25 +126,8 @@ export const Camp = ({
       });
     });
   } else {
-    if (subject) items.push({ kind: 'subject', ...subject, slot: subjectSlot(scale) });
-    const gone = leaving?.ring ?? [];
-    const slots = ringSlots(gone.length, scale);
-    gone.slice(0, 4).forEach((box, index) => {
-      if (subject && box.gameId === subject.gameId) return;
-      items.push({ kind: 'leaving', box, slot: slots[index] as BoxSlot });
-    });
+    items.push(...(leaving ?? []));
   }
-
-  // Lo que miró: lo nuevo entra escalonado desde lo que ya estaba.
-  const shownLooked = looked.slice(0, LOOKED_IN_CAMP);
-  const [track, setTrack] = useState(() => ({
-    count: animateLooked ? 0 : shownLooked.length,
-    base: animateLooked ? 0 : shownLooked.length,
-  }));
-  if (shownLooked.length !== track.count) {
-    setTrack({ count: shownLooked.length, base: Math.min(track.count, shownLooked.length) });
-  }
-  const lookedAt = lookedSlots(scale);
 
   return (
     <div
@@ -152,58 +135,16 @@ export const Camp = ({
       className={cn('absolute z-3 size-0', travel, place.hidden && 'hidden')}
       style={{ left: place.x, bottom: place.y }}
     >
-      {/* Lo que miró, en un grupo suelto en la arena. */}
-      {mode === 'talk' &&
-        shownLooked.map((game, index) => {
-          const slot = lookedAt[index] as BoxSlot;
-          const fresh = animateLooked && index >= track.base;
-          return (
-            <span
-              key={game.id}
-              data-camp-looked={game.id}
-              className={cn(
-                'absolute block',
-                slot.back ? 'z-0 brightness-75' : 'z-1',
-                fresh &&
-                  'motion-safe:animate-[afterplay-shore-carry_.55s_cubic-bezier(.2,.8,.2,1)_both]',
-              )}
-              style={
-                {
-                  left: slot.x - slot.width / 2,
-                  bottom: slot.y,
-                  width: slot.width,
-                  rotate: `${slot.tilt}deg`,
-                  '--side': 1,
-                  animationDelay: fresh ? `${(index - track.base) * 190}ms` : undefined,
-                } as React.CSSProperties
-              }
-            >
-              <GameBox
-                gameId={game.id}
-                title={game.title}
-                print="xs"
-                className={cn(boxShadow, 'w-full')}
-              >
-                <Moonlit />
-              </GameBox>
-              <Contact />
-            </span>
-          );
-        })}
-
       {items.map((item) => {
         const { slot } = item;
         const width = slot.width;
         const height = boxHeight(width);
-        const picked =
-          (item.kind === 'ring' && item.picked) ||
-          (item.kind === 'subject' && item.stepped === true);
-        const gameId = item.kind === 'subject' ? item.gameId : item.box.gameId;
-        const title = item.kind === 'subject' ? item.title : item.box.gameTitle;
+        const picked = (item.kind === 'ring' && item.picked) || item.kind === 'subject';
+        const { gameId, title } = gameOf(item);
         const caption = captionWidth(scale);
         return (
           <div
-            key={keyOf(item)}
+            key={`game:${gameId}`}
             data-camp-box={gameId}
             inert={item.kind === 'leaving' || undefined}
             className={cn(
@@ -251,7 +192,7 @@ export const Camp = ({
                 </span>
               </button>
             )}
-            {item.kind === 'subject' && item.stepped && (
+            {item.kind === 'subject' && (
               // Llegando desde un juego: su pie, como el de una caja elegida del arco.
               <p
                 data-subject-caption
@@ -289,11 +230,12 @@ export const Camp = ({
                 <Moonlit />
               </GameBox>
               <Contact />
-              {item.kind !== 'subject' && item.box.wrongCall && (
+              {((item.kind === 'ring' && item.box.wrongCall) ||
+                (item.kind === 'leaving' && item.wrongCall)) && (
                 <span aria-hidden className="absolute -top-4 -right-3 z-2 rotate-9">
                   <Lantern
-                    gameId={item.box.gameId}
-                    title={item.box.gameTitle}
+                    gameId={gameId}
+                    title={title}
                     width={Math.max(18, 26 * scale)}
                     light="out"
                   />

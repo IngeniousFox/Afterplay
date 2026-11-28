@@ -139,6 +139,10 @@ export function webSourcesOf(
   return out;
 }
 
+/** Cuántas páginas distintas leyó una respuesta, dicho como en su chip. */
+export const pagesReadLine = (count: number): string =>
+  `${count} ${count === 1 ? 'page' : 'pages'} read, listed on the sand`;
+
 /** Los verbos de los resúmenes de herramientas, en presente: «Looked at» → «Looking at». */
 const PRESENT: Record<string, string> = {
   Searched: 'Searching',
@@ -151,6 +155,7 @@ const PRESENT: Record<string, string> = {
   Removed: 'Removing',
   Recorded: 'Recording',
   Marked: 'Marking',
+  Noted: 'Noting',
   Used: 'Using',
 };
 

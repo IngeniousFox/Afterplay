@@ -76,7 +76,7 @@ export const AssistantText = ({ text }: { text: string }): React.JSX.Element => 
   const cursor: HotCursor = { hot: null };
   const heat = (pieces: readonly Inline[]): HotInline[] => heatInline(pieces, cursor);
   return (
-    <div className="flex max-w-[68ch] flex-col gap-3.5 text-[17px] leading-[27px] text-pretty text-bone">
+    <div className="flex flex-col gap-3.5 text-[17px] leading-[27px] text-pretty text-bone">
       {parseBlocks(text).map((block, index) => {
         switch (block.kind) {
           case 'heading':

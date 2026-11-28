@@ -8,7 +8,8 @@ import { RenameField, TalkMenu } from './TalkMenu';
 // LA CABECERA DE UNA CHARLA (la orilla): el título en la letra de los
 // titulares, callado, que se renombra en su sitio (clic, o el lápiz). «Más»:
 // Rename y Delete, que aquí también pregunta antes. En una columna, delante,
-// el botón de «Other nights». La caja del juego está en el campamento.
+// el botón de «Other nights» y, a la derecha, el de «On the sand». El juego de
+// la charla está en la arena.
 
 export const TalkHeader = ({
   title,
@@ -16,6 +17,7 @@ export const TalkHeader = ({
   onRename,
   onDelete,
   nightsButton,
+  sandButton,
 }: {
   /** Null: una charla nueva que aún no tiene título (solo el juego). */
   title: string | null;
@@ -25,6 +27,8 @@ export const TalkHeader = ({
   onDelete: (() => void) | null;
   /** «Other nights», en una columna. */
   nightsButton?: React.ReactNode;
+  /** «On the sand, N», en una columna (junto al título, a la derecha). */
+  sandButton?: React.ReactNode;
 }): React.JSX.Element | null => {
   const [mode, setMode] = useState<'idle' | 'rename' | 'ask'>('idle');
   const keepRef = useRef<HTMLButtonElement | null>(null);
@@ -78,6 +82,7 @@ export const TalkHeader = ({
             </>
           )}
         </div>
+        {sandButton}
         {onRename && onDelete && mode !== 'rename' && (
           <TalkMenu
             title={heading ?? 'this talk'}

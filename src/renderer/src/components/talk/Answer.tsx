@@ -21,7 +21,7 @@ import { useShoreFx } from './shore/shoreFx';
 import { LANTERN_LIGHT_MS, LanternCard, NoteLine, Remembered } from './shore/ThreadPieces';
 import type { LiveRef } from './useLiveTurns';
 import { useWrittenText } from './useWrittenText';
-import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine, webSourcesOf } from './words';
+import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine, pagesReadLine, webSourcesOf } from './words';
 
 // UNA RESPUESTA DEL COMPAÑERO (fase 3; la orilla), guardada o llegando:
 // primero, en una línea callada, lo que miró; si dijo que te gustará o no un
@@ -118,43 +118,32 @@ export const LookedAt = ({
 };
 
 /**
- * Las páginas de la web que usó, calladas bajo la respuesta: el título como
- * enlace y el sitio al lado. Se abren en el navegador del sistema (un enlace
- * a otra ventana lo manda fuera el main, `setWindowOpenHandler`).
+ * Las páginas de la web que usó, en un chip callado bajo la respuesta: la
+ * lista está en la arena («On the sand»), y pulsarlo la trae a la vista y
+ * marca un momento las filas de esta respuesta.
  */
-export const WebSources = ({
+export const PagesChip = ({
   sources,
+  onShow,
 }: {
   sources: readonly TalkToolSource[];
+  onShow?: () => void;
 }): React.JSX.Element | null => {
-  const shown = webSourcesOf(sources);
-  if (shown.length === 0) return null;
+  const count = webSourcesOf(sources, Number.POSITIVE_INFINITY).length;
+  if (count === 0) return null;
   return (
-    <div data-web-sources className="flex items-start gap-2 text-small text-dust">
-      <Globe aria-hidden size={14} className="mt-0.5 flex-none" />
-      <p className="m-0 min-w-0">
-        <span>From the web: </span>
-        {shown.map((source, index) => (
-          <span key={source.url}>
-            {index > 0 && <span aria-hidden> · </span>}
-            <a
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              data-web-source
-              title={source.url}
-              className={cn(
-                'rounded-xs text-dust underline decoration-dust/40 underline-offset-[3px] [overflow-wrap:anywhere] transition-colors duration-150 ease-out hover:text-bone hover:decoration-bone/60',
-                focusRing,
-              )}
-            >
-              {source.title}
-            </a>
-            {source.site !== source.title && <span className="text-dust/70"> ({source.site})</span>}
-          </span>
-        ))}
-      </p>
-    </div>
+    <button
+      type="button"
+      data-pages-chip={count}
+      onClick={onShow}
+      className={cn(
+        'inline-flex min-h-[30px] items-center gap-2 self-start rounded-full border border-line px-3 py-1 text-small text-tube transition-colors duration-150 ease-out hover:border-line-strong hover:text-bone',
+        focusRing,
+      )}
+    >
+      <Globe aria-hidden size={14} className="flex-none" />
+      {pagesReadLine(count)}
+    </button>
   );
 };
 
@@ -281,8 +270,11 @@ export const Answer = ({
   onSettled,
   onLanded,
   onLandedAll,
+  onShowPages,
   now,
 }: {
+  /** El chip de las páginas: la arena trae a la vista las de esta respuesta. */
+  onShowPages?: () => void;
   /** Las notas que ya tenía y usó (van calladas bajo el texto). */
   usedNotes?: readonly NotebookNote[];
   /** Un pronóstico llegó al agua o una nota al cielo (en vivo). */
@@ -515,7 +507,7 @@ export const Answer = ({
       )}
       {settled && sources.length > 0 && (
         <Grow animate={liveMode}>
-          <WebSources sources={sources} />
+          <PagesChip sources={sources} onShow={onShowPages} />
         </Grow>
       )}
       {endedAs && settled && (
