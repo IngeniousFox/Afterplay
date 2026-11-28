@@ -204,7 +204,7 @@ export const SAND_ROWS = 6;
  * cajón (las charlas siguen en columna desde 1100). Con menos, el hilo se
  * quedaba en 400-550 px junto a una arena de 340.
  */
-export const SAND_WIDE = 1280;
+export const SAND_WIDE = 1360;
 
 /**
  * Lo que se ve de un grupo largo: las seis primeras filas; en «Your steps»,

@@ -197,7 +197,7 @@ const nightsButtonClass = cn(
 
 // «On the sand», en un cajón (botón junto al título) por debajo de SAND_WIDE.
 const sandButtonClass = cn(
-  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1280px]:hidden',
+  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1360px]:hidden',
   focusRing,
 );
 
@@ -759,7 +759,7 @@ export const Talk = ({
     setSandSeen((current) => new Set([...current, threadKey]));
   }
   const sandOn = !opening && (sandWanted || sandSeen.has(threadKey));
-  // Junto a la charla solo desde SAND_WIDE (las clases `min-[1280px]` / `max-[1279px]`).
+  // Junto a la charla solo desde SAND_WIDE (las clases `min-[1360px]` / `max-[1359px]`).
   const sandBeside = shore.width >= SAND_WIDE;
   const sandDrawer = sandOn && !sandBeside;
   const drawerOpen = sandDrawer && sandOpen;
@@ -1457,7 +1457,7 @@ export const Talk = ({
                 aria-label="Close on the sand"
                 tabIndex={-1}
                 onClick={() => setSandOpen(false)}
-                className="absolute inset-0 z-39 bg-black/40 min-[1280px]:hidden"
+                className="absolute inset-0 z-39 bg-black/40 min-[1360px]:hidden"
               />
             )}
             {sandOn && (
@@ -1479,8 +1479,8 @@ export const Talk = ({
                 className={cn(
                   'relative flex-none transition-opacity duration-300 ease-out starting:opacity-0 motion-reduce:transition-none',
                   sandWidth,
-                  'max-[1279px]:absolute max-[1279px]:inset-y-0 max-[1279px]:right-0 max-[1279px]:z-40 max-[1279px]:w-[min(380px,88%)] max-[1279px]:border-l max-[1279px]:border-line max-[1279px]:bg-[#0b0d0e] max-[1279px]:pr-4 max-[1279px]:pl-5',
-                  !sandOpen && 'max-[1279px]:hidden',
+                  'max-[1359px]:absolute max-[1359px]:inset-y-0 max-[1359px]:right-0 max-[1359px]:z-40 max-[1359px]:w-[min(380px,88%)] max-[1359px]:border-l max-[1359px]:border-line max-[1359px]:bg-[#0b0d0e] max-[1359px]:pr-4 max-[1359px]:pl-5',
+                  !sandOpen && 'max-[1359px]:hidden',
                 )}
               />
             )}

@@ -1013,7 +1013,9 @@ test.describe('el escritorio: la apertura', () => {
   test('cajas de la biblioteca; coger una no manda y pasa a ser el juego de la charla', async ({
     talkApp,
   }) => {
-    const { window } = await talkApp(talkOptions({ seedNotebook: true }));
+    const { app, window } = await talkApp(talkOptions({ seedNotebook: true }));
+    // La arena va junto a la charla desde 1360 px (más estrecho, es un cajón).
+    await resizeTo(app, window, 1440, 900);
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     const boxes = window.locator('[data-starter]');
     await expect(boxes).toHaveCount(3);
@@ -1090,9 +1092,11 @@ test.describe('el escritorio: una respuesta', () => {
   test('lo que miró sale de la estantería y se queda; el resguardo con carátula', async ({
     talkApp,
   }) => {
-    const { window } = await talkApp(
+    const { app, window } = await talkApp(
       talkOptions({ seedNotebook: true, library: 'wide', script: { turns: [RICH_TURN] } }),
     );
+    // La arena va junto a la charla desde 1360 px (más estrecho, es un cajón).
+    await resizeTo(app, window, 1440, 900);
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await startRhythm(window);
     await say(window, 'Will I finish Invented Lantern this time?');
@@ -1341,22 +1345,22 @@ test.describe('la arena: lo que trae la charla', () => {
     expect(sandBox.x).toBeGreaterThan(column.x + column.width);
     expect(sandBox.width).toBeLessThanOrEqual(440);
 
-    // Ventanas medianas: desde 1280, la arena junto al hilo; de 1100 a 1279, un
+    // Ventanas medianas: desde 1360, la arena junto al hilo; de 1100 a 1359, un
     // cajón, con «Other nights» aún en columna y el hilo con sitio.
     const threadWidth = async (): Promise<number> =>
       (await window.locator('[data-thread-scroll] > div').first().boundingBox())!.width;
-    await resizeTo(app, window, 1280, 900);
+    await resizeTo(app, window, 1360, 900);
     await expect(window.locator('[data-sand]')).toBeVisible();
     await expect(window.locator('[data-sand-button]')).toBeHidden();
-    console.log(`[arena] hilo a 1280: ${await threadWidth()} px`);
-    await resizeTo(app, window, 1200, 900);
+    console.log(`[arena] hilo a 1360: ${await threadWidth()} px`);
+    await resizeTo(app, window, 1300, 900);
     await expect(window.locator('[data-sand]')).toBeHidden();
     await expect(window.getByRole('button', { name: 'On the sand, 9' })).toBeVisible();
     await expect(window.locator('#talk-earlier')).toBeVisible();
     await expect(window.getByRole('button', { name: 'Other nights' })).toBeHidden();
-    const width1200 = await threadWidth();
-    console.log(`[arena] hilo a 1200: ${width1200} px`);
-    expect(width1200).toBeGreaterThanOrEqual(600);
+    const width1300 = await threadWidth();
+    console.log(`[arena] hilo a 1300: ${width1300} px`);
+    expect(width1300).toBeGreaterThanOrEqual(600);
 
     await resizeTo(app, window, 1040, 800);
     const sand = window.locator('[data-sand]');
