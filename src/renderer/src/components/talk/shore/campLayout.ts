@@ -1,13 +1,12 @@
 // LAS CAJAS EN LA ARENA, MEDIDAS (Talk «la orilla»): dónde se ponen y a qué
 // escala. En la apertura, hasta cuatro cajas de pie en un arco suave bajo la
 // caja de escribir, juntas (sin hueco en medio), las dos de fuera un poco más
-// abajo y más inclinadas. En una charla, abajo a la derecha, un grupo suelto:
-// la caja del juego de la charla, más grande, y las que miró la última
-// respuesta. El tamaño sale del sitio que hay; los pies de las cajas conservan
-// su letra. Todo en px de pantalla, desde el origen del grupo (el centro de su
-// base). Puro: se prueba solo.
+// abajo y más inclinadas. En una charla no hay cajas: lo que miró va en la
+// arena de la derecha («On the sand»). El tamaño sale del sitio que hay; los
+// pies de las cajas conservan su letra. Todo en px de pantalla, desde el
+// origen del grupo (el centro de su base). Puro: se prueba solo.
 
-/** Por debajo de este ancho, una columna: las charlas se abren encima y las cajas se esconden al hablar. */
+/** Por debajo de este ancho, una columna: las charlas y la arena se abren encima. */
 export const SHORE_WIDE = 1100;
 /** Por debajo de este ancho, el arco de la apertura pasa a una lista de preguntas. */
 export const SHORE_NARROW = 760;
@@ -28,7 +27,7 @@ export type CampPlace = {
   /** Su base, desde abajo de la orilla (px). */
   y: number;
   scale: number;
-  /** Sin sitio (una columna con una charla abierta): no se pinta. */
+  /** Sin sitio (muy estrecho: el arco pasa a preguntas): no se pinta. */
   hidden: boolean;
 };
 
@@ -88,69 +87,22 @@ export const ringReach = (scale: number, count: number): number => {
   );
 };
 
-/** La caja del juego de la charla: la más grande, delante a la izquierda del grupo. */
-export const subjectSlot = (scale: number): BoxSlot => ({
-  x: -110 * scale,
-  y: 0,
-  width: 124 * scale,
-  tilt: -3,
-});
-
-const LOOKED = [
-  // Delante, a la derecha del juego de la charla.
-  [40, 10, 3, false],
-  [118, 26, -2, false],
-  [196, 6, 4, false],
-  // Detrás, un poco más pequeñas y apagadas.
-  [78, 76, -3, true],
-  [156, 84, 2, true],
-  [236, 64, -4, true],
-] as const;
-
-/** Cuántas de las que miró caben en el grupo (el resto lo dice la fila del hilo). */
-export const LOOKED_IN_CAMP = LOOKED.length;
-
-/** Las que miró, en el grupo suelto junto a la caja del juego. */
-export const lookedSlots = (scale: number): BoxSlot[] =>
-  LOOKED.map(([x, y, tilt, back]) => ({
-    x: x * scale,
-    y: y * scale,
-    width: (back ? 52 : 62) * scale,
-    tilt,
-    back,
-  }));
-
-/** El grupo de una charla, de su borde izquierdo a su borde derecho, a escala 1. */
-const GROUP_LEFT = -172;
-const GROUP_RIGHT = 262;
-
 /**
- * Dónde va el grupo. En la apertura, `top` es dónde acaba lo de arriba (el
+ * Dónde va el arco de la apertura. `top` es dónde acaba lo de arriba (el
  * titular, la caja de escribir y la pastilla de las notas), desde arriba de la
  * orilla, y `ring` cuántas cajas hay en el arco.
  */
 export function layoutCamp(input: {
-  mode: 'opening' | 'talk';
   width: number;
   height: number;
   /** El ancho de «Other nights» a la izquierda (0 en una columna). */
   nights: number;
-  /** El ancho de la columna de las cajas (en una charla). */
-  column: number;
   top: number;
   ring: number;
   /** Sin pies bajo las cajas (llegando desde un juego: la caja sola, ya elegida). */
   bare?: boolean;
 }): CampPlace {
   const { width, height, nights } = input;
-  if (input.mode === 'talk') {
-    if (width < SHORE_WIDE) return { x: width / 2, y: 40, scale: 0.6, hidden: true };
-    const column = Math.max(250, input.column);
-    const scale = clamp(0.55, column / 560, 1.2);
-    // Centrado en su columna.
-    const x = width - column / 2 - ((GROUP_LEFT + GROUP_RIGHT) / 2) * scale;
-    return { x, y: 40, scale, hidden: false };
-  }
   const x = nights + (width - nights) / 2;
   if (width < SHORE_NARROW) return { x, y: 40, scale: 0.7, hidden: true };
   // Del alto que queda bajo lo de arriba: la caja (levantada) y su pie.

@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,16 +10,19 @@ import {
   useState,
 } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, Moon } from 'lucide-react';
+import { ArrowDown, Footprints, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type {
-  NotebookNote,
-  NotebookView,
-  TalkConversationSummary,
-  TalkErrorReason,
-  TalkMessageView,
+import {
+  foldGameTitle,
+  type NotebookNote,
+  type NotebookView,
+  type TalkConversationSummary,
+  type TalkErrorReason,
+  type TalkMessageView,
 } from '../../../shared/companion';
 import type { GameId } from '../../../shared/entityIds';
+import { formatHours, formatTime } from '../../../shared/format';
+import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
 import { Composer } from '../components/talk/Composer';
 import {
@@ -34,21 +39,33 @@ import {
   type PendingMessage,
 } from '../components/talk/pending';
 import { notesOf } from '../components/talk/refs';
-import { layoutCamp, SHORE_WIDE } from '../components/talk/shore/campLayout';
+import {
+  sandGames,
+  sandKept,
+  sandOutside,
+  sandPages,
+  sandShown,
+  sandSteps,
+  type SandLive,
+} from '../components/talk/sand';
+import { layoutCamp, SHORE_WIDE, type CampPlace } from '../components/talk/shore/campLayout';
 import { Camp } from '../components/talk/shore/Camp';
 import { openingWords } from '../components/talk/shore/opening';
 import { Panorama, WATER_PX } from '../components/talk/shore/Panorama';
+import { SandRail, type SandGameRow, type SandKeptRow } from '../components/talk/shore/SandRail';
 import { createShoreFx, ShoreFxContext } from '../components/talk/shore/shoreFx';
 import { Star } from '../components/talk/shore/Star';
 import { notesCount } from '../components/talk/shore/stars';
+import { lanternStateOf } from '../components/talk/shore/water';
 import { TalkHeader } from '../components/talk/TalkHeader';
 import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
 import { activityPhrase, modelName } from '../components/talk/words';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
 import { focusRing, textLinkClass } from '../components/shell/controls';
-import { useGame } from '../hooks/games';
-import { useTalkSettings } from '../hooks/settings';
+import { getGameStatusMeta } from '../lib/gameStatus';
+import { useGame, useGames, usePlannedGames } from '../hooks/games';
+import { useTalkSettings, useTimeFormat } from '../hooks/settings';
 import {
   isRefusal,
   useCallChecks,
@@ -69,12 +86,14 @@ import {
 // panorama (Panorama: sus notas como estrellas, sus pronósticos como
 // farolillos, la misma ciudad que Home); abajo, la arena oscura con su grano y
 // el frío que baja del cielo, y tres zonas sin caja: «Other nights» a la
-// izquierda, la charla en medio y, a la derecha, las cajas en la arena (Camp:
-// la del juego de la charla y las que miró). Lo tuyo es luz de luna; lo suyo,
-// luz de farol. Por debajo de 1100 px, una columna: las charlas se abren
-// encima y las cajas se esconden al hablar. La apertura de una charla vacía
-// pone un arco de cajas bajo la caja de escribir; el primer envío lo lleva
-// todo a su sitio en un solo movimiento.
+// izquierda y, en el sitio que queda, la charla y a su lado «On the sand»
+// (SandRail: lo que la charla ha traído: el juego que no tienes, los que miró,
+// las páginas, lo que guardó y tus preguntas), centradas como un solo grupo.
+// Una charla que aún no ha traído nada va sola en medio. Lo tuyo es luz de
+// luna; lo suyo, luz de farol. Por debajo de 1100 px, una columna: las charlas
+// y la arena se abren encima, como cajones. La apertura de una charla vacía
+// pone un arco de cajas bajo la caja de escribir (Camp); el primer envío lo
+// lleva todo a su sitio en un solo movimiento.
 
 const EMPTY_VIEW: NotebookView = {
   notes: [],
@@ -82,8 +101,43 @@ const EMPTY_VIEW: NotebookView = {
   counts: { right: 0, wrong: 0, open: 0, notPlayedSince: 0 },
 };
 
-/** La columna de lectura del hilo y de la caja de escribir. */
-const threadColumn = 'mx-auto flex w-full max-w-[760px] flex-col';
+/** La columna de lectura del hilo (880 px; 960 en ventanas de 2000 px o más). */
+const threadColumn = 'mx-auto flex w-full max-w-[880px] flex-col min-[2000px]:max-w-[960px]';
+
+/** Lo que mide «On the sand» junto a la charla (y un poco más en ventanas muy anchas). */
+const sandWidth = 'w-[clamp(340px,24vw,380px)] min-[2000px]:w-[clamp(380px,19vw,440px)]';
+
+const AddGameModal = lazy(() =>
+  import('../components/library/AddGameModal').then((module) => ({
+    default: module.AddGameModal,
+  })),
+);
+
+/** Un día corto, como lo dice la fila de un juego: «19 Nov» (con el año si no es este). */
+const shortDay = (date: Date, now: Date): string =>
+  date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+
+/** La línea de un juego de la biblioteca: su estado, el tiempo jugado y cuándo, en cifras. */
+const libraryLine = (game: GameListItem, now: Date): string => {
+  const hours = game.totalHours > 0 ? formatHours(game.totalHours) : null;
+  const first =
+    game.currentState === null && !hours
+      ? 'In your library, not played yet.'
+      : `${[getGameStatusMeta(game.currentState).label, hours].filter(Boolean).join(', ')}.`;
+  return game.lastPlayedAt ? `${first} Last played ${shortDay(game.lastPlayedAt, now)}.` : first;
+};
+
+/** La línea de un juego del Plan: que está, si va en Up next y lo que dura si se sabe. */
+const planLine = (game: PlannedGameListItem): string => {
+  const first = game.planPinnedAt ? 'On your Plan, in Up next.' : 'On your Plan.';
+  return game.hltbMain && game.hltbMain > 0
+    ? `${first} About ${formatHours(game.hltbMain)} for the main story.`
+    : first;
+};
 
 /** El primer envío: la caja de escribir viaja al pie (ms). */
 const TRAVEL_MS = 680;
@@ -140,6 +194,9 @@ const nightsButtonClass = cn(
   focusRing,
 );
 
+const samePlace = (a: CampPlace, b: CampPlace): boolean =>
+  a.x === b.x && a.y === b.y && a.scale === b.scale && a.hidden === b.hidden;
+
 export const Talk = ({
   routeConversationId,
 }: {
@@ -166,6 +223,10 @@ export const Talk = ({
   useCallChecks(enabled);
   const { data: startersData } = useTalkStarters(enabled && !conversationId);
   const { data: game } = useGame((gameParam as GameId | null) ?? null);
+  // Las listas que la app ya tiene en caché: las filas de la arena salen de ahí.
+  const { data: libraryGames } = useGames();
+  const { data: plannedGames } = usePlannedGames();
+  const { data: timeFormat = '24h' } = useTimeFormat();
   const start = useStartTalkTurn();
   const cancel = useCancelTalkTurn();
   const rename = useRenameTalk();
@@ -209,6 +270,16 @@ export const Talk = ({
   const [newBelow, setNewBelow] = useState(false);
   // En una columna: «Other nights» abierto encima de la orilla.
   const [nightsOpen, setNightsOpen] = useState(false);
+  // En una columna: «On the sand» abierto encima de la orilla, por la derecha.
+  const [sandOpen, setSandOpen] = useState(false);
+  // Las charlas (por su hilo) donde la arena ya salió: una vez fuera, se queda.
+  const [sandSeen, setSandSeen] = useState<ReadonlySet<string>>(new Set());
+  // Las páginas de una respuesta, marcadas un momento (su chip se pulsó).
+  const [markedFrom, setMarkedFrom] = useState<{ id: string; seq: number } | null>(null);
+  // «Add to Plan» del juego que no tienes: el buscador, con su título.
+  const [addFor, setAddFor] = useState<string | null>(null);
+  const sandButtonRef = useRef<HTMLButtonElement | null>(null);
+  const sandHeadingRef = useRef<HTMLHeadingElement | null>(null);
   // Lo que mide la escena.
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [shore, setShore] = useState({ width: 0, height: 0, top: 0 });
@@ -341,6 +412,8 @@ export const Talk = ({
     setAway(false);
     setNewBelow(false);
     setNightsOpen(false);
+    setSandOpen(false);
+    setMarkedFrom(null);
     // Una charla nueva que recibe su id sigue siendo la misma escena.
     if (!fromNew || !flying) setFlying(null);
     if (conversationId && unread.has(conversationId)) {
@@ -416,15 +489,17 @@ export const Talk = ({
 
   const heights = panoramaHeights(size.height);
   const wide = shore.width >= SHORE_WIDE;
-  const place = layoutCamp({
-    mode: opening ? 'opening' : 'talk',
+  const openingPlace = layoutCamp({
     width: shore.width,
     height: shore.height,
     nights: wide ? 272 : 0,
-    column: Math.max(250, shore.width * 0.3),
     top: shore.top,
     ring: openingMode === 'game' ? 1 : ringBoxes.length,
   });
+  // Al empezar la charla, las cajas se van desde donde estaban (no viajan).
+  const [campPlace, setCampPlace] = useState(openingPlace);
+  if (opening && !samePlace(campPlace, openingPlace)) setCampPlace(openingPlace);
+  const place = opening ? openingPlace : campPlace;
 
   // ── El hilo baja solo con lo nuevo ──────────────────────────────────────
   // Sigue a lo PINTADO: cada vez que la columna del hilo cambia de alto (una
@@ -578,13 +653,129 @@ export const Talk = ({
   // Los juegos que mira: entran a la luz y sus edificios se encienden.
   const liveGames = liveShown && turn ? lookedGames(turn.tools) : [];
   const seen = liveGames.map((item) => item.id);
-  const campLooked = (
-    liveShown && turn
-      ? liveGames
-      : lastAssistant
-        ? lookedGames((lastAssistant.toolsUsed ?? []).map((tool) => ({ games: tool.games })))
-        : []
-  ).filter((item) => item.id !== subject?.gameId);
+
+  // ── «On the sand»: lo que ha traído TODA la charla ──────────────────────
+  const sandLive: SandLive | null =
+    liveShown && turn ? { tools: turn.tools, refs: turn.refs } : null;
+  const libraryById = useMemo(
+    () => new Map((libraryGames ?? []).map((item) => [item.id as string, item])),
+    [libraryGames],
+  );
+  const planById = useMemo(
+    () => new Map((plannedGames ?? []).map((item) => [item.id as string, item])),
+    [plannedGames],
+  );
+  // El juego de fuera: si ya está en Afterplay (se añadió después), es una fila más.
+  const outsideTitle = sandOutside(messages, sandLive);
+  const outsideFolded = outsideTitle ? foldGameTitle(outsideTitle) : '';
+  const outsideOwned =
+    outsideFolded === ''
+      ? null
+      : ([...libraryById.values(), ...planById.values()].find(
+          (item) => foldGameTitle(item.title) === outsideFolded,
+        ) ?? null);
+  const subjectGame = subject ? { id: subject.gameId, title: subject.title } : null;
+  const lookedIds = sandGames(messages, sandLive, subjectGame).map((item) => item.id);
+  if (outsideOwned && !lookedIds.includes(outsideOwned.id)) {
+    lookedIds.splice(subjectGame ? 1 : 0, 0, outsideOwned.id);
+  }
+  const gameRows: SandGameRow[] = lookedIds.flatMap((id): SandGameRow[] => {
+    const owned = libraryById.get(id);
+    if (owned) {
+      return [
+        {
+          id,
+          title: owned.title,
+          coverUrl: owned.coverUrl,
+          line: libraryLine(owned, now),
+          href: `/games/${id}`,
+          subject: id === subject?.gameId,
+        },
+      ];
+    }
+    const planned = planById.get(id);
+    if (planned) {
+      return [
+        {
+          id,
+          title: planned.title,
+          coverUrl: planned.coverUrl,
+          line: planLine(planned),
+          href: `/plan/${id}`,
+          subject: id === subject?.gameId,
+        },
+      ];
+    }
+    // Ya no está en Afterplay (o las listas aún no han llegado): fuera.
+    return [];
+  });
+  const outsideShown = outsideTitle && !outsideOwned ? outsideTitle : null;
+  const pages = sandPages(messages);
+  const keptRows: SandKeptRow[] = sandKept(messages, sandLive).flatMap((item): SandKeptRow[] => {
+    if (item.kind === 'note') {
+      const note = notes.get(item.id);
+      return note
+        ? [
+            {
+              kind: 'note',
+              id: item.id,
+              text: note.text,
+              label: item.action === 'added' ? 'New in the sky' : 'Rewritten in the sky',
+              origin: note.originKind,
+            },
+          ]
+        : [];
+    }
+    const call = calls.get(item.id);
+    if (!call) return [];
+    const state = lanternStateOf(call);
+    return [
+      {
+        kind: 'call',
+        id: item.id,
+        text: call.statement,
+        label:
+          state === 'home'
+            ? 'Its call, in the city'
+            : state === 'out'
+              ? 'Its call, gone out'
+              : 'Its call, on the water',
+        light: state === 'out' ? 'out' : 'lit',
+      },
+    ];
+  });
+  const steps = sandSteps(messages);
+  const sandCount = (outsideShown ? 1 : 0) + gameRows.length + pages.length + keptRows.length;
+  const questions = savedUserCount + (pending ? 1 : 0);
+  const sandWanted = !opening && sandShown(sandCount, questions);
+  if (sandWanted && !sandSeen.has(threadKey)) {
+    setSandSeen((current) => new Set([...current, threadKey]));
+  }
+  const sandOn = !opening && (sandWanted || sandSeen.has(threadKey));
+  const sandDrawer = sandOn && !wide;
+  const drawerOpen = sandDrawer && sandOpen;
+
+  // Las filas marcadas por un chip se apagan solas.
+  useEffect(() => {
+    if (!markedFrom) return undefined;
+    const timer = setTimeout(() => setMarkedFrom(null), 1800);
+    return () => clearTimeout(timer);
+  }, [markedFrom]);
+
+  // El cajón de la arena: el foco entra en él, Escape lo cierra y el foco
+  // vuelve al botón que lo abrió.
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    sandHeadingRef.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setSandOpen(false);
+      sandButtonRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
 
   const onLanded = useCallback(
     (id: string) => setLanded((current) => new Set([...current, id])),
@@ -840,6 +1031,37 @@ export const Talk = ({
   const notesFor = (ids: readonly string[]): NotebookNote[] =>
     ids.map((id) => notes.get(id)).filter((note): note is NotebookNote => note !== undefined);
 
+  /** El chip de una respuesta: la lista de páginas a la vista y las suyas marcadas. */
+  const showPages = (messageId: string): void => {
+    setMarkedFrom((current) => ({ id: messageId, seq: (current?.seq ?? 0) + 1 }));
+    if (!wide) setSandOpen(true);
+    // En el cajón, la lista existe al abrirlo: un par de fotogramas después.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document.querySelector('[data-sand-group="pages"]')?.scrollIntoView({
+          block: 'nearest',
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        }),
+      ),
+    );
+  };
+
+  /** Un paso de la arena: el hilo va a esa pregunta y la enciende un momento. */
+  const jumpToStep = (messageId: string): void => {
+    const target = document.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(messageId)}"]`,
+    );
+    if (!target) return;
+    if (sandOpen) setSandOpen(false);
+    setStuck(false);
+    glideUntil.current = performance.now() + 450;
+    target.scrollIntoView({
+      block: 'center',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+    setLit({ id: messageId, fading: false });
+  };
+
   const thread = (): React.JSX.Element[] => {
     const items: React.JSX.Element[] = [];
     const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
@@ -893,6 +1115,7 @@ export const Talk = ({
           summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
           toolGames={(message.toolsUsed ?? []).map((tool) => tool.games)}
           sources={(message.toolsUsed ?? []).flatMap((tool) => tool.sources ?? [])}
+          onShowPages={() => showPages(message.id)}
           refs={refsOf(message)}
           notes={notes}
           calls={calls}
@@ -990,7 +1213,7 @@ export const Talk = ({
         <div
           ref={shoreRef}
           data-shore
-          className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)_minmax(250px,30%)]"
+          className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)]"
         >
           {/* La arena: grano fino y, arriba, el frío que baja del cielo. */}
           <div
@@ -1040,164 +1263,219 @@ export const Talk = ({
             </p>
           </aside>
 
-          {/* La charla. */}
-          <main
-            className={cn(
-              'relative z-2 flex min-h-0 min-w-0 flex-col px-[clamp(14px,2.4vw,36px)] pb-3.5',
-              opening && 'items-center pt-[clamp(12px,4%,40px)] min-[1100px]:col-span-2',
-              // Sin cajas debajo, lo de la apertura va en medio de la arena.
-              opening && openingMode === 'empty' && 'justify-center pb-[10vh]',
-            )}
-          >
-            {opening ? (
-              <>
-                <div className="absolute top-3 left-4 z-3">{nightsButton}</div>
-                <div
-                  ref={headRef}
-                  data-opening-head
-                  className="mb-4.5 w-full max-w-[760px] text-center"
-                >
-                  <h1 className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
-                    {words.heading}
-                  </h1>
-                  {words.line && (
-                    <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
-                      {words.line}
-                    </p>
-                  )}
+          {/* La charla y, a su lado, la arena: un solo grupo, centrado. */}
+          <main className="relative z-2 flex min-h-0 min-w-0 justify-center gap-[clamp(20px,2.4vw,44px)] px-[clamp(14px,2.4vw,36px)]">
+            <div
+              data-talk-column
+              className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col pb-3.5',
+                opening
+                  ? 'items-center pt-[clamp(12px,4%,40px)]'
+                  : // La columna del hilo (880) y los 14 px de cada lado del hueco de su barra.
+                    'max-w-[908px] min-[2000px]:max-w-[988px]',
+                // Sin cajas debajo, lo de la apertura va en medio de la arena.
+                opening && openingMode === 'empty' && 'justify-center pb-[10vh]',
+              )}
+            >
+              {opening ? (
+                <>
+                  <div className="absolute top-3 left-4 z-3">{nightsButton}</div>
+                  <div
+                    ref={headRef}
+                    data-opening-head
+                    className="mb-4.5 w-full max-w-[760px] text-center"
+                  >
+                    <h1 className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
+                      {words.heading}
+                    </h1>
+                    {words.line && (
+                      <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
+                        {words.line}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="w-full flex-none px-3.5">
+                  <TalkHeader
+                    key={threadKey}
+                    title={headerTitle}
+                    subjectTitle={subject?.title ?? null}
+                    nightsButton={nightsButton}
+                    sandButton={
+                      sandOn ? (
+                        <button
+                          ref={sandButtonRef}
+                          type="button"
+                          data-sand-button
+                          aria-expanded={sandOpen}
+                          aria-controls="talk-sand"
+                          onClick={() => setSandOpen((open) => !open)}
+                          className={nightsButtonClass}
+                        >
+                          <Footprints size={14} aria-hidden className="text-phosphor" />
+                          {sandCount > 0 ? `On the sand, ${sandCount}` : 'On the sand'}
+                        </button>
+                      ) : null
+                    }
+                    onRename={
+                      conversationId && detail
+                        ? (title) => rename.mutate({ id: conversationId, title })
+                        : null
+                    }
+                    onDelete={
+                      conversationId && detail ? () => deleteTalk(detail.conversation) : null
+                    }
+                  />
                 </div>
-              </>
-            ) : (
-              <div className="mx-auto w-full max-w-[788px] flex-none px-3.5">
-                <TalkHeader
-                  key={threadKey}
-                  title={headerTitle}
-                  subjectTitle={subject?.title ?? null}
-                  nightsButton={nightsButton}
-                  onRename={
-                    conversationId && detail
-                      ? (title) => rename.mutate({ id: conversationId, title })
-                      : null
+              )}
+              <div
+                ref={threadScrollRef}
+                data-thread-scroll
+                onScroll={onThreadScroll}
+                className={cn(
+                  // El hueco de la barra, a los dos lados: la columna queda centrada como la caja de escribir.
+                  'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] [mask-image:linear-gradient(transparent_0,#000_26px)]',
+                  // Una barra callada: casi invisible quieta, algo más al pasar por el hilo.
+                  '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
+                  opening && 'hidden',
+                )}
+              >
+                <div
+                  ref={columnRef}
+                  className={cn(threadColumn, 'min-h-full justify-end gap-5 pt-4 pb-5')}
+                >
+                  <Fragment key={threadKey}>{thread()}</Fragment>
+                  {errorReason && (
+                    <TurnErrorLine
+                      reason={errorReason}
+                      onRetry={lastSent ? () => send(lastSent) : null}
+                      onNewTalk={newTalk}
+                    />
+                  )}
+                  <div ref={threadEndRef} />
+                </div>
+              </div>
+              <div
+                ref={dockRef}
+                className={cn(
+                  'relative z-10 w-full flex-none',
+                  // Los 14 px de cada lado: el hueco de la barra del hilo.
+                  opening ? 'max-w-[640px]' : 'px-3.5',
+                )}
+              >
+                {/* Leyendo arriba con algo nuevo debajo: un atajo al final. */}
+                {away && newBelow && !opening && (
+                  <button
+                    type="button"
+                    data-jump-latest
+                    onClick={jumpToLatest}
+                    className={cn(
+                      'absolute -top-12 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/95 px-4 text-small font-semibold text-bone shadow-float',
+                      'transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none hover:border-line-hover',
+                      focusRing,
+                    )}
+                  >
+                    <ArrowDown size={14} aria-hidden className="text-phosphor" />
+                    {running ? 'Answering below' : 'New below'}
+                  </button>
+                )}
+                <Composer
+                  ref={composerRef}
+                  value={draft}
+                  onChange={setDraft}
+                  running={running}
+                  stopping={running && stopAsked === pendingKey}
+                  placeholder={
+                    subject && !conversationId
+                      ? `Ask about ${subject.title}`
+                      : 'Ask about a game, or tell me how the last one went'
                   }
-                  onDelete={conversationId && detail ? () => deleteTalk(detail.conversation) : null}
+                  engineNote={engineNote}
+                  lastMessage={lastUserText}
+                  onSend={send}
+                  onStop={() => {
+                    setStopAsked(pendingKey);
+                    // Sin conversación aún (charla nueva recién mandada): al empezar.
+                    if (conversationId) cancel.mutate(conversationId);
+                    else stopOnStart.current = true;
+                  }}
                 />
               </div>
-            )}
-            <div
-              ref={threadScrollRef}
-              data-thread-scroll
-              onScroll={onThreadScroll}
-              className={cn(
-                // El hueco de la barra, a los dos lados: la columna queda centrada como la caja de escribir.
-                'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] [mask-image:linear-gradient(transparent_0,#000_26px)]',
-                // Una barra callada: casi invisible quieta, algo más al pasar por el hilo.
-                '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
-                opening && 'hidden',
-              )}
-            >
-              <div
-                ref={columnRef}
-                className={cn(threadColumn, 'min-h-full justify-end gap-5 pt-4 pb-5')}
-              >
-                <Fragment key={threadKey}>{thread()}</Fragment>
-                {errorReason && (
-                  <TurnErrorLine
-                    reason={errorReason}
-                    onRetry={lastSent ? () => send(lastSent) : null}
-                    onNewTalk={newTalk}
-                  />
-                )}
-                <div ref={threadEndRef} />
-              </div>
-            </div>
-            <div
-              ref={dockRef}
-              className={cn(
-                'relative z-10 w-full flex-none',
-                // Los 14 px de cada lado: el hueco de la barra del hilo.
-                opening ? 'max-w-[640px]' : 'mx-auto max-w-[788px] px-3.5',
-              )}
-            >
-              {/* Leyendo arriba con algo nuevo debajo: un atajo al final. */}
-              {away && newBelow && !opening && (
-                <button
-                  type="button"
-                  data-jump-latest
-                  onClick={jumpToLatest}
-                  className={cn(
-                    'absolute -top-12 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/95 px-4 text-small font-semibold text-bone shadow-float',
-                    'transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none hover:border-line-hover',
-                    focusRing,
-                  )}
+              {opening && (
+                <div
+                  ref={openingEndRef}
+                  className="mt-3 flex max-w-[640px] flex-wrap justify-center gap-2"
                 >
-                  <ArrowDown size={14} aria-hidden className="text-phosphor" />
-                  {running ? 'Answering below' : 'New below'}
-                </button>
+                  {notebookBox && (
+                    <button
+                      type="button"
+                      data-starter={notebookBox.key}
+                      aria-pressed={picked?.key === notebookBox.key}
+                      onClick={() => pick(notebookBox)}
+                      className={chipClass}
+                    >
+                      <Star origin="talk" brightness="bright" size={10} />
+                      {notebookBox.question}
+                      {notebookBox.kind === 'notebook' && notebookBox.noteCount > 0 && (
+                        <span className="text-small text-moon/65">
+                          {notesCount(notebookBox.noteCount)} in the sky
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  {/* En estrecho, el corro pasa a ser preguntas. */}
+                  {ringBoxes.map((box) => (
+                    <button
+                      key={box.key}
+                      type="button"
+                      data-starter-chip={box.key}
+                      aria-pressed={picked?.key === box.key}
+                      onClick={() => pick(box)}
+                      className={cn(chipClass, 'min-[760px]:hidden')}
+                    >
+                      {box.wrongCall ? box.fact : box.question}
+                    </button>
+                  ))}
+                </div>
               )}
-              <Composer
-                ref={composerRef}
-                value={draft}
-                onChange={setDraft}
-                running={running}
-                stopping={running && stopAsked === pendingKey}
-                placeholder={
-                  subject && !conversationId
-                    ? `Ask about ${subject.title}`
-                    : 'Ask about a game, or tell me how the last one went'
-                }
-                engineNote={engineNote}
-                lastMessage={lastUserText}
-                onSend={send}
-                onStop={() => {
-                  setStopAsked(pendingKey);
-                  // Sin conversación aún (charla nueva recién mandada): al empezar.
-                  if (conversationId) cancel.mutate(conversationId);
-                  else stopOnStart.current = true;
-                }}
-              />
             </div>
-            {opening && (
-              <div
-                ref={openingEndRef}
-                className="mt-3 flex max-w-[640px] flex-wrap justify-center gap-2"
-              >
-                {notebookBox && (
-                  <button
-                    type="button"
-                    data-starter={notebookBox.key}
-                    aria-pressed={picked?.key === notebookBox.key}
-                    onClick={() => pick(notebookBox)}
-                    className={chipClass}
-                  >
-                    <Star origin="talk" brightness="bright" size={10} />
-                    {notebookBox.question}
-                    {notebookBox.kind === 'notebook' && notebookBox.noteCount > 0 && (
-                      <span className="text-small text-moon/65">
-                        {notesCount(notebookBox.noteCount)} in the sky
-                      </span>
-                    )}
-                  </button>
+
+            {/* «On the sand»: a la derecha de la charla; en una columna, un cajón. */}
+            {sandOn && sandOpen && (
+              <button
+                type="button"
+                aria-label="Close on the sand"
+                tabIndex={-1}
+                onClick={() => setSandOpen(false)}
+                className="absolute inset-0 z-39 bg-black/40 min-[1100px]:hidden"
+              />
+            )}
+            {sandOn && (
+              <SandRail
+                key={threadKey}
+                id="talk-sand"
+                headingRef={sandHeadingRef}
+                outside={outsideShown}
+                games={gameRows}
+                pages={pages}
+                kept={keptRows}
+                steps={steps}
+                markedFrom={markedFrom?.id ?? null}
+                enterGames={liveShown}
+                timeOf={(date) => formatTime(date, timeFormat)}
+                onAddToPlan={() => outsideShown && setAddFor(outsideShown)}
+                onStep={jumpToStep}
+                onNavigate={() => setSandOpen(false)}
+                className={cn(
+                  'relative flex-none transition-opacity duration-300 ease-out starting:opacity-0 motion-reduce:transition-none',
+                  sandWidth,
+                  'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-40 max-[1099px]:w-[min(380px,88%)] max-[1099px]:border-l max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e] max-[1099px]:pr-4 max-[1099px]:pl-5',
+                  !sandOpen && 'max-[1099px]:hidden',
                 )}
-                {/* En estrecho, el corro pasa a ser preguntas. */}
-                {ringBoxes.map((box) => (
-                  <button
-                    key={box.key}
-                    type="button"
-                    data-starter-chip={box.key}
-                    aria-pressed={picked?.key === box.key}
-                    onClick={() => pick(box)}
-                    className={cn(chipClass, 'min-[760px]:hidden')}
-                  >
-                    {box.wrongCall ? box.fact : box.question}
-                  </button>
-                ))}
-              </div>
+              />
             )}
           </main>
-          {/* La columna de las cajas en una charla (en la apertura, la charla
-              ocupa las dos: un hueco de más abriría otra fila y «Other nights»
-              no llegaría al pie). */}
-          {!opening && <div aria-hidden className="max-[1099px]:hidden" />}
 
           <Camp
             place={place}
@@ -1206,8 +1484,6 @@ export const Talk = ({
             pickedKey={picked?.key ?? null}
             onPick={pick}
             subject={subject}
-            looked={campLooked}
-            animateLooked={liveShown}
           />
         </div>
 
@@ -1241,6 +1517,22 @@ export const Talk = ({
         <div aria-live="polite" className="sr-only">
           {turn?.status === 'done' && !writingLive ? turn.text : ''}
         </div>
+
+        {/* «Add to Plan» del juego que no tienes: el alta del Plan, ya buscándolo.
+            Al añadirlo se sigue en la charla y su caja pasa a ser una fila más. */}
+        {addFor !== null && (
+          <Suspense fallback={null}>
+            <AddGameModal
+              open
+              mode="plan"
+              initialQuery={addFor}
+              onOpenChange={(open) => {
+                if (!open) setAddFor(null);
+              }}
+              onCreated={() => setAddFor(null)}
+            />
+          </Suspense>
+        )}
       </div>
     </ShoreFxContext.Provider>
   );

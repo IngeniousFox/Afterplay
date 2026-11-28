@@ -145,6 +145,9 @@ type AddGameModalProps = {
   // el modal solo al abrirlo, igual que promoteGame — el prellenado vive en
   // los inicializadores).
   assignSessionId?: SessionId;
+  // Lo que el buscador trae ya escrito al abrirse (Talk: el juego del que se
+  // hablaba). Solo siembra la búsqueda; montar el modal solo al abrirlo.
+  initialQuery?: string;
 };
 
 // Lo que el escaneo ya sabe del disco. Promocionar desde ahí no tiene por qué
@@ -178,6 +181,7 @@ const AddGameModalBody = ({
   assignSessionId,
   onPickPlanned,
   promoteDisk,
+  initialQuery,
 }: AddGameModalBodyProps): React.JSX.Element => {
   const isPlan = mode === 'plan';
   const isPromote = promoteGame != null;
@@ -191,7 +195,7 @@ const AddGameModalBody = ({
   const { data: credentials } = useCredentials();
   const igdbReady = Boolean(credentials?.twitchClientId && credentials?.twitchClientSecret);
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [selected, setSelected] = useState<SelectedGame | null>(() =>
     // El prellenado al promover necesita el id de IGDB: es lo que identifica
     // al juego en todo lo que viene después. Un planeado sin ficha en IGDB

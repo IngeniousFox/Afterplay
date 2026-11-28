@@ -3,15 +3,7 @@ import { describe, it } from 'node:test';
 import type { NotebookCall, NotebookNote } from '../../../../../shared/companion';
 import { growHot, HOT_COOL_MS, HOT_JOIN_MS, markHot, splitHot } from '../hotText';
 import { parseBlocks, settleTail } from '../markdown';
-import {
-  BOX_W,
-  layoutCamp,
-  lookedSlots,
-  ringReach,
-  ringSlots,
-  SHORE_WIDE,
-  subjectSlot,
-} from '../shore/campLayout';
+import { BOX_W, layoutCamp, ringReach, ringSlots, SHORE_NARROW } from '../shore/campLayout';
 import { openingWords } from '../shore/opening';
 import { rowLightOf, type RowLight } from '../shore/rowLight';
 import {
@@ -247,72 +239,25 @@ describe('la luz de cada charla', () => {
 });
 
 describe('las cajas en la arena', () => {
-  it('en una charla, a la derecha y más grande con la ventana', () => {
-    const small = layoutCamp({
-      mode: 'talk',
-      width: 1280,
-      height: 500,
-      nights: 272,
-      column: 384,
-      top: 0,
-      ring: 0,
-    });
-    const big = layoutCamp({
-      mode: 'talk',
-      width: 2000,
-      height: 760,
-      nights: 272,
-      column: 600,
-      top: 0,
-      ring: 0,
-    });
-    assert.equal(small.hidden, false);
-    assert.ok(small.x > 1280 - 384);
-    assert.ok(big.scale > small.scale);
-    // El grupo entero (la caja del juego y las seis que miró) cabe en su columna.
-    for (const place of [small]) {
-      const left = place.x + subjectSlot(place.scale).x - subjectSlot(place.scale).width / 2;
-      const right = Math.max(
-        ...lookedSlots(place.scale).map((slot) => place.x + slot.x + slot.width / 2),
-      );
-      assert.ok(left > 1280 - 384, `left ${left}`);
-      assert.ok(right < 1280, `right ${right}`);
-    }
-    // La del juego es la más grande.
-    assert.ok(subjectSlot(1).width > Math.max(...lookedSlots(1).map((slot) => slot.width)));
-  });
-
-  it('en una columna, con una charla abierta, se esconde', () => {
+  it('muy estrecho, el arco no se pinta (pasa a preguntas)', () => {
     assert.equal(
-      layoutCamp({
-        mode: 'talk',
-        width: SHORE_WIDE - 1,
-        height: 600,
-        nights: 0,
-        column: 0,
-        top: 0,
-        ring: 0,
-      }).hidden,
+      layoutCamp({ width: SHORE_NARROW - 1, height: 600, nights: 0, top: 200, ring: 3 }).hidden,
       true,
     );
   });
 
   it('en la apertura, centrado a la derecha de las charlas y del tamaño del sitio', () => {
     const roomy = layoutCamp({
-      mode: 'opening',
       width: 1728,
       height: 760,
       nights: 272,
-      column: 0,
       top: 260,
       ring: 4,
     });
     const tight = layoutCamp({
-      mode: 'opening',
       width: 1008,
       height: 480,
       nights: 0,
-      column: 0,
       top: 260,
       ring: 4,
     });
@@ -350,13 +295,6 @@ describe('las cajas en la arena', () => {
     );
     assert.equal(ringSlots(9, 1).length, 4);
     assert.equal(ringSlots(2, 1)[0]!.y, ringSlots(2, 1)[1]!.y);
-  });
-
-  it('lo que miró: seis como mucho, tres delante y tres detrás, a la derecha de la del juego', () => {
-    const slots = lookedSlots(1);
-    assert.equal(slots.length, 6);
-    assert.equal(slots.filter((slot) => slot.back).length, 3);
-    for (const slot of slots) assert.ok(slot.x - slot.width / 2 > subjectSlot(1).x);
   });
 });
 

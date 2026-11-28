@@ -3,6 +3,7 @@ import type {
   TalkEngine,
   TalkErrorReason,
   TalkEvent,
+  TalkOutsideGame,
   TalkRefAction,
   TalkToolGame,
 } from '../../../../shared/companion';
@@ -19,7 +20,7 @@ export type LiveRef = { kind: 'note' | 'call'; id: string; action: TalkRefAction
 export type LiveTurn = {
   turnId: string;
   text: string;
-  tools: { summary: string; ok: boolean; games?: TalkToolGame[] }[];
+  tools: { summary: string; ok: boolean; games?: TalkToolGame[]; outside?: TalkOutsideGame }[];
   refs: LiveRef[];
   /** El motor del turno (lo dice `started`). */
   engine: TalkEngine | null;
@@ -84,7 +85,12 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
         ...turn,
         tools: [
           ...turn.tools,
-          { summary: event.summary, ok: event.ok, ...(event.games ? { games: event.games } : {}) },
+          {
+            summary: event.summary,
+            ok: event.ok,
+            ...(event.games ? { games: event.games } : {}),
+            ...(event.outside ? { outside: event.outside } : {}),
+          },
         ],
       };
     case 'note':

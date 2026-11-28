@@ -1,0 +1,370 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { cn } from '@/lib/utils';
+import type { NoteOrigin } from '../../../../../shared/companion';
+import { useImageSrc } from '../../../hooks/useImageSrc';
+import { focusRing, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
+import { firstWords, SAND_ROWS, SAND_STEPS_FROM, type SandPage, type SandStep } from '../sand';
+import { Lantern, type LanternLight } from './Lantern';
+import { Star } from './Star';
+
+// «ON THE SAND» (Talk «la orilla»): a la derecha de una charla, lo que ha
+// traído hasta ahora, tendido en la arena (sin cajas: filetes y luz). El juego
+// del que preguntas y que no tienes, como una caja en contorno con «Add to
+// Plan»; los juegos que miró, con su estado en cifras; las páginas que leyó;
+// lo que dejó en el cielo y en el agua; y tus preguntas como pasos a los que
+// saltar. Cada grupo solo si tiene algo; los largos enseñan seis filas y un
+// botón de verdad con el resto.
+
+export type SandGameRow = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  /** Una línea con cifras de verdad (o solo dónde está). */
+  line: string;
+  href: string;
+  /** El juego de la charla. */
+  subject: boolean;
+};
+
+export type SandKeptRow =
+  | { kind: 'note'; id: string; text: string; label: string; origin: NoteOrigin }
+  | { kind: 'call'; id: string; text: string; label: string; light: LanternLight };
+
+/** La cabecera de un grupo: el nombre y, a la derecha, la cuenta o lo que hace. */
+const GroupHead = ({
+  title,
+  aside,
+}: {
+  title: string;
+  aside?: React.ReactNode;
+}): React.JSX.Element => (
+  <h3 className="m-0 flex items-baseline justify-between gap-3 text-small font-semibold text-dust">
+    <span className="text-bone">{title}</span>
+    {aside !== undefined && <span className="font-medium tabular-nums">{aside}</span>}
+  </h3>
+);
+
+/** «Show all N»: lo que no cabe en las seis primeras filas, a la vista con un botón. */
+const ShowAll = ({
+  total,
+  open,
+  onToggle,
+}: {
+  total: number;
+  open: boolean;
+  onToggle: () => void;
+}): React.JSX.Element | null =>
+  total <= SAND_ROWS ? null : (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        'self-start rounded-xs py-1 text-small font-semibold text-tube hover:text-bone',
+        focusRing,
+      )}
+    >
+      {open ? 'Show fewer' : `Show all ${total}`}
+    </button>
+  );
+
+/** La carátula pequeña de una fila, inclinada, con su sombra en la arena. */
+const SandCover = ({
+  coverUrl,
+  title,
+}: {
+  coverUrl: string | null;
+  title: string;
+}): React.JSX.Element => {
+  const src = useImageSrc(coverUrl, 'covers');
+  const [loaded, setLoaded] = useState<string | null>(null);
+  return (
+    <span
+      aria-hidden
+      className="relative block aspect-[3/4] w-[52px] flex-none -rotate-3 overflow-hidden rounded-[2px_4px_4px_2px] bg-[linear-gradient(160deg,#2a2117,#14100b)] shadow-[0_10px_18px_-6px_rgb(0_0_0/0.7),inset_0_0_0_1px_rgb(233_228_216/0.14)]"
+    >
+      <span className="absolute inset-0 flex items-end p-1 font-display text-[12px] leading-[12px] font-extrabold text-bone/75 [overflow-wrap:anywhere]">
+        {title.slice(0, 1)}
+      </span>
+      {src && (
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          onLoad={() => setLoaded(src)}
+          className={cn(
+            'absolute inset-0 size-full object-cover transition-opacity duration-220 ease-out motion-reduce:transition-none',
+            loaded === src ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      )}
+      <span className="absolute inset-0 bg-[linear-gradient(160deg,rgb(150_180_255/0.22),transparent_55%)] mix-blend-screen" />
+    </span>
+  );
+};
+
+const smallButton = 'h-[30px] px-3 text-small';
+
+export const SandRail = ({
+  outside,
+  games,
+  pages,
+  kept,
+  steps,
+  markedFrom,
+  enterGames,
+  timeOf,
+  onAddToPlan,
+  onStep,
+  onNavigate,
+  className,
+  id,
+  headingRef,
+}: {
+  /** El juego de fuera del que trata la charla (ya comprobado que no está en Afterplay). */
+  outside: string | null;
+  games: readonly SandGameRow[];
+  pages: readonly SandPage[];
+  kept: readonly SandKeptRow[];
+  steps: readonly SandStep[];
+  /** La respuesta cuyas páginas se marcan un momento (su chip se pulsó). */
+  markedFrom: string | null;
+  /** Lo que llega mientras contesta entra con un fundido corto. */
+  enterGames: boolean;
+  timeOf: (date: Date) => string;
+  onAddToPlan: () => void;
+  onStep: (messageId: string) => void;
+  /** Un enlace interno se pulsó (en el cajón, lo cierra). */
+  onNavigate?: () => void;
+  className?: string;
+  id?: string;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+}): React.JSX.Element => {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toggle = (group: string): void =>
+    setOpen((current) => ({ ...current, [group]: !current[group] }));
+  const cut = <T,>(group: string, rows: readonly T[]): readonly T[] =>
+    open[group] ? rows : rows.slice(0, SAND_ROWS);
+
+  // Los juegos que ya estaban no repiten la entrada; los nuevos, sí (en vivo).
+  const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set(games.map((g) => g.id)));
+  const fresh = games.filter((game) => !known.has(game.id)).map((game) => game.id);
+  if (fresh.length > 0 && !enterGames) setKnown(new Set([...known, ...fresh]));
+
+  return (
+    <aside
+      id={id}
+      aria-label="On the sand"
+      data-sand
+      className={cn(
+        'flex min-h-0 flex-col gap-[18px] overflow-y-auto pt-5 pr-2 pb-4',
+        '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
+        className,
+      )}
+    >
+      <div>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="m-0 font-display text-[22px] leading-[24px] font-bold tracking-[0.3px] text-bone outline-hidden"
+        >
+          On the sand
+        </h2>
+        <p className="m-0 mt-1 text-small text-dust">What this talk has brought in so far.</p>
+      </div>
+
+      {outside && (
+        <section data-sand-group="outside" className="flex flex-col gap-2.5">
+          <GroupHead title="The game you are asking about" />
+          <div
+            data-sand-outside
+            className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5"
+          >
+            <span
+              aria-hidden
+              className="grid aspect-[3/4] w-[52px] -rotate-3 place-items-center rounded-[3px] border-[1.5px] border-dashed border-phosphor/65 font-display text-[22px] font-extrabold text-phosphor"
+            >
+              ?
+            </span>
+            <div className="flex min-w-0 flex-col">
+              <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
+                {outside}
+              </p>
+              <p className="m-0 text-small text-dust">Not in your library or your Plan.</p>
+              <button
+                type="button"
+                data-sand-add
+                onClick={onAddToPlan}
+                className={cn(primaryButtonClass, smallButton, 'mt-2 self-start')}
+              >
+                Add to Plan
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {games.length > 0 && (
+        <section data-sand-group="games" className="flex flex-col gap-2.5">
+          <GroupHead title="Games it looked at" aside={games.length} />
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {cut('games', games).map((game) => (
+              <li
+                key={game.id}
+                data-sand-game={game.id}
+                className={cn(
+                  'grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5',
+                  enterGames &&
+                    !known.has(game.id) &&
+                    'transition-[opacity,translate] duration-300 ease-out starting:translate-x-2 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:translate-x-0',
+                )}
+              >
+                <SandCover coverUrl={game.coverUrl} title={game.title} />
+                <div className="flex min-w-0 flex-col">
+                  <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
+                    {game.title}
+                  </p>
+                  {game.subject && (
+                    <p className="m-0 text-small font-medium text-phosphor-hi">
+                      What this talk is about
+                    </p>
+                  )}
+                  <p data-sand-line className="m-0 text-small text-dust">
+                    {game.line}
+                  </p>
+                  <Link
+                    to={game.href}
+                    onClick={onNavigate}
+                    aria-label={`Open ${game.title}`}
+                    className={cn(secondaryButtonClass, smallButton, 'mt-1.5 self-start')}
+                  >
+                    Open
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <ShowAll
+            total={games.length}
+            open={open.games === true}
+            onToggle={() => toggle('games')}
+          />
+        </section>
+      )}
+
+      {pages.length > 0 && (
+        <section data-sand-group="pages" className="flex scroll-mt-4 flex-col gap-1.5">
+          <GroupHead title="Pages it read" aside={pages.length} />
+          <ul className="m-0 flex list-none flex-col p-0">
+            {cut('pages', pages).map((page) => {
+              const marked = markedFrom !== null && page.from.includes(markedFrom);
+              return (
+                <li key={page.url} className="border-t border-line first:border-t-0">
+                  <a
+                    href={page.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-sand-page={page.url}
+                    data-marked={marked || undefined}
+                    className={cn(
+                      '-mx-2 grid grid-cols-[minmax(0,128px)_minmax(0,1fr)] gap-x-2.5 rounded-sm px-2 py-1.5 text-[13.5px] leading-[18px] text-bone/90 transition-[background-color,color] duration-500 ease-out hover:text-bone motion-reduce:transition-none',
+                      marked && 'bg-phosphor/12 duration-150',
+                      !page.detail && 'grid-cols-1',
+                      focusRing,
+                    )}
+                  >
+                    <span className="text-tube [overflow-wrap:anywhere]">{page.site}</span>
+                    {page.detail && <span className="[overflow-wrap:anywhere]">{page.detail}</span>}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <ShowAll
+            total={pages.length}
+            open={open.pages === true}
+            onToggle={() => toggle('pages')}
+          />
+        </section>
+      )}
+
+      {kept.length > 0 && (
+        <section data-sand-group="kept" className="flex flex-col gap-2.5">
+          <GroupHead title="Kept from this talk" aside={kept.length} />
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {cut('kept', kept).map((item) => (
+              <li key={`${item.kind}:${item.id}`}>
+                <Link
+                  to={
+                    item.kind === 'note' ? `/talk/notebook#note-${item.id}` : '/talk/notebook#water'
+                  }
+                  onClick={onNavigate}
+                  data-sand-kept={item.kind}
+                  className={cn(
+                    '-mx-2 grid grid-cols-[22px_minmax(0,1fr)] items-start gap-2.5 rounded-sm px-2 py-1 transition-colors duration-150 hover:bg-bone/4',
+                    focusRing,
+                  )}
+                >
+                  <span className="grid h-[22px] place-items-center">
+                    {item.kind === 'note' ? (
+                      <Star origin={item.origin} brightness="bright" size={10} />
+                    ) : (
+                      <Lantern gameId={null} title="" width={12} light={item.light} />
+                    )}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-micro text-dust">{item.label}</span>
+                    <span className="text-[14px] leading-[19px] text-bone italic [overflow-wrap:anywhere]">
+                      {item.text}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <ShowAll total={kept.length} open={open.kept === true} onToggle={() => toggle('kept')} />
+        </section>
+      )}
+
+      {steps.length >= SAND_STEPS_FROM && (
+        <section data-sand-group="steps" className="mt-auto flex flex-col gap-1.5 pt-2">
+          <GroupHead title="Your steps" aside="jump to a question" />
+          <ol className="m-0 flex list-none flex-col p-0">
+            {cut('steps', steps).map((step, index) => (
+              <li key={step.id}>
+                <button
+                  type="button"
+                  data-sand-step={step.id}
+                  onClick={() => onStep(step.id)}
+                  className={cn(
+                    '-mx-2 grid w-[calc(100%+16px)] grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-sm px-2 py-1.5 text-left text-[13.5px] leading-[18px] text-dust transition-colors duration-150 hover:text-bone',
+                    focusRing,
+                  )}
+                >
+                  {/* Una pisada: un óvalo inclinado, alternando el pie. */}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'mt-1 ml-1 block h-[9px] w-[6px] rounded-full bg-current opacity-70',
+                      index % 2 === 0 ? 'rotate-[18deg]' : 'translate-x-[5px] -rotate-[18deg]',
+                    )}
+                  />
+                  <span className="[overflow-wrap:anywhere]">{firstWords(step.text)}</span>
+                  <time dateTime={step.at.toISOString()} className="text-micro tabular-nums">
+                    {timeOf(step.at)}
+                  </time>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <ShowAll
+            total={steps.length}
+            open={open.steps === true}
+            onToggle={() => toggle('steps')}
+          />
+        </section>
+      )}
+    </aside>
+  );
+};

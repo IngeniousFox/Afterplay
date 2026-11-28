@@ -2,6 +2,8 @@
 // tipos de lo que viaja por IPC y el ajuste por PC. Sin dependencias: lo
 // importan el esquema, el main y, más adelante, el renderer.
 
+import { foldText } from './talkSearch';
+
 // ── Claves estables (se guardan en la base; la etiqueta es cosa de la UI) ───
 
 /** Sección del cuaderno: qué te engancha / qué te cansa / dónde estás ahora. */
@@ -307,6 +309,18 @@ export type TalkToolRecord = {
 
 /** Un juego que no está en Afterplay, nombrado por la charla. */
 export type TalkOutsideGame = { title: string };
+
+/**
+ * Un título plegado como en la búsqueda de títulos de Talk (sin mayúsculas ni
+ * tildes, `foldText`) y además sin puntuación: «Part-Two:» y «part two» son lo
+ * mismo, y el apóstrofo no separa («Keeper's» = «keepers»). Lo usan las
+ * herramientas del main y el renderer, para decidir lo mismo.
+ */
+export const foldGameTitle = (text: string): string =>
+  foldText(text)
+    .replace(/['’`]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 
 /** Una página de la web que salió en una búsqueda. */
 export type TalkToolSource = { title: string; url: string };
