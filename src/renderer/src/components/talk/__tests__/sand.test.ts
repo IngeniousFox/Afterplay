@@ -7,6 +7,7 @@ import {
 } from '../../../../../shared/companion';
 import {
   firstWords,
+  sandCut,
   sandGames,
   sandKept,
   sandOutside,
@@ -206,6 +207,15 @@ describe('on the sand: los pasos y cuándo sale', () => {
     assert.equal(firstWords('And   how long is it?'), 'And how long is it?');
     const long = firstWords('word '.repeat(40));
     assert.ok(long.length <= 65 && long.endsWith('…'), long);
+  });
+
+  it('un grupo largo enseña seis: los primeros; los pasos, los seis últimos y en orden', () => {
+    const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    assert.deepEqual(sandCut(rows, false, 'start'), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(sandCut(rows, false, 'end'), [4, 5, 6, 7, 8, 9]);
+    // «Show all N»: todos, en orden (los de antes, encima).
+    assert.deepEqual(sandCut(rows, true, 'end'), rows);
+    assert.deepEqual(sandCut([1, 2, 3], false, 'end'), [1, 2, 3]);
   });
 
   it('sale con algo traído o con tres preguntas; si no, la charla va sola', () => {

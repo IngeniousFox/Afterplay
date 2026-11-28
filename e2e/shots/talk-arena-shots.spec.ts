@@ -143,6 +143,14 @@ test('Talk: «On the sand», en capturas', async () => {
       await shot(page, 'arena-new-1680', 1400);
       await resize(launched, 2560, 1300);
       await shot(page, 'arena-new-2560');
+      const threadWidth = async (): Promise<number> =>
+        (await page.locator('[data-thread-scroll] > div').first().boundingBox())!.width;
+      await resize(launched, 1280, 900);
+      await shot(page, 'arena-new-1280');
+      console.log(`[arena] hilo a 1280: ${await threadWidth()} px`);
+      await resize(launched, 1200, 900);
+      await shot(page, 'arena-new-1200-closed');
+      console.log(`[arena] hilo a 1200: ${await threadWidth()} px`);
       await resize(launched, 1040, 800);
       await shot(page, 'arena-new-1040-closed');
       await page.getByRole('button', { name: /^On the sand, \d+$/ }).click();

@@ -4,7 +4,14 @@ import { cn } from '@/lib/utils';
 import type { NoteOrigin } from '../../../../../shared/companion';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { focusRing, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
-import { firstWords, SAND_ROWS, SAND_STEPS_FROM, type SandPage, type SandStep } from '../sand';
+import {
+  firstWords,
+  SAND_ROWS,
+  SAND_STEPS_FROM,
+  sandCut,
+  type SandPage,
+  type SandStep,
+} from '../sand';
 import { Lantern, type LanternLight } from './Lantern';
 import { Star } from './Star';
 
@@ -145,7 +152,7 @@ export const SandRail = ({
   const toggle = (group: string): void =>
     setOpen((current) => ({ ...current, [group]: !current[group] }));
   const cut = <T,>(group: string, rows: readonly T[]): readonly T[] =>
-    open[group] ? rows : rows.slice(0, SAND_ROWS);
+    sandCut(rows, open[group] === true, group === 'steps' ? 'end' : 'start');
 
   // Los juegos que ya estaban no repiten la entrada; los nuevos, sí (en vivo).
   const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set(games.map((g) => g.id)));
@@ -330,6 +337,12 @@ export const SandRail = ({
       {steps.length >= SAND_STEPS_FROM && (
         <section data-sand-group="steps" className="mt-auto flex flex-col gap-1.5 pt-2">
           <GroupHead title="Your steps" aside="jump to a question" />
+          {/* Se ven las seis últimas; las de antes salen encima. */}
+          <ShowAll
+            total={steps.length}
+            open={open.steps === true}
+            onToggle={() => toggle('steps')}
+          />
           <ol className="m-0 flex list-none flex-col p-0">
             {cut('steps', steps).map((step, index) => (
               <li key={step.id}>
@@ -358,11 +371,6 @@ export const SandRail = ({
               </li>
             ))}
           </ol>
-          <ShowAll
-            total={steps.length}
-            open={open.steps === true}
-            onToggle={() => toggle('steps')}
-          />
         </section>
       )}
     </aside>

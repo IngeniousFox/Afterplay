@@ -44,6 +44,7 @@ import {
   sandKept,
   sandOutside,
   sandPages,
+  SAND_WIDE,
   sandShown,
   sandSteps,
   type SandLive,
@@ -191,6 +192,12 @@ const chipClass = cn(
 
 const nightsButtonClass = cn(
   'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1100px]:hidden',
+  focusRing,
+);
+
+// «On the sand», en un cajón (botón junto al título) por debajo de SAND_WIDE.
+const sandButtonClass = cn(
+  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1280px]:hidden',
   focusRing,
 );
 
@@ -752,7 +759,9 @@ export const Talk = ({
     setSandSeen((current) => new Set([...current, threadKey]));
   }
   const sandOn = !opening && (sandWanted || sandSeen.has(threadKey));
-  const sandDrawer = sandOn && !wide;
+  // Junto a la charla solo desde SAND_WIDE (las clases `min-[1280px]` / `max-[1279px]`).
+  const sandBeside = shore.width >= SAND_WIDE;
+  const sandDrawer = sandOn && !sandBeside;
   const drawerOpen = sandDrawer && sandOpen;
 
   // Las filas marcadas por un chip se apagan solas.
@@ -1034,7 +1043,7 @@ export const Talk = ({
   /** El chip de una respuesta: la lista de páginas a la vista y las suyas marcadas. */
   const showPages = (messageId: string): void => {
     setMarkedFrom((current) => ({ id: messageId, seq: (current?.seq ?? 0) + 1 }));
-    if (!wide) setSandOpen(true);
+    if (!sandBeside) setSandOpen(true);
     // En el cajón, la lista existe al abrirlo: un par de fotogramas después.
     requestAnimationFrame(() =>
       requestAnimationFrame(() =>
@@ -1311,7 +1320,7 @@ export const Talk = ({
                           aria-expanded={sandOpen}
                           aria-controls="talk-sand"
                           onClick={() => setSandOpen((open) => !open)}
-                          className={nightsButtonClass}
+                          className={sandButtonClass}
                         >
                           <Footprints size={14} aria-hidden className="text-phosphor" />
                           {sandCount > 0 ? `On the sand, ${sandCount}` : 'On the sand'}
@@ -1448,7 +1457,7 @@ export const Talk = ({
                 aria-label="Close on the sand"
                 tabIndex={-1}
                 onClick={() => setSandOpen(false)}
-                className="absolute inset-0 z-39 bg-black/40 min-[1100px]:hidden"
+                className="absolute inset-0 z-39 bg-black/40 min-[1280px]:hidden"
               />
             )}
             {sandOn && (
@@ -1470,8 +1479,8 @@ export const Talk = ({
                 className={cn(
                   'relative flex-none transition-opacity duration-300 ease-out starting:opacity-0 motion-reduce:transition-none',
                   sandWidth,
-                  'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-40 max-[1099px]:w-[min(380px,88%)] max-[1099px]:border-l max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e] max-[1099px]:pr-4 max-[1099px]:pl-5',
-                  !sandOpen && 'max-[1099px]:hidden',
+                  'max-[1279px]:absolute max-[1279px]:inset-y-0 max-[1279px]:right-0 max-[1279px]:z-40 max-[1279px]:w-[min(380px,88%)] max-[1279px]:border-l max-[1279px]:border-line max-[1279px]:bg-[#0b0d0e] max-[1279px]:pr-4 max-[1279px]:pl-5',
+                  !sandOpen && 'max-[1279px]:hidden',
                 )}
               />
             )}

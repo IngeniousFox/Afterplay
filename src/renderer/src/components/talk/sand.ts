@@ -198,6 +198,22 @@ export function firstWords(text: string, max = 64): string {
 
 /** Cuántas filas se ven de un grupo largo antes de «Show all N». */
 export const SAND_ROWS = 6;
+
+/**
+ * Desde qué ancho de ventana la arena va junto a la charla; por debajo, un
+ * cajón (las charlas siguen en columna desde 1100). Con menos, el hilo se
+ * quedaba en 400-550 px junto a una arena de 340.
+ */
+export const SAND_WIDE = 1280;
+
+/**
+ * Lo que se ve de un grupo largo: las seis primeras filas; en «Your steps»,
+ * las seis ÚLTIMAS (las preguntas recientes son entre las que se salta), en orden.
+ */
+export function sandCut<T>(rows: readonly T[], open: boolean, from: 'start' | 'end'): readonly T[] {
+  if (open || rows.length <= SAND_ROWS) return rows;
+  return from === 'end' ? rows.slice(-SAND_ROWS) : rows.slice(0, SAND_ROWS);
+}
 /** Desde cuántas preguntas salen «Your steps». */
 export const SAND_STEPS_FROM = 2;
 /** Con cuántas preguntas el carril sale aunque no haya traído nada más. */
