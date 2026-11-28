@@ -115,6 +115,26 @@ export default defineConfig({
         '@': resolve('src/renderer/src'),
       },
     },
+    server: {
+      // SOLO DESARROLLO. Vite transforma cada fichero la primera vez que se
+      // pide, y aquí cada uno pasa además por Babel (React Compiler): el
+      // primer clic en una pantalla esperaba a compilarla entera y parecía
+      // que la app no respondía. Con esto se compilan al arrancar el servidor,
+      // mientras se abre la ventana. Son las pantallas que el router carga
+      // bajo demanda; el build no lo usa.
+      warmup: {
+        clientFiles: [
+          './src/Afterplay.tsx',
+          './src/screens/GameDetailRoute.tsx',
+          './src/screens/PlanToPlay.tsx',
+          './src/screens/PlanGameDetailRoute.tsx',
+          './src/screens/Sessions.tsx',
+          './src/screens/Stats.tsx',
+          './src/screens/talkScreens.ts',
+          './src/screens/Settings.tsx',
+        ],
+      },
+    },
     plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), bundleBudget()],
   },
 });
