@@ -5,6 +5,7 @@ import {
   TALK_WEB_SEARCH_TOOL,
   cleanSource,
   cleanSources,
+  type TalkOutsideGame,
   type TalkToolGame,
   type TalkToolSource,
 } from '../../../shared/companion';
@@ -95,6 +96,12 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
       return `Recorded a call on ${str(output?.title) ?? str(input.title) ?? 'a game'}`;
     case 'resolve_call':
       return `Marked a call as ${str(input.resolution) ?? 'resolved'}`;
+    case 'name_game': {
+      const title = str(output?.title) ?? str(input.title) ?? 'a game';
+      return output?.status === 'in_afterplay'
+        ? `Looked at ${title}`
+        : `Noted ${title} as a game you don't have`;
+    }
     default:
       return `Used ${name}`;
   }
@@ -141,10 +148,24 @@ export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
       // Solo si el pronóstico va enganchado a un juego de la biblioteca.
       add(output.gameId, output.title);
       break;
+    case 'name_game':
+      // Resultó estar en Afterplay: cuenta como un juego mirado.
+      if (output.status === 'in_afterplay') add(output.id, output.title);
+      break;
     default:
       break;
   }
   return games;
+}
+
+/**
+ * El juego del que trata la charla y que no está en Afterplay: solo un
+ * `name_game` que volvió `outside`, con su título (acotado como la entrada).
+ */
+export function outsideOfTool(name: string, output: Json | null): TalkOutsideGame | null {
+  if (name !== 'name_game' || output?.status !== 'outside') return null;
+  const title = str(output.title);
+  return title ? { title: title.replace(/\s+/g, ' ').slice(0, 120) } : null;
 }
 
 /** Acumula lo de un turno: herramientas, notas usadas y eventos. */
@@ -232,7 +253,13 @@ export class TurnRecorder {
     const result = ok && typeof output === 'object' && output !== null ? (output as Json) : null;
     const summary = summariseTool(name, args, result) + (ok ? '' : ' (failed)');
     const games = gamesOfTool(name, result);
-    const entry: TalkToolUse = { tool: name, summary, ...(games.length > 0 ? { games } : {}) };
+    const outside = outsideOfTool(name, result);
+    const entry: TalkToolUse = {
+      tool: name,
+      summary,
+      ...(games.length > 0 ? { games } : {}),
+      ...(outside ? { outside } : {}),
+    };
     this.toolsUsed.push(entry);
     this.emit({
       type: 'tool',
@@ -240,6 +267,7 @@ export class TurnRecorder {
       summary,
       ok,
       ...(games.length > 0 ? { games: [...games] } : {}),
+      ...(outside ? { outside: { ...outside } } : {}),
     });
     if (!result) return;
     const id = str(result.id);

@@ -188,8 +188,15 @@ export type TalkEvent = TalkEventBase &
     /** El modelo que contesta, en cuanto se sabe (el motor local lo lee de la línea init). */
     | { type: 'model'; model: string }
     | { type: 'text'; delta: string }
-    /** `games`: como en `TalkToolRecord`; ausente si no tocó ningún juego. */
-    | { type: 'tool'; tool: string; summary: string; ok: boolean; games?: TalkToolGame[] }
+    /** `games` y `outside`: como en `TalkToolRecord`; ausentes si no hay. */
+    | {
+        type: 'tool';
+        tool: string;
+        summary: string;
+        ok: boolean;
+        games?: TalkToolGame[];
+        outside?: TalkOutsideGame;
+      }
     | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
     | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
     | { type: 'done'; messageId: string; usage: TalkUsage | null }
@@ -290,7 +297,16 @@ export type TalkToolRecord = {
    * solo http/https. Ausente en lo demás.
    */
   sources?: TalkToolSource[];
+  /**
+   * Solo `name_game` que volvió `outside`: el juego del que trata la charla y
+   * que no está ni en la biblioteca ni en el Plan (su título oficial, tal como
+   * lo nombró). Ausente en lo demás y en los mensajes guardados antes.
+   */
+  outside?: TalkOutsideGame;
 };
+
+/** Un juego que no está en Afterplay, nombrado por la charla. */
+export type TalkOutsideGame = { title: string };
 
 /** Una página de la web que salió en una búsqueda. */
 export type TalkToolSource = { title: string; url: string };

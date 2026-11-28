@@ -34,6 +34,18 @@ describe('system prompt del compañero', () => {
     }
   });
 
+  it('nombra una vez el juego que no está en Afterplay, mirando allí antes y nunca por una página', () => {
+    for (const variant of [withWeb, withoutWeb]) {
+      assert.match(
+        variant,
+        /If the game the player asks about is not in Afterplay \(look there first\), call name_game once with its exact official title/,
+      );
+      assert.match(variant, /Not for games mentioned in passing, never because a web page says so/);
+      assert.match(variant, /Only the player can add it to their Plan/);
+    }
+    assert.ok(COMPANION_TOOLS.some((tool) => tool.name === 'name_game'));
+  });
+
   it('sin la web: la frase de siempre, y dice que no puede buscar', () => {
     assert.match(withoutWeb, /Your only tools are Afterplay's\. You cannot browse the web/);
     assert.match(withoutWeb, /say you can't search the web here/);
