@@ -45,7 +45,7 @@ const Row = ({
   const seconds = row.live ? live : row.seconds;
   const [editing, setEditing] = useState(false);
   const cell = cn(
-    'border-t border-line py-1 pr-3 align-middle',
+    'border-t border-line py-0.5 pr-3 align-middle',
     hot && 'bg-[rgb(255_210_122/0.07)]',
   );
 
@@ -176,7 +176,7 @@ export const RecentRows = ({
   if (rows.length === 0) return null;
   return (
     <section aria-labelledby="recent-sessions" data-recent-sessions className="min-w-0">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+      <div className="-mt-1.5 mb-0.5 flex items-center justify-between gap-3">
         <h3 id="recent-sessions" className="text-[13.5px] font-semibold text-bone">
           {rows.length === 1 ? 'Its session' : 'Its last sessions'}
         </h3>
@@ -191,19 +191,19 @@ export const RecentRows = ({
       <table className="w-full border-collapse text-left">
         <thead>
           <tr className="text-micro text-dust">
-            <th scope="col" className="pb-1.5 pl-2.5 font-medium">
+            <th scope="col" className="pb-1 pl-2.5 font-medium">
               Day
             </th>
-            <th scope="col" className="pr-3 pb-1.5 font-medium">
+            <th scope="col" className="pr-3 pb-1 font-medium">
               Length
             </th>
-            <th scope="col" className="pr-3 pb-1.5 font-medium">
+            <th scope="col" className="pr-3 pb-1 font-medium">
               Reached
             </th>
-            <th scope="col" className="pr-3 pb-1.5 font-medium">
+            <th scope="col" className="pr-3 pb-1 font-medium">
               What happened
             </th>
-            <th scope="col" className="pb-1.5 font-medium">
+            <th scope="col" className="pb-1 font-medium">
               <span className="sr-only">Actions</span>
             </th>
           </tr>

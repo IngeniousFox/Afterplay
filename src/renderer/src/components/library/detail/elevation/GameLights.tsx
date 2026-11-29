@@ -74,7 +74,7 @@ export const GameLights = ({
         data-overview-spell
         className={cn(
           towerGridClass,
-          'items-baseline pb-1.5 text-[13.5px] leading-[18px] text-dust',
+          'items-baseline pb-0.5 text-[13.5px] leading-[18px] text-dust',
         )}
       >
         <span className="col-start-2 flex min-w-0 items-baseline justify-between gap-3 px-3">

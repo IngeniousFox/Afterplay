@@ -81,6 +81,8 @@ test('playing: a one-line header, a crane, the usual ending chosen and no fixed 
     'over 12 days, in two spells',
   );
   await expect(page.locator('[data-elevation-light]')).toHaveCount(41);
+  // Un vecino mucho más alto que el recuadro se corta y se desvanece hacia arriba.
+  await expect(page.locator('[data-neighbour-capped]')).toHaveCount(1);
   await expect(page.locator('[data-elevation-note]')).toHaveCount(0);
   await expect(page.locator('[data-elevation-above]')).toHaveCount(0);
 });
@@ -181,6 +183,11 @@ test('finished: a roof, its dates and stars in the panel, the note in History', 
   );
   await expect(headerStatus(page)).toContainText(/Beaten\s*on \d+ \w+/);
   const panel = page.locator('[data-working-panel]');
+  // En el panel, el control solo dice el estado: «Finished» ya dice cuándo.
+  await expect(panel.locator('[data-status-control="panel"]')).toHaveText('Beaten');
+  // Lo que dice la gente, ahora en el panel, con su refresco.
+  await expect(panel.locator('[data-panel-ratings] [data-rating-figure]')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: 'Refresh ratings' })).toBeVisible();
   await expect(panel.getByText('Finished', { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Rate 3 out of 5' })).toHaveAttribute(
     'aria-pressed',
@@ -264,6 +271,10 @@ test('a game you have not played yet: its plot outlined to the chosen length', a
   await expect(page.locator('[data-plot="outline"]')).toBeVisible();
   await expect(page.locator('[data-elevation-headline]')).toHaveText('Not started yet.');
   await expect(page.locator('[data-overview-empty]')).toContainText('No sessions yet');
+  // Solo las cifras que dicen algo: lo gastado y desde cuándo lo tienes.
+  const figures = page.locator('[data-overview-centre] [data-figure]');
+  await expect(figures).toHaveCount(2);
+  await expect(page.locator('[data-figure="since"]')).toContainText('In your library since');
   await expect(page.locator('[data-recent-sessions]')).toHaveCount(0);
   const before = (await page.locator('[data-plot="outline"]').boundingBox())!.height;
   await page.locator('[data-length="extras"]').click();

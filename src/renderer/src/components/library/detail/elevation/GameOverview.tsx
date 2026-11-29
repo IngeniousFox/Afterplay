@@ -287,13 +287,14 @@ export const GameOverview = ({
         : null,
     spent: game.totalSpend,
     last: lastSitting ? { at: lastSitting.start, seconds: lastSitting.seconds } : null,
+    addedAt: game.addedAt.getTime(),
   }).map((figure) => ({
     key: figure.key,
     label: figure.label,
     value: figure.value,
     format: figure.format,
     sub: figure.sub,
-    still: figure.key === 'last',
+    still: figure.key === 'last' || figure.key === 'since',
     action:
       figure.goes === 'sessions'
         ? { tip: 'Open its sessions', onPress: onSeeAllSessions }
@@ -319,7 +320,7 @@ export const GameOverview = ({
   const earlierSessions = earlierIterations.reduce((sum, it) => sum + it.sessions.length, 0);
   const earlierHours = earlierIterations.reduce((sum, it) => sum + it.hours, 0);
   const earlierLine = earlierIterations.length > 0 && (
-    <p data-earlier-playthroughs className="mt-2 text-small text-dust">
+    <p data-earlier-playthroughs className="mt-1 text-small text-dust">
       {earlierIterations.length === 1
         ? 'Your first time'
         : `${earlierIterations.length} earlier playthroughs`}
@@ -421,14 +422,14 @@ export const GameOverview = ({
         </div>
 
         {/* ── Centro: lo que ha pasado ── */}
-        <div data-overview-centre className="flex min-w-0 flex-col gap-4">
+        <div data-overview-centre className="flex min-w-0 flex-col gap-3">
           <div>
             <Says headline={big} second={second} rows={[]} tight>
               {liveSince && <LiveLine since={liveSince} />}
             </Says>
           </div>
           <div className="flex flex-col gap-2">
-            <PanelFigures items={figures} />
+            <PanelFigures items={figures} dense />
             <ControllerLine game={game} />
           </div>
           {hasSessions ? (
@@ -451,7 +452,7 @@ export const GameOverview = ({
               >
                 <h3
                   id="when-you-played-it"
-                  className="mb-1.5 text-[13.5px] font-semibold text-bone"
+                  className="mb-0.5 text-[13.5px] font-semibold text-bone"
                 >
                   When you played it
                 </h3>
@@ -505,7 +506,7 @@ export const GameOverview = ({
             'col-span-2 grid min-w-0 grid-cols-2 rounded-md border border-line bg-[rgb(11_15_20/0.82)]',
             'min-[1400px]:col-span-1 min-[1400px]:grid-cols-1',
             '[&>section]:border-line [&>section]:px-4 [&>section]:pt-3.5 [&>section]:pb-4',
-            'max-[1399px]:[&>section:nth-child(3)]:col-span-2 max-[1399px]:[&>section:nth-child(3)]:border-t max-[1399px]:[&>section:nth-child(2)]:border-l',
+            'max-[1399px]:[&>section:nth-child(n+3)]:border-t max-[1399px]:[&>section:nth-child(even)]:border-l',
             'min-[1400px]:[&>section+section]:border-t',
           )}
         >
@@ -581,20 +582,21 @@ export const GameOverview = ({
             )}
             <LazyTalkGameEntry gameId={game.id} className="mt-3" />
           </section>
+
+          <section data-panel-ratings className="min-w-0">
+            <WhatPeopleSay game={game} inPanel />
+          </section>
         </aside>
       </div>
 
-      {/* ── La segunda pantalla: su historia a la izquierda; el juego en sí
-          (lo que es y lo que dice la gente) a la derecha ── */}
+      {/* ── La segunda pantalla: su historia a la izquierda; lo que es el
+          juego a la derecha ── */}
       <div
         data-overview-second
         className="mt-14 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-9 min-[1200px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
       >
         <HistorySection game={game} now={now} />
-        <div className="flex min-w-0 flex-col gap-12">
-          <WhatItIs game={game} owned />
-          <WhatPeopleSay game={game} />
-        </div>
+        <WhatItIs game={game} owned />
       </div>
     </div>
   );

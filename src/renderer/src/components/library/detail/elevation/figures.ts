@@ -7,7 +7,15 @@ import { dateByPrecision, dur, hrs, num, shortDay } from './words';
 // spells»). Cada una dice adónde lleva, si lleva a algún sitio. Puro.
 
 export type FigureKey =
-  'average' | 'sessions' | 'achievements' | 'spent' | 'perHour' | 'last' | 'waiting' | 'place';
+  | 'average'
+  | 'sessions'
+  | 'achievements'
+  | 'spent'
+  | 'perHour'
+  | 'last'
+  | 'since'
+  | 'waiting'
+  | 'place';
 
 export type PanelFigure = {
   key: FigureKey;
@@ -110,8 +118,13 @@ export const gameFigures = (input: {
   spent: number;
   /** La última sentada, o null. */
   last: { at: number; seconds: number } | null;
+  /** Cuándo entró en la biblioteca: la cifra de un juego sin sesiones. */
+  addedAt?: number | null;
 }): PanelFigure[] => {
   const { now } = input;
+  // Una cifra sin nada que decir no se dibuja: sin sesiones, ni sesiones ni
+  // media ni última vez (y en su lugar, desde cuándo lo tienes); sin gasto o
+  // sin horas, sin «por hora».
   const figures: PanelFigure[] = [
     {
       key: 'average',
@@ -167,5 +180,18 @@ export const gameFigures = (input: {
       sub: input.last ? `for ${hrs(input.last.seconds / 3600)}` : undefined,
     },
   );
-  return figures;
+  if (input.sessions === 0 && input.addedAt !== undefined && input.addedAt !== null) {
+    const days = Math.max(0, Math.floor((now - input.addedAt) / 86_400_000));
+    figures.push({
+      key: 'since',
+      label: 'In your library since',
+      value: input.addedAt,
+      format: (value) => shortDay(value, now).replace(/^\w+ /, ''),
+      goes: null,
+      sub: days === 0 ? 'today' : `${days} ${days === 1 ? 'day' : 'days'}`,
+    });
+  }
+  return figures.filter(
+    (figure) => figure.value !== null && !(figure.key === 'sessions' && figure.value === 0),
+  );
 };

@@ -145,16 +145,42 @@ export const WhatItIs = ({
   );
 };
 
-const Figure = ({ value, label }: { value: string; label: string }): React.JSX.Element => (
-  <li className="flex max-w-[180px] flex-col text-[13.5px] leading-[18px] text-dust">
-    <b className="font-display text-[48px] leading-none font-extrabold text-bone tabular-nums">
+const Figure = ({
+  value,
+  label,
+  small,
+}: {
+  value: string;
+  label: string;
+  small: boolean;
+}): React.JSX.Element => (
+  <li
+    data-rating-figure
+    className={cn(
+      'flex min-w-0 flex-col text-dust',
+      small ? 'text-micro leading-4' : 'max-w-[180px] text-[13.5px] leading-[18px]',
+    )}
+  >
+    <b
+      className={cn(
+        'font-display leading-none font-extrabold text-bone tabular-nums',
+        small ? 'mb-1 text-[30px]' : 'text-[48px]',
+      )}
+    >
       {value}
     </b>
     {label}
   </li>
 );
 
-export const WhatPeopleSay = ({ game }: { game: GameDetail }): React.JSX.Element => {
+export const WhatPeopleSay = ({
+  game,
+  inPanel = false,
+}: {
+  game: GameDetail;
+  /** En el panel de trabajo del Overview: compacta, las cifras lado a lado. */
+  inPanel?: boolean;
+}): React.JSX.Element => {
   const refresh = useRefreshGameRatings();
   const ratings = resolveRatings(game);
   const { data: curiosities } = useCuriosities();
@@ -181,10 +207,16 @@ export const WhatPeopleSay = ({ game }: { game: GameDetail }): React.JSX.Element
 
   return (
     <section aria-labelledby="what-people-say" className="min-w-0">
-      <div className="flex items-center gap-1">
-        <SectionTitle id="what-people-say" className="mb-0">
-          What people say
-        </SectionTitle>
+      <div className={cn('flex items-center gap-1', inPanel && 'mb-2 justify-between')}>
+        {inPanel ? (
+          <h3 id="what-people-say" className="text-[13.5px] font-semibold text-bone">
+            What people say
+          </h3>
+        ) : (
+          <SectionTitle id="what-people-say" className="mb-0">
+            What people say
+          </SectionTitle>
+        )}
         <Tip label="Re-fetch ratings from IGDB and Steam">
           <button
             type="button"
@@ -233,22 +265,37 @@ export const WhatPeopleSay = ({ game }: { game: GameDetail }): React.JSX.Element
         </Tip>
       </div>
       {figures.length > 0 ? (
-        <ul className="mt-2 flex flex-wrap gap-x-10 gap-y-4">
+        <ul
+          className={cn(
+            inPanel
+              ? 'grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-4 gap-y-3'
+              : 'mt-2 flex flex-wrap gap-x-10 gap-y-4',
+          )}
+        >
           {figures.map((figure) => (
-            <Figure key={figure.key} value={figure.value} label={figure.label} />
+            <Figure key={figure.key} value={figure.value} label={figure.label} small={inPanel} />
           ))}
         </ul>
       ) : (
-        <p className="mt-1 text-body text-dust">Nobody has rated it yet.</p>
+        <p className={cn('mt-1 text-dust', inPanel ? 'text-small' : 'text-body')}>
+          Nobody has rated it yet.
+        </p>
       )}
       {own.length > 0 && (
         <>
-          <SectionTitle className="mt-8">Things about it</SectionTitle>
+          {inPanel ? (
+            <h4 className="mt-4 mb-2 text-small font-semibold text-dust">Things about it</h4>
+          ) : (
+            <SectionTitle className="mt-8">Things about it</SectionTitle>
+          )}
           <ul className="flex max-w-[64ch] flex-col gap-3">
             {own.map((curiosity) => (
               <li
                 key={curiosity.text}
-                className="border-l border-line-strong pl-3.5 text-[15px] leading-[22px] text-bone/90"
+                className={cn(
+                  'border-l border-line-strong pl-3.5 text-bone/90',
+                  inPanel ? 'text-[14px] leading-5' : 'text-[15px] leading-[22px]',
+                )}
               >
                 {curiosity.text}
               </li>

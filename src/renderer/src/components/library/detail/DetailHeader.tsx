@@ -242,7 +242,7 @@ export const DetailLayout = <K extends string>({
         role="tabpanel"
         id={tabPanelId('game-detail', tab)}
         aria-labelledby={tabId('game-detail', tab)}
-        className={cn('relative mx-auto px-6 pb-28', widthClass, line ? 'pt-5' : 'pt-7')}
+        className={cn('relative mx-auto px-6 pb-28', widthClass, line ? 'pt-4' : 'pt-7')}
       >
         {children}
       </div>

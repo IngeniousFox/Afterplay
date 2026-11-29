@@ -53,11 +53,34 @@ describe('ficha: las cifras del panel', () => {
       last: null,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
+    // Una cifra sin nada que decir no se dibuja.
     assert.equal(by.achievements, undefined);
-    assert.equal(by.perHour!.value, null);
-    assert.equal(by.average!.value, null);
-    assert.equal(by.last!.goes, null);
+    assert.equal(by.perHour, undefined);
+    assert.equal(by.average, undefined);
+    assert.equal(by.last, undefined);
     assert.equal(by.sessions!.sub, 'over 1 day');
+  });
+
+  it('sin sesiones: ni sesiones ni media ni última vez; lo gastado y desde cuándo lo tienes', () => {
+    const figures = gameFigures({
+      now: NOW,
+      hours: 0,
+      sessions: 0,
+      days: 0,
+      spells: 0,
+      averageSeconds: null,
+      achievements: null,
+      spent: 13.56,
+      last: null,
+      addedAt: NOW - 38 * 86_400_000,
+    });
+    assert.deepEqual(
+      figures.map((f) => f.key),
+      ['spent', 'since'],
+    );
+    const since = figures[1]!;
+    assert.equal(since.format(since.value as number), '13 Oct');
+    assert.equal(since.sub, '38 days');
   });
 
   it('un juego del Plan: sin «to beat» ni «a tu ritmo»; su sitio en Up next y la espera', () => {

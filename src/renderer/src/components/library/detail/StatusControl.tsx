@@ -45,7 +45,10 @@ export const StatusControl = ({
       >
         <StatusIcon meta={status} size={14} />
         <span>{status.label}</span>
-        {since && <span className="text-small font-normal text-dust">{since}</span>}
+        {/* En el panel, la fila «Started» de debajo ya dice desde cuándo. */}
+        {since && size === 'header' && (
+          <span className="text-small font-normal text-dust">{since}</span>
+        )}
         <ChevronDown aria-hidden size={14} className="ml-auto flex-none text-dust" />
       </PopoverTrigger>
       <PopoverContent

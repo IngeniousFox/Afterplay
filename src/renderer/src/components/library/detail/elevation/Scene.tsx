@@ -36,10 +36,12 @@ const PLATE_ROOM = 76;
 const BUILDING_MAX = 200;
 const BUILDING_MIN = 120;
 /** Cielo sobre el dibujo (grúa, bandera) y suelo bajo la calle (los nombres de los vecinos). */
-const SKY = 96;
-const GROUND = 62;
+const SKY = 88;
+const GROUND = 56;
 /** Ancho del texto de un vecino bajo la calle. */
 const NAME_W = 140;
+/** Un vecino llega como mucho a esta parte del alto del recuadro. */
+const NEIGHBOUR_CAP = 0.8;
 /** Alto del solar de un juego sin tiempos. */
 const UNKNOWN_PLOT = 0.42;
 /** El color de la sesión encendida en las tres vistas. */
@@ -145,10 +147,9 @@ const NeighbourLink = ({
   const src = useImageSrc(neighbour.coverUrl, 'covers');
   const prev = neighbour.side === 'prev';
   const hours = neighbour.played ? neighbour.hours : (neighbour.main ?? 0);
-  const height = Math.min(
-    maxHeight,
-    Math.max(neighbour.played ? 4 : 40, hours > 0 ? hours * pxPerHour : 120),
-  );
+  const full = Math.max(neighbour.played ? 4 : 40, hours > 0 ? hours * pxPerHour : 120);
+  const height = Math.min(maxHeight, full);
+  const capped = full > maxHeight;
   return (
     <Link
       to={`/games/${neighbour.id}`}
@@ -169,7 +170,12 @@ const NeighbourLink = ({
       }}
     >
       <span
-        className={cn('absolute', neighbour.played ? 'bg-[#18222a]' : '')}
+        data-neighbour-capped={capped || undefined}
+        className={cn(
+          'absolute',
+          neighbour.played ? 'bg-[#18222a]' : '',
+          capped && '[mask-image:linear-gradient(to_bottom,transparent,#000_60px)]',
+        )}
         style={
           {
             [prev ? 'left' : 'right']: (SLOT - NB_W) / 2,
@@ -334,9 +340,9 @@ export const Scene = ({
   );
 
   const plotHeight = !elevation ? (plot?.hours ? y(plot.hours) : scale.height * UNKNOWN_PLOT) : 0;
-  const maxNeighbour = scale.height + SKY - 26;
+  // Un vecino más alto que esto se corta y se desvanece hacia arriba: sigue subiendo.
+  const maxNeighbour = Math.round(NEIGHBOUR_CAP * (SKY + scale.height + GROUND)) - GROUND;
   const floorPx = scale.unit * scale.pxPerHour;
-  const unit = scale.unit === 1 ? 'one floor, one hour' : `one floor, ${scale.unit} hours`;
 
   return (
     <figure
@@ -357,9 +363,6 @@ export const Scene = ({
         className="pointer-events-none absolute top-7 size-9 rounded-full bg-[#e8eeff] shadow-[0_0_44px_14px_rgb(205_217_255/0.22)]"
         style={{ left: PAD + SLOT + 4 }}
       />
-      <span aria-hidden className="absolute top-2.5 right-3.5 text-micro text-dust">
-        {unit}
-      </span>
 
       <div className="absolute inset-x-0" style={{ top: SKY, height: scale.height }}>
         <FarCity width={width} />
