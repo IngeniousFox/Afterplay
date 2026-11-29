@@ -298,6 +298,12 @@ test('a Plan game with times: its plot, the lengths and two finished games of yo
   await expect(neighbours.first()).toHaveAttribute('aria-label', /^A game you finished/);
   await expect(page.locator('[data-overview-legend]')).toContainText('games you finished');
   await expect(page.locator('[data-figure="waiting"]')).not.toContainText('since');
+  // Sin gasto no hay cifra de gastado; apuntar uno está en el panel.
+  await expect(page.locator('[data-figure="spent"]')).toHaveCount(0);
+  await page.locator('[data-panel-plan]').getByRole('button', { name: 'Add spend' }).click();
+  await expect(page.getByLabel('Note', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-panel-release]')).toHaveText('Out since 2022');
   await expect(page.locator('[data-fact="aside"]')).toContainText('finished games');
   // Lo que es, en el centro y sin repetir lo que tarda la gente.
   const centre = page.locator('[data-overview-centre]');
@@ -336,9 +342,11 @@ test('a Plan game not out yet, and one nobody timed: just the plot and a sign', 
   await expect(page.locator('[data-plan-standing]')).toHaveText('On your Plan, not out yet');
   await expect(page.locator('[data-plot-sign]')).toHaveText(/^Out on \d+ \w+ \d{4}$/);
   await expect(page.locator('[data-elevation-second]')).toHaveText(/days to go\.$/);
-  await expect(page.locator('[data-panel-release]')).toHaveText(
-    /^Out on \d+ \w+ \d{4}, in \d+ days$/,
-  );
+  // La fecha la dicen el titular y el cartel: el panel no la repite.
+  await expect(page.locator('[data-panel-release]')).toHaveCount(0);
+  // Una sola explicación bajo la calle: el recuadro, que dice por qué.
+  await expect(page.locator('[data-lengths="none"]')).toContainText('It is not out yet');
+  await expect(page.locator('[data-overview-legend]')).toHaveCount(0);
   page = await open(UNTIMED, true);
   await expect(page.locator('[data-plot-sign]')).toHaveText('Not timed yet');
   await expect(page.locator('[data-elevation-headline]')).toHaveText('On your Plan.');
@@ -639,6 +647,10 @@ test('a Plan game: its figures in the centre, its place and notes in the panel, 
   const history = centre.locator('[data-history-section]');
   await expect(history.locator('[data-history-entry="spend"]')).toContainText('€19.99');
   await expect(history.getByRole('button', { name: 'Delete spend entry' })).toBeVisible();
+  // La saga, sola a todo el ancho, con su título de sección.
+  await expect(
+    page.locator('[data-overview-second]').getByRole('heading', { name: 'The saga' }),
+  ).toBeAttached();
   await panel.getByRole('button', { name: 'Open Notes' }).click();
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
 });

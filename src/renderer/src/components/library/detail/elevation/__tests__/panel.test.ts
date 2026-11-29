@@ -98,7 +98,7 @@ describe('ficha: las cifras del panel', () => {
       now: NOW,
       plannedAt: new Date(2026, 6, 19).getTime(),
       achievementsToEarn: 88,
-      spent: 0,
+      spent: 19.99,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
     // Su sitio en Up next lo dice el panel, y desde cuándo, la cabecera.
@@ -109,10 +109,11 @@ describe('ficha: las cifras del panel', () => {
     assert.equal(by.waiting!.sub, undefined);
     assert.equal(by.waiting!.format(by.waiting!.value as number), '4 months');
     assert.equal(by.spent!.goes, 'spend');
+    // Sin gasto no hay cifra de gastado.
     const bare = planFigures({ now: NOW, plannedAt: NOW, achievementsToEarn: null, spent: 0 });
     assert.deepEqual(
       bare.map((f) => f.key),
-      ['waiting', 'spent'],
+      ['waiting'],
     );
   });
 

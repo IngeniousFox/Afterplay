@@ -1,4 +1,6 @@
+import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
 import { usePlannedGames } from '../../../../hooks/games';
 import { useTimeFormat } from '../../../../hooks/settings';
@@ -7,7 +9,8 @@ import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
 import { NotesSection } from '../NotesSection';
 import { SagaSection } from '../SagaSection';
 import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
-import { WhatItIs, WhatPeopleSay } from './AboutSections';
+import { SectionTitle, WhatItIs, WhatPeopleSay } from './AboutSections';
+import { AddSpendPopover } from '../AddSpendPopover';
 import { upNextPlace, planFigures } from './figures';
 import { PlanForYouNote } from './ForYouNote';
 import { releaseOf } from './fromGame';
@@ -133,12 +136,15 @@ export const PlanOverview = ({
     })),
     game.id,
   );
-  const released = releaseLine(release, now);
+  // Sin salir, el titular ya dice cuándo sale: el panel solo la da de uno ya salido.
+  const released = release.unreleased ? null : releaseLine(release, now);
 
-  // Sin tiempos, el recuadro de «How long to beat» ya lo explica: la leyenda no lo repite.
+  // Una sola explicación bajo la calle: sin tiempos, la del recuadro de «How
+  // long to beat» (que, sin salir, dice por qué); sin salir pero con tiempos,
+  // la leyenda.
   const legend = [
     sign
-      ? release.unreleased
+      ? release.unreleased && lengths.length > 0
         ? sign.caption
         : null
       : 'The dashed outline is its plot, as tall as the length you picked.',
@@ -186,6 +192,11 @@ export const PlanOverview = ({
                 ratio: pace.ratio,
               })
             }
+            emptyText={
+              release.unreleased
+                ? 'It is not out yet, so nobody has timed it and the plot has no lines.'
+                : undefined
+            }
           />
           {legend && (
             <p data-overview-legend className="text-small text-dust">
@@ -206,7 +217,7 @@ export const PlanOverview = ({
             )}
           </div>
           <div className="mt-5 flex flex-col gap-12">
-            <WhatItIs game={game} owned={false} hideTimes hideRelease withSaga={false} />
+            <WhatItIs game={game} owned={false} hideTimes hideRelease withSaga={false} wide />
             <HistorySection game={game} now={now} owned={false} />
           </div>
         </div>
@@ -229,6 +240,17 @@ export const PlanOverview = ({
                 </>
               )}
             </dl>
+            {/* Apuntar un gasto (una reserva, un pase de temporada) sin tenerlo aún. */}
+            <AddSpendPopover
+              gameId={game.id}
+              triggerClassName={cn(textLinkClass, 'mt-2 inline-flex min-h-9 items-center gap-1.5')}
+              trigger={
+                <>
+                  <Plus aria-hidden size={14} />
+                  Add spend
+                </>
+              }
+            />
           </section>
 
           <section aria-labelledby="your-notes" className="min-w-0">
@@ -267,8 +289,11 @@ export const PlanOverview = ({
 
       {/* ── La segunda pantalla: la saga, si la tiene ── */}
       {series > 0 && (
-        <div data-overview-second className="mt-14 border-t border-line pt-9 empty:hidden">
-          <SagaSection game={game} />
+        <div data-overview-second className="mt-14 border-t border-line pt-2 empty:hidden">
+          <SagaSection
+            game={game}
+            heading={<SectionTitle className="mb-0">The saga</SectionTitle>}
+          />
         </div>
       )}
     </div>

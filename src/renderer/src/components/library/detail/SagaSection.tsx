@@ -180,6 +180,8 @@ const SagaSlide = ({
 
 type SagaSectionProps = {
   game: GameDetail;
+  /** Su título, si no es el rótulo pequeño de siempre (la ficha del Plan, a todo el ancho). */
+  heading?: React.ReactNode;
 };
 
 // Un hueco del carrusel: el capítulo (que fija el sitio y el año) y la
@@ -247,7 +249,9 @@ const resolveSlot = (
 //     comunitaria: se piden al abrir la ficha, con caché de cinco minutos y
 //     sin tabla. Sin colección, sin datos o sin conexión, la sección no
 //     aparece — nunca deja un hueco pidiendo perdón.
-export const SagaSection = ({ game }: SagaSectionProps): React.JSX.Element | null => {
+export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Element | null => {
+  // El rótulo: el pequeño de siempre, o el que pase la ficha (a todo el ancho, el de sección).
+  const title = heading ?? <SectionLabel>The saga</SectionLabel>;
   const navigate = useNavigate();
   const collectionIds = game.igdbCollections?.map((collection) => collection.id) ?? [];
   const { data: members = [], isLoading } = useCollectionGames(collectionIds);
@@ -269,7 +273,7 @@ export const SagaSection = ({ game }: SagaSectionProps): React.JSX.Element | nul
     return (
       <div className="mt-7.5">
         <div className="mb-3.25 flex items-center justify-between">
-          <SectionLabel>The saga</SectionLabel>
+          {title}
           <div className="h-7" />
         </div>
         <div className="flex items-start gap-3">
@@ -326,7 +330,7 @@ export const SagaSection = ({ game }: SagaSectionProps): React.JSX.Element | nul
     <div className="mt-7.5">
       <div className="mb-3.25 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-2">
-          <SectionLabel>The saga</SectionLabel>
+          {title}
           {/* El nombre de la colección de IGDB: es lo que da sentido a que
               estos juegos estén juntos, y en un Mario o un Pokémon distingue
               "Super Mario" de "Mario Kart" sin tener que deducirlo. */}

@@ -49,8 +49,8 @@ export const waitingWords = (days: number): string => {
 /**
  * Las cifras de un juego del Plan, bajo su titular (sin «to beat» ni «a tu
  * ritmo»: los dice el titular). Desde cuándo lo dice la cabecera y su sitio en
- * Up next el panel: aquí no se repiten. Lo gastado se queda aunque sea cero:
- * pulsarlo es la forma de apuntar un gasto.
+ * Up next el panel: aquí no se repiten. Sin gasto no hay cifra de gastado
+ * (apuntar uno está en el panel, «Add spend»).
  */
 export const planFigures = (input: {
   now: number;
@@ -76,13 +76,14 @@ export const planFigures = (input: {
       format: (value) => String(Math.round(value)),
       goes: 'achievements',
     });
-  figures.push({
-    key: 'spent',
-    label: 'Already spent',
-    value: input.spent,
-    format: money,
-    goes: 'spend',
-  });
+  if (input.spent > 0)
+    figures.push({
+      key: 'spent',
+      label: 'Already spent',
+      value: input.spent,
+      format: money,
+      goes: 'spend',
+    });
   return figures;
 };
 
