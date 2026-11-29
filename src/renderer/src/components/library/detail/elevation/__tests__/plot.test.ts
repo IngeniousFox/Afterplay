@@ -6,11 +6,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   atYourPace,
-  buildPlot,
+  finishedNeighbours,
   nextToYours,
-  onYourPlan,
-  pickNeighbours,
   planHeadline,
+  plotSign,
   type PlotRelease,
 } from '../lot';
 
@@ -27,66 +26,57 @@ const finished = [
 ];
 
 describe('ficha del Plan: el solar', () => {
-  it('cuatro vecinos, los más cercanos, uno por juego y sin el propio', () => {
-    const near = pickNeighbours(finished, 68, 'self');
-    assert.deepEqual(
-      near.map((n) => [n.gameId, n.hours, n.side]),
-      [
-        ['a', 55.8, 'left'],
-        ['b', 57.4, 'left'],
-        ['c', 68, 'left'],
-        ['d', 81.7, 'right'],
-      ],
-    );
+  it('dos vecinos: el terminado más cercano por debajo y el más cercano por encima', () => {
+    const near = finishedNeighbours(finished, 60, 'self');
+    assert.equal(near.below?.gameId, 'b');
+    assert.equal(near.below?.hours, 57.4);
+    assert.equal(near.above?.gameId, 'c');
+    // Uno por juego (su partida más cercana) y nunca el propio.
+    const mid = finishedNeighbours(finished, 66, 'self');
+    assert.equal(mid.below?.gameId, 'b');
+    assert.equal(mid.above?.gameId, 'c');
+    // Más que ninguno: solo a la izquierda.
+    assert.equal(finishedNeighbours(finished, 200, 'self').above, null);
+    assert.equal(finishedNeighbours(finished, 200, 'self').below?.gameId, 'd');
+    assert.deepEqual(finishedNeighbours([], 10, 'self'), { below: null, above: null });
   });
 
-  it('el contorno a tu ritmo, con sus líneas', () => {
-    const plot = buildPlot({
-      hltb: { main: 60, extras: 81, full: 104 },
-      ratio: 1.13,
-      release: released,
-      neighbours: pickNeighbours(finished, 67.8, 'self'),
-    });
-    assert.equal(plot.kind, 'outline');
-    if (plot.kind !== 'outline') return;
-    assert.ok(Math.abs(plot.yours - 67.8) < 1e-9);
-    assert.equal(plot.scale.height, 470);
-    assert.equal(plot.furtherUp, 'Further up: everything, 104h.');
-    assert.ok(plot.marks.some((m) => m.you));
+  it('con tiempos y ya salido: sin cartel, el contorno', () => {
+    assert.equal(plotSign({ main: 60, extras: 81, full: 104 }, released), null);
   });
 
   it('sin tiempos o sin salir: un cartel', () => {
-    const none = buildPlot({
-      hltb: { main: null, extras: null, full: null },
-      ratio: 1,
-      release: released,
-      neighbours: [],
-    });
-    assert.deepEqual(none.kind === 'sign' && none.sign, 'Not timed yet');
-    const out = buildPlot({
-      hltb: { main: null, extras: null, full: null },
-      ratio: 1,
-      release: {
-        at: new Date(2027, 0, 28).getTime(),
-        precision: 'day',
-        year: 2027,
-        unreleased: true,
-      },
-      neighbours: [],
-    });
-    assert.deepEqual(out.kind === 'sign' && out.sign, 'Out on 28 January 2027');
-    const month = buildPlot({
-      hltb: { main: 30, extras: null, full: null },
-      ratio: 1,
-      release: {
-        at: new Date(2027, 2, 1).getTime(),
-        precision: 'month',
-        year: 2027,
-        unreleased: true,
-      },
-      neighbours: [],
-    });
-    assert.deepEqual(month.kind === 'sign' && month.sign, 'Out in March 2027');
+    assert.equal(
+      plotSign({ main: null, extras: null, full: null }, released)?.sign,
+      'Not timed yet',
+    );
+    const out = plotSign(
+      { main: null, extras: null, full: null },
+      { at: new Date(2027, 0, 28).getTime(), precision: 'day', year: 2027, unreleased: true },
+    );
+    assert.equal(out?.sign, 'Out on 28 January 2027');
+    assert.match(out?.caption ?? '', /not out yet/);
+    assert.equal(
+      plotSign(
+        { main: 30, extras: null, full: null },
+        { at: new Date(2027, 2, 1).getTime(), precision: 'month', year: 2027, unreleased: true },
+      )?.sign,
+      'Out in March 2027',
+    );
+    assert.equal(
+      plotSign(
+        { main: null, extras: null, full: null },
+        { at: null, precision: null, year: 2027, unreleased: true },
+      )?.sign,
+      'Out in 2027',
+    );
+    assert.equal(
+      plotSign(
+        { main: null, extras: null, full: null },
+        { at: null, precision: null, year: null, unreleased: true },
+      )?.sign,
+      'Not out yet',
+    );
   });
 });
 
@@ -129,10 +119,6 @@ describe('ficha del Plan: lo que dice', () => {
     assert.equal(
       nextToYours(finished, 100),
       'None of your 6 finished games took you this long. The longest was Dune Letters, 81h 42m',
-    );
-    assert.equal(
-      onYourPlan(new Date(2026, 6, 19).getTime(), true, NOW),
-      'Since 19 July, four months ago. Pinned to Up next',
     );
   });
 });

@@ -1,123 +1,133 @@
+import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
+import { usePlannedGames } from '../../../../hooks/games';
+import { useTimeFormat } from '../../../../hooks/settings';
+import { textLinkClass } from '../../../shell/controls';
 import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
 import { NotesSection } from '../NotesSection';
-import { usePlannedGames } from '../../../../hooks/games';
-import { HowLongToBeatCard } from '../HowLongToBeatCard';
+import { SagaSection } from '../SagaSection';
+import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
 import { SectionTitle, WhatItIs, WhatPeopleSay } from './AboutSections';
-import { planFigures, upNextPlace } from './figures';
-import { PanelFigures, type FigureItem } from './PanelFigures';
+import { AddSpendPopover } from '../AddSpendPopover';
+import { upNextPlace, planFigures } from './figures';
 import { PlanForYouNote } from './ForYouNote';
 import { releaseOf } from './fromGame';
-import { Plot } from './Plot';
-import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
+import { HistorySection } from './HistorySection';
+import { LengthChooser } from './LengthChooser';
+import { defaultLength, lengthsOf, lengthSub } from './lengths';
 import {
   atYourPace,
-  buildPlot,
+  finishedNeighbours,
   nextToYours,
-  onYourPlan,
-  pickNeighbours,
   planHeadline,
+  plotSign,
+  releaseLine,
+  upNextWords,
 } from './lot';
-import { Says, type SaysRow } from './Says';
-import { mostPeopleTake } from './sentences';
+import { finishedStreet } from './neighbours';
+import { OverviewGrid, PanelHeading, StreetColumn, WorkingPanel } from './OverviewParts';
+import { PanelFigures, type FigureItem } from './PanelFigures';
+import { Says } from './Says';
+import { Scene } from './Scene';
+import type { LengthKey } from './sentences';
 import { useAfterFirstPaint, useFinishedGames, type Pace } from './usePlaceData';
 
-// EL OVERVIEW DE UN JUEGO DEL PLAN (B3): el solar con el contorno de lo que
-// sería a tu ritmo y, para dar escala, edificios tuyos de un tamaño parecido
-// (cargados cuando el navegador queda libre, nunca en el primer pintado); a
-// la derecha lo que dice; bajo el pliegue, tus notas, lo que es el juego, lo
-// que dice la gente y su historial.
-
-/** El solar, con sus vecinos. También lo usa un juego tuyo que aún no tiene horas. */
-export const PlanPlotSection = ({
-  game,
-  ratio,
-}: {
-  game: GameDetail;
-  ratio: number;
-}): React.JSX.Element => {
-  const ready = useAfterFirstPaint();
-  const finished = useFinishedGames(ready);
-  const release = releaseOf(game);
-  const hltb = { main: game.hltbMain, extras: game.hltbMainExtras, full: game.hltbCompletionist };
-  const plot = useMemo(() => {
-    const yours = (game.hltbMain ?? 0) * ratio;
-    return buildPlot({
-      hltb,
-      ratio,
-      release,
-      neighbours: finished && yours > 0 ? pickNeighbours(finished, yours, game.id) : [],
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finished, ratio, game]);
-  const light = useSettledGameLight(game.id, game.coverUrl);
-  return <Plot plot={plot} coverUrl={game.coverUrl} light={light} />;
-};
+// EL OVERVIEW DE UN JUEGO DEL PLAN, PARA ESCRITORIO: las mismas tres zonas que
+// el de un juego de la biblioteca.
+//   · izquierda, cuánto sería: su solar en la calle de noche, las duraciones
+//     como líneas y sus botones, y a los lados dos juegos tuyos terminados de
+//     un tamaño parecido (cargados cuando el navegador queda libre);
+//   · centro, lo que ayuda a decidir: el titular, las cifras, la frase de tu
+//     ritmo, lo que es el juego con sus capturas y su historia;
+//   · derecha, el panel: su sitio en el Plan, tus notas, For you y Talk, y lo
+//     que dice la gente.
+// Debajo, a todo el ancho, la saga, si la tiene.
 
 export const PlanOverview = ({
   game,
   achievements,
   pace,
   onEditNotes,
-  history,
+  onOpenNotes,
   onOpenAchievements,
 }: {
   game: GameDetail;
   achievements: readonly AchievementEntry[] | undefined;
   pace: Pace;
   onEditNotes: () => void;
-  history: React.ReactNode;
+  onOpenNotes: () => void;
   onOpenAchievements: () => void;
 }): React.JSX.Element => {
+  const { data: timeFormat = '24h' } = useTimeFormat();
   const [now] = useState(() => Date.now());
   const ready = useAfterFirstPaint();
   const finished = useFinishedGames(ready);
+  const light = useSettledGameLight(game.id, game.coverUrl);
   const release = releaseOf(game);
+  const hltb = { main: game.hltbMain, extras: game.hltbMainExtras, full: game.hltbCompletionist };
   const main = game.hltbMain && game.hltbMain > 0 ? game.hltbMain : null;
   const yours = main ? main * pace.ratio : null;
   const [big, second] = planHeadline({ now, main, ratio: pace.ratio, release });
+  const sign = plotSign(hltb, release);
 
-  const rows: SaysRow[] = [];
-  if (yours && !release.unreleased)
-    rows.push({ key: 'pace', label: 'At your pace', value: atYourPace(yours, pace) });
-  const take = mostPeopleTake({
-    main: game.hltbMain,
-    extras: game.hltbMainExtras,
-    full: game.hltbCompletionist,
-  });
-  if (take) rows.push({ key: 'take', label: 'Most people take', value: take });
-  const next =
+  // Las duraciones y cuál se eligió (vista de esta ficha: no se guarda).
+  const lengths = lengthsOf(hltb);
+  const [picked, setPicked] = useState<LengthKey | null>(null);
+  const chosenKey =
+    picked && lengths.some((length) => length.key === picked) ? picked : defaultLength(lengths);
+  const chosen = lengths.find((length) => length.key === chosenKey) ?? null;
+
+  // Los vecinos: dos terminados tuyos de un tamaño parecido a lo que sería a tu ritmo.
+  const target = chosen && !release.unreleased ? chosen.hours * pace.ratio : 0;
+  const neighbours = useMemo(
+    () =>
+      finished && target > 0
+        ? finishedStreet(finishedNeighbours(finished, target, game.id))
+        : { prev: null, next: null },
+    [finished, target, game.id],
+  );
+
+  // Las cifras, con lo que la frase de tu ritmo añade debajo.
+  const toEarn =
+    achievements && achievements.length > 0
+      ? achievements.filter((entry) => entry.unlockedAt === null).length
+      : null;
+  const plannedAt = (game.planHistory?.plannedAt ?? game.addedAt).getTime();
+  const figures: FigureItem[] = planFigures({
+    now,
+    plannedAt,
+    achievementsToEarn: toEarn,
+    spent: game.totalSpend,
+  }).map((figure) => ({
+    key: figure.key,
+    label: figure.label,
+    value: figure.value,
+    format: figure.format,
+    sub: figure.sub,
+    still: figure.key === 'waiting',
+    action:
+      figure.goes === 'achievements'
+        ? { tip: 'Open its achievements', onPress: onOpenAchievements }
+        : figure.goes === 'spend'
+          ? { spendGameId: game.id }
+          : undefined,
+  }));
+  const aside = [
+    yours && !release.unreleased ? atYourPace(yours, pace) : null,
     yours && finished
       ? nextToYours(
           finished.filter((f) => f.gameId !== game.id),
           yours,
         )
-      : null;
-  if (next) rows.push({ key: 'next', label: 'Next to yours', value: next });
-  rows.push({
-    key: 'plan',
-    label: 'On your Plan',
-    value: onYourPlan(
-      (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
-      game.planPinnedAt !== null,
-      now,
-    ),
-  });
-  if (achievements && achievements.length > 0) {
-    const unlocked = achievements.filter((entry) => entry.unlockedAt !== null).length;
-    rows.push({
-      key: 'achievements',
-      label: 'Achievements',
-      value:
-        unlocked > 0
-          ? `${achievements.length - unlocked} of ${achievements.length} to earn`
-          : `${achievements.length} to earn`,
-    });
-  }
-  if (game.totalSpend > 0)
-    rows.push({ key: 'spent', label: 'Already spent', value: `€${game.totalSpend.toFixed(2)}` });
+      : null,
+  ]
+    .filter(Boolean)
+    .map((line) => `${line as string}.`)
+    .join(' ');
 
+  // Su sitio en Up next, para el panel.
   const { data: plannedList } = usePlannedGames();
   const place = upNextPlace(
     (plannedList ?? []).map((entry) => ({
@@ -126,80 +136,166 @@ export const PlanOverview = ({
     })),
     game.id,
   );
-  const toEarn =
-    achievements && achievements.length > 0
-      ? achievements.filter((entry) => entry.unlockedAt === null).length
-      : null;
-  const figures: FigureItem[] = planFigures({
-    now,
-    plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
-    achievementsToEarn: toEarn,
-    spent: game.totalSpend,
-    place,
-  }).map((figure) => ({
-    key: figure.key,
-    label: figure.label,
-    value: figure.value,
-    format: figure.format,
-    sub: figure.sub,
-    still: figure.key === 'waiting' || figure.key === 'place',
-    action:
-      figure.goes === 'achievements'
-        ? { tip: 'Open its achievements', onPress: onOpenAchievements }
-        : figure.goes === 'spend'
-          ? { spendGameId: game.id }
-          : undefined,
-  }));
-  // Lo que no tiene cifra de la que colgar (a tu ritmo en semanas, junto a
-  // los tuyos), en una sola línea bajo las cifras.
-  const aside = rows
-    .filter((row) => row.key === 'pace' || row.key === 'next')
-    .map((row) => `${String(row.value)}.`)
+  // Sin salir, el titular ya dice cuándo sale: el panel solo la da de uno ya salido.
+  const released = release.unreleased ? null : releaseLine(release, now);
+
+  // Una sola explicación bajo la calle: sin tiempos, la del recuadro de «How
+  // long to beat» (que, sin salir, dice por qué); sin salir pero con tiempos,
+  // la leyenda.
+  const legend = [
+    sign
+      ? release.unreleased && lengths.length > 0
+        ? sign.caption
+        : null
+      : 'The dashed outline is its plot, as tall as the length you picked.',
+    neighbours.prev || neighbours.next
+      ? 'The buildings beside it are games you finished that took you about as long.'
+      : null,
+  ]
+    .filter(Boolean)
     .join(' ');
+
+  const series = game.igdbCollections?.length ?? 0;
 
   return (
     <div className="flex flex-col">
-      <div className="mt-3 grid grid-cols-1 items-start gap-x-12 gap-y-8 min-[1360px]:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-        <div className="min-w-0 overflow-x-auto pb-1">
-          <PlanPlotSection game={game} ratio={pace.ratio} />
-        </div>
-        <div data-working-panel className="flex min-w-0 flex-col gap-5">
+      <OverviewGrid>
+        {/* ── Izquierda: cuánto sería ── */}
+        <StreetColumn label="How long it would be">
+          <Scene
+            title={game.title}
+            coverUrl={game.coverUrl}
+            light={light}
+            now={now}
+            timeFormat={timeFormat}
+            elevation={null}
+            plot={{ hltb, hours: chosen?.hours ?? null, sign: sign?.sign ?? null }}
+            chosen={chosen?.key ?? null}
+            neighbours={neighbours}
+            hot={null}
+            onHot={() => {}}
+            onPickBand={() => {}}
+          />
+          <LengthChooser
+            gameId={game.id}
+            lengths={lengths}
+            chosen={chosen?.key ?? null}
+            onChoose={setPicked}
+            subOf={(length) =>
+              lengthSub({
+                now,
+                unplayed: true,
+                finished: false,
+                hours: 0,
+                target: length.hours,
+                crossing: null,
+                ratio: pace.ratio,
+              })
+            }
+            emptyText={
+              release.unreleased
+                ? 'It is not out yet, so nobody has timed it and the plot has no lines.'
+                : undefined
+            }
+          />
+          {legend && (
+            <p data-overview-legend className="text-small text-dust">
+              {legend}
+            </p>
+          )}
+        </StreetColumn>
+
+        {/* ── Centro: lo que ayuda a decidir ── */}
+        <div data-overview-centre className="flex min-w-0 flex-col gap-3">
           <Says headline={big} second={second} rows={[]} tight />
           <div className="flex flex-col gap-2">
-            <PanelFigures items={figures} />
+            <PanelFigures items={figures} dense />
             {aside && (
               <p data-fact="aside" className="max-w-[80ch] text-small text-dust">
                 {aside}
               </p>
             )}
           </div>
-          <div className="grid grid-cols-1 items-start gap-5 min-[1100px]:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-5">
-              <HowLongToBeatCard game={game} markerHours={0} markerScope="total" />
-            </div>
-            <div className="flex min-w-0 flex-col gap-5">
-              <section aria-labelledby="your-notes" className="min-w-0">
-                <h3 id="your-notes" className="mb-2 text-small font-semibold text-dust">
-                  Your notes
-                </h3>
-                <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
-              </section>
-              <PlanForYouNote gameId={game.id} />
-              <LazyTalkGameEntry gameId={game.id} />
-            </div>
+          <div className="mt-5 flex flex-col gap-12">
+            <WhatItIs game={game} owned={false} hideTimes hideRelease withSaga={false} wide />
+            <HistorySection game={game} now={now} owned={false} />
           </div>
         </div>
-      </div>
 
-      <section aria-labelledby="every-change" className="mt-12 min-w-0">
-        <SectionTitle id="every-change">History</SectionTitle>
-        {history}
-      </section>
+        {/* ── Derecha: el panel ── */}
+        <WorkingPanel label="On your Plan">
+          <section aria-labelledby="on-your-plan" data-panel-plan className="min-w-0">
+            <PanelHeading id="on-your-plan">On your Plan</PanelHeading>
+            <dl className="m-0 grid grid-cols-[minmax(0,88px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[14px] leading-5">
+              <dt className="text-small text-dust">Up next</dt>
+              <dd data-panel-up-next className="m-0 text-bone">
+                {upNextWords(place)}
+              </dd>
+              {released && (
+                <>
+                  <dt className="text-small text-dust">Release</dt>
+                  <dd data-panel-release className="m-0 text-bone [overflow-wrap:anywhere]">
+                    {released}
+                  </dd>
+                </>
+              )}
+            </dl>
+            {/* Apuntar un gasto (una reserva, un pase de temporada) sin tenerlo aún. */}
+            <AddSpendPopover
+              gameId={game.id}
+              triggerClassName={cn(textLinkClass, 'mt-2 inline-flex min-h-9 items-center gap-1.5')}
+              trigger={
+                <>
+                  <Plus aria-hidden size={14} />
+                  Add spend
+                </>
+              }
+            />
+          </section>
 
-      <div className="mt-12 grid grid-cols-1 items-start gap-x-14 gap-y-12 border-t border-line pt-8 min-[1200px]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-        <WhatItIs game={game} owned={false} />
-        <WhatPeopleSay game={game} />
-      </div>
+          <section aria-labelledby="your-notes" className="min-w-0">
+            <PanelHeading
+              id="your-notes"
+              link={
+                <button type="button" onClick={onOpenNotes} className={textLinkClass}>
+                  Open Notes
+                </button>
+              }
+            >
+              Your notes
+            </PanelHeading>
+            <NotesSection notes={game.notes} onEdit={onEditNotes} variant="margin" />
+          </section>
+
+          <section aria-labelledby="for-you-panel" className="min-w-0">
+            <PanelHeading id="for-you-panel">For you</PanelHeading>
+            <PlanForYouNote
+              gameId={game.id}
+              inPanel
+              empty={
+                <p className="text-small text-dust">
+                  Nothing to say about it yet. It needs a few more finished games like it.
+                </p>
+              }
+            />
+            <LazyTalkGameEntry gameId={game.id} className="mt-3" />
+          </section>
+
+          <section data-panel-ratings className="min-w-0">
+            <WhatPeopleSay game={game} inPanel />
+          </section>
+        </WorkingPanel>
+      </OverviewGrid>
+
+      {/* ── La segunda pantalla: la saga, si la tiene ── */}
+      {series > 0 && (
+        <div data-overview-second className="mt-14 border-t border-line pt-2 empty:hidden">
+          <SagaSection
+            game={game}
+            heading={<SectionTitle className="mb-0">The saga</SectionTitle>}
+          />
+        </div>
+      )}
     </div>
   );
 };

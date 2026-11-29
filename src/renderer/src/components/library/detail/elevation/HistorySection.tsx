@@ -59,7 +59,8 @@ const StatusRibbon = ({
       }),
     [game, now],
   );
-  if (!ribbon) return null;
+  // Un solo tramo no cuenta nada que la lista no diga ya: sin cinta.
+  if (!ribbon || ribbon.stretches.length < 2) return null;
   const total = width || 800;
   return (
     <div ref={measure} data-history-ribbon className="mb-6 min-w-0">
@@ -142,22 +143,28 @@ const StatusRibbon = ({
 export const HistorySection = ({
   game,
   now,
+  owned = true,
 }: {
   game: GameDetail;
   now: number;
+  /**
+   * Un juego de la biblioteca (con «Added to Afterplay» y el Journey). Uno
+   * del Plan entró por el Plan: lo cuenta «Added to Plan», y no tiene Journey.
+   */
+  owned?: boolean;
 }): React.JSX.Element => (
   <section aria-labelledby="every-change" data-history-section className="min-w-0">
     <div className="mb-4 flex items-baseline justify-between gap-4">
       <SectionTitle id="every-change" className="mb-0">
         History
       </SectionTitle>
-      <SeeInJourneyLink gameId={game.id} />
+      {owned && <SeeInJourneyLink gameId={game.id} />}
     </div>
     <StatusRibbon game={game} now={now} />
     <HistoryList
       stateHistory={game.stateHistory}
       spendHistory={game.spendHistory}
-      addedAt={game.addedAt}
+      addedAt={owned ? game.addedAt : undefined}
       planHistory={game.planHistory}
       label={false}
       variant="rows"

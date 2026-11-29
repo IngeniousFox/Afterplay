@@ -155,7 +155,11 @@ const NeighbourLink = ({
       to={`/games/${neighbour.id}`}
       data-street-neighbour={neighbour.side}
       data-neighbour-title={neighbour.title}
-      aria-label={`${prev ? 'Before it' : 'After it'} in your library: ${neighbour.title}, ${neighbour.line}`}
+      aria-label={
+        neighbour.finished
+          ? `A game you finished that took you about as long: ${neighbour.title}, ${neighbour.line}`
+          : `${prev ? 'Before it' : 'After it'} in your library: ${neighbour.title}, ${neighbour.line}`
+      }
       className={cn(
         'group/nb absolute z-[1] opacity-55 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none',
         'rounded-sm',
@@ -212,7 +216,11 @@ const NeighbourLink = ({
         style={{ width: NAME_W, height: GROUND - 14 }}
       >
         <b className="font-semibold text-bone [overflow-wrap:anywhere] group-hover/nb:text-phosphor-hi group-focus-visible/nb:text-phosphor-hi">
-          {prev ? `‹ ${neighbour.title}` : `${neighbour.title} ›`}
+          {neighbour.finished
+            ? neighbour.title
+            : prev
+              ? `‹ ${neighbour.title}`
+              : `${neighbour.title} ›`}
         </b>
         <span className="text-dust">{neighbour.line}</span>
       </span>
@@ -261,7 +269,7 @@ export type SceneProps = {
   /** El edificio; null para un juego sin empezar (se ve su solar). */
   elevation: Elevation | null;
   /** Sin empezar: las duraciones (para las líneas) y la elegida (el alto del solar). */
-  plot?: { hltb: HltbTimes; hours: number | null };
+  plot?: { hltb: HltbTimes; hours: number | null; sign?: string | null };
   chosen: LengthKey | null;
   neighbours: { prev: StreetNeighbour | null; next: StreetNeighbour | null };
   hot: string | null;
@@ -300,10 +308,14 @@ export const Scene = ({
     return {
       scale,
       marks: placed,
-      ticks: ticksFor(
-        scale,
-        placed.map((mark) => mark.hours),
-      ),
+      // Sin ninguna duración, la regla de horas no mide nada: fuera.
+      ticks:
+        placed.length > 0
+          ? ticksFor(
+              scale,
+              placed.map((mark) => mark.hours),
+            )
+          : [],
     };
   }, [elevation, plot]);
   const { scale } = drawing;
@@ -497,7 +509,7 @@ export const Scene = ({
           </div>
         ) : (
           <div
-            data-plot="outline"
+            data-plot={plot?.sign ? 'sign' : 'outline'}
             className="absolute bottom-0"
             style={{ left: bx, width: bw, height: plotHeight }}
           >
@@ -505,7 +517,7 @@ export const Scene = ({
               src={cover}
               className={cn(
                 'opacity-20',
-                !plot?.hours && '[mask-image:linear-gradient(transparent,#000_70%)]',
+                (!plot?.hours || plot.sign) && '[mask-image:linear-gradient(transparent,#000_70%)]',
               )}
             />
             <i
@@ -513,16 +525,30 @@ export const Scene = ({
               data-plot-light={light ?? undefined}
               className={cn(
                 'absolute inset-0 border-2 border-b-0 border-dashed border-tube/70 bg-[linear-gradient(rgb(95_211_224/0.02),rgb(95_211_224/0.08))]',
-                !plot?.hours && '[mask-image:linear-gradient(transparent,#000_60%)]',
+                (!plot?.hours || plot.sign) && '[mask-image:linear-gradient(transparent,#000_60%)]',
               )}
             />
-            {plotHeight >= 64 && (
-              <span className="absolute inset-x-2 top-1/2 -translate-y-1/2 text-center">
-                <b className="block font-display text-[20px] leading-none font-bold text-bone">
-                  Its plot
-                </b>
-                <span className="mt-1 block text-micro text-dust">Nothing built yet</span>
-              </span>
+            {plot?.sign ? (
+              // El cartel clavado: sin salir o sin tiempos.
+              <p
+                data-plot-sign
+                className={cn(
+                  'absolute bottom-[22px] left-1/2 w-[150px] -translate-x-1/2 rounded-[3px] border border-line-strong bg-[rgb(10_14_18/0.92)] px-2.5 py-2 text-center text-[13.5px] leading-[18px] font-semibold text-bone',
+                  'before:absolute before:top-full before:left-[18px] before:h-[22px] before:w-[3px] before:bg-[#55626b]',
+                  'after:absolute after:top-full after:right-[18px] after:h-[22px] after:w-[3px] after:bg-[#55626b]',
+                )}
+              >
+                {plot.sign}
+              </p>
+            ) : (
+              plotHeight >= 64 && (
+                <span className="absolute inset-x-2 top-1/2 -translate-y-1/2 text-center">
+                  <b className="block font-display text-[20px] leading-none font-bold text-bone">
+                    Its plot
+                  </b>
+                  <span className="mt-1 block text-micro text-dust">Nothing built yet</span>
+                </span>
+              )
             )}
           </div>
         )}

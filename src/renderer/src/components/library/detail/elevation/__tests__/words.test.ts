@@ -2,7 +2,7 @@
 // días, fechas por precisión) y el día de juego de 06:00 a 06:00.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { aboutLine, standingLine, type StandingEvent } from '../head';
+import { aboutLine, planStanding } from '../head';
 import {
   agoWord,
   dateByPrecision,
@@ -56,60 +56,20 @@ describe('ficha: las palabras', () => {
 });
 
 describe('ficha: la cabecera en frases', () => {
-  const ev = (type: StandingEvent['type'], when: number): StandingEvent => ({
-    type,
-    at: when,
-    precision: 'day',
-  });
-  const base = {
-    now: NOW,
-    planned: false,
-    firstSessionAt: null,
-    plannedAt: null,
-    unreleased: false,
-  };
-
-  it('dónde está, por estado', () => {
+  it('dónde está un juego del Plan', () => {
     assert.equal(
-      standingLine({ ...base, state: 'started', events: [ev('started', at(2026, 10, 15))] }),
-      'Playing since 15 October.',
+      planStanding({ now: NOW, plannedAt: at(2026, 7, 19), unreleased: false }),
+      'On your Plan, since 19 Jul',
     );
     assert.equal(
-      standingLine({
-        ...base,
-        state: 'completed',
-        events: [ev('started', at(2026, 7, 18)), ev('completed', at(2026, 7, 30))],
-      }),
-      'Finished on 30 July.',
+      planStanding({ now: NOW, plannedAt: at(2025, 3, 2), unreleased: false }),
+      'On your Plan, since 2 Mar 2025',
     );
     assert.equal(
-      standingLine({ ...base, state: 'dropped', events: [ev('dropped', at(2026, 10, 10))] }),
-      'Put down on 10 October.',
+      planStanding({ now: NOW, plannedAt: at(2026, 7, 19), unreleased: true }),
+      'On your Plan, not out yet',
     );
-    assert.equal(
-      standingLine({ ...base, state: 'resting', events: [ev('resting', at(2026, 11, 13))] }),
-      'Resting since 13 November.',
-    );
-    assert.equal(
-      standingLine({
-        ...base,
-        state: 'completed',
-        events: [{ type: 'completed', at: at(2021, 1, 1), precision: 'year' }],
-      }),
-      'Finished in 2021.',
-    );
-    assert.equal(standingLine({ ...base, state: null, events: [] }), 'Not started yet.');
-  });
-
-  it('un juego del Plan', () => {
-    assert.equal(
-      standingLine({ ...base, planned: true, state: null, events: [], plannedAt: at(2026, 7, 19) }),
-      'On your Plan since 19 July.',
-    );
-    assert.equal(
-      standingLine({ ...base, planned: true, unreleased: true, state: null, events: [] }),
-      'On your Plan, not out yet.',
-    );
+    assert.equal(planStanding({ now: NOW, plannedAt: null, unreleased: false }), 'On your Plan');
   });
 
   it('qué es, en una frase', () => {

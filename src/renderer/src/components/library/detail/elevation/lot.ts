@@ -1,25 +1,11 @@
-import {
-  furtherUp,
-  hltbMarks,
-  placeMarks,
-  scaleFor,
-  ticksFor,
-  type HltbTimes,
-  type PlacedMark,
-  type Scale,
-} from './scale';
-import { agoWord, cap, dateByPrecision, fullDate, hrs, num, roundH } from './words';
+import type { HltbTimes } from './scale';
+import { cap, fullDate, hrs, num, roundH } from './words';
 
-// EL SOLAR DE UN JUEGO DEL PLAN (B3). Todavía no tiene edificio: un contorno a
-// rayas tan alto como sería a tu ritmo (duración habitual por tu ratio), las
-// mismas líneas de cuánto tarda la gente y, al lado, para dar escala, hasta
-// cuatro edificios tuyos de un tamaño parecido (los terminados más cercanos en
-// horas). Sin tiempos o sin salir: solo el solar, que se desvanece hacia
-// arriba, y un cartel. Puro.
-
-export const NEIGHBOURS_MAX = 4;
-/** Aire sobre lo más alto del solar (un poco menos que el del edificio). */
-const PLOT_HEADROOM = 1.14;
+// EL SOLAR DE UN JUEGO DEL PLAN. Todavía no tiene edificio: un contorno a rayas
+// tan alto como la duración elegida, en la calle de noche de la ficha, y a sus
+// lados, para dar escala, dos juegos tuyos terminados de un tamaño parecido (el
+// más cercano por debajo y el más cercano por encima). Sin tiempos o sin salir:
+// el solar se desvanece hacia arriba y lleva un cartel clavado. Puro.
 
 export type PlotFinished = {
   gameId: string;
@@ -28,18 +14,16 @@ export type PlotFinished = {
   hours: number;
 };
 
-export type Neighbour = PlotFinished & { side: 'left' | 'right' };
-
 /**
- * Los terminados más cercanos en horas a `hours`: uno por juego (su partida más
- * cercana), sin el propio, como mucho cuatro, ordenados de menos a más horas.
+ * Los dos vecinos del solar: el terminado más cercano en horas por debajo (o
+ * igual) y el más cercano por encima, uno por juego (su partida más cercana) y
+ * sin el propio. Cualquiera de los dos puede faltar.
  */
-export const pickNeighbours = (
+export const finishedNeighbours = (
   finished: readonly PlotFinished[],
   hours: number,
   selfId: string,
-  max = NEIGHBOURS_MAX,
-): Neighbour[] => {
+): { below: PlotFinished | null; above: PlotFinished | null } => {
   const best = new Map<string, PlotFinished>();
   for (const entry of finished) {
     if (entry.gameId === selfId || entry.hours <= 0) continue;
@@ -47,14 +31,14 @@ export const pickNeighbours = (
     if (!known || Math.abs(entry.hours - hours) < Math.abs(known.hours - hours))
       best.set(entry.gameId, entry);
   }
-  return [...best.values()]
-    .sort(
-      (a, b) =>
-        Math.abs(a.hours - hours) - Math.abs(b.hours - hours) || a.title.localeCompare(b.title),
-    )
-    .slice(0, max)
-    .sort((a, b) => a.hours - b.hours)
-    .map((entry) => ({ ...entry, side: entry.hours <= hours ? 'left' : 'right' }));
+  const games = [...best.values()].sort(
+    (a, b) =>
+      Math.abs(a.hours - hours) - Math.abs(b.hours - hours) || a.title.localeCompare(b.title),
+  );
+  return {
+    below: games.find((game) => game.hours <= hours) ?? null,
+    above: games.find((game) => game.hours > hours) ?? null,
+  };
 };
 
 export type PlotRelease = {
@@ -73,68 +57,30 @@ export const releaseWords = (release: PlotRelease): string | null => {
   return release.year ? String(release.year) : null;
 };
 
-export type Plot =
-  | {
-      kind: 'outline';
-      scale: Scale;
-      yours: number;
-      marks: PlacedMark[];
-      furtherUp: string | null;
-      ticks: number[];
-      neighbours: Neighbour[];
-      caption: string;
-    }
-  | { kind: 'sign'; sign: string; caption: string };
-
-export const buildPlot = (input: {
-  hltb: HltbTimes;
-  ratio: number;
-  release: PlotRelease;
-  neighbours: readonly Neighbour[];
-}): Plot => {
-  const main = input.hltb.main && input.hltb.main > 0 ? input.hltb.main : null;
-  if (!main || input.release.unreleased) {
-    const when = releaseWords(input.release);
-    const sign = input.release.unreleased
-      ? when
-        ? /^\d{4}$/.test(when) || !/^\d/.test(when)
-          ? `Out in ${when}`
-          : `Out on ${when}`
-        : 'Not out yet'
-      : 'Not timed yet';
-    return {
-      kind: 'sign',
-      sign,
-      caption: main
-        ? 'It is not out yet, so nobody knows how tall its building will be.'
-        : 'Nobody has timed it yet, so there is no telling how tall its building will be.',
-    };
-  }
-  const yours = main * input.ratio;
-  const marks = [
-    ...hltbMarks(input.hltb),
-    { key: 'pace' as const, label: 'At your pace', hours: yours, you: true },
-  ];
-  const top =
-    Math.max(yours, input.hltb.extras ?? 0, ...input.neighbours.map((n) => n.hours)) *
-    PLOT_HEADROOM;
-  const scale = scaleFor(top);
-  const { placed, above } = placeMarks(marks, scale);
-  const scaleWords = scale.unit === 1 ? 'an hour' : `${scale.unit} hours`;
+/**
+ * El cartel clavado en el solar, si lo lleva: sin salir («Out on 28 January
+ * 2027», «Out in 2027», «Not out yet») o sin tiempos («Not timed yet»), con la
+ * frase que lo explica. Null cuando el solar tiene su contorno.
+ */
+export const plotSign = (
+  hltb: HltbTimes,
+  release: PlotRelease,
+): { sign: string; caption: string } | null => {
+  const main = hltb.main && hltb.main > 0 ? hltb.main : null;
+  if (main && !release.unreleased) return null;
+  const when = releaseWords(release);
+  const sign = release.unreleased
+    ? when
+      ? /^\d{4}$/.test(when) || !/^\d/.test(when)
+        ? `Out in ${when}`
+        : `Out on ${when}`
+      : 'Not out yet'
+    : 'Not timed yet';
   return {
-    kind: 'outline',
-    scale,
-    yours,
-    marks: placed,
-    furtherUp: furtherUp(above),
-    ticks: ticksFor(
-      scale,
-      placed.map((mark) => mark.hours),
-    ),
-    neighbours: [...input.neighbours],
-    caption: input.neighbours.length
-      ? `The dashed outline is how tall its building would be at your pace. Beside it, for scale, what you finished of about that size. One floor is ${scaleWords}.`
-      : `The dashed outline is how tall its building would be at your pace. One floor is ${scaleWords}.`,
+    sign,
+    caption: release.unreleased
+      ? 'It is not out yet, so nobody knows how tall its building will be.'
+      : 'Nobody has timed it yet, so there is no telling how tall its building will be.',
   };
 };
 
@@ -202,9 +148,31 @@ export const nextToYours = (finished: readonly PlotFinished[], hours: number): s
   return `${count} of your ${games.length} finished games took you more than ${roundH(hours)}. ${longestSaid}`;
 };
 
-/** «Since 19 July, four months ago. Pinned to Up next». */
-export const onYourPlan = (plannedAt: number, pinned: boolean, now: number): string => {
-  const since = dateByPrecision(plannedAt, 'day', now);
-  const ago = agoWord(plannedAt, now);
-  return `Since ${since}${ago === 'today' ? ', today' : `, ${ago}`}${pinned ? '. Pinned to Up next' : ''}`;
+const ORDINALS = [
+  'First',
+  'Second',
+  'Third',
+  'Fourth',
+  'Fifth',
+  'Sixth',
+  'Seventh',
+  'Eighth',
+  'Ninth',
+  'Tenth',
+];
+
+/** «Third in Up next», «#12 in Up next», «Not pinned to Up next». */
+export const upNextWords = (place: number | null): string =>
+  place === null ? 'Not pinned to Up next' : `${ORDINALS[place - 1] ?? `#${place}`} in Up next`;
+
+/** «Out on 28 January 2027, in 62 days», «Out in 2027», «Out in 2018». */
+export const releaseLine = (release: PlotRelease, now: number): string | null => {
+  const when = releaseWords(release);
+  if (!when) return release.unreleased ? 'Not out yet' : null;
+  if (release.unreleased && release.at !== null && release.precision === 'day') {
+    const days = Math.max(1, Math.ceil((release.at - now) / 86_400_000));
+    return `Out on ${when}, in ${days === 1 ? 'one day' : `${days} days`}`;
+  }
+  if (release.unreleased) return `Out in ${when}`;
+  return `Out since ${when}`;
 };

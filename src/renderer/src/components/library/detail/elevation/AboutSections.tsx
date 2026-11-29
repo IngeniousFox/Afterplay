@@ -65,9 +65,25 @@ const Row = ({
 export const WhatItIs = ({
   game,
   owned,
+  hideTimes = false,
+  hideRelease = false,
+  withSaga = true,
+  wide = false,
 }: {
   game: GameDetail;
   owned: boolean;
+  /** La página ya enseña lo que tarda la gente (la calle del Plan): que no salga dos veces. */
+  hideTimes?: boolean;
+  /** La página ya dice cuándo salió (el panel del Plan). */
+  hideRelease?: boolean;
+  /** La saga, debajo; la ficha del Plan la lleva aparte, a todo el ancho. */
+  withSaga?: boolean;
+  /**
+   * En una columna que puede ser ancha (el centro del Plan): cuando lo es (por
+   * su propio ancho), la sinopsis a la izquierda y los hechos a su derecha, y
+   * las capturas debajo, a todo lo ancho.
+   */
+  wide?: boolean;
 }): React.JSX.Element => {
   const [editingSteamId, setEditingSteamId] = useState(false);
   const series = game.igdbCollections?.map((c) => c.name) ?? [];
@@ -77,69 +93,84 @@ export const WhatItIs = ({
     full: game.hltbCompletionist,
   });
   return (
-    <section aria-labelledby="what-it-is" className="min-w-0">
+    <section aria-labelledby="what-it-is" className={cn('min-w-0', wide && '@container/what')}>
       <SectionTitle id="what-it-is">What it is</SectionTitle>
-      {game.summary && (
-        <p className="max-w-[70ch] text-lead leading-[25px] text-bone/90">{game.summary}</p>
-      )}
-      <dl className="mt-5 grid grid-cols-[minmax(0,128px)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
-        {game.developer && <Row label="Made by">{game.developer}</Row>}
-        {game.publisher && game.publisher !== game.developer && (
-          <Row label="Published by">{game.publisher}</Row>
+      <div
+        data-what-it-is-body
+        className={cn(
+          wide &&
+            '@min-[820px]/what:grid @min-[820px]/what:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @min-[820px]/what:items-start @min-[820px]/what:gap-x-10',
         )}
-        {formatRelease(game) && <Row label="Released">{formatRelease(game)}</Row>}
-        {game.genres && game.genres.length > 0 && (
-          <Row label="Genres">{game.genres.join(', ')}</Row>
+      >
+        {game.summary && (
+          <p className="max-w-[70ch] text-lead leading-[25px] text-bone/90">{game.summary}</p>
         )}
-        {game.steamTags && game.steamTags.length > 0 && (
-          <Row label="People tag it">{game.steamTags.map((tag) => tag.name).join(', ')}</Row>
-        )}
-        {series.length > 0 && (
-          <Row label="Part of">
-            {series.length === 1 ? `the ${series[0]} series` : series.join(', ')}
+        <dl
+          className={cn(
+            'mt-5 grid grid-cols-[minmax(0,128px)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2',
+            wide && '@min-[820px]/what:mt-1',
+          )}
+        >
+          {game.developer && <Row label="Made by">{game.developer}</Row>}
+          {game.publisher && game.publisher !== game.developer && (
+            <Row label="Published by">{game.publisher}</Row>
+          )}
+          {!hideRelease && formatRelease(game) && <Row label="Released">{formatRelease(game)}</Row>}
+          {game.genres && game.genres.length > 0 && (
+            <Row label="Genres">{game.genres.join(', ')}</Row>
+          )}
+          {game.steamTags && game.steamTags.length > 0 && (
+            <Row label="People tag it">{game.steamTags.map((tag) => tag.name).join(', ')}</Row>
+          )}
+          {series.length > 0 && (
+            <Row label="Part of">
+              {series.length === 1 ? `the ${series[0]} series` : series.join(', ')}
+            </Row>
+          )}
+          {game.officialPlatforms && game.officialPlatforms.length > 0 && (
+            <Row label="Out on">{game.officialPlatforms.join(', ')}</Row>
+          )}
+          {!game.endless && !hideTimes && (
+            <Row label="How long people take">{take ?? 'Nobody has timed it yet'}</Row>
+          )}
+          <Row label="Steam App ID">
+            <button
+              type="button"
+              onClick={() => setEditingSteamId(true)}
+              aria-label="Edit Steam App ID"
+              className={cn(
+                '-my-2 inline-flex min-h-9 items-center gap-2 rounded-sm px-2 -ml-2 text-left transition-colors duration-150 hover:bg-bone/[0.06]',
+                focusRing,
+              )}
+            >
+              <Hash size={13} className="flex-none text-dust" />
+              <span className="tabular-nums">{game.steamAppId ?? 'Not set'}</span>
+              <Pencil size={12} className="flex-none text-dust" />
+            </button>
           </Row>
-        )}
-        {game.officialPlatforms && game.officialPlatforms.length > 0 && (
-          <Row label="Out on">{game.officialPlatforms.join(', ')}</Row>
-        )}
-        {!game.endless && (
-          <Row label="How long people take">{take ?? 'Nobody has timed it yet'}</Row>
-        )}
-        <Row label="Steam App ID">
-          <button
-            type="button"
-            onClick={() => setEditingSteamId(true)}
-            aria-label="Edit Steam App ID"
-            className={cn(
-              '-my-2 inline-flex min-h-9 items-center gap-2 rounded-sm px-2 -ml-2 text-left transition-colors duration-150 hover:bg-bone/[0.06]',
-              focusRing,
-            )}
-          >
-            <Hash size={13} className="flex-none text-dust" />
-            <span className="tabular-nums">{game.steamAppId ?? 'Not set'}</span>
-            <Pencil size={12} className="flex-none text-dust" />
-          </button>
-        </Row>
-        {owned && game.installDirectory && (
-          <Row label="Installed at">
-            <span className="font-mono text-small">{game.installDirectory}</span>
-            {game.installSizeBytes !== null && (
-              <span className="ml-2 inline-flex items-center gap-1 text-small text-dust tabular-nums">
-                <HardDrive size={11} aria-hidden />
-                {formatBytes(game.installSizeBytes)}
-              </span>
-            )}
-          </Row>
-        )}
-      </dl>
+          {owned && game.installDirectory && (
+            <Row label="Installed at">
+              <span className="font-mono text-small">{game.installDirectory}</span>
+              {game.installSizeBytes !== null && (
+                <span className="ml-2 inline-flex items-center gap-1 text-small text-dust tabular-nums">
+                  <HardDrive size={11} aria-hidden />
+                  {formatBytes(game.installSizeBytes)}
+                </span>
+              )}
+            </Row>
+          )}
+        </dl>
+      </div>
       {game.igdbId !== null && (
         <div className="mt-9">
           <ScreenshotsCarousel igdbId={game.igdbId} />
         </div>
       )}
-      <div className="mt-9 empty:hidden">
-        <SagaSection game={game} />
-      </div>
+      {withSaga && (
+        <div className="mt-9 empty:hidden">
+          <SagaSection game={game} />
+        </div>
+      )}
       {editingSteamId && <SteamAppIdEditor game={game} onClose={() => setEditingSteamId(false)} />}
     </section>
   );

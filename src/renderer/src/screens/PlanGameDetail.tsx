@@ -1,4 +1,4 @@
-import { ArrowRight, ImagePlus, NotebookPen, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowRight, ImagePlus, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -6,18 +6,16 @@ import { AchievementsSection } from '../components/library/detail/AchievementsSe
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
 import {
-  DetailKicker,
   DetailLayout,
   DetailMeta,
-  DetailStatus,
   HeaderUtilityButton,
 } from '../components/library/detail/DetailHeader';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
-import { aboutLine, standingLine } from '../components/library/detail/elevation/head';
+import { planStanding } from '../components/library/detail/elevation/head';
 import { PlanOverview } from '../components/library/detail/elevation/PlanOverview';
 import { usePace } from '../components/library/detail/elevation/usePlaceData';
-import { HistoryList } from '../components/library/detail/HistoryList';
 import { NotesSection } from '../components/library/detail/NotesSection';
+import { StatusLed } from '../components/library/statusLed';
 import { AddGameModal } from '../components/library/AddGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { PressButton } from '../components/fx/PressButton';
@@ -41,11 +39,11 @@ type PlanGameDetailProps = {
 
 type PlanTab = 'overview' | 'achievements' | 'notes';
 
-// Ficha de un juego de Plan to Play — la misma estructura que la de un juego
-// normal (banner, cabecera compacta, pestañas) quitando lo que un planeado no
-// tiene por definición: ni cifras, ni estado, ni sesiones, ni playthroughs, ni
-// partidas guardadas. Play se sustituye por "Add to library", que abre el
-// modal normal de Add Game prellenado (modo promote).
+// Ficha de un juego de Plan to Play: la misma cabecera de una línea que la de
+// un juego de la biblioteca, quitando lo que un planeado no tiene por
+// definición (ni estado, ni sesiones, ni playthroughs, ni partidas). Play se
+// sustituye por "Add to library", que abre el modal normal de Add Game
+// prellenado (modo promote).
 export const PlanGameDetail = ({
   gameId,
   onBack,
@@ -108,61 +106,11 @@ const PlanGameDetailView = ({
     );
   };
 
-  // Las acciones del Plan: en la cabecera y, las que importan, en el panel.
-  const renderActions = (compact: boolean, withNotes: boolean): React.JSX.Element => {
-    const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
-    return (
-      <>
-        {/* La acción principal del Plan: se hunde y suelta el anillo ámbar. */}
-        <PressButton
-          burst="phosphor"
-          onClick={() => setPromoteOpen(true)}
-          className={cn(primaryButtonClass, size)}
-        >
-          Add to library
-          <ArrowRight size={compact ? 14 : 16} />
-        </PressButton>
-        {/* "Up next" (PLAN-TO-PLAY.md §2.2) también desde la ficha: el
-                estado del botón ES la respuesta a "¿está en Up next?", así que
-                va encendido (Tube, el color del Plan) mientras está fijado. */}
-        {/* Sin fijar, el botón ya dice «Pin to Up next»: el tooltip solo
-                hace falta cuando el rótulo es el estado («Up next»). */}
-        <Tip label={game.planPinnedAt ? 'Remove from Up next' : undefined}>
-          <button
-            type="button"
-            onClick={togglePinned}
-            disabled={setPinned.isPending}
-            aria-pressed={Boolean(game.planPinnedAt)}
-            className={cn(
-              secondaryButtonClass,
-              size,
-              game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
-              pressClass,
-            )}
-          >
-            {game.planPinnedAt ? (
-              <PinOff size={compact ? 14 : 16} />
-            ) : (
-              <Pin size={compact ? 14 : 16} />
-            )}
-            {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
-          </button>
-        </Tip>
-        {withNotes && (
-          <Tip label="Edit notes">
-            <button
-              type="button"
-              onClick={() => setEditNotesOpen(true)}
-              className={cn(secondaryButtonClass, size)}
-            >
-              <NotebookPen size={compact ? 14 : 16} />
-              Notes
-            </button>
-          </Tip>
-        )}
-      </>
-    );
-  };
+  const standing = planStanding({
+    now: openedAt,
+    plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
+    unreleased: isUnreleased(game),
+  });
 
   return (
     <DetailLayout
@@ -170,24 +118,52 @@ const PlanGameDetailView = ({
       tabs={tabs}
       tab={tab}
       onTabChange={setTab}
-      bannerTab="overview"
-      status={<DetailStatus game={game} />}
-      kicker={
-        <DetailKicker
-          standing={standingLine({
-            now: openedAt,
-            planned: true,
-            state: null,
-            events: [],
-            firstSessionAt: null,
-            plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
-            unreleased: isUnreleased(game),
-          })}
-          about={aboutLine(game)}
-        />
-      }
+      nightTab="overview"
       meta={<DetailMeta game={game} />}
-      actions={(compact) => renderActions(compact, true)}
+      actions={
+        <>
+          {/* Dónde está: texto con su LED, no un botón. Es el único sitio fijo
+              que dice desde cuándo. */}
+          <span
+            data-plan-standing
+            className="mr-1 flex items-center gap-2 text-body font-semibold text-bone"
+          >
+            <StatusLed status="plan" />
+            {standing}
+          </span>
+          {/* La acción principal del Plan: se hunde y suelta el anillo ámbar. */}
+          <PressButton
+            burst="phosphor"
+            onClick={() => setPromoteOpen(true)}
+            className={cn(primaryButtonClass, 'h-9 px-4 text-body')}
+          >
+            Add to library
+            <ArrowRight size={14} />
+          </PressButton>
+          {/* "Up next" (PLAN-TO-PLAY.md §2.2): el estado del botón ES la
+              respuesta a "¿está en Up next?", así que va encendido (Tube, el
+              color del Plan) mientras está fijado. Sin fijar, el rótulo ya
+              dice «Pin to Up next»: el tooltip solo hace falta cuando el
+              rótulo es el estado («Up next»). */}
+          <Tip label={game.planPinnedAt ? 'Remove from Up next' : undefined}>
+            <button
+              type="button"
+              onClick={togglePinned}
+              disabled={setPinned.isPending}
+              aria-pressed={Boolean(game.planPinnedAt)}
+              className={cn(
+                secondaryButtonClass,
+                'h-9 px-4 text-body',
+                game.planPinnedAt && 'border-tube/55 bg-tube/10 text-tube hover:border-tube',
+                pressClass,
+              )}
+            >
+              {game.planPinnedAt ? <PinOff size={14} /> : <Pin size={14} />}
+              {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
+            </button>
+          </Tip>
+        </>
+      }
       utilities={
         <>
           <HeaderUtilityButton
@@ -244,15 +220,8 @@ const PlanGameDetailView = ({
           achievements={achievements?.entries}
           pace={pace}
           onEditNotes={() => setEditNotesOpen(true)}
+          onOpenNotes={() => setTab('notes')}
           onOpenAchievements={() => setTab('achievements')}
-          history={
-            <HistoryList
-              stateHistory={game.stateHistory}
-              spendHistory={game.spendHistory}
-              planHistory={game.planHistory}
-              label={false}
-            />
-          }
         />
       )}
 

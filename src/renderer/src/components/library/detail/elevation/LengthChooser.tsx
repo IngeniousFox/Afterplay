@@ -43,6 +43,7 @@ export const LengthChooser = ({
   chosen,
   onChoose,
   subOf,
+  emptyText,
 }: {
   gameId: GameId;
   lengths: readonly LengthChoice[];
@@ -50,6 +51,8 @@ export const LengthChooser = ({
   onChoose: (key: LengthKey) => void;
   /** La línea pequeña de cada botón («passed 11 Nov», «5h 7m to go»). */
   subOf: (length: LengthChoice) => string;
+  /** Sin duraciones, por qué (si no es la falta de coincidencia de siempre). */
+  emptyText?: string;
 }): React.JSX.Element => {
   const refresh = useHltbRefresh(gameId, lengths.length > 0);
 
@@ -62,7 +65,7 @@ export const LengthChooser = ({
         <Hourglass aria-hidden size={15} className="flex-none text-dust" />
         <span className="min-w-0 flex-1 text-small text-dust">
           <b className="block font-semibold text-bone">How long to beat</b>
-          No confident match yet, so the building has no lines.
+          {emptyText ?? 'No confident match yet, so the building has no lines.'}
         </span>
         <button
           type="button"

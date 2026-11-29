@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { gameFigures, planFigures, upNextPlace, waitingWords } from '../figures';
+import { releaseLine, upNextWords } from '../lot';
 import type { GameListItem } from '../../../../../../../shared/types';
 import { neighboursOf } from '../neighbours';
 import { recentRows, type RecentSessionInput } from '../recent';
@@ -97,17 +98,48 @@ describe('ficha: las cifras del panel', () => {
       now: NOW,
       plannedAt: new Date(2026, 6, 19).getTime(),
       achievementsToEarn: 88,
-      spent: 0,
-      place: 2,
+      spent: 19.99,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
+    // Su sitio en Up next lo dice el panel, y desde cuándo, la cabecera.
     assert.deepEqual(
       figures.map((f) => f.key),
-      ['waiting', 'achievements', 'spent', 'place'],
+      ['waiting', 'achievements', 'spent'],
     );
-    assert.equal(by.waiting!.sub, 'since 19 July');
-    assert.equal(by.place!.format(2), '#2');
-    assert.equal(by.place!.label, 'In Up next');
+    assert.equal(by.waiting!.sub, undefined);
+    assert.equal(by.waiting!.format(by.waiting!.value as number), '4 months');
+    assert.equal(by.spent!.goes, 'spend');
+    // Sin gasto no hay cifra de gastado.
+    const bare = planFigures({ now: NOW, plannedAt: NOW, achievementsToEarn: null, spent: 0 });
+    assert.deepEqual(
+      bare.map((f) => f.key),
+      ['waiting'],
+    );
+  });
+
+  it('Up next y la salida, en palabras para el panel', () => {
+    assert.equal(upNextWords(3), 'Third in Up next');
+    assert.equal(upNextWords(12), '#12 in Up next');
+    assert.equal(upNextWords(null), 'Not pinned to Up next');
+    assert.equal(
+      releaseLine(
+        { at: new Date(2027, 0, 28).getTime(), precision: 'day', year: 2027, unreleased: true },
+        NOW,
+      ),
+      'Out on 28 January 2027, in 69 days',
+    );
+    assert.equal(
+      releaseLine({ at: null, precision: null, year: 2027, unreleased: true }, NOW),
+      'Out in 2027',
+    );
+    assert.equal(
+      releaseLine({ at: null, precision: null, year: null, unreleased: true }, NOW),
+      'Not out yet',
+    );
+    assert.equal(
+      releaseLine({ at: null, precision: null, year: 2018, unreleased: false }, NOW),
+      'Out since 2018',
+    );
   });
 });
 

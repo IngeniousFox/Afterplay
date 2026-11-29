@@ -1,48 +1,28 @@
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../shared/types';
-import type { GameId } from '../../../../../shared/entityIds';
 import { useImageSrc } from '../../../hooks/useImageSrc';
-import { useOffscreenAnimation } from '../../../hooks/useOffscreenAnimation';
-import { Grain, ScanBeam, Vignette } from '../../fx/Backdrop';
 import { useCrtReveal } from '../../fx/crt';
-import { GlowText } from '../../fx/GlowText';
 import { focusRing } from '../../shell/controls';
 import { Tabs, tabId, tabPanelId, type TabItem } from '../../ui/tabs';
 import { Tip } from '../../ui/tip';
-import { StatusLed } from '../statusLed';
 import { GameBoxArt } from './elevation/GameBoxArt';
 import { NightStars, nightSkyClass } from './elevation/NightSky';
-import { STATE_TO_STATUS_KEY, STATUS_META, type StatusKey } from '../../../lib/gameStatus';
 
-// LA CABECERA DE LA FICHA (Fósforo, detail.png y README-ficha.md).
-//
-// En Overview manda el banner grande: arte del juego con protección abajo y a
-// la izquierda, carátula, título en Big Shoulders, LED y estado, metadatos y
-// las acciones. Al bajar, en cuanto el banner deja de verse, aparece arriba
-// una banda compacta pegajosa con el título, el estado, las mismas acciones y
-// las utilidades, y las pestañas se quedan pegadas debajo. En el resto de
-// pestañas no hay banner: la banda compacta es la cabecera desde el principio
-// (como si la página ya se hubiera desplazado).
-//
-// Las acciones se pintan con una función que recibe `compact`: cada sitio
-// decide su tamaño. Mientras la banda compacta está a la vista, las del banner
-// (que queda fuera de pantalla) se esconden para la accesibilidad y el foco,
-// así nunca hay dos "Play" a la vez.
+// LA CABECERA DE LA FICHA (de un juego de la biblioteca y de uno del Plan): una
+// línea en todas las pestañas, pegada arriba al bajar. Caja pequeña, título,
+// una línea callada de qué es y, a la derecha, las acciones de cada ficha, un
+// separador y las utilidades de icono. Debajo, las pestañas, pegadas también.
+// La pestaña `nightTab` (Overview) va sobre la noche.
 
 type HeaderSlots = {
-  // Botones principales (Play/Stop, Edit, Add spend...).
-  actions: (compact: boolean) => React.ReactNode;
+  // Lo de la derecha antes del separador (estado, Play, Add to library…).
+  actions: React.ReactNode;
   // Utilidades de icono (carátula, carpeta, refrescar, borrar).
   utilities: React.ReactNode;
-  // LED + estado y lo que va en la línea de metadatos (avisos incluidos): la
-  // banda compacta.
-  status: React.ReactNode;
+  // La línea callada bajo el título (avisos incluidos).
   meta: React.ReactNode;
-  // La frase bajo el título en la cabecera grande: dónde está el juego (en
-  // fósforo) y qué es («Playing since 15 October. Racing and Simulator…»).
-  kicker: React.ReactNode;
   // Pastilla en vivo ("Playing on Living room PC 0:42:10") junto a los botones.
   live?: React.ReactNode;
 };
@@ -52,42 +32,31 @@ type DetailLayoutProps<K extends string> = HeaderSlots & {
   tabs: TabItem<K>[];
   tab: K;
   onTabChange: (key: K) => void;
-  // La pestaña que lleva el banner grande (Overview). Con `line`, ninguna lleva
-  // banner: es la pestaña que va sobre la noche.
-  bannerTab: K;
-  // 'line' (la ficha de la biblioteca): la cabecera de una línea desde el
-  // principio en todas las pestañas, y la página más ancha. Sin él, el banner
-  // grande de siempre (la ficha del Plan).
-  header?: 'banner' | 'line';
-  // Avisos a todo el ancho entre la cabecera y las pestañas (fusionar...).
+  // La pestaña que va sobre la noche (Overview).
+  nightTab: K;
+  // Avisos a todo el ancho entre la cabecera y la pestaña.
   notices?: React.ReactNode;
   children: React.ReactNode;
   // Diálogos y modales: fuera del scroller para no heredar su contexto.
   overlays?: React.ReactNode;
 };
 
-// Cuánto tiene que quedar del banner a la vista para seguir sin banda
-// compacta: lo que mide la propia banda.
-const COMPACT_BAND_PX = 96;
+/** La página, a lo ancho: hasta 2400 px. */
+const WIDTH_CLASS = 'max-w-[2400px]';
 
 export const DetailLayout = <K extends string>({
   game,
   tabs,
   tab,
   onTabChange,
-  bannerTab,
-  header = 'banner',
+  nightTab,
   notices,
   children,
   overlays,
   ...slots
 }: DetailLayoutProps<K>): React.JSX.Element => {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const bannerRef = useRef<HTMLDivElement>(null);
-  const [bannerOut, setBannerOut] = useState(false);
-  const line = header === 'line';
-  const withBanner = !line && tab === bannerTab;
-  const night = line && tab === bannerTab;
+  const night = tab === nightTab;
   // Lo que mide la cabecera pegada (banda y pestañas): las columnas que se
   // quedan a la vista bajo ella lo leen en `--detail-sticky`.
   const [stickyHeight, setStickyHeight] = useState(0);
@@ -102,45 +71,7 @@ export const DetailLayout = <K extends string>({
     observer.observe(node);
     stickyObserver.current = observer;
   };
-  const widthClass = line ? 'max-w-[2400px]' : 'max-w-[1760px]';
-  const compact = !withBanner || bannerOut;
   const heroSrc = useImageSrc(game.heroUrl, 'heroes');
-  // ¿Primera vez que se abre esta ficha desde que arrancó la app? Se lee al
-  // montar y se apunta en un efecto (no en el inicializador, que el modo
-  // estricto llama dos veces).
-  const [firstOpen] = useState(() => !openedThisSession.has(game.id));
-  useEffect(() => {
-    openedThisSession.add(game.id);
-  }, [game.id]);
-  // Lo que mide la banda compacta flotante (envuelve en ventanas estrechas).
-  const [bandHeight, setBandHeight] = useState(0);
-  const bandObserver = useRef<ResizeObserver | null>(null);
-  const bandRef = (node: HTMLDivElement | null): void => {
-    bandObserver.current?.disconnect();
-    bandObserver.current = null;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setBandHeight(Math.round(entry.borderBoxSize[0]?.blockSize ?? node.offsetHeight)),
-    );
-    observer.observe(node);
-    bandObserver.current = observer;
-  };
-
-  useEffect(() => {
-    const root = scrollerRef.current;
-    const banner = bannerRef.current;
-    if (!withBanner || !root || !banner) return;
-    const observer = new IntersectionObserver(([entry]) => setBannerOut(!entry.isIntersecting), {
-      root,
-      rootMargin: `-${COMPACT_BAND_PX}px 0px 0px 0px`,
-      threshold: 0,
-    });
-    observer.observe(banner);
-    return () => {
-      observer.disconnect();
-      setBannerOut(false);
-    };
-  }, [withBanner]);
 
   // Cambiar de pestaña vuelve arriba: cada una es su propia página.
   const handleTabChange = (key: K): void => {
@@ -148,93 +79,40 @@ export const DetailLayout = <K extends string>({
     scrollerRef.current?.scrollTo({ top: 0 });
   };
 
-  // Sobre la noche del Overview, las pestañas van sin fondo hasta que se pegan
-  // arriba (con la banda compacta), y entonces llevan el del armario.
-  const tabBar = (
-    <div
-      className={cn(
-        'border-b border-line',
-        withBanner && !compact ? 'bg-transparent' : 'bg-cabinet/95 backdrop-blur-sm',
-      )}
-    >
-      <div className={cn('mx-auto px-6', widthClass)}>
-        <Tabs
-          items={tabs}
-          value={tab}
-          onChange={handleTabChange}
-          label="Game sections"
-          idPrefix="game-detail"
-          className="-mx-4.5"
-          sliding
-        />
-      </div>
-    </div>
-  );
-
   // El panel de la pestaña "se enciende" al cambiar: solo brillo y opacidad
   // (variante screen, sin geometría), para que nada mida cajas a medio
   // escalar. Remonta por key, así que el hook arranca solo.
   const panelRef = useCrtReveal<HTMLDivElement>('screen', tab);
 
-  // Una sola estructura para las dos cabeceras: la barra de pestañas ocupa
-  // SIEMPRE el mismo sitio del árbol, así no se remonta al pasar de Overview
-  // a otra pestaña y su raya puede deslizarse en vez de aparecer de nuevo.
   return (
     <div
       ref={scrollerRef}
       className={cn(
-        'h-full overflow-y-auto',
-        // La ficha de una línea no ancla el scroll: las cifras que cuentan y
-        // las carátulas que llegan no deben mover la página.
-        line && '[overflow-anchor:none]',
-        (withBanner || night) && cn('relative isolate', nightSkyClass),
+        // Sin anclar el scroll: las cifras que cuentan y las carátulas que
+        // llegan no deben mover la página.
+        'h-full overflow-y-auto [overflow-anchor:none]',
+        night && cn('relative isolate', nightSkyClass),
       )}
       style={{ '--detail-sticky': `${stickyHeight}px` } as React.CSSProperties}
     >
-      {withBanner && (
-        <>
-          <HeroSky heroSrc={heroSrc} coverUrl={game.coverUrl} />
-          <NightStars className="-z-10" />
-        </>
-      )}
       {night && <NightStars className="-z-10" />}
-      {withBanner && (
-        <div ref={bannerRef}>
-          <DetailBanner game={game} hidden={compact} firstOpen={firstOpen} {...slots} />
+      <div ref={stickyRef} className="sticky top-0 z-30">
+        <LineBand game={game} heroSrc={heroSrc} {...slots} />
+        <div className="border-b border-line bg-cabinet/95 backdrop-blur-sm">
+          <div className={cn('mx-auto px-6', WIDTH_CLASS)}>
+            <Tabs
+              items={tabs}
+              value={tab}
+              onChange={handleTabChange}
+              label="Game sections"
+              idPrefix="game-detail"
+              className="-mx-4.5"
+              sliding
+            />
+          </div>
         </div>
-      )}
-      {withBanner && notices}
-      {/* Con banner, la banda compacta cuelga POR ENCIMA de las pestañas
-          (bottom-full) y las pestañas se pegan a su altura: aparecer no empuja
-          nada del flujo, así que el scroll no salta. Sin banner, la banda ES la
-          cabecera y va en el flujo. */}
-      <div
-        ref={stickyRef}
-        className="sticky z-30"
-        style={{ top: withBanner && compact ? bandHeight : 0 }}
-      >
-        {line ? (
-          <LineBand game={game} heroSrc={heroSrc} widthClass={widthClass} {...slots} />
-        ) : withBanner ? (
-          compact && (
-            <div
-              ref={bandRef}
-              className={cn(
-                'absolute inset-x-0 bottom-full',
-                // Entra deslizándose desde arriba, como una persiana corta.
-                'animate-in fade-in-0 slide-in-from-top-3 duration-260 ease-out',
-                'motion-reduce:slide-in-from-top-0',
-              )}
-            >
-              <CompactBand game={game} heroSrc={heroSrc} asHeading={false} {...slots} />
-            </div>
-          )
-        ) : (
-          <CompactBand game={game} heroSrc={heroSrc} asHeading {...slots} />
-        )}
-        {tabBar}
       </div>
-      {!withBanner && notices}
+      {notices}
 
       <div
         key={`${game.id}-${tab}`}
@@ -242,7 +120,7 @@ export const DetailLayout = <K extends string>({
         role="tabpanel"
         id={tabPanelId('game-detail', tab)}
         aria-labelledby={tabId('game-detail', tab)}
-        className={cn('relative mx-auto px-6 pb-28', widthClass, line ? 'pt-4' : 'pt-7')}
+        className={cn('relative mx-auto px-6 pt-4 pb-28', WIDTH_CLASS)}
       >
         {children}
       </div>
@@ -252,225 +130,32 @@ export const DetailLayout = <K extends string>({
   );
 };
 
-// Las fichas que ya se han abierto en esta sesión de la app: el título solo
-// se enciende con parpadeo la primera vez (luego sería un tic, no un momento).
-const openedThisSession = new Set<GameId>();
-
-// Fondo compartido por banner y banda: el arte del juego (o, sin él, los
-// anillos de fósforo de detail.png) con la protección de Fósforo encima.
-const HeaderArt = ({
-  heroSrc,
-  compact,
-}: {
-  heroSrc: string | null;
-  compact: boolean;
-}): React.JSX.Element => {
-  // Ken Burns solo en el banner grande, y en pausa cuando sale de la vista
-  // (al bajar por la ficha el banner sigue montado, fuera de pantalla).
-  const { observe, playState } = useOffscreenAnimation();
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      {heroSrc ? (
-        <img
-          ref={compact ? undefined : observe}
-          src={heroSrc}
-          alt=""
-          className={cn(
-            'absolute inset-0 h-full w-full object-cover',
-            compact
-              ? 'object-[50%_30%] opacity-45'
-              : 'animate-ken-burns object-[50%_25%] motion-reduce:animate-none',
-          )}
-          style={compact ? undefined : { animationPlayState: playState }}
-        />
-      ) : (
-        <div className="absolute inset-0 bg-panel">
-          <div className="absolute inset-0 bg-[repeating-radial-gradient(circle_at_50%_48%,rgb(255_179_71/0.16)_0_1px,transparent_1px_9px)] [mask-image:radial-gradient(closest-side_at_50%_48%,black,transparent)]" />
-        </div>
-      )}
-      <div className="absolute inset-0 bg-(image:--scan) opacity-60" />
-      {/* El banner es un héroe: grano, viñeta y un haz que lo barre de vez en
-          cuando. Por debajo de la protección y del texto. */}
-      {!compact && (
-        <>
-          <Grain />
-          <Vignette />
-          <ScanBeam every={9} />
-        </>
-      )}
-      <div className="absolute inset-0 bg-(image:--protect-side)" />
-      <div
-        className={cn(
-          'absolute inset-0',
-          compact
-            ? 'bg-[linear-gradient(0deg,var(--color-cabinet)_0%,rgb(16_20_22/0.82)_60%,rgb(16_20_22/0.7)_100%)]'
-            : 'bg-(image:--protect-bottom)',
-        )}
-      />
-    </div>
-  );
-};
-
-// EL CIELO DE LA FICHA (B1): el arte del juego cruzando lo alto de la noche y
-// fundiéndose hacia abajo; sin arte, su carátula grande y desenfocada; sin
-// ninguna de las dos, solo la noche. Quieto: nada de Ken Burns ni barridos.
-const HeroSky = ({
-  heroSrc,
-  coverUrl,
-}: {
-  heroSrc: string | null;
-  coverUrl: string | null;
-}): React.JSX.Element | null => {
-  const coverSrc = useImageSrc(heroSrc ? null : coverUrl, 'covers');
-  const src = heroSrc ?? coverSrc;
-  if (!src) return null;
-  return (
-    <div
-      aria-hidden
-      data-detail-sky={heroSrc ? 'hero' : 'cover'}
-      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[360px] overflow-hidden [mask-image:linear-gradient(#000_24%,transparent)]"
-    >
+// El fondo de la banda: el arte del juego (o, sin él, los anillos de fósforo)
+// con la protección de Fósforo encima. Quieto.
+const HeaderArt = ({ heroSrc }: { heroSrc: string | null }): React.JSX.Element => (
+  <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+    {heroSrc ? (
       <img
-        src={src}
+        src={heroSrc}
         alt=""
-        className={cn(
-          'absolute object-cover',
-          heroSrc
-            ? 'inset-0 size-full object-[50%_26%] opacity-58'
-            : '-top-[90px] -left-[90px] h-[calc(100%+180px)] w-[calc(100%+180px)] opacity-46 blur-[46px] saturate-125',
-        )}
+        className="absolute inset-0 h-full w-full object-cover object-[50%_30%] opacity-45"
       />
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(5_10_21/0.86),rgb(5_10_21/0.46)_44%,rgb(5_10_21/0.12))]" />
-    </div>
-  );
-};
-
-const DetailBanner = ({
-  game,
-  hidden,
-  actions,
-  utilities,
-  kicker,
-  live,
-  firstOpen,
-}: HeaderSlots & {
-  game: GameDetail;
-  // La banda compacta está a la vista: este juego de acciones (fuera de
-  // pantalla) se aparta del foco y de la accesibilidad.
-  hidden: boolean;
-  // Primera vez que se abre la ficha en esta sesión: el título se enciende.
-  firstOpen: boolean;
-}): React.JSX.Element => (
-  <header className="relative">
-    <div
-      className={cn('absolute top-5 right-6 z-10 flex items-center gap-2', hidden && 'invisible')}
-      inert={hidden}
-    >
-      {utilities}
-    </div>
-
-    <div className="relative mx-auto flex w-full max-w-[1760px] flex-wrap items-end gap-x-6 gap-y-4 px-6 pt-9 pb-1">
-      {/* La caja, de pie y algo inclinada. */}
-      <GameBoxArt
-        coverUrl={game.coverUrl}
-        title={game.title}
-        className="w-[clamp(80px,6.4vw,118px)] -rotate-[1.5deg]"
-      />
-      <div className="min-w-0 flex-[1_1_380px]">
-        {/* Bloom de fósforo sobre el arte (tono bone: halo ámbar suave) y,
-            la primera vez que se abre en la sesión, parpadeo de tubo. */}
-        <GlowText
-          as="h1"
-          tone="bone"
-          flicker={firstOpen}
-          className="m-0 font-display text-[clamp(38px,4.2vw,66px)] leading-[0.94] font-extrabold tracking-[0.3px] text-balance text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_26px_rgb(0_0_0/0.65)]"
-        >
-          {game.title}
-        </GlowText>
-        <p
-          data-detail-kicker
-          className="mt-2.5 max-w-[72ch] text-[15.5px] leading-[22px] text-bone/88 [text-shadow:0_1px_10px_rgb(0_0_0/0.7)]"
-        >
-          {kicker}
-        </p>
+    ) : (
+      <div className="absolute inset-0 bg-panel">
+        <div className="absolute inset-0 bg-[repeating-radial-gradient(circle_at_50%_48%,rgb(255_179_71/0.16)_0_1px,transparent_1px_9px)] [mask-image:radial-gradient(closest-side_at_50%_48%,black,transparent)]" />
       </div>
-
-      <div
-        className={cn('flex flex-wrap items-center justify-end gap-2 pb-1', hidden && 'invisible')}
-        inert={hidden}
-      >
-        {live}
-        {actions(false)}
-      </div>
-    </div>
-  </header>
+    )}
+    <div className="absolute inset-0 bg-(image:--scan) opacity-60" />
+    <div className="absolute inset-0 bg-(image:--protect-side)" />
+    <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--color-cabinet)_0%,rgb(16_20_22/0.82)_60%,rgb(16_20_22/0.7)_100%)]" />
+  </div>
 );
 
-// «Playing since 15 October.» en fósforo y, detrás, qué es el juego.
-export const DetailKicker = ({
-  standing,
-  about,
-  extra,
-}: {
-  standing: string;
-  about: string | null;
-  extra?: React.ReactNode;
-}): React.JSX.Element => (
-  <>
-    <b className="font-semibold text-phosphor-hi">{standing}</b>
-    {about && ` ${about}`}
-    {extra}
-  </>
-);
-
-const CompactBand = ({
-  game,
-  heroSrc,
-  asHeading,
-  actions,
-  utilities,
-  status,
-  meta,
-  live,
-}: HeaderSlots & {
-  game: GameDetail;
-  heroSrc: string | null;
-  // En las pestañas sin banner la banda ES la cabecera, y su título el h1.
-  asHeading: boolean;
-}): React.JSX.Element => {
-  const Title = asHeading ? 'h1' : 'div';
-  return (
-    <div className="relative min-h-24 overflow-hidden border-b border-line bg-cabinet">
-      <HeaderArt heroSrc={heroSrc} compact />
-      <div className="relative mx-auto flex min-h-24 max-w-[1760px] flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3.5">
-        <div className="min-w-0 flex-[1_1_360px]">
-          <Title className="m-0 font-display text-[clamp(30px,3vw,46px)] leading-[1.02] font-bold text-bone [overflow-wrap:anywhere]">
-            {game.title}
-          </Title>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-bone">
-            {status}
-            {meta}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
-          {live}
-          {actions(true)}
-          <span aria-hidden className="mx-1.5 h-8 w-px bg-line-strong" />
-          <div className="flex items-center gap-2">{utilities}</div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// LA CABECERA DE UNA LÍNEA (ficha de la biblioteca): caja pequeña, título, una
-// línea callada de qué es y, a la derecha, el control de estado, Play, Add
-// spend, Edit, un separador y las cuatro utilidades. Es la cabecera de todas
-// las pestañas, pegada arriba al bajar.
+// LA CABECERA DE UNA LÍNEA: caja pequeña, título, una línea callada de qué es
+// y, a la derecha, las acciones, un separador y las utilidades.
 const LineBand = ({
   game,
   heroSrc,
-  widthClass,
   actions,
   utilities,
   meta,
@@ -478,17 +163,16 @@ const LineBand = ({
 }: HeaderSlots & {
   game: GameDetail;
   heroSrc: string | null;
-  widthClass: string;
 }): React.JSX.Element => (
   <div
     data-detail-header="line"
     className="relative overflow-hidden border-b border-line bg-cabinet"
   >
-    <HeaderArt heroSrc={heroSrc} compact />
+    <HeaderArt heroSrc={heroSrc} />
     <div
       className={cn(
         'relative mx-auto flex flex-wrap items-center gap-x-5 gap-y-2.5 px-6 py-3',
-        widthClass,
+        WIDTH_CLASS,
       )}
     >
       <div className="flex min-w-0 flex-[1_1_300px] items-center gap-4">
@@ -512,7 +196,7 @@ const LineBand = ({
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {live}
-        {actions(true)}
+        {actions}
         <span aria-hidden className="mx-1 h-7 w-px bg-line-strong" />
         <div className="flex items-center gap-2">{utilities}</div>
       </div>
@@ -520,7 +204,7 @@ const LineBand = ({
   </div>
 );
 
-// Separador vertical de la línea de metadatos ("Playing | RPG | PC | 2025").
+// Separador vertical de la línea de metadatos ("RPG | PC | 2025").
 export const MetaSeparator = (): React.JSX.Element => (
   <span aria-hidden className="h-3.5 w-px flex-none bg-line-strong" />
 );
@@ -583,23 +267,8 @@ export const HeaderUtilityButton = ({
   );
 };
 
-// El estado y los metadatos de la línea bajo el título, compartidos por la
-// ficha de biblioteca y la del Plan.
-const statusKeyOfDetail = (game: GameDetail): StatusKey =>
-  game.planned
-    ? 'plan'
-    : game.currentState === null
-      ? 'unplayed'
-      : STATE_TO_STATUS_KEY[game.currentState];
-
-// "Playing | RPG, Turn-based | PC | 2025" — la línea bajo el título.
-export const DetailMeta = ({
-  game,
-  extra,
-}: {
-  game: GameDetail;
-  extra?: React.ReactNode;
-}): React.JSX.Element => {
+// "RPG, Turn-based | PC | 2025": la línea bajo el título de un juego del Plan.
+export const DetailMeta = ({ game }: { game: GameDetail }): React.JSX.Element => {
   const parts = [
     game.genres?.length ? game.genres.join(', ') : null,
     game.officialPlatforms?.length ? game.officialPlatforms.join(', ') : null,
@@ -607,45 +276,12 @@ export const DetailMeta = ({
   ].filter((part): part is string => part !== null);
   return (
     <>
-      {parts.map((part) => (
+      {parts.map((part, index) => (
         <span key={part} className="contents">
-          <MetaSeparator />
+          {index > 0 && <MetaSeparator />}
           <span className="[overflow-wrap:anywhere]">{part}</span>
         </span>
       ))}
-      {extra}
     </>
-  );
-};
-
-// `live`: hay una sesión en marcha. El LED cobra vida: respira y suelta un
-// anillo que se expande, como el de las tarjetas «en marcha» de Home.
-export const DetailStatus = ({
-  game,
-  live = false,
-}: {
-  game: GameDetail;
-  live?: boolean;
-}): React.JSX.Element => {
-  const key = statusKeyOfDetail(game);
-  return (
-    <span className="flex items-center gap-2 font-semibold">
-      <span className="relative inline-flex flex-none">
-        {live && (
-          <span
-            aria-hidden
-            className="absolute inset-0 animate-led-ring rounded-full bg-phosphor motion-reduce:hidden"
-          />
-        )}
-        <StatusLed
-          status={key}
-          className={cn(
-            live &&
-              'animate-led-live shadow-[0_0_8px_rgb(255_179_71/0.7)] motion-reduce:animate-none',
-          )}
-        />
-      </span>
-      {STATUS_META[key].label}
-    </span>
   );
 };

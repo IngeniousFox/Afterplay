@@ -128,8 +128,22 @@ test.describe('biblioteca', () => {
     const playButton = page.getByRole('button', { name: 'Play', exact: true }).first();
     await expect(playButton).toBeDisabled();
     // El porqué va en el tooltip de la app: el botón deshabilitado no recibe
-    // el ratón, así que el disparador es el span que lo envuelve.
-    await playButton.locator('..').hover();
+    // el ratón, así que el disparador es el span que lo envuelve. La cabecera
+    // de una línea se recoloca (envuelve) cuando llegan las fuentes: si el
+    // botón se mueve durante la espera del tooltip, el puntero ya no está
+    // encima y no se abre. Se espera a las fuentes y a que el botón se quede
+    // quieto antes de señalarlo.
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const trigger = playButton.locator('..');
+    await expect
+      .poll(async () => {
+        const first = await trigger.boundingBox();
+        await page.waitForTimeout(150);
+        const second = await trigger.boundingBox();
+        return JSON.stringify(first) === JSON.stringify(second);
+      })
+      .toBe(true);
+    await trigger.hover();
     await expect(page.locator('[data-slot=tooltip-content]')).toHaveText(
       'Not installed on this PC',
     );

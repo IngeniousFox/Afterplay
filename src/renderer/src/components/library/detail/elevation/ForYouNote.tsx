@@ -77,9 +77,18 @@ export const GameForYouNote = ({
   return <Note scope="game" items={lines} link={lines[0]!.link} inPanel={inPanel} />;
 };
 
-export const PlanForYouNote = ({ gameId }: { gameId: string }): React.JSX.Element | null => {
+export const PlanForYouNote = ({
+  gameId,
+  inPanel = false,
+  empty = null,
+}: {
+  gameId: string;
+  inPanel?: boolean;
+  /** Lo que se pinta si no hay nada que decir (en el panel, una frase). */
+  empty?: React.ReactNode;
+}): React.JSX.Element | null => {
   const forYou = usePlanForYou().get(gameId);
-  if (!forYou) return null;
+  if (!forYou?.finish) return <>{empty}</>;
   // La estimación ya la dice el titular de la ficha (con el ritmo de Home):
   // aquí solo queda lo que no se dice en otro sitio.
   const items: ForYouItem[] = [];
@@ -90,5 +99,5 @@ export const PlanForYouNote = ({ gameId }: { gameId: string }): React.JSX.Elemen
       detail:
         'Finished ÷ (finished + dropped), by HowLongToBeat main story length. Endless games are left out.',
     });
-  return <Note scope="plan" items={items} link={FINISH} />;
+  return <Note scope="plan" items={items} link={FINISH} inPanel={inPanel} />;
 };

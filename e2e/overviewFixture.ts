@@ -26,7 +26,8 @@ import type { AfterSeed, Sandbox, SeedGame, SeedSession } from './sandbox';
 //   Two Rivers     dos playthroughs: uno terminado a mano y otro en marcha.
 //   Moss Signal    jugando, sin ningún tiempo de HowLongToBeat.
 //   Fresh Box      en la biblioteca, sin jugar.
-//   Long Atlas     en el Plan, con tiempos y fijado en Up next.
+//   Salt Meridian  en el Plan, salido, con tiempos, sin fijar.
+//   Long Atlas     en el Plan, con tiempos, fijado en Up next, con notas, gasto y saga.
 //   Witch Lane     en el Plan, sin salir.
 //   Quiet Map      en el Plan, sin tiempos ni carátula.
 //   y diez terminados (Amber Coast…) que dan el ritmo y los vecinos.
@@ -54,6 +55,8 @@ export const UNPLAYED = 'Fresh Box';
 export const PLANNED = 'Long Atlas';
 export const UNRELEASED = 'Witch Lane';
 export const UNTIMED = 'Quiet Map';
+/** En el Plan, ya salido, con tiempos y sin fijar: el caso normal de la ficha del Plan. */
+export const PLAN_TIMED = 'Salt Meridian';
 /** Jugando y sin ningún tiempo de HowLongToBeat: sin líneas ni botones de duración. */
 export const NO_LENGTHS = 'Moss Signal';
 
@@ -244,9 +247,20 @@ export const overviewLibrary = (): SeedGame[] => [
     hltb: { main: 14, extras: 18 },
   },
   {
+    title: PLAN_TIMED,
+    planned: true,
+    genres: ['Strategy', 'Adventure'],
+    releaseYear: 2022,
+    steamAppId: null,
+    hltb: { main: 22, extras: 30, completionist: 41 },
+    playthroughs: [{ events: [{ type: 'plan_to_play', at: ago(57, 12), precision: 'day' }] }],
+  },
+  {
     title: PLANNED,
     planned: true,
     pinnedAt: ago(40, 12),
+    notes:
+      'Start with the **Fisher** path; a friend says the Cartographer chapter is the best one.\n\nWait for the summer sale if the price is still high.',
     genres: ['Role-playing (RPG)', 'Adventure'],
     releaseYear: 2018,
     steamAppId: null,
@@ -456,6 +470,24 @@ export const overviewExtras: AfterSeed = (ctx, ids) => {
   seedSpendEvent(ctx, { gameId: id(DROPPED), amount: 24.99, occurredAt: ago(91, 12) });
   seedSpendEvent(ctx, { gameId: id(DROPPED), amount: 4.99, occurredAt: ago(70, 12) });
 
+  // Salt Meridian: lo de catálogo, para el caso normal de la ficha del Plan.
+  meta(PLAN_TIMED, {
+    developer: 'Gull Street Works',
+    summary:
+      'Run a salt road across a dry sea, trading with towns that move when the wind does. Every crossing changes the map for the next one.',
+    steamTags: ['Strategy', 'Trading', 'Exploration'].map((name, i) => ({
+      name,
+      votes: 200 - i * 30,
+    })),
+    ratingCritics: 79,
+    ratingCriticsCount: 21,
+    steamPositive: 3_120,
+    steamNegative: 410,
+  });
+
+  // Long Atlas: un gasto apuntado antes de tenerlo (una reserva).
+  seedSpendEvent(ctx, { gameId: id(PLANNED), amount: 19.99, occurredAt: ago(30, 12) });
+
   // Long Atlas: 88 logros por conseguir.
   seedCatalog(ctx, {
     gameId: id(PLANNED),
@@ -526,6 +558,7 @@ export const giveOverviewArt = async (
     REPLAYED,
     UNPLAYED,
     PLANNED,
+    PLAN_TIMED,
     UNRELEASED,
     NO_LENGTHS,
     ...NEIGHBOURS.map(([title]) => title),
