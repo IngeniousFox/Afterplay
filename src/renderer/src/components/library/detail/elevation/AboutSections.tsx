@@ -65,9 +65,18 @@ const Row = ({
 export const WhatItIs = ({
   game,
   owned,
+  hideTimes = false,
+  hideRelease = false,
+  withSaga = true,
 }: {
   game: GameDetail;
   owned: boolean;
+  /** La página ya enseña lo que tarda la gente (la calle del Plan): que no salga dos veces. */
+  hideTimes?: boolean;
+  /** La página ya dice cuándo salió (el panel del Plan). */
+  hideRelease?: boolean;
+  /** La saga, debajo; la ficha del Plan la lleva aparte, a todo el ancho. */
+  withSaga?: boolean;
 }): React.JSX.Element => {
   const [editingSteamId, setEditingSteamId] = useState(false);
   const series = game.igdbCollections?.map((c) => c.name) ?? [];
@@ -87,7 +96,7 @@ export const WhatItIs = ({
         {game.publisher && game.publisher !== game.developer && (
           <Row label="Published by">{game.publisher}</Row>
         )}
-        {formatRelease(game) && <Row label="Released">{formatRelease(game)}</Row>}
+        {!hideRelease && formatRelease(game) && <Row label="Released">{formatRelease(game)}</Row>}
         {game.genres && game.genres.length > 0 && (
           <Row label="Genres">{game.genres.join(', ')}</Row>
         )}
@@ -102,7 +111,7 @@ export const WhatItIs = ({
         {game.officialPlatforms && game.officialPlatforms.length > 0 && (
           <Row label="Out on">{game.officialPlatforms.join(', ')}</Row>
         )}
-        {!game.endless && (
+        {!game.endless && !hideTimes && (
           <Row label="How long people take">{take ?? 'Nobody has timed it yet'}</Row>
         )}
         <Row label="Steam App ID">
@@ -137,9 +146,11 @@ export const WhatItIs = ({
           <ScreenshotsCarousel igdbId={game.igdbId} />
         </div>
       )}
-      <div className="mt-9 empty:hidden">
-        <SagaSection game={game} />
-      </div>
+      {withSaga && (
+        <div className="mt-9 empty:hidden">
+          <SagaSection game={game} />
+        </div>
+      )}
       {editingSteamId && <SteamAppIdEditor game={game} onClose={() => setEditingSteamId(false)} />}
     </section>
   );

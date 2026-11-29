@@ -23,6 +23,36 @@ export type StreetNeighbour = {
   /** «Beaten, 12h», «Playing, 4h 20m», «Not started». */
   line: string;
   side: 'prev' | 'next';
+  /**
+   * Un juego que terminaste de un tamaño parecido (los vecinos del solar de un
+   * juego del Plan), no el de antes o el de después en la Library.
+   */
+  finished?: boolean;
+};
+
+/** Los vecinos del solar de un juego del Plan: dos terminados, a la izquierda el de menos horas. */
+export const finishedStreet = (pair: {
+  below: { gameId: string; title: string; coverUrl: string | null; hours: number } | null;
+  above: { gameId: string; title: string; coverUrl: string | null; hours: number } | null;
+}): { prev: StreetNeighbour | null; next: StreetNeighbour | null } => {
+  const of = (
+    entry: { gameId: string; title: string; coverUrl: string | null; hours: number },
+    side: 'prev' | 'next',
+  ): StreetNeighbour => ({
+    id: entry.gameId,
+    title: entry.title,
+    coverUrl: entry.coverUrl,
+    hours: entry.hours,
+    main: null,
+    played: true,
+    line: `Finished in ${hrs(entry.hours)}`,
+    side,
+    finished: true,
+  });
+  return {
+    prev: pair.below ? of(pair.below, 'prev') : null,
+    next: pair.above ? of(pair.above, 'next') : null,
+  };
 };
 
 const lineOf = (game: GameListItem): string => {

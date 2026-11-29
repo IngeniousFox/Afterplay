@@ -9,6 +9,7 @@ import {
   NO_LENGTHS,
   overviewExtras,
   overviewLibrary,
+  PLAN_TIMED,
   PLANNED,
   PLAYING,
   REPLAYED,
@@ -284,38 +285,64 @@ test('a game you have not played yet: its plot outlined to the chosen length', a
   );
 });
 
-test('a Plan game with times: the outline at your pace and buildings of yours for scale', async () => {
-  const page = await open(PLANNED, true);
-  await expect(page.locator('[data-detail-kicker]')).toContainText('On your Plan since');
+test('a Plan game with times: its plot, the lengths and two finished games of yours beside it', async () => {
+  const page = await open(PLAN_TIMED, true);
   await expect(page.locator('[data-plot="outline"]')).toBeVisible();
-  await expect(page.locator('[data-elevation-headline]')).toHaveText('60h for most people.');
-  await expect(page.locator('[data-elevation-mark="pace"]')).toContainText('At your pace, about');
-  await expect(page.locator('[data-plot-neighbour]').first()).toBeVisible({ timeout: 15_000 });
-  expect(await page.locator('[data-plot-neighbour]').count()).toBeLessThanOrEqual(4);
-  await expect(page.locator('[data-figure="waiting"]')).toContainText('since');
-  await expect(page.locator('[data-figure="achievements"]')).toContainText('88');
+  await expect(page.locator('[data-elevation-headline]')).toHaveText('22h for most people.');
+  await expect(page.locator('[data-elevation-mark="main"]')).toHaveAttribute('data-chosen', 'true');
+  await expect(page.locator('[data-length="main"]')).toContainText(/about \d+h for you/);
+  // Los vecinos son terminados tuyos de un tamaño parecido, y llevan a su ficha.
+  const neighbours = page.locator('[data-street-neighbour]');
+  await expect(neighbours.first()).toBeVisible({ timeout: 15_000 });
+  expect(await neighbours.count()).toBeLessThanOrEqual(2);
+  await expect(neighbours.first()).toHaveAttribute('aria-label', /^A game you finished/);
+  await expect(page.locator('[data-overview-legend]')).toContainText('games you finished');
+  await expect(page.locator('[data-figure="waiting"]')).not.toContainText('since');
   await expect(page.locator('[data-fact="aside"]')).toContainText('finished games');
+  // Lo que es, en el centro y sin repetir lo que tarda la gente.
+  const centre = page.locator('[data-overview-centre]');
+  await expect(centre.getByRole('heading', { name: 'What it is' })).toBeVisible();
+  await expect(centre.getByText('How long people take')).toHaveCount(0);
+  await expect(centre.locator('[data-history-section]')).toBeVisible();
+  // Sin la tarjeta «How long to beat».
+  await expect(page.getByText('Estimated times for this game')).toHaveCount(0);
+  const title = (await neighbours.first().getAttribute('data-neighbour-title')) as string;
+  await neighbours.first().click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 });
 
-test('the Plan game page keeps its tall banner header', async () => {
+test('the Plan game page has the one-line header: where it is, Add to library, Up next', async () => {
   const page = await open(PLANNED, true);
-  await expect(page.locator('[data-detail-header="line"]')).toHaveCount(0);
-  await expect(page.locator('[data-status-control]')).toHaveCount(0);
-  await expect(page.locator('[data-detail-kicker]')).toBeVisible();
-  const title = await page.getByRole('heading', { level: 1, name: PLANNED }).boundingBox();
-  // El título grande del banner (no el de la banda de una línea).
-  expect(title!.height).toBeGreaterThan(50);
-  await expect(page.locator('[data-detail-sky]')).toBeAttached();
+  await expect(page.locator('[data-detail-header="line"]')).toBeVisible();
+  await expect(page.locator('[data-detail-kicker]')).toHaveCount(0);
+  const standing = page.locator('[data-plan-standing]');
+  await expect(standing).toHaveText(/^On your Plan, since \d+ \w{3}$/);
+  // Un texto, no un botón.
+  expect(await standing.evaluate((el) => el.tagName)).toBe('SPAN');
+  await expect(page.getByRole('button', { name: 'Add to library' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Up next', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveCount(0);
+  for (const name of ['Change cover / hero', 'Refresh everything for this game', 'Delete game'])
+    await expect(page.getByRole('button', { name })).toBeVisible();
+  for (const name of ['Overview', 'Achievements', 'Notes'])
+    await expect(page.getByRole('tab', { name: new RegExp(`^${name}`) })).toBeVisible();
 });
 
 test('a Plan game not out yet, and one nobody timed: just the plot and a sign', async () => {
   let page = await open(UNRELEASED, true);
-  await expect(page.locator('[data-detail-kicker]')).toContainText('On your Plan, not out yet.');
+  await expect(page.locator('[data-plan-standing]')).toHaveText('On your Plan, not out yet');
   await expect(page.locator('[data-plot-sign]')).toHaveText(/^Out on \d+ \w+ \d{4}$/);
   await expect(page.locator('[data-elevation-second]')).toHaveText(/days to go\.$/);
+  await expect(page.locator('[data-panel-release]')).toHaveText(
+    /^Out on \d+ \w+ \d{4}, in \d+ days$/,
+  );
   page = await open(UNTIMED, true);
   await expect(page.locator('[data-plot-sign]')).toHaveText('Not timed yet');
   await expect(page.locator('[data-elevation-headline]')).toHaveText('On your Plan.');
+  await expect(page.getByRole('button', { name: 'Fetch times from HowLongToBeat' })).toBeVisible();
 });
 
 test('every action of the header still works', async () => {
@@ -364,7 +391,6 @@ test('every action of the header still works', async () => {
   const plan = await open(PLANNED, true);
   await expect(plan.getByRole('button', { name: 'Add to library' }).first()).toBeVisible();
   await expect(plan.getByRole('button', { name: 'Up next' }).first()).toBeVisible();
-  await expect(plan.getByRole('button', { name: 'Notes' }).first()).toBeVisible();
 });
 
 const pickedFloorInView = async (page: Page, key: string): Promise<void> => {
@@ -589,18 +615,32 @@ test('the last sessions are rows with their note and delete buttons in sight', a
   ).toHaveAttribute('data-value', '5');
 });
 
-test('a Plan game: its own figures, notes in sight and no repeated actions', async () => {
+test('a Plan game: its figures in the centre, its place and notes in the panel, nothing repeated', async () => {
   const page = await open(PLANNED, true);
+  const centre = page.locator('[data-overview-centre]');
+  for (const key of ['waiting', 'achievements', 'spent'])
+    await expect(centre.locator(`[data-figure="${key}"]`)).toBeVisible();
+  await expect(centre.locator('[data-figure="achievements"]')).toContainText('88');
+  await expect(centre.locator('[data-figure="spent"]')).toContainText('€19.99');
+  await expect(page.locator('[data-figure="place"], [data-figure="pace"]')).toHaveCount(0);
   const panel = page.locator('[data-working-panel]');
-  for (const key of ['waiting', 'achievements', 'spent', 'place'])
-    await expect(panel.locator(`[data-figure="${key}"]`)).toBeVisible();
-  await expect(panel.locator('[data-figure="toBeat"], [data-figure="pace"]')).toHaveCount(0);
-  await expect(panel.locator('[data-figure="place"]')).toContainText('#1');
+  await expect(panel.locator('[data-panel-up-next]')).toHaveText('First in Up next');
+  await expect(panel.locator('[data-panel-release]')).toHaveText('Out since 2018');
   await expect(panel.getByRole('button', { name: 'Add to library' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add to library' })).toHaveCount(1);
-  await expect(
-    panel.getByRole('button', { name: 'Add notes about this game — markdown supported.' }),
-  ).toBeVisible();
+  // Sus notas, a la vista y editables, con el paso a su pestaña.
+  await expect(panel.getByText('a friend says the Cartographer chapter')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit notes' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Open Notes' })).toBeVisible();
+  // Lo que dice la gente, con sus curiosidades.
+  await expect(panel.locator('[data-panel-ratings]')).toContainText('Things about it');
+  await expect(panel.getByRole('button', { name: 'Refresh ratings' })).toBeVisible();
+  // La historia, en el centro, con su gasto y sus acciones a la vista.
+  const history = centre.locator('[data-history-section]');
+  await expect(history.locator('[data-history-entry="spend"]')).toContainText('€19.99');
+  await expect(history.getByRole('button', { name: 'Delete spend entry' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Open Notes' }).click();
+  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
 });
 
 // ── Los que cambian datos, al final ──

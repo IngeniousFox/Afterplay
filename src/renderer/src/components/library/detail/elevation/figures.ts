@@ -1,4 +1,4 @@
-import { dateByPrecision, dur, hrs, num, shortDay } from './words';
+import { dur, hrs, num, shortDay } from './words';
 
 // LAS CIFRAS DEL PANEL: lo que la fila de cifras de antes daba de un vistazo,
 // otra vez como cifras, justo bajo el titular. Ninguna repite el titular (el
@@ -7,15 +7,7 @@ import { dateByPrecision, dur, hrs, num, shortDay } from './words';
 // spells»). Cada una dice adónde lleva, si lleva a algún sitio. Puro.
 
 export type FigureKey =
-  | 'average'
-  | 'sessions'
-  | 'achievements'
-  | 'spent'
-  | 'perHour'
-  | 'last'
-  | 'since'
-  | 'waiting'
-  | 'place';
+  'average' | 'sessions' | 'achievements' | 'spent' | 'perHour' | 'last' | 'since' | 'waiting';
 
 export type PanelFigure = {
   key: FigureKey;
@@ -54,13 +46,17 @@ export const waitingWords = (days: number): string => {
   return years === 1 ? '1 year' : `${years} years`;
 };
 
-/** Las cifras del panel de un juego del Plan (sin «to beat» ni «a tu ritmo»: los dice el titular). */
+/**
+ * Las cifras de un juego del Plan, bajo su titular (sin «to beat» ni «a tu
+ * ritmo»: los dice el titular). Desde cuándo lo dice la cabecera y su sitio en
+ * Up next el panel: aquí no se repiten. Lo gastado se queda aunque sea cero:
+ * pulsarlo es la forma de apuntar un gasto.
+ */
 export const planFigures = (input: {
   now: number;
   plannedAt: number;
   achievementsToEarn: number | null;
   spent: number;
-  place: number | null;
 }): PanelFigure[] => {
   const waitingDays = Math.max(0, (input.now - input.plannedAt) / 86_400_000);
   const figures: PanelFigure[] = [
@@ -70,7 +66,6 @@ export const planFigures = (input: {
       value: waitingDays,
       format: waitingWords,
       goes: null,
-      sub: `since ${dateByPrecision(input.plannedAt, 'day', input.now)}`,
     },
   ];
   if (input.achievementsToEarn !== null)
@@ -81,23 +76,13 @@ export const planFigures = (input: {
       format: (value) => String(Math.round(value)),
       goes: 'achievements',
     });
-  figures.push(
-    {
-      key: 'spent',
-      label: 'Already spent',
-      value: input.spent,
-      format: money,
-      goes: 'spend',
-    },
-    {
-      key: 'place',
-      label: input.place === null ? 'Not in Up next' : 'In Up next',
-      value: input.place,
-      format: (value) => `#${Math.round(value)}`,
-      goes: null,
-      sub: input.place === null ? 'pin it from the header' : undefined,
-    },
-  );
+  figures.push({
+    key: 'spent',
+    label: 'Already spent',
+    value: input.spent,
+    format: money,
+    goes: 'spend',
+  });
   return figures;
 };
 

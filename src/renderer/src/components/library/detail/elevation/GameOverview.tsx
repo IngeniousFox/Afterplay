@@ -1,5 +1,5 @@
 import { Gamepad2, Keyboard } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { controllerVerdictOf } from '../../../../../../shared/domain/insights/controllerShare';
 import type {
@@ -36,6 +36,7 @@ import {
 } from './fromGame';
 import { GameLights } from './GameLights';
 import { HistorySection } from './HistorySection';
+import { OverviewGrid, PanelHeading, StreetColumn, WorkingPanel } from './OverviewParts';
 import { LengthChooser } from './LengthChooser';
 import { defaultLength, lengthsOf, lengthSub } from './lengths';
 import { floorOfNamedDay, type NamedDay } from './lightsSlot';
@@ -113,48 +114,6 @@ const ControllerLine = ({ game }: { game: GameDetail }): React.JSX.Element | nul
       </Tip>
     </p>
   );
-};
-
-/** El título de una sección del panel, con su enlace a la derecha. */
-const PanelHeading = ({
-  id,
-  children,
-  link,
-}: {
-  id: string;
-  children: React.ReactNode;
-  link?: React.ReactNode;
-}): React.JSX.Element => (
-  <div className="mb-2.5 flex min-h-6 items-center justify-between gap-3">
-    <h3 id={id} className="text-[13.5px] font-semibold text-bone">
-      {children}
-    </h3>
-    {link}
-  </div>
-);
-
-/**
- * ¿Cabe la columna de la calle entera bajo la cabecera pegada? Entonces se
- * queda a la vista mientras las otras dos bajan; si no, baja con ellas.
- */
-const useStickyFits = (): [React.RefObject<HTMLDivElement | null>, boolean] => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    const scroller = node?.closest('[role="tabpanel"]')?.parentElement;
-    if (!node || !scroller) return;
-    const check = (): void => {
-      const top = parseFloat(getComputedStyle(scroller).getPropertyValue('--detail-sticky')) || 0;
-      setFits(node.offsetHeight + top + 24 <= scroller.clientHeight);
-    };
-    const observer = new ResizeObserver(check);
-    observer.observe(node);
-    observer.observe(scroller);
-    check();
-    return () => observer.disconnect();
-  }, []);
-  return [ref, fits];
 };
 
 export const GameOverview = ({
@@ -369,30 +328,12 @@ export const GameOverview = ({
   };
 
   const sessionNotes = sessions.filter((session) => session.note?.trim());
-  const [sceneRef, sceneFits] = useStickyFits();
 
   return (
     <div className="flex flex-col">
-      <div
-        data-overview-grid
-        className={cn(
-          'grid grid-cols-[minmax(340px,400px)_minmax(0,1fr)] items-start gap-x-8 gap-y-8',
-          'min-[1400px]:grid-cols-[minmax(380px,440px)_minmax(0,1fr)_minmax(330px,370px)]',
-          'min-[2200px]:grid-cols-[minmax(460px,520px)_minmax(0,1fr)_minmax(390px,440px)] min-[2200px]:gap-x-12',
-        )}
-      >
+      <OverviewGrid>
         {/* ── Izquierda: cuánto llevas ── */}
-        <div
-          ref={sceneRef}
-          data-overview-street
-          className={cn(
-            'flex min-w-0 flex-col gap-2.5',
-            // Solo con las tres zonas: con el panel debajo, la calle lo pisaría.
-            sceneFits &&
-              'min-[1400px]:sticky min-[1400px]:top-[calc(var(--detail-sticky,0px)+16px)]',
-          )}
-        >
-          <h2 className="sr-only">How far you are</h2>
+        <StreetColumn label="How far you are">
           <Scene
             title={game.title}
             coverUrl={game.coverUrl}
@@ -419,7 +360,7 @@ export const GameOverview = ({
           <p data-overview-legend className="text-small text-dust">
             {legend}
           </p>
-        </div>
+        </StreetColumn>
 
         {/* ── Centro: lo que ha pasado ── */}
         <div data-overview-centre className="flex min-w-0 flex-col gap-3">
@@ -499,17 +440,7 @@ export const GameOverview = ({
         </div>
 
         {/* ── Derecha: lo que haces ── */}
-        <aside
-          data-working-panel
-          aria-label="What you do"
-          className={cn(
-            'col-span-2 grid min-w-0 grid-cols-2 rounded-md border border-line bg-[rgb(11_15_20/0.82)]',
-            'min-[1400px]:col-span-1 min-[1400px]:grid-cols-1',
-            '[&>section]:border-line [&>section]:px-4 [&>section]:pt-3.5 [&>section]:pb-4',
-            'max-[1399px]:[&>section:nth-child(n+3)]:border-t max-[1399px]:[&>section:nth-child(even)]:border-l',
-            'min-[1400px]:[&>section+section]:border-t',
-          )}
-        >
+        <WorkingPanel label="What you do">
           <section id="status-form" aria-labelledby="this-playthrough" className="min-w-0">
             <PanelHeading id="this-playthrough">This playthrough</PanelHeading>
             <div className="mb-2.5 empty:hidden">
@@ -586,8 +517,8 @@ export const GameOverview = ({
           <section data-panel-ratings className="min-w-0">
             <WhatPeopleSay game={game} inPanel />
           </section>
-        </aside>
-      </div>
+        </WorkingPanel>
+      </OverviewGrid>
 
       {/* ── La segunda pantalla: su historia a la izquierda; lo que es el
           juego a la derecha ── */}

@@ -234,10 +234,7 @@ const GameDetailView = ({
       tabs={tabs}
       tab={tab}
       onTabChange={setTab}
-      bannerTab="overview"
-      header="line"
-      status={null}
-      kicker={null}
+      nightTab="overview"
       meta={
         <>
           {about && <span className="[overflow-wrap:anywhere]">{about}</span>}
@@ -265,18 +262,18 @@ const GameDetailView = ({
           <OwnLivePill since={ownLiveSession.startedAt} compact={false} />
         ) : null
       }
-      actions={(compact) => (
+      actions={
         <GameHeaderActions
           game={game}
           state={actions}
-          compact={compact}
+          compact
           notInstalledHere={notInstalledHere}
           onEdit={() => setEditOpen(true)}
           movingToPlan={moveToPlan.isPending}
           onMoveToPlan={handleMoveToPlan}
           status={<StatusControl game={game} />}
         />
-      )}
+      }
       utilities={
         <GameUtilities
           game={game}

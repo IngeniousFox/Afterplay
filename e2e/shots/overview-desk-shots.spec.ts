@@ -11,10 +11,13 @@ import {
   NO_LENGTHS,
   overviewExtras,
   overviewLibrary,
+  PLAN_TIMED,
   PLANNED,
   PLAYING,
   REPLAYED,
   UNPLAYED,
+  UNRELEASED,
+  UNTIMED,
 } from '../overviewFixture';
 
 // CAPTURAS DEL OVERVIEW DE ESCRITORIO (cabecera de una línea y tres zonas):
@@ -158,15 +161,75 @@ test('overview desktop shots', async () => {
     await shot(window, 'endless-1440x900');
     await open(NO_LENGTHS);
     await shot(window, 'no-lengths-1440x900');
-    await open(PLANNED, true);
-    await window
-      .locator('[data-plot-neighbour]')
-      .first()
-      .waitFor({ timeout: 15_000 })
-      .catch(() => {});
-    await shot(window, 'plan-page-1440x900');
   } finally {
     writeFileSync(join(OUT, 'bottoms.json'), JSON.stringify(measured, null, 2));
+    console.log(JSON.stringify(measured, null, 2));
+    await launched.app.close().catch(() => {});
+    launched.sandbox.cleanup();
+  }
+});
+
+// LA FICHA DE UN JUEGO DEL PLAN, con el mismo tratamiento: a 1920 × 1080 y a
+// 1366 × 768 (salido con tiempos y vecinos; fijado con notas, gasto y saga;
+// sin salir; sin tiempos; las pestañas Achievements y Notes), y una a
+// 2560 × 1440. Mide dónde acaba cada zona a 1920. Prefijo `plan-`.
+//
+//   $env:OV_DESK_SHOTS_DIR='<carpeta>'; npx playwright test -c playwright.shots.config.ts overview-desk-shots -g "plan page"
+test('plan page desktop shots', async () => {
+  test.setTimeout(1_200_000);
+  mkdirSync(OUT, { recursive: true });
+  const measured: Record<string, Record<string, number>> = {};
+  const launched = await launchAfterplay({ games: overviewLibrary(), afterSeed: overviewExtras });
+  try {
+    const { app, window, sandbox } = launched;
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await giveOverviewArt(app, window, sandbox);
+    const idOf = (title: string): string => sandbox.gameIds.get(title) as string;
+    const open = async (title: string): Promise<void> => {
+      await go(window, '/home');
+      await go(window, `/plan/${idOf(title)}`);
+      await window.getByRole('heading', { level: 1, name: title }).waitFor();
+      await window.locator('[data-elevation-says]').waitFor();
+      // Los vecinos llegan cuando el navegador queda libre.
+      await window.waitForTimeout(2500);
+    };
+    await go(window, '/home');
+    await window.waitForTimeout(2500);
+
+    const cases = [
+      [PLAN_TIMED, 'timed'],
+      [PLANNED, 'pinned'],
+      [UNRELEASED, 'unreleased'],
+      [UNTIMED, 'untimed'],
+    ] as const;
+    for (const [width, height] of [
+      [1920, 1080],
+      [1366, 768],
+    ] as const) {
+      await resize(launched, width, height);
+      for (const [title, name] of cases) {
+        await open(title);
+        await shot(window, `plan-${name}-${width}x${height}`);
+        if (width === 1920) measured[`plan-${name}-${width}x${height}`] = await bottoms(window);
+      }
+      await open(PLANNED);
+      await window.evaluate(() => {
+        const scroller = document.querySelector('[role="tabpanel"]')?.parentElement;
+        scroller?.scrollTo({ top: scroller.scrollHeight });
+      });
+      await shot(window, `plan-pinned-bottom-${width}x${height}`);
+      await window.getByRole('tab', { name: /^Achievements/ }).click();
+      await shot(window, `plan-achievements-tab-${width}x${height}`);
+      await window.getByRole('tab', { name: /^Notes/ }).click();
+      await shot(window, `plan-notes-tab-${width}x${height}`);
+    }
+
+    await resize(launched, 2560, 1440);
+    await open(PLAN_TIMED);
+    await shot(window, 'plan-timed-2560x1440');
+    measured['plan-timed-2560x1440'] = await bottoms(window);
+  } finally {
+    writeFileSync(join(OUT, 'plan-bottoms.json'), JSON.stringify(measured, null, 2));
     console.log(JSON.stringify(measured, null, 2));
     await launched.app.close().catch(() => {});
     launched.sandbox.cleanup();
