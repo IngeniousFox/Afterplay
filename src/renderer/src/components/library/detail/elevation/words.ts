@@ -46,6 +46,13 @@ export const shortDay = (at: number, now: number): string => {
   return `${weekday} ${date.getDate()} ${month}${yearTail(at, now)}`;
 };
 
+/** «11 Nov» (con el año si no es este). */
+export const dayMonthShort = (at: number, now: number): string => {
+  const date = new Date(at);
+  const month = date.toLocaleDateString('en-GB', { month: 'short' }).replace('Sept', 'Sep');
+  return `${date.getDate()} ${month}${yearTail(at, now)}`;
+};
+
 /** «28 January 2027». */
 export const fullDate = (at: number): string =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });

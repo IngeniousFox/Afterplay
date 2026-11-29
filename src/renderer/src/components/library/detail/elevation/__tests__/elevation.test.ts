@@ -2,11 +2,18 @@
 // como mucho, 300 a 470 px de dibujo), la planta dice cuántas horas es, cada
 // sentada es una franja en su hora acumulada, lo escrito a mano es la base,
 // un logro se enciende a la hora en que cayó, arriba va lo que toca por
-// estado, y los rótulos nunca se pisan ni pisan la calle.
+// estado, la duración elegida estira el eje, «Reached» y «passed» salen de
+// las franjas, y los rótulos de las líneas no se pisan ni pisan la placa.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { layoutAnnotations, overlaps, type Annotation } from '../annotations';
-import { buildElevation, type ElevationInput, type ElevPlaythrough } from '../model';
+import { defaultLength, lengthsOf, lengthSub, placeLengthLabels } from '../lengths';
+import {
+  buildElevation,
+  crossingOf,
+  reachedOf,
+  type ElevationInput,
+  type ElevPlaythrough,
+} from '../model';
 import { headline, gameFacts, spellsOf } from '../sentences';
 import { furtherUp, hltbMarks, placeMarks, scaleFor, ticksFor } from '../scale';
 
@@ -45,7 +52,6 @@ const input = (over: Partial<ElevationInput> = {}): ElevationInput => ({
   ratio: 1,
   playthroughs: [],
   unlocks: [],
-  labelWidth: 330,
   ...over,
 });
 
@@ -140,17 +146,41 @@ describe('ficha: el edificio', () => {
     assert.equal(buildElevation(input({ playthroughs: one, endless: true })).cap, 'rebar');
   });
 
-  it('a tu ritmo: contorno de lo que falta mientras lo juegas; nada para un juego sin final', () => {
-    const one = [playthrough({ sessions: [sitting('a', at(10, 15), 2.5)] })];
-    const e = buildElevation(
-      input({ playthroughs: one, hltb: { main: 4, extras: 5, full: 6 }, ratio: 1.2 }),
+  it('las tres duraciones son líneas; la elegida estira el eje; ninguna para un juego sin final', () => {
+    const one = [playthrough({ sessions: [sitting('a', at(10, 15), 17.9)] })];
+    const usual = buildElevation(input({ playthroughs: one, goal: 12 }));
+    assert.deepEqual(
+      usual.marks.map((mark) => mark.key),
+      ['main'],
     );
-    assert.ok(e.ghost && Math.abs(e.ghost.to - 4.8) < 1e-9);
-    assert.ok(e.marks.some((mark) => mark.you));
-    const endless = buildElevation(input({ playthroughs: one, endless: true }));
+    assert.ok(usual.marks.every((mark) => !mark.you));
+    const all = buildElevation(input({ playthroughs: one, goal: 35 }));
+    assert.ok(all.scale.axis >= 35);
+    assert.ok(all.marks.some((mark) => mark.key === 'full'));
+    // El edificio encoge para que quepa la línea.
+    assert.ok(all.scale.pxPerHour < usual.scale.pxPerHour);
+    const endless = buildElevation(input({ playthroughs: one, endless: true, goal: 35 }));
     assert.equal(endless.marks.length, 0);
-    assert.equal(endless.ghost, null);
-    assert.equal(endless.furtherUp, null);
+  });
+
+  it('«Reached»: las horas de su playthrough al acabar cada sentada, con lo escrito a mano', () => {
+    const reached = reachedOf([
+      playthrough({ id: 'p1', handHours: 10 }),
+      playthrough({
+        id: 'p2',
+        handHours: 1,
+        sessions: [sitting('a', at(10, 15), 2), sitting('b', at(10, 16), 1.5)],
+      }),
+    ]);
+    assert.equal(reached.get('a'), 3);
+    assert.equal(reached.get('b'), 4.5);
+  });
+
+  it('«passed»: la sentada que cruzó la duración, o las horas escritas a mano', () => {
+    const sessions = [sitting('a', at(10, 15), 5), sitting('b', at(10, 18), 9)];
+    assert.equal(crossingOf([playthrough({ sessions })], 12), at(10, 18));
+    assert.equal(crossingOf([playthrough({ sessions })], 30), null);
+    assert.equal(crossingOf([playthrough({ handHours: 20 })], 12), 'hand');
   });
 
   it('varios playthroughs se apilan con su junta', () => {
@@ -186,9 +216,14 @@ describe('ficha: el edificio', () => {
     const usual = e.marks.find((mark) => mark.key === 'main');
     assert.ok(usual && Math.abs(usual.y - 22 * e.scale.pxPerHour) < 1e-6);
     assert.equal(e.hours, 15);
-    const finished = e.annotations.filter((a) => a.title.startsWith('Finished'));
-    assert.equal(finished.length, 2);
-    assert.ok(finished.some((a) => a.detail === '“Better the second time”'));
+    assert.equal(e.base, 10);
+    assert.deepEqual(
+      e.segments.map((s) => [s.playthroughId, s.from, s.to]),
+      [
+        ['p1', 0, 10],
+        ['p2', 10, 15],
+      ],
+    );
   });
 
   it('cientos de horas escritas a mano: base rayada y su nota', () => {
@@ -210,51 +245,66 @@ describe('ficha: el edificio', () => {
       }),
     );
     assert.equal(e.scale.unit, 25);
-    assert.ok(e.annotations.some((a) => a.title === '386h written down by hand'));
-    assert.ok(e.annotations.some((a) => a.title === 'Resting since 13 November'));
-    assert.ok(e.annotations.some((a) => a.title.startsWith('First timed on')));
     assert.match(e.caption, /One floor is 25 hours of play/);
+    assert.match(e.caption, /the hatched base is 386h written down by hand/);
   });
 });
 
-describe('ficha: los rótulos', () => {
-  const note = (
-    key: string,
-    hours: number,
-    priority = 3,
-    title = 'Something happened',
-  ): Annotation => ({
-    key,
-    priority,
-    hours,
-    title,
-    detail: 'A second line under it.',
-    quote: false,
-  });
-
-  it('nunca se pisan ni pisan la calle, aunque apunten a la misma planta', () => {
-    const height = 470;
-    const toY = (h: number): number => height - h * 20;
-    const placed = layoutAnnotations(
-      [note('a', 0, 1), note('b', 0.2, 2), note('c', 0.3, 3), note('d', 12, 4), note('e', 12.1, 5)],
-      { height, width: 330, toY },
-    );
-    assert.equal(placed.length, 5);
-    for (const a of placed) {
-      assert.ok(a.top + a.height <= height + 0.01, `${a.key} pisa la calle`);
-      assert.ok(a.top >= 0);
-      for (const b of placed) if (a !== b) assert.ok(!overlaps(a, b), `${a.key} pisa ${b.key}`);
-    }
-  });
-
-  it('siete como mucho, por importancia; si no caben, fuera los menos importantes', () => {
-    const many = Array.from({ length: 12 }, (_, i) => note(`n${i}`, i, i));
-    const placed = layoutAnnotations(many, { height: 300, width: 330, toY: (h) => 300 - h * 20 });
-    assert.ok(placed.length <= 7);
-    const kept = placed.map((p) => p.priority).sort((a, b) => a - b);
+describe('ficha: las duraciones bajo el edificio', () => {
+  it('solo las que se saben; de entrada, la habitual', () => {
+    const lengths = lengthsOf({ main: null, extras: 23, full: 35 });
     assert.deepEqual(
-      kept,
-      kept.map((_, i) => i),
+      lengths.map((l) => l.key),
+      ['extras', 'full'],
+    );
+    assert.equal(defaultLength(lengths), 'extras');
+    assert.equal(defaultLength(lengthsOf({ main: 12, extras: 23, full: 35 })), 'main');
+    assert.equal(defaultLength([]), null);
+  });
+
+  it('lo que dice cada botón bajo su cifra', () => {
+    const base = { now: NOW, unplayed: false, finished: false, ratio: 1.1, crossing: null };
+    assert.equal(
+      lengthSub({ ...base, hours: 17.9, target: 12, crossing: at(11, 11) }),
+      'passed 11 Nov',
+    );
+    assert.equal(lengthSub({ ...base, hours: 17.9, target: 12, crossing: 'hand' }), 'passed');
+    assert.equal(lengthSub({ ...base, hours: 17.9, target: 23 }), '5h 6m to go');
+    assert.equal(lengthSub({ ...base, finished: true, hours: 21, target: 35 }), '14h short');
+    assert.equal(lengthSub({ ...base, unplayed: true, hours: 0, target: 12 }), 'about 13h for you');
+  });
+
+  it('los rótulos de las líneas no se pisan entre ellos ni con la placa del total', () => {
+    const placed = placeLengthLabels(
+      [
+        { key: 'main', y: 100 },
+        { key: 'extras', y: 105 },
+        { key: 'full', y: 300 },
+      ],
+      [{ low: 110, high: 136 }],
+    );
+    const main = placed.get('main')!;
+    const extras = placed.get('extras')!;
+    assert.ok(main >= 103);
+    assert.ok(extras >= main + 18);
+    for (const bottom of [main, extras])
+      assert.ok(bottom + 18 <= 108 || bottom >= 138, 'pisa la placa');
+    assert.equal(placed.get('full'), 303);
+  });
+
+  it('la segunda frase sigue a la duración elegida', () => {
+    const base = { endless: false, finishedHours: null, ratio: 1 };
+    assert.equal(
+      headline({ ...base, state: 'playing', hours: 17.9, main: 23, length: 'extras' })[1],
+      '5h 6m short of the extras.',
+    );
+    assert.equal(
+      headline({ ...base, state: 'playing', hours: 40, main: 35, length: 'full' })[1],
+      '5h past everything.',
+    );
+    assert.equal(
+      headline({ ...base, state: 'unplayed', hours: 0, main: 23, length: 'extras' })[1],
+      'About 23h with the extras, at your pace.',
     );
   });
 });

@@ -24,9 +24,11 @@ export type FigureItem = {
   action?: { tip: string; onPress: () => void } | { spendGameId: string };
 };
 
-const cell = cn(
-  'group/fig relative flex min-h-[76px] min-w-0 flex-col justify-start rounded-sm px-2 py-2 text-left',
-);
+const cellOf = (dense: boolean): string =>
+  cn(
+    'group/fig relative flex min-w-0 flex-col justify-start rounded-sm px-2 text-left',
+    dense ? 'py-1' : 'min-h-[76px] py-2',
+  );
 
 const Value = ({ item }: { item: FigureItem }): React.JSX.Element => {
   const className = cn(
@@ -62,7 +64,7 @@ const Value = ({ item }: { item: FigureItem }): React.JSX.Element => {
 const Body = ({ item, withSubs }: { item: FigureItem; withSubs: boolean }): React.JSX.Element => (
   <>
     <Value item={item} />
-    <span className="mt-1.5 text-small text-dust">{item.label}</span>
+    <span className="mt-1 text-small text-dust">{item.label}</span>
     {withSubs && (
       <span data-figure-sub className="min-h-[18px] text-micro leading-[18px] text-bone/70">
         {item.sub ?? ''}
@@ -75,22 +77,32 @@ const Body = ({ item, withSubs }: { item: FigureItem; withSubs: boolean }): Reac
 // si no en dos mitades (3 + 3, 3 + 2, 2 + 2); nunca una cifra sola debajo.
 // Según el ancho del propio panel, no de la ventana.
 const COLUMNS: Record<number, string> = {
-  1: 'grid-cols-1',
-  2: 'grid-cols-2',
+  // Una o dos cifras: en las columnas de cuatro, sin estirarse a lo ancho.
+  1: 'grid-cols-2 @min-[540px]/figures:grid-cols-4',
+  2: 'grid-cols-2 @min-[540px]/figures:grid-cols-4',
   3: 'grid-cols-3',
   4: 'grid-cols-2 @min-[540px]/figures:grid-cols-4',
   5: 'grid-cols-3 @min-[680px]/figures:grid-cols-5',
   6: 'grid-cols-3 @min-[820px]/figures:grid-cols-6',
 };
 
-export const PanelFigures = ({ items }: { items: readonly FigureItem[] }): React.JSX.Element => {
+export const PanelFigures = ({
+  items,
+  dense = false,
+}: {
+  items: readonly FigureItem[];
+  /** Menos aire arriba y abajo (el Overview de un juego tuyo, para que quepa en el primer pantallazo). */
+  dense?: boolean;
+}): React.JSX.Element => {
   const withSubs = items.some((item) => item.sub);
+  const cell = cellOf(dense);
   return (
     <div className="@container/figures min-w-0">
       <div
         data-panel-figures
         className={cn(
-          'grid gap-x-0 gap-y-2 border-y border-line py-2',
+          'grid gap-x-0 gap-y-2 border-y border-line',
+          dense ? 'py-1' : 'py-2',
           COLUMNS[items.length] ?? 'grid-cols-[repeat(auto-fit,minmax(128px,1fr))]',
         )}
       >

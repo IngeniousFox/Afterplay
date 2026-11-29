@@ -51,22 +51,24 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Halls of Torment' })).toBeVisible();
 
-    // Estado de partida: la frase de la cabecera dice que descansa; el
-    // cambio de estado vive en el popover «Change status» de la cabecera, cuyo
-    // banner dice "Resting" y cuyo dropdown ya trae seleccionado "Rest"
-    // (STATUS_ITEM_LABEL de 'resting'), que es lo que deja el evento sembrado.
-    await expect(page.locator('[data-detail-kicker]')).toContainText('Resting');
-    await page.getByRole('button', { name: 'Change status' }).first().click();
-    await expect(page.getByText('Resting', { exact: true }).first()).toBeVisible();
+    // Estado de partida: el control de estado de la cabecera dice que
+    // descansa y abre ahí mismo el formulario, con "Rest" (STATUS_ITEM_LABEL
+    // de 'resting') ya elegido, que es lo que deja el evento sembrado.
+    const status = page.locator('[data-status-control="header"]');
+    await expect(status).toContainText('Resting');
+    await status.click();
+    const form = page.locator('[data-status-form]');
+    await expect(form.getByRole('radio', { name: /^Rest/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
-    await page.getByRole('button', { name: 'Rest', exact: true }).click();
-    await page.getByText('Mark as Playing', { exact: true }).click();
-    await page.getByRole('button', { name: 'Save status' }).click();
+    await form.getByRole('radio', { name: /Mark as Playing/ }).click();
+    await form.getByRole('button', { name: 'Save status' }).click();
 
-    // La frase de la cabecera cambia solo cuando la mutation resolvió y
-    // react-query refrescó `game` — esperar a ESE hecho, no a un tiempo
-    // inventado.
-    await expect(page.locator('[data-detail-kicker]')).toContainText('Playing since');
+    // El control cambia solo cuando la mutation resolvió y react-query
+    // refrescó `game` — esperar a ESE hecho, no a un tiempo inventado.
+    await expect(status).toContainText('Playing');
 
     // Y lo que de verdad importa: el log CRECIÓ (append-only, SPEC 4.5), no
     // se sobrescribió el evento sembrado. Si StatusCard mutara el estado en
@@ -99,11 +101,8 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Alan Wake' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Change status' }).first().click();
-    // El formulario va compacto: con el mismo estado, nota y Save solo
-    // aparecen al pedir anotarlo, y Save nace bloqueado hasta que hay nota.
-    await expect(page.getByRole('button', { name: 'Save status' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Add a note to this status' }).click();
+    await page.locator('[data-status-control="header"]').click();
+    // Con el mismo estado elegido y sin nota, Save nace bloqueado.
     const saveButton = page.getByRole('button', { name: 'Save status' });
     await expect(saveButton).toBeDisabled();
 
@@ -125,7 +124,8 @@ test.describe('biblioteca', () => {
     await goTo(page, `/games/${gameId}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Terraria' })).toBeVisible();
 
-    const playButton = page.getByRole('button', { name: 'Play' });
+    // La de la cabecera (sin sesiones, el Overview repite Play en su estado vacío).
+    const playButton = page.getByRole('button', { name: 'Play', exact: true }).first();
     await expect(playButton).toBeDisabled();
     // El porqué va en el tooltip de la app: el botón deshabilitado no recibe
     // el ratón, así que el disparador es el span que lo envuelve.
@@ -251,7 +251,7 @@ test.describe('biblioteca', () => {
       page.getByRole('heading', { level: 1, name: "Assassin's Creed II" }),
     ).toBeVisible();
 
-    await expect(page.getByText('Playthrough', { exact: true })).toBeVisible();
+    await expect(page.getByText('This playthrough', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^#1\s+23h$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^#2\s+23h 30m$/ })).toBeVisible();
   });

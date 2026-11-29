@@ -1,5 +1,8 @@
 import { Check, DollarSign, Pencil, Trash2, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { focusRing, textLinkClass } from '../../shell/controls';
+import { Tip } from '../../ui/tip';
 import type {
   PlanHistory,
   SpendEvent,
@@ -44,7 +47,34 @@ type HistoryListProps = {
   // Su rótulo pequeño «History»: fuera en el Overview, donde la sección lleva
   // su título grande.
   label?: boolean;
+  // 'card' (la de siempre: línea temporal con iconos en una tarjeta) o 'rows'
+  // (la sección History del Overview): una fila holgada por entrada en una
+  // rejilla fija (fecha, punto, qué pasó, nota, acciones siempre a la vista),
+  // cinco y «Show all N».
+  variant?: 'card' | 'rows';
 };
+
+/** Filas que enseña la variante 'rows' antes de «Show all N». */
+const ROWS_SHOWN = 5;
+
+/** «24 Oct 2026», «Oct 2026», «2026»: la fecha corta del Overview, con su precisión. */
+const shortDate = (date: Date, precision: StateEvent['datePrecision']): string => {
+  if (precision === 'unknown') return 'No date';
+  if (precision === 'year') return String(date.getFullYear());
+  if (precision === 'month')
+    return date
+      .toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+      .replace('Sept', 'Sep');
+  return date
+    .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    .replace('Sept', 'Sep');
+};
+
+const rowActionClass = cn(
+  'inline-flex size-9 flex-none items-center justify-center rounded-sm text-dust/80 transition-colors duration-150',
+  'hover:bg-bone/[0.06] hover:text-bone focus-visible:text-bone',
+  focusRing,
+);
 
 const SPEND_COLOR = AMBER;
 const SPEND_TYPE_LABEL: Record<SpendEvent['type'], string> = {
@@ -144,7 +174,10 @@ export const HistoryList = ({
   addedAt,
   planHistory,
   label = true,
+  variant = 'card',
 }: HistoryListProps): React.JSX.Element | null => {
+  const asRows = variant === 'rows';
+  const [showAll, setShowAll] = useState(false);
   const updateStateEvent = useUpdateStateEvent();
   const updateSpendEvent = useUpdateSpendEvent();
   // La entrada (estado O gasto) pendiente de confirmar su borrado (null =
@@ -264,254 +297,368 @@ export const HistoryList = ({
     setEditingKey(null);
   };
 
+  const labelOf = (entry: Entry): string =>
+    entry.kind === 'status'
+      ? getGameStatusMeta(entry.event.type).label
+      : entry.kind === 'added'
+        ? 'Added to Afterplay'
+        : entry.kind === 'plan'
+          ? entry.label
+          : formatMoney(entry.event.amount);
+  const askDelete = (entry: Entry, dateLabel: string): void => {
+    if (entry.kind === 'status')
+      setDeletingEntry({
+        kind: 'status',
+        id: entry.id,
+        label: `${getGameStatusMeta(entry.event.type).label} · ${dateLabel}`,
+      });
+    else if (entry.kind === 'spend')
+      setDeletingEntry({
+        kind: 'spend',
+        id: entry.id,
+        label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+      });
+  };
+
+  const shown = asRows && !showAll ? entries.slice(0, ROWS_SHOWN) : entries;
+
+  // Una fila de la variante 'rows' (mientras no se edita: el editor es el de siempre).
+  const lineOf = (entry: Entry): React.JSX.Element => {
+    const meta =
+      entry.kind === 'status'
+        ? getGameStatusMeta(entry.event.type)
+        : entry.kind === 'plan'
+          ? getGameStatusMeta('plan_to_play')
+          : null;
+    const dot = meta ? meta.color : entry.kind === 'added' ? '#5fd3e0' : SPEND_COLOR;
+    const editable = entry.kind === 'status' || entry.kind === 'spend';
+    const dateLabel = shortDate(entry.date, entry.datePrecision);
+    return (
+      <div
+        role="listitem"
+        key={entry.key}
+        data-history-entry={entry.kind}
+        className="group/row grid min-h-11 grid-cols-[104px_10px_minmax(0,max-content)_minmax(0,1fr)_76px] items-center gap-x-3 border-b border-line py-1 last:border-b-0"
+      >
+        <time dateTime={entry.date.toISOString()} className="text-small text-dust tabular-nums">
+          {dateLabel}
+        </time>
+        <span aria-hidden className="size-2.5 rounded-full" style={{ background: dot }} />
+        <span className="min-w-0 text-[14.5px] leading-5 [overflow-wrap:anywhere]">
+          {entry.kind === 'status' || entry.kind === 'plan' ? (
+            <b className="font-semibold" style={{ color: meta?.color }}>
+              {labelOf(entry)}
+            </b>
+          ) : (
+            <b className="font-semibold text-bone">{labelOf(entry)}</b>
+          )}
+          {entry.kind === 'spend' && (
+            <span className="ml-1.5 text-dust">
+              {SPEND_TYPE_LABEL[entry.event.type].toLowerCase()}
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 text-[14px] leading-5 text-dust italic [overflow-wrap:anywhere]">
+          {entry.note}
+        </span>
+        <span className="flex justify-end gap-1">
+          {editable && (
+            <>
+              <Tip label="Edit">
+                <button
+                  type="button"
+                  onClick={() => startEditing(entry)}
+                  className={rowActionClass}
+                  aria-label="Edit note"
+                >
+                  <Pencil aria-hidden size={14} />
+                </button>
+              </Tip>
+              <Tip label="Delete">
+                <button
+                  type="button"
+                  onClick={() => askDelete(entry, dateLabel)}
+                  className={cn(rowActionClass, 'hover:text-live')}
+                  aria-label={
+                    entry.kind === 'status' ? 'Delete status entry' : 'Delete spend entry'
+                  }
+                >
+                  <Trash2 aria-hidden size={14} />
+                </button>
+              </Tip>
+            </>
+          )}
+        </span>
+      </div>
+    );
+  };
+
+  const items = shown.map((entry, index) => {
+    if (asRows && editingKey !== entry.key) return lineOf(entry);
+    const isLast = index === shown.length - 1;
+    const isEditing = editingKey === entry.key;
+    // 'added' comparte look con Unplayed (gris, círculo) — es el
+    // estado con el que todo juego entra a la app; las del Plan, el de
+    // Plan to Play.
+    const statusMeta =
+      entry.kind === 'status'
+        ? getGameStatusMeta(entry.event.type)
+        : entry.kind === 'added'
+          ? getGameStatusMeta(null)
+          : entry.kind === 'plan'
+            ? getGameStatusMeta('plan_to_play')
+            : null;
+    const color = statusMeta ? statusMeta.color : SPEND_COLOR;
+    // Solo fecha, nunca hora: el historial es la línea temporal del
+    // juego (a qué días pasó qué), y la hora exacta de un cambio de
+    // estado no aporta nada ahí — para eso está el Session History, que
+    // sí es minuto a minuto. Un evento 'datetime' se pinta como día.
+    const dateLabel = formatDateOnly(
+      entry.date,
+      entry.datePrecision === 'datetime' ? 'day' : entry.datePrecision,
+    );
+    // Marca de año al cambiar de uno a otro (las entradas van de más
+    // reciente a más antigua): en historiales largos da un punto de
+    // referencia sin tener que leer la fecha de cada fila. En la
+    // primera no se pinta — su propia fecha ya lo dice.
+    const showYearMark =
+      index > 0 && entry.date.getFullYear() !== entries[index - 1].date.getFullYear();
+
+    return (
+      <Fragment key={entry.key}>
+        {showYearMark && (
+          <div className="flex gap-3.5">
+            <div className="flex w-8 flex-none justify-center">
+              <span className="w-px" style={{ background: 'var(--border)' }} />
+            </div>
+            <div className="flex flex-1 items-center gap-2 pb-2.5">
+              <span className="text-micro font-semibold text-muted-foreground tabular-nums">
+                {entry.date.getFullYear()}
+              </span>
+              <span className="h-px flex-1 bg-bone/5" />
+            </div>
+          </div>
+        )}
+        <div className="group/row relative -mx-2 flex gap-3.5 rounded-sm px-2 py-1.5 hover:bg-bone/[0.022]">
+          <div className="relative flex flex-none flex-col items-center">
+            <div
+              className="z-1 flex h-8 w-8 items-center justify-center rounded-full border"
+              style={{
+                background: `${color}1f`,
+                borderColor: `${color}59`,
+                // Halo suave del color del evento: da relieve al nodo sin
+                // subir el contraste del borde, que a este tamaño se
+                // vuelve un anillo duro.
+                boxShadow: `0 0 0 3px ${color}0d`,
+              }}
+            >
+              {statusMeta ? (
+                <StatusIcon meta={statusMeta} size={14} />
+              ) : (
+                <DollarSign size={14} color={SPEND_COLOR} />
+              )}
+            </div>
+            {/* El raíl arranca con el color del propio evento y se apaga
+                    hacia el siguiente — el degradado hace que la línea se lea
+                    como continuidad y no como una reja de tabla. */}
+            {!isLast && (
+              <div
+                className="absolute top-8 bottom-0 w-px"
+                style={{ background: `linear-gradient(180deg, ${color}5c, var(--border))` }}
+              />
+            )}
+          </div>
+
+          <div className={`flex flex-1 gap-2.5 ${isLast ? 'pb-0.5' : 'pb-4'}`}>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="text-sm font-bold" style={{ color }}>
+                  {entry.kind === 'status'
+                    ? getGameStatusMeta(entry.event.type).label
+                    : entry.kind === 'added'
+                      ? 'Added to Afterplay'
+                      : entry.kind === 'plan'
+                        ? entry.label
+                        : formatMoney(entry.event.amount)}
+                </span>
+                {entry.kind === 'spend' && (
+                  <span className="text-micro text-muted-foreground">
+                    {SPEND_TYPE_LABEL[entry.event.type]}
+                  </span>
+                )}
+              </div>
+
+              {isEditing ? (
+                // Editor multi-campo: sin auto-guardar en blur (el foco
+                // salta legítimamente de un campo a otro) — se confirma
+                // con el check o con Enter en cualquier input.
+                <div className="mt-2 flex flex-col gap-2 rounded-sm border border-input bg-bone/[0.02] p-2.5">
+                  <div className="flex items-end gap-2">
+                    {entry.kind === 'spend' && (
+                      <div className="w-24 flex-none">
+                        <div className={fieldLabelClass}>Amount (€)</div>
+                        <NumberInput
+                          autoFocus
+                          value={draftAmount}
+                          onChange={(event) => setDraftAmount(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') void save(entry);
+                            if (event.key === 'Escape') setEditingKey(null);
+                          }}
+                          min={0}
+                          step="0.01"
+                          aria-label="Amount (€)"
+                          className={textInputClass}
+                        />
+                      </div>
+                    )}
+                    <DateWithPrecisionPicker
+                      label="Date"
+                      value={draftDate}
+                      onChange={(next) => {
+                        // La X del picker dejaría la entrada sin fecha —
+                        // eso aquí no existe (toda entrada tiene fecha):
+                        // se ignora y se mantiene la que había.
+                        if (next) setDraftDate(next);
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      autoFocus={entry.kind === 'status'}
+                      value={draftNote}
+                      onChange={(event) => setDraftNote(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') void save(entry);
+                        if (event.key === 'Escape') setEditingKey(null);
+                      }}
+                      placeholder="Note…"
+                      aria-label="Note"
+                      className="min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2 py-1.5 text-[12.5px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 focus:border-phosphor focus:shadow-focus-field"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void save(entry)}
+                      className="flex-none rounded-md p-1.5 text-primary hover:bg-primary/10"
+                      aria-label="Save changes"
+                    >
+                      <Check size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingKey(null)}
+                      className="flex-none rounded-md p-1.5 text-muted-foreground hover:bg-bone/6"
+                      aria-label="Cancel"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  {saveError && (
+                    <div className="text-micro text-destructive">
+                      Couldn&apos;t save — {saveError}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                entry.note && (
+                  // Barra de acento a la izquierda: separa la nota (texto
+                  // tuyo) del hecho registrado sin necesidad de comillas
+                  // ni cursiva.
+                  <div
+                    className="mt-1.25 border-l-2 pl-2.5 text-[12.5px] text-bone"
+                    style={{ borderColor: `${color}40` }}
+                  >
+                    {entry.note}
+                  </div>
+                )
+              )}
+            </div>
+
+            {/* Fecha a la derecha, alineada en columna con las demás: en
+                    línea tras la etiqueta cada entrada empezaba la fecha en
+                    una x distinta y no había forma de leerlas en vertical. */}
+            {!isEditing && (
+              <div className="flex-none pt-0.25 text-right">
+                <div className="text-micro font-semibold text-muted-foreground tabular-nums">
+                  {dateLabel}
+                </div>
+              </div>
+            )}
+
+            {/* Hueco reservado siempre (incluso en las derivadas, que no
+                    tienen acciones): si apareciera solo al pasar el ratón, la
+                    fecha se desplazaría en cada hover. */}
+            {!isEditing && (
+              <div className="flex w-12.5 flex-none items-start justify-end gap-0.5 opacity-0 group-hover/row:opacity-100">
+                {(entry.kind === 'status' || entry.kind === 'spend') && (
+                  <button
+                    type="button"
+                    onClick={() => startEditing(entry)}
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-bone/6 hover:text-foreground"
+                    aria-label="Edit note"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
+                {(entry.kind === 'status' || entry.kind === 'spend') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      // Tal y como se ve en la fila (estado + fecha, o
+                      // importe + tipo + fecha) — lo justo para
+                      // reconocer QUÉ se va a borrar.
+                      setDeletingEntry(
+                        entry.kind === 'status'
+                          ? {
+                              kind: 'status',
+                              id: entry.id,
+                              label: `${getGameStatusMeta(entry.event.type).label} · ${dateLabel}`,
+                            }
+                          : {
+                              kind: 'spend',
+                              id: entry.id,
+                              label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+                            },
+                      )
+                    }
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={
+                      entry.kind === 'status' ? 'Delete status entry' : 'Delete spend entry'
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </Fragment>
+    );
+  });
+
   return (
     <div>
       {label && <SectionLabel className="mb-3.25">History</SectionLabel>}
-      <StatCard className="max-h-96 overflow-x-hidden overflow-y-auto">
-        {entries.map((entry, index) => {
-          const isLast = index === entries.length - 1;
-          const isEditing = editingKey === entry.key;
-          // 'added' comparte look con Unplayed (gris, círculo) — es el
-          // estado con el que todo juego entra a la app; las del Plan, el de
-          // Plan to Play.
-          const statusMeta =
-            entry.kind === 'status'
-              ? getGameStatusMeta(entry.event.type)
-              : entry.kind === 'added'
-                ? getGameStatusMeta(null)
-                : entry.kind === 'plan'
-                  ? getGameStatusMeta('plan_to_play')
-                  : null;
-          const color = statusMeta ? statusMeta.color : SPEND_COLOR;
-          // Solo fecha, nunca hora: el historial es la línea temporal del
-          // juego (a qué días pasó qué), y la hora exacta de un cambio de
-          // estado no aporta nada ahí — para eso está el Session History, que
-          // sí es minuto a minuto. Un evento 'datetime' se pinta como día.
-          const dateLabel = formatDateOnly(
-            entry.date,
-            entry.datePrecision === 'datetime' ? 'day' : entry.datePrecision,
-          );
-          // Marca de año al cambiar de uno a otro (las entradas van de más
-          // reciente a más antigua): en historiales largos da un punto de
-          // referencia sin tener que leer la fecha de cada fila. En la
-          // primera no se pinta — su propia fecha ya lo dice.
-          const showYearMark =
-            index > 0 && entry.date.getFullYear() !== entries[index - 1].date.getFullYear();
-
-          return (
-            <Fragment key={entry.key}>
-              {showYearMark && (
-                <div className="flex gap-3.5">
-                  <div className="flex w-8 flex-none justify-center">
-                    <span className="w-px" style={{ background: 'var(--border)' }} />
-                  </div>
-                  <div className="flex flex-1 items-center gap-2 pb-2.5">
-                    <span className="text-micro font-semibold text-muted-foreground tabular-nums">
-                      {entry.date.getFullYear()}
-                    </span>
-                    <span className="h-px flex-1 bg-bone/5" />
-                  </div>
-                </div>
-              )}
-              <div className="group/row relative -mx-2 flex gap-3.5 rounded-sm px-2 py-1.5 hover:bg-bone/[0.022]">
-                <div className="relative flex flex-none flex-col items-center">
-                  <div
-                    className="z-1 flex h-8 w-8 items-center justify-center rounded-full border"
-                    style={{
-                      background: `${color}1f`,
-                      borderColor: `${color}59`,
-                      // Halo suave del color del evento: da relieve al nodo sin
-                      // subir el contraste del borde, que a este tamaño se
-                      // vuelve un anillo duro.
-                      boxShadow: `0 0 0 3px ${color}0d`,
-                    }}
-                  >
-                    {statusMeta ? (
-                      <StatusIcon meta={statusMeta} size={14} />
-                    ) : (
-                      <DollarSign size={14} color={SPEND_COLOR} />
-                    )}
-                  </div>
-                  {/* El raíl arranca con el color del propio evento y se apaga
-                    hacia el siguiente — el degradado hace que la línea se lea
-                    como continuidad y no como una reja de tabla. */}
-                  {!isLast && (
-                    <div
-                      className="absolute top-8 bottom-0 w-px"
-                      style={{ background: `linear-gradient(180deg, ${color}5c, var(--border))` }}
-                    />
-                  )}
-                </div>
-
-                <div className={`flex flex-1 gap-2.5 ${isLast ? 'pb-0.5' : 'pb-4'}`}>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-bold" style={{ color }}>
-                        {entry.kind === 'status'
-                          ? getGameStatusMeta(entry.event.type).label
-                          : entry.kind === 'added'
-                            ? 'Added to Afterplay'
-                            : entry.kind === 'plan'
-                              ? entry.label
-                              : formatMoney(entry.event.amount)}
-                      </span>
-                      {entry.kind === 'spend' && (
-                        <span className="text-micro text-muted-foreground">
-                          {SPEND_TYPE_LABEL[entry.event.type]}
-                        </span>
-                      )}
-                    </div>
-
-                    {isEditing ? (
-                      // Editor multi-campo: sin auto-guardar en blur (el foco
-                      // salta legítimamente de un campo a otro) — se confirma
-                      // con el check o con Enter en cualquier input.
-                      <div className="mt-2 flex flex-col gap-2 rounded-sm border border-input bg-bone/[0.02] p-2.5">
-                        <div className="flex items-end gap-2">
-                          {entry.kind === 'spend' && (
-                            <div className="w-24 flex-none">
-                              <div className={fieldLabelClass}>Amount (€)</div>
-                              <NumberInput
-                                autoFocus
-                                value={draftAmount}
-                                onChange={(event) => setDraftAmount(event.target.value)}
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Enter') void save(entry);
-                                  if (event.key === 'Escape') setEditingKey(null);
-                                }}
-                                min={0}
-                                step="0.01"
-                                aria-label="Amount (€)"
-                                className={textInputClass}
-                              />
-                            </div>
-                          )}
-                          <DateWithPrecisionPicker
-                            label="Date"
-                            value={draftDate}
-                            onChange={(next) => {
-                              // La X del picker dejaría la entrada sin fecha —
-                              // eso aquí no existe (toda entrada tiene fecha):
-                              // se ignora y se mantiene la que había.
-                              if (next) setDraftDate(next);
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            autoFocus={entry.kind === 'status'}
-                            value={draftNote}
-                            onChange={(event) => setDraftNote(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') void save(entry);
-                              if (event.key === 'Escape') setEditingKey(null);
-                            }}
-                            placeholder="Note…"
-                            aria-label="Note"
-                            className="min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2 py-1.5 text-[12.5px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 focus:border-phosphor focus:shadow-focus-field"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void save(entry)}
-                            className="flex-none rounded-md p-1.5 text-primary hover:bg-primary/10"
-                            aria-label="Save changes"
-                          >
-                            <Check size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingKey(null)}
-                            className="flex-none rounded-md p-1.5 text-muted-foreground hover:bg-bone/6"
-                            aria-label="Cancel"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                        {saveError && (
-                          <div className="text-micro text-destructive">
-                            Couldn&apos;t save — {saveError}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      entry.note && (
-                        // Barra de acento a la izquierda: separa la nota (texto
-                        // tuyo) del hecho registrado sin necesidad de comillas
-                        // ni cursiva.
-                        <div
-                          className="mt-1.25 border-l-2 pl-2.5 text-[12.5px] text-bone"
-                          style={{ borderColor: `${color}40` }}
-                        >
-                          {entry.note}
-                        </div>
-                      )
-                    )}
-                  </div>
-
-                  {/* Fecha a la derecha, alineada en columna con las demás: en
-                    línea tras la etiqueta cada entrada empezaba la fecha en
-                    una x distinta y no había forma de leerlas en vertical. */}
-                  {!isEditing && (
-                    <div className="flex-none pt-0.25 text-right">
-                      <div className="text-micro font-semibold text-muted-foreground tabular-nums">
-                        {dateLabel}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Hueco reservado siempre (incluso en las derivadas, que no
-                    tienen acciones): si apareciera solo al pasar el ratón, la
-                    fecha se desplazaría en cada hover. */}
-                  {!isEditing && (
-                    <div className="flex w-12.5 flex-none items-start justify-end gap-0.5 opacity-0 group-hover/row:opacity-100">
-                      {(entry.kind === 'status' || entry.kind === 'spend') && (
-                        <button
-                          type="button"
-                          onClick={() => startEditing(entry)}
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-bone/6 hover:text-foreground"
-                          aria-label="Edit note"
-                        >
-                          <Pencil size={13} />
-                        </button>
-                      )}
-                      {(entry.kind === 'status' || entry.kind === 'spend') && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            // Tal y como se ve en la fila (estado + fecha, o
-                            // importe + tipo + fecha) — lo justo para
-                            // reconocer QUÉ se va a borrar.
-                            setDeletingEntry(
-                              entry.kind === 'status'
-                                ? {
-                                    kind: 'status',
-                                    id: entry.id,
-                                    label: `${getGameStatusMeta(entry.event.type).label} · ${dateLabel}`,
-                                  }
-                                : {
-                                    kind: 'spend',
-                                    id: entry.id,
-                                    label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
-                                  },
-                            )
-                          }
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          aria-label={
-                            entry.kind === 'status' ? 'Delete status entry' : 'Delete spend entry'
-                          }
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </Fragment>
-          );
-        })}
-      </StatCard>
+      {asRows ? (
+        <>
+          <div role="list" data-history-rows className="flex flex-col">
+            {items}
+          </div>
+          {entries.length > ROWS_SHOWN && (
+            <button
+              type="button"
+              onClick={() => setShowAll((all) => !all)}
+              className={cn(textLinkClass, 'mt-1.5 inline-flex min-h-9 items-center')}
+            >
+              {showAll ? 'Show the latest five' : `Show all ${entries.length}`}
+            </button>
+          )}
+        </>
+      ) : (
+        <StatCard className="max-h-96 overflow-x-hidden overflow-y-auto">{items}</StatCard>
+      )}
 
       <DeleteHistoryEntryDialog entry={deletingEntry} onClose={() => setDeletingEntry(null)} />
     </div>

@@ -11,10 +11,13 @@ export const GameBoxArt = ({
   coverUrl,
   title,
   className,
+  printed = true,
 }: {
   coverUrl: string | null;
   title: string;
   className?: string;
+  /** El título impreso bajo la carátula; fuera en la caja pequeña de la cabecera de una línea. */
+  printed?: boolean;
 }): React.JSX.Element => {
   const src = useImageSrc(coverUrl, 'covers');
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export const GameBoxArt = ({
       )}
     >
       <span className="absolute inset-0 flex items-end bg-[radial-gradient(120%_80%_at_30%_10%,rgb(255_179_71/0.16),transparent_60%),linear-gradient(160deg,#2a2117,#14100b)] p-3 font-display text-[clamp(17px,1.5vw,26px)] leading-[0.98] font-extrabold text-bone/85 [overflow-wrap:anywhere]">
-        {title}
+        {printed && title}
       </span>
       {src && (
         <img

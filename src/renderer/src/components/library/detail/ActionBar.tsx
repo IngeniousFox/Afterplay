@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   BookmarkPlus,
-  Flag,
   FolderOpen,
   ImagePlus,
   Link2,
@@ -35,22 +34,21 @@ type GameHeaderActionsProps = {
   onEdit: () => void;
   movingToPlan: boolean;
   onMoveToPlan: () => void;
-  // Llevar al formulario de estado del Overview y enfocarlo.
-  onChangeStatus: () => void;
+  // El control de estado (se abre ahí mismo), delante de Play.
+  status?: React.ReactNode;
 };
 
-// Play (o Stop en Live con la sesión de este PC), Link installation si toca,
-// Edit, Move to Plan y Add spend.
-export const GameHeaderActions = ({
+// Play (o Stop en Live con la sesión de este PC), con el porqué en su tooltip
+// cuando no se puede jugar. También lo usa el Overview de un juego sin sesiones.
+export const PlayButton = ({
   game,
   state,
   compact,
-  notInstalledHere,
-  onEdit,
-  movingToPlan,
-  onMoveToPlan,
-  onChangeStatus,
-}: GameHeaderActionsProps): React.JSX.Element => {
+}: {
+  game: GameDetail;
+  state: GameActionsState;
+  compact: boolean;
+}): React.JSX.Element => {
   const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
   // Por qué no se puede jugar. El botón deshabilitado no recibe el ratón: el
   // tooltip va en un span que lo envuelve y sí lo recibe.
@@ -81,17 +79,33 @@ export const GameHeaderActions = ({
       <span>{state.isLive ? 'Stop' : state.launching ? 'Launching…' : 'Play'}</span>
     </PressButton>
   );
+  // Play y Stop se hunden al pulsar y sueltan un anillo con destello: ámbar al
+  // encender, Live al apagar.
+  return cannotPlayReason === null ? (
+    playButton
+  ) : (
+    <Tip label={cannotPlayReason}>
+      <span className="inline-flex cursor-not-allowed">{playButton}</span>
+    </Tip>
+  );
+};
+
+// El estado, Play, Link installation si toca, Add spend, Edit y Move to Plan.
+export const GameHeaderActions = ({
+  game,
+  state,
+  compact,
+  notInstalledHere,
+  onEdit,
+  movingToPlan,
+  onMoveToPlan,
+  status,
+}: GameHeaderActionsProps): React.JSX.Element => {
+  const size = compact ? 'h-9 px-4 text-body' : 'h-11 px-5 text-lead';
   return (
     <>
-      {/* Play y Stop se hunden al pulsar y sueltan un anillo con destello:
-          ámbar al encender, Live al apagar. */}
-      {cannotPlayReason === null ? (
-        playButton
-      ) : (
-        <Tip label={cannotPlayReason}>
-          <span className="inline-flex cursor-not-allowed">{playButton}</span>
-        </Tip>
-      )}
+      {status}
+      <PlayButton game={game} state={state} compact={compact} />
 
       {notInstalledHere && (
         <Tip label="Pick this game's executable on this PC">
@@ -110,12 +124,6 @@ export const GameHeaderActions = ({
           </button>
         </Tip>
       )}
-
-      {/* Un atajo al formulario de estado del Overview (a la vista en su panel). */}
-      <button type="button" onClick={onChangeStatus} className={cn(secondaryButtonClass, size)}>
-        <Flag size={compact ? 14 : 16} />
-        Change status
-      </button>
 
       <AddSpendPopover gameId={game.id} triggerClassName={cn(secondaryButtonClass, size)} />
 

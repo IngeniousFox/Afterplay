@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { gameFigures, planFigures, upNextPlace, waitingWords } from '../figures';
+import type { GameListItem } from '../../../../../../../shared/types';
+import { neighboursOf } from '../neighbours';
 import { recentRows, type RecentSessionInput } from '../recent';
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
@@ -51,11 +53,34 @@ describe('ficha: las cifras del panel', () => {
       last: null,
     });
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
+    // Una cifra sin nada que decir no se dibuja.
     assert.equal(by.achievements, undefined);
-    assert.equal(by.perHour!.value, null);
-    assert.equal(by.average!.value, null);
-    assert.equal(by.last!.goes, null);
+    assert.equal(by.perHour, undefined);
+    assert.equal(by.average, undefined);
+    assert.equal(by.last, undefined);
     assert.equal(by.sessions!.sub, 'over 1 day');
+  });
+
+  it('sin sesiones: ni sesiones ni media ni última vez; lo gastado y desde cuándo lo tienes', () => {
+    const figures = gameFigures({
+      now: NOW,
+      hours: 0,
+      sessions: 0,
+      days: 0,
+      spells: 0,
+      averageSeconds: null,
+      achievements: null,
+      spent: 13.56,
+      last: null,
+      addedAt: NOW - 38 * 86_400_000,
+    });
+    assert.deepEqual(
+      figures.map((f) => f.key),
+      ['spent', 'since'],
+    );
+    const since = figures[1]!;
+    assert.equal(since.format(since.value as number), '13 Oct');
+    assert.equal(since.sub, '38 days');
   });
 
   it('un juego del Plan: sin «to beat» ni «a tu ritmo»; su sitio en Up next y la espera', () => {
@@ -136,5 +161,53 @@ describe('ficha: las últimas sesiones', () => {
       ['Added by hand'],
     );
     assert.equal(by.b!.timed, false);
+  });
+
+  it('«Reached»: solo las sesiones con hora llevan hasta dónde llegaron', () => {
+    const rows = recentRows(
+      [session('timed', 2), session('hand', 1, { isManual: true, datePrecision: 'day' })],
+      new Map(),
+      5,
+      new Map([
+        ['timed', 3.5],
+        ['hand', 2],
+      ]),
+    );
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.reached]),
+      [
+        ['timed', 3.5],
+        ['hand', null],
+      ],
+    );
+  });
+});
+
+describe('ficha: los vecinos de la calle', () => {
+  const game = (id: string, title: string, lastPlayed: number | null, hours = 0): GameListItem =>
+    ({
+      id,
+      title,
+      coverUrl: null,
+      totalHours: hours,
+      hltbMain: 10,
+      currentState: hours > 0 ? 'completed' : null,
+      lastPlayedAt: lastPlayed === null ? null : new Date(lastPlayed),
+    }) as unknown as GameListItem;
+
+  it('el de antes y el de después en el orden por defecto de la Library (lo último jugado arriba)', () => {
+    const games = [
+      game('c', 'Never', null),
+      game('a', 'Newest', 300, 12),
+      game('b', 'Middle', 200, 4.5),
+    ];
+    const middle = neighboursOf(games, 'b');
+    assert.equal(middle.prev?.title, 'Newest');
+    assert.equal(middle.prev?.line, 'Beaten, 12h');
+    assert.equal(middle.next?.title, 'Never');
+    assert.equal(middle.next?.line, 'Not started');
+    assert.equal(middle.next?.played, false);
+    assert.equal(neighboursOf(games, 'a').prev, null);
+    assert.equal(neighboursOf(games, 'c').next, null);
   });
 });

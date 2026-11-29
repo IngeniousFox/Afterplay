@@ -1,14 +1,18 @@
-import { AlertTriangle, Trophy } from 'lucide-react';
+import { AlertTriangle, Pencil, Trophy } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { AchievementsSection } from '../components/library/detail/AchievementsSection';
 import {
   GameActionErrors,
   GameHeaderActions,
   GameUtilities,
   OwnLivePill,
+  PlayButton,
   RemoteLivePill,
 } from '../components/library/detail/ActionBar';
+import { StatusControl } from '../components/library/detail/StatusControl';
+import { secondaryButtonClass } from '../components/shell/controls';
 import {
   useGameActions,
   useNotInstalledHere,
@@ -16,16 +20,10 @@ import {
 } from '../components/library/detail/useGameActions';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
-import {
-  DetailKicker,
-  DetailLayout,
-  DetailMeta,
-  DetailStatus,
-  MetaSeparator,
-} from '../components/library/detail/DetailHeader';
+import { DetailLayout, MetaSeparator } from '../components/library/detail/DetailHeader';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
 import { GameOverview } from '../components/library/detail/elevation/GameOverview';
-import { aboutLine, standingLine } from '../components/library/detail/elevation/head';
+import { aboutLine } from '../components/library/detail/elevation/head';
 import { usePace } from '../components/library/detail/elevation/usePlaceData';
 import { HistoryList } from '../components/library/detail/HistoryList';
 import { ExecutableMissingNotice } from '../components/library/detail/InstallNotice';
@@ -133,8 +131,6 @@ const GameDetailView = ({
   // El día al que lleva una frase o un piso del Overview: la pestaña Sessions
   // lo elige y lo pone a la vista (acercando su temporada si estaba lejos).
   const [landOn, setLandOn] = useState<{ key: DayKey; at: number } | null>(null);
-  // «Change status» en la cabecera: lleva al formulario del panel del Overview.
-  const [focusStatus, setFocusStatus] = useState(0);
   const [seenAchievement, setSeenAchievement] = useState(pendingAchievement);
   if (pendingAchievement !== seenAchievement) {
     setSeenAchievement(pendingAchievement);
@@ -177,7 +173,6 @@ const GameDetailView = ({
   const actions = useGameActions(game, ownLiveSession?.id ?? null);
   // Tu ritmo, el mismo de la estantería de Home.
   const pace = usePace();
-  const [openedAt] = useState(() => Date.now());
   const notInstalledHere = useNotInstalledHere(game);
   const remoteStop = useRemoteStop(remoteLiveSession, actions);
 
@@ -229,16 +224,9 @@ const GameDetailView = ({
       planHistory={game.planHistory}
     />
   );
-  // En el Overview, el título de la sección lo pone la página.
-  const overviewHistory = (
-    <HistoryList
-      stateHistory={game.stateHistory}
-      spendHistory={game.spendHistory}
-      addedAt={game.addedAt}
-      planHistory={game.planHistory}
-      label={false}
-    />
-  );
+  // Qué es, en una línea callada bajo el título: «Racing and Simulator, by
+  // Northwind Garage, 2026».
+  const about = aboutLine(game)?.replace(/\.$/, '') ?? null;
 
   return (
     <DetailLayout
@@ -247,48 +235,22 @@ const GameDetailView = ({
       tab={tab}
       onTabChange={setTab}
       bannerTab="overview"
-      status={<DetailStatus game={game} live={liveSession !== null} />}
-      kicker={
-        <DetailKicker
-          standing={standingLine({
-            now: openedAt,
-            planned: false,
-            state: game.currentState,
-            events: game.stateHistory.map((event) => ({
-              type: event.type,
-              at: event.occurredAt.getTime(),
-              precision: event.datePrecision,
-            })),
-            firstSessionAt: allSessions.at(-1)?.startedAt.getTime() ?? null,
-            plannedAt: null,
-            unreleased: false,
-          })}
-          about={aboutLine(game)}
-          extra={
-            notInstalledHere && (
-              <span className="mt-1.5 flex items-center gap-1.5 font-semibold text-phosphor">
+      header="line"
+      status={null}
+      kicker={null}
+      meta={
+        <>
+          {about && <span className="[overflow-wrap:anywhere]">{about}</span>}
+          {notInstalledHere && (
+            <>
+              {about && <MetaSeparator />}
+              <span className="flex items-center gap-1.5 font-semibold text-phosphor">
                 <AlertTriangle size={14} className="flex-none" />
                 Not installed on this PC
               </span>
-            )
-          }
-        />
-      }
-      meta={
-        <DetailMeta
-          game={game}
-          extra={
-            notInstalledHere && (
-              <>
-                <MetaSeparator />
-                <span className="flex items-center gap-1.5 font-semibold text-phosphor">
-                  <AlertTriangle size={14} className="flex-none" />
-                  Not installed on this PC
-                </span>
-              </>
-            )
-          }
-        />
+            </>
+          )}
+        </>
       }
       live={
         remoteLiveSession && !ownLiveSession ? (
@@ -312,10 +274,7 @@ const GameDetailView = ({
           onEdit={() => setEditOpen(true)}
           movingToPlan={moveToPlan.isPending}
           onMoveToPlan={handleMoveToPlan}
-          onChangeStatus={() => {
-            setTab('overview');
-            setFocusStatus((count) => count + 1);
-          }}
+          status={<StatusControl game={game} />}
         />
       )}
       utilities={
@@ -367,7 +326,19 @@ const GameDetailView = ({
           onSelectIteration={setSelectedIterationId}
           onEditNotes={() => setEditNotesOpen(true)}
           onOpenNotes={() => setTab('notes')}
-          history={overviewHistory}
+          emptyActions={
+            <>
+              <PlayButton game={game} state={actions} compact />
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className={cn(secondaryButtonClass, 'h-9 px-4 text-body')}
+              >
+                <Pencil size={14} />
+                Write down hours played before
+              </button>
+            </>
+          }
           onGoToDay={(key) => {
             setLandOn({ key, at: Date.now() });
             setTab('sessions');
@@ -377,7 +348,6 @@ const GameDetailView = ({
             setTab('sessions');
           }}
           onOpenAchievements={() => setTab('achievements')}
-          focusStatus={focusStatus}
         />
       )}
 

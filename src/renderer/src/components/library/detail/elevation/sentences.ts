@@ -20,15 +20,31 @@ export type HeadlineInput = {
   ratio: number;
   /** Hay playthroughs anteriores: `hours` son las de este, el de ahora. */
   again?: boolean;
+  /**
+   * De qué duración habla la segunda línea (`main` son sus horas): la habitual
+   * por defecto, o la que se eligió bajo el edificio.
+   */
+  length?: LengthKey;
+};
+
+/** Las tres duraciones de la gente, en el eje del edificio. */
+export type LengthKey = 'main' | 'extras' | 'full';
+
+/** Cómo se nombra cada una dentro de una frase. */
+const LENGTH_WORDS: Record<LengthKey, { to: string; take: string; you: string }> = {
+  main: { to: 'the usual ending', take: '', you: 'for you' },
+  extras: { to: 'the extras', take: ' with the extras', you: 'with the extras' },
+  full: { to: 'everything', take: ' for everything', you: 'for everything' },
 };
 
 /** [titular, segunda línea]; la segunda puede ir vacía. */
 export const headline = (input: HeadlineInput): [string, string] => {
   const { hours, main, ratio } = input;
+  const words = LENGTH_WORDS[input.length ?? 'main'];
   if (input.state === 'unplayed' || hours <= 0) {
     return [
       input.state === 'unplayed' ? 'Not started yet.' : 'No hours in it yet.',
-      main && !input.endless ? `About ${roundH(main * ratio)} for you, at your pace.` : '',
+      main && !input.endless ? `About ${roundH(main * ratio)} ${words.you}, at your pace.` : '',
     ];
   }
   const you = hrs(hours);
@@ -43,10 +59,10 @@ export const headline = (input: HeadlineInput): [string, string] => {
     return [
       `Finished in ${hrs(done)}.`,
       done > main * 1.08
-        ? `${gap} more than most people take.`
+        ? `${gap} more than most people take${words.take}.`
         : done < main * 0.92
-          ? `${gap} less than most people take.`
-          : 'About what most people take.',
+          ? `${gap} less than most people take${words.take}.`
+          : `About what most people take${words.take}.`,
     ];
   }
   if (input.state === 'dropped') {
@@ -54,18 +70,22 @@ export const headline = (input: HeadlineInput): [string, string] => {
     return [
       `${you} ${inWord}, then put down.`,
       hours >= main
-        ? `${hrs(hours - main)} past the usual ending.`
-        : `${Math.round((hours / main) * 100)}% of the way to the usual ending.`,
+        ? `${hrs(hours - main)} past ${words.to}.`
+        : `${Math.round((hours / main) * 100)}% of the way to ${words.to}.`,
     ];
   }
   if (!main) return [`${you} ${inWord}.`, ''];
-  if (hours >= main) return [`${you} ${inWord}.`, `${hrs(hours - main)} past the usual ending.`];
+  if (hours >= main) return [`${you} ${inWord}.`, `${hrs(hours - main)} past ${words.to}.`];
+  // Las otras dos duraciones dicen lo que falta hasta su línea (lo mismo que
+  // su botón); la habitual, como siempre, a tu ritmo.
+  if (input.length && input.length !== 'main')
+    return [`${you} ${inWord}.`, `${hrs(main - hours)} short of ${words.to}.`];
   const left = main * ratio - hours;
   return [
     `${you} ${inWord}.`,
     left < 0.25
-      ? 'Close to the usual ending, at your pace.'
-      : `About ${hrs(left)} from the usual ending, at your pace.`,
+      ? `Close to ${words.to}, at your pace.`
+      : `About ${hrs(left)} from ${words.to}, at your pace.`,
   ];
 };
 

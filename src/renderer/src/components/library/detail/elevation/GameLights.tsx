@@ -17,6 +17,7 @@ import {
 } from '../../../sessions/tower/towerWords';
 
 import { latestSpellFloors } from './lightsSlot';
+import { HOT } from './Scene';
 
 // «WHEN YOU PLAYED IT» (Parte C): las luces del juego en su Overview. Su
 // última temporada, el día más nuevo arriba y ocho pisos como mucho, con las
@@ -35,7 +36,12 @@ export const GameLights = ({
   finishedKeys,
   title,
   onPickDay,
+  hot = null,
+  onHot,
 }: {
+  /** La sesión encendida (la misma en el edificio y en la tabla). */
+  hot?: string | null;
+  onHot?: (id: string | null) => void;
   days: readonly Day[];
   spells: readonly Spell[];
   color: string;
@@ -68,7 +74,7 @@ export const GameLights = ({
         data-overview-spell
         className={cn(
           towerGridClass,
-          'items-baseline pb-1.5 text-[13.5px] leading-[18px] text-dust',
+          'items-baseline pb-0.5 text-[13.5px] leading-[18px] text-dust',
         )}
       >
         <span className="col-start-2 flex min-w-0 items-baseline justify-between gap-3 px-3">
@@ -87,33 +93,58 @@ export const GameLights = ({
           const handSeconds = day.lights
             .filter((light) => light.precision !== 'datetime')
             .reduce((sum, light) => sum + light.seconds, 0);
+          // La sesión del día que se enciende al señalarlo: la luz bajo el
+          // puntero, o la más nueva del día.
+          const own = timed.at(-1)?.id ?? null;
+          const lit = timed.some((light) => light.id === hot);
           return (
-            <FloorRow
+            <div
               key={day.key}
-              dayKey={day.key}
-              label={floorLabelWithMonth(day.key)}
-              total={day.seconds > 0 ? shortDuration(day.seconds) : ''}
-              lights={timed.map((light) => ({ light, color, on: true, tip: tipOf(light) }))}
-              hand={
-                handSeconds > 0
-                  ? {
-                      title: 'No time recorded',
-                      detail: `${longDuration(handSeconds)} written down by hand`,
-                    }
-                  : null
-              }
-              finished={finishedKeys.has(day.key) ? [{ title, color }] : []}
-              selected={false}
-              dim={false}
-              dark={day.seconds === 0}
-              size="game"
-              ariaLabel={`${longDay(day.key, today)}: ${
-                day.seconds > 0
-                  ? `${longDuration(day.seconds)} in ${plural(day.lights.length, 'session')}`
-                  : 'no lights'
-              }. Open it in Sessions`}
-              onPick={onPickDay}
-            />
+              data-overview-day={day.key}
+              data-hot={lit || undefined}
+              onPointerOver={(event) => {
+                const target = (event.target as HTMLElement).closest<HTMLElement>('[data-light]');
+                onHot?.(target?.dataset.light ?? own);
+              }}
+              onPointerLeave={() => onHot?.(null)}
+              onFocus={(event) => {
+                const target = (event.target as HTMLElement).closest<HTMLElement>('[data-light]');
+                onHot?.(target?.dataset.light ?? own);
+              }}
+              onBlur={() => onHot?.(null)}
+            >
+              <FloorRow
+                dayKey={day.key}
+                label={floorLabelWithMonth(day.key)}
+                total={day.seconds > 0 ? shortDuration(day.seconds) : ''}
+                marked={lit}
+                lights={timed.map((light) => ({
+                  light,
+                  color: light.id === hot ? HOT : color,
+                  on: true,
+                  tip: tipOf(light),
+                }))}
+                hand={
+                  handSeconds > 0
+                    ? {
+                        title: 'No time recorded',
+                        detail: `${longDuration(handSeconds)} written down by hand`,
+                      }
+                    : null
+                }
+                finished={finishedKeys.has(day.key) ? [{ title, color }] : []}
+                selected={false}
+                dim={false}
+                dark={day.seconds === 0}
+                size="tab"
+                ariaLabel={`${longDay(day.key, today)}: ${
+                  day.seconds > 0
+                    ? `${longDuration(day.seconds)} in ${plural(day.lights.length, 'session')}`
+                    : 'no lights'
+                }. Open it in Sessions`}
+                onPick={onPickDay}
+              />
+            </div>
           );
         })}
       </div>
