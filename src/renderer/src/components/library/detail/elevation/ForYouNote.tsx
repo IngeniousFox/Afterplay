@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
-import { usePersonalModel, usePlanForYou } from '../../../../hooks/personalInsights';
-import { gameForYouLines, type StatsChapterLink } from '../../../../lib/personalInsights';
+import { usePlanForYou } from '../../../../hooks/personalInsights';
+import type { StatsChapterLink } from '../../../../lib/personalInsights';
+import { useGameForYouLines } from './useGameForYouLines';
 import { Emphasis, SeeInStatsLink, type ForYouItem } from '../../../insights/ForYouPanel';
 import { Tip } from '../../../ui/tip';
 
@@ -16,27 +16,41 @@ const Note = ({
   scope,
   items,
   link,
+  inPanel = false,
 }: {
   scope: 'game' | 'plan';
   items: readonly ForYouItem[];
   link: StatsChapterLink;
+  /** Dentro del panel del Overview: sin filete ni título propio (lo pone la sección). */
+  inPanel?: boolean;
 }): React.JSX.Element | null => {
   if (items.length === 0) return null;
   return (
     <section
-      aria-labelledby={`for-you-${scope}`}
+      aria-labelledby={inPanel ? undefined : `for-you-${scope}`}
+      aria-label={inPanel ? 'For you' : undefined}
       data-for-you={scope}
-      className="mt-5.5 flex max-w-[56ch] animate-fade-in flex-col gap-1.5 border-l-2 border-phosphor pl-3.5"
+      className={
+        inPanel
+          ? 'flex animate-fade-in flex-col gap-1.5'
+          : 'mt-5.5 flex max-w-[56ch] animate-fade-in flex-col gap-1.5 border-l-2 border-phosphor pl-3.5'
+      }
     >
-      <h2 id={`for-you-${scope}`} className="text-small font-normal text-dust">
-        For you
-      </h2>
+      {!inPanel && (
+        <h2 id={`for-you-${scope}`} className="text-small font-normal text-dust">
+          For you
+        </h2>
+      )}
       <ul className="flex flex-col gap-1.5">
         {items.map((item) => (
           <Tip key={item.id} label={item.detail} align="start">
             <li
               data-for-you-line={item.id}
-              className="text-[15.5px] leading-[23px] text-bone/95 transition-colors duration-150 hover:text-bone motion-reduce:transition-none"
+              className={
+                inPanel
+                  ? 'text-[14.5px] leading-[21px] text-bone/95 transition-colors duration-150 hover:text-bone motion-reduce:transition-none'
+                  : 'text-[15.5px] leading-[23px] text-bone/95 transition-colors duration-150 hover:text-bone motion-reduce:transition-none'
+              }
             >
               <Emphasis text={item.text} />
             </li>
@@ -51,22 +65,16 @@ const Note = ({
 export const GameForYouNote = ({
   gameId,
   skip = [],
+  inPanel = false,
 }: {
   gameId: string;
   /** Líneas que la página ya dice de otra forma (la estimación a tu ritmo). */
   skip?: readonly string[];
+  inPanel?: boolean;
 }): React.JSX.Element | null => {
-  const model = usePersonalModel();
-  const skipped = skip.join();
-  const lines = useMemo(
-    () =>
-      (model ? gameForYouLines(model, gameId) : []).filter(
-        (line) => !skipped.split(',').includes(line.id),
-      ),
-    [model, gameId, skipped],
-  );
+  const lines = useGameForYouLines(gameId, skip);
   if (lines.length === 0) return null;
-  return <Note scope="game" items={lines} link={lines[0]!.link} />;
+  return <Note scope="game" items={lines} link={lines[0]!.link} inPanel={inPanel} />;
 };
 
 export const PlanForYouNote = ({ gameId }: { gameId: string }): React.JSX.Element | null => {

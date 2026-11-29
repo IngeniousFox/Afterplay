@@ -21,14 +21,16 @@ import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { Dropdown } from '../add-game/Dropdown';
 import { Tip } from '../../ui/tip';
-import { primaryButtonClass, secondaryButtonClass, textLinkClass } from '../../shell/controls';
+import { focusRingInset, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
 
 type StatusCardProps = {
   game: GameDetail;
-  // Dentro del bloque «Playthrough» del Overview: sin título ni marco propio
-  // (el bloque ya es la tarjeta). `onSaved` avisa tras guardar.
+  // El formulario solo (sin título ni marco), el que abre el control de estado
+  // de la cabecera y del panel. `onSaved` avisa tras guardar y `onCancel` al
+  // cancelar (con el botón o con Esc).
   bare?: boolean;
   onSaved?: () => void;
+  onCancel?: () => void;
 };
 
 const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
@@ -44,7 +46,12 @@ const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
 // nuevo (append-only, SPEC 4.5) — nunca sobrescribe el anterior. Rediseño:
 // el estado actual manda visualmente (banner con el color del propio estado
 // y desde cuándo lo llevas) y el formulario de cambio queda por debajo.
-export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): React.JSX.Element => {
+export const StatusCard = ({
+  game,
+  bare = false,
+  onSaved,
+  onCancel,
+}: StatusCardProps): React.JSX.Element => {
   const options = game.endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
   const initial: PastStatusKey =
@@ -53,8 +60,6 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
       : options[0];
   const [pending, setPending] = useState<PastStatusKey>(initial);
   const [note, setNote] = useState('');
-  // Anotar el estado de ahora sin cambiarlo («Playing: chapter 5»).
-  const [noteOpen, setNoteOpen] = useState(false);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const addIteration = useCreateIteration();
   const addStateEvent = useAddStateEvent();
@@ -106,7 +111,6 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
     // Chispas de fósforo (fx/sparks) saliendo del propio botón; con reduced
     // motion, un destello de luz que se funde.
     if (pending === 'beaten') celebrate('beaten', { origin: saveButtonRef.current });
-    setNoteOpen(false);
     onSaved?.();
   };
 
@@ -116,106 +120,104 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
   const resetTo = (): void => {
     setPending(initial);
     setNote('');
-    setNoteOpen(false);
     addIteration.reset();
     addStateEvent.reset();
   };
 
-  // En el bloque «Playthrough» del Overview: compacto y a la vista. Una fila
-  // con el estado y, al lado, el desplegable; la nota y Save solo aparecen
-  // cuando se elige otro estado (o se pide anotar el mismo), y se van al
-  // guardar o al cancelar. Esc cancela.
+  // El formulario de la cabecera y del panel del Overview: una lista de
+  // estados para elegir, la nota opcional, Save y Cancel. Esc cancela.
   if (bare) {
-    const open = pending !== currentKey || noteOpen;
     return (
-      <div data-status-form className="px-4.5 pt-1 pb-3.5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="flex min-w-0 items-center gap-2">
-            <StatusIcon meta={status} size={16} />
-            <span className="text-[16px] font-extrabold" style={{ color: status.color }}>
-              {status.label}
-            </span>
-            <span className="text-small text-dust">{sinceText}</span>
-          </span>
-          <div className="ml-auto w-full max-w-[230px] min-w-[180px]">
-            <Dropdown
-              value={pending}
-              options={options}
-              onChange={setPending}
-              renderOption={(option) => {
-                const meta = STATUS_META[option];
-                return (
-                  <span className="flex items-center gap-1.5">
-                    <StatusIcon meta={meta} size={13} />
-                    {STATUS_ITEM_LABEL[option]}
-                  </span>
-                );
-              }}
-            />
-          </div>
+      <div
+        data-status-form
+        className="flex flex-col gap-2.5"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            resetTo();
+            onCancel?.();
+          }
+        }}
+      >
+        <p className="text-small text-dust">
+          Now{' '}
+          <b className="font-semibold" style={{ color: status.color }}>
+            {status.label}
+          </b>
+          , {sinceText.toLowerCase()}
+        </p>
+        <div role="radiogroup" aria-label="New status" className="flex flex-col gap-px">
+          {options.map((option) => {
+            const meta = STATUS_META[option];
+            const picked = pending === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={picked}
+                onClick={() => setPending(option)}
+                className={cn(
+                  'flex h-9 items-center gap-2.5 rounded-sm px-2.5 text-left text-body text-bone transition-colors duration-150',
+                  'hover:bg-bone/[0.06]',
+                  picked && 'bg-bone/[0.08] font-semibold',
+                  focusRingInset,
+                )}
+              >
+                <StatusIcon meta={meta} size={14} />
+                <span className="min-w-0 flex-1">{STATUS_ITEM_LABEL[option]}</span>
+                {option === currentKey && <span className="text-micro text-dust">now</span>}
+                {picked && <Check aria-hidden size={14} className="flex-none text-phosphor" />}
+              </button>
+            );
+          })}
         </div>
-        {open ? (
-          <div
-            className="mt-2.5 flex flex-wrap items-center gap-2"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                resetTo();
-              }
-            }}
-          >
-            <input
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Add a note (e.g. Chapter 3)…"
-              aria-label="Status note"
-              className="h-9 min-w-[180px] flex-1 rounded-sm border border-edge bg-inset px-3 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
-            />
-            <Tip
-              label={
-                isNoOp
-                  ? 'Already ' +
-                    STATUS_ITEM_LABEL[pending].toLowerCase() +
-                    ' — add a note to log it again'
-                  : undefined
-              }
-            >
-              <span className={cn('inline-flex', isNoOp && 'cursor-not-allowed')}>
-                <button
-                  ref={saveButtonRef}
-                  type="button"
-                  onClick={handleSave}
-                  disabled={isSaving || isNoOp}
-                  className={cn(
-                    primaryButtonClass,
-                    'h-9 px-4 text-body disabled:pointer-events-none disabled:opacity-60',
-                    pressClass,
-                  )}
-                >
-                  <Check size={15} />
-                  {isSaving ? 'Saving…' : 'Save status'}
-                </button>
-              </span>
-            </Tip>
-            <button
-              type="button"
-              onClick={resetTo}
-              className={cn(secondaryButtonClass, 'h-9 px-3.5 text-body')}
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
+        <input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="Add a note (e.g. Chapter 3)…"
+          aria-label="Status note"
+          className="h-9 w-full rounded-sm border border-edge bg-inset px-3 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
+        />
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
-            onClick={() => setNoteOpen(true)}
-            className={cn(textLinkClass, 'mt-2.5 inline-flex h-9 items-center')}
+            onClick={() => {
+              resetTo();
+              onCancel?.();
+            }}
+            className={cn(secondaryButtonClass, 'h-9 px-3.5 text-body')}
           >
-            Add a note to this status
+            Cancel
           </button>
-        )}
+          <Tip
+            label={
+              isNoOp
+                ? 'Already ' +
+                  STATUS_ITEM_LABEL[pending].toLowerCase() +
+                  ' — add a note to log it again'
+                : undefined
+            }
+          >
+            <span className={cn('inline-flex', isNoOp && 'cursor-not-allowed')}>
+              <button
+                ref={saveButtonRef}
+                type="button"
+                onClick={handleSave}
+                disabled={isSaving || isNoOp}
+                className={cn(
+                  primaryButtonClass,
+                  'h-9 px-4 text-body disabled:pointer-events-none disabled:opacity-60',
+                  pressClass,
+                )}
+              >
+                <Check size={15} />
+                {isSaving ? 'Saving…' : 'Save status'}
+              </button>
+            </span>
+          </Tip>
+        </div>
         {saveError && (
-          <div className="mt-2 text-micro text-destructive">
+          <div className="text-micro text-destructive">
             Couldn&apos;t save — {saveError.message}
           </div>
         )}
@@ -225,7 +227,7 @@ export const StatusCard = ({ game, bare = false, onSaved }: StatusCardProps): Re
 
   return (
     <div>
-      {!bare && <SectionLabel className="mb-3.25">Status</SectionLabel>}
+      <SectionLabel className="mb-3.25">Status</SectionLabel>
       {/* Sin overflow-hidden en la card: recortaba el panel del dropdown de
           "change status" cuando se despliega hacia abajo saliéndose de ella.
           El redondeo del degradado se consigue redondeando el propio banner

@@ -52,8 +52,13 @@ type DetailLayoutProps<K extends string> = HeaderSlots & {
   tabs: TabItem<K>[];
   tab: K;
   onTabChange: (key: K) => void;
-  // La pestaña que lleva el banner grande (Overview).
+  // La pestaña que lleva el banner grande (Overview). Con `line`, ninguna lleva
+  // banner: es la pestaña que va sobre la noche.
   bannerTab: K;
+  // 'line' (la ficha de la biblioteca): la cabecera de una línea desde el
+  // principio en todas las pestañas, y la página más ancha. Sin él, el banner
+  // grande de siempre (la ficha del Plan).
+  header?: 'banner' | 'line';
   // Avisos a todo el ancho entre la cabecera y las pestañas (fusionar...).
   notices?: React.ReactNode;
   children: React.ReactNode;
@@ -71,6 +76,7 @@ export const DetailLayout = <K extends string>({
   tab,
   onTabChange,
   bannerTab,
+  header = 'banner',
   notices,
   children,
   overlays,
@@ -79,7 +85,24 @@ export const DetailLayout = <K extends string>({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const bannerRef = useRef<HTMLDivElement>(null);
   const [bannerOut, setBannerOut] = useState(false);
-  const withBanner = tab === bannerTab;
+  const line = header === 'line';
+  const withBanner = !line && tab === bannerTab;
+  const night = line && tab === bannerTab;
+  // Lo que mide la cabecera pegada (banda y pestañas): las columnas que se
+  // quedan a la vista bajo ella lo leen en `--detail-sticky`.
+  const [stickyHeight, setStickyHeight] = useState(0);
+  const stickyObserver = useRef<ResizeObserver | null>(null);
+  const stickyRef = (node: HTMLDivElement | null): void => {
+    stickyObserver.current?.disconnect();
+    stickyObserver.current = null;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setStickyHeight(Math.round(entry.borderBoxSize[0]?.blockSize ?? node.offsetHeight)),
+    );
+    observer.observe(node);
+    stickyObserver.current = observer;
+  };
+  const widthClass = line ? 'max-w-[2400px]' : 'max-w-[1760px]';
   const compact = !withBanner || bannerOut;
   const heroSrc = useImageSrc(game.heroUrl, 'heroes');
   // ¿Primera vez que se abre esta ficha desde que arrancó la app? Se lee al
@@ -134,7 +157,7 @@ export const DetailLayout = <K extends string>({
         withBanner && !compact ? 'bg-transparent' : 'bg-cabinet/95 backdrop-blur-sm',
       )}
     >
-      <div className="mx-auto max-w-[1760px] px-6">
+      <div className={cn('mx-auto px-6', widthClass)}>
         <Tabs
           items={tabs}
           value={tab}
@@ -159,7 +182,14 @@ export const DetailLayout = <K extends string>({
   return (
     <div
       ref={scrollerRef}
-      className={cn('h-full overflow-y-auto', withBanner && cn('relative isolate', nightSkyClass))}
+      className={cn(
+        'h-full overflow-y-auto',
+        // La ficha de una línea no ancla el scroll: las cifras que cuentan y
+        // las carátulas que llegan no deben mover la página.
+        line && '[overflow-anchor:none]',
+        (withBanner || night) && cn('relative isolate', nightSkyClass),
+      )}
+      style={{ '--detail-sticky': `${stickyHeight}px` } as React.CSSProperties}
     >
       {withBanner && (
         <>
@@ -167,6 +197,7 @@ export const DetailLayout = <K extends string>({
           <NightStars className="-z-10" />
         </>
       )}
+      {night && <NightStars className="-z-10" />}
       {withBanner && (
         <div ref={bannerRef}>
           <DetailBanner game={game} hidden={compact} firstOpen={firstOpen} {...slots} />
@@ -177,8 +208,14 @@ export const DetailLayout = <K extends string>({
           (bottom-full) y las pestañas se pegan a su altura: aparecer no empuja
           nada del flujo, así que el scroll no salta. Sin banner, la banda ES la
           cabecera y va en el flujo. */}
-      <div className="sticky z-30" style={{ top: withBanner && compact ? bandHeight : 0 }}>
-        {withBanner ? (
+      <div
+        ref={stickyRef}
+        className="sticky z-30"
+        style={{ top: withBanner && compact ? bandHeight : 0 }}
+      >
+        {line ? (
+          <LineBand game={game} heroSrc={heroSrc} widthClass={widthClass} {...slots} />
+        ) : withBanner ? (
           compact && (
             <div
               ref={bandRef}
@@ -205,7 +242,7 @@ export const DetailLayout = <K extends string>({
         role="tabpanel"
         id={tabPanelId('game-detail', tab)}
         aria-labelledby={tabId('game-detail', tab)}
-        className="relative mx-auto max-w-[1760px] px-6 pt-7 pb-28"
+        className={cn('relative mx-auto px-6 pb-28', widthClass, line ? 'pt-5' : 'pt-7')}
       >
         {children}
       </div>
@@ -425,6 +462,63 @@ const CompactBand = ({
     </div>
   );
 };
+
+// LA CABECERA DE UNA LÍNEA (ficha de la biblioteca): caja pequeña, título, una
+// línea callada de qué es y, a la derecha, el control de estado, Play, Add
+// spend, Edit, un separador y las cuatro utilidades. Es la cabecera de todas
+// las pestañas, pegada arriba al bajar.
+const LineBand = ({
+  game,
+  heroSrc,
+  widthClass,
+  actions,
+  utilities,
+  meta,
+  live,
+}: HeaderSlots & {
+  game: GameDetail;
+  heroSrc: string | null;
+  widthClass: string;
+}): React.JSX.Element => (
+  <div
+    data-detail-header="line"
+    className="relative overflow-hidden border-b border-line bg-cabinet"
+  >
+    <HeaderArt heroSrc={heroSrc} compact />
+    <div
+      className={cn(
+        'relative mx-auto flex flex-wrap items-center gap-x-5 gap-y-2.5 px-6 py-3',
+        widthClass,
+      )}
+    >
+      <div className="flex min-w-0 flex-[1_1_300px] items-center gap-4">
+        <GameBoxArt
+          coverUrl={game.coverUrl}
+          title={game.title}
+          printed={false}
+          className="w-[42px] -rotate-[3deg]"
+        />
+        <div className="min-w-0">
+          <h1 className="m-0 font-display text-[clamp(28px,2.3vw,38px)] leading-[1.02] font-extrabold tracking-[0.3px] text-bone [overflow-wrap:anywhere]">
+            {game.title}
+          </h1>
+          <div
+            data-detail-meta
+            className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-small text-dust"
+          >
+            {meta}
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {live}
+        {actions(true)}
+        <span aria-hidden className="mx-1 h-7 w-px bg-line-strong" />
+        <div className="flex items-center gap-2">{utilities}</div>
+      </div>
+    </div>
+  </div>
+);
 
 // Separador vertical de la línea de metadatos ("Playing | RPG | PC | 2025").
 export const MetaSeparator = (): React.JSX.Element => (

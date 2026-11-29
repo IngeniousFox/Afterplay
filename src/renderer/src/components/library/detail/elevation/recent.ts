@@ -1,6 +1,7 @@
-// LAS ÚLTIMAS SESIONES DEL OVERVIEW, como filas. Puro: cuáles (las cinco más
-// nuevas) y qué marcas lleva cada una (añadida a mano, sin hora, cerrada sola,
-// casi toda con mando).
+// LAS ÚLTIMAS SESIONES DEL OVERVIEW, como filas de tabla. Puro: cuáles (las
+// cinco más nuevas), qué marcas lleva cada una (añadida a mano, sin hora,
+// cerrada sola, casi toda con mando) y hasta qué hora llevó su playthrough
+// («Reached»; nada para una escrita a mano sin hora).
 
 export const RECENT_ROWS = 5;
 
@@ -28,12 +29,15 @@ export type RecentRow = {
   note: string | null;
   marks: RecentMark[];
   achievements: number;
+  /** Horas de su playthrough al acabar esta sentada, o null (a mano, sin hora). */
+  reached: number | null;
 };
 
 export function recentRows(
   sessions: readonly RecentSessionInput[],
   unlockedBySession: ReadonlyMap<string, number>,
   max = RECENT_ROWS,
+  reached: ReadonlyMap<string, number> = new Map(),
 ): RecentRow[] {
   return [...sessions]
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
@@ -61,6 +65,7 @@ export function recentRows(
         note: session.note?.trim() ? session.note : null,
         marks,
         achievements: unlockedBySession.get(session.id) ?? 0,
+        reached: timed ? (reached.get(session.id) ?? null) : null,
       };
     });
 }

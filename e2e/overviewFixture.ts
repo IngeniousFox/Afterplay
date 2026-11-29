@@ -24,6 +24,7 @@ import type { AfterSeed, Sandbox, SeedGame, SeedSession } from './sandbox';
 //   Paper Ferry    dejado, con nota.
 //   Grey Static    jugando, sin carátula ni arte.
 //   Two Rivers     dos playthroughs: uno terminado a mano y otro en marcha.
+//   Moss Signal    jugando, sin ningún tiempo de HowLongToBeat.
 //   Fresh Box      en la biblioteca, sin jugar.
 //   Long Atlas     en el Plan, con tiempos y fijado en Up next.
 //   Witch Lane     en el Plan, sin salir.
@@ -53,6 +54,8 @@ export const UNPLAYED = 'Fresh Box';
 export const PLANNED = 'Long Atlas';
 export const UNRELEASED = 'Witch Lane';
 export const UNTIMED = 'Quiet Map';
+/** Jugando y sin ningún tiempo de HowLongToBeat: sin líneas ni botones de duración. */
+export const NO_LENGTHS = 'Moss Signal';
 
 const NEIGHBOURS: [string, number, number][] = [
   ['Amber Coast', 55.8, 50],
@@ -165,6 +168,8 @@ export const overviewLibrary = (): SeedGame[] => [
       {
         events: [
           { type: 'started', at: ago(90, 20), precision: 'day' },
+          { type: 'on_hold', at: ago(62, 12), precision: 'day' },
+          { type: 'started', at: ago(56, 20), precision: 'day' },
           { type: 'dropped', at: ago(48, 12), precision: 'day' },
         ],
         sessions: Array.from({ length: 14 }, (_, i) => sit(90 - i * 3, 1.4 + (i % 4) * 0.35, 20)),
@@ -216,6 +221,18 @@ export const overviewLibrary = (): SeedGame[] => [
           sit(12, 1.2),
           sit(6, 0.8),
         ],
+      },
+    ],
+  },
+  {
+    title: NO_LENGTHS,
+    genres: ['Puzzle', 'Indie'],
+    releaseYear: 2025,
+    steamAppId: null,
+    playthroughs: [
+      {
+        events: [{ type: 'started', at: ago(30, 20), precision: 'day' }],
+        sessions: [sit(30, 1.3), sit(27, 0.8, 22), sit(24, 2.1, 20), sit(22, 1.1)],
       },
     ],
   },
@@ -437,6 +454,7 @@ export const overviewExtras: AfterSeed = (ctx, ids) => {
       note: 'Lost the thread after the flood level',
     } as never);
   seedSpendEvent(ctx, { gameId: id(DROPPED), amount: 24.99, occurredAt: ago(91, 12) });
+  seedSpendEvent(ctx, { gameId: id(DROPPED), amount: 4.99, occurredAt: ago(70, 12) });
 
   // Long Atlas: 88 logros por conseguir.
   seedCatalog(ctx, {
@@ -509,6 +527,7 @@ export const giveOverviewArt = async (
     UNPLAYED,
     PLANNED,
     UNRELEASED,
+    NO_LENGTHS,
     ...NEIGHBOURS.map(([title]) => title),
   ];
   await giveCovers(app, window, sandbox, covered);

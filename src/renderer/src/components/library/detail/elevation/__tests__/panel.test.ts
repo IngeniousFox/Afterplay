@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { gameFigures, planFigures, upNextPlace, waitingWords } from '../figures';
+import type { GameListItem } from '../../../../../../../shared/types';
+import { neighboursOf } from '../neighbours';
 import { recentRows, type RecentSessionInput } from '../recent';
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
@@ -136,5 +138,53 @@ describe('ficha: las últimas sesiones', () => {
       ['Added by hand'],
     );
     assert.equal(by.b!.timed, false);
+  });
+
+  it('«Reached»: solo las sesiones con hora llevan hasta dónde llegaron', () => {
+    const rows = recentRows(
+      [session('timed', 2), session('hand', 1, { isManual: true, datePrecision: 'day' })],
+      new Map(),
+      5,
+      new Map([
+        ['timed', 3.5],
+        ['hand', 2],
+      ]),
+    );
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.reached]),
+      [
+        ['timed', 3.5],
+        ['hand', null],
+      ],
+    );
+  });
+});
+
+describe('ficha: los vecinos de la calle', () => {
+  const game = (id: string, title: string, lastPlayed: number | null, hours = 0): GameListItem =>
+    ({
+      id,
+      title,
+      coverUrl: null,
+      totalHours: hours,
+      hltbMain: 10,
+      currentState: hours > 0 ? 'completed' : null,
+      lastPlayedAt: lastPlayed === null ? null : new Date(lastPlayed),
+    }) as unknown as GameListItem;
+
+  it('el de antes y el de después en el orden por defecto de la Library (lo último jugado arriba)', () => {
+    const games = [
+      game('c', 'Never', null),
+      game('a', 'Newest', 300, 12),
+      game('b', 'Middle', 200, 4.5),
+    ];
+    const middle = neighboursOf(games, 'b');
+    assert.equal(middle.prev?.title, 'Newest');
+    assert.equal(middle.prev?.line, 'Beaten, 12h');
+    assert.equal(middle.next?.title, 'Never');
+    assert.equal(middle.next?.line, 'Not started');
+    assert.equal(middle.next?.played, false);
+    assert.equal(neighboursOf(games, 'a').prev, null);
+    assert.equal(neighboursOf(games, 'c').next, null);
   });
 });
