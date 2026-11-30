@@ -432,6 +432,25 @@ Antes de empezar una tanda, desde el anfitrión:
 
 Si algo no coincide con la última entrada de la bitácora, se apunta antes de seguir.
 
+### §4.12 Reinicios: quién vuelve a coger el mando **(sin montar)**
+
+La prueba reinicia muchas cosas a propósito. La idea que lo sostiene: **el mando no vive dentro de la máquina**. Hyper-V la enciende, la apaga, la mira y le pulsa teclas desde fuera, esté como esté por dentro; y dentro, lo que hace falta arranca solo.
+
+| Qué se reinicia | Quién lo ordena | Cómo se recupera el control |
+| --- | --- | --- |
+| Windows de la máquina, por las buenas | El ayudante (`shutdown /r`) o Hyper-V (`Restart-VM`) | La cuenta `jugador` entra sola porque no tiene contraseña, y el ayudante arranca con la sesión. Desde el anfitrión se espera a que vuelva a contestar a `/hola`; su dirección puede haber cambiado y se le pregunta a Hyper-V. |
+| «Corte de luz» | Hyper-V: apagar la máquina en seco y volver a encenderla | Igual. |
+| Volver a un punto de control | Hyper-V | Igual: el punto de control incluye al ayudante. |
+| La pantalla bloqueada | Una tecla inyectada desde Hyper-V (sin contraseña basta Intro) | El ayudante sigue vivo detrás del bloqueo; lo que no hay es escritorio que manejar hasta desbloquear. |
+| La máquina no arranca, se queda en una pantalla de Windows, o el ayudante no contesta | — | Canal C (§4.4): captura de pantalla desde Hyper-V para ver qué hay, y teclas o ratón inyectados para salir. Si no hay forma, se vuelve al último punto de control y se apunta. |
+| Afterplay | El ayudante (cerrarla, abrirla con la consola a un fichero) o, en modo manos, como una persona | No hay nada que recuperar: el ayudante no depende de la app. |
+| El anfitrión (el PC del dueño) | El dueño | Hyper-V guarda el estado de la máquina al apagarse el anfitrión (DEDUCIDO: es su comportamiento por defecto) y esta bitácora dice por dónde se iba. Al volver, §4.11. |
+| La sesión de quien ejecuta la prueba | — | §0.2. |
+
+Tras **cada** reinicio de Windows, antes de seguir con el caso: saludo al ayudante, hora de dentro, y si Afterplay arrancó sola o no. Esto último no lo provoca la prueba: el ayudante nunca abre la app al iniciar sesión, así que si aparece es por su ajuste «Start with Windows», y eso es un dato de §10.
+
+Lo que no cubre este esquema: una cuenta **con** contraseña (no la hay), y una máquina que no llegue a encender (se vuelve al punto de control).
+
 ---
 
 ## §5. El banco de pruebas
@@ -1344,6 +1363,7 @@ Con fecha y con sus palabras. Un permiso vale para lo que dice y para esta prueb
 | `DP-04` | 2026-11-30 | Instalar Windows 11 en la máquina. Se le había propuesto descargar la imagen de microsoft.com si no tiene una. | «…e instalar Windows.» |
 | `DP-05` | 2026-11-30 | La cuenta local de la máquina, sin contraseña y con inicio automático. | «…y la cuenta sin contraseña.» |
 | `DP-06` | 2026-11-30 | Este documento, antes de montar nada. | «Monta un documento real y súper ultra detallado analizando la app entera, de lo que se va a probar, cómo y todo eso. Para que puedas seguirlo pase lo que pase.» «Pero primero haz el documento.» |
+| `DP-07` | 2026-11-30 | Compilar un instalador local, solo para la máquina, sin publicarlo. Resuelve PA-01. | «Puedes compilar.» |
 
 Aclaración sobre DP-01: las claves **no se le pasan** a quien ejecuta la prueba. Las teclea el dueño dentro de la máquina (§2.2, §4.9).
 
@@ -1353,10 +1373,10 @@ Las reglas de §2 vienen de decisiones anteriores a esta prueba y siguen en vigo
 
 | | Pregunta | Qué bloquea | Propuesta |
 | --- | --- | --- | --- |
-| `PA-01` | ¿Se puede compilar un instalador local, solo para la máquina, sin publicarlo? Es una excepción a «sin instaladores». | Toda la prueba: sin instalador no hay R0. | Sí. Con número de versión propio (`2.0.0-playtest.N`) para que el actualizador de la app no lo sustituya por la versión pública. |
+| `PA-01` | **Resuelta (DP-07): sí.** ¿Se puede compilar un instalador local, solo para la máquina, sin publicarlo? | — | Sí. Con número de versión propio (`2.0.0-playtest.N`) para que el actualizador de la app no lo sustituya por la versión pública. |
 | `PA-02` | ¿Se conecta Steam? | Los casos de logros y de biblioteca de Steam (§23). | Es la única integración que trae datos del dueño (su biblioteca real saldría en las capturas, que no entrarían en git). Decide él. |
 | `PA-03` | ¿Se levanta un hub de pruebas en local para probar el sync y la web móvil? | La ronda R7 (§27). | Sí, al final, y nunca el hub real. |
-| `PA-04` | ¿Hay una imagen de Windows 11 en algún disco, o se descarga? | §4.3. | Descargarla de microsoft.com si no dice otra cosa. |
+| `PA-04` | **Resuelta: se descarga de microsoft.com** (permiso DP-04). ¿Hay una imagen de Windows 11 en algún disco, o se descarga? | — | Hecho: ver §4.3 y la bitácora. |
 | `PA-05` | ¿Se prueba RetroAchievements con su cuenta? | Los casos de logros retro (§23). | Igual que Steam: decide él. |
 | `PA-06` | Talk tiene dos motores. El de Claude Code local exige instalar Claude Code en la máquina y que el dueño inicie sesión en él. ¿Se prueba? | Parte de §22. | Probar primero el motor de API; el otro, solo si el dueño quiere iniciar sesión dentro de la máquina. |
 | `PA-07` | ¿Se instala un mando virtual en la máquina para el modo TV? | Parte de §26. | Empezar con teclado y decidir después. |
