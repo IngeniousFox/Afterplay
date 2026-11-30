@@ -27,7 +27,7 @@ import {
   usePlannedGames,
   usePromotePlannedGame,
 } from '../../hooks/games';
-import { useIgdbSearch } from '../../hooks/igdb';
+import { useCatalogSearch } from '../../hooks/igdb';
 import { useCreateIteration } from '../../hooks/iterations';
 import { useAssignSession } from '../../hooks/sessions';
 import { useAddStateEvent } from '../../hooks/stateEvents';
@@ -40,7 +40,7 @@ import {
   revealStyle,
   secondaryButtonClass,
 } from '../../lib/styles';
-import type { AddDestination } from '../../lib/addGame';
+import { IGDB_KEYS_NEEDED, selectedFromIgdb, type AddDestination } from '../../lib/addGame';
 import { ModalShell } from '../ui/modal-shell';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
@@ -57,7 +57,12 @@ import { ExecutablePathField } from './add-game/ExecutablePathField';
 import { FolderScanStep } from './add-game/FolderScanStep';
 import { FormSection } from './add-game/FormSection';
 import { GameNotesPanel } from './add-game/GameNotesPanel';
-import { addManualPlaythrough, buildGameDetails, savePlannedGame } from './add-game/handleSave';
+import {
+  addManualPlaythrough,
+  buildGameDetails,
+  savePlannedGame,
+  untouchedFormValues,
+} from './add-game/handleSave';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { ManualPlaythroughsList } from './add-game/ManualPlaythroughsField';
@@ -85,15 +90,7 @@ import type { GameId, SessionId } from '../../../../shared/entityIds';
 // vuelve a preguntarse de qué catálogo salió el juego.
 const toSelected = (result: IgdbSearchResult | SteamSearchResult): SelectedGame =>
   'igdbId' in result
-    ? {
-        source: { igdbId: result.igdbId },
-        title: result.title,
-        coverUrl: result.coverUrl,
-        releaseYear: result.releaseYear,
-        platforms: result.platforms,
-        genres: result.genres,
-        summary: result.summary,
-      }
+    ? selectedFromIgdb(result)
     : {
         source: { steamAppId: result.appId },
         title: result.title,
@@ -264,8 +261,7 @@ const AddGameModalBody = ({
           moneySpentDate: todayValue(),
         }
       : {
-          ...DEFAULT_FORM_VALUES,
-          moneySpentDate: todayValue(),
+          ...untouchedFormValues(),
           ...(defaultEmulated ? { isEmulated: true, platform: 'Emulated' } : {}),
         },
   });
@@ -289,7 +285,9 @@ const AddGameModalBody = ({
   // el detalle la ficha "se enciende" sola.
   const heroUrl = useWatch({ control, name: 'heroUrl' });
 
-  const search = useIgdbSearch(query);
+  // Sin claves no se pregunta nada: el aviso de arriba ya dice por qué (y el
+  // texto que trae de Ctrl K no tiene que salir a la red para nada).
+  const search = useCatalogSearch(query, { enabled: igdbReady }).result;
   // Lo que ya tienes, para que el buscador lo reconozca: IGDB devuelve su
   // catálogo entero sin saber nada de tu biblioteca ni de tu plan, así que un
   // juego que ya tenías salía como un resultado más.
@@ -343,7 +341,7 @@ const AddGameModalBody = ({
     setPartialSave(null);
     // El destino no se recuerda entre aperturas: vuelve al de serie.
     setDestination(canChooseDestination ? mode : 'library');
-    resetForm({ ...DEFAULT_FORM_VALUES, moneySpentDate: todayValue() });
+    resetForm(untouchedFormValues());
     createGame.reset();
     createPlanned.reset();
     promote.reset();
@@ -658,9 +656,7 @@ const AddGameModalBody = ({
     >
       {selected === null && !igdbReady ? (
         <div className="flex flex-col items-center gap-2.5 rounded-md border border-dashed border-border px-6 py-10 text-center">
-          <p className="text-[13.5px] font-semibold text-foreground">
-            Game search needs your IGDB keys.
-          </p>
+          <p className="text-[13.5px] font-semibold text-foreground">{IGDB_KEYS_NEEDED}</p>
           <p className="max-w-90 text-[12.5px] leading-relaxed text-muted-foreground">
             Add your Twitch/IGDB credentials in Settings (the gear at the top right), under
             Integrations — takes a minute and it&apos;s free. Until then the catalog can&apos;t be
