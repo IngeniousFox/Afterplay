@@ -95,7 +95,7 @@ export const RadarRow = ({ game, onAdd, onDismiss }: RadarRowProps): React.JSX.E
         </div>
 
         <p className="mt-1.5 text-small text-dust">
-          You don&apos;t have this one — click to add it to your plan or your library.
+          You don&apos;t have this one yet. Click to add it to your Plan or your library.
         </p>
       </div>
 

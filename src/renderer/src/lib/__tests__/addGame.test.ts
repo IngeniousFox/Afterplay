@@ -1,0 +1,47 @@
+// QUE BLINDA: el destino de serie del alta única («Add game»). «I want to play
+// it» desde las pantallas del Plan, «I have it» en el resto; lo que pida quien
+// la abre manda sobre la pantalla; y la página a la que se va después.
+//
+// QUE ES REAL Y QUE ES DOBLE: todo real (funciones puras).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { DESTINATIONS, defaultDestination, gamePagePath } from '../addGame';
+
+describe('defaultDestination', () => {
+  it('is the Plan on the Plan screens', () => {
+    assert.equal(defaultDestination('/plan'), 'plan');
+    assert.equal(defaultDestination('/plan/abc'), 'plan');
+  });
+
+  it('is the library everywhere else', () => {
+    for (const pathname of ['/home', '/games', '/games/abc', '/sessions', '/stats', '/talk', '/']) {
+      assert.equal(defaultDestination(pathname), 'library');
+    }
+    // Un parecido de nombre no es el Plan.
+    assert.equal(defaultDestination('/planner'), 'library');
+  });
+
+  it('what the opener asks for wins over the screen', () => {
+    assert.equal(defaultDestination('/home', 'plan'), 'plan');
+    assert.equal(defaultDestination('/plan', 'library'), 'library');
+  });
+});
+
+describe('gamePagePath', () => {
+  it('goes to the page where the game lives', () => {
+    assert.equal(gamePagePath('7', 'library'), '/games/7');
+    assert.equal(gamePagePath('7', 'plan'), '/plan/7');
+  });
+});
+
+describe('DESTINATIONS', () => {
+  it('asks "I have it" first and "I want to play it" second, with their buttons', () => {
+    assert.deepEqual(
+      DESTINATIONS.map((option) => [option.value, option.label, option.submit]),
+      [
+        ['library', 'I have it', 'Add to library'],
+        ['plan', 'I want to play it', 'Add to Plan'],
+      ],
+    );
+  });
+});

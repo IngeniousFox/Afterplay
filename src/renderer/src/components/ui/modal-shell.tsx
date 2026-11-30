@@ -23,6 +23,10 @@ type ModalShellProps = {
   // contenido comparten el mismo div envolvente (igual que hoy); si no,
   // el título va suelto.
   headerExtra?: React.ReactNode;
+  // A todo el ancho bajo el título, todavía en la cabecera (no se desplaza con
+  // el cuerpo): la pregunta que manda sobre todo lo de abajo (el destino de
+  // Add game).
+  headerBelow?: React.ReactNode;
   // Clase del cuerpo — por defecto la de los modales con contenido
   // scrollable (Add Game/Edit Game/Change Cover). Los que se salen de ese
   // patrón (Edit Notes sin scroll, Settings con su propio flex-col,
@@ -48,6 +52,7 @@ export const ModalShell = ({
   widthClass,
   maxHClass,
   headerExtra,
+  headerBelow,
   bodyClassName,
   footer,
   children,
@@ -110,6 +115,7 @@ export const ModalShell = ({
               <X size={18} />
             </button>
           </div>
+          {headerBelow && <div className="relative -mt-1 px-5.5 pb-4">{headerBelow}</div>}
         </div>
 
         <div className={bodyClassName ?? DEFAULT_BODY_CLASS}>{children}</div>

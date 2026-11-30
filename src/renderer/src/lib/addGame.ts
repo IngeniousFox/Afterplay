@@ -1,0 +1,44 @@
+// A DÓNDE VA UN JUEGO NUEVO. El alta es una sola («Add game») y lo primero que
+// pregunta, a la vista, es a dónde va: «I have it» → la biblioteca, «I want to
+// play it» → el Plan. Aquí, la respuesta de serie y las palabras de cada sitio.
+
+export type AddDestination = 'library' | 'plan';
+
+/** Las pantallas del Plan (la cola, Upcoming y la página de un planeado). */
+const isPlanScreen = (pathname: string): boolean =>
+  pathname === '/plan' || pathname.startsWith('/plan/');
+
+/**
+ * El destino con el que abre el alta: el que pide quien la abre («Plan a game»,
+ * «Add to Plan», la saga…) o, si no pide ninguno, el de la pantalla: el Plan
+ * en las pantallas del Plan y la biblioteca en el resto. No se recuerda entre
+ * aperturas.
+ */
+export const defaultDestination = (pathname: string, asked?: AddDestination): AddDestination =>
+  asked ?? (isPlanScreen(pathname) ? 'plan' : 'library');
+
+/** La ruta de la página de un juego según dónde vive. */
+export const gamePagePath = (gameId: string, where: AddDestination): string =>
+  where === 'plan' ? `/plan/${gameId}` : `/games/${gameId}`;
+
+/** Las dos respuestas, con su línea, tal como las enseña el alta. */
+export const DESTINATIONS: readonly {
+  value: AddDestination;
+  label: string;
+  detail: string;
+  /** El botón de guardar con este destino. */
+  submit: string;
+}[] = [
+  {
+    value: 'library',
+    label: 'I have it',
+    detail: 'Goes to your library. You own it or you are playing it.',
+    submit: 'Add to library',
+  },
+  {
+    value: 'plan',
+    label: 'I want to play it',
+    detail: 'Goes to your Plan. For someday; it stays out of your library.',
+    submit: 'Add to Plan',
+  },
+];

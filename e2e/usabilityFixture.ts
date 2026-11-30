@@ -68,3 +68,110 @@ export const answerRadar = async (app: ElectronApplication): Promise<void> => {
     ipcMain.handle('radar:dismiss', () => undefined);
   });
 };
+
+/** Lo que devuelve el buscador del catálogo: un juego inventado que nadie tiene. */
+export const CATALOG_TITLE = 'Usability Candidate';
+
+export const answerCatalog = async (app: ElectronApplication): Promise<void> => {
+  await app.evaluate(({ ipcMain }, title) => {
+    ipcMain.removeHandler('igdb:search');
+    ipcMain.handle('igdb:search', () => [
+      {
+        igdbId: 991_050,
+        title,
+        coverUrl: null,
+        releaseYear: 2025,
+        platforms: ['PC (Microsoft Windows)'],
+        genres: ['Adventure'],
+        summary: 'A made-up game for the usability tests.',
+      },
+    ]);
+    ipcMain.removeHandler('igdb:getById');
+    ipcMain.handle('igdb:getById', () => null);
+  }, CATALOG_TITLE);
+};
+
+/**
+ * Apuntar un juego en el Plan, sin red: el alta de verdad pide sus datos a
+ * IGDB y a Steam antes de guardar. Aquí el main apunta lo que el diálogo pidió
+ * (la fuente) y contesta con un planeado ya sembrado, `standIn`, para que la
+ * app siga su camino (cerrar y abrir la página del Plan).
+ */
+export const stubPlanCreation = async (
+  app: ElectronApplication,
+  standIn: string,
+): Promise<void> => {
+  await app.evaluate(({ ipcMain }, title) => {
+    const handlers = (
+      ipcMain as typeof ipcMain & {
+        _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
+      }
+    )._invokeHandlers;
+    const getPlanned = handlers.get('games:getPlanned');
+    if (!getPlanned) throw new Error('Missing games:getPlanned handler.');
+    const asked: unknown[] = [];
+    (globalThis as { usabilityPlanAsked?: unknown[] }).usabilityPlanAsked = asked;
+    ipcMain.removeHandler('games:createPlanned');
+    ipcMain.handle('games:createPlanned', async (event, input: { source: unknown }) => {
+      asked.push(input.source);
+      const planned = (await getPlanned(event)) as { id: string; title: string }[];
+      return planned.find((game) => game.title === title);
+    });
+  }, standIn);
+};
+
+/** Las fuentes que el alta pidió apuntar en el Plan (ver stubPlanCreation). */
+export const planAsked = (app: ElectronApplication): Promise<unknown[]> =>
+  app.evaluate(() => (globalThis as { usabilityPlanAsked?: unknown[] }).usabilityPlanAsked ?? []);
+
+/** El capítulo de la saga que no tienes. */
+export const SAGA_NEXT_TITLE = 'Usability Lantern II';
+
+/**
+ * Pone a un juego de la biblioteca en una saga de dos: él y un capítulo que no
+ * tienes. Envuelve el handler real de la ficha (Electron no da otro acceso)
+ * para añadirle su colección; el resto de la ficha sale de la base de verdad.
+ */
+export const giveSaga = async (app: ElectronApplication, gameId: string): Promise<void> => {
+  await app.evaluate(
+    ({ ipcMain }, { id, next }) => {
+      const handlers = (
+        ipcMain as typeof ipcMain & {
+          _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
+        }
+      )._invokeHandlers;
+      const original = handlers.get('games:getById');
+      if (!original) throw new Error('Missing games:getById handler.');
+      ipcMain.removeHandler('games:getById');
+      ipcMain.handle('games:getById', async (event, ...args) => {
+        const game = await original(event, ...args);
+        if (!game || game.id !== id) return game;
+        return { ...game, igdbId: 991_100, igdbCollections: [{ id: 77, name: 'Usability' }] };
+      });
+      ipcMain.removeHandler('igdb:collectionGames');
+      ipcMain.handle('igdb:collectionGames', () => [
+        {
+          igdbId: 991_100,
+          title: 'Usability Lantern',
+          coverUrl: null,
+          releaseYear: 2024,
+          releaseDate: new Date(2024, 2, 1),
+          releaseDatePrecision: 'day',
+          collectionIds: [77],
+          editions: [],
+        },
+        {
+          igdbId: 991_101,
+          title: next,
+          coverUrl: null,
+          releaseYear: 2026,
+          releaseDate: new Date(2026, 4, 1),
+          releaseDatePrecision: 'day',
+          collectionIds: [77],
+          editions: [],
+        },
+      ]);
+    },
+    { id: gameId, next: SAGA_NEXT_TITLE },
+  );
+};

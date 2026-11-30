@@ -5,7 +5,13 @@ import { test, type Page } from '@playwright/test';
 import { giveCovers } from '../covers';
 import { gameIdOf, launchAfterplay, type LaunchedApp } from '../fixtures';
 import { OLD_TALK_TITLE, talkOptions } from '../talkFixture';
-import { answerRadar, USABILITY_SEED } from '../usabilityFixture';
+import {
+  answerCatalog,
+  answerRadar,
+  CATALOG_TITLE,
+  RADAR_TITLE,
+  USABILITY_SEED,
+} from '../usabilityFixture';
 
 // CAPTURAS DEL REPASO DE USABILIDAD. No es un test: recorre, a 1920 × 1080 y
 // a 1366 × 768, lo que cambió en cada parte, sobre la biblioteca inventada de
@@ -61,6 +67,7 @@ const openLibrary = async (): Promise<LaunchedApp> => {
     USABILITY_SEED.map((game) => game.title),
   );
   await answerRadar(launched.app);
+  await answerCatalog(launched.app);
   return launched;
 };
 
@@ -125,6 +132,49 @@ test('Usability: captures', async () => {
         await shotTalk('a-talk-list', 1_400);
       } finally {
         await close(talk);
+      }
+    }
+
+    if (part('b')) {
+      const launched = await openLibrary();
+      const { window } = launched;
+      const shot = shotOf(window, size.name);
+      const dialog = window.getByRole('dialog');
+      const choose = async (label: RegExp): Promise<void> => {
+        await dialog.getByRole('radio', { name: label }).click();
+      };
+      try {
+        await resize(launched, size.width, size.height);
+        // From the top bar, on Home: "I have it" is marked, before typing anything.
+        await window.getByRole('button', { name: 'Add game' }).first().click();
+        await dialog.getByRole('radiogroup', { name: 'Where does it go?' }).waitFor();
+        await shot('b-add-from-topbar');
+        await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
+        await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).waitFor();
+        await shot('b-add-search-results');
+        await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
+        await dialog.getByRole('button', { name: 'Add to library' }).waitFor();
+        await shot('b-add-chosen-library', 1_000);
+        await choose(/^I want to play it/);
+        await dialog.getByRole('button', { name: 'Add to Plan' }).waitFor();
+        await shot('b-add-chosen-plan', 1_000);
+        await window.keyboard.press('Escape');
+
+        // From the Plan: "Plan a game" opens the same dialog on "I want to play it".
+        await go(window, '/plan');
+        await window.getByRole('button', { name: 'Plan a game' }).click();
+        await dialog.getByRole('radiogroup', { name: 'Where does it go?' }).waitFor();
+        await shot('b-add-from-plan');
+        await window.keyboard.press('Escape');
+
+        // From the radar: the game already chosen, both answers in sight.
+        await window.getByRole('button', { name: /On the horizon/ }).click();
+        await window.getByRole('button', { name: RADAR_TITLE, exact: true }).click();
+        await dialog.getByRole('button', { name: 'Add to Plan' }).waitFor();
+        await shot('b-add-from-radar', 1_000);
+        await window.keyboard.press('Escape');
+      } finally {
+        await close(launched);
       }
     }
   }

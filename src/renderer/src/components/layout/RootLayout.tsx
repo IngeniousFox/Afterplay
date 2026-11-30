@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { GameId } from '../../../../shared/entityIds';
 import { useCredentials } from '../../hooks/settings';
+import { defaultDestination, gamePagePath, type AddDestination } from '../../lib/addGame';
 import { recordNavigation, type Trail, type TrailLocation } from '../../lib/backLink';
 import { useMemoryArrivalToast } from '../../hooks/useMemoryArrivalToast';
 import { useSessionClosedToast } from '../../hooks/useSessionClosedToast';
@@ -83,7 +84,11 @@ export const RootLayout = (): React.JSX.Element => {
   // Un solo listener de ratón para inclinar TODAS las portadas (fx/TiltCover).
   const tiltRegion = useTiltRegion();
 
-  const [addGameOpen, setAddGameOpen] = useState(false);
+  // El alta abierta, con su destino de serie (null: cerrada).
+  const [addGame, setAddGame] = useState<{ mode: AddDestination } | null>(null);
+  const addGameOpen = addGame !== null;
+  const openAddGame = (options?: { mode?: AddDestination }): void =>
+    setAddGame({ mode: defaultDestination(pathname, options?.mode) });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [Palette, setPalette] = useState<PaletteComponent | null>(null);
   useEffect(() => {
@@ -158,15 +163,15 @@ export const RootLayout = (): React.JSX.Element => {
 
   const shell: ShellActions = {
     openSettings,
-    openAddGame: () => setAddGameOpen(true),
+    openAddGame,
     openPalette: () => setPaletteOpen(true),
     library,
     cameFrom: trail.trail.get(location.key) ?? null,
     updateLibrary: (patch) => setLibrary((current) => ({ ...current, ...patch })),
   };
 
-  const openGame = (id: GameId): void => {
-    navigate(`/games/${id}`);
+  const openGame = (id: GameId, where: AddDestination = 'library'): void => {
+    navigate(gamePagePath(id, where));
   };
 
   return (
@@ -175,7 +180,7 @@ export const RootLayout = (): React.JSX.Element => {
         <TopBar
           onOpenSyncSettings={() => openSettings({ section: 'sync' })}
           onOpenPalette={() => setPaletteOpen(true)}
-          onAddGame={() => setAddGameOpen(true)}
+          onAddGame={() => openAddGame()}
         />
         <main ref={tiltRegion} className="relative min-h-0 flex-1">
           <CrtReveal variant="screen" replayKey={screenKey} className="h-full">
@@ -188,11 +193,14 @@ export const RootLayout = (): React.JSX.Element => {
       {/* onCreated: el juego recién añadido queda abierto en su ficha. Y uno
           que ya tenías y buscaste sin acordarte te lleva a la suya en vez de
           dejarte darlo de alta dos veces. */}
-      {addGameOpen && (
+      {addGame && (
         <Suspense fallback={null}>
           <AddGameModal
             open
-            onOpenChange={setAddGameOpen}
+            mode={addGame.mode}
+            onOpenChange={(next) => {
+              if (!next) setAddGame(null);
+            }}
             onCreated={openGame}
             onOpenExisting={openGame}
           />
@@ -204,7 +212,7 @@ export const RootLayout = (): React.JSX.Element => {
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
           initialQuery={typeAhead}
-          onAddGame={() => setAddGameOpen(true)}
+          onAddGame={() => openAddGame()}
         />
       )}
     </ShellContext.Provider>

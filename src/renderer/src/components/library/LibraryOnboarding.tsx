@@ -85,7 +85,7 @@ export const LibraryOnboarding = (): React.JSX.Element => {
       action: (
         <button
           type="button"
-          onClick={shell.openAddGame}
+          onClick={() => shell.openAddGame()}
           className={cn(secondaryButtonClass, buttonSize.md)}
         >
           <Plus aria-hidden size={15} />

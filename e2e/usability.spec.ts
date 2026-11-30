@@ -1,6 +1,16 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, gameIdOf, goTo, launchAfterplay, test, type Route } from './fixtures';
-import { answerRadar, USABILITY_SEED as SEED } from './usabilityFixture';
+import {
+  answerCatalog,
+  answerRadar,
+  CATALOG_TITLE,
+  giveSaga,
+  planAsked,
+  RADAR_TITLE,
+  SAGA_NEXT_TITLE,
+  stubPlanCreation,
+  USABILITY_SEED as SEED,
+} from './usabilityFixture';
 
 // EL REPASO DE USABILIDAD (primera tanda).
 //
@@ -8,9 +18,14 @@ import { answerRadar, USABILITY_SEED as SEED } from './usabilityFixture';
 //  - A. Nada que exista solo al pasar el ratón: las acciones de las filas del
 //    Plan, de Up next y del radar están a la vista con el ratón fuera. La
 //    página de un juego dice a dónde vuelve y vuelve por el historial.
+//  - B. Una sola puerta para añadir: el alta pregunta a la vista a dónde va
+//    el juego, con el destino de serie de cada sitio; se apunta un juego en el
+//    Plan sin pasar por la pantalla del Plan; cambiar de destino no pierde el
+//    juego elegido; el radar y la saga abren la misma alta.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: la app entera es real; la biblioteca es
-// inventada (títulos de mentira) y el radar se contesta desde el main.
+// inventada (títulos de mentira); el radar, el catálogo y la saga se
+// contestan desde el main.
 
 const hash = (page: Page): Promise<string> => page.evaluate(() => globalThis.location.hash);
 
@@ -83,6 +98,131 @@ test.describe('A. Direct fixes', () => {
       await goTo(window, `/plan/${harbourId}` as Route);
       await window.getByRole('button', { name: 'Back to Plan' }).click();
       await expect.poll(() => hash(window)).toBe('#/plan');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
+const destination = (page: Page): Locator =>
+  page.getByRole('dialog').getByRole('radiogroup', { name: 'Where does it go?' });
+const expectDestination = async (page: Page, label: string): Promise<void> => {
+  await expect(
+    destination(page).getByRole('radio', { name: new RegExp(`^${label}`) }),
+  ).toHaveAttribute('aria-checked', 'true');
+};
+
+test.describe('B. One door for adding a game', () => {
+  test('plan a game from the top bar without visiting the Plan', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await stubPlanCreation(app, 'Usability Orchard');
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      const dialog = window.getByRole('dialog');
+      // The question is in sight before typing anything; outside the Plan, "I have it".
+      await expectDestination(window, 'I have it');
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      await expectDestination(window, 'I want to play it');
+      // Scanning the disk is for games you have.
+      await expect(dialog.getByRole('button', { name: 'Scan your folders' })).toHaveCount(0);
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
+      await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
+      await dialog.getByRole('button', { name: 'Add to Plan' }).click();
+      await expect(dialog).toHaveCount(0);
+      const orchard = gameIdOf(sandbox, 'Usability Orchard');
+      await expect.poll(() => hash(window)).toBe(`#/plan/${orchard}`);
+      expect(await planAsked(app)).toEqual([{ igdbId: 991_050 }]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('the destination changes with a game already chosen, and follows the screen', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      const dialog = window.getByRole('dialog');
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
+      await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
+      await expect(dialog.getByRole('button', { name: 'Add to library' })).toBeVisible();
+      await expect(dialog.getByText('Your playthrough')).toBeVisible();
+
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      await expect(dialog.getByRole('button', { name: 'Add to Plan' })).toBeVisible();
+      await expect(dialog.getByText('Your playthrough')).toHaveCount(0);
+      // The game is still the chosen one.
+      await expect(dialog.getByText(CATALOG_TITLE, { exact: true })).toBeVisible();
+
+      // Arrow keys move the choice, like any radio group.
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .press('ArrowLeft');
+      await expectDestination(window, 'I have it');
+      await expect(dialog.getByRole('button', { name: 'Add to library' })).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+
+      // On the Plan screens the same button opens on "I want to play it", and so does "Plan a game".
+      await goTo(window, '/plan');
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      await expectDestination(window, 'I want to play it');
+      await window.keyboard.press('Escape');
+      await window.getByRole('button', { name: 'Plan a game' }).click();
+      await expectDestination(window, 'I want to play it');
+      await window.keyboard.press('Escape');
+      // Not remembered between openings.
+      await goTo(window, '/home');
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      await expectDestination(window, 'I have it');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('the radar and the saga open the same dialog with the game chosen', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerRadar(app);
+      await answerCatalog(app);
+      await goTo(window, '/plan');
+      await window.getByRole('button', { name: /On the horizon/ }).click();
+      await window.getByRole('button', { name: RADAR_TITLE, exact: true }).click();
+      const dialog = window.getByRole('dialog');
+      await expectDestination(window, 'I want to play it');
+      await expect(dialog.getByText(RADAR_TITLE, { exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Add to Plan' })).toBeVisible();
+      await destination(window)
+        .getByRole('radio', { name: /^I have it/ })
+        .click();
+      await expect(dialog.getByRole('button', { name: 'Add to library' })).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+
+      const lanternId = gameIdOf(sandbox, 'Usability Lantern');
+      await giveSaga(app, lanternId);
+      await stubPlanCreation(app, 'Usability Harbour');
+      await goTo(window, `/games/${lanternId}` as Route);
+      await window
+        .getByRole('button', { name: new RegExp(SAGA_NEXT_TITLE) })
+        .first()
+        .click();
+      await expectDestination(window, 'I want to play it');
+      await expect(dialog.getByText(SAGA_NEXT_TITLE, { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Add to Plan' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => hash(window))
+        .toBe(`#/plan/${gameIdOf(sandbox, 'Usability Harbour')}`);
+      expect(await planAsked(app)).toEqual([{ igdbId: 991_101 }]);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();
