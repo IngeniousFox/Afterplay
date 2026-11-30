@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type Page } from '@playwright/test';
 import { giveCovers } from '../covers';
-import { gameIdOf, launchAfterplay, type LaunchedApp } from '../fixtures';
+import { gameIdOf, launchAfterplay, offlineCatalog, type LaunchedApp } from '../fixtures';
 import { OLD_TALK_TITLE, talkOptions } from '../talkFixture';
 import {
   answerCatalog,
@@ -193,6 +193,9 @@ test('Usability: captures', async () => {
         await window.waitForTimeout(300);
       };
       try {
+        // El catálogo de mentira de openLibrary contesta lo mismo a todo: aquí,
+        // donde solo se mira la paleta, contesta vacío (y sin red).
+        await offlineCatalog(launched.app);
         await resize(launched, size.width, size.height);
         await go(window, '/home');
         await window.keyboard.press('Control+k');

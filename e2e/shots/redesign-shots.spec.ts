@@ -15,7 +15,7 @@ import {
   seedSession,
   seedUnlock,
 } from '../../src/main/db/v2/queries/common/__tests__/fixtures';
-import { gameIdOf, goTo, launchAfterplay, type Route } from '../fixtures';
+import { gameIdOf, goTo, launchAfterplay, offlineCatalog, type Route } from '../fixtures';
 import { createSandbox, type SeedGame } from '../sandbox';
 
 // CAPTURAS DEL REDISEÑO 2.0 (antes/después).
@@ -195,7 +195,9 @@ test('capturas de escritorio', async () => {
       await window.keyboard.press('Escape');
     }
 
-    // La paleta de Ctrl K, con resultados y sin ellos.
+    // La paleta de Ctrl K, con resultados y sin ellos. Escribir también
+    // pregunta al catálogo: aquí contesta vacío, sin red.
+    await offlineCatalog(app);
     await goTo(window, '/home');
     await window.keyboard.press('Control+k');
     await shot('palette');

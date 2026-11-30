@@ -314,6 +314,9 @@ test.describe('C. Ctrl K finds everything', () => {
 const catalogGroup = (palette: Locator): Locator =>
   palette.getByRole('group', { name: 'Not in Afterplay yet' });
 
+const ownedGroup = (palette: Locator): Locator =>
+  palette.getByRole('group', { name: 'Already in Afterplay' });
+
 const plannedTitles = (page: Page): Promise<string[]> =>
   page.evaluate(async () => (await globalThis.api.games.getPlanned()).map((game) => game.title));
 
@@ -434,13 +437,20 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
           .getByRole('option', { name: /Usability Harbour/ }),
       ).toBeVisible();
 
-      // Found by another name: it joins Games as yours, with its status.
-      await input.fill('keeper');
-      const games = palette.getByRole('group', { name: 'Games' });
-      await expect(games.getByRole('option', { name: /Usability Harbour/ })).toContainText(
+      // Found by another name: in its own group, as yours, with its status;
+      // Games does not change when the catalog answers.
+      await input.fill('harbour keeper');
+      const mine = ownedGroup(palette);
+      await expect(mine.getByRole('option', { name: /Usability Harbour/ })).toContainText(
         'On your Plan',
       );
-      await expect(catalogGroup(palette)).toHaveCount(0);
+      await expect(palette.getByRole('group', { name: 'Games' })).toHaveCount(0);
+      await expect(palette.getByRole('option', { name: /The Harbour Keeper/ })).toHaveCount(0);
+      // No ask row here: yours goes before the new ones, and Enter opens its page.
+      const groups = palette.getByRole('listbox').getByRole('group');
+      await expect(groups).toHaveCount(2);
+      await expect(groups.nth(0)).toHaveAccessibleName('Already in Afterplay');
+      await expect(groups.nth(1)).toHaveAccessibleName('Not in Afterplay yet');
       await input.press('Enter');
       await expect
         .poll(() => hash(window))
@@ -464,6 +474,24 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
         catalogGroup(palette).getByRole('option', { name: 'Beatbox Parade' }),
       ).toBeVisible();
       await expect(palette.getByRole('option').first()).toHaveAccessibleName(/Ask your library/);
+      await input.press('Enter');
+      await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
+      await window.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+
+      // A phrase whose catalog answer is a game you have, by another name: it
+      // shows right under the ask row, and Enter still asks.
+      palette = await openPalette(window);
+      input = palette.getByRole('combobox');
+      await input.fill('games like the keeper');
+      await expect(
+        ownedGroup(palette).getByRole('option', { name: /Usability Harbour/ }),
+      ).toBeVisible();
+      await expect(palette.getByRole('group', { name: 'Games' })).toHaveCount(0);
+      const rows = palette.getByRole('option');
+      await expect(rows.first()).toHaveAccessibleName(/Ask your library/);
+      await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+      await expect(rows.nth(1)).toContainText('Usability Harbour');
       await input.press('Enter');
       await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
       await window.keyboard.press('Escape');

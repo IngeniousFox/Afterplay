@@ -13,6 +13,7 @@ import {
   activeIndexFor,
   CATALOG_LIMIT,
   catalogBeforeAsk,
+  paletteTailOrder,
   shouldSearchCatalog,
   splitCatalog,
 } from '../paletteCatalog';
@@ -135,6 +136,16 @@ describe('catalogBeforeAsk', () => {
       catalogBeforeAsk({ firstFreshTitle: null, text: 'lantern', scoped: false }),
       false,
     );
+  });
+});
+
+describe('paletteTailOrder', () => {
+  it('a title: the new games, then yours, then asking', () => {
+    assert.deepEqual(paletteTailOrder(true), ['fresh', 'owned', 'ask']);
+  });
+
+  it('a phrase: asking first, then yours, then the new games', () => {
+    assert.deepEqual(paletteTailOrder(false), ['ask', 'owned', 'fresh']);
   });
 });
 

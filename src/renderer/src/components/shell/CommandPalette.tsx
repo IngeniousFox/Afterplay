@@ -46,9 +46,11 @@ import { formatHours } from '../../lib/format';
 import {
   activeIndexFor,
   catalogBeforeAsk,
+  paletteTailOrder,
   shouldSearchCatalog,
   splitCatalog,
   type PaletteSelection,
+  type PaletteTailGroup,
 } from '../../lib/paletteCatalog';
 import {
   paletteCommands,
@@ -101,7 +103,8 @@ import { useShell } from './shellContext';
 // «Not in Afterplay yet» (lib/paletteCatalog.ts): con 3 letras o más y las
 // claves de IGDB, cuando dejas de escribir, la paleta pregunta al catálogo (el
 // mismo buscador que «Add game», con su espera y su caché) y añade al final
-// los juegos que todavía no tienes. Enter abre el alta con ese juego elegido;
+// los juegos que todavía no tienes (y, en «Already in Afterplay», los tuyos
+// que encontró por otro nombre: «Games» no cambia al contestar). Enter abre el alta con ese juego elegido;
 // Ctrl+Enter o su botón lo apunta en el Plan directamente (el armazón lo hace,
 // con su Undo). La fila activa es la primera mientras no la muevas; movida, se
 // sigue por su clave, así que lo que llega tarde no cambia lo que hará Enter.
@@ -297,6 +300,7 @@ const PaletteBody = ({
   const sections: Section[] = [];
   let showAsk = false;
   let catalogSection: Section | null = null;
+  let ownedSection: Section | null = null;
   let catalogFirst = false;
   if (askResults) {
     const library = askResults.library.slice(0, ASK_GROUP_LIMIT);
@@ -349,8 +353,13 @@ const PaletteBody = ({
           owned,
           shownIds: new Set(listed.map((item) => item.key)),
         });
-        // Tuyos que el catálogo encontró por otro nombre: al final de «Games».
-        listed.push(...split.promoted.map((entry) => entry.item));
+        // Tuyos que el catálogo encontró por otro nombre: su propio grupo.
+        // «Games» no cambia nunca al contestar la red.
+        ownedSection = {
+          id: 'owned',
+          label: 'Already in Afterplay',
+          items: split.promoted.map((entry) => entry.item),
+        };
         catalogSection = {
           id: 'catalog',
           label: 'Not in Afterplay yet',
@@ -380,14 +389,16 @@ const PaletteBody = ({
   }
   // La fila de preguntar va tras los grupos de siempre: Enter sigue abriendo
   // lo primero que casa, y Tab pregunta desde cualquier sitio. Sin nada más,
-  // es la única. El catálogo va antes que ella si lo escrito era un título
-  // (catalogBeforeAsk) y después si parece una frase.
-  const askSection: Section | null = showAsk
-    ? { id: 'ask', label: null, items: [{ kind: 'ask', key: 'ask' }] }
-    : null;
-  for (const section of catalogFirst
-    ? [catalogSection, askSection]
-    : [askSection, catalogSection]) {
+  // es la única. Lo que trae el catálogo va en la cola con ella, en el orden de
+  // paletteTailOrder: lo nuevo antes si lo escrito era un título, después si
+  // parece una frase; lo tuyo encontrado por otro nombre, siempre en medio.
+  const tail: Record<PaletteTailGroup, Section | null> = {
+    ask: showAsk ? { id: 'ask', label: null, items: [{ kind: 'ask', key: 'ask' }] } : null,
+    owned: ownedSection,
+    fresh: catalogSection,
+  };
+  for (const id of paletteTailOrder(catalogFirst)) {
+    const section = tail[id];
     if (section) sections.push(section);
   }
   const visibleSections = sections.filter((section) => section.items.length > 0);
@@ -626,7 +637,8 @@ const PaletteBody = ({
                 className={cn(
                   '[&+&]:mt-1',
                   // Lo que llega tarde entra con un fundido corto, sin moverse.
-                  section.id === 'catalog' && 'motion-safe:animate-fade-in',
+                  (section.id === 'catalog' || section.id === 'owned') &&
+                    'motion-safe:animate-fade-in',
                 )}
               >
                 {section.label && (

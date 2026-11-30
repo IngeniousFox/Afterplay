@@ -11,7 +11,8 @@ import {
 } from '../usabilityFixture';
 
 // CAPTURAS DE CTRL K CON EL CATÁLOGO («Not in Afterplay yet»). No es un test:
-// tus juegos y el catálogo; solo el catálogo (con «See all»); buscando; el
+// tus juegos y el catálogo; solo el catálogo (con «See all»); lo tuyo por otro
+// nombre («Already in Afterplay») junto a lo nuevo; buscando; el
 // vacío sin claves de IGDB; el aviso tras «Add to Plan» directo; y una a
 // 1280. Biblioteca inventada y catálogo sin red (e2e/usabilityFixture.ts).
 // Guarda los PNG FUERA del repo:
@@ -77,6 +78,13 @@ test('palette with the catalog', async () => {
     await typeInPalette(window, 'quillmoor');
     await catalogShown(window);
     await shot(window, 'solo-catalogo-1680');
+    await window.keyboard.press('Escape');
+
+    // Yours by another name and new ones, the two late groups together.
+    await typeInPalette(window, 'harbour keeper');
+    await catalogShown(window);
+    await window.getByRole('group', { name: 'Already in Afterplay' }).waitFor();
+    await shot(window, 'ya-tuyo-1680');
     await window.keyboard.press('Escape');
 
     await stubPlanCreation(app, 'Usability Orchard');

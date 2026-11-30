@@ -4,8 +4,8 @@ import { normalizeForSearch } from './search';
 // Afterplay. La paleta busca lo suyo al instante (tus juegos, sitios y
 // acciones) y, cuando dejas de escribir, añade al final lo que el catálogo
 // (IGDB, el mismo buscador que «Add game») encuentra y tú no tienes. Aquí las
-// reglas, puras: cuándo se pregunta, qué filas salen, cuáles pasan a «Games»,
-// dónde va el grupo respecto a «Ask your library» y qué fila es la activa.
+// reglas, puras: cuándo se pregunta, qué filas salen, cuáles son tuyos («Already
+// in Afterplay»; «Games» no cambia nunca al contestar la red), dónde van respecto a «Ask your library» y qué fila es la activa.
 
 /** Cuántos juegos nuevos enseña el grupo; con más, una fila «See all results». */
 export const CATALOG_LIMIT = 5;
@@ -33,14 +33,14 @@ export type CatalogSplit<Result, Owned> = {
   fresh: Result[];
   /** Hay más que no tienes de los que se enseñan. */
   more: boolean;
-  /** Tuyos que el catálogo encontró y la lista de arriba no enseña: van al final de «Games». */
+  /** Tuyos que el catálogo encontró y la lista de arriba no enseña: «Already in Afterplay». */
   promoted: Owned[];
 };
 
 /**
  * Reparte lo que contesta el catálogo. Lo que ya tienes se cruza por igdbId:
  * si ya está arriba se quita; si no (el catálogo lo encontró por otro nombre),
- * pasa a «Games» como una fila tuya. `owned` lleva `null` para lo que tienes
+ * sale en su propio grupo, «Already in Afterplay», como una fila tuya. `owned` lleva `null` para lo que tienes
  * pero aquí no se ofrece (los planeados en Stats y Sessions): se quita y ya.
  */
 export const splitCatalog = <Result extends { igdbId: number }, Owned extends { id: string }>({
@@ -93,6 +93,19 @@ export const catalogBeforeAsk = ({
   const asked = normalizeForSearch(text);
   return asked !== '' && normalizeForSearch(firstFreshTitle).includes(asked);
 };
+
+export type PaletteTailGroup = 'fresh' | 'owned' | 'ask';
+
+/**
+ * La cola de la lista, tras los grupos de siempre (que no cambian nunca al
+ * contestar el catálogo): «Not in Afterplay yet» (fresh), «Already in
+ * Afterplay» (owned: tuyos que el catálogo encontró por otro nombre) y la fila
+ * de preguntar. Si lo escrito era un título (catalogBeforeAsk), el catálogo va
+ * primero y preguntar al final; si no, preguntar primero y lo nuevo al final.
+ * Lo tuyo va siempre en medio: a la vista justo debajo de lo que toma Enter.
+ */
+export const paletteTailOrder = (catalogFirst: boolean): PaletteTailGroup[] =>
+  catalogFirst ? ['fresh', 'owned', 'ask'] : ['ask', 'owned', 'fresh'];
 
 /** La fila que la persona eligió a mano (flechas o ratón); null mientras no la mueva. */
 export type PaletteSelection = { key: string; index: number } | null;
