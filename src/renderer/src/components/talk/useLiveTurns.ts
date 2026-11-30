@@ -5,6 +5,7 @@ import type {
   TalkEvent,
   TalkOutsideGame,
   TalkRefAction,
+  TalkShownGame,
   TalkToolGame,
 } from '../../../../shared/companion';
 import { useTalkEvents } from '../../hooks/talk';
@@ -20,7 +21,13 @@ export type LiveRef = { kind: 'note' | 'call'; id: string; action: TalkRefAction
 export type LiveTurn = {
   turnId: string;
   text: string;
-  tools: { summary: string; ok: boolean; games?: TalkToolGame[]; outside?: TalkOutsideGame }[];
+  tools: {
+    summary: string;
+    ok: boolean;
+    games?: TalkToolGame[];
+    outside?: TalkOutsideGame;
+    shown?: TalkShownGame[];
+  }[];
   refs: LiveRef[];
   /** El motor del turno (lo dice `started`). */
   engine: TalkEngine | null;
@@ -90,6 +97,7 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
             ok: event.ok,
             ...(event.games ? { games: event.games } : {}),
             ...(event.outside ? { outside: event.outside } : {}),
+            ...(event.shown ? { shown: event.shown } : {}),
           },
         ],
       };

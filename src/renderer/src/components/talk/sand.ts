@@ -1,8 +1,10 @@
-import type {
-  TalkMessageView,
-  TalkOutsideGame,
-  TalkToolGame,
-  TalkToolSource,
+import {
+  foldGameTitle,
+  type TalkMessageView,
+  type TalkOutsideGame,
+  type TalkShownGame,
+  type TalkToolGame,
+  type TalkToolSource,
 } from '../../../../shared/companion';
 import type { LiveRef } from './useLiveTurns';
 
@@ -14,7 +16,11 @@ import type { LiveRef } from './useLiveTurns';
 
 /** Lo que llega de la respuesta en vivo (lo mismo que se guardará). */
 export type SandLive = {
-  tools: readonly { games?: readonly TalkToolGame[]; outside?: TalkOutsideGame }[];
+  tools: readonly {
+    games?: readonly TalkToolGame[];
+    outside?: TalkOutsideGame;
+    shown?: readonly TalkShownGame[];
+  }[];
   refs: readonly LiveRef[];
 };
 
@@ -24,6 +30,7 @@ type Reply = {
   tools: readonly {
     games?: readonly TalkToolGame[];
     outside?: TalkOutsideGame;
+    shown?: readonly TalkShownGame[];
     sources?: readonly TalkToolSource[];
     ref?: LiveRef;
   }[];
@@ -65,18 +72,69 @@ export function sandGames(
   return out;
 }
 
-/** El juego de fuera del que trata la charla: el último que nombró (o null). */
-export function sandOutside(
+/** Un juego de fuera de Afterplay que trajo la charla. */
+export type OutsideGame = {
+  /** Estable: `igdb:<n>` si se conoce; si no, el título plegado. */
+  key: string;
+  title: string;
+  igdbId: number | null;
+  year: number | null;
+  genres: string[];
+  coverUrl: string | null;
+};
+
+/** El id de catálogo de un `igdb:<n>`, o null. */
+export const igdbIdOf = (externalId: string | null): number | null => {
+  const match = externalId ? /^igdb:([1-9][0-9]*)$/.exec(externalId) : null;
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * TODOS los juegos de fuera que ha traído la charla, lo más nuevo primero y sin
+ * repetir: los que puso delante `show_games` y, de las charlas de antes, el
+ * que nombró `name_game` (`outside`, solo el título). Se leen los dos formatos.
+ */
+export function sandOutsideGames(
   messages: readonly TalkMessageView[],
   live: SandLive | null,
-): string | null {
+): OutsideGame[] {
+  const out: OutsideGame[] = [];
+  const seen = new Set<string>();
+  const add = (game: OutsideGame): void => {
+    const folded = `title:${foldGameTitle(game.title)}`;
+    if (seen.has(game.key) || seen.has(folded)) return;
+    seen.add(game.key);
+    seen.add(folded);
+    out.push(game);
+  };
   for (const reply of repliesNewestFirst(messages, live)) {
     for (const tool of [...reply.tools].reverse()) {
+      for (const shown of tool.shown ?? []) {
+        if (shown.where !== 'outside') continue;
+        const igdbId = igdbIdOf(shown.externalId);
+        add({
+          key: igdbId === null ? `title:${foldGameTitle(shown.title)}` : `igdb:${igdbId}`,
+          title: shown.title,
+          igdbId,
+          year: shown.year,
+          genres: shown.genres,
+          coverUrl: shown.coverUrl,
+        });
+      }
       const title = tool.outside?.title.trim();
-      if (title) return title;
+      if (title) {
+        add({
+          key: `title:${foldGameTitle(title)}`,
+          title,
+          igdbId: null,
+          year: null,
+          genres: [],
+          coverUrl: null,
+        });
+      }
     }
   }
-  return null;
+  return out;
 }
 
 export type SandPage = {

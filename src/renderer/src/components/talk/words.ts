@@ -156,6 +156,7 @@ const PRESENT: Record<string, string> = {
   Recorded: 'Recording',
   Marked: 'Marking',
   Noted: 'Noting',
+  Showed: 'Showing',
   Used: 'Using',
 };
 

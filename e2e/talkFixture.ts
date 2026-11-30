@@ -270,17 +270,82 @@ export const WEB_TURN = [
 /** El juego de fuera del que trata una charla: no está ni en la biblioteca ni en el Plan. */
 export const OUTSIDE_TITLE = 'Invented Meridian';
 
+/** Las portadas de mentira del catálogo de e2e (dominio .invalid: nunca se descargan). */
+export const catalogCoverUrl = (igdbId: number): string =>
+  `https://images.example.invalid/e2e/catalog/${igdbId}.jpg`;
+
+/**
+ * El catálogo de mentira de los e2e (`talk-catalog-e2e.json`): lo que ven
+ * `search_catalog`, `catalog_game`, `show_games` y la ficha corta, sin red.
+ * Juegos inventados; Invented Lowtide no tiene portada.
+ */
+export const E2E_CATALOG = [
+  {
+    igdbId: 9001,
+    title: OUTSIDE_TITLE,
+    year: 2025,
+    genres: ['Adventure', 'Puzzle'],
+    platforms: ['PC (Microsoft Windows)'],
+    summary:
+      'A lighthouse keeper maps a coast that redraws itself every night. Short chapters, each ending at the shore.',
+    coverUrl: catalogCoverUrl(9001),
+    release: { date: '2025-03-14T00:00:00.000Z', precision: 'day' },
+    series: [{ id: 501, name: 'Invented Tides' }],
+    similar: [{ igdbId: 9002, title: 'Invented Quayside', year: 2023 }],
+    developer: 'Invented Harbour Works',
+    publisher: null,
+    criticScore: 82,
+    userScore: 77,
+    timeToBeat: { main: 18.5, mainPlusExtras: 26, completionist: 41 },
+  },
+  {
+    igdbId: 9002,
+    title: 'Invented Quayside',
+    year: 2023,
+    genres: ['Adventure'],
+    platforms: ['PC (Microsoft Windows)', 'Nintendo Switch'],
+    summary: 'A small harbour town and the letters that arrive there.',
+    coverUrl: catalogCoverUrl(9002),
+    release: { date: '2023-06-01T00:00:00.000Z', precision: 'day' },
+    series: [],
+    similar: [],
+    developer: 'Invented Studio',
+    publisher: null,
+    criticScore: 79,
+    userScore: null,
+    timeToBeat: { main: 9, mainPlusExtras: null, completionist: null },
+  },
+  {
+    igdbId: 9003,
+    title: 'Invented Lowtide',
+    year: 2024,
+    genres: ['Puzzle'],
+    platforms: ['PC (Microsoft Windows)'],
+    summary: 'Pools left by the tide, one puzzle each.',
+    coverUrl: null,
+    release: null,
+    series: [],
+    similar: [],
+    developer: null,
+    publisher: null,
+    criticScore: null,
+    userScore: null,
+    timeToBeat: null,
+  },
+];
+
 /**
  * Una charla sobre un juego que el jugador no tiene, en tres turnos: lo busca
- * en Afterplay y no está, lo nombra (`name_game`), lee páginas inventadas en
- * dominios de ejemplo (una se repite entre turnos), deja una nota y un
- * pronóstico y, la tercera vez, solo habla. Lo de «On the sand».
+ * en Afterplay y en el catálogo, lo pone delante (`show_games`), lee páginas
+ * inventadas en dominios de ejemplo (una se repite entre turnos), deja una nota
+ * y un pronóstico y pone delante cuatro juegos (uno suyo, uno del Plan y dos de
+ * fuera, uno sin portada); la tercera vez solo habla. Lo de «On the sand».
  */
 export const OUTSIDE_TURNS = [
   [
     { model: 'claude-opus-5-5' },
     { tool: 'search_library', input: { query: 'meridian' } },
-    { tool: 'name_game', input: { title: OUTSIDE_TITLE } },
+    { tool: 'search_catalog', input: { query: 'meridian' } },
     {
       webSearch: 'Invented Meridian how long to beat',
       results: [
@@ -294,6 +359,17 @@ export const OUTSIDE_TURNS = [
         },
         { title: 'pressroom.example', url: 'https://pressroom.example/meridian/launch-notes' },
       ],
+    },
+    {
+      tool: 'show_games',
+      input: {
+        games: [
+          {
+            game: 'igdb:9001',
+            why: 'Short chapters that end at a good place, like the ones you finish.',
+          },
+        ],
+      },
     },
     {
       text: 'It is not in your library or your Plan. The guides put the story at about 20 hours, and the reviews say the second half is slower. Your short-evening habit fits its chapters well.',
@@ -337,6 +413,20 @@ export const OUTSIDE_TURNS = [
       },
     },
     {
+      tool: 'show_games',
+      input: {
+        games: [
+          {
+            game: '{{game:Invented Kiln}}',
+            why: 'You finished it in four evenings: the same rhythm.',
+          },
+          { game: '{{game:Invented Harbor}}', why: 'Already first in your Plan, and shorter.' },
+          { game: 'igdb:9002', why: 'Same studio feel, and about 9 hours.' },
+          { game: 'igdb:9003', why: 'One puzzle per evening, if you want something lighter.' },
+        ],
+      },
+    },
+    {
       text: 'Two expansions, both out. Like Invented Kiln, it ends each chapter at a good stopping place. I noted that you usually take a little longer than the main story says.',
       chunk: 20,
       every: 15,
@@ -346,10 +436,12 @@ export const OUTSIDE_TURNS = [
 ];
 
 /**
- * Una charla de antes (sembrada): nombró como «de fuera» un juego que luego se
- * añadió al Plan (Invented Harbor, con otras mayúsculas). Su caja ya no se
- * ofrece: es una fila más.
+ * Una charla de antes de `show_games` (sembrada, con `name_game`): nombró como
+ * «de fuera» un juego que luego se añadió al Plan (Invented Harbor, con otras
+ * mayúsculas), que ya es una fila más, y uno que sigue sin estar (sin id de
+ * catálogo: «Add to Plan» lo busca por su título).
  */
+export const OLD_OUTSIDE_TITLE = 'Invented Driftwood';
 export const OLD_TALK_TITLE = 'Is Invented Harbor any good?';
 
 /**
@@ -503,11 +595,17 @@ export const talkOptions = (options: {
   sky?: boolean;
   /** Una charla de antes que nombró como «de fuera» un juego que ya está en el Plan. */
   oldTalk?: boolean;
+  /** El catálogo de mentira; `unavailable`, como sin claves. Por defecto, E2E_CATALOG. */
+  catalog?: { games: unknown[]; unavailable?: boolean };
 }): SandboxOptions => {
   // El guion puede nombrar un juego por su título («{{game:Invented Lantern}}»):
   // los ids solo existen tras sembrar, así que se ponen entonces (el fichero se
   // escribe después).
-  const files = { 'talk-e2e.json': JSON.stringify(options.script ?? { turns: [TALK_TURN] }) };
+  const files = {
+    'talk-e2e.json': JSON.stringify(options.script ?? { turns: [TALK_TURN] }),
+    // Siempre: ningún e2e sale a la red a por el catálogo.
+    'talk-catalog-e2e.json': JSON.stringify(options.catalog ?? { games: E2E_CATALOG }),
+  };
   return {
     games:
       options.library === 'empty'
@@ -564,6 +662,18 @@ const seedOldTalk = (ctx: SeedContext): void => {
         tool: 'name_game',
         summary: "Noted invented HARBOR as a game you don't have",
         outside: { title: 'invented HARBOR' },
+      },
+    ],
+  });
+  appendMessage(at(5), talk.id, { role: 'user', text: 'And the other one?' });
+  appendMessage(at(5), talk.id, {
+    role: 'assistant',
+    text: 'That one is not in Afterplay either.',
+    toolsUsed: [
+      {
+        tool: 'name_game',
+        summary: `Noted ${OLD_OUTSIDE_TITLE} as a game you don't have`,
+        outside: { title: OLD_OUTSIDE_TITLE },
       },
     ],
   });

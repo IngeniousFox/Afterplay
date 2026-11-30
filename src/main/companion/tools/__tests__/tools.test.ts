@@ -30,15 +30,15 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
 /** Ejecuta y exige éxito; devuelve la salida como objeto. */
-function ok(name: string, input: unknown = {}): Record<string, unknown> {
-  const outcome = runCompanionTool(fx.ctx, name, input);
+async function ok(name: string, input: unknown = {}): Promise<Record<string, unknown>> {
+  const outcome = await runCompanionTool(fx.ctx, name, input);
   assert.ok(outcome.ok, `${name}: ${outcome.text}`);
   assert.ok(outcome.text.length <= TOOL_OUTPUT_MAX_CHARS);
   return JSON.parse(outcome.text) as Record<string, unknown>;
 }
 
-function errorCode(name: string, input: unknown): string | null {
-  const outcome = runCompanionTool(fx.ctx, name, input);
+async function errorCode(name: string, input: unknown): Promise<string | null> {
+  const outcome = await runCompanionTool(fx.ctx, name, input);
   return outcome.ok ? null : outcome.error.code;
 }
 
@@ -85,7 +85,13 @@ const EXPECTED_TOOLS = [
   'plan',
   'finished_games',
   'taste_facts',
-  'name_game',
+  'search_catalog',
+  'catalog_game',
+  'saga',
+  'coming_up',
+  'achievements',
+  'my_numbers',
+  'show_games',
   'list_notes',
   'add_note',
   'rewrite_note',
@@ -97,7 +103,7 @@ const EXPECTED_TOOLS = [
 ];
 
 describe('registro de herramientas', () => {
-  it('tiene exactamente las herramientas acordadas, con esquema de objeto', () => {
+  it('tiene exactamente las herramientas acordadas, con esquema de objeto', async () => {
     const listing = listCompanionTools();
     assert.deepEqual(
       listing.map((tool) => tool.name),
@@ -111,7 +117,7 @@ describe('registro de herramientas', () => {
     }
   });
 
-  it('solo escriben las del cuaderno, y cada una en su tabla', () => {
+  it('solo escriben las del cuaderno, y cada una en su tabla', async () => {
     const writers = COMPANION_TOOLS.filter((tool) => tool.writes !== 'none').map(
       (tool) => `${tool.name}:${tool.writes}`,
     );
@@ -125,59 +131,68 @@ describe('registro de herramientas', () => {
     ]);
   });
 
-  it('una herramienta desconocida se rechaza', () => {
-    assert.equal(errorCode('delete_game', {}), 'unknown_tool');
-    assert.equal(errorCode('', {}), 'unknown_tool');
+  it('una herramienta desconocida se rechaza', async () => {
+    assert.equal(await errorCode('delete_game', {}), 'unknown_tool');
+    assert.equal(await errorCode('', {}), 'unknown_tool');
   });
 });
 
 describe('validación', () => {
-  it('toda herramienta rechaza claves desconocidas y tipos erróneos', () => {
+  it('toda herramienta rechaza claves desconocidas y tipos erróneos', async () => {
     for (const tool of COMPANION_TOOLS) {
-      assert.equal(errorCode(tool.name, { surprise: 1 }), 'invalid_input', tool.name);
-      assert.equal(errorCode(tool.name, 'not an object'), 'invalid_input', tool.name);
+      assert.equal(await errorCode(tool.name, { surprise: 1 }), 'invalid_input', tool.name);
+      assert.equal(await errorCode(tool.name, 'not an object'), 'invalid_input', tool.name);
     }
   });
 
-  it('límites y formatos concretos', () => {
-    assert.equal(errorCode('search_library', { limit: 26 }), 'invalid_input');
-    assert.equal(errorCode('search_library', { limit: 0 }), 'invalid_input');
-    assert.equal(errorCode('search_library', { status: 'abandoned' }), 'invalid_input');
-    assert.equal(errorCode('search_library', { query: 'x'.repeat(101) }), 'invalid_input');
-    assert.equal(errorCode('get_game', {}), 'invalid_input');
-    assert.equal(errorCode('recent_activity', { days: 91 }), 'invalid_input');
+  it('límites y formatos concretos', async () => {
+    assert.equal(await errorCode('search_library', { limit: 26 }), 'invalid_input');
+    assert.equal(await errorCode('search_library', { limit: 0 }), 'invalid_input');
+    assert.equal(await errorCode('search_library', { status: 'abandoned' }), 'invalid_input');
+    assert.equal(await errorCode('search_library', { query: 'x'.repeat(101) }), 'invalid_input');
+    assert.equal(await errorCode('get_game', {}), 'invalid_input');
+    assert.equal(await errorCode('recent_activity', { days: 91 }), 'invalid_input');
     assert.equal(
-      errorCode('finished_games', { from: '2026-13-01', to: '2026-12-31' }),
+      await errorCode('finished_games', { from: '2026-13-01', to: '2026-12-31' }),
       'invalid_input',
     );
     assert.equal(
-      errorCode('finished_games', { from: '2026-02-01', to: '2026-01-01' }),
+      await errorCode('finished_games', { from: '2026-02-01', to: '2026-01-01' }),
       'invalid_input',
     );
     assert.equal(
-      errorCode('add_note', { section: 'mood', text: 'x', origin: 'talk' }),
+      await errorCode('add_note', { section: 'mood', text: 'x', origin: 'talk' }),
       'invalid_input',
     );
     assert.equal(
-      errorCode('add_note', { section: 'pulls_you_in', text: 'x'.repeat(281), origin: 'talk' }),
+      await errorCode('add_note', {
+        section: 'pulls_you_in',
+        text: 'x'.repeat(281),
+        origin: 'talk',
+      }),
       'invalid_input',
     );
     assert.equal(
-      errorCode('record_call', { stance: 'will_like', statement: 'x' }),
+      await errorCode('record_call', { stance: 'will_like', statement: 'x' }),
       'invalid_input',
       'falta el juego',
     );
     assert.equal(
-      errorCode('record_call', { gameId: 'a', title: 'b', stance: 'will_like', statement: 'x' }),
+      await errorCode('record_call', {
+        gameId: 'a',
+        title: 'b',
+        stance: 'will_like',
+        statement: 'x',
+      }),
       'invalid_input',
       'juego y título a la vez',
     );
     assert.equal(
-      errorCode('record_call', { title: 'b', stance: 'will_like', statement: 'two\nlines' }),
+      await errorCode('record_call', { title: 'b', stance: 'will_like', statement: 'two\nlines' }),
       'invalid_input',
     );
     assert.equal(
-      errorCode('record_call', {
+      await errorCode('record_call', {
         title: 'b',
         externalId: 'gog:1',
         stance: 'unsure',
@@ -185,59 +200,66 @@ describe('validación', () => {
       }),
       'invalid_input',
     );
-    assert.equal(errorCode('resolve_call', { callId: 'c', resolution: 'maybe' }), 'invalid_input');
+    assert.equal(
+      await errorCode('resolve_call', { callId: 'c', resolution: 'maybe' }),
+      'invalid_input',
+    );
   });
 
-  it('lo que no existe vuelve como not_found, sin lanzar', () => {
-    assert.equal(errorCode('get_game', { gameId: 'missing' }), 'not_found');
-    assert.equal(errorCode('rewrite_note', { noteId: 'missing', text: 'x' }), 'not_found');
-    assert.equal(errorCode('confirm_note', { noteId: 'missing' }), 'not_found');
-    assert.equal(errorCode('remove_note', { noteId: 'missing' }), 'not_found');
+  it('lo que no existe vuelve como not_found, sin lanzar', async () => {
+    assert.equal(await errorCode('get_game', { gameId: 'missing' }), 'not_found');
+    assert.equal(await errorCode('rewrite_note', { noteId: 'missing', text: 'x' }), 'not_found');
+    assert.equal(await errorCode('confirm_note', { noteId: 'missing' }), 'not_found');
+    assert.equal(await errorCode('remove_note', { noteId: 'missing' }), 'not_found');
     assert.equal(
-      errorCode('record_call', { gameId: 'missing', stance: 'unsure', statement: 'x' }),
+      await errorCode('record_call', { gameId: 'missing', stance: 'unsure', statement: 'x' }),
       'not_found',
     );
     assert.equal(
-      errorCode('resolve_call', { callId: 'missing', resolution: 'right' }),
+      await errorCode('resolve_call', { callId: 'missing', resolution: 'right' }),
       'not_found',
     );
   });
 });
 
 describe('biblioteca (solo lectura)', () => {
-  it('search_library filtra por texto, estado y género, y ordena', () => {
+  it('search_library filtra por texto, estado y género, y ordena', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     playedGame('Invented Orchard', [-40, -39, -2], { genres: ['Puzzle'] });
     playedGame('Invented Furnace', [-10], { finishedOn: -9, genres: ['Action'] });
     seedGame(fx.ctx, { title: 'Invented Shelf Ornament' });
 
-    const byText = ok('search_library', { query: 'orchard' }) as { games: { title: string }[] };
+    const byText = (await ok('search_library', { query: 'orchard' })) as {
+      games: { title: string }[];
+    };
     assert.deepEqual(
       byText.games.map((g) => g.title),
       ['Invented Orchard'],
     );
-    const finished = ok('search_library', { status: 'finished' }) as { games: { title: string }[] };
+    const finished = (await ok('search_library', { status: 'finished' })) as {
+      games: { title: string }[];
+    };
     assert.deepEqual(
       finished.games.map((g) => g.title),
       ['Invented Furnace'],
     );
-    const action = ok('search_library', { genre: 'act' }) as { total: number };
+    const action = (await ok('search_library', { genre: 'act' })) as { total: number };
     assert.equal(action.total, 1);
-    const notStarted = ok('search_library', { status: 'not_started' }) as {
+    const notStarted = (await ok('search_library', { status: 'not_started' })) as {
       games: { title: string }[];
     };
     assert.deepEqual(
       notStarted.games.map((g) => g.title),
       ['Invented Shelf Ornament'],
     );
-    const recent = ok('search_library', {}) as { games: { title: string }[] };
+    const recent = (await ok('search_library', {})) as { games: { title: string }[] };
     assert.equal(recent.games[0]?.title, 'Invented Orchard', 'por última vez jugado');
   });
 
-  it('get_game resume las sesiones por tardes y huecos', () => {
+  it('get_game resume las sesiones por tardes y huecos', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     const gameId = playedGame('Invented Orchard', [-100, -99, -98, -40, -2], { rating: 4 });
-    const game = ok('get_game', { gameId }) as {
+    const game = (await ok('get_game', { gameId })) as {
       status: string;
       hours: number;
       playerNotes: string;
@@ -260,30 +282,33 @@ describe('biblioteca (solo lectura)', () => {
     assert.equal(game.sessions.typicalMinutesPerEvening, 60);
   });
 
-  it('recent_activity, plan, finished_games y taste_facts responden con lo que hay', () => {
+  it('recent_activity, plan, finished_games y taste_facts responden con lo que hay', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     playedGame('Invented Orchard', [-3, -1]);
     playedGame('Invented Furnace', [-20], { finishedOn: -19 });
     seedGame(fx.ctx, { title: 'Invented Plan Entry', planned: { note: 'A friend said so.' } });
 
-    const recent = ok('recent_activity', { days: 7 }) as { eveningsPlayed: number };
+    const recent = (await ok('recent_activity', { days: 7 })) as { eveningsPlayed: number };
     assert.equal(recent.eveningsPlayed, 2);
-    const planned = ok('plan', {}) as { total: number; games: { title: string; note: string }[] };
+    const planned = (await ok('plan', {})) as {
+      total: number;
+      games: { title: string; note: string }[];
+    };
     assert.equal(planned.total, 1);
     assert.equal(planned.games[0]?.note, 'A friend said so.');
-    const done = ok('finished_games', { from: '2026-01-01', to: '2026-12-31' }) as {
+    const done = (await ok('finished_games', { from: '2026-01-01', to: '2026-12-31' })) as {
       games: { title: string }[];
     };
     assert.deepEqual(
       done.games.map((g) => g.title),
       ['Invented Furnace'],
     );
-    const taste = ok('taste_facts') as { playedGames: number; facts: unknown[] };
+    const taste = (await ok('taste_facts')) as { playedGames: number; facts: unknown[] };
     assert.equal(taste.playedGames, 2);
     assert.ok(Array.isArray(taste.facts));
   });
 
-  it('las salidas siguen acotadas con una biblioteca grande', () => {
+  it('las salidas siguen acotadas con una biblioteca grande', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     const long = 'L'.repeat(150);
     let bigGame = '';
@@ -315,23 +340,23 @@ describe('biblioteca (solo lectura)', () => {
       }
     });
     for (let i = 0; i < 80; i++) {
-      const note = ok('add_note', {
+      const note = (await ok('add_note', {
         section: 'pulls_you_in',
         text: 'N'.repeat(280),
         origin: 'talk',
         originDetail: 'D'.repeat(80),
-      }) as { id: string };
+      })) as { id: string };
       // El peor caso: con lo que decía antes.
-      ok('rewrite_note', {
+      await ok('rewrite_note', {
         noteId: note.id,
         text: 'M'.repeat(280),
         origin: 'talk',
         originDetail: 'E'.repeat(80),
       });
-      ok('record_call', { title: `T ${i}`, stance: 'unsure', statement: 'S'.repeat(240) });
+      await ok('record_call', { title: `T ${i}`, stance: 'unsure', statement: 'S'.repeat(240) });
     }
 
-    const search = ok('search_library', { limit: 25 }) as {
+    const search = (await ok('search_library', { limit: 25 })) as {
       total: number;
       inLibrary: number;
       games: unknown[];
@@ -339,7 +364,7 @@ describe('biblioteca (solo lectura)', () => {
     assert.equal(search.total, 200, 'biblioteca y Plan');
     assert.equal(search.inLibrary, 120);
     assert.equal(search.games.length, 25);
-    const game = ok('get_game', { gameId: bigGame }) as {
+    const game = (await ok('get_game', { gameId: bigGame })) as {
       sessions: { evenings: number; recentEvenings: unknown[] };
       playerNotes: string;
       genres: unknown[];
@@ -348,25 +373,30 @@ describe('biblioteca (solo lectura)', () => {
     assert.equal(game.sessions.recentEvenings.length, 8);
     assert.ok(game.playerNotes.length <= 800);
     assert.ok(game.genres.length <= 5);
-    const recent = ok('recent_activity', { days: 90, limit: 30 }) as { evenings: unknown[] };
+    const recent = (await ok('recent_activity', { days: 90, limit: 30 })) as {
+      evenings: unknown[];
+    };
     assert.ok(recent.evenings.length <= 30);
-    assert.ok((ok('plan', {}) as { games: unknown[] }).games.length <= 25);
+    assert.ok(((await ok('plan', {})) as { games: unknown[] }).games.length <= 25);
     assert.equal(
-      (ok('search_library', { query: 'planned', limit: 25 }) as { total: number }).total,
+      ((await ok('search_library', { query: 'planned', limit: 25 })) as { total: number }).total,
       80,
     );
     assert.ok(
       (
-        ok('finished_games', { from: '2026-01-01', to: '2026-12-31', limit: 30 }) as {
+        (await ok('finished_games', { from: '2026-01-01', to: '2026-12-31', limit: 30 })) as {
           games: unknown[];
         }
       ).games.length <= 30,
     );
-    const notes = ok('list_notes') as { total: number; notes: unknown[] };
+    const notes = (await ok('list_notes')) as { total: number; notes: unknown[] };
     assert.equal(notes.total, 80);
     assert.equal(notes.notes.length, 36);
-    assert.equal((ok('list_calls', { limit: 30 }) as { calls: unknown[] }).calls.length, 30);
-    ok('taste_facts');
+    assert.equal(
+      ((await ok('list_calls', { limit: 30 })) as { calls: unknown[] }).calls.length,
+      30,
+    );
+    await ok('taste_facts');
   });
 });
 
@@ -419,7 +449,7 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
     }[];
   };
 
-  it('search_library lo encuentra en el puesto 400, sin tildes, con trozos de palabra y en otro orden', () => {
+  it('search_library lo encuentra en el puesto 400, sin tildes, con trozos de palabra y en otro orden', async () => {
     const { target } = bigPlan();
     for (const query of [
       'elden keeper lantern',
@@ -428,7 +458,7 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
       'eld kee',
       "kéeper's: part-two",
     ]) {
-      const found = ok('search_library', { query }) as Found;
+      const found = (await ok('search_library', { query })) as Found;
       const hit = found.games.find((g) => g.id === target);
       assert.ok(hit, `«${query}» lo encuentra`);
       assert.equal(hit.where, 'plan');
@@ -438,18 +468,24 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
       assert.equal((hit as { criticScore?: number }).criticScore, 84);
     }
     // Biblioteca y Plan a la vez, cada uno con su sitio; el mejor parecido, primero.
-    const both = ok('search_library', { query: 'lantern' }) as Found;
+    const both = (await ok('search_library', { query: 'lantern' })) as Found;
     assert.equal(both.total, 2);
     assert.deepEqual(both.games.map((g) => g.where).sort(), ['library', 'plan']);
     // Un estado mira solo la biblioteca.
-    assert.equal((ok('search_library', { query: 'lantern', status: 'playing' }) as Found).total, 1);
+    assert.equal(
+      ((await ok('search_library', { query: 'lantern', status: 'playing' })) as Found).total,
+      1,
+    );
     // Lo que no tiene, no sale.
-    assert.equal((ok('search_library', { query: 'nonexistent invented thing' }) as Found).total, 0);
+    assert.equal(
+      ((await ok('search_library', { query: 'nonexistent invented thing' })) as Found).total,
+      0,
+    );
   });
 
-  it('get_game funciona con un juego del Plan', () => {
+  it('get_game funciona con un juego del Plan', async () => {
     const { target } = bigPlan();
-    const game = ok('get_game', { gameId: target }) as {
+    const game = (await ok('get_game', { gameId: target })) as {
       title: string;
       inPlan: boolean;
       planPosition: number;
@@ -467,9 +503,9 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
     assert.equal(game.timeToBeatHours.main, 20);
   });
 
-  it('plan dice cuántos hay, avanza por páginas y busca por título', () => {
+  it('plan dice cuántos hay, avanza por páginas y busca por título', async () => {
     const { target } = bigPlan();
-    const first = ok('plan', {}) as Found & { offset: number };
+    const first = (await ok('plan', {})) as Found & { offset: number };
     assert.equal(first.total, 700);
     assert.equal(first.games.length, 25);
     assert.equal(first.games[0]?.planPosition, 1);
@@ -478,22 +514,22 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
     const seen: string[] = [];
     let offset: number | null = 0;
     while (offset !== null) {
-      const page = ok('plan', { offset, limit: 25 }) as Found;
+      const page = (await ok('plan', { offset, limit: 25 })) as Found;
       seen.push(...page.games.map((g) => g.id));
       offset = page.nextOffset;
     }
     assert.equal(seen.length, 700);
     assert.equal(new Set(seen).size, 700);
     assert.equal(seen[399], target);
-    const page = ok('plan', { offset: 390, limit: 20 }) as Found;
+    const page = (await ok('plan', { offset: 390, limit: 20 })) as Found;
     assert.equal(page.games[9]?.id, target);
     assert.equal(page.games[9]?.planPosition, 400);
     // Por título, en cualquier sitio del Plan.
-    const query = ok('plan', { query: 'keeper lantern' }) as Found & { matched: number };
+    const query = (await ok('plan', { query: 'keeper lantern' })) as Found & { matched: number };
     assert.equal(query.matched, 1);
     assert.equal(query.games[0]?.id, target);
     // Más allá del final: vacío, sin error.
-    const past = ok('plan', { offset: 5000 }) as Found;
+    const past = (await ok('plan', { offset: 5000 })) as Found;
     assert.deepEqual(past.games, []);
     assert.equal(past.nextOffset, null);
   });
@@ -501,11 +537,11 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
   it('los juegos de cada herramienta incluyen los del Plan que encontró', async () => {
     const { target } = bigPlan();
     const { gamesOfTool } = await import('../../engine/recorder');
-    const found = ok('search_library', { query: 'keeper' });
+    const found = await ok('search_library', { query: 'keeper' });
     assert.deepEqual(gamesOfTool('search_library', found), [
       { id: target, title: "Ëlden Kéeper's Lantern: Part-Two" },
     ]);
-    const plan = ok('plan', { query: 'keeper' });
+    const plan = await ok('plan', { query: 'keeper' });
     assert.deepEqual(gamesOfTool('plan', plan), [
       { id: target, title: "Ëlden Kéeper's Lantern: Part-Two" },
     ]);
@@ -513,7 +549,7 @@ describe('cualquier juego que tenga, esté donde esté (Plan de 700)', () => {
 });
 
 describe('qué ha terminado (para no destripar nada)', () => {
-  it('terminado, dejado, en curso y solo contenido añadido, sin ambigüedad', () => {
+  it('terminado, dejado, en curso y solo contenido añadido, sin ambigüedad', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     const at = (days: number): Date => new Date(fx.ctx.now().getTime() + days * DAY);
     const finished = seedGame(fx.ctx, { title: 'Invented Finished' });
@@ -541,30 +577,31 @@ describe('qué ha terminado (para no destripar nada)', () => {
       completion: { finishedBaseGameAtLeastOnce: boolean; finishedAnExtraContentRun: boolean };
       playthroughs: { finished: boolean; extraContentOnly: boolean; outcome: string }[];
     };
-    const game = (gameId: string): Completion => ok('get_game', { gameId }) as Completion;
+    const game = async (gameId: string): Promise<Completion> =>
+      (await ok('get_game', { gameId })) as Completion;
 
-    assert.deepEqual(game(finished).completion, {
+    assert.deepEqual((await game(finished)).completion, {
       finishedBaseGameAtLeastOnce: true,
       finishedAnExtraContentRun: false,
     });
     assert.deepEqual(
-      game(finished).playthroughs.map((p) => [p.outcome, p.finished]),
+      (await game(finished)).playthroughs.map((p) => [p.outcome, p.finished]),
       [['playing', true]],
     );
-    assert.deepEqual(game(dropped).completion.finishedBaseGameAtLeastOnce, false);
-    assert.deepEqual(game(dropped).playthroughs[0], {
-      ...game(dropped).playthroughs[0],
+    assert.deepEqual((await game(dropped)).completion.finishedBaseGameAtLeastOnce, false);
+    assert.deepEqual((await game(dropped)).playthroughs[0], {
+      ...(await game(dropped)).playthroughs[0],
       outcome: 'dropped',
       finished: false,
     });
-    assert.deepEqual(game(dlcOnly).completion, {
+    assert.deepEqual((await game(dlcOnly)).completion, {
       finishedBaseGameAtLeastOnce: false,
       finishedAnExtraContentRun: true,
     });
-    assert.equal(game(dlcOnly).playthroughs[0]?.extraContentOnly, true);
-    assert.equal(game(playing).completion.finishedBaseGameAtLeastOnce, false);
+    assert.equal((await game(dlcOnly)).playthroughs[0]?.extraContentOnly, true);
+    assert.equal((await game(playing)).completion.finishedBaseGameAtLeastOnce, false);
 
-    const search = ok('search_library', { sort: 'title' }) as {
+    const search = (await ok('search_library', { sort: 'title' })) as {
       games: { title: string; finishedAtLeastOnce: boolean }[];
     };
     assert.deepEqual(
@@ -578,7 +615,7 @@ describe('qué ha terminado (para no destripar nada)', () => {
     );
   });
 
-  it('las descripciones dicen que DLC y expansiones no se registran', () => {
+  it('las descripciones dicen que DLC y expansiones no se registran', async () => {
     const listing = new Map(COMPANION_TOOLS.map((tool) => [tool.name, tool.description]));
     assert.match(listing.get('get_game') ?? '', /does NOT track which DLC, expansions/);
     assert.match(listing.get('get_game') ?? '', /Treat anything not shown as finished as unseen/);
@@ -590,18 +627,18 @@ describe('qué ha terminado (para no destripar nada)', () => {
 });
 
 describe('cuaderno y pronósticos por herramientas', () => {
-  it('rewrite_note conserva lo de antes', () => {
-    const note = ok('add_note', {
+  it('rewrite_note conserva lo de antes', async () => {
+    const note = (await ok('add_note', {
       section: 'wears_you_out',
       text: 'Long tutorials.',
       origin: 'talk',
       originDetail: 'talk about an invented game',
-    }) as { id: string };
+    })) as { id: string };
     fx.wall.advance(DAY);
-    const rewritten = ok('rewrite_note', {
+    const rewritten = (await ok('rewrite_note', {
       noteId: note.id,
       text: 'Long unskippable tutorials.',
-    }) as {
+    })) as {
       text: string;
       before: { text: string; until: string };
     };
@@ -610,49 +647,59 @@ describe('cuaderno y pronósticos por herramientas', () => {
     assert.match(rewritten.before.until, /^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('ciclo de un pronóstico', () => {
+  it('ciclo de un pronóstico', async () => {
     const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
-    const call = ok('record_call', {
+    const call = (await ok('record_call', {
       gameId,
       stance: 'will_like',
       statement: 'You will love the ending.',
-    }) as {
+    })) as {
       id: string;
       title: string;
       resolution: string;
     };
     assert.equal(call.title, 'Invented Lantern');
     assert.equal(call.resolution, 'open');
-    const resolved = ok('resolve_call', {
+    const resolved = (await ok('resolve_call', {
       callId: call.id,
       resolution: 'right',
       text: 'Finished it twice.',
-    }) as {
+    })) as {
       resolution: string;
       resolutionText: string;
     };
     assert.equal(resolved.resolution, 'right');
-    const open = ok('list_calls', { resolution: 'open' }) as { total: number };
+    const open = (await ok('list_calls', { resolution: 'open' })) as { total: number };
     assert.equal(open.total, 0);
   });
 
-  it('lo que decidió la persona no lo cambia el modelo', () => {
-    const call = ok('record_call', {
+  it('lo que decidió la persona no lo cambia el modelo', async () => {
+    const call = (await ok('record_call', {
       title: 'Invented Kiln',
       stance: 'wont_like',
       statement: 'Too slow for you.',
-    }) as { id: string };
+    })) as { id: string };
     userResolveCall(fx.ctx, call.id, 'right');
-    assert.equal(errorCode('resolve_call', { callId: call.id, resolution: 'wrong' }), 'conflict');
-    assert.equal(errorCode('resolve_call', { callId: call.id, resolution: 'open' }), 'conflict');
+    assert.equal(
+      await errorCode('resolve_call', { callId: call.id, resolution: 'wrong' }),
+      'conflict',
+    );
+    assert.equal(
+      await errorCode('resolve_call', { callId: call.id, resolution: 'open' }),
+      'conflict',
+    );
     // Si lo retira, vuelve a ser del modelo también.
     userResolveCall(fx.ctx, call.id, 'open');
-    ok('resolve_call', { callId: call.id, resolution: 'wrong', text: 'They said it dragged.' });
+    await ok('resolve_call', {
+      callId: call.id,
+      resolution: 'wrong',
+      text: 'They said it dragged.',
+    });
   });
 });
 
 describe('nada escribe fuera del cuaderno', () => {
-  it('las de lectura no escriben; las de escritura solo tocan su tabla', () => {
+  it('las de lectura no escriben; las de escritura solo tocan su tabla', async () => {
     fx.wall.set(Date.UTC(2026, 5, 1, 12));
     const gameId = playedGame('Invented Orchard', [-3, -1], { finishedOn: -1 });
     seedGame(fx.ctx, { title: 'Invented Plan Entry', planned: true });
@@ -672,18 +719,20 @@ describe('nada escribe fuera del cuaderno', () => {
       ['list_calls', {}],
     ];
     const start = before();
-    for (const [name, input] of reads) ok(name, input);
+    for (const [name, input] of reads) await ok(name, input);
     assert.deepEqual(changes, []);
     assert.equal(before(), start, 'ninguna escritura en ninguna tabla, tampoco local');
 
-    const note = ok('add_note', { section: 'pulls_you_in', text: 'x', origin: 'user' }) as {
+    const note = (await ok('add_note', { section: 'pulls_you_in', text: 'x', origin: 'user' })) as {
       id: string;
     };
-    ok('rewrite_note', { noteId: note.id, text: 'y' });
-    ok('confirm_note', { noteId: note.id });
-    const call = ok('record_call', { gameId, stance: 'unsure', statement: 'z' }) as { id: string };
-    ok('resolve_call', { callId: call.id, resolution: 'wrong', rewrittenNoteId: note.id });
-    ok('remove_note', { noteId: note.id });
+    await ok('rewrite_note', { noteId: note.id, text: 'y' });
+    await ok('confirm_note', { noteId: note.id });
+    const call = (await ok('record_call', { gameId, stance: 'unsure', statement: 'z' })) as {
+      id: string;
+    };
+    await ok('resolve_call', { callId: call.id, resolution: 'wrong', rewrittenNoteId: note.id });
+    await ok('remove_note', { noteId: note.id });
     off();
     // deepEqual(changes, []) de arriba estrecha el tipo a never[]: se recupera.
     const touched = new Set((changes as StoreChange[]).flatMap((change) => change.tables));

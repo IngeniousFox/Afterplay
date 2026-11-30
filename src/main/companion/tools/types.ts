@@ -3,8 +3,10 @@ import type { QueryContext } from '../../db/v2/queries/common/context';
 
 // Una herramienta del compañero: lo mismo para los dos motores (API y Claude
 // Code local vía el conector MCP) y, más adelante, para un conector de la app
-// de Claude. Pura sobre la base: recibe el contexto de consultas y una entrada
-// ya validada, devuelve un objeto JSON compacto.
+// de Claude. Recibe el contexto de consultas y una entrada ya validada, y
+// devuelve un objeto JSON compacto. Las de la base son síncronas; las del
+// catálogo salen a la red y devuelven una promesa (todos los que las llaman
+// esperan: `runCompanionTool` es asíncrona).
 
 /** Lo que una herramienta puede escribir. Nada más que el cuaderno. */
 export type ToolWriteScope = 'none' | 'notebook_notes' | 'notebook_calls';
@@ -17,13 +19,19 @@ export interface CompanionTool<TInput extends z.ZodObject = z.ZodObject> {
   /** Entrada. Objeto estricto: las claves desconocidas se rechazan. */
   readonly input: TInput;
   readonly writes: ToolWriteScope;
+  /**
+   * Con la API, esquema estricto (de serie, sí). La API admite como mucho 20
+   * herramientas estrictas y 24 opcionales por petición: las de consulta
+   * fuera de la base van sin él (Zod valida igual al ejecutar).
+   */
+  readonly strict?: boolean;
   readonly handler: (ctx: QueryContext, input: z.output<TInput>) => unknown;
 }
 
 /** Un fallo esperado (no existe, no está vivo…): se devuelve al modelo tal cual. */
 export class ToolFailure extends Error {
   constructor(
-    readonly code: 'not_found' | 'conflict',
+    readonly code: 'not_found' | 'conflict' | 'unavailable',
     message: string,
   ) {
     super(message);
@@ -36,6 +44,7 @@ export type ToolErrorCode =
   | 'invalid_input'
   | 'not_found'
   | 'conflict'
+  | 'unavailable'
   | 'output_too_large'
   | 'internal_error';
 

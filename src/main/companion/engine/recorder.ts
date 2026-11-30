@@ -5,7 +5,7 @@ import {
   TALK_WEB_SEARCH_TOOL,
   cleanSource,
   cleanSources,
-  type TalkOutsideGame,
+  type TalkShownGame,
   type TalkToolGame,
   type TalkToolSource,
 } from '../../../shared/companion';
@@ -96,11 +96,23 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
       return `Recorded a call on ${str(output?.title) ?? str(input.title) ?? 'a game'}`;
     case 'resolve_call':
       return `Marked a call as ${str(input.resolution) ?? 'resolved'}`;
-    case 'name_game': {
-      const title = str(output?.title) ?? str(input.title) ?? 'a game';
-      return output?.status === 'in_afterplay'
-        ? `Looked at ${title}`
-        : `Noted ${title} as a game you don't have`;
+    case 'search_catalog': {
+      const query = str(input.query);
+      return query ? `Searched the catalogue for ${quote(query)}` : 'Searched the catalogue';
+    }
+    case 'catalog_game':
+      return `Looked up ${str(output?.title) ?? 'a game'} in the catalogue`;
+    case 'saga':
+      return `Looked at the series of ${str(output?.game) ?? 'a game'}`;
+    case 'coming_up':
+      return 'Checked what is coming up';
+    case 'achievements':
+      return `Checked the achievements of ${str(output?.title) ?? 'a game'}`;
+    case 'my_numbers':
+      return `Checked your numbers from ${str(input.from) ?? '?'} to ${str(input.to) ?? '?'}`;
+    case 'show_games': {
+      const count = Array.isArray(input.games) ? input.games.length : 0;
+      return `Showed you ${count} ${count === 1 ? 'game' : 'games'}`;
     }
     default:
       return `Used ${name}`;
@@ -148,9 +160,14 @@ export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
       // Solo si el pronóstico va enganchado a un juego de la biblioteca.
       add(output.gameId, output.title);
       break;
-    case 'name_game':
-      // Resultó estar en Afterplay: cuenta como un juego mirado.
-      if (output.status === 'in_afterplay') add(output.id, output.title);
+    case 'my_numbers':
+      for (const game of list(output.topGames)) add(game.id, game.title);
+      break;
+    case 'show_games':
+      // Los suyos (biblioteca o Plan) cuentan como mirados; los de fuera, no.
+      for (const game of list(output.shown)) {
+        if (game.where === 'library' || game.where === 'plan') add(game.id, game.title);
+      }
       break;
     default:
       break;
@@ -159,13 +176,38 @@ export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
 }
 
 /**
- * El juego del que trata la charla y que no está en Afterplay: solo un
- * `name_game` que volvió `outside`, con su título (acotado como la entrada).
+ * Los juegos que `show_games` puso delante del jugador, tal como los devolvió
+ * (los que no encontró se quedan fuera). En su orden y sin repetir.
  */
-export function outsideOfTool(name: string, output: Json | null): TalkOutsideGame | null {
-  if (name !== 'name_game' || output?.status !== 'outside') return null;
-  const title = str(output.title);
-  return title ? { title: title.replace(/\s+/g, ' ').slice(0, 120) } : null;
+export function shownOfTool(name: string, output: Json | null): TalkShownGame[] {
+  if (name !== 'show_games' || !output || !Array.isArray(output.shown)) return [];
+  const out: TalkShownGame[] = [];
+  const seen = new Set<string>();
+  for (const raw of output.shown) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const game = raw as Json;
+    const where = game.where;
+    const title = str(game.title);
+    if ((where !== 'library' && where !== 'plan' && where !== 'outside') || !title) continue;
+    const gameId = where === 'outside' ? null : str(game.id);
+    const externalId = str(game.externalId);
+    const key = gameId ?? externalId ?? title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      where,
+      gameId,
+      externalId,
+      title,
+      year: typeof game.year === 'number' ? game.year : null,
+      genres: Array.isArray(game.genres)
+        ? game.genres.filter((genre): genre is string => typeof genre === 'string').slice(0, 3)
+        : [],
+      coverUrl: where === 'outside' ? str(game.coverUrl) : null,
+      why: str(game.why) ?? '',
+    });
+  }
+  return out;
 }
 
 /** Acumula lo de un turno: herramientas, notas usadas y eventos. */
@@ -253,12 +295,12 @@ export class TurnRecorder {
     const result = ok && typeof output === 'object' && output !== null ? (output as Json) : null;
     const summary = summariseTool(name, args, result) + (ok ? '' : ' (failed)');
     const games = gamesOfTool(name, result);
-    const outside = outsideOfTool(name, result);
+    const shown = shownOfTool(name, result);
     const entry: TalkToolUse = {
       tool: name,
       summary,
       ...(games.length > 0 ? { games } : {}),
-      ...(outside ? { outside } : {}),
+      ...(shown.length > 0 ? { shown } : {}),
     };
     this.toolsUsed.push(entry);
     this.emit({
@@ -267,7 +309,7 @@ export class TurnRecorder {
       summary,
       ok,
       ...(games.length > 0 ? { games: [...games] } : {}),
-      ...(outside ? { outside: { ...outside } } : {}),
+      ...(shown.length > 0 ? { shown: shown.map((game) => ({ ...game })) } : {}),
     });
     if (!result) return;
     const id = str(result.id);

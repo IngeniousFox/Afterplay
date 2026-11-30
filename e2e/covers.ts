@@ -84,3 +84,21 @@ export const giveCovers = async (
     );
   }
 };
+
+/**
+ * Portadas de mentira para juegos que NO están en la biblioteca (el catálogo
+ * de e2e de Talk): solo los ficheros en la caché de imágenes, por su URL.
+ */
+export const giveCatalogCovers = async (
+  app: ElectronApplication,
+  sandbox: Sandbox,
+  urls: readonly string[],
+): Promise<void> => {
+  const jpegs = (await coverJpegs(app)).map((base64) => Buffer.from(base64, 'base64'));
+  const dir = join(sandbox.userDataDir, 'covers');
+  mkdirSync(dir, { recursive: true });
+  for (const [index, url] of urls.entries()) {
+    const file = `${createHash('sha256').update(url).digest('hex')}.jpg`;
+    writeFileSync(join(dir, file), jpegs[(index + 7) % jpegs.length] as Buffer);
+  }
+};

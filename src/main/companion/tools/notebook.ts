@@ -24,7 +24,10 @@ import {
   resolveCall,
   rewriteNote,
 } from '../../db/v2/queries/companion';
+import { getGames, getPlannedGames } from '../../db/v2/queries/library';
+import { CatalogUnavailable, companionCatalog } from '../catalog';
 import { clip, dayOrNull } from './shape';
+import { igdbOf } from './world';
 import { ToolFailure, defineTool } from './types';
 
 // Herramientas del cuaderno y de los pronósticos: las ÚNICAS que escriben, y
@@ -188,7 +191,7 @@ export const listCallsTool = defineTool({
 export const recordCallTool = defineTool({
   name: 'record_call',
   description:
-    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Use gameId when the game is in the library (or Plan); otherwise give its title and, if you know it, an external id like "igdb:1234" or "steam:5678". The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
+    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Use gameId when the game is in the library (or Plan); otherwise give its title, its external id (externalId, like "igdb:1234" from search_catalog, or "steam:5678"), or both. The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
   input: z
     .object({
       gameId: id.optional(),
@@ -198,11 +201,48 @@ export const recordCallTool = defineTool({
       statement: oneLine(CALL_STATEMENT_MAX),
     })
     .strict()
-    .refine((value) => (value.gameId === undefined) !== (value.title === undefined), {
-      message: 'Give exactly one of gameId or title.',
-    }),
+    .refine(
+      (value) =>
+        value.gameId !== undefined
+          ? value.title === undefined
+          : value.title !== undefined || value.externalId !== undefined,
+      {
+        message:
+          'Give gameId (a game in Afterplay) or, for a game outside it, its title and/or externalId; not gameId and title together.',
+      },
+    ),
   writes: 'notebook_calls',
-  handler: (ctx, input) => {
+  handler: async (ctx, input) => {
+    // Solo el id de catálogo: el juego, si ya está en Afterplay; si no, su
+    // título en el catálogo (sin catálogo, que lo diga con su título).
+    if (input.gameId === undefined && input.title === undefined) {
+      const igdbId = igdbOf(input.externalId ?? '');
+      if (igdbId === null) {
+        throw new ToolFailure(
+          'not_found',
+          'Give the title too: this external id cannot be looked up.',
+        );
+      }
+      const owned = [...getGames(ctx), ...getPlannedGames(ctx)].find(
+        (game) => game.igdbId === igdbId,
+      );
+      const title = owned
+        ? null
+        : await companionCatalog()
+            .game(igdbId)
+            .then((game) => game?.title ?? null)
+            .catch((error: unknown) => {
+              if (error instanceof CatalogUnavailable) return null;
+              throw error;
+            });
+      if (!owned && !title) {
+        throw new ToolFailure(
+          'not_found',
+          'Give the title too: the catalogue could not name this game.',
+        );
+      }
+      input = owned ? { ...input, gameId: owned.id } : { ...input, title: title as string };
+    }
     const result = recordCall(
       ctx,
       input.gameId !== undefined

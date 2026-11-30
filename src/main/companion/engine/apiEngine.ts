@@ -3,7 +3,7 @@ import type { TalkApiModel, TalkUsage } from '../../../shared/companion';
 import type { NotebookNote } from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import { listNotes } from '../../db/v2/queries/companion';
-import { listCompanionTools, runCompanionTool } from '../tools/registry';
+import { getCompanionTool, listCompanionTools, runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
 import { dropNulls, toStrictSchema } from './strictSchema';
 import { companionSystemPrompt, turnContext } from './systemPrompt';
@@ -59,8 +59,11 @@ export const API_EFFORT: Record<TalkApiModel, 'medium' | 'high'> = {
 
 /** Tope por respuesta. Streaming: no hay riesgo de timeout HTTP. */
 export const API_MAX_TOKENS = 64_000;
-/** Tope de idas y vueltas con herramientas en un turno. */
-export const API_MAX_STEPS = 12;
+/**
+ * Tope de idas y vueltas con herramientas en un turno: un freno para bucles,
+ * no un límite del producto (el mismo que LOCAL_MAX_TURNS del motor local).
+ */
+export const API_MAX_STEPS = 40;
 /** Cuántos mensajes anteriores se mandan como historial. */
 export const API_HISTORY_LIMIT = 60;
 
@@ -133,7 +136,7 @@ export function apiTools(webSearch: boolean): Anthropic.ToolUnion[] {
     name: tool.name,
     description: tool.description,
     input_schema: toStrictSchema(tool.inputSchema) as Anthropic.Tool.InputSchema,
-    strict: true,
+    ...(getCompanionTool(tool.name)?.strict === false ? {} : { strict: true }),
   }));
   if (webSearch) tools.push(...WEB_TOOLS.map((tool) => ({ ...tool })));
   const last = tools.length - 1;
@@ -295,6 +298,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
                 today: input.today,
                 game: input.game,
                 followUps: input.followUps,
+                snapshot: input.snapshot ?? null,
               }),
             },
             { type: 'text', text: input.userText },
@@ -374,9 +378,16 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           case 'tool_use': {
             messages.push({ role: 'assistant', content: response.content });
             const results: Anthropic.ToolResultBlockParam[] = [];
-            for (const block of response.content) {
-              if (block.type !== 'tool_use') continue;
-              const outcome = runCompanionTool(ctx, block.name, dropNulls(block.input));
+            // Las llamadas en paralelo se ejecutan a la vez (las del catálogo
+            // salen a la red); se cuentan y vuelven en su orden.
+            const uses = response.content.filter(
+              (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
+            );
+            const outcomes = await Promise.all(
+              uses.map((block) => runCompanionTool(ctx, block.name, dropNulls(block.input))),
+            );
+            for (const [index, block] of uses.entries()) {
+              const outcome = outcomes[index]!;
               recorder.record(
                 block.name,
                 block.input,

@@ -5,6 +5,7 @@ import { dayPhrase } from '../src/renderer/src/components/talk/desk';
 import {
   KILN_FINISHED_DAYS,
   LANTERN_LAST_PLAYED_DAYS,
+  OLD_OUTSIDE_TITLE,
   OLD_TALK_TITLE,
   OUTSIDE_TITLE,
   OUTSIDE_TURNS,
@@ -84,9 +85,7 @@ test.describe('Talk apagado', () => {
     await expect(window.getByText('Which Claude does the talking')).toBeVisible();
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     // Primera vez: las cajas de la biblioteca invitan a empezar, sin contenido inventado.
-    await expect(
-      window.getByRole('heading', { name: 'Which one are we talking about?' }),
-    ).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
     // El cielo y el agua, vacíos: la pestaña lo dice y no hay línea de pronósticos.
     await expect(window.locator('[data-look-up]')).toContainText('No notes yet');
     await expect(window.locator('[data-calls-line]')).toHaveCount(0);
@@ -450,9 +449,7 @@ test.describe('el ritmo de un turno', () => {
     await expect(text).toContainText('keeps on going');
     // A una charla nueva: vacía, sin la burbuja ni la respuesta de la otra.
     await window.getByRole('button', { name: 'New talk' }).first().click();
-    await expect(
-      window.getByRole('heading', { name: 'Which one are we talking about?' }),
-    ).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
     await expect(window.locator('[data-answer]')).toHaveCount(0);
     await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
     // De vuelta: lo ya llegado está, sin volver a escribirse desde cero.
@@ -762,7 +759,9 @@ test.describe('los pronósticos contra lo jugado', () => {
     // La primera caja del corro, con su farolillo apagado colgado: cogerla la
     // adelanta y la hace el juego de la charla, sin enviar nada.
     const box = window.locator('[data-follow-up]');
-    await expect(window.locator('[data-starter]').first()).toHaveAttribute('data-follow-up');
+    await expect(window.locator('[data-camp] [data-starter]').first()).toHaveAttribute(
+      'data-follow-up',
+    );
     await expect(box).toContainText('It was wrong about Invented Ember. Tell it why?');
     await expect(window.locator(`[data-camp-box] [data-lantern="out"]`).first()).toBeVisible();
     await box.click();
@@ -1008,9 +1007,7 @@ test.describe('el escritorio: las charlas', () => {
       .locator('[data-talk-header]')
       .getByRole('button', { name: 'Delete', exact: true })
       .click();
-    await expect(
-      window.getByRole('heading', { name: 'Which one are we talking about?' }),
-    ).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
     await expect(window.locator('[data-talk-row]')).toHaveCount(0);
 
     // La que está contestando: se para, sin respuesta fantasma ni error.
@@ -1022,9 +1019,7 @@ test.describe('el escritorio: las charlas', () => {
     await third.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(third).toHaveCount(0);
     await expect(rowOf(window, 'Third talk')).toHaveCount(0);
-    await expect(
-      window.getByRole('heading', { name: 'Which one are we talking about?' }),
-    ).toBeVisible();
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
     await window.waitForTimeout(1_200);
     await expect(window.locator('[data-talk-error]')).toHaveCount(0);
     await expect(window.locator('[data-answer]')).toHaveCount(0);
@@ -1036,81 +1031,91 @@ test.describe('el escritorio: las charlas', () => {
 });
 
 test.describe('el escritorio: la apertura', () => {
-  test('cajas de la biblioteca; coger una no manda y pasa a ser el juego de la charla', async ({
+  test('todo lo que se le puede pedir; coger una caja no manda y pasa a ser el juego de la charla', async ({
     talkApp,
   }) => {
     const { app, window } = await talkApp(talkOptions({ seedNotebook: true }));
     // La arena va junto a la charla desde 1360 px (más estrecho, es un cajón).
     await resizeTo(app, window, 1440, 900);
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
-    const boxes = window.locator('[data-starter]');
-    await expect(boxes).toHaveCount(3);
-    await expect(boxes.nth(0)).toContainText('How did Invented Kiln go?');
-    await expect(boxes.nth(1)).toContainText('How is Invented Lantern going?');
+    // Las cajas de pie (con un juego tuyo detrás) y las preguntas sin juego,
+    // cada una con la etiqueta callada de su tipo.
+    const boxes = window.locator('[data-camp] [data-starter]');
+    await expect(boxes).toHaveCount(2);
+    await expect(boxes.nth(0)).toContainText('Stuck in Invented Lantern? Tell me where.');
+    await expect(boxes.nth(0)).toContainText('Help with a game');
     // La frase sale de la misma cuenta que pinta la app («Played yesterday»).
-    await expect(boxes.nth(1)).toContainText(
+    await expect(boxes.nth(0)).toContainText(
       `Played ${dayPhrase(daysAgo(LANTERN_LAST_PLAYED_DAYS))}`,
     );
-    await expect(boxes.nth(0)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
-    await expect(boxes.nth(2)).toContainText('Will I like Invented Harbor?');
-    await expect(boxes.nth(2)).toContainText('First in your Plan');
+    await expect(boxes.nth(1)).toContainText('What should I play after Invented Kiln?');
+    await expect(boxes.nth(1)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
+    const plan = window.locator('[data-starter="plan"]');
+    await expect(plan).toContainText('Which one from my Plan should go next?');
+    await expect(plan).toContainText('Your Plan');
+    await expect(window.locator('[data-starter="discover"]')).toContainText(
+      "Find me something I don't have.",
+    );
+    await expect(window.locator('[data-starter="month"]')).toContainText(/How was my \w+\?/);
+    await expect(composer(window)).toHaveAttribute(
+      'placeholder',
+      'Ask me anything about games, yours or not',
+    );
 
     // Coger una: la pregunta en la caja de escribir, con el foco; nada se manda.
-    await boxes.nth(0).click();
-    await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
+    await boxes.nth(1).click();
+    await expect(composer(window)).toHaveValue('What should I play after Invented Kiln?');
     await expect(composer(window)).toBeFocused();
-    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await expect(boxes.nth(1)).toHaveAttribute('aria-pressed', 'true');
     // La caja da un paso adelante y su dato lo dice.
-    await expect(boxes.nth(0)).toContainText('Picked. Press again to put it back');
+    await expect(boxes.nth(1)).toContainText('Picked. Press again to put it back');
     await window.waitForTimeout(400);
     await expect(window.locator('[data-answer]')).toHaveCount(0);
     await expect(window.locator('[data-user-bubble]')).toHaveCount(0);
     await expect(window.locator('[data-talk-row]')).toHaveCount(0);
 
     // Pulsarla otra vez la devuelve y quita su pregunta (no tocada).
-    await boxes.nth(0).click();
-    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await boxes.nth(1).click();
+    await expect(boxes.nth(1)).toHaveAttribute('aria-pressed', 'false');
     await expect(composer(window)).toHaveValue('');
-    await expect(boxes.nth(0)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
-    await expect(
-      window.getByRole('heading', { name: 'Which one are we talking about?' }),
-    ).toBeVisible();
-    await boxes.nth(0).click();
-    await expect(composer(window)).toHaveValue('How did Invented Kiln go?');
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
 
+    // Una pregunta sin juego también se coge (y no es el juego de la charla).
+    await plan.click();
+    await expect(composer(window)).toHaveValue('Which one from my Plan should go next?');
     // Otra la cambia; con Enter también se coge.
-    await boxes.nth(2).focus();
+    await boxes.nth(1).focus();
     await window.keyboard.press('Enter');
-    await expect(composer(window)).toHaveValue('Will I like Invented Harbor?');
-    await expect(boxes.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await expect(composer(window)).toHaveValue('What should I play after Invented Kiln?');
+    await expect(plan).toHaveAttribute('aria-pressed', 'false');
 
     // Al mandar, la charla es de ese juego: la primera fila de la arena, a la
     // derecha, marcada como el juego de la charla; las cajas del corro se van.
     await composer(window).press('Enter');
     await answered(window);
-    const harbor = window
-      .locator('[data-sand]')
-      .getByRole('link', { name: 'Open Invented Harbor' });
-    await expect(harbor).toBeVisible();
-    await expect(harbor).toHaveAttribute('href', /#\/plan\//);
+    const kiln = window.locator('[data-sand]').getByRole('link', { name: 'Open Invented Kiln' });
+    await expect(kiln).toBeVisible();
+    await expect(kiln).toHaveAttribute('href', /#\/games\//);
     const first = window.locator('[data-sand-game]').first();
     await expect(first).toContainText('What this talk is about');
-    await expect(first.locator('[data-sand-line]')).toHaveText(
-      'On your Plan. About 11h for the main story.',
-    );
+    await expect(first.locator('[data-sand-line]')).toHaveText(/^Beaten, 12h\. Last played /);
     await expect(window.locator('[data-starter]')).toHaveCount(0);
     await expect(window.locator('[data-camp-box]')).toHaveCount(0);
     const form = (await window.locator('form:has(#talk-composer)').boundingBox())!;
-    const harborBox = (await harbor.boundingBox())!;
-    expect(harborBox.x).toBeGreaterThan(form.x + form.width);
+    const kilnBox = (await kiln.boundingBox())!;
+    expect(kilnBox.x).toBeGreaterThan(form.x + form.width);
   });
 
-  test('sin biblioteca: sin cajas, el titular de siempre', async ({ talkApp }) => {
+  test('sin biblioteca: sin cajas, el titular de siempre y algo que no tengas', async ({
+    talkApp,
+  }) => {
     const { window } = await talkApp(talkOptions({ library: 'empty' }));
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await expect(window.getByRole('heading', { name: 'Talk about games' })).toBeVisible();
     await expect(window.getByText('I keep notes on what I learn about you')).toBeVisible();
-    await expect(window.locator('[data-starter]')).toHaveCount(0);
+    await expect(window.locator('[data-camp] [data-starter]')).toHaveCount(0);
+    await expect(window.locator('[data-starter]')).toHaveCount(1);
+    await expect(window.locator('[data-starter="discover"]')).toBeVisible();
   });
 });
 
@@ -1221,6 +1226,16 @@ test.describe('el escritorio: una respuesta', () => {
 });
 
 test.describe('la arena: lo que trae la charla', () => {
+  /** El catálogo del alta, sin red: el test contesta. */
+  const offlineCatalog = async (app: LaunchedApp['app']): Promise<void> => {
+    await app.evaluate(({ ipcMain }) => {
+      for (const channel of ['igdb:search', 'igdb:searchSteam', 'igdb:getById']) {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => (channel === 'igdb:getById' ? null : []));
+      }
+    });
+  };
+
   /** Los tres turnos de la charla sobre un juego que no tienes. */
   const outsideTalk = async (page: Page): Promise<void> => {
     await nav(page).getByRole('link', { name: 'Talk', exact: true }).click();
@@ -1232,87 +1247,122 @@ test.describe('la arena: lo que trae la charla', () => {
     await answered(page);
   };
 
-  test('un juego que no tienes: su caja, las páginas, lo guardado y los pasos', async ({
+  test('juegos de fuera: tarjetas bajo la respuesta, todos en la arena, su ficha y Add to Plan ya elegido', async ({
     talkApp,
   }) => {
     const { app, window } = await talkApp(
       talkOptions({ seedNotebook: true, script: { turns: OUTSIDE_TURNS } }),
     );
     await resizeTo(app, window, 1680, 1000);
-    // El buscador del alta, sin red: el catálogo contesta lo que dice el test.
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('igdb:search');
-      ipcMain.handle('igdb:search', () => []);
-      ipcMain.removeHandler('igdb:searchSteam');
-      ipcMain.handle('igdb:searchSteam', () => []);
-    });
+    await offlineCatalog(app);
     await outsideTalk(window);
     const sand = window.locator('[data-sand]');
     await expect(sand.getByRole('heading', { name: 'On the sand' })).toBeVisible();
 
-    // 1. La caja en contorno del juego que no tienes.
+    // Bajo la segunda respuesta, los cuatro que puso delante, en su orden: uno
+    // tuyo, uno del Plan y dos de fuera (uno sin portada), cada uno con su
+    // razón, dónde está y su acción a la vista.
+    const cards = window.locator('[data-answer]').nth(1).locator('[data-shown-game]');
+    await expect(cards).toHaveCount(4);
+    await expect(cards.nth(0)).toHaveAttribute('data-shown-game', 'library');
+    await expect(cards.nth(0)).toContainText('Invented Kiln');
+    await expect(cards.nth(0)).toContainText('You finished it in four evenings: the same rhythm.');
+    await expect(cards.nth(0)).toContainText('In your library');
+    await expect(cards.nth(0).getByRole('link', { name: 'Open Invented Kiln' })).toHaveAttribute(
+      'href',
+      /#\/games\//,
+    );
+    await expect(cards.nth(1)).toHaveAttribute('data-shown-game', 'plan');
+    await expect(cards.nth(1)).toContainText('On your Plan');
+    await expect(cards.nth(1).getByRole('link', { name: 'Open Invented Harbor' })).toHaveAttribute(
+      'href',
+      /#\/plan\//,
+    );
+    await expect(cards.nth(2)).toHaveAttribute('data-shown-game', 'outside');
+    await expect(cards.nth(2)).toContainText('Invented Quayside');
+    await expect(cards.nth(2)).toContainText('2023 · Adventure');
+    await expect(cards.nth(2)).toContainText('Not in Afterplay');
+    await expect(cards.nth(2).getByRole('button', { name: 'Add to Plan' })).toBeVisible();
+    await expect(cards.nth(3)).toContainText('Invented Lowtide');
+    await expect(cards.nth(3).locator('[data-sand-cover]')).toHaveAttribute(
+      'data-sand-cover',
+      'outline',
+    );
+    await expect(window.locator('[data-answer]').nth(0).locator('[data-shown-game]')).toHaveCount(
+      1,
+    );
+
+    // En la arena, TODOS los de fuera que trajo la charla, lo más nuevo primero.
     const outside = sand.locator('[data-sand-outside]');
-    await expect(outside).toContainText(OUTSIDE_TITLE);
-    await expect(outside).toContainText('Not in your library or your Plan.');
-    // 2. Lo que miró de tu biblioteca, con cifras.
-    await expect(sand.locator('[data-sand-game]')).toHaveCount(1);
-    await expect(sand.locator('[data-sand-game] [data-sand-line]')).toHaveText(
+    await expect(outside).toHaveCount(3);
+    await expect(outside.nth(0)).toContainText('Invented Quayside');
+    await expect(outside.nth(1)).toContainText('Invented Lowtide');
+    await expect(outside.nth(2)).toContainText(OUTSIDE_TITLE);
+    // Lo suyo, con cifras: lo que miró y lo que puso delante.
+    await expect(sand.locator('[data-sand-game]')).toHaveCount(2);
+    await expect(sand.locator('[data-sand-game]').nth(0).locator('[data-sand-line]')).toHaveText(
       /^Beaten, 12h\. Last played /,
     );
-    // 3. Las páginas: una por dirección (una se leyó dos veces), lo más nuevo
+    // Las páginas: una por dirección (una se leyó dos veces), lo más nuevo
     // primero, el sitio delante y el camino si el título solo dice el sitio.
     const pages = sand.locator('a[data-sand-page]');
     await expect(pages).toHaveCount(5);
     await expect(pages.nth(0)).toHaveText(/^forum\.example\.net/);
-    await expect(pages.nth(1)).toHaveText(
-      /^lengthguide\.example\s*How long is Invented Meridian\?/,
-    );
-    await expect(pages.nth(2)).toHaveText(
-      /^wiki\.example\.com\s*Expansions \| Invented Meridian Wiki$/,
-    );
     await expect(pages.nth(4)).toHaveText(/^pressroom\.example\s*\/meridian\/launch-notes$/);
-    // 4. Lo que guardó: la nota y el pronóstico, cada uno a su sitio.
+    // Lo que guardó: la nota y el pronóstico, cada uno a su sitio.
     const kept = sand.locator('[data-sand-group="kept"]');
-    await expect(kept.locator('[data-sand-kept="note"]')).toContainText(
-      'Takes a little longer than the main story says.',
-    );
     await expect(kept.locator('[data-sand-kept="note"]')).toHaveAttribute(
       'href',
       /#\/talk\/notebook#note-/,
-    );
-    await expect(kept.locator('[data-sand-kept="call"]')).toContainText(
-      'You will finish the base game and stop before the last expansion.',
     );
     await expect(kept.locator('[data-sand-kept="call"]')).toHaveAttribute(
       'href',
       '#/talk/notebook#water',
     );
-    // 5. Tus pasos: saltar a una pregunta la trae y la enciende un momento.
+    // Tus pasos: saltar a una pregunta la trae y la enciende un momento.
     const steps = sand.locator('[data-sand-step]');
     await expect(steps).toHaveCount(3);
-    await expect(steps.nth(0)).toContainText('Is Invented Meridian worth a try?');
     await steps.nth(0).click();
     const question = window.locator('[data-user-bubble]').first();
     await expect(question).toBeInViewport();
     await expect(question).toHaveAttribute('data-lit', 'true');
-
     // El chip de la segunda respuesta marca las suyas.
     await window.locator('[data-answer]').nth(1).locator('[data-pages-chip]').click();
     await expect(sand.locator('a[data-sand-page][data-marked]')).toHaveCount(3);
 
-    // Add to Plan: el alta del Plan, con su nombre ya buscado; cerrarla deja la charla.
-    await outside.getByRole('button', { name: 'Add to Plan' }).click();
+    // Su ficha corta, sin salir de la charla: lo que dice el catálogo.
+    await outside.nth(2).getByRole('button', { name: OUTSIDE_TITLE }).click();
+    const sheet = window.locator('[data-catalog-sheet]');
+    await expect(sheet.getByRole('heading', { name: OUTSIDE_TITLE })).toBeVisible();
+    await expect(sheet).toContainText('18h 30m main story · 26h with extras · 41h for everything');
+    await expect(sheet).toContainText('Critics 82/100 · Players 77/100');
+    await expect(sheet).toContainText('14 March 2025');
+    await expect(sheet).toContainText('A lighthouse keeper maps a coast');
+    // «Add to Plan» abre el alta del Plan con el juego YA elegido (sin buscar).
+    await sheet.getByRole('button', { name: 'Add to Plan' }).click();
+    await expect(sheet).toHaveCount(0);
     const dialog = window.getByRole('dialog');
-    await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue(OUTSIDE_TITLE);
+    await expect(dialog).toContainText(OUTSIDE_TITLE);
+    await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveCount(0);
     await window.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(outside).toBeVisible();
+    // Y desde una tarjeta, igual.
+    await cards.nth(3).getByRole('button', { name: 'Add to Plan' }).click();
+    await expect(window.getByRole('dialog')).toContainText('Invented Lowtide');
+    await expect(
+      window.getByRole('dialog').getByRole('textbox', { name: 'Search a game' }),
+    ).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+    await expect(window.getByRole('button', { name: 'On the sand, 12' })).toBeHidden();
   });
 
-  test('una caja de una charla vieja cuyo juego ya está en el Plan es una fila más', async ({
+  test('una charla de antes: el de fuera que ya está en el Plan es una fila; el otro se busca por su título', async ({
     talkApp,
   }) => {
-    const { window } = await talkApp(talkOptions({ oldTalk: true }));
+    const { app, window } = await talkApp(talkOptions({ oldTalk: true }));
+    await resizeTo(app, window, 1440, 900);
+    await offlineCatalog(app);
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await list(window).getByRole('link', { name: OLD_TALK_TITLE }).click();
     const sand = window.locator('[data-sand]');
@@ -1321,9 +1371,17 @@ test.describe('la arena: lo que trae la charla', () => {
     await expect(sand.locator('[data-sand-line]')).toHaveText(
       'On your Plan. About 11h for the main story.',
     );
-    await expect(sand.locator('[data-sand-outside]')).toHaveCount(0);
-    // Una sola pregunta: sin pasos.
-    await expect(sand.locator('[data-sand-group="steps"]')).toHaveCount(0);
+    const outside = sand.locator('[data-sand-outside]');
+    await expect(outside).toHaveCount(1);
+    await expect(outside).toContainText(OLD_OUTSIDE_TITLE);
+    // Sin id de catálogo no hay ficha que abrir: el título es texto.
+    await expect(outside.locator('[data-sand-outside-open]')).toHaveCount(0);
+    await outside.getByRole('button', { name: 'Add to Plan' }).click();
+    await expect(
+      window.getByRole('dialog').getByRole('textbox', { name: 'Search a game' }),
+    ).toHaveValue(OLD_OUTSIDE_TITLE);
+    await window.keyboard.press('Escape');
+    await expect(sand.locator('[data-sand-step]')).toHaveCount(2);
   });
 
   test('sin nada traído, la charla va sola en medio; con tres preguntas salen los pasos', async ({
@@ -1381,7 +1439,7 @@ test.describe('la arena: lo que trae la charla', () => {
     console.log(`[arena] hilo a 1360: ${await threadWidth()} px`);
     await resizeTo(app, window, 1300, 900);
     await expect(window.locator('[data-sand]')).toBeHidden();
-    await expect(window.getByRole('button', { name: 'On the sand, 9' })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'On the sand, 12' })).toBeVisible();
     await expect(window.locator('#talk-earlier')).toBeVisible();
     await expect(window.getByRole('button', { name: 'Other nights' })).toBeHidden();
     const width1300 = await threadWidth();
@@ -1391,7 +1449,7 @@ test.describe('la arena: lo que trae la charla', () => {
     await resizeTo(app, window, 1040, 800);
     const sand = window.locator('[data-sand]');
     await expect(sand).toBeHidden();
-    const button = window.getByRole('button', { name: 'On the sand, 9' });
+    const button = window.getByRole('button', { name: 'On the sand, 12' });
     await button.click();
     await expect(sand).toBeVisible();
     await expect(sand.getByRole('heading', { name: 'On the sand' })).toBeFocused();

@@ -271,8 +271,11 @@ export const Answer = ({
   onLanded,
   onLandedAll,
   onShowPages,
+  shownGames = null,
   now,
 }: {
+  /** Los juegos que puso delante (`show_games`): salen bajo el texto al acabar. */
+  shownGames?: React.ReactNode;
   /** El chip de las páginas: la arena trae a la vista las de esta respuesta. */
   onShowPages?: () => void;
   /** Las notas que ya tenía y usó (van calladas bajo el texto). */
@@ -505,6 +508,7 @@ export const Answer = ({
           <AssistantText text={display} />
         </div>
       )}
+      {settled && shownGames && <Grow animate={liveMode}>{shownGames}</Grow>}
       {settled && sources.length > 0 && (
         <Grow animate={liveMode}>
           <PagesChip sources={sources} onShow={onShowPages} />

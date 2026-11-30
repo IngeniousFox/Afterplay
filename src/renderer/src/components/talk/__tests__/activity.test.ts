@@ -13,6 +13,24 @@ describe('lo que hace mientras piensa', () => {
   it('una sola frase: el paso en curso, en presente', () => {
     assert.equal(presentTense('Looked at Invented Kiln'), 'Looking at Invented Kiln');
     assert.equal(presentTense('Something else'), 'Something else');
+    // Las herramientas del compañero nuevo, también en presente mientras trabajan.
+    for (const [summary, phrase] of [
+      ['Searched the catalogue for "invented"', 'Searching the catalogue for "invented"…'],
+      ['Looked up Invented Kiln in the catalogue', 'Looking up Invented Kiln in the catalogue…'],
+      ['Checked the achievements of Invented Kiln', 'Checking the achievements of Invented Kiln…'],
+      ['Checked what is coming up', 'Checking what is coming up…'],
+      ['Looked at the series of Invented Kiln', 'Looking at the series of Invented Kiln…'],
+      [
+        'Checked your numbers from 2026-11-01 to 2026-11-30',
+        'Checking your numbers from 2026-11-01 to 2026-11-30…',
+      ],
+      ['Showed you 3 games', 'Showing you 3 games…'],
+    ] as const) {
+      assert.equal(
+        activityPhrase({ engine: 'api-key', modelKnown: true, lastTool: summary }),
+        phrase,
+      );
+    }
     // name_game: el juego que no tienes, también en presente mientras lo apunta.
     assert.equal(
       activityPhrase({

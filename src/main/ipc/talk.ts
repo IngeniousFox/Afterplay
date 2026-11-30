@@ -10,6 +10,7 @@ import {
   userResolveCall,
   userRewriteNote,
 } from '../companion/notebookEdits';
+import { CatalogUnavailable, companionCatalog } from '../companion/catalog';
 import { applyCallChecks } from '../companion/callChecks';
 import { getTalkSettings } from '../companion/settings';
 import { getTalkService, setTalkEventSink } from '../companion/talkApp';
@@ -47,6 +48,17 @@ export const registerTalkHandlers = (): void => {
   );
   handle('talk:deleteConversation', (_event, id) => getTalkService().deleteConversation(id));
   handle('talk:starters', () => getTalkService().starters());
+  handle('talk:catalogGame', async (_event, igdbId) => {
+    // Lo pide la persona al pulsar un juego de fuera: el mismo catálogo que
+    // las herramientas (en e2e, el de mentira; `getTalkService` lo prepara).
+    getTalkService();
+    try {
+      return await companionCatalog().game(igdbId);
+    } catch (error) {
+      if (error instanceof CatalogUnavailable) return 'unavailable' as const;
+      throw error;
+    }
+  });
 
   handle('notebook:get', () => whenOn(() => notebookView(appCtx())));
   handle('notebook:checkCalls', () => whenOn(() => applyCallChecks(appCtx())));

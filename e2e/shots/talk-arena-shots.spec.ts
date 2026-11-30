@@ -2,10 +2,16 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type Page } from '@playwright/test';
-import { giveCovers } from '../covers';
+import { giveCatalogCovers, giveCovers } from '../covers';
 import { launchAfterplay, type LaunchedApp } from '../fixtures';
 import type { SandboxOptions } from '../sandbox';
-import { COVERED_TITLES, OUTSIDE_TURNS, talkOptions } from '../talkFixture';
+import {
+  COVERED_TITLES,
+  E2E_CATALOG,
+  OUTSIDE_TURNS,
+  catalogCoverUrl,
+  talkOptions,
+} from '../talkFixture';
 
 // CAPTURAS DE «ON THE SAND» (Talk, la arena a la derecha de una charla). No
 // es un test: una charla sobre un juego que no tienes (la caja en contorno,
@@ -72,7 +78,15 @@ const open = async (options: SandboxOptions): Promise<LaunchedApp> => {
     ]);
     ipcMain.removeHandler('igdb:searchSteam');
     ipcMain.handle('igdb:searchSteam', () => []);
+    ipcMain.removeHandler('igdb:getById');
+    ipcMain.handle('igdb:getById', () => null);
   });
+  // Las portadas de los juegos de fuera del catálogo de mentira (no todos tienen).
+  await giveCatalogCovers(
+    launched.app,
+    launched.sandbox,
+    E2E_CATALOG.flatMap((game) => (game.coverUrl ? [catalogCoverUrl(game.igdbId)] : [])),
+  );
   return launched;
 };
 
@@ -157,12 +171,8 @@ test('Talk: «On the sand», en capturas', async () => {
       await shot(page, 'arena-drawer-1040');
       await page.keyboard.press('Escape');
       await resize(launched, 1680, 1000);
-      await page.locator('[data-sand-add]').click();
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /Invented Meridian/ })
-        .first()
-        .waitFor();
+      await page.locator('[data-sand-add]').last().click();
+      await page.getByRole('dialog').getByText('Invented Meridian').first().waitFor();
       await shot(page, 'arena-add-to-plan-1680');
     } finally {
       await close(launched);
@@ -212,4 +222,70 @@ test('Talk: «On the sand», en capturas', async () => {
     }
   }
   console.log(`[arena] capturas en ${OUT}`);
+});
+
+// EL COMPAÑERO (entrega 1): la apertura con todo lo que se le puede pedir, los
+// juegos puestos delante bajo una respuesta (suyo, del Plan y dos de fuera, uno
+// sin portada), la arena con todos los de fuera, la ficha corta de uno y el
+// alta del Plan con el juego ya elegido. Prefijo `companero-`.
+test('Talk: el compañero, en capturas', async () => {
+  test.setTimeout(600_000);
+  mkdirSync(OUT, { recursive: true });
+
+  // 1. La apertura: cajas de pie y preguntas, cada una con su etiqueta.
+  {
+    const launched = await open(talkOptions({ sky: true, library: 'wide' }));
+    try {
+      const page = launched.window;
+      await resize(launched, 1440, 900);
+      await toTalk(page);
+      await page.locator('[data-starter="discover"]').waitFor();
+      await page.locator('[data-talk-city]').first().waitFor({ timeout: 15_000 });
+      await shot(page, 'companero-opening-1440', 1400);
+      // El tamaño de ventana de serie.
+      await resize(launched, 1280, 768);
+      await shot(page, 'companero-opening-1280');
+      await resize(launched, 1040, 800);
+      await shot(page, 'companero-opening-1040');
+    } finally {
+      await close(launched);
+    }
+  }
+
+  // 2. Una charla con juegos puestos delante, a 1680 y en una columna.
+  {
+    const launched = await open(
+      talkOptions({ seedNotebook: true, library: 'wide', script: { turns: OUTSIDE_TURNS } }),
+    );
+    try {
+      const page = launched.window;
+      await resize(launched, 1680, 1000);
+      await toTalk(page);
+      await say(page, 'Is Invented Meridian worth a try?');
+      await say(page, 'Is it like anything I finished?');
+      await page.locator('[data-talk-city]').first().waitFor({ timeout: 15_000 });
+      const cards = page.locator('[data-answer]').nth(1).locator('[data-shown-games]');
+      await cards.scrollIntoViewIfNeeded();
+      await page.mouse.wheel(0, 260);
+      await shot(page, 'companero-shown-1680', 1400);
+      await resize(launched, 1200, 900);
+      await cards.scrollIntoViewIfNeeded();
+      await shot(page, 'companero-shown-1200');
+      await resize(launched, 1680, 1000);
+      // La ficha corta de uno de fuera, sin salir de la charla.
+      await page.locator('[data-sand-outside-open]').last().click();
+      await page.locator('[data-catalog-sheet]').getByText('How long people take').waitFor();
+      await shot(page, 'companero-sheet-1680');
+      // Y su «Add to Plan»: el alta del Plan con el juego ya elegido.
+      await page
+        .locator('[data-catalog-sheet]')
+        .getByRole('button', { name: 'Add to Plan' })
+        .click();
+      await page.getByRole('dialog').getByText('Invented Meridian').first().waitFor();
+      await shot(page, 'companero-add-preselected-1680');
+    } finally {
+      await close(launched);
+    }
+  }
+  console.log(`[compañero] capturas en ${OUT}`);
 });

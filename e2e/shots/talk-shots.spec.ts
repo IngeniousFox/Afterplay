@@ -185,7 +185,7 @@ test('Talk: capturas', async () => {
         await go(full.window, '/talk');
         await full.window.locator('[data-starter]').first().waitFor();
         await cityDrawn(full.window);
-        await full.window.locator('[data-starter^="plan:"]').click();
+        await full.window.locator('[data-starter="plan"]').click();
         await full.window.getByRole('textbox', { name: 'Say something' }).press('Enter');
         // Pensando: las cajas que mira entran a la luz y sus edificios se encienden.
         // (En una columna las cajas no se ven al hablar: basta con lo que miró en el hilo.)

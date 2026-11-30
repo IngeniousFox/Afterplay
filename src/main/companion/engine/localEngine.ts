@@ -46,7 +46,7 @@ import {
 // vacía: ni CLAUDE.md ni `.mcp.json` de ningún proyecto. Todo se borra al
 // terminar.
 
-export const LOCAL_MAX_TURNS = 12;
+export const LOCAL_MAX_TURNS = 40;
 
 export interface LocalEngineOptions {
   readonly detect: () => Promise<{ state: LocalClaudeState; cli: ClaudeCli | null }>;
@@ -233,7 +233,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           model: options.model?.() ?? null,
           webSearch: input.webSearch,
         });
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps })}\n\n${input.userText}`;
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
         return await runCli(
           cli,
           args,

@@ -40,14 +40,18 @@ export function createCompanionMcpServer(options: CompanionServerOptions): Serve
     tools: options.isEnabled() ? listCompanionTools() : [],
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (!options.isEnabled()) {
       return {
         content: [{ type: 'text', text: 'Talk is turned off on this PC.' }],
         isError: true,
       };
     }
-    const outcome = runCompanionTool(options.ctx(), request.params.name, request.params.arguments);
+    const outcome = await runCompanionTool(
+      options.ctx(),
+      request.params.name,
+      request.params.arguments,
+    );
     return { content: [{ type: 'text', text: outcome.text }], isError: !outcome.ok };
   });
 

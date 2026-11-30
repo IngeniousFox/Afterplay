@@ -26,6 +26,7 @@ import {
   type TalkRefusal,
   type TalkSearchResult,
   type TalkSettings,
+  type TalkCatalogCard,
   type TalkStarter,
   type TalkStatus,
 } from '../companion';
@@ -502,6 +503,12 @@ export const contract = {
     type<boolean | TalkRefusal>(),
   ),
   'talk:starters': invoke(none, type<TalkStarter[] | TalkRefusal>()),
+  // La ficha corta de un juego de fuera (catálogo IGDB), al pulsarlo en la
+  // charla. `unavailable`: sin claves o sin red. null: no existe.
+  'talk:catalogGame': invoke(
+    z.tuple([z.number().int().positive()]),
+    type<TalkCatalogCard | null | 'unavailable'>(),
+  ),
   'talk:event': event(type<TalkEvent>()),
   // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,
   // rechazo `talk_off`. Lo que escribe la persona lleva origen `user`.

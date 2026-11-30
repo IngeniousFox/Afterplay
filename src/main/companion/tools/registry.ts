@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import { LIBRARY_TOOLS } from './library';
 import { NOTEBOOK_TOOLS } from './notebook';
+import { WORLD_TOOLS } from './world';
 import { ToolFailure, type CompanionTool, type ToolOutcome } from './types';
 
 // EL registro de herramientas del compañero: lo único que ven los dos motores
@@ -10,6 +11,7 @@ import { ToolFailure, type CompanionTool, type ToolOutcome } from './types';
 
 export const COMPANION_TOOLS: readonly CompanionTool[] = [
   ...LIBRARY_TOOLS,
+  ...WORLD_TOOLS,
   ...NOTEBOOK_TOOLS,
 ] as unknown as readonly CompanionTool[];
 
@@ -60,7 +62,11 @@ const fail = (
  * esperado vuelven como error que el modelo puede leer. Un fallo inesperado
  * vuelve como `internal_error` sin detalles internos.
  */
-export function runCompanionTool(ctx: QueryContext, name: string, rawInput: unknown): ToolOutcome {
+export async function runCompanionTool(
+  ctx: QueryContext,
+  name: string,
+  rawInput: unknown,
+): Promise<ToolOutcome> {
   const tool = byName.get(name);
   if (!tool) return fail('unknown_tool', `There is no tool called "${name}".`);
   const parsed = tool.input.safeParse(rawInput ?? {});
@@ -73,7 +79,7 @@ export function runCompanionTool(ctx: QueryContext, name: string, rawInput: unkn
   }
   let output: unknown;
   try {
-    output = tool.handler(ctx, parsed.data);
+    output = await tool.handler(ctx, parsed.data);
   } catch (error) {
     if (error instanceof ToolFailure) return fail(error.code, error.message);
     console.warn(`[companion] la herramienta ${name} falló:`, error);

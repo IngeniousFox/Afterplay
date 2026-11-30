@@ -10,7 +10,8 @@ import {
   sandCut,
   sandGames,
   sandKept,
-  sandOutside,
+  igdbIdOf,
+  sandOutsideGames,
   sandPages,
   sandShown,
   sandSteps,
@@ -76,25 +77,67 @@ describe('on the sand: los juegos', () => {
   });
 });
 
-describe('on the sand: el juego que no tienes', () => {
-  it('el último que nombró, guardado o en vivo; nada si no nombró ninguno', () => {
+describe('on the sand: los juegos de fuera', () => {
+  it('todos los que trajo la charla, lo más nuevo primero, sin repetir, en los dos formatos', () => {
     const named = (title: string): TalkToolRecord => ({
       tool: 'name_game',
       summary: `Noted ${title} as a game you don't have`,
       outside: { title },
     });
+    const shown = (
+      ...games: { title: string; id: string | null; cover?: string; where?: 'outside' | 'plan' }[]
+    ): TalkToolRecord => ({
+      tool: 'show_games',
+      summary: `Showed you ${games.length} games`,
+      shown: games.map((game) => ({
+        where: game.where ?? 'outside',
+        gameId: game.where === 'plan' ? 'p1' : null,
+        externalId: game.id,
+        title: game.title,
+        year: 2024,
+        genres: ['Adventure'],
+        coverUrl: game.cover ?? null,
+        why: 'Because.',
+      })),
+    });
     const messages = [
       user('u1', 'q'),
+      // Una charla de antes de `show_games`: solo el título.
       reply('a1', [named('Saltmarsh Engine')]),
       user('u2', 'q'),
-      reply('a2', [looked(['g1', 'Glass Orchard'])]),
+      reply('a2', [
+        shown(
+          { title: 'Tin Cathedral', id: 'igdb:7', cover: 'https://images.example.invalid/7.jpg' },
+          { title: 'Glass Orchard', id: 'igdb:8' },
+          { title: 'Invented Harbor', id: null, where: 'plan' },
+        ),
+      ]),
     ];
-    assert.equal(sandOutside(messages, null), 'Saltmarsh Engine');
-    assert.equal(
-      sandOutside(messages, { tools: [{ outside: { title: 'Tin Cathedral' } }], refs: [] }),
-      'Tin Cathedral',
+    assert.deepEqual(
+      sandOutsideGames(messages, null).map((game) => [
+        game.key,
+        game.title,
+        game.igdbId,
+        game.coverUrl,
+      ]),
+      [
+        ['igdb:7', 'Tin Cathedral', 7, 'https://images.example.invalid/7.jpg'],
+        ['igdb:8', 'Glass Orchard', 8, null],
+        ['title:saltmarsh engine', 'Saltmarsh Engine', null, null],
+      ],
     );
-    assert.equal(sandOutside([user('u1', 'q'), reply('a1', [])], null), null);
+    // Lo vivo es lo más nuevo; el mismo juego por título no se repite.
+    const live = {
+      tools: [shown({ title: 'saltmarsh ENGINE', id: 'igdb:9' })],
+      refs: [],
+    };
+    assert.deepEqual(
+      sandOutsideGames(messages, live).map((game) => game.key),
+      ['igdb:9', 'igdb:7', 'igdb:8'],
+    );
+    assert.deepEqual(sandOutsideGames([user('u1', 'q'), reply('a1', [])], null), []);
+    assert.equal(igdbIdOf('igdb:12'), 12);
+    assert.equal(igdbIdOf('steam:12'), null);
   });
 
   it('se decide «ya está en Afterplay» con el mismo plegado que la búsqueda de títulos', () => {

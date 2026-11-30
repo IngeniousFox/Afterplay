@@ -198,6 +198,7 @@ export type TalkEvent = TalkEventBase &
         ok: boolean;
         games?: TalkToolGame[];
         outside?: TalkOutsideGame;
+        shown?: TalkShownGame[];
       }
     | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
     | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
@@ -305,6 +306,57 @@ export type TalkToolRecord = {
    * lo nombró). Ausente en lo demás y en los mensajes guardados antes.
    */
   outside?: TalkOutsideGame;
+  /**
+   * Solo `show_games`: los juegos que puso delante del jugador, en su orden.
+   * Ausente en lo demás y en lo guardado antes de existir (las charlas viejas
+   * traen, si acaso, `outside`, de cuando era `name_game`: se leen las dos).
+   */
+  shown?: TalkShownGame[];
+};
+
+/** Un juego puesto delante del jugador (`show_games`), tal como se vio al ponerlo. */
+export type TalkShownGame = {
+  /** Dónde estaba: en la biblioteca, en el Plan o fuera de Afterplay. */
+  where: 'library' | 'plan' | 'outside';
+  /** Su id en Afterplay (biblioteca o Plan). */
+  gameId: string | null;
+  /** `igdb:<n>`, si se conoce. */
+  externalId: string | null;
+  title: string;
+  year: number | null;
+  genres: string[];
+  /** Solo los de fuera: la portada del catálogo (una dirección pública). */
+  coverUrl: string | null;
+  /** Por qué para este jugador, en una línea. */
+  why: string;
+};
+
+/**
+ * La ficha corta de un juego del catálogo (IGDB): la que ve el compañero
+ * (`catalog_game`) y la que abre la charla al pulsar un juego de fuera.
+ */
+export type TalkCatalogCard = {
+  igdbId: number;
+  title: string;
+  year: number | null;
+  genres: string[];
+  platforms: string[];
+  summary: string | null;
+  coverUrl: string | null;
+  release: { date: Date; precision: 'year' | 'month' | 'day' } | null;
+  series: { id: number; name: string }[];
+  similar: { igdbId: number; title: string; year: number | null }[];
+  developer: string | null;
+  publisher: string | null;
+  /** 0-100. */
+  criticScore: number | null;
+  userScore: number | null;
+  /** Horas (HowLongToBeat); null si no lo da o no contestó. */
+  timeToBeat: {
+    main: number | null;
+    mainPlusExtras: number | null;
+    completionist: number | null;
+  } | null;
 };
 
 /** Un juego que no está en Afterplay, nombrado por la charla. */
@@ -413,8 +465,22 @@ export type TalkSearchResult = {
 export type TalkStarter =
   | { kind: 'finished'; gameId: string; gameTitle: string; fact: { finishedAt: Date } }
   | { kind: 'playing'; gameId: string; gameTitle: string; fact: { lastPlayedAt: Date } }
-  /** `planPosition`: su puesto en el Plan (1 = el primero), fijados incluidos. */
-  | { kind: 'plan'; gameId: string; gameTitle: string; fact: { planPosition: number } }
+  /** El Plan, con cuántos juegos tiene. */
+  | { kind: 'plan'; fact: { planCount: number } }
+  /**
+   * Algo del Plan (`gameId`) o del radar (sin id: no está en Afterplay) que
+   * sale en los próximos días. `days`: cuántos faltan (1 = mañana).
+   */
+  | {
+      kind: 'release';
+      gameId: string | null;
+      gameTitle: string;
+      fact: { releaseDate: Date; days: number };
+    }
+  /** Un mes con sesiones (el primer día del mes, local). */
+  | { kind: 'month'; fact: { month: Date; sessions: number } }
+  /** Algo que no tenga: siempre. */
+  | { kind: 'discover' }
   | { kind: 'notebook'; fact: { noteCount: number } };
 
 /** El cuaderno entero para su página y la de Talk. */

@@ -127,7 +127,7 @@ export function createScriptedEngine(
         } else if ('model' in step) {
           input.emit({ type: 'model', model: step.model });
         } else if ('tool' in step) {
-          const outcome = runCompanionTool(ctx(), step.tool, step.input ?? {});
+          const outcome = await runCompanionTool(ctx(), step.tool, step.input ?? {});
           recorder.record(
             step.tool,
             step.input ?? {},

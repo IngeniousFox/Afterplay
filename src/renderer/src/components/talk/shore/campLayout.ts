@@ -107,6 +107,12 @@ export function layoutCamp(input: {
   if (width < SHORE_NARROW) return { x, y: 40, scale: 0.7, hidden: true };
   // Del alto que queda bajo lo de arriba: la caja (levantada) y su pie.
   const room = height - input.top - RING_GAP - CAPTION_ROOM - 12;
+  // Sin sitio ni para el arco más pequeño bajo lo de arriba (ventana baja, o
+  // muchas preguntas encima): el arco pasa a preguntas, como en estrecho.
+  // (La caja más pequeña levantada y un pie de dos líneas, ~100 px.)
+  if (height - input.top < RING_GAP + boxHeight(BOX_W * 0.5) + 13 + 100) {
+    return { x, y: 40, scale: 0.5, hidden: true };
+  }
   let scale = clamp(0.5, room / (boxHeight(BOX_W) + 26), 1.05);
   // Y del ancho: que el arco y sus pies quepan a los dos lados.
   const half = (width - nights) / 2 - 20;

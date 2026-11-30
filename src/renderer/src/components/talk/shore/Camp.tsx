@@ -179,6 +179,9 @@ export const Camp = ({
                 )}
                 style={{ left: (width - caption) / 2, width: caption, paddingTop: height + 14 }}
               >
+                <span data-starter-tag className="mb-0.5 text-small text-moon/60">
+                  {item.box.tag}
+                </span>
                 <span className="text-[15px] leading-[19px] font-semibold text-balance text-bone [overflow-wrap:anywhere]">
                   {item.box.wrongCall ? item.box.fact : item.box.question}
                 </span>

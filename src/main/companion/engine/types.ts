@@ -31,6 +31,8 @@ export interface TurnInput {
   readonly today: string;
   /** Pronósticos que resultaron fallidos y de los que aún no se habló. */
   readonly followUps?: TurnContext['followUps'];
+  /** Solo en el primer turno de una charla: «cómo estás ahora» (`snapshot.ts`). */
+  readonly snapshot?: TurnContext['snapshot'];
   /** Puede buscar en la web en este turno (el ajuste de Talk al empezarlo). */
   readonly webSearch: boolean;
   readonly signal: AbortSignal;

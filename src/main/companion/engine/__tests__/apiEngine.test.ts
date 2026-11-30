@@ -262,11 +262,11 @@ describe('motor de API: un turno entero', () => {
       assert.equal(params.output_config?.effort, API_EFFORT[model]);
       assert.deepEqual(params.tool_choice, { type: 'auto' }, 'nunca forzada');
       assert.equal('temperature' in params, false, 'sin muestreo');
-      // Las 15 de Afterplay y, con la web encendida (de serie), las dos de la web.
+      // Las 21 de Afterplay y, con la web encendida (de serie), las dos de la web.
       const all = params.tools as Anthropic.ToolUnion[];
-      assert.equal(all.length, 17);
+      assert.equal(all.length, 23);
       assert.deepEqual(
-        all.slice(15).map((t) => ({ ...t, cache_control: undefined })),
+        all.slice(21).map((t) => ({ ...t, cache_control: undefined })),
         [
           { type: 'web_search_20260209', name: 'web_search', cache_control: undefined },
           { type: 'web_fetch_20260209', name: 'web_fetch', cache_control: undefined },
@@ -274,7 +274,24 @@ describe('motor de API: un turno entero', () => {
         'sin max_uses ni dominios: el tope es el del turno',
       );
       assert.deepEqual(all[all.length - 1]!.cache_control, { type: 'ephemeral' });
-      const tools = all.slice(0, 15) as Anthropic.Tool[];
+      const tools = all.slice(0, 21) as Anthropic.Tool[];
+      // Las de consulta fuera de la base van sin esquema estricto: la API
+      // admite 20 estrictas por petición. Las demás, estrictas.
+      const loose = new Set([
+        'search_catalog',
+        'catalog_game',
+        'saga',
+        'coming_up',
+        'achievements',
+        'my_numbers',
+      ]);
+      assert.deepEqual(
+        tools
+          .filter((t) => !t.strict)
+          .map((t) => t.name)
+          .sort(),
+        [...loose].sort(),
+      );
       // Los topes documentados del «strict tool use», sumando todas las
       // herramientas: 20 estrictas, 24 opcionales y 16 con uniones. Una
       // petición real a Claude Opus 5.5 rechazó 22 uniones con un 400.
@@ -289,7 +306,8 @@ describe('motor de API: un turno entero', () => {
       };
       assert.ok(tools.filter((t) => t.strict).length <= 20);
       for (const tool of tools) {
-        assert.equal(tool.strict, true, tool.name);
+        assert.equal(tool.strict, loose.has(tool.name) ? undefined : true, tool.name);
+        if (!tool.strict) continue;
         const schema = tool.input_schema as Record<string, unknown>;
         assert.equal(schema.additionalProperties, false, tool.name);
         const names = Object.keys(schema.properties as object);
@@ -611,9 +629,9 @@ describe('motor de API: la web (herramientas de servidor, respuestas inventadas)
     const { talk, calls } = service([message([text('I cannot look that up.')], 'end_turn')]);
     await turn(talk, 'search the web');
     const tools = calls[0]!.tools as Anthropic.ToolUnion[];
-    assert.equal(tools.length, 15);
+    assert.equal(tools.length, 21);
     assert.ok(tools.every((t) => !('type' in t) || !String(t.type).startsWith('web_')));
-    assert.deepEqual(tools[14]!.cache_control, { type: 'ephemeral' });
+    assert.deepEqual(tools[20]!.cache_control, { type: 'ephemeral' });
     const system = calls[0]!.system as Anthropic.TextBlockParam[];
     assert.match(system[0]!.text, /You cannot browse the web/);
     assert.doesNotMatch(system[0]!.text, /you can search the web/);

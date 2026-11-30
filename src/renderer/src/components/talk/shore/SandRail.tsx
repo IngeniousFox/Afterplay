@@ -2,17 +2,18 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { NoteOrigin } from '../../../../../shared/companion';
-import { useImageSrc } from '../../../hooks/useImageSrc';
 import { focusRing, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
 import {
   firstWords,
   SAND_ROWS,
   SAND_STEPS_FROM,
   sandCut,
+  type OutsideGame,
   type SandPage,
   type SandStep,
 } from '../sand';
 import { Lantern, type LanternLight } from './Lantern';
+import { SandCover } from './SandCover';
 import { Star } from './Star';
 
 // «ON THE SAND» (Talk «la orilla»): a la derecha de una charla, lo que ha
@@ -76,41 +77,6 @@ const ShowAll = ({
     </button>
   );
 
-/** La carátula pequeña de una fila, inclinada, con su sombra en la arena. */
-const SandCover = ({
-  coverUrl,
-  title,
-}: {
-  coverUrl: string | null;
-  title: string;
-}): React.JSX.Element => {
-  const src = useImageSrc(coverUrl, 'covers');
-  const [loaded, setLoaded] = useState<string | null>(null);
-  return (
-    <span
-      aria-hidden
-      className="relative block aspect-[3/4] w-[52px] flex-none -rotate-3 overflow-hidden rounded-[2px_4px_4px_2px] bg-[linear-gradient(160deg,#2a2117,#14100b)] shadow-[0_10px_18px_-6px_rgb(0_0_0/0.7),inset_0_0_0_1px_rgb(233_228_216/0.14)]"
-    >
-      <span className="absolute inset-0 flex items-end p-1 font-display text-[12px] leading-[12px] font-extrabold text-bone/75 [overflow-wrap:anywhere]">
-        {title.slice(0, 1)}
-      </span>
-      {src && (
-        <img
-          src={src}
-          alt=""
-          draggable={false}
-          onLoad={() => setLoaded(src)}
-          className={cn(
-            'absolute inset-0 size-full object-cover transition-opacity duration-220 ease-out motion-reduce:transition-none',
-            loaded === src ? 'opacity-100' : 'opacity-0',
-          )}
-        />
-      )}
-      <span className="absolute inset-0 bg-[linear-gradient(160deg,rgb(150_180_255/0.22),transparent_55%)] mix-blend-screen" />
-    </span>
-  );
-};
-
 const smallButton = 'h-[30px] px-3 text-small';
 
 export const SandRail = ({
@@ -123,6 +89,7 @@ export const SandRail = ({
   enterGames,
   timeOf,
   onAddToPlan,
+  onOpenOutside,
   onStep,
   onNavigate,
   className,
@@ -130,7 +97,8 @@ export const SandRail = ({
   headingRef,
 }: {
   /** El juego de fuera del que trata la charla (ya comprobado que no está en Afterplay). */
-  outside: string | null;
+  /** Los juegos de fuera que trajo la charla (ya comprobado que no están en Afterplay). */
+  outside: readonly OutsideGame[];
   games: readonly SandGameRow[];
   pages: readonly SandPage[];
   kept: readonly SandKeptRow[];
@@ -140,7 +108,9 @@ export const SandRail = ({
   /** Lo que llega mientras contesta entra con un fundido corto. */
   enterGames: boolean;
   timeOf: (date: Date) => string;
-  onAddToPlan: () => void;
+  onAddToPlan: (game: OutsideGame) => void;
+  /** Su ficha corta, sin salir de la charla (solo los que tienen id de catálogo). */
+  onOpenOutside: (game: OutsideGame) => void;
   onStep: (messageId: string) => void;
   /** Un enlace interno se pulsó (en el cajón, lo cierra). */
   onNavigate?: () => void;
@@ -181,34 +151,56 @@ export const SandRail = ({
         <p className="m-0 mt-1 text-small text-dust">What this talk has brought in so far.</p>
       </div>
 
-      {outside && (
+      {outside.length > 0 && (
         <section data-sand-group="outside" className="flex flex-col gap-2.5">
-          <GroupHead title="The game you are asking about" />
-          <div
-            data-sand-outside
-            className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5"
-          >
-            <span
-              aria-hidden
-              className="grid aspect-[3/4] w-[52px] -rotate-3 place-items-center rounded-[3px] border-[1.5px] border-dashed border-phosphor/65 font-display text-[22px] font-extrabold text-phosphor"
-            >
-              ?
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
-                {outside}
-              </p>
-              <p className="m-0 text-small text-dust">Not in your library or your Plan.</p>
-              <button
-                type="button"
-                data-sand-add
-                onClick={onAddToPlan}
-                className={cn(primaryButtonClass, smallButton, 'mt-2 self-start')}
+          <GroupHead title="Not in Afterplay yet" aside={outside.length} />
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {cut('outside', outside).map((game) => (
+              <li
+                key={game.key}
+                data-sand-outside={game.igdbId === null ? game.title : `igdb:${game.igdbId}`}
+                className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5"
               >
-                Add to Plan
-              </button>
-            </div>
-          </div>
+                <SandCover coverUrl={game.coverUrl} title={game.title} outside />
+                <div className="flex min-w-0 flex-col">
+                  {game.igdbId !== null ? (
+                    <button
+                      type="button"
+                      data-sand-outside-open
+                      onClick={() => onOpenOutside(game)}
+                      className={cn(
+                        'self-start rounded-xs text-left text-[16px] leading-[20px] font-semibold text-bone underline decoration-bone/25 underline-offset-[3px] [overflow-wrap:anywhere] hover:decoration-bone/70',
+                        focusRing,
+                      )}
+                    >
+                      {game.title}
+                    </button>
+                  ) : (
+                    <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
+                      {game.title}
+                    </p>
+                  )}
+                  <p className="m-0 text-small text-dust">
+                    {[game.year, game.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ') ||
+                      'Not in your library or your Plan.'}
+                  </p>
+                  <button
+                    type="button"
+                    data-sand-add
+                    onClick={() => onAddToPlan(game)}
+                    className={cn(primaryButtonClass, smallButton, 'mt-1.5 self-start')}
+                  >
+                    Add to Plan
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <ShowAll
+            total={outside.length}
+            open={open.outside === true}
+            onToggle={() => toggle('outside')}
+          />
         </section>
       )}
 

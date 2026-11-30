@@ -32,6 +32,7 @@ import {
 import { getGameById } from '../db/v2/queries/library';
 import { talkStarters } from './starters';
 import { dayKey } from './tools/shape';
+import { playerSnapshot } from './snapshot';
 import { TurnCancelled, TurnError, type CompanionEngine, type EngineEvent } from './engine/types';
 import type { TurnContext } from './engine/systemPrompt';
 
@@ -179,6 +180,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         game: game ? { id: game.id, title: game.title } : null,
         today: dayKey(ctx.now()),
         followUps,
+        snapshot: history.length === 0 ? playerSnapshot(ctx) : null,
         webSearch: settings.webSearch,
         signal: controller.signal,
         emit: send,

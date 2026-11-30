@@ -1,0 +1,539 @@
+import { z } from 'zod';
+import type { UpcomingFeed } from '../../../shared/upcoming';
+import { getGameAchievements } from '../../db/v2/queries/achievements/gameAchievements';
+import type { QueryContext } from '../../db/v2/queries/common/context';
+import { listRadarGames } from '../../db/v2/queries/loop/radar';
+import {
+  getGameById,
+  getGames,
+  getPlannedGameExtras,
+  getPlannedGames,
+} from '../../db/v2/queries/library';
+import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playthroughs';
+import { getSessionsSummary } from '../../db/v2/queries/stats';
+import {
+  CatalogUnavailable,
+  companionCatalog,
+  type CatalogHit,
+  type CatalogRelease,
+} from '../catalog';
+import { clip, dayKey, dayOrNull, round1, statusOf } from './shape';
+import { ToolFailure, defineTool } from './types';
+
+// LO QUE EL COMPAÑERO VE MÁS ALLÁ DE LA BIBLIOTECA (solo lectura): el
+// catálogo (IGDB, el mismo del alta), los logros de un juego, lo que está por
+// salir, la saga de un juego, las cifras de un periodo y `show_games`, que pone
+// delante del jugador los juegos de los que se habla. Nada de esto escribe.
+// Las del catálogo salen a la red; sin claves o sin red, un error legible.
+
+const id = z.string().trim().min(1).max(64);
+const isoDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'a date as YYYY-MM-DD')
+  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00`)), 'not a real date');
+
+/** `igdb:<n>`: un juego del catálogo. */
+const EXTERNAL = /^igdb:([1-9][0-9]{0,11})$/;
+
+/** El id de catálogo de un `igdb:<n>`, o null. */
+export const igdbOf = (value: string): number | null => {
+  const match = EXTERNAL.exec(value.trim());
+  return match ? Number(match[1]) : null;
+};
+
+const UNAVAILABLE =
+  'The game catalogue is unavailable right now (no catalogue keys on this PC, or no connection). Say so if it matters, and answer from the web or from what you know, saying how sure you are.';
+
+/** Una llamada al catálogo: sin él, un error que el modelo puede leer. */
+const fromCatalog = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof CatalogUnavailable) throw new ToolFailure('unavailable', UNAVAILABLE);
+    throw error;
+  }
+};
+
+const releaseLabel = (release: CatalogRelease | null, year: number | null): string | null => {
+  if (!release) return year === null ? null : String(year);
+  const day = dayKey(release.date);
+  return release.precision === 'day'
+    ? day
+    : release.precision === 'month'
+      ? day.slice(0, 7)
+      : day.slice(0, 4);
+};
+
+/** Dónde tiene el jugador cada juego del catálogo, por su id de IGDB. */
+type Owned = { where: 'library' | 'plan'; id: string; status: string | null };
+function ownedByIgdb(ctx: QueryContext): Map<number, Owned> {
+  const out = new Map<number, Owned>();
+  for (const game of getPlannedGames(ctx)) {
+    if (game.igdbId !== null) out.set(game.igdbId, { where: 'plan', id: game.id, status: null });
+  }
+  for (const game of getGames(ctx)) {
+    if (game.igdbId !== null) {
+      out.set(game.igdbId, {
+        where: 'library',
+        id: game.id,
+        status: statusOf(game.currentState),
+      });
+    }
+  }
+  return out;
+}
+
+const inAfterplay = (owned: Owned | undefined): Record<string, unknown> | null =>
+  owned
+    ? {
+        where: owned.where,
+        id: owned.id,
+        ...(owned.status ? { status: owned.status } : {}),
+      }
+    : null;
+
+const hitFields = (hit: CatalogHit, owned: Owned | undefined): Record<string, unknown> => ({
+  id: `igdb:${hit.igdbId}`,
+  title: hit.title,
+  year: hit.year,
+  genres: hit.genres.slice(0, 4),
+  platforms: hit.platforms.slice(0, 6),
+  summary: clip(hit.summary, 240),
+  inAfterplay: inAfterplay(owned),
+});
+
+// ── search_catalog ─────────────────────────────────────────────────────────
+
+export const searchCatalog = defineTool({
+  name: 'search_catalog',
+  description:
+    'Search the public game catalogue (IGDB, the one Afterplay uses to add games) by title, for games the player may NOT have. Use it after search_library when a game is not in Afterplay, to talk about it with real data, and to check the exact title and id of a game you want to recommend. Each result has an external id (`igdb:<n>`, use it with catalog_game, saga and show_games), title, release year, genres, platforms, a short summary and `inAfterplay` (where the player already has it, with its Afterplay id) or null. Titles only: it does not search by genre or mood.',
+  input: z
+    .object({
+      query: z.string().trim().min(1).max(100).describe('A game title, or words from it.'),
+    })
+    .strict(),
+  writes: 'none',
+  strict: false,
+  handler: async (ctx, input) => {
+    const hits = await fromCatalog(() => companionCatalog().search(input.query));
+    const owned = ownedByIgdb(ctx);
+    return {
+      total: hits.length,
+      games: hits.slice(0, 8).map((hit) => hitFields(hit, owned.get(hit.igdbId))),
+    };
+  },
+});
+
+// ── catalog_game ───────────────────────────────────────────────────────────
+
+export const catalogGame = defineTool({
+  name: 'catalog_game',
+  description:
+    "The catalogue card of one game by its external id (`igdb:<n>`, from search_catalog, saga or coming_up): everything search_catalog gives plus the whole summary, its series, similar games according to the catalogue (each with its external id), release date, developer and publisher, critic and user scores (0-100) and how long people take to beat it in hours (HowLongToBeat, when known). Public data, not the player's: for their own games use get_game. Summaries can hint at story; never pass on more of it than the player asked for.",
+  input: z.object({ game: id.describe('External id, `igdb:<n>`.') }).strict(),
+  writes: 'none',
+  strict: false,
+  handler: async (ctx, input) => {
+    const igdbId = igdbOf(input.game);
+    if (igdbId === null) {
+      throw new ToolFailure(
+        'not_found',
+        'Use an external id like igdb:1234 (from search_catalog).',
+      );
+    }
+    const game = await fromCatalog(() => companionCatalog().game(igdbId));
+    if (!game)
+      throw new ToolFailure('not_found', `No game with id ${input.game} in the catalogue.`);
+    const owned = ownedByIgdb(ctx);
+    return {
+      ...hitFields(game, owned.get(game.igdbId)),
+      summary: clip(game.summary, 1200),
+      released: releaseLabel(game.release, game.year),
+      series: game.series.map((series) => series.name),
+      developer: game.developer,
+      publisher: game.publisher,
+      criticScore: game.criticScore,
+      userScore: game.userScore,
+      timeToBeatHours: game.timeToBeat,
+      similar: game.similar.map((similar) => ({
+        id: `igdb:${similar.igdbId}`,
+        title: similar.title,
+        year: similar.year,
+        inAfterplay: inAfterplay(owned.get(similar.igdbId)),
+      })),
+    };
+  },
+});
+
+// ── saga ───────────────────────────────────────────────────────────────────
+
+export const saga = defineTool({
+  name: 'saga',
+  description:
+    "The games of a game's series (catalogue collections), in release order, and which of them the player has: in the library (with status: finished, dropped…), in the Plan, or not at all. Give an Afterplay game id or an external id (`igdb:<n>`). A game with no known series returns an empty list.",
+  input: z
+    .object({ game: id.describe('An Afterplay game id, or an external id `igdb:<n>`.') })
+    .strict(),
+  writes: 'none',
+  strict: false,
+  handler: async (ctx, input) => {
+    const igdbId = igdbOf(input.game);
+    let series: { id: number; name: string }[];
+    let title: string;
+    if (igdbId === null) {
+      const game = getGameById(ctx, input.game);
+      if (!game) throw new ToolFailure('not_found', `No game with id ${input.game}.`);
+      title = game.title;
+      series = game.igdbCollections ?? [];
+      // Sin sagas guardadas (un juego dado de alta antes de que se guardaran),
+      // las del catálogo por su id, si lo tiene.
+      if (series.length === 0 && game.igdbId !== null) {
+        const known = game.igdbId;
+        series = (await fromCatalog(() => companionCatalog().game(known)))?.series ?? [];
+      }
+    } else {
+      const game = await fromCatalog(() => companionCatalog().game(igdbId));
+      if (!game)
+        throw new ToolFailure('not_found', `No game with id ${input.game} in the catalogue.`);
+      title = game.title;
+      series = game.series;
+    }
+    if (series.length === 0) return { game: title, series: [], games: [] };
+    const members = await fromCatalog(() =>
+      companionCatalog().series(series.map((entry) => entry.id)),
+    );
+    const owned = ownedByIgdb(ctx);
+    const sorted = [...members].sort(
+      (a, b) =>
+        (a.release?.date.getTime() ?? (a.year ? Date.UTC(a.year, 0) : Infinity)) -
+        (b.release?.date.getTime() ?? (b.year ? Date.UTC(b.year, 0) : Infinity)),
+    );
+    return {
+      game: title,
+      series: series.map((entry) => entry.name),
+      games: sorted.slice(0, 30).map((member) => ({
+        id: `igdb:${member.igdbId}`,
+        title: member.title,
+        released: releaseLabel(member.release, member.year),
+        inAfterplay: inAfterplay(owned.get(member.igdbId)),
+      })),
+    };
+  },
+});
+
+// ── coming_up ──────────────────────────────────────────────────────────────
+
+/** El calendario que la app guarda en este PC (pestaña Upcoming), o null. */
+let upcomingFeed: () => Promise<UpcomingFeed | null> = async () => {
+  try {
+    const service = await import('../../upcoming/service');
+    return await service.getUpcomingFeed();
+  } catch {
+    return null;
+  }
+};
+
+/** Solo pruebas: otro calendario. */
+export const setUpcomingFeedSource = (source: () => Promise<UpcomingFeed | null>): void => {
+  upcomingFeed = source;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COMING_WEEKS_DAYS = 42;
+
+export const comingUp = defineTool({
+  name: 'coming_up',
+  description:
+    "What is about to come out that concerns the player, from what Afterplay already knows (no web): `fromPlan` are games in their Plan not out yet, with date; `fromRadar` are new entries of series they play that Afterplay's radar found; `alsoComingOut` is what comes out in the next weeks in the Upcoming calendar this PC keeps (popular releases in general, not chosen for the player), when that calendar has been loaded. Dates are YYYY-MM-DD, YYYY-MM or YYYY depending on what is known.",
+  input: z.object({}).strict(),
+  writes: 'none',
+  strict: false,
+  handler: async (ctx) => {
+    const now = ctx.now().getTime();
+    const titles = new Map(getPlannedGames(ctx).map((game) => [game.id, game]));
+    const fromPlan = getPlannedGameExtras(ctx)
+      .filter((extra) => extra.releaseDate && extra.releaseDate.getTime() > now)
+      .sort((a, b) => a.releaseDate!.getTime() - b.releaseDate!.getTime())
+      .slice(0, 20)
+      .map((extra) => ({
+        id: extra.id,
+        title: titles.get(extra.id)?.title ?? null,
+        releases: releaseLabel(
+          { date: extra.releaseDate!, precision: extra.releaseDatePrecision ?? 'day' },
+          null,
+        ),
+      }))
+      .filter((game) => game.title !== null);
+    const fromRadar = listRadarGames(ctx)
+      .filter((game) => !game.releaseDate || game.releaseDate.getTime() > now - 30 * DAY_MS)
+      .slice(0, 20)
+      .map((game) => ({
+        id: `igdb:${game.igdbId}`,
+        title: game.title,
+        series: game.collectionName,
+        releases: game.releaseDate
+          ? releaseLabel(
+              { date: game.releaseDate, precision: game.releaseDatePrecision ?? 'day' },
+              game.releaseYear,
+            )
+          : game.releaseYear === null
+            ? 'not announced'
+            : String(game.releaseYear),
+      }));
+    const feed = await upcomingFeed();
+    const window = new Set(feed?.windowIds ?? []);
+    const alsoComingOut = (feed?.releases ?? [])
+      .map((release) => ({
+        release,
+        at: Math.min(
+          ...release.dates
+            .map((date) => date.date)
+            .filter((date): date is number => date !== null && date > now),
+        ),
+      }))
+      .filter(
+        ({ release, at }) =>
+          window.has(release.id) && Number.isFinite(at) && at <= now + COMING_WEEKS_DAYS * DAY_MS,
+      )
+      .sort((a, b) => a.at - b.at)
+      .slice(0, 12)
+      .map(({ release, at }) => ({
+        id: release.igdbId ? `igdb:${release.igdbId}` : null,
+        title: release.title,
+        releases: dayKey(new Date(at)),
+        genres: release.genres.slice(0, 3),
+      }));
+    return {
+      today: dayKey(ctx.now()),
+      fromPlan,
+      fromRadar,
+      alsoComingOut,
+      upcomingCalendarLoaded: feed !== null && feed.generatedAt !== null,
+    };
+  },
+});
+
+// ── achievements ───────────────────────────────────────────────────────────
+
+export const achievements = defineTool({
+  name: 'achievements',
+  description:
+    "One game's achievements (Steam or RetroAchievements, as Afterplay keeps them): how many there are, how many the player has, and the unlocked ones with name, date and rarity (% of players who have it, when known), newest first. The ones still locked come as a number only: their names and descriptions can spoil the game. Set includeLocked only when the player asks what they are missing; even then, hidden ones stay hidden.",
+  input: z
+    .object({
+      gameId: id,
+      includeLocked: z
+        .boolean()
+        .optional()
+        .describe('Also list the locked ones (only when the player asks what they are missing).'),
+    })
+    .strict(),
+  writes: 'none',
+  strict: false,
+  handler: (ctx, input) => {
+    const game = getGameById(ctx, input.gameId);
+    if (!game) throw new ToolFailure('not_found', `No game with id ${input.gameId}.`);
+    const data = getGameAchievements(ctx, input.gameId);
+    const unlocked = data.entries
+      .filter((entry) => entry.unlockedAt !== null)
+      .sort((a, b) => b.unlockedAt!.getTime() - a.unlockedAt!.getTime());
+    const locked = data.entries.filter((entry) => entry.unlockedAt === null);
+    const rarity = (value: number | null): number | null =>
+      value === null ? null : Math.round(value * 10) / 10;
+    return {
+      title: game.title,
+      total: data.entries.length,
+      unlocked: unlocked.length,
+      locked: locked.length,
+      ...(data.entries.length === 0
+        ? { note: 'Afterplay has no achievements for this game.' }
+        : {}),
+      unlockedList: unlocked.slice(0, 40).map((entry) => ({
+        name: entry.displayName,
+        description: clip(entry.description, 160),
+        unlocked: entry.dateReliable ? dayOrNull(entry.unlockedAt) : 'date unknown',
+        rarityPercent: rarity(entry.globalPercent),
+      })),
+      ...(input.includeLocked
+        ? {
+            lockedList: locked.slice(0, 60).map((entry) =>
+              entry.hidden
+                ? { name: 'Hidden achievement', rarityPercent: rarity(entry.globalPercent) }
+                : {
+                    name: entry.displayName,
+                    description: clip(entry.description, 160),
+                    rarityPercent: rarity(entry.globalPercent),
+                  },
+            ),
+          }
+        : {}),
+    };
+  },
+});
+
+// ── my_numbers ─────────────────────────────────────────────────────────────
+
+export const myNumbers = defineTool({
+  name: 'my_numbers',
+  description:
+    "The player's numbers for a period (from and to are local days, inclusive), from the same figures as Afterplay's Stats: hours played, sessions, days with play, the games that took the most hours, games finished and dropped in the period, money spent on games in the period (amounts as the player entered them, in their currency) and cost per hour played. Use it for 'how was my month', 'how much did I play', 'what do I spend on'.",
+  input: z
+    .object({ from: isoDay, to: isoDay })
+    .strict()
+    .refine((value) => value.from <= value.to, { message: '`from` must not be after `to`.' }),
+  writes: 'none',
+  strict: false,
+  handler: (ctx, input) => {
+    const from = new Date(`${input.from}T00:00:00`);
+    const to = new Date(new Date(`${input.to}T00:00:00`).getTime() + DAY_MS);
+    const summary = getSessionsSummary(ctx, { gameId: null, deviceId: null, from, to });
+    const inPeriod = (date: Date): boolean =>
+      date.getTime() >= from.getTime() && date.getTime() < to.getTime();
+    const titles = new Map(
+      [...getGames(ctx), ...getPlannedGames(ctx)].map((game) => [game.id, game.title]),
+    );
+    const events = getAllStateEvents(ctx).filter(
+      (event) => event.datePrecision !== 'unknown' && inPeriod(event.occurredAt),
+    );
+    const named = (type: string): string[] => [
+      ...new Set(
+        events
+          .filter((event) => event.type === type)
+          .map((event) => titles.get(event.gameId))
+          .filter((title): title is string => title !== undefined),
+      ),
+    ];
+    const spendRows = getAllSpendEvents(ctx).filter((event) => inPeriod(event.occurredAt));
+    const spent = Math.round(spendRows.reduce((sum, event) => sum + event.amount, 0) * 100) / 100;
+    const hours = round1(summary.seconds / 3600);
+    const spendByGame = new Map<string, number>();
+    for (const event of spendRows) {
+      spendByGame.set(event.gameId, (spendByGame.get(event.gameId) ?? 0) + event.amount);
+    }
+    return {
+      from: input.from,
+      to: input.to,
+      hours,
+      sessions: summary.sessions,
+      daysPlayed: summary.days.length,
+      gamesPlayed: summary.games,
+      topGames: summary.topGames.map((game) => ({
+        id: game.gameId,
+        title: game.gameTitle,
+        hours: round1(game.seconds / 3600),
+        sessions: game.sessions,
+      })),
+      longestStreakDays: summary.streak.longest,
+      finished: named('completed'),
+      dropped: named('dropped'),
+      spent,
+      spendByGame: [...spendByGame.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([gameId, amount]) => ({
+          title: titles.get(gameId) ?? null,
+          amount: Math.round(amount * 100) / 100,
+        })),
+      costPerHour: hours > 0 && spent > 0 ? Math.round((spent / hours) * 100) / 100 : null,
+    };
+  },
+});
+
+// ── show_games ─────────────────────────────────────────────────────────────
+
+/** Razón de un juego puesto delante: una línea. */
+export const SHOWN_WHY_MAX = 140;
+export const SHOWN_GAMES_MAX = 8;
+
+export const showGames = defineTool({
+  name: 'show_games',
+  description:
+    "Put in front of the player the specific games you are recommending or discussing, as cards under your answer with their cover and a button (Open for theirs, Add to Plan for the rest). Call it once per answer, after looking the games up, with up to 8 games in the order you want them read: an Afterplay game id for theirs, an external id (`igdb:<n>`, from search_catalog) for the rest. `why` is one line, at most 140 characters, in the player's language, saying why THIS player might want it, with no spoilers. It adds nothing anywhere: only the player can. Not for games merely mentioned in passing. Returns where each game is (library, plan or outside Afterplay).",
+  input: z
+    .object({
+      games: z
+        .array(
+          z
+            .object({
+              game: id.describe('An Afterplay game id, or an external id `igdb:<n>`.'),
+              why: z.string().trim().min(1).max(SHOWN_WHY_MAX),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(SHOWN_GAMES_MAX),
+    })
+    .strict(),
+  writes: 'none',
+  handler: async (ctx, input) => {
+    const owned = ownedByIgdb(ctx);
+    const shown = await Promise.all(
+      input.games.map(async ({ game, why }) => {
+        const igdbId = igdbOf(game);
+        if (igdbId === null) {
+          const found = getGameById(ctx, game);
+          if (!found) return { game, error: 'No game with this id.' };
+          return {
+            game,
+            where: found.planned ? ('plan' as const) : ('library' as const),
+            id: found.id,
+            externalId: found.igdbId === null ? null : `igdb:${found.igdbId}`,
+            title: found.title,
+            year: found.releaseYear,
+            genres: (found.genres ?? []).slice(0, 3),
+            why,
+          };
+        }
+        const mine = owned.get(igdbId);
+        if (mine) {
+          const found = getGameById(ctx, mine.id);
+          if (found) {
+            return {
+              game,
+              where: mine.where,
+              id: found.id,
+              externalId: `igdb:${igdbId}`,
+              title: found.title,
+              year: found.releaseYear,
+              genres: (found.genres ?? []).slice(0, 3),
+              why,
+            };
+          }
+        }
+        const detail = await companionCatalog()
+          .game(igdbId)
+          .catch((error: unknown) => {
+            if (error instanceof CatalogUnavailable) return 'unavailable' as const;
+            throw error;
+          });
+        if (detail === 'unavailable') {
+          return { game, error: 'The catalogue is unavailable; this game could not be shown.' };
+        }
+        if (!detail) return { game, error: 'No game with this id in the catalogue.' };
+        return {
+          game,
+          where: 'outside' as const,
+          id: null,
+          externalId: `igdb:${igdbId}`,
+          title: detail.title,
+          year: detail.year,
+          genres: detail.genres.slice(0, 3),
+          coverUrl: detail.coverUrl,
+          why,
+        };
+      }),
+    );
+    return { shown };
+  },
+});
+
+export const WORLD_TOOLS = [
+  searchCatalog,
+  catalogGame,
+  saga,
+  comingUp,
+  achievements,
+  myNumbers,
+  showGames,
+] as const;
