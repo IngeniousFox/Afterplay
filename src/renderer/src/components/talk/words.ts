@@ -1,9 +1,10 @@
-import type {
-  LocalClaudeState,
-  NotebookCall,
-  NotebookNote,
-  NotebookSection,
-  TalkErrorReason,
+import {
+  CLAUDE_IMAGES_MIN_VERSION,
+  type LocalClaudeState,
+  type NotebookCall,
+  type NotebookNote,
+  type NotebookSection,
+  type TalkErrorReason,
 } from '../../../../shared/companion';
 
 // Las palabras del compañero en la interfaz (§15.10, fase 3): fechas como las
@@ -207,6 +208,32 @@ export function modelName(id: string): string {
 
 export type ErrorAction = 'settings_talk' | 'settings_keys' | 'retry' | 'new_talk' | null;
 
+/** El Claude Code de este PC no puede recibir imágenes (o no está comprobado que pueda). */
+export const CLAUDE_IMAGES_UNSUPPORTED = "This Claude Code version can't take pictures.";
+
+/**
+ * Si al adjuntar hay que decir que el Claude Code de este PC no puede con
+ * imágenes: la frase entera, o null si se puede (o si contesta la API).
+ */
+export function picturesBlockedLine(
+  engine: 'api-key' | 'local-claude' | null,
+  state: LocalClaudeState | null,
+): string | null {
+  if (engine !== 'local-claude' || !state || state.state !== 'found') return null;
+  const parts = (version: string): number[] =>
+    version.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const have = parts(state.version);
+  const need = parts(CLAUDE_IMAGES_MIN_VERSION);
+  for (let i = 0; i < Math.max(have.length, need.length); i++) {
+    const diff = (have[i] ?? 0) - (need[i] ?? 0);
+    if (diff > 0) return null;
+    if (diff < 0) {
+      return `${CLAUDE_IMAGES_UNSUPPORTED} Pictures need Claude Code ${CLAUDE_IMAGES_MIN_VERSION} or later (this PC has ${state.version}): run \`claude update\` in a terminal, or switch Talk to your API key.`;
+    }
+  }
+  return null;
+}
+
 /** Un fallo en una frase llana y la única acción que lo arregla. */
 export function errorCopy(reason: TalkErrorReason): { text: string; action: ErrorAction } {
   switch (reason) {
@@ -246,6 +273,18 @@ export function errorCopy(reason: TalkErrorReason): { text: string; action: Erro
         text: "Claude Code couldn't use the model chosen in Talk settings. Your Claude plan may not include it: pick another one, or let Claude Code choose.",
         action: 'settings_talk',
       };
+    case 'claude_images_unsupported':
+      return {
+        text: `${CLAUDE_IMAGES_UNSUPPORTED} Run \`claude update\` in a terminal, or switch Talk to your API key to send pictures.`,
+        action: 'settings_talk',
+      };
+    case 'too_many_images':
+      return {
+        text: 'This talk has as many pictures as Claude can take in one message. Start a new talk to show more.',
+        action: 'new_talk',
+      };
+    case 'image_missing':
+      return { text: 'A picture is no longer there. Add it again.', action: null };
     case 'connector_failed':
       return { text: "Claude Code couldn't reach Afterplay's library tools.", action: 'retry' };
     case 'talk_off':

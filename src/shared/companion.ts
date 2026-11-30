@@ -175,9 +175,20 @@ export const TALK_ERROR_REASONS = [
   'claude_unsupported',
   'claude_signed_out',
   'claude_model_rejected',
+  'claude_images_unsupported',
+  'too_many_images',
+  'image_missing',
   'connector_failed',
   'engine_failed',
 ] as const;
+
+/**
+ * Desde qué versión del Claude Code de este PC se le mandan imágenes: la
+ * comprobada con una prueba real (entrega 3, entrada `stream-json` con un
+ * bloque de imagen y `--resume` después). Las anteriores pueden admitirlo,
+ * pero no está comprobado: se dice en vez de mandar a medias.
+ */
+export const CLAUDE_IMAGES_MIN_VERSION = '2.1.322';
 export type TalkErrorReason = (typeof TALK_ERROR_REASONS)[number];
 
 export type TalkUsage = {
@@ -258,7 +269,83 @@ export type TalkMessageView = {
   toolsUsed: TalkToolRecord[] | null;
   notesUsed: string[] | null;
   endedAs: TalkMessageEnding | null;
+  /** Las imágenes que mandó el jugador con este mensaje, en su orden. */
+  attachments: TalkImageView[] | null;
 };
+
+// ── Imágenes (entrega 3) ────────────────────────────────────────────────────
+//
+// Las cifras salen de la documentación de visión de la API («Vision»,
+// platform.claude.com/docs/en/build-with-claude/vision, consultada el
+// 2026-11-30): formatos JPEG, PNG, GIF y WebP («Animations are unsupported,
+// and only the first frame is used»); como mucho 10 MB por imagen en base64 y
+// 8000×8000 px; los modelos de Talk (Claude 4.7 y posteriores) son del nivel
+// de alta resolución: lado largo de 2.576 px y 4.784 «visual tokens» (parches
+// de 28×28); lo que pasa de eso la API lo reduce. 600 imágenes por petición y,
+// con más de 20, ningún lado por encima de 3.000 px.
+
+export const TALK_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+export type TalkImageType = (typeof TALK_IMAGE_TYPES)[number];
+
+/** El lado largo que procesa la API en los modelos de alta resolución. */
+export const TALK_IMAGE_MAX_EDGE = 2_576;
+/** Los parches de 28×28 px que procesa como mucho. */
+export const TALK_IMAGE_MAX_PATCHES = 4_784;
+export const TALK_IMAGE_PATCH = 28;
+/** 10 MB en base64 son 7,5 MB de bytes; se deja margen. */
+export const TALK_IMAGE_MAX_BYTES = 7_000_000;
+/** Imágenes por petición (historial incluido). */
+export const TALK_IMAGES_PER_REQUEST = 600;
+
+/** Una imagen guardada (o pendiente de mandar) de una charla. */
+export type TalkImage = {
+  id: string;
+  mediaType: TalkImageType;
+  width: number;
+  height: number;
+  bytes: number;
+  /** El fichero, dentro de la carpeta de imágenes de Talk (solo el nombre). */
+  fileName: string;
+};
+
+/** Una imagen para pintarla: con su dirección local (`afterplay-image:`). */
+export type TalkImageView = TalkImage & { src: string };
+
+/** Añadir una imagen pendiente: la imagen, o por qué no. */
+export type TalkAddImageResult =
+  | { ok: true; image: TalkImageView }
+  | {
+      ok: false;
+      reason: 'talk_off' | 'not_image' | 'too_large' | 'too_many_pixels';
+      message: string;
+    };
+
+/**
+ * El tamaño al que se manda una imagen: el mismo si cabe; si no, el mayor que
+ * conserva la proporción con el lado largo y los parches dentro del límite
+ * (para que no la reduzca la API, que la haría peor de leer).
+ */
+export function talkImageTarget(width: number, height: number): { width: number; height: number } {
+  const patches = (w: number, h: number): number =>
+    Math.ceil(w / TALK_IMAGE_PATCH) * Math.ceil(h / TALK_IMAGE_PATCH);
+  const fits = (w: number, h: number): boolean =>
+    Math.max(w, h) <= TALK_IMAGE_MAX_EDGE && patches(w, h) <= TALK_IMAGE_MAX_PATCHES;
+  if (fits(width, height)) return { width, height };
+  let scale = Math.min(1, TALK_IMAGE_MAX_EDGE / Math.max(width, height));
+  scale = Math.min(
+    scale,
+    Math.sqrt((TALK_IMAGE_MAX_PATCHES * TALK_IMAGE_PATCH ** 2) / (width * height)),
+  );
+  let w = Math.max(1, Math.floor(width * scale));
+  let h = Math.max(1, Math.floor(height * scale));
+  // Los parches redondean hacia arriba: se recorta de a poco hasta caber.
+  while (!fits(w, h)) {
+    scale *= 0.99;
+    w = Math.max(1, Math.floor(width * scale));
+    h = Math.max(1, Math.floor(height * scale));
+  }
+  return { width: w, height: h };
+}
 
 export type TalkConversationDetail = {
   conversation: TalkConversationSummary;
@@ -271,6 +358,8 @@ export type StartTurnRequest = {
   text: string;
   /** Solo al empezar una conversación: el juego del que trata. */
   gameId?: string | null;
+  /** Las imágenes pendientes que van con el mensaje (ids de `talk:addImage`), en su orden. */
+  imageIds?: string[];
 };
 
 export type StartTurnResult =

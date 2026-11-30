@@ -8,6 +8,7 @@ import type {
   StartTurnRequest,
   StartTurnResult,
   TalkActionResult,
+  TalkAddImageResult,
   TalkConversationDetail,
   TalkConversationSummary,
   TalkEvent,
@@ -45,6 +46,10 @@ export const talkApi = {
   starters: (): Promise<TalkStarter[] | TalkRefusal> => invoke('talk:starters'),
   catalogGame: (igdbId: number): Promise<TalkCatalogCard | null | 'unavailable'> =>
     invoke('talk:catalogGame', igdbId),
+  /** Una imagen para el próximo mensaje, ya reducida (bytes de PNG, JPEG, WebP o GIF). */
+  addImage: (bytes: Uint8Array): Promise<TalkAddImageResult> => invoke('talk:addImage', bytes),
+  /** Quita una pendiente (y su fichero). */
+  discardImage: (id: string): Promise<boolean> => invoke('talk:discardImage', id),
   /** Deshace lo que hizo Talk: la acción `index` del registro de esa respuesta. */
   undoAction: (messageId: string, index: number): Promise<TalkActionResult> =>
     invoke('talk:undoAction', messageId, index),

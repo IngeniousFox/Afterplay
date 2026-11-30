@@ -1,9 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
 import { dayPhrase } from '../src/renderer/src/components/talk/desk';
+import { makePng } from '../src/main/companion/__tests__/pngFixture';
 import {
   KILN_FINISHED_DAYS,
   LANTERN_LAST_PLAYED_DAYS,
@@ -253,11 +254,21 @@ const rhythmTurn = async (
   script: readonly unknown[],
   engine: 'api-key' | 'local-claude' = 'api-key',
 ): Promise<{ window: Page; samples: RhythmSample[] }> => {
-  const { window } = await talkApp(
+  const { app, window } = await talkApp(
     talkOptions({ seedNotebook: true, engine, script: { turns: [script] } }),
   );
   await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
   await expect(window.getByRole('textbox', { name: 'Say something' })).toBeVisible();
+  // Se mide con requestAnimationFrame: la ventana, delante y sin que Chromium
+  // frene sus fotogramas si otra la tapa (una vez, con la suite entera, la
+  // medida se quedó en las primeras letras: `finalLen` 3).
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isVisible()) continue;
+      w.webContents.setBackgroundThrottling(false);
+      w.focus();
+    }
+  });
   await startRhythm(window);
   await say(window, 'How will Invented Lantern go for me?');
   await expect(window.locator('[data-answer][data-phase="settled"]')).toBeVisible({
@@ -274,6 +285,8 @@ const rhythmTurn = async (
 const expectChoreography = (samples: readonly RhythmSample[]): void => {
   const stats = rhythmStats(samples);
   console.log('[ritmo]', JSON.stringify(stats));
+  // Si la página dejó de estar a la vista, no hay medida: que lo diga así.
+  expect(samples.filter((s) => !s.visible)).toHaveLength(0);
   expect(stats.finalLen).toBeGreaterThan(400);
   // La burbuja y la respuesta (con su actividad) están desde el primer momento.
   const bubbleAt = samples.findIndex((s) => s.bubbles > 0);
@@ -1879,5 +1892,211 @@ test.describe('las manos: hace cosas en Afterplay, y todo se deshace', () => {
     expect((await plan(window)).titles).not.toContain('Invented Quayside');
     expect((await plan(window)).upNext).toEqual([]);
     expect((await lanternOf(window)).notes).toBeNull();
+  });
+});
+
+test.describe('imágenes: pegar, soltar, adjuntar y verlas en grande', () => {
+  const shots = process.env.TALK_ARENA_SHOTS_DIR;
+  /** Una imagen dibujada aquí (colores lisos), nunca descargada. */
+  const picture = (width: number, height: number, rgb: [number, number, number]): Buffer =>
+    Buffer.from(makePng(width, height, () => rgb));
+
+  /** Suelta ficheros sobre la charla como lo haría el sistema (dragenter, dragover, drop). */
+  const dropFiles = async (
+    page: Page,
+    files: { name: string; type: string; base64: string }[],
+    { release = true }: { release?: boolean } = {},
+  ): Promise<void> => {
+    await page.evaluate(
+      ({ files: list, release: doDrop }) => {
+        const target = document.querySelector('[data-talk-column]');
+        if (!target) throw new Error('no column');
+        const transfer = new DataTransfer();
+        for (const file of list) {
+          const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+          transfer.items.add(new File([bytes], file.name, { type: file.type }));
+        }
+        const fire = (type: string): void => {
+          target.dispatchEvent(
+            new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+          );
+        };
+        fire('dragenter');
+        fire('dragover');
+        if (doDrop) fire('drop');
+      },
+      { files, release },
+    );
+  };
+
+  const imagesDir = (sandbox: LaunchedApp['sandbox']): string =>
+    join(sandbox.userDataDir, 'talk-images');
+
+  test('pegar, soltar y adjuntar; quitar una; mandar sin texto y con texto; reabrir; en grande; borrar la charla borra los ficheros', async ({
+    talkApp,
+  }) => {
+    const describeTurn = [{ describeImages: true }];
+    const { app, window, sandbox } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: [describeTurn, describeTurn] } }),
+    );
+    await resizeTo(app, window, 1680, 1000);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const box = composer(window);
+    await expect(box).toBeVisible();
+
+    // Adjuntar: el botón a la vista, con su Tip, abre el selector.
+    const attach = window.getByRole('button', { name: 'Attach a picture' });
+    await expect(attach).toBeVisible();
+    await attach.hover();
+    await expect(
+      window.getByText('Attach a picture. It is sent to Claude with your message.'),
+    ).toBeVisible();
+    const pickerFile = join(sandbox.userDataDir, 'picked.png');
+    writeFileSync(pickerFile, picture(320, 200, [30, 90, 220]));
+    await window.locator('[data-image-picker]').setInputFiles(pickerFile);
+    const pending = window.locator('[data-pending-image]');
+    await expect(pending).toHaveCount(1);
+
+    // Pegar: una imagen en el portapapeles de Electron y Ctrl+V en la caja.
+    await app.evaluate(
+      async (electron, base64) => {
+        // El portapapeles del main de esta versión de Electron sigue la API
+        // asíncrona de la web: `write([new ClipboardItem({ tipo: Blob })])`.
+        const { clipboard, ClipboardItem } = electron as unknown as {
+          clipboard: { write: (items: unknown[]) => Promise<void> };
+          ClipboardItem: new (data: Record<string, Blob>) => unknown;
+        };
+        const png = new Blob([Buffer.from(base64, 'base64')], { type: 'image/png' });
+        await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      },
+      picture(200, 120, [240, 140, 30]).toString('base64'),
+    );
+    await box.focus();
+    await window.keyboard.press('Control+V');
+    await expect(pending).toHaveCount(2);
+    await expect(box).toHaveValue('', { timeout: 1000 });
+
+    // Soltar: la zona callada sale al arrastrar y, al soltar, se adjunta.
+    await dropFiles(
+      window,
+      [
+        {
+          name: 'dropped.png',
+          type: 'image/png',
+          base64: picture(90, 90, [40, 200, 90]).toString('base64'),
+        },
+      ],
+      { release: false },
+    );
+    await expect(window.locator('[data-drop-zone]')).toContainText('Drop it to show it to Talk');
+    if (shots) await window.screenshot({ path: `${shots}/imagenes-soltar-1680.png` });
+    await dropFiles(window, [
+      {
+        name: 'dropped.png',
+        type: 'image/png',
+        base64: picture(90, 90, [40, 200, 90]).toString('base64'),
+      },
+    ]);
+    await expect(window.locator('[data-drop-zone]')).toHaveCount(0);
+    await expect(pending).toHaveCount(3);
+    // Lo que no es imagen no entra y se dice en una línea.
+    await dropFiles(window, [
+      { name: 'notes.txt', type: 'text/plain', base64: Buffer.from('hello').toString('base64') },
+    ]);
+    await expect(window.locator('[data-image-note]')).toHaveText(
+      'Only pictures can be shown to Talk (PNG, JPEG, WebP or GIF).',
+    );
+    await expect(pending).toHaveCount(3);
+    if (shots) {
+      await box.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shots}/imagenes-pendientes-1680.png` });
+    }
+
+    // Quitar una pendiente: su botón a la vista; el fichero se va.
+    await expect.poll(() => readdirSync(imagesDir(sandbox)).length).toBe(3);
+    await pending.nth(2).locator('[data-remove-image]').click();
+    await expect(pending).toHaveCount(2);
+    await expect.poll(() => readdirSync(imagesDir(sandbox)).length).toBe(2);
+
+    // Mandar sin texto: Send vale con imágenes solas.
+    await expect(window.getByRole('button', { name: 'Send' })).toBeEnabled();
+    await window.getByRole('button', { name: 'Send' }).click();
+    await answered(window);
+    const bubble = window.locator('[data-user-bubble]').first();
+    await expect(bubble.locator('[data-message-image]')).toHaveCount(2);
+    await expect(window.locator('[data-answer]').last()).toContainText(
+      'I can see 2 pictures (320×200, 200×120), 2 readable.',
+    );
+    await expect(pending).toHaveCount(0);
+
+    // Y con texto: la imagen sobre el texto.
+    await window.locator('[data-image-picker]').setInputFiles(pickerFile);
+    await expect(pending).toHaveCount(1);
+    await say(window, 'And this one?');
+    await answered(window);
+    const second = window.locator('[data-user-bubble]').last();
+    await expect(second.locator('[data-message-image]')).toHaveCount(1);
+    await expect(second).toContainText('And this one?');
+    await expect(window.locator('[data-answer]').last()).toContainText(
+      'I can see 1 picture (320×200)',
+    );
+    if (shots) await window.screenshot({ path: `${shots}/imagenes-charla-1680.png` });
+
+    // En grande: Esc cierra; las flechas pasan de una a otra.
+    await window
+      .locator('[data-user-bubble]')
+      .first()
+      .locator('[data-message-image]')
+      .first()
+      .click();
+    const viewer = window.locator('[data-image-viewer]');
+    await expect(viewer.locator('[data-viewer-caption]')).toHaveText('1 of 2 · 320×200');
+    if (shots) await window.screenshot({ path: `${shots}/imagenes-grande-1680.png` });
+    await window.keyboard.press('ArrowRight');
+    await expect(viewer.locator('[data-viewer-caption]')).toHaveText('2 of 2 · 200×120');
+    await window.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+
+    // Al reabrir la charla, siguen ahí (y se cargan de disco).
+    const talkHash = await window.evaluate(() => globalThis.location.hash.slice(1));
+    await go(window, '/plan');
+    await go(window, talkHash);
+    const reopened = window.locator('[data-user-bubble] [data-message-image] img');
+    await expect(reopened).toHaveCount(3);
+    await expect
+      .poll(() => reopened.first().evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(320);
+
+    // Borrar la charla borra sus imágenes del disco.
+    await window
+      .locator('[data-talk-header]')
+      .getByRole('button', { name: /^More for/ })
+      .click();
+    await window.getByRole('button', { name: 'Delete', exact: true }).click();
+    await window
+      .locator('[data-talk-header]')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+    await expect(window.getByRole('heading', { name: 'What shall we talk about?' })).toBeVisible();
+    await expect.poll(() => readdirSync(imagesDir(sandbox)).length).toBe(0);
+  });
+
+  test('con un Claude Code sin imágenes comprobadas, lo dice al adjuntar y no añade nada', async ({
+    talkApp,
+  }) => {
+    const { app, window, sandbox } = await talkApp(
+      talkOptions({ seedNotebook: true, engine: 'local-claude' }),
+    );
+    await resizeTo(app, window, 1440, 900);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const file = join(sandbox.userDataDir, 'picked.png');
+    writeFileSync(file, picture(64, 64, [200, 40, 40]));
+    await expect(window.getByRole('button', { name: 'Attach a picture' })).toBeVisible();
+    await window.locator('[data-image-picker]').setInputFiles(file);
+    await expect(window.locator('[data-image-note]')).toContainText(
+      "This Claude Code version can't take pictures. Pictures need Claude Code 2.1.322 or later (this PC has 2.1.300)",
+    );
+    await expect(window.locator('[data-pending-image]')).toHaveCount(0);
+    if (shots) await window.screenshot({ path: `${shots}/imagenes-claude-code-viejo-1440.png` });
   });
 });

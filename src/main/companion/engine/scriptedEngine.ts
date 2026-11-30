@@ -55,6 +55,8 @@ export type ScriptStep =
   // carpeta de compuertas (para que el guion no pueda acabar antes de lo que
   // el test quiere comprobar).
   | { readonly gate: string }
+  // Dice cuántas imágenes le llegaron y de qué tamaño (para los e2e de imágenes).
+  | { readonly describeImages: true }
   | { readonly hang: true }
   | { readonly error: TalkErrorReason; readonly message?: string };
 
@@ -185,6 +187,16 @@ export function createScriptedEngine(
           recorder.finishWeb(kind, callId, step.fails !== true, step.fails ? [] : pages);
         } else if ('wait' in step) {
           await sleep(step.wait, input.signal);
+        } else if ('describeImages' in step) {
+          const images = input.images ?? [];
+          const readable = images.filter((image) => input.loadImage?.(image) != null).length;
+          const piece =
+            images.length === 0
+              ? 'No pictures this time.'
+              : `I can see ${images.length} picture${images.length === 1 ? '' : 's'} (${images.map((i) => `${i.width}×${i.height}`).join(', ')}), ${readable} readable.`;
+          text += piece;
+          afterLastTool += piece;
+          input.emit({ type: 'text', delta: piece });
         } else if ('gate' in step) {
           const path = join(gateDir(), step.gate.replace(/[^a-z0-9-]/gi, ''));
           while (!existsSync(path)) {

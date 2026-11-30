@@ -19,6 +19,8 @@ export type RhythmSample = {
   same: boolean;
   answers: number;
   bubbles: number;
+  /** La página estaba a la vista (si no, requestAnimationFrame se para y no hay medida). */
+  visible: boolean;
 };
 
 type Sampler = { samples: RhythmSample[]; stop: boolean };
@@ -45,6 +47,7 @@ export const startRhythm = async (page: Page): Promise<void> => {
         same: answer === null || answer === first,
         answers: answers.length,
         bubbles: document.querySelectorAll('[data-user-bubble]').length,
+        visible: document.visibilityState === 'visible',
       });
       if (!sampler.stop) requestAnimationFrame(tick);
     };
@@ -57,6 +60,18 @@ export const stopRhythm = (page: Page): Promise<RhythmSample[]> =>
     const sampler = (globalThis as unknown as { __rhythm?: Sampler }).__rhythm;
     if (!sampler) return [];
     sampler.stop = true;
+    // Una última lectura del DOM al parar: si los fotogramas se hubieran
+    // parado (ventana oculta), la medida no se queda en el último que hubo.
+    const answers = document.querySelectorAll('[data-answer]');
+    const answer = answers[answers.length - 1] ?? null;
+    const lastSample = sampler.samples.at(-1);
+    if (lastSample) {
+      sampler.samples.push({
+        ...lastSample,
+        len: answer?.querySelector('[data-answer-text]')?.textContent?.length ?? 0,
+        visible: document.visibilityState === 'visible',
+      });
+    }
     return sampler.samples;
   });
 

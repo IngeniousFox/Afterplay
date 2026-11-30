@@ -4,9 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CLAUDE_IMAGES_MIN_VERSION,
   TALK_WEB_FETCH_TOOL,
   TALK_WEB_SEARCH_TOOL,
   type LocalClaudeState,
+  type TalkImage,
   type TalkUsage,
 } from '../../../shared/companion';
 import type { ConnectorLaunchSpec } from '../connector/bridge';
@@ -15,6 +17,7 @@ import {
   CLI_WEB_SEARCH,
   buildClaudeArgs,
   childEnv,
+  compareVersions,
   parseCliLine,
   type ClaudeCli,
   type CliLine,
@@ -47,6 +50,35 @@ import {
 // terminar.
 
 export const LOCAL_MAX_TURNS = 40;
+
+/**
+ * Con imágenes, el mensaje va por la entrada estándar como un mensaje de
+ * usuario en `stream-json` (cli-reference: «`--input-format` … options:
+ * `text`, `stream-json`»; agent-sdk «Send messages to a running agent»: un
+ * `{type: "user", message: {role: "user", content: [...]}}` con bloques
+ * `image` en base64). Comprobado de verdad con Claude Code 2.1.322 en modo
+ * `-p`, y con `--resume` la sesión conserva la imagen. Sin imágenes, sigue
+ * yendo como texto, igual que antes.
+ */
+export const STREAM_JSON_INPUT = ['--input-format', 'stream-json'] as const;
+
+/** La línea de la entrada estándar: las imágenes delante y el texto del turno. */
+export function imageStdin(
+  images: readonly TalkImage[],
+  loadImage: TurnInput['loadImage'],
+  prompt: string,
+): string {
+  const content = [
+    ...images.map((image) => {
+      const data = loadImage?.(image) ?? null;
+      return data === null
+        ? { type: 'text', text: '(A picture the player sent here is no longer on this PC.)' }
+        : { type: 'image', source: { type: 'base64', media_type: image.mediaType, data } };
+    }),
+    { type: 'text', text: prompt },
+  ];
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })}\n`;
+}
 
 /** Antes del mensaje del jugador, en cada turno del motor local. */
 export const LOCAL_LANGUAGE_LINE =
@@ -198,9 +230,17 @@ export function webPages(name: string, input: unknown, line: CliLine, text: stri
 /** Lo que el CLI no ha visto todavía, repetido como contexto. */
 export function unseenPreamble(input: TurnInput): string {
   const seen = input.conversation.cliSessionId ? (input.conversation.cliSessionSeen ?? 0) : 0;
-  const unseen = input.history.slice(seen).filter((m) => m.text.trim() !== '');
+  const unseen = input.history
+    .slice(seen)
+    .filter((m) => m.text.trim() !== '' || (m.attachments?.length ?? 0) > 0);
   if (unseen.length === 0) return '';
-  const lines = unseen.map((m) => `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}`);
+  const lines = unseen.map((m) => {
+    // Las imágenes de esos turnos no se repiten: se dice que las hubo.
+    const pictures = m.attachments?.length ?? 0;
+    const shown =
+      pictures > 0 ? ` [showed ${pictures} picture${pictures === 1 ? '' : 's'} then]` : '';
+    return `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}${shown}`;
+  });
   return `Earlier in this talk:\n${lines.join('\n\n')}\n\n`;
 }
 
@@ -212,6 +252,16 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
       if (!detected.cli) throw errorForState(detected.state);
       const cli = detected.cli;
       if (input.signal.aborted) throw new TurnCancelled();
+      if (
+        (input.images?.length ?? 0) > 0 &&
+        compareVersions(cli.version, CLAUDE_IMAGES_MIN_VERSION) < 0
+      ) {
+        // No se manda nada a medias: ni la imagen ni el texto sin ella.
+        throw new TurnError(
+          'claude_images_unsupported',
+          `This Claude Code version (${cli.version}) can't take pictures here.`,
+        );
+      }
       const spec = await options.launchSpec();
       if (!spec)
         throw new TurnError(
@@ -254,10 +304,11 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
         // Sonnet 5.5 de serie) una pregunta en inglés salía a veces en español,
         // el idioma de las notas y de la biblioteca. Con la API no pasa.
         const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n${LOCAL_LANGUAGE_LINE}\n\n${input.userText}`;
+        const images = input.images ?? [];
         return await runCli(
           cli,
-          args,
-          prompt,
+          images.length > 0 ? [...args, ...STREAM_JSON_INPUT] : args,
+          images.length > 0 ? imageStdin(images, input.loadImage, prompt) : prompt,
           work,
           session.id,
           input,

@@ -12,4 +12,6 @@
 //   (sin versión) `20261126174919_talk_message_end`: `local_talk_messages.endedAs`, local.
 //   4 — `notebook_calls.resolvedBy` y `followedUpAt` (`20261126182146_call_check`):
 //       quién resolvió un pronóstico y cuándo se habló de un fallo.
+//   (sin versión) `20261130121733_talk_message_images`: `local_talk_messages.attachments`
+//       (las imágenes de un mensaje de Talk), local.
 export const APP_SCHEMA_VERSION = 4;

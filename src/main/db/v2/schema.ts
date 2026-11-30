@@ -22,6 +22,7 @@ import {
   TALK_ENGINES,
   TALK_MESSAGE_ENDINGS,
   TALK_MESSAGE_ROLES,
+  type TalkImage,
   type TalkToolRecord,
 } from '../../../shared/companion';
 
@@ -950,6 +951,11 @@ export const localTalkMessages = localTable(
     // Fase 3: cómo acabó una respuesta que no terminó (`stopped` = la paró la
     // persona; `failed` = falló a medias). Null = terminó bien.
     endedAs: text({ enum: TALK_MESSAGE_ENDINGS }),
+    // Entrega 3: las imágenes de un mensaje del jugador, en su orden. Solo lo
+    // justo para encontrarlas (el fichero vive en la carpeta de Talk del
+    // perfil, `talkImages.ts`): una columna y no una tabla porque se leen y se
+    // borran siempre con su mensaje. Null = sin imágenes.
+    attachments: text({ mode: 'json' }).$type<TalkImage[]>(),
   },
   (t) => [
     textPrimaryKey(t.id),

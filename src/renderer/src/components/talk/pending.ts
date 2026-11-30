@@ -4,8 +4,12 @@
 // cuántos mensajes de la persona había guardados al mandarlo; en cuanto la
 // conversación releída trae más, el guardado es el que se ve.
 
+import type { TalkImageView } from '../../../../shared/companion';
+
 export type PendingMessage = {
   readonly text: string;
+  /** Las imágenes que van con él (se ven en la burbuja desde el primer momento). */
+  readonly images?: readonly TalkImageView[];
   /** Mensajes de la persona guardados en esa conversación al mandarlo. */
   readonly savedUserCount: number;
   /**
