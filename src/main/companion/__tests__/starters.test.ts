@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { addNote } from '../../db/v2/queries/companion';
+import { storeRadarDiscoveries } from '../../db/v2/queries/loop/radar';
 import {
   openQueryDb,
   seedGame,
@@ -11,8 +12,9 @@ import {
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import { talkStarters } from '../starters';
 
-// De qué hablar en una conversación vacía: solo hechos de la biblioteca, uno
-// de cada tipo en orden, sin repetir juego, sin nada dejado. Datos inventados.
+// De qué hablar en una conversación vacía: todo lo que se le puede pedir, con
+// un hecho detrás, uno de cada tipo en orden, sin repetir juego, sin nada
+// dejado. Datos inventados.
 
 const DAY = 24 * 60 * 60 * 1000;
 let fx: QueryFixture;
@@ -49,33 +51,52 @@ function note(text: string): void {
   addNote(fx.ctx, { text, section: 'pulls_you_in', originKind: 'talk' });
 }
 
+const DISCOVER = { kind: 'discover' } as const;
+const kinds = (): string[] => talkStarters(fx.ctx).map((starter) => starter.kind);
+
 describe('starters', () => {
-  it('nada si la biblioteca está vacía', () => {
-    assert.deepEqual(talkStarters(fx.ctx), []);
+  it('con la biblioteca vacía, solo «algo que no tengas»', () => {
+    assert.deepEqual(talkStarters(fx.ctx), [DISCOVER]);
   });
 
-  it('los cuatro tipos, en orden, con su dato', () => {
-    const finished = played('Invented Lantern', [20, 12], { type: 'completed', daysAgo: 10 });
+  it('todos los tipos, en orden, con su dato y sin repetir juego', () => {
     const playing = played('Invented Kiln', [5, 2]);
-    const planned = seedGame(fx.ctx, { title: 'Invented Shelf', planned: true });
+    const finished = played('Invented Lantern', [20, 12], { type: 'completed', daysAgo: 10 });
+    const soon = seedGame(fx.ctx, {
+      title: 'Invented Shelf',
+      planned: true,
+      metadata: {
+        releaseDate: new Date(fx.ctx.now().getTime() + 9 * DAY),
+        releaseDatePrecision: 'day',
+      },
+    });
     note('Uno.');
     note('Dos.');
     note('Tres.');
 
     assert.deepEqual(talkStarters(fx.ctx), [
       {
-        kind: 'finished',
-        gameId: finished,
-        gameTitle: 'Invented Lantern',
-        fact: { finishedAt: ago(10) },
-      },
-      {
         kind: 'playing',
         gameId: playing,
         gameTitle: 'Invented Kiln',
         fact: { lastPlayedAt: ago(2) },
       },
-      { kind: 'plan', gameId: planned, gameTitle: 'Invented Shelf', fact: { planPosition: 1 } },
+      {
+        kind: 'finished',
+        gameId: finished,
+        gameTitle: 'Invented Lantern',
+        fact: { finishedAt: ago(10) },
+      },
+      { kind: 'plan', fact: { planCount: 1 } },
+      {
+        kind: 'release',
+        gameId: soon,
+        gameTitle: 'Invented Shelf',
+        fact: { releaseDate: new Date(fx.ctx.now().getTime() + 9 * DAY), days: 9 },
+      },
+      // 15 de junio: el mes en curso, con las sesiones de junio.
+      { kind: 'month', fact: { month: new Date(2026, 5, 1), sessions: 3 } },
+      DISCOVER,
       { kind: 'notebook', fact: { noteCount: 3 } },
     ]);
   });
@@ -86,7 +107,7 @@ describe('starters', () => {
     const starters = talkStarters(fx.ctx);
     assert.deepEqual(
       starters.map((s) => s.kind),
-      ['finished'],
+      ['finished', 'month', 'discover'],
       'el terminado ayer no vuelve como «en marcha»',
     );
     assert.equal(starters[0]?.kind === 'finished' && starters[0].gameId, recent);
@@ -99,7 +120,7 @@ describe('starters', () => {
     seedStateEvent(fx.ctx, { playthroughId: pt, type: 'started', occurredAt: ago(4) });
     seedSession(fx.ctx, { playthroughId: pt, startedAt: ago(4) });
     seedStateEvent(fx.ctx, { playthroughId: pt, type: 'dropped', occurredAt: ago(3) });
-    assert.deepEqual(talkStarters(fx.ctx), []);
+    assert.deepEqual(kinds(), ['month', 'discover']);
   });
 
   it('en marcha: la sesión más reciente de los últimos 14 días', () => {
@@ -111,42 +132,65 @@ describe('starters', () => {
     assert.equal(starter?.kind === 'playing' && starter.gameId, latest);
   });
 
-  it('el mismo juego no sale dos veces: se pasa al siguiente', () => {
-    // Terminado hace poco y vuelto a empezar (otra partida, jugada ayer): solo como terminado.
+  it('el mismo juego no sale dos veces: lo vuelto a empezar va como «en marcha»', () => {
     const both = played('Invented Lantern', [12], { type: 'completed', daysAgo: 10 });
     const replay = seedPlaythrough(fx.ctx, { gameId: both });
     seedStateEvent(fx.ctx, { playthroughId: replay, type: 'started', occurredAt: ago(3) });
     seedSession(fx.ctx, { playthroughId: replay, startedAt: ago(1) });
-    const other = played('Invented Kiln', [4]);
     const starters = talkStarters(fx.ctx);
     assert.deepEqual(
-      starters.map((s) => (s.kind === 'notebook' ? null : s.gameId)),
-      [both, other],
+      starters.filter((s) => s.kind === 'playing' || s.kind === 'finished').map((s) => s.kind),
+      ['playing'],
     );
   });
 
-  it('Plan: el primero (fijados delante) que no se ha empezado nunca', () => {
-    const pinned = seedGame(fx.ctx, {
-      title: 'Invented Pinned',
-      addedAt: ago(30),
-      planned: { pinnedAt: ago(5) },
+  it('sale pronto: del Plan o del radar, con día, en 30 días como mucho, el más cercano', () => {
+    const at = (days: number): Date => new Date(fx.ctx.now().getTime() + days * DAY);
+    seedGame(fx.ctx, {
+      title: 'Invented Far',
+      planned: true,
+      metadata: { releaseDate: at(45), releaseDatePrecision: 'day' },
     });
-    // Ya empezado alguna vez (tiene un playthrough con estado y sesión).
-    const pt = seedPlaythrough(fx.ctx, { gameId: pinned });
-    seedStateEvent(fx.ctx, { playthroughId: pt, type: 'started', occurredAt: ago(200) });
-    seedSession(fx.ctx, { playthroughId: pt, startedAt: ago(200) });
-    const fresh = seedGame(fx.ctx, { title: 'Invented Fresh', addedAt: ago(1), planned: true });
-    seedGame(fx.ctx, { title: 'Invented Older', addedAt: ago(10), planned: true });
-    assert.deepEqual(talkStarters(fx.ctx), [
-      { kind: 'plan', gameId: fresh, gameTitle: 'Invented Fresh', fact: { planPosition: 2 } },
+    seedGame(fx.ctx, {
+      title: 'Invented Vague',
+      planned: true,
+      metadata: { releaseDate: at(3), releaseDatePrecision: 'month' },
+    });
+    storeRadarDiscoveries(fx.ctx, [
+      {
+        igdbId: 77,
+        title: 'Invented Sequel',
+        coverUrl: null,
+        releaseYear: 2026,
+        releaseDate: at(4),
+        releaseDatePrecision: 'day',
+        collectionIds: [],
+      },
     ]);
+    const release = talkStarters(fx.ctx).find((s) => s.kind === 'release');
+    assert.deepEqual(release, {
+      kind: 'release',
+      gameId: null,
+      gameTitle: 'Invented Sequel',
+      fact: { releaseDate: at(4), days: 4 },
+    });
+  });
+
+  it('el mes: el anterior en sus primeros días, si se jugó', () => {
+    fx.wall.set(new Date(2026, 6, 3, 12).getTime());
+    played('Invented Kiln', [5, 4]);
+    const month = talkStarters(fx.ctx).find((s) => s.kind === 'month');
+    assert.deepEqual(month, { kind: 'month', fact: { month: new Date(2026, 5, 1), sessions: 2 } });
   });
 
   it('el cuaderno solo con 3 notas o más', () => {
     note('Uno.');
     note('Dos.');
-    assert.deepEqual(talkStarters(fx.ctx), []);
+    assert.deepEqual(talkStarters(fx.ctx), [DISCOVER]);
     note('Tres.');
-    assert.deepEqual(talkStarters(fx.ctx), [{ kind: 'notebook', fact: { noteCount: 3 } }]);
+    assert.deepEqual(talkStarters(fx.ctx), [
+      DISCOVER,
+      { kind: 'notebook', fact: { noteCount: 3 } },
+    ]);
   });
 });

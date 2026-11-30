@@ -10,6 +10,7 @@ import { appCtx } from '../db/v2/appDb';
 import { connectorLaunchSpec } from './connector/bridge';
 import { ensureCompanionConnector, stopCompanionConnector } from './connector/manager';
 import { createApiEngine } from './engine/apiEngine';
+import { fixedCatalog, setCompanionCatalog, type CatalogDetail } from './catalog';
 import { detectClaude, findClaude, type ClaudeCli } from './engine/claudeCli';
 import { createLocalEngine } from './engine/localEngine';
 import { createTalkService, type TalkService } from './service';
@@ -75,6 +76,36 @@ const e2eScript = (): TalkScript | null => {
   }
 };
 
+/**
+ * Solo E2E: un catálogo de mentira (`talk-catalog-e2e.json`, en la carpeta
+ * aislada) en vez de IGDB, para que ningún test salga a la red. Sin el fichero
+ * (las pruebas con el modelo de verdad), el catálogo es el de verdad.
+ */
+const applyE2ECatalog = (): void => {
+  if (!isE2E()) return;
+  const path = join(app.getPath('userData'), 'talk-catalog-e2e.json');
+  if (!existsSync(path)) return;
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as {
+      games: (Omit<CatalogDetail, 'release'> & {
+        release: { date: string; precision: 'year' | 'month' | 'day' } | null;
+      })[];
+      unavailable?: boolean;
+    };
+    setCompanionCatalog(
+      fixedCatalog({
+        unavailable: raw.unavailable === true,
+        games: raw.games.map((game) => ({
+          ...game,
+          release: game.release ? { ...game.release, date: new Date(game.release.date) } : null,
+        })),
+      }),
+    );
+  } catch {
+    // Un fichero roto deja el catálogo de verdad (el test lo notará).
+  }
+};
+
 function createE2EService(script: () => TalkScript): TalkService {
   let turns = 0;
   const next = (): number => turns++;
@@ -94,6 +125,7 @@ function createE2EService(script: () => TalkScript): TalkService {
 }
 
 export function getTalkService(): TalkService {
+  if (!service) applyE2ECatalog();
   if (!service && e2eScript()) {
     service = createE2EService(() => e2eScript() ?? { turns: [] });
     return service;

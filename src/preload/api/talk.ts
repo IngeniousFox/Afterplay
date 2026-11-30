@@ -12,6 +12,7 @@ import type {
   TalkEvent,
   TalkRefusal,
   TalkSearchResult,
+  TalkCatalogCard,
   TalkStarter,
   TalkStatus,
 } from '../../shared/companion';
@@ -41,6 +42,8 @@ export const talkApi = {
   deleteConversation: (id: string): Promise<boolean | TalkRefusal> =>
     invoke('talk:deleteConversation', id),
   starters: (): Promise<TalkStarter[] | TalkRefusal> => invoke('talk:starters'),
+  catalogGame: (igdbId: number): Promise<TalkCatalogCard | null | 'unavailable'> =>
+    invoke('talk:catalogGame', igdbId),
   onEvent: (callback: (event: TalkEvent) => void): (() => void) =>
     subscribe('talk:event', callback),
 };
