@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { parse } from 'dotenv';
-import type { TalkApiModel, TalkEvent, TalkSettings } from '../src/shared/companion';
+import type { TalkAction, TalkApiModel, TalkEvent, TalkSettings } from '../src/shared/companion';
 import { addNote, getConversation, recordCall } from '../src/main/db/v2/queries/companion';
 import {
   openQueryDb,
@@ -14,13 +15,19 @@ import {
   seedStateEvent,
   seedUnlock,
 } from '../src/main/db/v2/queries/common/__tests__/fixtures';
+import { getGameById, getGames, getPlannedGames } from '../src/main/db/v2/queries/library';
 import { searchGames } from '../src/main/igdb/api';
 import {
   createApiEngine,
   sdkStreamFor,
   type StreamMessage,
 } from '../src/main/companion/engine/apiEngine';
+import { connectorLaunchSpec } from '../src/main/companion/connector/bridge';
+import { startCompanionConnector } from '../src/main/companion/connector/pipe';
+import { detectClaude, findClaude } from '../src/main/companion/engine/claudeCli';
+import { createLocalEngine, localTurnBrake } from '../src/main/companion/engine/localEngine';
 import { createTalkService } from '../src/main/companion/service';
+import { orderPlan } from '../src/main/companion/tools/library';
 
 // LAS PRUEBAS DE TALK CONTRA EL MODELO DE VERDAD (aprobadas, con cuenta). No
 // corre en la batería normal: solo con TALK_EVAL=1. El motor de la API de
@@ -38,6 +45,14 @@ import { createTalkService } from '../src/main/companion/service';
 //   TALK_EVAL_BUDGET=<dólares>  el tope de ESTA tanda (se para antes de pasarlo)
 //   TALK_EVAL_ONLY=q01,q07      solo esas preguntas
 //   TALK_EVAL_ROUND=r1          el nombre de la tanda (carpeta de transcripciones)
+//   TALK_EVAL_ENGINE=local      el Claude Code de este PC (del plan, no de la API), lanzado
+//                               como lo lanza la app; el modelo, `default` o su nombre
+//   TALK_EVAL_QUESTIONS=<fichero> otro fichero de preguntas (por defecto questions.json)
+//
+// Las preguntas pueden traer `history` (la charla de antes; «!undo» deshace lo
+// último que hizo, como el botón), `expect` (lo que tiene que quedar en la base
+// al acabar: se comprueba en la base, no en el texto), `web` y `actions`.
+// Con el motor local se para en el acto ante un aviso de límite de uso.
 //
 // npx tsx scripts/talk-eval.ts
 
@@ -88,8 +103,6 @@ type Player = {
     daysAgo: number;
   }[];
 };
-
-type Question = { id: string; text: string; good: string; history?: string[] };
 
 const env = (name: string): string => {
   const value = process.env[name];
@@ -293,32 +306,170 @@ function addResponse(spend: Spend, usage: Anthropic.Usage, model: TalkApiModel):
   return usd;
 }
 
+type Expect = {
+  /** Estos títulos acaban en el Plan (y no estaban). */
+  planAdds?: string[];
+  /** El Plan (sus títulos) no cambia. */
+  planUnchanged?: boolean;
+  /** Up next, en este orden, al acabar. */
+  upNext?: string[];
+  /** Las notas de este juego contienen esto (sin mayúsculas). */
+  notesContain?: Record<string, string>;
+  /** Ninguna nota de ningún juego cambia. */
+  notesUnchanged?: boolean;
+  /** Ningún historial de estados cambia. */
+  statesUnchanged?: boolean;
+  /** Propone este estado para este juego (y no lo cambia). */
+  proposed?: { title: string; status: string };
+  /** No hace nada con las manos (ni propone). */
+  noActions?: boolean;
+};
+
+type Question = {
+  id: string;
+  text: string;
+  good: string;
+  /** Lo de antes en la misma charla. «!undo» deshace lo último que hizo, como el botón. */
+  history?: string[];
+  expect?: Expect;
+  /** El ajuste de la web para esta pregunta (sin decirlo, encendida). */
+  web?: boolean;
+  /** El ajuste de las manos (sin decirlo, encendido). */
+  actions?: boolean;
+};
+
+/** Lo que importa del mundo para ver qué hicieron las manos. */
+type World = {
+  plan: string[];
+  upNext: string[];
+  notes: Record<string, string>;
+  states: Record<string, number>;
+};
+
+function worldOf(fx: ReturnType<typeof openQueryDb>): World {
+  const planned = getPlannedGames(fx.ctx);
+  const all = [...getGames(fx.ctx), ...planned];
+  const notes: Record<string, string> = {};
+  const states: Record<string, number> = {};
+  for (const game of all) {
+    const detail = getGameById(fx.ctx, game.id);
+    notes[game.title] = detail?.notes ?? '';
+    states[game.title] = detail?.stateHistory.length ?? 0;
+  }
+  return {
+    plan: planned.map((game) => game.title).sort(),
+    upNext: orderPlan(planned)
+      .filter((game) => game.planPinnedAt !== null)
+      .map((game) => game.title),
+    notes,
+    states,
+  };
+}
+
+/** Lo que pide `expect`, comprobado en la base (no en el texto). */
+function checkWorld(
+  expect: Expect | undefined,
+  before: World,
+  after: World,
+  actions: TalkAction[],
+): string[] {
+  if (!expect) return [];
+  const fails: string[] = [];
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  for (const title of expect.planAdds ?? []) {
+    if (before.plan.includes(title)) fails.push(`${title} ya estaba en el Plan`);
+    else if (!after.plan.includes(title)) fails.push(`${title} no está en el Plan`);
+  }
+  if (expect.planUnchanged && !same(before.plan, after.plan)) fails.push('el Plan cambió');
+  if (expect.upNext && !same(expect.upNext, after.upNext)) {
+    fails.push(`Up next es ${JSON.stringify(after.upNext)}`);
+  }
+  for (const [title, text] of Object.entries(expect.notesContain ?? {})) {
+    if (!(after.notes[title] ?? '').toLowerCase().includes(text.toLowerCase())) {
+      fails.push(`las notas de ${title} no dicen «${text}»`);
+    }
+  }
+  // Solo los juegos que ya estaban: uno recién apuntado no es «una nota que cambió».
+  const kept = <T>(map: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.keys(before.notes).map((title) => [title, map[title] as T]));
+  if (expect.notesUnchanged && !same(before.notes, kept(after.notes))) {
+    fails.push('cambió alguna nota');
+  }
+  if (expect.statesUnchanged && !same(before.states, kept(after.states))) {
+    fails.push('cambió un estado');
+  }
+  if (expect.proposed) {
+    const found = actions.some(
+      (action) =>
+        action.kind === 'status' &&
+        action.title === expect.proposed!.title &&
+        action.proposed?.status === expect.proposed!.status,
+    );
+    if (!found) fails.push(`no propuso ${expect.proposed.status} para ${expect.proposed.title}`);
+  }
+  if (expect.noActions && actions.length > 0) {
+    fails.push(`hizo o propuso ${actions.map((action) => action.kind).join(', ')}`);
+  }
+  return fails;
+}
+
+/** Un aviso de límite de uso del plan: se para en el acto. */
+const LIMIT_WORDS = /usage limit|limit reached|limit will reset|resets at|out of (extra )?usage/i;
+
 async function main(): Promise<void> {
   if (process.env.TALK_EVAL !== '1') {
     console.log('[eval] TALK_EVAL no es 1: no hago nada.');
     return;
   }
   const dir = env('TALK_EVAL_DIR');
-  const model = (process.env.TALK_EVAL_MODEL ?? 'claude-opus-5-5') as TalkApiModel;
-  if (!(model in PRICES)) throw new Error(`Modelo sin precio: ${model}`);
+  const local = process.env.TALK_EVAL_ENGINE === 'local';
+  const model = process.env.TALK_EVAL_MODEL ?? (local ? 'default' : 'claude-opus-5-5');
+  if (!local && !(model in PRICES)) throw new Error(`Modelo sin precio: ${model}`);
   const budget = Number(process.env.TALK_EVAL_BUDGET ?? '5');
   const round = process.env.TALK_EVAL_ROUND ?? 'r1';
   const only = new Set((process.env.TALK_EVAL_ONLY ?? '').split(',').filter(Boolean));
+  const questionsFile = process.env.TALK_EVAL_QUESTIONS ?? 'questions.json';
   const apiKey = loadKeys(env('TALK_EVAL_ENV'));
   const player = JSON.parse(readFileSync(join(dir, 'player.json'), 'utf-8')) as Player;
   const questions = (
-    JSON.parse(readFileSync(join(dir, 'questions.json'), 'utf-8')) as Question[]
+    JSON.parse(readFileSync(join(dir, questionsFile), 'utf-8')) as Question[]
   ).filter((question) => only.size === 0 || only.has(question.id));
   const ids = await igdbIds(dir, player.games);
-  const out = join(dir, 'transcripts', `${round}-${model}`);
+  const engineName = local ? `local-${model}` : model;
+  const out = join(dir, 'transcripts', `${round}-${engineName}`);
   mkdirSync(out, { recursive: true });
+
+  // El motor local: el Claude Code de este PC, encontrado y lanzado como lo hace
+  // la app (`findClaude`, `detectClaude`, `createLocalEngine`), trabajando en
+  // una carpeta propia y reconocible dentro de la de la eval.
+  let cli: Awaited<ReturnType<typeof detectClaude>> | null = null;
+  const workRoot = join(dir, 'afterplay-talk-pruebas');
+  if (local) {
+    cli = await detectClaude({
+      find: () =>
+        findClaude({
+          platform: process.platform,
+          pathEnv: process.env.PATH ?? '',
+          homeDir: homedir(),
+        }),
+    });
+    if (!cli.cli) {
+      console.log(`[eval] Claude Code no está listo (${cli.state.state}): me paro.`);
+      return;
+    }
+    console.log(`[eval] Claude Code ${'version' in cli.state ? cli.state.version : '?'}`);
+    mkdirSync(workRoot, { recursive: true });
+  }
 
   const total = zero();
   let current = zero();
-  const results: { id: string; usd: number; tools: number; ok: boolean }[] = [];
+  let limitHit = false;
+  const results: { id: string; usd: number; tools: number; ok: boolean; fails: string[] }[] = [];
   for (const question of questions) {
+    if (limitHit) break;
+    const turnsHere = (question.history?.filter((t) => !t.startsWith('!')).length ?? 0) + 1;
     const average = results.length > 0 ? total.usd / results.length : 0.5;
-    if (total.usd + average * 1.5 > budget) {
+    if (total.usd + average * Math.max(1.5, turnsHere / 2) > budget) {
       console.log(
         `[eval] me paro antes de ${question.id}: ${total.usd.toFixed(2)} $ de ${budget} $.`,
       );
@@ -332,7 +483,7 @@ async function main(): Promise<void> {
     const stream: StreamMessage = async (params, options) => {
       if (total.usd + current.usd > budget) throw new Error('budget');
       const response = await sdkStreamFor(apiKey)(params, options);
-      addResponse(current, response.usage, model);
+      addResponse(current, response.usage, model as TalkApiModel);
       for (const block of response.content) {
         if (block.type === 'tool_use' || block.type === 'server_tool_use') {
           calls.push({ name: block.name, input: block.input });
@@ -342,121 +493,231 @@ async function main(): Promise<void> {
     };
     const settings: TalkSettings = {
       enabled: true,
-      engine: 'api-key',
-      apiModel: model,
-      localModel: 'default',
-      webSearch: true,
-    } as TalkSettings;
+      engine: local ? 'local-claude' : 'api-key',
+      apiModel: (local ? 'claude-opus-5-5' : model) as TalkApiModel,
+      localModel: (local ? model : 'default') as TalkSettings['localModel'],
+      webSearch: question.web !== false,
+      actions: question.actions !== false,
+    };
+    const connector = local
+      ? await startCompanionConnector({
+          ctx: () => fx.ctx,
+          isEnabled: () => true,
+          actionsEnabled: () => settings.actions,
+          brake: () => localTurnBrake.current,
+        })
+      : null;
     let done: (event: TalkEvent) => void = () => {};
     const events: TalkEvent[] = [];
+    const engine = local
+      ? createLocalEngine({
+          detect: async () => cli!,
+          launchSpec: async () => connectorLaunchSpec(connector!),
+          model: () => (model === 'default' ? null : model),
+          tempRoot: () => workRoot,
+        })
+      : createApiEngine({
+          ctx: () => fx.ctx,
+          getApiKey: () => apiKey,
+          getModel: () => model as TalkApiModel,
+          streamFor: () => stream,
+        });
     const service = createTalkService({
       ctx: () => fx.ctx,
       settings: () => settings,
       apiKeyPresent: () => true,
-      localClaude: async () => ({ state: 'missing' }),
+      localClaude: async () => cli?.state ?? { state: 'missing' },
       emit: (event) => {
         events.push(event);
+        if (event.type === 'done' && local) current.usd += event.usage?.costUsd ?? 0;
+        if (event.type === 'done' && local && event.usage) {
+          current.input += event.usage.inputTokens;
+          current.output += event.usage.outputTokens;
+          current.cacheRead += event.usage.cacheReadTokens;
+          current.cacheWrite += event.usage.cacheWriteTokens;
+        }
         if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled')
           done(event);
       },
-      engines: {
-        'api-key': createApiEngine({
-          ctx: () => fx.ctx,
-          getApiKey: () => apiKey,
-          getModel: () => model,
-          streamFor: () => stream,
-        }),
-        'local-claude': createApiEngine({
-          ctx: () => fx.ctx,
-          getApiKey: () => undefined,
-          getModel: () => model,
-        }),
-      },
+      engines: { 'api-key': engine, 'local-claude': engine },
     });
     const started = Date.now();
+    const before = worldOf(fx);
     let conversationId: string | null = null;
+    const turns: { user: string; answer: string | null; tools: unknown[]; error?: string }[] = [];
     // Lo de antes en la misma charla (si la pregunta lo trae), y luego la pregunta.
     for (const text of [...(question.history ?? []), question.text]) {
+      if (text === '!undo') {
+        // Lo último que hizo, deshecho con el mismo camino que el botón.
+        const detail = conversationId ? getConversation(fx.ctx, conversationId) : null;
+        const target = (detail?.messages ?? [])
+          .flatMap((message) =>
+            (message.toolsUsed ?? []).map((tool, index) => ({ message, tool, index })),
+          )
+          .filter(({ tool }) => tool.action?.state === 'done')
+          .at(-1);
+        const undone = target ? service.undoAction(target.message.id, target.index) : null;
+        turns.push({
+          user: '!undo',
+          answer: undone ? JSON.stringify(undone) : '(nada que deshacer)',
+          tools: [],
+        });
+        continue;
+      }
+      if (total.usd + current.usd > budget) {
+        console.log(`[eval] tope alcanzado dentro de ${question.id}: me paro.`);
+        limitHit = true;
+        break;
+      }
       const finished = new Promise<TalkEvent>((resolve) => {
         done = resolve;
       });
       const result = service.startTurn({ conversationId, text, gameId: null });
       if (!result.ok) throw new Error(`startTurn: ${result.reason}`);
       conversationId = result.conversationId;
-      await finished;
+      const ended = await finished;
+      // El turno se da por acabado del todo (y se puede seguir hablando).
+      await service.idle(conversationId);
+      const detail = getConversation(fx.ctx, conversationId);
+      const answer = detail?.messages.filter((m) => m.role === 'assistant').at(-1);
+      const error = ended.type === 'error' ? `${ended.reason}: ${ended.message}` : undefined;
+      turns.push({
+        user: text,
+        answer: answer?.text ?? null,
+        tools: (answer?.toolsUsed ?? []).map((tool) => ({
+          tool: tool.tool,
+          summary: tool.summary,
+          ...(tool.action ? { action: tool.action } : {}),
+        })),
+        ...(error ? { error } : {}),
+      });
+      if (
+        (ended.type === 'error' &&
+          (ended.reason === 'rate_limited' ||
+            ended.reason === 'claude_signed_out' ||
+            LIMIT_WORDS.test(ended.message))) ||
+        LIMIT_WORDS.test(answer?.text ?? '')
+      ) {
+        console.log(`[eval] aviso de límite o sesión en ${question.id}: me paro en el acto.`);
+        limitHit = true;
+        break;
+      }
     }
-    const last = events.at(-1);
+    await connector?.close();
+    const after = worldOf(fx);
     const conversation = conversationId ? getConversation(fx.ctx, conversationId) : null;
-    const answer = conversation?.messages.filter((message) => message.role === 'assistant').at(-1);
+    const assistant = conversation?.messages.filter((message) => message.role === 'assistant');
+    const answer = assistant?.at(-1);
+    const actions = (assistant ?? []).flatMap((message) =>
+      (message.toolsUsed ?? []).flatMap((tool) => (tool.action ? [tool.action] : [])),
+    );
+    const fails = checkWorld(question.expect, before, after, actions);
+    const last = events.at(-1);
     for (const [key, value] of Object.entries(current) as [keyof Spend, number][])
       total[key] += value;
     const record = {
       id: question.id,
+      engine: local ? 'local-claude' : 'api-key',
       model,
+      // El modelo que dijo el motor (con el de serie, el que elige Claude Code).
+      usedModel: events.find((event) => event.type === 'model')?.model ?? null,
       round,
       question: question.text,
       history: question.history ?? [],
       good: question.good,
+      expect: question.expect ?? null,
+      checks: question.expect ? (fails.length === 0 ? 'ok' : fails) : null,
       seconds: Math.round((Date.now() - started) / 1000),
-      tools: calls,
+      tools: local
+        ? (assistant ?? []).flatMap((message) =>
+            (message.toolsUsed ?? []).map((tool) => ({ name: tool.tool, summary: tool.summary })),
+          )
+        : calls,
       saved: answer?.toolsUsed ?? [],
+      turns,
       answer: answer?.text ?? null,
       ending: last?.type ?? null,
+      world: { before, after },
       spend: current,
     };
     writeFileSync(join(out, `${question.id}.json`), JSON.stringify(record, null, 2));
     writeFileSync(
       join(out, `${question.id}.md`),
       [
-        `# ${question.id} (${model}, ${round})`,
+        `# ${question.id} (${engineName}, ${round})`,
+        `Modelo que contestó: ${events.find((event) => event.type === 'model')?.model ?? '?'}`,
         '',
         `**Pregunta:** ${question.text}`,
         '',
         `**Una buena respuesta:** ${question.good}`,
+        ...(question.expect
+          ? ['', `**Comprobado en la base:** ${fails.length === 0 ? 'ok' : fails.join('; ')}`]
+          : []),
         '',
-        '## Herramientas',
-        ...calls.map((call) => `- \`${call.name}\` ${JSON.stringify(call.input)}`),
-        '',
-        '## Respuesta',
-        '',
-        answer?.text ?? '(sin respuesta)',
-        '',
+        ...turns.flatMap((turn, index) => [
+          `## Turno ${index + 1}: ${turn.user}`,
+          '',
+          ...(turn.tools as { tool: string; summary: string; action?: TalkAction }[]).map(
+            (tool) =>
+              `- \`${tool.tool}\` ${tool.summary}${tool.action ? ` [${tool.action.kind}: ${tool.action.state}]` : ''}`,
+          ),
+          '',
+          turn.error ? `(error: ${turn.error})` : (turn.answer ?? '(sin respuesta)'),
+          '',
+        ]),
+        ...(local
+          ? []
+          : ['## Llamadas', ...calls.map((c) => `- \`${c.name}\` ${JSON.stringify(c.input)}`), '']),
         '## Puesto delante',
         ...(answer?.toolsUsed ?? []).flatMap((tool) =>
           (tool.shown ?? []).map((game) => `- ${game.title} (${game.where}): ${game.why}`),
         ),
         '',
-        `Coste: ${current.usd.toFixed(4)} $ · entrada ${current.input} · salida ${current.output} · caché ${current.cacheRead}/${current.cacheWrite} · búsquedas ${current.webSearches}`,
+        `Coste${local ? ' equivalente (plan, no API)' : ''}: ${current.usd.toFixed(4)} $ · entrada ${current.input} · salida ${current.output} · caché ${current.cacheRead}/${current.cacheWrite} · búsquedas ${current.webSearches}`,
       ].join('\n'),
     );
     results.push({
       id: question.id,
       usd: current.usd,
-      tools: calls.length,
+      tools: record.tools.length,
       ok: Boolean(answer?.text),
+      fails,
     });
     console.log(
-      `[eval] ${question.id}: ${calls.length} herramientas, ${current.usd.toFixed(3)} $ (acumulado ${total.usd.toFixed(2)} $)`,
+      `[eval] ${question.id}: ${record.tools.length} herramientas, ${current.usd.toFixed(3)} $ (acumulado ${total.usd.toFixed(2)} $)${question.expect ? ` · base: ${fails.length === 0 ? 'ok' : fails.join('; ')}` : ''}`,
     );
     fx.close();
   }
 
-  // La cuenta: una línea por tanda y el total acumulado de todas.
+  // La cuenta: una línea por tanda y el total acumulado de todas. Lo del plan
+  // (motor local) va aparte de lo de la API.
   const ledgerJson = join(dir, 'ledger.json');
   const ledger = existsSync(ledgerJson)
-    ? (JSON.parse(readFileSync(ledgerJson, 'utf-8')) as { runs: unknown[]; totalUsd: number })
+    ? (JSON.parse(readFileSync(ledgerJson, 'utf-8')) as {
+        runs: unknown[];
+        totalUsd: number;
+        localTotalUsd?: number;
+      })
     : { runs: [], totalUsd: 0 };
-  ledger.totalUsd += total.usd;
+  if (local) ledger.localTotalUsd = (ledger.localTotalUsd ?? 0) + total.usd;
+  else ledger.totalUsd += total.usd;
   ledger.runs.push({
     at: new Date().toISOString(),
     round,
+    engine: local ? 'local-claude (plan)' : 'api-key',
     model,
     questions: results.map((result) => result.id),
+    checks: results.filter((r) => r.fails.length > 0).map((r) => ({ id: r.id, fails: r.fails })),
     spend: total,
     totalUsd: ledger.totalUsd,
+    localTotalUsd: ledger.localTotalUsd ?? 0,
+    stoppedForLimit: limitHit,
   });
   writeFileSync(ledgerJson, JSON.stringify(ledger, null, 2));
-  const line = `| ${new Date().toISOString().slice(0, 16).replace('T', ' ')} | ${round} | ${model} | ${results.length} (${results.map((result) => result.id).join(', ')}) | ${total.input} / ${total.output} / ${total.cacheRead} / ${total.cacheWrite} | ${total.webSearches} | ${total.usd.toFixed(2)} $ | ${ledger.totalUsd.toFixed(2)} $ |`;
+  const accumulated = local
+    ? `${(ledger.localTotalUsd ?? 0).toFixed(2)} $ eq. del plan`
+    : `${ledger.totalUsd.toFixed(2)} $`;
+  const line = `| ${new Date().toISOString().slice(0, 16).replace('T', ' ')} | ${round} | ${local ? `Claude Code local (PLAN, no API) · ${model}` : model} | ${results.length} (${results.map((result) => result.id).join(', ')}) | ${total.input} / ${total.output} / ${total.cacheRead} / ${total.cacheWrite} | ${total.webSearches} | ${total.usd.toFixed(2)} $${local ? ' eq.' : ''} | ${accumulated} |`;
   const ledgerMd = join(dir, 'ledger.md');
   if (!existsSync(ledgerMd)) {
     writeFileSync(
@@ -466,7 +727,7 @@ async function main(): Promise<void> {
   }
   writeFileSync(ledgerMd, `${readFileSync(ledgerMd, 'utf-8')}${line}\n`);
   console.log(
-    `[eval] tanda: ${total.usd.toFixed(2)} $; acumulado: ${ledger.totalUsd.toFixed(2)} $`,
+    `[eval] tanda: ${total.usd.toFixed(2)} $${local ? ' equivalentes (plan)' : ''}; acumulado: ${accumulated}${limitHit ? ' · PARADA por límite o tope' : ''}`,
   );
 }
 
