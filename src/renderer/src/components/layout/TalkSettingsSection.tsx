@@ -84,6 +84,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
   const localModel = settings?.localModel ?? 'default';
   // De serie, encendida: solo un `false` guardado la apaga.
   const webSearch = settings?.webSearch !== false;
+  const actions = settings?.actions !== false;
   const local = localClaudeLine(status?.localClaude ?? null);
 
   return (
@@ -243,6 +244,23 @@ export const TalkSettingsSection = (): React.JSX.Element => {
                 checked={webSearch}
                 onCheckedChange={(next) => setSettings.mutate({ webSearch: next })}
                 aria-labelledby="settings-talk-web"
+              />
+            }
+          />
+        </SettingsCard>
+      )}
+
+      {enabled && (
+        <SettingsCard title="In Afterplay" flush>
+          <SettingsRow
+            labelId="settings-talk-actions"
+            label="Let it do things in Afterplay"
+            description="It can add games to your Plan, pin them and add to your notes. Everything it does can be undone."
+            control={
+              <Switch
+                checked={actions}
+                onCheckedChange={(next) => setSettings.mutate({ actions: next })}
+                aria-labelledby="settings-talk-actions"
               />
             }
           />

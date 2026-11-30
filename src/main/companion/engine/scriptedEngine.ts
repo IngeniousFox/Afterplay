@@ -8,7 +8,7 @@ import {
   type TalkErrorReason,
 } from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
-import { runCompanionTool } from '../tools/registry';
+import { getCompanionTool, runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
 import {
   TurnCancelled,
@@ -123,6 +123,7 @@ export function createScriptedEngine(
       const recorder = new TurnRecorder(input.emit);
       let text = '';
       let webCalls = 0;
+      const brake = { count: 0 };
       let afterLastTool = '';
       const drop = current.dropBetweenTools === true;
       const toolStep = (): void => {
@@ -150,8 +151,13 @@ export function createScriptedEngine(
         } else if ('model' in step) {
           input.emit({ type: 'model', model: step.model });
         } else if ('tool' in step) {
+          // Con las manos apagadas esas herramientas no existen: el paso no ocurre.
+          if (getCompanionTool(step.tool)?.hands === true && input.actions === false) continue;
           toolStep();
-          const outcome = await runCompanionTool(ctx(), step.tool, step.input ?? {});
+          const outcome = await runCompanionTool(ctx(), step.tool, step.input ?? {}, {
+            actions: input.actions !== false,
+            brake,
+          });
           recorder.record(
             step.tool,
             step.input ?? {},

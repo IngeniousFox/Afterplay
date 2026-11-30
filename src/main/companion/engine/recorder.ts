@@ -5,6 +5,10 @@ import {
   TALK_WEB_SEARCH_TOOL,
   cleanSource,
   cleanSources,
+  TALK_STATUS_PROPOSALS,
+  type TalkAction,
+  type TalkActionKind,
+  type TalkStatusProposal,
   type TalkShownGame,
   type TalkToolGame,
   type TalkToolSource,
@@ -114,6 +118,31 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
       const count = Array.isArray(input.games) ? input.games.length : 0;
       return `Showed you ${count} ${count === 1 ? 'game' : 'games'}`;
     }
+    case 'add_to_plan': {
+      const action = output?.action as Json | undefined;
+      if (action) return `Added ${str(action.title) ?? 'a game'} to your Plan`;
+      const title = str(output?.title);
+      return title
+        ? `${title} was already in your ${str(output?.alreadyIn) ?? 'Plan'}`
+        : 'Tried to add a game to your Plan';
+    }
+    case 'pin_up_next': {
+      const action = output?.action as Json | undefined;
+      const title = str(action?.title) ?? str(output?.title) ?? 'a game';
+      if (!action)
+        return `${title} was already ${input.pinned === false ? 'out of' : 'in'} Up next`;
+      return input.pinned === false ? `Took ${title} out of Up next` : `Pinned ${title} to Up next`;
+    }
+    case 'order_up_next':
+      return output?.action ? 'Reordered Up next' : 'Up next was already in that order';
+    case 'add_game_note': {
+      const action = output?.action as Json | undefined;
+      return `Added to the notes of ${str(action?.title) ?? 'a game'}`;
+    }
+    case 'propose_status': {
+      const action = output?.action as Json | undefined;
+      return `Proposed ${str(action?.detail) ?? 'a status'} for ${str(action?.title) ?? 'a game'}`;
+    }
     default:
       return `Used ${name}`;
   }
@@ -163,6 +192,15 @@ export function gamesOfTool(name: string, output: Json | null): TalkToolGame[] {
     case 'my_numbers':
       for (const game of list(output.topGames)) add(game.id, game.title);
       break;
+    case 'add_to_plan':
+    case 'pin_up_next':
+    case 'add_game_note':
+    case 'propose_status': {
+      const action = output.action as Json | undefined;
+      if (action) add(action.gameId, action.title);
+      else add(output.id, output.title);
+      break;
+    }
     case 'show_games':
       // Los suyos (biblioteca o Plan) cuentan como mirados; los de fuera, no.
       for (const game of list(output.shown)) {
@@ -206,6 +244,70 @@ export function shownOfTool(name: string, output: Json | null): TalkShownGame[] 
       coverUrl: where === 'outside' ? str(game.coverUrl) : null,
       why: str(game.why) ?? '',
     });
+  }
+  return out;
+}
+
+const ACTION_KINDS: readonly TalkActionKind[] = [
+  'add_to_plan',
+  'pin',
+  'unpin',
+  'order',
+  'note',
+  'status',
+];
+const HAND_TOOL_NAMES = new Set([
+  'add_to_plan',
+  'pin_up_next',
+  'order_up_next',
+  'add_game_note',
+  'propose_status',
+]);
+
+/**
+ * Lo hecho o propuesto por una de las manos, tal como lo devolvió (las
+ * herramientas del registro: por el conector llega como texto JSON). Solo
+ * campos conocidos y con su forma; si no, nada.
+ */
+export function actionOfTool(name: string, output: Json | null): TalkAction | null {
+  if (!HAND_TOOL_NAMES.has(name) || !output) return null;
+  const raw = output.action;
+  if (typeof raw !== 'object' || raw === null) return null;
+  const action = raw as Json;
+  const kind = action.kind as TalkActionKind;
+  const gameId = str(action.gameId);
+  const title = typeof action.title === 'string' ? action.title : null;
+  if (!ACTION_KINDS.includes(kind) || !gameId || title === null) return null;
+  const strings = (value: unknown): string[] | undefined =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+      ? [...(value as string[])]
+      : undefined;
+  const out: TalkAction = {
+    kind,
+    gameId,
+    title,
+    detail: typeof action.detail === 'string' ? action.detail : null,
+    state: kind === 'status' ? 'proposed' : 'done',
+  };
+  const before = strings(action.upNextBefore);
+  if (before && (kind === 'pin' || kind === 'unpin' || kind === 'order')) out.upNextBefore = before;
+  if (kind === 'note') {
+    if (typeof action.appended !== 'string' || action.appended === '') return null;
+    out.appended = action.appended;
+  }
+  if (kind === 'status') {
+    const proposed = action.proposed as Json | undefined;
+    const status = proposed?.status;
+    if (
+      typeof status !== 'string' ||
+      !(TALK_STATUS_PROPOSALS as readonly string[]).includes(status)
+    ) {
+      return null;
+    }
+    out.proposed = {
+      status: status as TalkStatusProposal,
+      note: typeof proposed?.note === 'string' ? proposed.note : null,
+    };
   }
   return out;
 }
@@ -296,11 +398,13 @@ export class TurnRecorder {
     const summary = summariseTool(name, args, result) + (ok ? '' : ' (failed)');
     const games = gamesOfTool(name, result);
     const shown = shownOfTool(name, result);
+    const action = actionOfTool(name, result);
     const entry: TalkToolUse = {
       tool: name,
       summary,
       ...(games.length > 0 ? { games } : {}),
       ...(shown.length > 0 ? { shown } : {}),
+      ...(action ? { action } : {}),
     };
     this.toolsUsed.push(entry);
     this.emit({
@@ -310,6 +414,7 @@ export class TurnRecorder {
       ok,
       ...(games.length > 0 ? { games: [...games] } : {}),
       ...(shown.length > 0 ? { shown: shown.map((game) => ({ ...game })) } : {}),
+      ...(action ? { action: { ...action } } : {}),
     });
     if (!result) return;
     const id = str(result.id);

@@ -260,7 +260,7 @@ describe('motor local: argumentos', () => {
     assert.ok(!joined.includes(homedir()), 'ninguna ruta del usuario');
     assert.doesNotMatch(joined, /api[-_]?key|token|oauth|\.claude|credential|bypass|dangerously/i);
     assert.ok(ALLOWED_TOOLS.every((tool) => tool.startsWith('mcp__afterplay__')));
-    assert.equal(ALLOWED_TOOLS.length, 21);
+    assert.equal(ALLOWED_TOOLS.length, 26);
     assert.deepEqual(
       buildClaudeArgs({
         mcpConfigPath: 'm',
@@ -334,6 +334,28 @@ describe('motor local: la web', () => {
     });
     assert.equal(off[off.indexOf('--tools') + 1], '');
     assert.equal(off[off.indexOf('--allowedTools') + 1], ALLOWED_TOOLS.join(','));
+  });
+
+  it('con las manos apagadas, ni se permiten: el resto del conector, igual', () => {
+    const args = buildClaudeArgs({
+      mcpConfigPath: 'm',
+      systemPromptPath: 's',
+      session: { mode: 'new', id: SESSION },
+      maxTurns: 12,
+      actions: false,
+    });
+    const allowed = args[args.indexOf('--allowedTools') + 1]!.split(',');
+    assert.ok(allowed.includes('mcp__afterplay__get_game'));
+    for (const hand of [
+      'add_to_plan',
+      'pin_up_next',
+      'order_up_next',
+      'add_game_note',
+      'propose_status',
+    ]) {
+      assert.ok(ALLOWED_TOOLS.includes(`mcp__afterplay__${hand}`), hand);
+      assert.ok(!allowed.includes(`mcp__afterplay__${hand}`), hand);
+    }
   });
 
   it('busca y abre una página: actividad al empezar, fuentes y nada crudo guardado', async () => {

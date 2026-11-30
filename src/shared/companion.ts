@@ -112,6 +112,12 @@ export type TalkSettings = {
    * serie: lo que sale es lo que busca y las direcciones que abre.
    */
   webSearch: boolean;
+  /**
+   * Puede hacer cosas en Afterplay que se deshacen (apuntar en el Plan, fijar
+   * en Up next, añadir a las notas de un juego) y proponer cambios de estado.
+   * Encendido de serie.
+   */
+  actions: boolean;
 };
 
 export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
@@ -120,6 +126,7 @@ export const TALK_SETTINGS_DEFAULTS: TalkSettings = {
   apiModel: 'claude-opus-5-5',
   localModel: 'default',
   webSearch: true,
+  actions: true,
 };
 
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
@@ -143,6 +150,7 @@ export function sanitizeTalkSettings(raw: unknown): TalkSettings {
       : TALK_SETTINGS_DEFAULTS.localModel,
     // Solo `false` exacto la apaga: lo ausente o raro vuelve al de serie.
     webSearch: value.webSearch === false ? false : TALK_SETTINGS_DEFAULTS.webSearch,
+    actions: value.actions === false ? false : TALK_SETTINGS_DEFAULTS.actions,
   };
 }
 
@@ -204,6 +212,7 @@ export type TalkEvent = TalkEventBase &
         games?: TalkToolGame[];
         outside?: TalkOutsideGame;
         shown?: TalkShownGame[];
+        action?: TalkAction;
       }
     | { type: 'note'; kind: 'used' | 'added' | 'rewritten' | 'removed'; noteId: string }
     | { type: 'call'; kind: 'recorded' | 'resolved'; callId: string }
@@ -317,7 +326,57 @@ export type TalkToolRecord = {
    * traen, si acaso, `outside`, de cuando era `name_game`: se leen las dos).
    */
   shown?: TalkShownGame[];
+  /**
+   * Solo las herramientas que hacen algo (`add_to_plan`, `pin_up_next`,
+   * `order_up_next`, `add_game_note`) y las propuestas (`propose_status`): lo
+   * hecho o propuesto, con lo necesario para deshacerlo y en qué quedó.
+   */
+  action?: TalkAction;
 };
+
+/** Los estados que puede proponer (los del botón de la ficha). */
+export const TALK_STATUS_PROPOSALS = [
+  'playing',
+  'beaten',
+  'dropped',
+  'on_hold',
+  'resting',
+] as const;
+export type TalkStatusProposal = (typeof TALK_STATUS_PROPOSALS)[number];
+
+/** Qué hizo (o propuso) una herramienta que escribe. */
+export type TalkActionKind = 'add_to_plan' | 'pin' | 'unpin' | 'order' | 'note' | 'status';
+
+/**
+ * Una cosa hecha o propuesta en una charla. Va dentro del registro de la
+ * respuesta (`toolsUsed`, una columna JSON) y se reescribe ahí al deshacerla
+ * o al pulsar la propuesta, para que al reabrir la charla se vea igual.
+ */
+export type TalkAction = {
+  kind: TalkActionKind;
+  /** El juego (en `order`, el primero de Up next tras el cambio). */
+  gameId: string;
+  title: string;
+  /** El estado propuesto, la nota añadida o el orden nuevo, en una línea. */
+  detail: string | null;
+  /** done/undone: lo hizo Talk. proposed/accepted/declined: una propuesta. */
+  state: 'done' | 'undone' | 'proposed' | 'accepted' | 'declined';
+  /** pin/unpin/order: Up next antes del cambio, en su orden (para volver a él). */
+  upNextBefore?: string[];
+  /** note: el párrafo añadido, tal cual (se quita exactamente eso). */
+  appended?: string;
+  /** status: lo propuesto. */
+  proposed?: { status: TalkStatusProposal; note: string | null };
+  /** status aceptado: lo que creó (para deshacerlo quitando esa entrada). */
+  created?: { eventIds: string[]; iterationId: string | null };
+  /** Solo al leer: por qué ya no se puede deshacer (null o ausente: se puede). */
+  undoBlocked?: string | null;
+};
+
+/** Deshacer o pulsar una propuesta: en qué quedó, o por qué no se pudo. */
+export type TalkActionResult =
+  | { ok: true; action: TalkAction }
+  | { ok: false; reason: 'talk_off' | 'not_found' | 'blocked'; message: string };
 
 /** Un juego puesto delante del jugador (`show_games`), tal como se vio al ponerlo. */
 export type TalkShownGame = {

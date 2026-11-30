@@ -66,7 +66,7 @@ const releaseLabel = (release: CatalogRelease | null, year: number | null): stri
 
 /** Dónde tiene el jugador cada juego del catálogo, por su id de IGDB. */
 type Owned = { where: 'library' | 'plan'; id: string; status: string | null };
-function ownedByIgdb(ctx: QueryContext): Map<number, Owned> {
+export function ownedByIgdb(ctx: QueryContext): Map<number, Owned> {
   const out = new Map<number, Owned>();
   for (const game of getPlannedGames(ctx)) {
     if (game.igdbId !== null) out.set(game.igdbId, { where: 'plan', id: game.id, status: null });

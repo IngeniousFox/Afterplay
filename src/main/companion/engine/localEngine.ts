@@ -48,6 +48,14 @@ import {
 
 export const LOCAL_MAX_TURNS = 40;
 
+/**
+ * La cuenta de las manos del turno local en marcha (el freno, `ACTIONS_PER_TURN`).
+ * Las herramientas llegan por el conector, que no sabe de turnos: la lee de aquí.
+ * Solo hay un turno a la vez con este motor por conversación; si hubiera dos
+ * en conversaciones distintas, comparten la cuenta, que es más prudente.
+ */
+export const localTurnBrake = { current: { count: 0 } };
+
 export interface LocalEngineOptions {
   readonly detect: () => Promise<{ state: LocalClaudeState; cli: ClaudeCli | null }>;
   /** Arranca (si hace falta) el conector y dice cómo lanzar su puente; null si no pudo. */
@@ -220,7 +228,11 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           }),
           { mode: 0o600 },
         );
-        writeFileSync(systemPromptPath, companionSystemPrompt(input.webSearch), { mode: 0o600 });
+        const actions = input.actions !== false;
+        writeFileSync(systemPromptPath, companionSystemPrompt(input.webSearch, actions), {
+          mode: 0o600,
+        });
+        localTurnBrake.current = { count: 0 };
 
         const session = input.conversation.cliSessionId
           ? ({ mode: 'resume', id: input.conversation.cliSessionId } as const)
@@ -232,6 +244,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           maxTurns: LOCAL_MAX_TURNS,
           model: options.model?.() ?? null,
           webSearch: input.webSearch,
+          actions,
         });
         const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
         return await runCli(

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type {
+  TalkAction,
   TalkEngine,
   TalkErrorReason,
   TalkEvent,
@@ -27,6 +28,7 @@ export type LiveTurn = {
     games?: TalkToolGame[];
     outside?: TalkOutsideGame;
     shown?: TalkShownGame[];
+    action?: TalkAction;
   }[];
   refs: LiveRef[];
   /** El motor del turno (lo dice `started`). */
@@ -102,6 +104,7 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
             ...(event.games ? { games: event.games } : {}),
             ...(event.outside ? { outside: event.outside } : {}),
             ...(event.shown ? { shown: event.shown } : {}),
+            ...(event.action ? { action: event.action } : {}),
           },
         ],
       };

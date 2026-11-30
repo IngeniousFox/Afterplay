@@ -11,6 +11,7 @@ import {
   OLD_TALK_TITLE,
   OUTSIDE_TITLE,
   OUTSIDE_TURNS,
+  HANDS_TURNS,
   RHYTHM_SCRIPTS,
   RICH_TURN,
   TALK_TURN,
@@ -1722,5 +1723,161 @@ test.describe('el escritorio: lo pequeño', () => {
     await expect
       .poll(() => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
       .toBeLessThan(96);
+  });
+});
+
+test.describe('las manos: hace cosas en Afterplay, y todo se deshace', () => {
+  const shots = process.env.TALK_ARENA_SHOTS_DIR;
+
+  /** Lo que tiene el Plan ahora (títulos), y Up next en su orden. */
+  const plan = async (page: Page): Promise<{ titles: string[]; upNext: string[] }> =>
+    page.evaluate(async () => {
+      const planned = await globalThis.api.games.getPlanned();
+      const pinned = planned
+        .filter((game) => game.planPinnedAt !== null)
+        .sort((a, b) => Number(a.planPinnedAt) - Number(b.planPinnedAt));
+      return {
+        titles: planned.map((game) => game.title),
+        upNext: pinned.map((game) => game.title),
+      };
+    });
+  const lanternOf = async (page: Page): Promise<{ notes: string | null; states: string[] }> =>
+    page.evaluate(async () => {
+      const all = await globalThis.api.games.getAll();
+      const id = all.find((game) => game.title === 'Invented Lantern')?.id;
+      const game = id ? await globalThis.api.games.getById(id) : null;
+      return {
+        notes: game?.notes ?? null,
+        states: (game?.stateHistory ?? []).map((event) => event.type),
+      };
+    });
+
+  test('apunta, fija y anota; Undo deshace cada cosa y sigue deshecho al volver; una propuesta se acepta y otra no', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: HANDS_TURNS } }),
+    );
+    await resizeTo(app, window, 1680, 1000);
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(
+      window,
+      'Add Invented Quayside to my Plan, pin Harbor and note where I am in Lantern',
+    );
+    await answered(window);
+
+    // Lo hecho, bajo la respuesta: una línea por cosa, con Undo a la vista.
+    const answer = window.locator('[data-answer]').last();
+    const lines = answer.locator('[data-talk-action]');
+    await expect(lines).toHaveCount(3);
+    await expect(lines.nth(0)).toContainText('Added Invented Quayside to your Plan');
+    await expect(lines.nth(1)).toContainText('Pinned Invented Harbor to Up next');
+    await expect(lines.nth(2)).toContainText('Added to your notes on Invented Lantern');
+    await expect(lines.nth(2)).toContainText('Stopped at the third lighthouse');
+    for (let i = 0; i < 3; i++) {
+      await expect(lines.nth(i).getByRole('button', { name: 'Undo' })).toBeEnabled();
+    }
+    await expect(lines.nth(0).getByRole('link', { name: 'Invented Quayside' })).toHaveAttribute(
+      'href',
+      /#\/plan\//,
+    );
+    // Y de verdad, en Afterplay.
+    expect((await plan(window)).titles).toContain('Invented Quayside');
+    expect((await plan(window)).upNext).toEqual(['Invented Harbor']);
+    expect((await lanternOf(window)).notes).toMatch(
+      /^\*Talk, .+:\* Stopped at the third lighthouse, with the cellar key still unused\.$/,
+    );
+    // En la arena, «Done in this talk».
+    const done = window.locator('[data-sand-group="done"]');
+    await expect(done.locator('[data-sand-done]')).toHaveCount(3);
+    if (shots) {
+      await answer.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shots}/manos-hechas-1680.png` });
+    }
+
+    // Deshacer cada una: la línea se queda, apagada, diciendo que se deshizo.
+    for (let i = 0; i < 3; i++) {
+      await lines.nth(i).getByRole('button', { name: 'Undo' }).click();
+      await expect(lines.nth(i)).toHaveAttribute('data-action-state', 'undone');
+      await expect(lines.nth(i).locator('[data-action-undone]')).toHaveText('Undone');
+    }
+    expect((await plan(window)).titles).not.toContain('Invented Quayside');
+    expect((await plan(window)).upNext).toEqual([]);
+    expect((await lanternOf(window)).notes).toBeNull();
+    await expect(done.locator('[data-sand-done][data-action-state="undone"]')).toHaveCount(3);
+    if (shots) await window.screenshot({ path: `${shots}/manos-deshechas-1680.png` });
+
+    // Al volver a la charla, sigue deshecho (va guardado con la respuesta).
+    const talkHash = await window.evaluate(() => globalThis.location.hash.slice(1));
+    await go(window, '/plan');
+    await go(window, talkHash);
+    await expect(window.locator('[data-talk-action][data-action-state="undone"]')).toHaveCount(3);
+    await expect(window.locator('[data-talk-action] [data-undo-action]')).toHaveCount(0);
+
+    // Una propuesta: no cambia nada hasta pulsarla; pulsada, el mismo cambio que la ficha.
+    await say(window, 'I finally finished Invented Lantern');
+    await answered(window);
+    const proposal = window.locator('[data-answer]').last().locator('[data-talk-proposal]');
+    await expect(proposal).toContainText('Mark Invented Lantern as Beaten?');
+    await expect(proposal).toContainText('The last tower, at last.');
+    expect((await lanternOf(window)).states).toEqual(['started']);
+    if (shots) {
+      await proposal.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shots}/manos-propuesta-1680.png` });
+    }
+    await proposal.getByRole('button', { name: 'Mark as Beaten' }).click();
+    await expect(proposal).toHaveAttribute('data-action-state', 'accepted');
+    await expect(proposal).toContainText('Marked Invented Lantern as Beaten');
+    expect((await lanternOf(window)).states).toEqual(['started', 'completed']);
+    await expect(done.locator('[data-sand-done="status"]')).toHaveCount(1);
+    // Y se deshace quitando esa entrada.
+    await proposal.getByRole('button', { name: 'Undo' }).click();
+    await expect(proposal).toHaveAttribute('data-action-state', 'undone');
+    expect((await lanternOf(window)).states).toEqual(['started']);
+
+    // «Not now»: nada cambia y lo dice.
+    await say(window, 'Not sure I want to go on');
+    await answered(window);
+    const second = window.locator('[data-answer]').last().locator('[data-talk-proposal]');
+    await expect(second).toContainText('Mark Invented Lantern as On Hold?');
+    await second.getByRole('button', { name: 'Not now' }).click();
+    await expect(second).toHaveAttribute('data-action-state', 'declined');
+    await expect(second).toContainText('Left Invented Lantern as it was');
+    expect((await lanternOf(window)).states).toEqual(['started']);
+    if (shots) await window.screenshot({ path: `${shots}/manos-no-ahora-1680.png` });
+  });
+
+  test('apagarlo en Ajustes: el interruptor con su frase, y la respuesta no hace nada', async ({
+    talkApp,
+  }) => {
+    const { app, window } = await talkApp(
+      talkOptions({ seedNotebook: true, script: { turns: HANDS_TURNS } }),
+    );
+    await resizeTo(app, window, 1440, 900);
+    await go(window, '/settings/talk');
+    const toggle = window.getByRole('switch', { name: 'Let it do things in Afterplay' });
+    await expect(toggle).toBeChecked();
+    await expect(window.locator('[data-testid="talk-settings"]')).toContainText(
+      'It can add games to your Plan, pin them and add to your notes. Everything it does can be undone.',
+    );
+    if (shots) {
+      await toggle.scrollIntoViewIfNeeded();
+      await window.screenshot({ path: `${shots}/manos-ajuste-1440.png` });
+    }
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    expect((await window.evaluate(() => globalThis.api.settings.getTalk())).actions).toBe(false);
+
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(
+      window,
+      'Add Invented Quayside to my Plan, pin Harbor and note where I am in Lantern',
+    );
+    await answered(window);
+    await expect(window.locator('[data-talk-action]')).toHaveCount(0);
+    await expect(window.locator('[data-sand-group="done"]')).toHaveCount(0);
+    expect((await plan(window)).titles).not.toContain('Invented Quayside');
+    expect((await plan(window)).upNext).toEqual([]);
+    expect((await lanternOf(window)).notes).toBeNull();
   });
 });

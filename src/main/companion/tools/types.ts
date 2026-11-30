@@ -8,8 +8,11 @@ import type { QueryContext } from '../../db/v2/queries/common/context';
 // catálogo salen a la red y devuelven una promesa (todos los que las llaman
 // esperan: `runCompanionTool` es asíncrona).
 
-/** Lo que una herramienta puede escribir. Nada más que el cuaderno. */
-export type ToolWriteScope = 'none' | 'notebook_notes' | 'notebook_calls';
+/**
+ * Lo que una herramienta puede escribir: el cuaderno y, las «manos»
+ * (`hands.ts`), el Plan y las notas de un juego, siempre con Deshacer.
+ */
+export type ToolWriteScope = 'none' | 'notebook_notes' | 'notebook_calls' | 'plan' | 'game_notes';
 
 export interface CompanionTool<TInput extends z.ZodObject = z.ZodObject> {
   /** snake_case, único. Es el nombre que ve el modelo. */
@@ -25,6 +28,11 @@ export interface CompanionTool<TInput extends z.ZodObject = z.ZodObject> {
    * fuera de la base van sin él (Zod valida igual al ejecutar).
    */
   readonly strict?: boolean;
+  /**
+   * Una de las «manos» (hacer cosas en Afterplay o proponerlas): solo existe
+   * con el ajuste «Let it do things in Afterplay» encendido.
+   */
+  readonly hands?: boolean;
   readonly handler: (ctx: QueryContext, input: z.output<TInput>) => unknown;
 }
 

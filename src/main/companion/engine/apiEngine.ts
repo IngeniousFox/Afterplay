@@ -131,8 +131,8 @@ export function notebookBlock(notes: readonly NotebookNote[]): string {
  * el ajuste encendido las de la web al final. Mismo ajuste, misma lista, byte
  * a byte (el prefijo cacheado). La marca de caché, en la última.
  */
-export function apiTools(webSearch: boolean): Anthropic.ToolUnion[] {
-  const tools: Anthropic.ToolUnion[] = listCompanionTools().map((tool) => ({
+export function apiTools(webSearch: boolean, actions = true): Anthropic.ToolUnion[] {
+  const tools: Anthropic.ToolUnion[] = listCompanionTools({ actions }).map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: toStrictSchema(tool.inputSchema) as Anthropic.Tool.InputSchema,
@@ -269,6 +269,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       input.emit({ type: 'model', model });
       const stream = streamFor(apiKey);
       const ctx = options.ctx();
+      const actions = input.actions !== false;
       const recorder = new TurnRecorder(input.emit);
       const usage: TalkUsage = {
         inputTokens: 0,
@@ -280,12 +281,14 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       const system: Anthropic.TextBlockParam[] = [
         {
           type: 'text',
-          text: companionSystemPrompt(input.webSearch),
+          text: companionSystemPrompt(input.webSearch, actions),
           cache_control: EPHEMERAL,
         },
         { type: 'text', text: notebookBlock(listNotes(ctx)), cache_control: EPHEMERAL },
       ];
-      const tools = apiTools(input.webSearch);
+      const tools = apiTools(input.webSearch, actions);
+      // El freno de las manos: una cuenta por turno.
+      const toolOptions = { actions, brake: { count: 0 } };
       const cited: { title: unknown; url: unknown }[] = [];
       const messages: Anthropic.MessageParam[] = [
         ...historyMessages(input.history),
@@ -410,7 +413,9 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
               (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
             );
             const outcomes = await Promise.all(
-              uses.map((block) => runCompanionTool(ctx, block.name, dropNulls(block.input))),
+              uses.map((block) =>
+                runCompanionTool(ctx, block.name, dropNulls(block.input), toolOptions),
+              ),
             );
             for (const [index, block] of uses.entries()) {
               const outcome = outcomes[index]!;

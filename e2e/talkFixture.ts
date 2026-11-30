@@ -573,11 +573,52 @@ export const RHYTHM_SCRIPTS = {
   ],
 } as const;
 
+/**
+ * Las manos de Talk (entrega 2): una respuesta que apunta un juego del
+ * catálogo en el Plan, fija otro en Up next y anota dónde vas en un tercero;
+ * luego, dos que proponen un cambio de estado (una se acepta y la otra no).
+ */
+export const HANDS_TURNS = [
+  [
+    { tool: 'search_catalog', input: { query: 'quayside' } },
+    { tool: 'add_to_plan', input: { game: 'igdb:9002' } },
+    { tool: 'pin_up_next', input: { gameId: '{{game:Invented Harbor}}', pinned: true } },
+    {
+      tool: 'add_game_note',
+      input: {
+        gameId: '{{game:Invented Lantern}}',
+        text: 'Stopped at the third lighthouse, with the cellar key still unused.',
+      },
+    },
+    {
+      text: 'Done: Invented Quayside is on your Plan, Invented Harbor is pinned to Up next and I noted where you are in Invented Lantern.',
+      every: 10,
+    },
+  ],
+  [
+    {
+      tool: 'propose_status',
+      input: {
+        gameId: '{{game:Invented Lantern}}',
+        status: 'beaten',
+        note: 'The last tower, at last.',
+      },
+    },
+    { text: 'Nice. Want me to mark it as Beaten? It is waiting for your click.', every: 10 },
+  ],
+  [
+    { tool: 'propose_status', input: { gameId: '{{game:Invented Lantern}}', status: 'on_hold' } },
+    { text: 'Then maybe set it aside for now? Only if you want.', every: 10 },
+  ],
+];
+
 export const talkOptions = (options: {
   enabled?: boolean;
   engine?: 'api-key' | 'local-claude';
   /** El ajuste de la web; sin decirlo, el de serie (encendido). */
   webSearch?: boolean;
+  /** El ajuste de las manos («Let it do things in Afterplay»); sin decirlo, encendido. */
+  actions?: boolean;
   script?: TalkScriptFile;
   seedNotebook?: boolean;
   /** Añade un juego dejado después de un pronóstico de que gustaría. */
@@ -622,6 +663,7 @@ export const talkOptions = (options: {
         engine: options.engine ?? 'api-key',
         apiModel: 'claude-opus-5-5',
         ...(options.webSearch === undefined ? {} : { webSearch: options.webSearch }),
+        ...(options.actions === undefined ? {} : { actions: options.actions }),
       },
     },
     files,

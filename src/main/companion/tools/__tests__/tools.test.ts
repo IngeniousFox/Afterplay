@@ -100,6 +100,11 @@ const EXPECTED_TOOLS = [
   'list_calls',
   'record_call',
   'resolve_call',
+  'add_to_plan',
+  'pin_up_next',
+  'order_up_next',
+  'add_game_note',
+  'propose_status',
 ];
 
 describe('registro de herramientas', () => {
@@ -117,7 +122,7 @@ describe('registro de herramientas', () => {
     }
   });
 
-  it('solo escriben las del cuaderno, y cada una en su tabla', async () => {
+  it('solo escriben el cuaderno y las manos (Plan y notas de un juego), cada una en lo suyo', async () => {
     const writers = COMPANION_TOOLS.filter((tool) => tool.writes !== 'none').map(
       (tool) => `${tool.name}:${tool.writes}`,
     );
@@ -128,7 +133,16 @@ describe('registro de herramientas', () => {
       'remove_note:notebook_notes',
       'record_call:notebook_calls',
       'resolve_call:notebook_calls',
+      'add_to_plan:plan',
+      'pin_up_next:plan',
+      'order_up_next:plan',
+      'add_game_note:game_notes',
     ]);
+    // Las manos, y solo ellas, dependen del ajuste.
+    assert.deepEqual(
+      COMPANION_TOOLS.filter((tool) => tool.hands === true).map((tool) => tool.name),
+      ['add_to_plan', 'pin_up_next', 'order_up_next', 'add_game_note', 'propose_status'],
+    );
   });
 
   it('una herramienta desconocida se rechaza', async () => {

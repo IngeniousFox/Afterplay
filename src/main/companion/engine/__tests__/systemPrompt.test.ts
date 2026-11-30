@@ -14,7 +14,7 @@ const prompt = withWeb;
 describe('system prompt del compañero', () => {
   it('es fijo y acotado: sin fechas, cifras ni ejemplos', () => {
     for (const variant of [withWeb, withoutWeb]) {
-      assert.ok(variant.length < 7_000, `${variant.length} caracteres`);
+      assert.ok(variant.length < 8_000, `${variant.length} caracteres`);
       assert.doesNotMatch(variant, /\d{4}/, 'sin años ni fechas: rompería la caché');
       assert.doesNotMatch(variant, /\be\.g\.|for example|for instance/i, 'sin ejemplos');
     }

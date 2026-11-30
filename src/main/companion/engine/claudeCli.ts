@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { LocalClaudeState } from '../../../shared/companion';
-import { COMPANION_TOOLS } from '../tools/registry';
+import { COMPANION_TOOLS, companionToolsFor } from '../tools/registry';
 import { MCP_TOOL_PREFIX } from './recorder';
 
 // EL CLAUDE CODE DE ESTE PC (§15.10): encontrarlo, saber si sirve y con qué
@@ -194,10 +194,16 @@ export interface ClaudeArgsInput {
   readonly model?: string | null;
   /** El ajuste de la web: deja también buscar (WebSearch) y abrir páginas (WebFetch). */
   readonly webSearch?: boolean;
+  /** El ajuste de las manos; sin él, encendido (como viene de serie). */
+  readonly actions?: boolean;
 }
 
 /** Las herramientas que se permiten: SOLO las del conector, por su nombre completo. */
 export const ALLOWED_TOOLS = COMPANION_TOOLS.map((tool) => `${MCP_TOOL_PREFIX}${tool.name}`);
+
+/** Las del conector con ese ajuste de las manos (apagado, ni se permiten). */
+export const allowedTools = (actions: boolean): string[] =>
+  companionToolsFor(actions).map((tool) => `${MCP_TOOL_PREFIX}${tool.name}`);
 
 /**
  * Las herramientas propias de Claude Code para la web, por su nombre exacto
@@ -263,7 +269,7 @@ export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
     '--mcp-config',
     input.mcpConfigPath,
     '--allowedTools',
-    [...ALLOWED_TOOLS, ...(web ? CLI_WEB_TOOLS : [])].join(','),
+    [...allowedTools(input.actions !== false), ...(web ? CLI_WEB_TOOLS : [])].join(','),
     '--permission-mode',
     'dontAsk',
     '--system-prompt-file',

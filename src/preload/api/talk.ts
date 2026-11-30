@@ -7,6 +7,7 @@ import type {
   NotebookView,
   StartTurnRequest,
   StartTurnResult,
+  TalkActionResult,
   TalkConversationDetail,
   TalkConversationSummary,
   TalkEvent,
@@ -44,6 +45,18 @@ export const talkApi = {
   starters: (): Promise<TalkStarter[] | TalkRefusal> => invoke('talk:starters'),
   catalogGame: (igdbId: number): Promise<TalkCatalogCard | null | 'unavailable'> =>
     invoke('talk:catalogGame', igdbId),
+  /** Deshace lo que hizo Talk: la acción `index` del registro de esa respuesta. */
+  undoAction: (messageId: string, index: number): Promise<TalkActionResult> =>
+    invoke('talk:undoAction', messageId, index),
+  /** Una propuesta de estado pulsada (aceptada: ya aplicada, con lo que creó) o descartada. */
+  settleProposal: (
+    messageId: string,
+    index: number,
+    settle: {
+      outcome: 'accepted' | 'declined';
+      created?: { eventIds: string[]; iterationId: string | null };
+    },
+  ): Promise<TalkActionResult> => invoke('talk:settleProposal', messageId, index, settle),
   onEvent: (callback: (event: TalkEvent) => void): (() => void) =>
     subscribe('talk:event', callback),
 };

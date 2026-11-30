@@ -9,10 +9,12 @@ import {
   SAND_STEPS_FROM,
   sandCut,
   type OutsideGame,
+  type SandDone,
   type SandPage,
   type SandStep,
 } from '../sand';
 import { Lantern, type LanternLight } from './Lantern';
+import { actionLine } from '../actions';
 import { SandCover } from './SandCover';
 import { Star } from './Star';
 
@@ -84,6 +86,7 @@ export const SandRail = ({
   games,
   pages,
   kept,
+  done = [],
   steps,
   markedFrom,
   enterGames,
@@ -102,6 +105,8 @@ export const SandRail = ({
   games: readonly SandGameRow[];
   pages: readonly SandPage[];
   kept: readonly SandKeptRow[];
+  /** Lo que hizo en Afterplay (y los estados que aceptaste), con lo deshecho apagado. */
+  done?: readonly SandDone[];
   steps: readonly SandStep[];
   /** La respuesta cuyas páginas se marcan un momento (su chip se pulsó). */
   markedFrom: string | null;
@@ -323,6 +328,46 @@ export const SandRail = ({
             ))}
           </ul>
           <ShowAll total={kept.length} open={open.kept === true} onToggle={() => toggle('kept')} />
+        </section>
+      )}
+
+      {done.length > 0 && (
+        <section data-sand-group="done" className="flex flex-col gap-1.5">
+          <GroupHead title="Done in this talk" aside={done.length} />
+          <ul className="m-0 flex list-none flex-col p-0">
+            {cut('done', done).map((item, index) => {
+              const undone = item.action.state === 'undone';
+              return (
+                <li
+                  key={`${item.messageId}:${index}`}
+                  className="border-t border-line first:border-t-0"
+                >
+                  <button
+                    type="button"
+                    data-sand-done={item.action.kind}
+                    data-action-state={item.action.state}
+                    onClick={() => onStep(item.messageId)}
+                    className={cn(
+                      '-mx-2 grid w-[calc(100%+16px)] grid-cols-[minmax(0,1fr)_auto] items-start gap-2.5 rounded-sm px-2 py-1.5 text-left text-[13.5px] leading-[18px] transition-colors duration-150 hover:bg-bone/4',
+                      undone ? 'text-dust' : 'text-bone/90',
+                      focusRing,
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        '[overflow-wrap:anywhere]',
+                        undone && 'line-through decoration-dust/60',
+                      )}
+                    >
+                      {actionLine(item.action)}
+                    </span>
+                    {undone && <span className="text-micro">Undone</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <ShowAll total={done.length} open={open.done === true} onToggle={() => toggle('done')} />
         </section>
       )}
 

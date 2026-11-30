@@ -15,6 +15,8 @@ import { detectClaude, findClaude, type ClaudeCli } from './engine/claudeCli';
 import { createLocalEngine } from './engine/localEngine';
 import { createTalkService, type TalkService } from './service';
 import { getTalkSettings } from './settings';
+import { setPlanAdder } from './tools/hands';
+import { addPlannedGame } from '../ipc/games';
 
 // La instancia de la app del servicio de conversaciones: el contexto de la
 // base, el ajuste Talk, la clave de API (la misma que recaps y Player DNA:
@@ -132,6 +134,21 @@ export function getTalkService(): TalkService {
   if (!service && e2eScript()) {
     service = createE2EService(() => e2eScript() ?? { turns: [] });
     return service;
+  }
+  if (!service) {
+    // Apuntar en el Plan desde Talk: el mismo alta que el botón Add game (con
+    // la red de IGDB y lo que se calienta de fondo). En e2e, el de sin red.
+    setPlanAdder(async (_ctx, card) => {
+      const game = await addPlannedGame({
+        source: { igdbId: card.igdbId },
+        note: null,
+        gameNotes: null,
+        coverUrl: null,
+        heroUrl: null,
+        steamGridDbId: null,
+      });
+      return { id: String(game.id) };
+    });
   }
   service ??= createTalkService({
     ctx: appCtx,

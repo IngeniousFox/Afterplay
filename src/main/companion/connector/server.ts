@@ -25,6 +25,13 @@ export interface CompanionServerOptions {
    * conversación abierta, las herramientas dejan de responder en el acto.
    */
   readonly isEnabled: () => boolean;
+  /**
+   * ¿Puede hacer cosas en Afterplay (el ajuste de las manos)? Se pregunta en
+   * cada llamada; sin la opción, sí. Apagado, esas herramientas no existen.
+   */
+  readonly actionsEnabled?: () => boolean;
+  /** La cuenta de las manos del turno en marcha (el freno); sin ella, sin freno. */
+  readonly brake?: () => { count: number };
 }
 
 const INSTRUCTIONS =
@@ -37,7 +44,9 @@ export function createCompanionMcpServer(options: CompanionServerOptions): Serve
   );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: options.isEnabled() ? listCompanionTools() : [],
+    tools: options.isEnabled()
+      ? listCompanionTools({ actions: options.actionsEnabled?.() ?? true })
+      : [],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -51,6 +60,7 @@ export function createCompanionMcpServer(options: CompanionServerOptions): Serve
       options.ctx(),
       request.params.name,
       request.params.arguments,
+      { actions: options.actionsEnabled?.() ?? true, brake: options.brake?.() },
     );
     return { content: [{ type: 'text', text: outcome.text }], isError: !outcome.ok };
   });

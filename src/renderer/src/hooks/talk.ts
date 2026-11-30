@@ -9,6 +9,7 @@ import type {
   NotebookView,
   StartTurnRequest,
   StartTurnResult,
+  TalkActionResult,
   TalkConversationDetail,
   TalkConversationSummary,
   TalkEvent,
@@ -95,6 +96,49 @@ export const useStartTalkTurn = (): UseMutationResult<
 
 export const useCancelTalkTurn = (): UseMutationResult<boolean, Error, string, unknown> =>
   useMutation({ mutationFn: (conversationId: string) => window.api.talk.cancel(conversationId) });
+
+/** Lo que hizo Talk en una respuesta: por su charla, su mensaje y su sitio en el registro. */
+export type TalkActionTarget = { conversationId: string; messageId: string; index: number };
+
+/**
+ * Deshacer algo que hizo Talk. Lo que cambió (el Plan, las notas de un juego,
+ * un estado) lo avisa el main con `data:changed`; aquí se refresca la charla,
+ * que guarda en qué quedó.
+ */
+export const useUndoTalkAction = (): UseMutationResult<
+  TalkActionResult,
+  Error,
+  TalkActionTarget,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, index }) => window.api.talk.undoAction(messageId, index),
+    onSettled: (_result, _error, { conversationId }) => {
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversation(conversationId) });
+    },
+  });
+};
+
+/** Una propuesta de estado pulsada: aceptada (ya aplicada, con lo que creó) o «Not now». */
+export const useSettleTalkProposal = (): UseMutationResult<
+  TalkActionResult,
+  Error,
+  TalkActionTarget & {
+    outcome: 'accepted' | 'declined';
+    created?: { eventIds: string[]; iterationId: string | null };
+  },
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, index, outcome, created }) =>
+      window.api.talk.settleProposal(messageId, index, { outcome, created }),
+    onSettled: (_result, _error, { conversationId }) => {
+      void queryClient.invalidateQueries({ queryKey: talkKeys.conversation(conversationId) });
+    },
+  });
+};
 
 // ── Buscar, renombrar, borrar y empezar (fase 4) ────────────────────────────
 //

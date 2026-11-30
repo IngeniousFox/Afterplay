@@ -1,4 +1,5 @@
 import { appCtx } from '../../db/v2/appDb';
+import { localTurnBrake } from '../engine/localEngine';
 import { getTalkSettings } from '../settings';
 import type { CompanionConnector } from './pipe';
 
@@ -16,7 +17,12 @@ export async function ensureCompanionConnector(): Promise<CompanionConnector | n
   if (!running) {
     running = import('./pipe')
       .then(({ startCompanionConnector }) =>
-        startCompanionConnector({ ctx: appCtx, isEnabled: () => getTalkSettings().enabled }),
+        startCompanionConnector({
+          ctx: appCtx,
+          isEnabled: () => getTalkSettings().enabled,
+          actionsEnabled: () => getTalkSettings().actions,
+          brake: () => localTurnBrake.current,
+        }),
       )
       .catch((error: unknown) => {
         running = null;

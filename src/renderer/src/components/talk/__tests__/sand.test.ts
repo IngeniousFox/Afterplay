@@ -8,6 +8,7 @@ import {
 import {
   firstWords,
   sandCut,
+  sandDone,
   sandGames,
   sandKept,
   igdbIdOf,
@@ -265,5 +266,48 @@ describe('on the sand: los pasos y cuándo sale', () => {
     assert.equal(sandShown(0, 2), false);
     assert.equal(sandShown(0, 3), true);
     assert.equal(sandShown(1, 1), true);
+  });
+});
+
+describe('on the sand: lo hecho en esta charla', () => {
+  const hand = (
+    kind: 'add_to_plan' | 'pin' | 'status',
+    state: 'done' | 'undone' | 'proposed' | 'accepted' | 'declined',
+    title: string,
+  ): TalkToolRecord => ({
+    tool: kind === 'status' ? 'propose_status' : kind === 'pin' ? 'pin_up_next' : 'add_to_plan',
+    summary: 'x',
+    action: {
+      kind,
+      gameId: `id-${title}`,
+      title,
+      detail: kind === 'status' ? 'Beaten' : null,
+      state,
+    },
+  });
+
+  it('lo más reciente primero; lo deshecho sale; las propuestas solo si se aceptaron', () => {
+    const messages = [
+      user('u1', 'add two'),
+      reply('a1', [
+        hand('add_to_plan', 'done', 'Invented Kiln'),
+        hand('pin', 'undone', 'Invented Kiln'),
+      ]),
+      user('u2', 'I beat it'),
+      reply('a2', [
+        hand('status', 'proposed', 'Invented Harbor'),
+        hand('status', 'declined', 'Invented Quarry'),
+        hand('status', 'accepted', 'Invented Orchard'),
+      ]),
+    ];
+    assert.deepEqual(
+      sandDone(messages).map((item) => [item.messageId, item.action.kind, item.action.state]),
+      [
+        ['a2', 'status', 'accepted'],
+        ['a1', 'pin', 'undone'],
+        ['a1', 'add_to_plan', 'done'],
+      ],
+    );
+    assert.deepEqual(sandDone([user('u', 'hi'), reply('a', [looked(['g', 'Invented Kiln'])])]), []);
   });
 });

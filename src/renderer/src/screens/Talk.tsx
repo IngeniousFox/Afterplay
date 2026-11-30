@@ -26,6 +26,8 @@ import { formatHours, formatTime } from '../../../shared/format';
 import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
 import { ShownGames, type ShownPlace } from '../components/talk/ShownGames';
+import { TalkActions } from '../components/talk/TalkActions';
+import { actionsOf, type ActionEntry } from '../components/talk/actions';
 import { CatalogSheet } from '../components/talk/shore/CatalogSheet';
 import { Composer } from '../components/talk/Composer';
 import {
@@ -44,6 +46,7 @@ import {
 import { notesOf } from '../components/talk/refs';
 import {
   sandGames,
+  sandDone,
   sandKept,
   igdbIdOf,
   sandOutsideGames,
@@ -818,7 +821,9 @@ export const Talk = ({
     ];
   });
   const steps = sandSteps(messages);
-  const sandCount = outsideNow.length + gameRows.length + pages.length + keptRows.length;
+  const doneRows = sandDone(messages);
+  const sandCount =
+    outsideNow.length + gameRows.length + pages.length + keptRows.length + doneRows.length;
   const questions = savedUserCount + (pending ? 1 : 0);
   const sandWanted = !opening && sandShown(sandCount, questions);
   if (sandWanted && !sandSeen.has(threadKey)) {
@@ -1124,6 +1129,24 @@ export const Talk = ({
       />
     );
 
+  /** Dónde está hoy un juego que tocó Talk (null: ya no está en Afterplay). */
+  const hrefOfGame = (id: string): string | null =>
+    libraryById.has(id) ? `/games/${id}` : planById.has(id) ? `/plan/${id}` : null;
+
+  /** Lo que hizo o propuso en Afterplay una respuesta, con su Deshacer. */
+  const actionCards = (
+    entries: readonly ActionEntry[],
+    messageId: string | null,
+  ): React.JSX.Element | null =>
+    entries.length === 0 ? null : (
+      <TalkActions
+        entries={entries}
+        conversationId={conversationId}
+        messageId={messageId}
+        hrefOf={hrefOfGame}
+      />
+    );
+
   /** El chip de una respuesta: la lista de páginas a la vista y las suyas marcadas. */
   const showPages = (messageId: string): void => {
     setMarkedFrom((current) => ({ id: messageId, seq: (current?.seq ?? 0) + 1 }));
@@ -1212,6 +1235,7 @@ export const Talk = ({
             (message.toolsUsed ?? []).flatMap((tool) => tool.shown ?? []),
             false,
           )}
+          actions={actionCards(actionsOf(message.toolsUsed), message.id)}
           onShowPages={() => showPages(message.id)}
           refs={refsOf(message)}
           notes={notes}
@@ -1244,6 +1268,12 @@ export const Talk = ({
           shownGames={shownCards(
             (turn?.tools ?? []).flatMap((tool) => tool.shown ?? []),
             true,
+          )}
+          actions={actionCards(
+            (turn?.tools ?? []).flatMap((tool, index) =>
+              tool.action ? [{ index, action: tool.action }] : [],
+            ),
+            null,
           )}
           notes={notes}
           calls={calls}
@@ -1583,6 +1613,7 @@ export const Talk = ({
                 games={gameRows}
                 pages={pages}
                 kept={keptRows}
+                done={doneRows}
                 steps={steps}
                 markedFrom={markedFrom?.id ?? null}
                 enterGames={liveShown}

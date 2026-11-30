@@ -40,6 +40,12 @@ export const registerTalkHandlers = (): void => {
   handle('talk:getConversation', (_event, id) => getTalkService().getConversation(id));
   handle('talk:startTurn', (_event, request) => getTalkService().startTurn(request));
   handle('talk:cancel', (_event, conversationId) => getTalkService().cancel(conversationId));
+  handle('talk:undoAction', (_event, messageId, index) =>
+    getTalkService().undoAction(messageId, index),
+  );
+  handle('talk:settleProposal', (_event, messageId, index, settle) =>
+    getTalkService().settleProposal(messageId, index, settle),
+  );
   handle('talk:searchConversations', (_event, query) =>
     getTalkService().searchConversations(query),
   );
