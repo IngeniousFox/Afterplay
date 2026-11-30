@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   Cpu,
   Gamepad2,
   Hash,
@@ -39,6 +40,7 @@ import {
   revealStyle,
   secondaryButtonClass,
 } from '../../lib/styles';
+import type { AddDestination } from '../../lib/addGame';
 import { ModalShell } from '../ui/modal-shell';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
@@ -48,6 +50,7 @@ import { AddGameImagesField } from './add-game/AddGameImagesField';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import type { CoverPickerTarget } from './add-game/CoverPicker';
 import { CoverPicker } from './add-game/CoverPicker';
+import { DestinationPicker } from './add-game/DestinationPicker';
 import { DateWithPrecisionPicker } from './add-game/DateWithPrecisionPicker';
 import { Dropdown } from './add-game/Dropdown';
 import { ExecutablePathField } from './add-game/ExecutablePathField';
@@ -107,10 +110,14 @@ const toSelected = (result: IgdbSearchResult | SteamSearchResult): SelectedGame 
 type AddGameModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // 'library' (por defecto): alta normal. 'plan': alta reducida — el juego
-  // nace en la sección Plan to Play, así que todo lo de playthrough/gasto/
-  // exe se oculta (eso se pregunta al pasarlo a la biblioteca de verdad).
-  mode?: 'library' | 'plan';
+  // El destino DE SERIE (lib/addGame.ts). El alta pregunta arriba, a la vista,
+  // a dónde va el juego, y esto solo dice qué respuesta sale marcada:
+  // 'library' (por defecto) es el alta normal; 'plan', la reducida — el juego
+  // nace en el Plan, así que todo lo de playthrough/gasto/exe se oculta (eso
+  // se pregunta al pasarlo a la biblioteca de verdad). La pregunta no sale al
+  // promocionar ni al crear el juego de una sesión pendiente: ahí el destino
+  // es la biblioteca por definición.
+  mode?: AddDestination;
   // Si viene, este modal ES el paso de un juego planeado a la biblioteca: la
   // búsqueda se salta (el juego ya está fijado), el formulario arranca
   // prellenado con lo que ya se sabe de él, y guardar llama a promote en
@@ -122,13 +129,14 @@ type AddGameModalProps = {
   onPromoted?: () => void;
   // Tras crear un juego nuevo (biblioteca o plan) — la pantalla dueña
   // navega a su ficha, para que lo recién añadido quede seleccionado en vez
-  // de volver a la lista sin más.
-  onCreated?: (gameId: GameId) => void;
+  // de volver a la lista sin más. `where`: a dónde fue (el destino elegido).
+  onCreated?: (gameId: GameId, where: AddDestination) => void;
   // Buscar algo que YA está en la biblioteca no da de alta nada: lleva a su
   // ficha. Sin esto, el resultado sale marcado pero apagado — que es lo que
   // toca donde abrir una ficha no tendría sentido (dentro de Sesiones) o
   // llevaría a la sección equivocada (el alta de un planeado).
-  onOpenExisting?: (gameId: GameId) => void;
+  // `where`: dónde vive ese juego (su página es /games/:id o /plan/:id).
+  onOpenExisting?: (gameId: GameId, where: AddDestination) => void;
   // Un juego del catálogo YA elegido: el modal se abre directamente en el
   // formulario, saltándose la búsqueda. Lo usa el carrusel de la saga
   // (PLAN-TO-PLAY.md §3.4), donde el juego ya se eligió al pulsar su
@@ -183,8 +191,15 @@ const AddGameModalBody = ({
   promoteDisk,
   initialQuery,
 }: AddGameModalBodyProps): React.JSX.Element => {
-  const isPlan = mode === 'plan';
   const isPromote = promoteGame != null;
+  // La pregunta de a dónde va, salvo cuando la respuesta no es una elección:
+  // promocionar un planeado y crear el juego de una sesión pendiente van a la
+  // biblioteca por definición.
+  const canChooseDestination = !isPromote && assignSessionId === undefined && !defaultEmulated;
+  const [destination, setDestination] = useState<AddDestination>(
+    canChooseDestination ? mode : 'library',
+  );
+  const isPlan = destination === 'plan';
   // El playthrough por defecto que createPlannedGame dejó creado — de él
   // salen los valores iniciales de plataforma/origen/formato del prellenado.
   const promoteIteration = promoteGame?.iterations[0];
@@ -326,6 +341,8 @@ const AddGameModalBody = ({
     setScanning(false);
     setNotesOpen(false);
     setPartialSave(null);
+    // El destino no se recuerda entre aperturas: vuelve al de serie.
+    setDestination(canChooseDestination ? mode : 'library');
     resetForm({ ...DEFAULT_FORM_VALUES, moneySpentDate: todayValue() });
     createGame.reset();
     createPlanned.reset();
@@ -341,12 +358,10 @@ const AddGameModalBody = ({
     onOpenChange(false);
   };
 
-  // Los dos atajos se apagan a la vez en el alta de un planeado (desde el
-  // Plan no se entra a la biblioteca por la puerta de atrás) y con una sesión
-  // pendiente esperando (EMULADORES.md §6): ahí el modal existe para crear el
+  // Los atajos se apagan con una sesión pendiente esperando (EMULADORES.md §6): ahí el modal existe para crear el
   // juego al que colgar esa sesión, y ni promocionar ni abrir una ficha la
   // asignan — irse por cualquiera de los dos la dejaría huérfana.
-  const canLeaveForOwned = !isPlan && assignSessionId === undefined;
+  const canLeaveForOwned = assignSessionId === undefined;
 
   // Lo que ya tienes, indexado por las DOS identidades que puede traer un
   // resultado del buscador: la de IGDB y la de Steam.
@@ -392,22 +407,43 @@ const AddGameModalBody = ({
       onPick: reachable
         ? () => {
             handleClose();
-            onOpenExisting(gameId);
+            onOpenExisting(gameId, 'library');
           }
         : undefined,
     };
   });
 
   indexOwned(plannedGames ?? [], (gameId) => {
+    // Ya está en el Plan. Si lo que se quiere es tenerlo, elegirlo lo pasa a
+    // la biblioteca (la promoción de siempre); si lo que se quiere es jugarlo
+    // algún día, ya está donde tiene que estar: elegirlo abre su página.
+    if (isPlan) {
+      const reachable = canLeaveForOwned && onOpenExisting !== undefined;
+      return {
+        gameId,
+        where: 'plan',
+        label: 'On your Plan',
+        color: BLUE,
+        hint: reachable
+          ? 'Already on your Plan — pick it to open its page.'
+          : 'Already on your Plan.',
+        onPick: reachable
+          ? () => {
+              handleClose();
+              onOpenExisting(gameId, 'plan');
+            }
+          : undefined,
+      };
+    }
     const reachable = canLeaveForOwned && onPickPlanned !== undefined;
     return {
       gameId,
       where: 'plan',
-      label: 'In your plan',
+      label: 'On your Plan',
       color: BLUE,
       hint: reachable
-        ? 'Already in your plan — pick it to move it into your library.'
-        : 'Already in your plan.',
+        ? 'Already on your Plan — pick it to move it into your library.'
+        : 'Already on your Plan.',
       onPick: reachable ? () => onPickPlanned(gameId) : undefined,
     };
   });
@@ -452,7 +488,7 @@ const AddGameModalBody = ({
       confirmAdded();
       resetAll();
       onOpenChange(false);
-      onCreated?.(planned.id);
+      onCreated?.(planned.id, 'plan');
       return;
     }
 
@@ -529,7 +565,7 @@ const AddGameModalBody = ({
       confirmAdded();
       resetAll();
       onOpenChange(false);
-      onCreated?.(gameId);
+      onCreated?.(gameId, 'library');
     } catch (error) {
       // Los extra que SÍ entraron salen del formulario. La tanda no es
       // atómica y el guard de partialSave solo cubre el paso primario, así
@@ -554,18 +590,33 @@ const AddGameModalBody = ({
       open={open}
       onClose={handleClose}
       title={isPromote ? 'Add to library' : 'Add game'}
-      icon={Gamepad2}
-      color={GREEN}
+      icon={isPlan ? Bookmark : Gamepad2}
+      color={isPlan ? BLUE : GREEN}
       widthClass="w-160"
       maxHClass="max-h-[80vh]"
       headerExtra={
         <div className="mt-0.5 text-[12.5px] text-muted-foreground">
           {isPromote
-            ? 'Fill the details — it moves out of your Plan to play'
+            ? 'Fill the details — it moves out of your Plan'
             : isPlan
-              ? 'Search the catalog — saved to your Plan to play'
-              : 'Search the catalog, then fill the details'}
+              ? 'Find it and add a note if you like — it waits on your Plan'
+              : selected === null
+                ? 'Find it in the catalog or on your disk, then fill the details'
+                : 'Fill the details, then add it'}
         </div>
+      }
+      headerBelow={
+        canChooseDestination ? (
+          <DestinationPicker
+            value={destination}
+            onChange={(next) => {
+              setDestination(next);
+              // Escanear el disco es de lo que ya tienes: con «I want to play
+              // it» se vuelve al buscador.
+              if (next === 'plan') setScanning(false);
+            }}
+          />
+        ) : undefined
       }
       footer={
         <>
@@ -598,7 +649,7 @@ const AddGameModalBody = ({
                   ? 'Moving…'
                   : 'Adding…'
                 : isPlan
-                  ? 'Add to plan'
+                  ? 'Add to Plan'
                   : 'Add to library'}
             </span>
           </PressButton>
@@ -669,10 +720,14 @@ const AddGameModalBody = ({
             isLoading={search.isLoading}
             results={search.data}
             isError={search.isError}
-            onScanFolders={() => {
-              setStepDirection(1);
-              setScanning(true);
-            }}
+            onScanFolders={
+              isPlan
+                ? undefined
+                : () => {
+                    setStepDirection(1);
+                    setScanning(true);
+                  }
+            }
             onSelect={(result) => {
               setStepDirection(1);
               setSelected(toSelected(result));
@@ -1066,7 +1121,7 @@ const PromotePickedGame = ({
       // Al promocionar deja de estar en el plan, así que se avisa por la
       // misma puerta que un alta normal: la pantalla dueña navega a su ficha
       // de biblioteca en vez de dejarte mirando la lista.
-      onPromoted={() => props.onCreated?.(game.id)}
+      onPromoted={() => props.onCreated?.(game.id, 'library')}
     />
   );
 };

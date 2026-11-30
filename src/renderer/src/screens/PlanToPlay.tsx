@@ -17,8 +17,8 @@ import { RadarRow } from '../components/plan/RadarRow';
 import { UpNextList } from '../components/plan/UpNextList';
 import { UpcomingPlanCount, UpcomingTab } from '../components/plan/upcoming/UpcomingTab';
 import { SegmentedControl } from '../components/ui/segmented-control';
-import { WhereToAddDialog } from '../components/library/WhereToAddDialog';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
+import { useShell } from '../components/shell/shellContext';
 import {
   externalRefreshBar,
   useExternalRefreshProgress,
@@ -33,6 +33,7 @@ import { pluralize } from '../lib/format';
 import type { PlanLens } from '../lib/plan';
 import { lensFromNavigationState, splitPlanSections } from '../lib/plan';
 import { countdownLabel, releaseCountdown, releaseSortKey } from '../lib/releaseDate';
+import { gamePagePath } from '../lib/addGame';
 import { expandClass } from '../lib/styles';
 import type { GameId } from '../../../shared/entityIds';
 
@@ -140,7 +141,7 @@ const scheduleIdle = (run: () => void): (() => void) => {
 // que el radar encontró) quedan a un clic de la entrada, no enterradas bajo
 // doscientas filas.
 //
-// Lo que NO cambia (§1.1): la búsqueda, el modal de alta en modo 'plan', la
+// Lo que NO cambia (§1.1): la búsqueda, el alta («Plan a game»: la de siempre con «I want to play it» marcado), la
 // ficha del planeado y toda la fontanería. La divergencia es de PRESENTACIÓN.
 export const PlanToPlay = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -154,7 +155,9 @@ export const PlanToPlay = (): React.JSX.Element => {
   const forYou = usePlanForYou();
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>(PLAN_SCROLL_KEY);
   const [queueLimit, setQueueLimit] = useState(initialQueueRows);
-  const [addModalOpen, setAddModalOpen] = useState(false);
+  // «Plan a game» abre EL alta del armazón, con «I want to play it» marcado.
+  const { openAddGame } = useShell();
+  const planAGame = (): void => openAddGame({ mode: 'plan' });
   // La paleta de Ctrl K («Open in Plan») puede llegar con una lente pedida en
   // el estado de la navegación; si el Plan ya estaba montado, se aplica igual
   // al cambiar de entrada del historial.
@@ -189,12 +192,9 @@ export const PlanToPlay = (): React.JSX.Element => {
   const { data: radarGames = [] } = useRadarGames();
   const dismissRadar = useDismissRadarGame();
   // Un descubrimiento del radar que quieres: no está en ninguna parte
-  // todavía, así que hay que preguntar dónde va (el mismo intermedio que el
-  // carrusel de la saga, §3.4).
-  const [pendingAdd, setPendingAdd] = useState<IgdbSearchResult | null>(null);
-  const [addTo, setAddTo] = useState<{ where: 'plan' | 'library'; game: IgdbSearchResult } | null>(
-    null,
-  );
+  // todavía. Abre el alta con el juego ya elegido y las dos respuestas a la
+  // vista («I want to play it» de serie), como el carrusel de la saga.
+  const [addTo, setAddTo] = useState<IgdbSearchResult | null>(null);
 
   const setPinned = useSetPlanPinned();
   // "Move down" de la tarjeta Next up: la misma mutation que el arrastre de
@@ -410,7 +410,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                 )}
                 <button
                   type="button"
-                  onClick={() => setAddModalOpen(true)}
+                  onClick={planAGame}
                   className={cn(primaryButtonClass, buttonSize.md)}
                 >
                   <Plus aria-hidden size={16} />
@@ -420,17 +420,6 @@ export const PlanToPlay = (): React.JSX.Element => {
             )}
           </div>
         </header>
-
-        {/* onCreated abre la ficha del recién añadido. Sin onOpenExisting a
-            propósito: abrir aquí es openGame → /plan/:id, la sección
-            equivocada para un juego que ya está en la BIBLIOTECA (el modal ya
-            lo apaga en modo 'plan' —canLeaveForOwned—). */}
-        <AddGameModal
-          open={addModalOpen}
-          onOpenChange={setAddModalOpen}
-          mode="plan"
-          onCreated={openGame}
-        />
 
         {tab === 'upcoming' ? (
           <div className="animate-screen-in" style={enter(1)}>
@@ -468,7 +457,7 @@ export const PlanToPlay = (): React.JSX.Element => {
             </div>
             <button
               type="button"
-              onClick={() => setAddModalOpen(true)}
+              onClick={planAGame}
               className={cn(primaryButtonClass, buttonSize.md)}
             >
               <Gamepad2 aria-hidden size={16} />
@@ -642,7 +631,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                                     <RadarRow
                                       key={`radar-${item.game.id}`}
                                       game={item.game}
-                                      onAdd={setPendingAdd}
+                                      onAdd={setAddTo}
                                       onDismiss={() => dismissRadar.mutate(item.game.igdbId)}
                                     />
                                   ),
@@ -743,45 +732,33 @@ export const PlanToPlay = (): React.JSX.Element => {
         )}
       </div>
 
-      {/* El intermedio del radar: pulsaste una entrega que no tienes y hay
-          exactamente dos sitios donde puede ir. El mismo diálogo que usa el
-          carrusel de la saga — la pregunta es idéntica. */}
-      {pendingAdd && (
-        <WhereToAddDialog
-          title={pendingAdd.title}
-          onCancel={() => setPendingAdd(null)}
-          onPick={(where) => {
-            setAddTo({ where, game: pendingAdd });
-            setPendingAdd(null);
-          }}
-        />
-      )}
+      {/* El alta de un descubrimiento del radar: el juego ya elegido y la
+          pregunta de a dónde va a la vista («I want to play it» de serie). */}
       {addTo && (
         <AddGameModal
           open
           onOpenChange={(next) => {
             if (!next) setAddTo(null);
           }}
-          mode={addTo.where === 'plan' ? 'plan' : 'library'}
+          mode="plan"
           preselected={{
             // Un descubrimiento del radar SIEMPRE viene de IGDB: es de donde
             // sale el radar entero.
-            source: { igdbId: addTo.game.igdbId },
-            title: addTo.game.title,
-            coverUrl: addTo.game.coverUrl,
-            releaseYear: addTo.game.releaseYear,
-            platforms: addTo.game.platforms,
-            genres: addTo.game.genres,
-            summary: addTo.game.summary,
+            source: { igdbId: addTo.igdbId },
+            title: addTo.title,
+            coverUrl: addTo.coverUrl,
+            releaseYear: addTo.releaseYear,
+            platforms: addTo.platforms,
+            genres: addTo.genres,
+            summary: addTo.summary,
           }}
-          onCreated={(gameId) => {
+          onCreated={(gameId, where) => {
             setAddTo(null);
             // Al añadirlo deja de ser un descubrimiento pendiente: la
             // siguiente pasada del radar borra su fila, y hasta entonces se
             // descarta para que no se vea duplicado con el juego de verdad.
-            dismissRadar.mutate(addTo.game.igdbId);
-            if (addTo.where === 'library') void navigate(`/games/${gameId}`);
-            else openGame(gameId);
+            dismissRadar.mutate(addTo.igdbId);
+            void navigate(gamePagePath(gameId, where));
           }}
         />
       )}

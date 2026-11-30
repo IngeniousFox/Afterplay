@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { GameId } from '../../../../shared/entityIds';
 import { useCredentials } from '../../hooks/settings';
+import { defaultDestination, gamePagePath, type AddDestination } from '../../lib/addGame';
+import { recordNavigation, type Trail, type TrailLocation } from '../../lib/backLink';
 import { useMemoryArrivalToast } from '../../hooks/useMemoryArrivalToast';
 import { useSessionClosedToast } from '../../hooks/useSessionClosedToast';
 import { CrtReveal } from '../fx/CrtReveal';
 import { useTiltRegion } from '../fx/tilt';
-import { CommandPalette } from '../shell/CommandPalette';
 import {
   INITIAL_LIBRARY_VIEW,
   ShellContext,
@@ -22,6 +23,14 @@ import { settingsPath, type SettingsLocationState } from './SettingsSections';
 const AddGameModal = lazy(() =>
   import('../library/AddGameModal').then((module) => ({ default: module.AddGameModal })),
 );
+
+// La paleta de Ctrl K, también aparte del arranque: su código se pide en
+// cuanto se monta el armazón (un fichero local, llega al momento) y la paleta
+// se pinta la primera vez que se abre. Si alguien pulsa Ctrl K y escribe antes
+// de que llegue, lo tecleado se guarda y la paleta abre con ello escrito.
+const loadPalette = (): Promise<typeof import('../shell/CommandPalette')> =>
+  import('../shell/CommandPalette');
+type PaletteComponent = (typeof import('../shell/CommandPalette'))['CommandPalette'];
 
 // EL ARMAZÓN DE ESCRITORIO (Fósforo). De arriba abajo: la barra superior de
 // 56 px, la pantalla de la ruta (cada una dueña de su propio scroll) y la
@@ -42,7 +51,30 @@ export const RootLayout = (): React.JSX.Element => {
   // Cambiar de pantalla «re-enciende» el tubo: un destello de brillo de 240 ms
   // (CrtReveal "screen": sin geometría, nada mide cajas a medio escalar). Las
   // secciones de Ajustes y el ?game= de Stats son la misma pantalla.
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const navigationType = useNavigationType();
+  // De dónde se llegó a cada entrada del historial, para el «volver» de la
+  // página de un juego (lib/backLink.ts). Se apunta durante el render, como el
+  // resto de ajustes de estado de la app: así la página que se monta en esta
+  // misma navegación ya lo lee.
+  const here: TrailLocation = { key: location.key, pathname, search: location.search };
+  const [trail, setTrail] = useState<{ trail: Trail; last: TrailLocation }>(() => ({
+    trail: new Map([[location.key, null]]),
+    last: here,
+  }));
+  // Por clave Y sitio: las entradas que nadie creó con navigate (una URL puesta
+  // a mano en la barra del hash) comparten la clave «default».
+  if (
+    trail.last.key !== here.key ||
+    trail.last.pathname !== here.pathname ||
+    trail.last.search !== here.search
+  ) {
+    setTrail({
+      trail: recordNavigation(trail.trail, trail.last, here, navigationType),
+      last: here,
+    });
+  }
   // Talk y su cielo son una sola escena: entre ellos se inclina la cámara (TalkStage).
   const screenKey = pathname.startsWith('/settings')
     ? '/settings'
@@ -52,8 +84,42 @@ export const RootLayout = (): React.JSX.Element => {
   // Un solo listener de ratón para inclinar TODAS las portadas (fx/TiltCover).
   const tiltRegion = useTiltRegion();
 
-  const [addGameOpen, setAddGameOpen] = useState(false);
+  // El alta abierta, con su destino de serie (null: cerrada).
+  const [addGame, setAddGame] = useState<{ mode: AddDestination } | null>(null);
+  const addGameOpen = addGame !== null;
+  const openAddGame = (options?: { mode?: AddDestination }): void =>
+    setAddGame({ mode: defaultDestination(pathname, options?.mode) });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [Palette, setPalette] = useState<PaletteComponent | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadPalette().then((module) => {
+      if (alive) setPalette(() => module.CommandPalette);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Lo tecleado entre Ctrl K y la llegada de la paleta (ver loadPalette).
+  const [typeAhead, setTypeAhead] = useState('');
+  if (!paletteOpen && typeAhead !== '') setTypeAhead('');
+  useEffect(() => {
+    if (!paletteOpen || Palette) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key.length === 1) {
+        event.preventDefault();
+        setTypeAhead((text) => text + event.key);
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        setTypeAhead((text) => text.slice(0, -1));
+      } else if (event.key === 'Escape') {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [paletteOpen, Palette]);
   const [library, setLibrary] = useState<LibraryView>(INITIAL_LIBRARY_VIEW);
 
   const openSettings: ShellActions['openSettings'] = (options) => {
@@ -97,14 +163,15 @@ export const RootLayout = (): React.JSX.Element => {
 
   const shell: ShellActions = {
     openSettings,
-    openAddGame: () => setAddGameOpen(true),
+    openAddGame,
     openPalette: () => setPaletteOpen(true),
     library,
+    cameFrom: trail.trail.get(location.key) ?? null,
     updateLibrary: (patch) => setLibrary((current) => ({ ...current, ...patch })),
   };
 
-  const openGame = (id: GameId): void => {
-    navigate(`/games/${id}`);
+  const openGame = (id: GameId, where: AddDestination = 'library'): void => {
+    navigate(gamePagePath(id, where));
   };
 
   return (
@@ -113,7 +180,7 @@ export const RootLayout = (): React.JSX.Element => {
         <TopBar
           onOpenSyncSettings={() => openSettings({ section: 'sync' })}
           onOpenPalette={() => setPaletteOpen(true)}
-          onAddGame={() => setAddGameOpen(true)}
+          onAddGame={() => openAddGame()}
         />
         <main ref={tiltRegion} className="relative min-h-0 flex-1">
           <CrtReveal variant="screen" replayKey={screenKey} className="h-full">
@@ -126,22 +193,28 @@ export const RootLayout = (): React.JSX.Element => {
       {/* onCreated: el juego recién añadido queda abierto en su ficha. Y uno
           que ya tenías y buscaste sin acordarte te lleva a la suya en vez de
           dejarte darlo de alta dos veces. */}
-      {addGameOpen && (
+      {addGame && (
         <Suspense fallback={null}>
           <AddGameModal
             open
-            onOpenChange={setAddGameOpen}
+            mode={addGame.mode}
+            onOpenChange={(next) => {
+              if (!next) setAddGame(null);
+            }}
             onCreated={openGame}
             onOpenExisting={openGame}
           />
         </Suspense>
       )}
 
-      <CommandPalette
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        onAddGame={() => setAddGameOpen(true)}
-      />
+      {Palette && (
+        <Palette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          initialQuery={typeAhead}
+          onAddGame={() => openAddGame()}
+        />
+      )}
     </ShellContext.Provider>
   );
 };

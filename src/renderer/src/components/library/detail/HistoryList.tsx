@@ -364,12 +364,14 @@ export const HistoryList = ({
         <span className="flex justify-end gap-1">
           {editable && (
             <>
-              <Tip label="Edit">
+              <Tip
+                label={entry.kind === 'spend' ? 'Edit date, amount and note' : 'Edit date and note'}
+              >
                 <button
                   type="button"
                   onClick={() => startEditing(entry)}
                   className={rowActionClass}
-                  aria-label="Edit note"
+                  aria-label="Edit entry"
                 >
                   <Pencil aria-hidden size={14} />
                 </button>
@@ -587,48 +589,63 @@ export const HistoryList = ({
             )}
 
             {/* Hueco reservado siempre (incluso en las derivadas, que no
-                    tienen acciones): si apareciera solo al pasar el ratón, la
-                    fecha se desplazaría en cada hover. */}
+                    tienen acciones), para que las fechas sigan en columna. Las
+                    acciones, siempre a la vista: calladas en reposo, claras al
+                    señalarlas. */}
             {!isEditing && (
-              <div className="flex w-12.5 flex-none items-start justify-end gap-0.5 opacity-0 group-hover/row:opacity-100">
+              <div className="flex w-12.5 flex-none items-start justify-end gap-0.5">
                 {(entry.kind === 'status' || entry.kind === 'spend') && (
-                  <button
-                    type="button"
-                    onClick={() => startEditing(entry)}
-                    className="rounded-md p-1.5 text-muted-foreground hover:bg-bone/6 hover:text-foreground"
-                    aria-label="Edit note"
+                  <Tip
+                    label={
+                      entry.kind === 'spend' ? 'Edit date, amount and note' : 'Edit date and note'
+                    }
                   >
-                    <Pencil size={13} />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => startEditing(entry)}
+                      className={cn(
+                        'rounded-md p-1.5 text-dust/55 transition-colors duration-150 group-hover/row:text-dust hover:bg-bone/6 hover:text-bone focus-visible:text-bone motion-reduce:transition-none',
+                        focusRing,
+                      )}
+                      aria-label="Edit entry"
+                    >
+                      <Pencil aria-hidden size={13} />
+                    </button>
+                  </Tip>
                 )}
                 {(entry.kind === 'status' || entry.kind === 'spend') && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      // Tal y como se ve en la fila (estado + fecha, o
-                      // importe + tipo + fecha) — lo justo para
-                      // reconocer QUÉ se va a borrar.
-                      setDeletingEntry(
-                        entry.kind === 'status'
-                          ? {
-                              kind: 'status',
-                              id: entry.id,
-                              label: `${getGameStatusMeta(entry.event.type).label} · ${dateLabel}`,
-                            }
-                          : {
-                              kind: 'spend',
-                              id: entry.id,
-                              label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
-                            },
-                      )
-                    }
-                    className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={
-                      entry.kind === 'status' ? 'Delete status entry' : 'Delete spend entry'
-                    }
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <Tip label="Delete">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        // Tal y como se ve en la fila (estado + fecha, o
+                        // importe + tipo + fecha) — lo justo para
+                        // reconocer QUÉ se va a borrar.
+                        setDeletingEntry(
+                          entry.kind === 'status'
+                            ? {
+                                kind: 'status',
+                                id: entry.id,
+                                label: `${getGameStatusMeta(entry.event.type).label} · ${dateLabel}`,
+                              }
+                            : {
+                                kind: 'spend',
+                                id: entry.id,
+                                label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+                              },
+                        )
+                      }
+                      className={cn(
+                        'rounded-md p-1.5 text-dust/55 transition-colors duration-150 group-hover/row:text-dust hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive motion-reduce:transition-none',
+                        focusRing,
+                      )}
+                      aria-label={
+                        entry.kind === 'status' ? 'Delete status entry' : 'Delete spend entry'
+                      }
+                    >
+                      <Trash2 aria-hidden size={13} />
+                    </button>
+                  </Tip>
                 )}
               </div>
             )}

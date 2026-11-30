@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import type { IgdbSearchResult, RadarGame } from '../../../../shared/types';
 import { useImageSrc } from '../../hooks/useImageSrc';
 import { DAY_MS, startOfDayMs } from '../../lib/dateMath';
-import { focusRing, iconButtonClass } from '../shell/controls';
+import { buttonSize, focusRing, ghostButtonClass } from '../shell/controls';
 import { Tip } from '../ui/tip';
 import { ReleaseBadge } from './ReleaseBadge';
 
@@ -95,24 +95,27 @@ export const RadarRow = ({ game, onAdd, onDismiss }: RadarRowProps): React.JSX.E
         </div>
 
         <p className="mt-1.5 text-small text-dust">
-          You don&apos;t have this one — click to add it to your plan or your library.
+          You don&apos;t have this one yet. Click to add it to your Plan or your library.
         </p>
       </div>
 
-      <Tip label="Not interested — hide this one">
+      {/* Siempre a la vista y con su nombre: callado en reposo, claro al
+          señalarlo. Descartar es tan respuesta a la noticia como añadirla. */}
+      <Tip label="Hide this one from the radar">
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
             onDismiss();
           }}
-          aria-label="Dismiss"
           className={cn(
-            iconButtonClass,
-            'size-7.5 self-start opacity-0 group-hover/radar:opacity-100 focus-visible:opacity-100',
+            ghostButtonClass,
+            buttonSize.sm,
+            'gap-1.5 self-start text-dust/70 group-hover/radar:text-dust hover:text-bone focus-visible:text-bone',
           )}
         >
-          <X aria-hidden size={15} />
+          <X aria-hidden size={14} />
+          Not interested
         </button>
       </Tip>
     </div>

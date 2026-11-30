@@ -21,7 +21,7 @@ test('ask your library: estados de la paleta', async () => {
   });
   try {
     await goTo(window, '/home');
-    const palette = window.getByRole('dialog', { name: 'Jump to a game' });
+    const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
     const input = palette.getByRole('combobox');
     const shot = async (name: string, target: Locator = palette): Promise<void> => {
       await window.waitForTimeout(250);

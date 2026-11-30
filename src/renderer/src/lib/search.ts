@@ -15,7 +15,7 @@
 // acentos (una decisión ya afinada para el matching contra HLTB/SteamGridDB
 // que no toca esta petición), así que reescribirlo aquí es más simple y más
 // seguro que empezar a cruzar esa frontera por una función de seis líneas.
-const normalizeForSearch = (value: string): string =>
+export const normalizeForSearch = (value: string): string =>
   value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

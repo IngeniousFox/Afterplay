@@ -616,10 +616,10 @@ test.describe('el cielo', () => {
       /Before .+ it said: “Plays late, after everyone is asleep\.”/,
     );
 
-    // Reescribir: Rewrite sale al pasar y con el foco.
+    // Reescribir: Rewrite sale en la nota elegida (un clic en lo que dice).
     const slowId = await skyNote(window, 'Slow openings lose you.').getAttribute('data-sky-note');
     const slow = window.locator(`[data-sky-note="${slowId}"]`);
-    await slow.hover();
+    await slow.getByText('Slow openings lose you.', { exact: true }).click();
     await slow.getByRole('button', { name: 'Rewrite' }).click();
     await slow
       .getByLabel('Rewrite this note')
@@ -638,7 +638,7 @@ test.describe('el cielo', () => {
 
     // Apagar, con una sola confirmación.
     const small = skyNote(window, 'Likes small places');
-    await small.hover();
+    await small.locator('[data-sky-star]').click();
     await small.getByRole('button', { name: 'Put it out' }).click();
     await expect(
       small.getByText('Put this star out? It stops using it from the next message.'),

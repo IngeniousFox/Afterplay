@@ -115,6 +115,7 @@ const PlanGameDetailView = ({
   return (
     <DetailLayout
       game={game}
+      section="plan"
       tabs={tabs}
       tab={tab}
       onTabChange={setTab}

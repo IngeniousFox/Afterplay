@@ -229,7 +229,7 @@ export const Library = (): React.JSX.Element => {
 
 // Primer arranque, en modo «attract» de recreativa: la rejilla fantasma de
 // borde punteado se desvanece hacia abajo y un testigo ámbar la recorre
-// casilla a casilla; la primera es el "+" que abre el alta, con un «Insert
+// casilla a casilla; la primera es el "+" que abre el alta, con un «Add
 // game» que parpadea, y un haz barre el conjunto. Encima, los tres pasos.
 // Reduced motion: todo quieto (el "+" sigue resaltado).
 const ATTRACT_TILES = 7;
@@ -243,7 +243,7 @@ const EmptyLibrary = (): React.JSX.Element => {
         <Tip label="Add game">
           <button
             type="button"
-            onClick={openAddGame}
+            onClick={() => openAddGame()}
             aria-label="Add game"
             className={cn(
               'flex aspect-3/4 flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-phosphor/50 bg-phosphor/5 text-phosphor transition-colors duration-150 hover:bg-phosphor/10',
@@ -258,7 +258,7 @@ const EmptyLibrary = (): React.JSX.Element => {
               // sin fin pasa de molestia a barrera (WCAG 2.2.2).
               style={{ animationIterationCount: 4 }}
             >
-              Insert game
+              Add game
             </span>
           </button>
         </Tip>

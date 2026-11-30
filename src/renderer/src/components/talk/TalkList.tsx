@@ -253,7 +253,8 @@ const Row = ({
               title={talk.title}
               onRename={() => setMode('rename')}
               onDelete={() => setMode('ask')}
-              className="absolute top-1 right-1 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+              // Siempre a la vista: callado en reposo, claro al señalarlo.
+              className="absolute top-1 right-1 text-dust/55 group-hover/row:text-dust hover:text-bone focus-visible:text-bone data-open:text-bone"
             />
           </div>
         )}

@@ -22,7 +22,7 @@ import { SyncLed } from './SyncLed';
 // LA BARRA SUPERIOR DE 56 PX (Fósforo: home.png, library.png).
 //
 // Logo y pestañas a la izquierda; a la derecha la búsqueda (Ctrl K abre la
-// paleta), el LED de sync, Add game y el engranaje de Ajustes. Sustituye al
+// paleta: juegos, sitios y acciones), el LED de sync, Add game y el engranaje de Ajustes. Sustituye al
 // rail lateral y a la columna fija de juegos. El engranaje lleva a la página
 // de Ajustes.
 //
@@ -139,14 +139,14 @@ export const TopBar = ({
         type="button"
         onClick={onOpenPalette}
         aria-keyshortcuts="Control+K"
-        aria-label="Search your library"
+        aria-label="Search games, screens and actions"
         className={cn(
           'flex h-8.5 min-w-0 flex-none items-center gap-2.5 rounded-sm border border-line-strong bg-inset pr-1.5 pl-3 text-small text-dust transition-colors duration-150 hover:border-line-hover hover:text-bone xl:w-85',
           focusRing,
         )}
       >
         <Search aria-hidden size={15} className="flex-none" />
-        <span className="hidden flex-1 text-left xl:inline">Search your library</span>
+        <span className="hidden flex-1 text-left xl:inline">Search games, screens and actions</span>
         <span className="xl:hidden">Search</span>
         <kbd className={kbdClass}>Ctrl K</kbd>
       </button>

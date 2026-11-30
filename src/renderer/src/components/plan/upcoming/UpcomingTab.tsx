@@ -277,8 +277,12 @@ export const UpcomingTab = (): React.JSX.Element => {
             genres: adding.genres,
             summary: adding.summary,
           }}
-          onCreated={() => {
-            toast.success(`${adding.title} is on your Plan.`);
+          onCreated={(_, where) => {
+            toast.success(
+              where === 'plan'
+                ? `${adding.title} is on your Plan.`
+                : `${adding.title} is in your library.`,
+            );
             setAdding(null);
           }}
         />

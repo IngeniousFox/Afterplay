@@ -7,10 +7,10 @@ import { useCollectionGames } from '../../../hooks/igdb';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { GREEN } from '../../../lib/colors';
 import { getGameStatusMeta, STATUS_META } from '../../../lib/gameStatus';
+import { gamePagePath } from '../../../lib/addGame';
 import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { AddGameModal } from '../AddGameModal';
-import { WhereToAddDialog } from '../WhereToAddDialog';
 import { SectionLabel } from './SectionLabel';
 import type { GameId } from '../../../../../shared/entityIds';
 import { Tip, TipBody } from '../../ui/tip';
@@ -262,10 +262,8 @@ export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Elem
   // la sección cuenta una línea temporal, y una línea temporal se lee desde
   // el principio. Los puntos de abajo dicen dónde estás sin moverse nadie.
   const [index, setIndex] = useState(0);
-  const [pending, setPending] = useState<CollectionGame | null>(null);
-  const [addTo, setAddTo] = useState<{ where: 'plan' | 'library'; game: CollectionGame } | null>(
-    null,
-  );
+  // Un juego de la saga que no tienes: el alta, con él ya elegido.
+  const [addTo, setAddTo] = useState<CollectionGame | null>(null);
 
   if (collectionIds.length === 0) return null;
 
@@ -323,7 +321,7 @@ export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Elem
     // y ahí se da de alta el capítulo, no una edición suelta.
     if (slot.owned.kind === 'library') void navigate(`/games/${slot.owned.gameId}`);
     else if (slot.owned.kind === 'plan') void navigate(`/plan/${slot.owned.gameId}`);
-    else setPending(slot.chapter);
+    else setAddTo(slot.chapter);
   };
 
   return (
@@ -418,17 +416,6 @@ export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Elem
         </div>
       )}
 
-      {pending && (
-        <WhereToAddDialog
-          title={pending.title}
-          onCancel={() => setPending(null)}
-          onPick={(where) => {
-            setAddTo({ where, game: pending });
-            setPending(null);
-          }}
-        />
-      )}
-
       {/* Montado solo al abrirse: el juego preseleccionado vive en los
           inicializadores de estado del modal, así que necesita montarse de
           cero con el juego ya elegido (mismo motivo que el modo promote). */}
@@ -438,11 +425,12 @@ export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Elem
           onOpenChange={(next) => {
             if (!next) setAddTo(null);
           }}
-          mode={addTo.where === 'plan' ? 'plan' : 'library'}
-          preselected={toSelectedGame(addTo.game)}
-          onCreated={(gameId) => {
+          // Las dos respuestas a la vista; «I want to play it» de serie.
+          mode="plan"
+          preselected={toSelectedGame(addTo)}
+          onCreated={(gameId, where) => {
             setAddTo(null);
-            void navigate(addTo.where === 'plan' ? `/plan/${gameId}` : `/games/${gameId}`);
+            void navigate(gamePagePath(gameId, where));
           }}
         />
       )}

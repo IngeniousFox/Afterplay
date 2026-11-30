@@ -259,7 +259,7 @@ test('History: a ribbon of its statuses and roomy rows with their actions in sig
   ).toBeVisible();
   const rows = history.locator('[data-history-entry]');
   await expect(rows).toHaveCount(5);
-  await expect(rows.first().getByRole('button', { name: 'Edit note' })).toBeVisible();
+  await expect(rows.first().getByRole('button', { name: 'Edit entry' })).toBeVisible();
   await expect(rows.first().getByRole('button', { name: 'Delete status entry' })).toBeVisible();
   await expect(rows.first().locator('time')).toHaveText(/^\d{1,2} \w{3} \d{4}$/);
   await history.getByRole('button', { name: /^Show all \d+$/ }).click();

@@ -122,7 +122,7 @@ export const AssignSessionModal = ({
             className={cn(primaryButtonClass, buttonSize.md, 'mt-1', pressClass)}
           >
             <Plus aria-hidden size={15} />
-            Add new game
+            Add game
           </button>
         </div>
       ) : (
@@ -254,7 +254,7 @@ export const AssignSessionModal = ({
               <span className="flex h-20 w-15 flex-none items-center justify-center rounded-sm border border-dashed border-line-strong">
                 <Plus aria-hidden size={18} />
               </span>
-              Add new game…
+              Add game…
             </button>
           </div>
         </>

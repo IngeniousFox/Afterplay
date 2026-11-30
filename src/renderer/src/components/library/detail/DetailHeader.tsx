@@ -1,10 +1,15 @@
 import type { LucideIcon } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../shared/types';
+import { useGames, usePlannedGames } from '../../../hooks/games';
 import { useImageSrc } from '../../../hooks/useImageSrc';
+import { backTargetFor, type GameSection } from '../../../lib/backLink';
 import { useCrtReveal } from '../../fx/crt';
 import { focusRing } from '../../shell/controls';
+import { useShell } from '../../shell/shellContext';
 import { Tabs, tabId, tabPanelId, type TabItem } from '../../ui/tabs';
 import { Tip } from '../../ui/tip';
 import { GameBoxArt } from './elevation/GameBoxArt';
@@ -29,6 +34,9 @@ type HeaderSlots = {
 
 type DetailLayoutProps<K extends string> = HeaderSlots & {
   game: GameDetail;
+  // La sección del juego: a dónde vuelve el enlace de volver cuando no se
+  // sabe de dónde se vino (Library o Plan).
+  section: GameSection;
   tabs: TabItem<K>[];
   tab: K;
   onTabChange: (key: K) => void;
@@ -46,6 +54,7 @@ const WIDTH_CLASS = 'max-w-[2400px]';
 
 export const DetailLayout = <K extends string>({
   game,
+  section,
   tabs,
   tab,
   onTabChange,
@@ -97,7 +106,7 @@ export const DetailLayout = <K extends string>({
     >
       {night && <NightStars className="-z-10" />}
       <div ref={stickyRef} className="sticky top-0 z-30">
-        <LineBand game={game} heroSrc={heroSrc} {...slots} />
+        <LineBand game={game} section={section} heroSrc={heroSrc} {...slots} />
         <div className="border-b border-line bg-cabinet/95 backdrop-blur-sm">
           <div className={cn('mx-auto px-6', WIDTH_CLASS)}>
             <Tabs
@@ -153,8 +162,57 @@ const HeaderArt = ({ heroSrc }: { heroSrc: string | null }): React.JSX.Element =
 
 // LA CABECERA DE UNA LÍNEA: caja pequeña, título, una línea callada de qué es
 // y, a la derecha, las acciones, un separador y las utilidades.
+// EL ENLACE DE VOLVER (lib/backLink.ts): dice a dónde vuelve —«Library»,
+// «Plan», «Sessions», «Home»…— y vuelve por el historial, para que la pantalla
+// de antes recupere sus filtros y su scroll. Abierta la página directamente,
+// lleva a la lista natural del juego.
+const BackLink = ({
+  game,
+  section,
+}: {
+  game: GameDetail;
+  section: GameSection;
+}): React.JSX.Element => {
+  const navigate = useNavigate();
+  const { cameFrom } = useShell();
+  const { data: games = [] } = useGames();
+  const { data: planned = [] } = usePlannedGames();
+  const target = backTargetFor(
+    cameFrom,
+    { section, gameId: String(game.id) },
+    (id) => [...games, ...planned].find((other) => String(other.id) === id)?.title ?? null,
+  );
+  return (
+    <button
+      type="button"
+      data-detail-back
+      aria-label={`Back to ${target.label}`}
+      onClick={() =>
+        target.kind === 'history'
+          ? void navigate(-1)
+          : void navigate(target.to, { viewTransition: true })
+      }
+      className={cn(
+        'group/back -ml-2 flex h-9 max-w-[22ch] flex-none items-center gap-1 rounded-sm pr-2.5 pl-1 text-body font-semibold text-dust',
+        'transition-colors duration-150 hover:bg-bone/6 hover:text-bone motion-reduce:transition-none',
+        focusRing,
+      )}
+    >
+      <ChevronLeft
+        aria-hidden
+        size={18}
+        className="flex-none transition-transform duration-150 group-hover/back:-translate-x-0.5 motion-reduce:transition-none"
+      />
+      <span className="min-w-0 [overflow-wrap:anywhere] text-left leading-tight">
+        {target.label}
+      </span>
+    </button>
+  );
+};
+
 const LineBand = ({
   game,
+  section,
   heroSrc,
   actions,
   utilities,
@@ -162,6 +220,7 @@ const LineBand = ({
   live,
 }: HeaderSlots & {
   game: GameDetail;
+  section: GameSection;
   heroSrc: string | null;
 }): React.JSX.Element => (
   <div
@@ -176,6 +235,10 @@ const LineBand = ({
       )}
     >
       <div className="flex min-w-0 flex-[1_1_300px] items-center gap-4">
+        <div className="flex flex-none items-center gap-3">
+          <BackLink game={game} section={section} />
+          <span aria-hidden className="h-7 w-px bg-line-strong" />
+        </div>
         <GameBoxArt
           coverUrl={game.coverUrl}
           title={game.title}

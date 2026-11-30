@@ -6,13 +6,12 @@ import type { GameId } from '../../../shared/entityIds';
 // El gesto "actualízalo TODO" de UN juego, entero: la llamada, el parte y los
 // avisos. Vivía dentro de ActionBar.tsx, que es la barra de la ficha de
 // BIBLIOTECA — y los planeados tienen la suya propia (screens/PlanGameDetail),
-// que no pasa por esa barra, además de su fila en el Plan. O sea que su única
-// vía para ponerse al día era refrescar la biblioteca entera: minutos para
-// actualizar uno. Aquí lo comparten los TRES sitios sin duplicar ni la lógica
-// ni el texto. El botón fantasma de la fila vive en
-// components/RefreshGameButton.tsx: separados porque un fichero que exporta
-// componentes no puede exportar también hooks
-// (react-refresh/only-export-components).
+// que no pasa por esa barra. O sea que su única vía para ponerse al día era
+// refrescar la biblioteca entera: minutos para actualizar uno. Aquí lo
+// comparten las dos cabeceras sin duplicar ni la lógica ni el texto. (La fila
+// del Plan tuvo su propio botón, que solo salía al pasar el ratón; se quitó en
+// el repaso de usabilidad: el de un juego está en su página y el del Plan
+// entero, en «Refresh data».)
 
 // Qué entró de verdad en el refresco completo, en una frase.
 //

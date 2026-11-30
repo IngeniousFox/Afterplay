@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { GameId } from '../../../../shared/entityIds';
+import type { AddDestination } from '../../lib/addGame';
+import type { TrailPlace } from '../../lib/backLink';
 import { EMPTY_FILTERS, type GameFilters } from '../../lib/gameFilters';
 import type { SettingsSectionId } from '../layout/SettingsSections';
 
@@ -34,9 +36,14 @@ export type ShellActions = {
   // credentials: abre Integrations con el aviso de bienvenida y el grupo de
   // IGDB desplegado (lo que hacía el rail en el primer arranque).
   openSettings: (options?: { section?: SettingsSectionId; credentials?: boolean }) => void;
-  openAddGame: () => void;
+  // Abre EL alta (la única: «Add game»). `mode` es el destino de serie; sin
+  // él, el de la pantalla (lib/addGame.ts: el Plan en las del Plan).
+  openAddGame: (options?: { mode?: AddDestination }) => void;
   openPalette: () => void;
   library: LibraryView;
+  // El sitio desde el que se llegó a la pantalla de ahora (null: no se sabe).
+  // Lo usa el «volver» de la página de un juego (lib/backLink.ts).
+  cameFrom: TrailPlace | null;
   updateLibrary: (patch: Partial<LibraryView>) => void;
 };
 

@@ -21,7 +21,6 @@ import { daysBetween, humanizeSpan } from '../../lib/dateMath';
 import { formatHours } from '../../lib/format';
 import { CRITICS_COLOR, PLAYERS_COLOR, resolveRatings, STEAM_BLUE } from '../../lib/ratings';
 import { isUnreleased, releaseCountdown } from '../../lib/releaseDate';
-import { RefreshGameButton } from '../RefreshGameButton';
 import { GlowText, TiltCover, TiltGlare } from '../fx';
 import { Figure } from '../sessions/Figure';
 import { focusRing, focusRingInset, iconButtonClass } from '../shell/controls';
@@ -150,13 +149,14 @@ export const PlanRow = ({
                 reorder.onMove(1);
               }
             }}
+            // Siempre a la vista: callada en reposo, clara al señalarla.
             className={cn(
-              '-my-3 -ml-2 flex w-6 flex-none touch-none items-center justify-center self-stretch rounded-sm text-dust/60',
-              'transition-[opacity,color] duration-150 hover:text-bone focus-visible:opacity-100',
+              '-my-3 -ml-2 flex w-6 flex-none touch-none items-center justify-center self-stretch rounded-sm',
+              'transition-colors duration-150 hover:text-bone focus-visible:text-bone motion-reduce:transition-none',
               focusRingInset,
               reorder.dragging
-                ? 'cursor-grabbing text-bone opacity-100'
-                : 'cursor-grab opacity-0 group-hover:opacity-100',
+                ? 'cursor-grabbing text-bone'
+                : 'cursor-grab text-dust/55 group-hover:text-dust',
             )}
           >
             <GripVertical aria-hidden size={16} />
@@ -377,9 +377,10 @@ export const PlanRow = ({
         </div>
       </Tip>
 
+      {/* Las acciones de la fila, siempre a la vista y calladas en reposo. El
+          refresco de UN juego vive en la cabecera de su página; el del Plan
+          entero, arriba de la lista («Refresh data»). */}
       <div className="flex flex-none items-start gap-0.5 self-start">
-        {/* El "actualízalo todo" de ESTE juego, sin salir de la lista. */}
-        <RefreshGameButton gameId={game.id} title={game.title} />
         {reorder && (
           <>
             <Tip label="Move up">
@@ -391,10 +392,7 @@ export const PlanRow = ({
                 }}
                 disabled={!reorder.canMoveUp}
                 aria-label={`Move ${game.title} up`}
-                className={cn(
-                  iconButtonClass,
-                  'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
-                )}
+                className={cn(iconButtonClass, quietActionClass, 'size-7.5 disabled:invisible')}
               >
                 <ChevronUp aria-hidden size={15} />
               </button>
@@ -408,10 +406,7 @@ export const PlanRow = ({
                 }}
                 disabled={!reorder.canMoveDown}
                 aria-label={`Move ${game.title} down`}
-                className={cn(
-                  iconButtonClass,
-                  'size-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible',
-                )}
+                className={cn(iconButtonClass, quietActionClass, 'size-7.5 disabled:invisible')}
               >
                 <ChevronDown aria-hidden size={15} />
               </button>
@@ -424,9 +419,15 @@ export const PlanRow = ({
   );
 };
 
-// Fijar/soltar en Up next. Fantasma hasta que pasas el ratón por la fila (o
-// hasta que el juego está fijado, que entonces se queda encendido en
-// Phosphor): es EL gesto de esta pantalla, pero no compite con los datos.
+// Una acción de fila siempre a la vista: callada en reposo, más clara al pasar
+// por la fila y del todo al señalarla o enfocarla. Solo color: la maqueta no
+// se mueve.
+const quietActionClass =
+  'text-dust/75 group-hover:text-dust hover:text-bone focus-visible:text-bone';
+
+// Fijar/soltar en Up next. Siempre a la vista: callado en reposo (o encendido
+// en Phosphor si el juego está fijado). Es EL gesto de esta pantalla, pero no
+// compite con los datos.
 const PinButton = ({
   pinned,
   onToggle,
@@ -445,9 +446,7 @@ const PinButton = ({
       className={cn(
         iconButtonClass,
         'size-7.5',
-        pinned
-          ? 'text-phosphor hover:text-phosphor-hi'
-          : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+        pinned ? 'text-phosphor hover:text-phosphor-hi' : quietActionClass,
       )}
     >
       {pinned ? <PinOff aria-hidden size={14} /> : <Pin aria-hidden size={14} />}
