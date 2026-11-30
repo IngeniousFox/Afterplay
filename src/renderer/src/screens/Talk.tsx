@@ -19,11 +19,14 @@ import {
   type TalkConversationSummary,
   type TalkErrorReason,
   type TalkMessageView,
+  type TalkShownGame,
 } from '../../../shared/companion';
 import type { GameId } from '../../../shared/entityIds';
 import { formatHours, formatTime } from '../../../shared/format';
 import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
+import { ShownGames, type ShownPlace } from '../components/talk/ShownGames';
+import { CatalogSheet } from '../components/talk/shore/CatalogSheet';
 import { Composer } from '../components/talk/Composer';
 import {
   dayMark,
@@ -42,7 +45,9 @@ import { notesOf } from '../components/talk/refs';
 import {
   sandGames,
   sandKept,
-  sandOutside,
+  igdbIdOf,
+  sandOutsideGames,
+  type OutsideGame,
   sandPages,
   SAND_WIDE,
   sandShown,
@@ -190,6 +195,9 @@ const chipClass = cn(
   focusRing,
 );
 
+/** Las preguntas de la apertura, más bajas: caben más sin quitarle sitio al arco. */
+const compactChip = 'min-h-[34px] gap-2 px-3 py-1 text-small';
+
 const nightsButtonClass = cn(
   'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1100px]:hidden',
   focusRing,
@@ -283,8 +291,11 @@ export const Talk = ({
   const [sandSeen, setSandSeen] = useState<ReadonlySet<string>>(new Set());
   // Las páginas de una respuesta, marcadas un momento (su chip se pulsó).
   const [markedFrom, setMarkedFrom] = useState<{ id: string; seq: number } | null>(null);
-  // «Add to Plan» del juego que no tienes: el buscador, con su título.
-  const [addFor, setAddFor] = useState<string | null>(null);
+  // «Add to Plan» de un juego de fuera: el alta del Plan con el juego ya
+  // elegido (con su id de catálogo) o buscándolo por su título (sin él).
+  const [addFor, setAddFor] = useState<OutsideGame | null>(null);
+  // La ficha corta de un juego de fuera, abierta sin salir de la charla.
+  const [sheetFor, setSheetFor] = useState<OutsideGame | null>(null);
   const sandButtonRef = useRef<HTMLButtonElement | null>(null);
   const sandHeadingRef = useRef<HTMLHeadingElement | null>(null);
   // Lo que mide la escena.
@@ -326,6 +337,10 @@ export const Talk = ({
     (box): box is Extract<OpeningBox, { kind: 'game' }> => box.kind === 'game',
   );
   const notebookBox = boxes.find((box) => box.kind === 'notebook') ?? null;
+  // Lo que se pide sin un juego de la biblioteca detrás (el Plan, tu mes, algo nuevo…).
+  const askBoxes = boxes.filter(
+    (box): box is Extract<OpeningBox, { kind: 'ask' }> => box.kind === 'ask',
+  );
   const messages = detail?.messages ?? [];
   const pendingKey = conversationId ?? NEW_TALK;
   const savedUserCount = userMessageCount(messages);
@@ -442,7 +457,7 @@ export const Talk = ({
   }, [finished, messages.length]);
 
   // ── Lo que mide la escena ───────────────────────────────────────────────
-  const hasNotebookChip = notebookBox !== null;
+  const hasNotebookChip = notebookBox !== null || askBoxes.length > 0;
   useLayoutEffect(() => {
     const root = rootRef.current;
     const shoreEl = shoreRef.current;
@@ -672,20 +687,72 @@ export const Talk = ({
     () => new Map((plannedGames ?? []).map((item) => [item.id as string, item])),
     [plannedGames],
   );
-  // El juego de fuera: si ya está en Afterplay (se añadió después), es una fila más.
-  const outsideTitle = sandOutside(messages, sandLive);
-  const outsideFolded = outsideTitle ? foldGameTitle(outsideTitle) : '';
-  const outsideOwned =
-    outsideFolded === ''
-      ? null
-      : ([...libraryById.values(), ...planById.values()].find(
-          (item) => foldGameTitle(item.title) === outsideFolded,
-        ) ?? null);
+  // Los juegos de fuera: uno que ya está en Afterplay (se añadió después, por
+  // su id de catálogo o por su título) es una fila más, no una caja que ofrecer.
+  const ownedByIgdb = useMemo(() => {
+    const out = new Map<number, string>();
+    for (const item of [...planById.values(), ...libraryById.values()]) {
+      if (item.igdbId !== null) out.set(item.igdbId, item.id);
+    }
+    return out;
+  }, [libraryById, planById]);
+  const ownedByTitle = useMemo(
+    () =>
+      new Map(
+        [...planById.values(), ...libraryById.values()].map((item) => [
+          foldGameTitle(item.title),
+          item.id as string,
+        ]),
+      ),
+    [libraryById, planById],
+  );
+  const ownedIdOf = (game: { igdbId: number | null; title: string }): string | null =>
+    (game.igdbId !== null ? ownedByIgdb.get(game.igdbId) : undefined) ??
+    ownedByTitle.get(foldGameTitle(game.title)) ??
+    null;
+  const outsideAll = sandOutsideGames(messages, sandLive);
+  const outsideNow = outsideAll.filter((game) => ownedIdOf(game) === null);
+  const outsideOwnedIds = outsideAll
+    .map((game) => ownedIdOf(game))
+    .filter((id): id is string => id !== null);
   const subjectGame = subject ? { id: subject.gameId, title: subject.title } : null;
   const lookedIds = sandGames(messages, sandLive, subjectGame).map((item) => item.id);
-  if (outsideOwned && !lookedIds.includes(outsideOwned.id)) {
-    lookedIds.splice(subjectGame ? 1 : 0, 0, outsideOwned.id);
+  for (const id of outsideOwnedIds) {
+    if (!lookedIds.includes(id)) lookedIds.splice(subjectGame ? 1 : 0, 0, id);
   }
+  /** Dónde está HOY un juego puesto delante (`show_games`). */
+  const placeOf = (game: TalkShownGame): ShownPlace => {
+    const id =
+      game.where === 'outside'
+        ? ownedIdOf({ igdbId: igdbIdOf(game.externalId), title: game.title })
+        : game.gameId;
+    if (id) {
+      const owned = libraryById.get(id);
+      if (owned) return { where: 'library', href: `/games/${id}`, coverUrl: owned.coverUrl };
+      const planned = planById.get(id);
+      if (planned) return { where: 'plan', href: `/plan/${id}`, coverUrl: planned.coverUrl };
+      if (game.where !== 'outside') {
+        // Las listas aún no han llegado: lo que se vio al ponerlo.
+        return {
+          where: game.where,
+          href: game.where === 'plan' ? `/plan/${id}` : `/games/${id}`,
+          coverUrl: null,
+        };
+      }
+    }
+    const igdbId = igdbIdOf(game.externalId);
+    return {
+      where: 'outside',
+      game: {
+        key: igdbId === null ? `title:${foldGameTitle(game.title)}` : `igdb:${igdbId}`,
+        title: game.title,
+        igdbId,
+        year: game.year,
+        genres: game.genres,
+        coverUrl: game.coverUrl,
+      },
+    };
+  };
   const gameRows: SandGameRow[] = lookedIds.flatMap((id): SandGameRow[] => {
     const owned = libraryById.get(id);
     if (owned) {
@@ -716,7 +783,6 @@ export const Talk = ({
     // Ya no está en Afterplay (o las listas aún no han llegado): fuera.
     return [];
   });
-  const outsideShown = outsideTitle && !outsideOwned ? outsideTitle : null;
   const pages = sandPages(messages);
   const keptRows: SandKeptRow[] = sandKept(messages, sandLive).flatMap((item): SandKeptRow[] => {
     if (item.kind === 'note') {
@@ -752,7 +818,7 @@ export const Talk = ({
     ];
   });
   const steps = sandSteps(messages);
-  const sandCount = (outsideShown ? 1 : 0) + gameRows.length + pages.length + keptRows.length;
+  const sandCount = outsideNow.length + gameRows.length + pages.length + keptRows.length;
   const questions = savedUserCount + (pending ? 1 : 0);
   const sandWanted = !opening && sandShown(sandCount, questions);
   if (sandWanted && !sandSeen.has(threadKey)) {
@@ -1040,6 +1106,24 @@ export const Talk = ({
   const notesFor = (ids: readonly string[]): NotebookNote[] =>
     ids.map((id) => notes.get(id)).filter((note): note is NotebookNote => note !== undefined);
 
+  /** «Add to Plan» de un juego de fuera (desde su tarjeta, la arena o su ficha). */
+  const addToPlan = (game: OutsideGame): void => {
+    setSheetFor(null);
+    setAddFor(game);
+  };
+
+  /** Los juegos que puso delante una respuesta, como tarjetas bajo su texto. */
+  const shownCards = (games: readonly TalkShownGame[], enter: boolean): React.JSX.Element | null =>
+    games.length === 0 ? null : (
+      <ShownGames
+        games={games}
+        placeOf={placeOf}
+        onAddToPlan={addToPlan}
+        onOpenOutside={setSheetFor}
+        enter={enter}
+      />
+    );
+
   /** El chip de una respuesta: la lista de páginas a la vista y las suyas marcadas. */
   const showPages = (messageId: string): void => {
     setMarkedFrom((current) => ({ id: messageId, seq: (current?.seq ?? 0) + 1 }));
@@ -1124,6 +1208,10 @@ export const Talk = ({
           summaries={(message.toolsUsed ?? []).map((tool) => tool.summary)}
           toolGames={(message.toolsUsed ?? []).map((tool) => tool.games)}
           sources={(message.toolsUsed ?? []).flatMap((tool) => tool.sources ?? [])}
+          shownGames={shownCards(
+            (message.toolsUsed ?? []).flatMap((tool) => tool.shown ?? []),
+            false,
+          )}
           onShowPages={() => showPages(message.id)}
           refs={refsOf(message)}
           notes={notes}
@@ -1153,6 +1241,10 @@ export const Talk = ({
           summaries={(turn?.tools ?? []).map((tool) => tool.summary + (tool.ok ? '' : ' (failed)'))}
           toolGames={(turn?.tools ?? []).map((tool) => tool.games)}
           refs={turn?.refs ?? []}
+          shownGames={shownCards(
+            (turn?.tools ?? []).flatMap((tool) => tool.shown ?? []),
+            true,
+          )}
           notes={notes}
           calls={calls}
           usedNotes={notesFor(usedOf(turn?.refs ?? [], null))}
@@ -1398,7 +1490,7 @@ export const Talk = ({
                   placeholder={
                     subject && !conversationId
                       ? `Ask about ${subject.title}`
-                      : 'Ask about a game, or tell me how the last one went'
+                      : 'Ask me anything about games, yours or not'
                   }
                   engineNote={engineNote}
                   lastMessage={lastUserText}
@@ -1414,15 +1506,30 @@ export const Talk = ({
               {opening && (
                 <div
                   ref={openingEndRef}
-                  className="mt-3 flex max-w-[640px] flex-wrap justify-center gap-2"
+                  className="mt-3 flex max-w-[880px] flex-wrap justify-center gap-1.5"
                 >
+                  {askBoxes.map((box) => (
+                    <button
+                      key={box.key}
+                      type="button"
+                      data-starter={box.key}
+                      aria-pressed={picked?.key === box.key}
+                      onClick={() => pick(box)}
+                      className={cn(chipClass, compactChip)}
+                    >
+                      <span data-starter-tag className="text-micro text-moon/60">
+                        {box.tag}
+                      </span>
+                      {box.question}
+                    </button>
+                  ))}
                   {notebookBox && (
                     <button
                       type="button"
                       data-starter={notebookBox.key}
                       aria-pressed={picked?.key === notebookBox.key}
                       onClick={() => pick(notebookBox)}
-                      className={chipClass}
+                      className={cn(chipClass, compactChip)}
                     >
                       <Star origin="talk" brightness="bright" size={10} />
                       {notebookBox.question}
@@ -1433,7 +1540,13 @@ export const Talk = ({
                       )}
                     </button>
                   )}
-                  {/* En estrecho, el corro pasa a ser preguntas. */}
+                </div>
+              )}
+              {/* Sin sitio para el arco (estrecho o bajo), el corro pasa a
+                  preguntas. Fuera de lo que se mide como «lo de arriba»: si
+                  contaran, el arco nunca volvería a caber. */}
+              {opening && openingPlace.hidden && ringBoxes.length > 0 && (
+                <div className="mt-2 flex max-w-[640px] flex-wrap justify-center gap-2">
                   {ringBoxes.map((box) => (
                     <button
                       key={box.key}
@@ -1441,8 +1554,9 @@ export const Talk = ({
                       data-starter-chip={box.key}
                       aria-pressed={picked?.key === box.key}
                       onClick={() => pick(box)}
-                      className={cn(chipClass, 'min-[760px]:hidden')}
+                      className={chipClass}
                     >
+                      <span className="text-small text-moon/60">{box.tag}</span>
                       {box.wrongCall ? box.fact : box.question}
                     </button>
                   ))}
@@ -1465,7 +1579,7 @@ export const Talk = ({
                 key={threadKey}
                 id="talk-sand"
                 headingRef={sandHeadingRef}
-                outside={outsideShown}
+                outside={outsideNow}
                 games={gameRows}
                 pages={pages}
                 kept={keptRows}
@@ -1473,7 +1587,8 @@ export const Talk = ({
                 markedFrom={markedFrom?.id ?? null}
                 enterGames={liveShown}
                 timeOf={(date) => formatTime(date, timeFormat)}
-                onAddToPlan={() => outsideShown && setAddFor(outsideShown)}
+                onAddToPlan={addToPlan}
+                onOpenOutside={setSheetFor}
                 onStep={jumpToStep}
                 onNavigate={() => setSandOpen(false)}
                 className={cn(
@@ -1529,12 +1644,25 @@ export const Talk = ({
 
         {/* «Add to Plan» del juego que no tienes: el alta del Plan, ya buscándolo.
             Al añadirlo se sigue en la charla y su caja pasa a ser una fila más. */}
+        <CatalogSheet game={sheetFor} onClose={() => setSheetFor(null)} onAddToPlan={addToPlan} />
         {addFor !== null && (
           <Suspense fallback={null}>
             <AddGameModal
               open
               mode="plan"
-              initialQuery={addFor}
+              {...(addFor.igdbId !== null
+                ? {
+                    preselected: {
+                      source: { igdbId: addFor.igdbId },
+                      title: addFor.title,
+                      coverUrl: addFor.coverUrl,
+                      releaseYear: addFor.year,
+                      platforms: [],
+                      genres: addFor.genres,
+                      summary: null,
+                    },
+                  }
+                : { initialQuery: addFor.title })}
               onOpenChange={(open) => {
                 if (!open) setAddFor(null);
               }}

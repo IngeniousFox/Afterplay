@@ -6,7 +6,7 @@
 export type OpeningMode = 'boxes' | 'empty' | 'game';
 
 export const EMPTY_EXPLANATION =
-  'Ask about a game, or tell me how the last one went. I look things up in your library before I answer, and I keep notes on what I learn about you.';
+  'Ask me anything about games: help with the one you are playing, what to play next (yours or not), or how your month went. I look at your library before I answer, and I keep notes on what I learn about you.';
 
 export const GAME_EXPLANATION =
   'Ask whether it is for you, or tell me how it went. I will look at what you played before I answer.';
@@ -24,5 +24,5 @@ export function openingWords({
   if (mode === 'empty' || mode === 'game') {
     return { heading: 'Talk about games', line: EMPTY_EXPLANATION };
   }
-  return { heading: 'Which one are we talking about?', line: null };
+  return { heading: 'What shall we talk about?', line: null };
 }

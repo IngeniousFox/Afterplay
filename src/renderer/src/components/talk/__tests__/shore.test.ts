@@ -239,10 +239,18 @@ describe('la luz de cada charla', () => {
 });
 
 describe('las cajas en la arena', () => {
-  it('muy estrecho, el arco no se pinta (pasa a preguntas)', () => {
+  it('muy estrecho, o sin alto bajo lo de arriba, el arco no se pinta (pasa a preguntas)', () => {
     assert.equal(
       layoutCamp({ width: SHORE_NARROW - 1, height: 600, nights: 0, top: 200, ring: 3 }).hidden,
       true,
+    );
+    assert.equal(
+      layoutCamp({ width: 1040, height: 500, nights: 0, top: 330, ring: 2 }).hidden,
+      true,
+    );
+    assert.equal(
+      layoutCamp({ width: 1040, height: 500, nights: 0, top: 120, ring: 2 }).hidden,
+      false,
     );
   });
 
@@ -301,7 +309,7 @@ describe('las cajas en la arena', () => {
 describe('la apertura', () => {
   it('el titular según lo que hay, sin línea callada con cajas', () => {
     assert.deepEqual(openingWords({ mode: 'boxes', gameTitle: null }), {
-      heading: 'Which one are we talking about?',
+      heading: 'What shall we talk about?',
       line: null,
     });
     const empty = openingWords({ mode: 'empty', gameTitle: null });

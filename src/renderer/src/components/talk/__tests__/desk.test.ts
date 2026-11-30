@@ -77,7 +77,7 @@ describe('las charlas por tiempo', () => {
 });
 
 describe('las cajas de la apertura', () => {
-  it('cada una con su pregunta y un dato callado', () => {
+  it('cada una con su pregunta, un dato callado y la etiqueta de su tipo', () => {
     const finished = starterBox(
       {
         kind: 'finished',
@@ -87,8 +87,9 @@ describe('las cajas de la apertura', () => {
       },
       NOW,
     );
-    assert.equal(finished.question, 'How did Invented Kiln go?');
+    assert.equal(finished.question, 'What should I play after Invented Kiln?');
     assert.equal(finished.fact, 'Finished on Sunday');
+    assert.equal(finished.tag, 'What next');
     const playing = starterBox(
       {
         kind: 'playing',
@@ -98,19 +99,50 @@ describe('las cajas de la apertura', () => {
       },
       NOW,
     );
-    assert.equal(playing.question, 'How is Invented Lantern going?');
+    assert.equal(playing.question, 'Stuck in Invented Lantern? Tell me where.');
     assert.equal(playing.fact, 'Played yesterday');
-    const first = starterBox(
-      { kind: 'plan', gameId: 'h', gameTitle: 'Invented Harbor', fact: { planPosition: 1 } },
+    assert.equal(playing.kind, 'game');
+    const plan = starterBox({ kind: 'plan', fact: { planCount: 12 } }, NOW);
+    assert.deepEqual(plan, {
+      key: 'plan',
+      kind: 'ask',
+      question: 'Which one from my Plan should go next?',
+      fact: '12 games in your Plan',
+      tag: 'Your Plan',
+    });
+    const soon = new Date(2026, 11, 5);
+    const fromPlan = starterBox(
+      {
+        kind: 'release',
+        gameId: 'h',
+        gameTitle: 'Invented Harbor',
+        fact: { releaseDate: soon, days: 9 },
+      },
       NOW,
     );
-    assert.equal(first.question, 'Will I like Invented Harbor?');
-    assert.equal(first.fact, 'First in your Plan');
-    const later = starterBox(
-      { kind: 'plan', gameId: 'h', gameTitle: 'Invented Harbor', fact: { planPosition: 4 } },
+    assert.equal(fromPlan.kind, 'game');
+    assert.equal(fromPlan.question, 'Invented Harbor is out in 9 days. Worth it?');
+    assert.equal(fromPlan.fact, 'Out on 5 December');
+    const fromRadar = starterBox(
+      {
+        kind: 'release',
+        gameId: null,
+        gameTitle: 'Invented Sequel',
+        fact: { releaseDate: soon, days: 1 },
+      },
       NOW,
     );
-    assert.equal(later.fact, 'In your Plan');
+    assert.equal(fromRadar.kind, 'ask');
+    assert.equal(fromRadar.question, 'Invented Sequel is out tomorrow. Worth it?');
+    const month = starterBox(
+      { kind: 'month', fact: { month: new Date(2026, 10, 1), sessions: 1 } },
+      NOW,
+    );
+    assert.equal(month.question, 'How was my November?');
+    assert.equal(month.fact, '1 session');
+    const discover = starterBox({ kind: 'discover' }, NOW);
+    assert.equal(discover.question, "Find me something I don't have.");
+    assert.equal(discover.fact, null);
     const notebook = starterBox({ kind: 'notebook', fact: { noteCount: 14 } }, NOW);
     assert.equal(notebook.question, 'What have you learned about me?');
     assert.equal(notebook.fact, '14 entries');
@@ -125,14 +157,15 @@ describe('las cajas de la apertura', () => {
           gameTitle: 'Invented Ember',
           fact: { lastPlayedAt: daysAgo(1) },
         },
-        { kind: 'plan', gameId: 'h', gameTitle: 'Invented Harbor', fact: { planPosition: 1 } },
+        { kind: 'plan', fact: { planCount: 3 } },
+        { kind: 'discover' },
       ],
       [call({})],
       NOW,
     );
     assert.deepEqual(
       boxes.map((box) => box.key),
-      ['wrong:c1', 'plan:h'],
+      ['wrong:c1', 'plan', 'discover'],
     );
     assert.equal(boxes[0]!.fact, 'It was wrong about Invented Ember. Tell it why?');
     // Un pronóstico sin juego de la biblioteca no tiene caja.

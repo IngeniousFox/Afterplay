@@ -93,6 +93,18 @@ export const newDay = (previous: Date | null, next: Date): boolean =>
 
 // ── Las cajas de la apertura ────────────────────────────────────────────────
 
+/** La etiqueta callada de cada sugerencia: qué tipo de cosa se le pide. */
+export const STARTER_TAGS = {
+  playing: 'Help with a game',
+  finished: 'What next',
+  plan: 'Your Plan',
+  release: 'Coming up',
+  month: 'You',
+  discover: 'Something new',
+  notebook: 'Its notes',
+  wrong: 'A call that went out',
+} as const;
+
 export type OpeningBox =
   | {
       key: string;
@@ -103,42 +115,96 @@ export type OpeningBox =
       question: string;
       /** Un dato callado, en una línea. */
       fact: string;
+      /** Qué tipo de sugerencia es. */
+      tag: string;
       /** Un pronóstico que resultó fallado: va grapado a la caja. */
       wrongCall?: NotebookCall;
     }
-  | { key: string; kind: 'notebook'; question: string; fact: string; noteCount: number };
+  | {
+      key: string;
+      kind: 'notebook';
+      question: string;
+      fact: string;
+      tag: string;
+      noteCount: number;
+    }
+  /** Sin juego de la biblioteca: una pregunta con su dato (si lo hay). */
+  | { key: string; kind: 'ask'; question: string; fact: string | null; tag: string };
 
 const entries = (count: number): string => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 
-/** Lo que dice cada caja de la apertura, según de dónde sale. */
+/** «November», como lo dice el calendario de la persona. */
+const monthName = (date: Date): string => date.toLocaleDateString('en-GB', { month: 'long' });
+
+/** Lo que dice cada sugerencia de la apertura, según de dónde sale. */
 export function starterBox(starter: TalkStarter, now: Date = new Date()): OpeningBox {
   switch (starter.kind) {
-    case 'finished':
-      return {
-        key: `finished:${starter.gameId}`,
-        kind: 'game',
-        gameId: starter.gameId,
-        gameTitle: starter.gameTitle,
-        question: `How did ${starter.gameTitle} go?`,
-        fact: `Finished ${dayPhrase(starter.fact.finishedAt, now)}`,
-      };
     case 'playing':
       return {
         key: `playing:${starter.gameId}`,
         kind: 'game',
         gameId: starter.gameId,
         gameTitle: starter.gameTitle,
-        question: `How is ${starter.gameTitle} going?`,
+        question: `Stuck in ${starter.gameTitle}? Tell me where.`,
         fact: `Played ${dayPhrase(starter.fact.lastPlayedAt, now)}`,
+        tag: STARTER_TAGS.playing,
       };
-    case 'plan':
+    case 'finished':
       return {
-        key: `plan:${starter.gameId}`,
+        key: `finished:${starter.gameId}`,
         kind: 'game',
         gameId: starter.gameId,
         gameTitle: starter.gameTitle,
-        question: `Will I like ${starter.gameTitle}?`,
-        fact: starter.fact.planPosition === 1 ? 'First in your Plan' : 'In your Plan',
+        question: `What should I play after ${starter.gameTitle}?`,
+        fact: `Finished ${dayPhrase(starter.fact.finishedAt, now)}`,
+        tag: STARTER_TAGS.finished,
+      };
+    case 'plan':
+      return {
+        key: 'plan',
+        kind: 'ask',
+        question: 'Which one from my Plan should go next?',
+        fact: `${starter.fact.planCount} ${starter.fact.planCount === 1 ? 'game' : 'games'} in your Plan`,
+        tag: STARTER_TAGS.plan,
+      };
+    case 'release': {
+      const when =
+        starter.fact.days <= 1 ? 'is out tomorrow' : `is out in ${starter.fact.days} days`;
+      const question = `${starter.gameTitle} ${when}. Worth it?`;
+      const fact = `Out on ${starter.fact.releaseDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+      return starter.gameId
+        ? {
+            key: `release:${starter.gameId}`,
+            kind: 'game',
+            gameId: starter.gameId,
+            gameTitle: starter.gameTitle,
+            question,
+            fact,
+            tag: STARTER_TAGS.release,
+          }
+        : {
+            key: `release:${starter.gameTitle}`,
+            kind: 'ask',
+            question,
+            fact,
+            tag: STARTER_TAGS.release,
+          };
+    }
+    case 'month':
+      return {
+        key: 'month',
+        kind: 'ask',
+        question: `How was my ${monthName(starter.fact.month)}?`,
+        fact: `${starter.fact.sessions} ${starter.fact.sessions === 1 ? 'session' : 'sessions'}`,
+        tag: STARTER_TAGS.month,
+      };
+    case 'discover':
+      return {
+        key: 'discover',
+        kind: 'ask',
+        question: "Find me something I don't have.",
+        fact: null,
+        tag: STARTER_TAGS.discover,
       };
     case 'notebook':
       return {
@@ -147,13 +213,15 @@ export function starterBox(starter: TalkStarter, now: Date = new Date()): Openin
         question: 'What have you learned about me?',
         fact: entries(starter.fact.noteCount),
         noteCount: starter.fact.noteCount,
+        tag: STARTER_TAGS.notebook,
       };
   }
 }
 
 /**
- * Las cajas de la apertura, en orden: primero los pronósticos fallados de los
- * que aún no se habló (con su juego), luego las de `starters` sin repetir juego.
+ * Las sugerencias de la apertura, en orden: primero los pronósticos fallados
+ * de los que aún no se habló (con su juego), luego las de `starters` sin
+ * repetir juego.
  */
 export function openingBoxes(
   starters: readonly TalkStarter[],
@@ -172,12 +240,14 @@ export function openingBoxes(
       gameTitle: call.gameTitle,
       question: `You were wrong about ${call.gameTitle}. `,
       fact: `It was wrong about ${call.gameTitle}. Tell it why?`,
+      tag: STARTER_TAGS.wrong,
       wrongCall: call,
     });
   }
   for (const starter of starters) {
-    if (starter.kind !== 'notebook' && seen.has(starter.gameId)) continue;
-    if (starter.kind !== 'notebook') seen.add(starter.gameId);
+    const gameId = 'gameId' in starter ? starter.gameId : null;
+    if (gameId && seen.has(gameId)) continue;
+    if (gameId) seen.add(gameId);
     boxes.push(starterBox(starter, now));
   }
   return boxes;
