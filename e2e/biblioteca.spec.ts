@@ -240,7 +240,7 @@ test.describe('biblioteca', () => {
     const { window: page } = afterplay;
 
     await page.keyboard.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Jump to a game' });
+    const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
     await expect(palette).toBeVisible();
     await expect(palette.getByRole('combobox').or(palette.getByRole('textbox'))).toBeFocused();
     await page.keyboard.type('terra');

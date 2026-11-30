@@ -177,5 +177,38 @@ test('Usability: captures', async () => {
         await close(launched);
       }
     }
+
+    if (part('c')) {
+      const launched = await openLibrary();
+      const { window } = launched;
+      const shot = shotOf(window, size.name);
+      const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
+      const type = async (text: string): Promise<void> => {
+        await palette.getByRole('combobox').fill(text);
+        await window.waitForTimeout(300);
+      };
+      try {
+        await resize(launched, size.width, size.height);
+        await go(window, '/home');
+        await window.keyboard.press('Control+k');
+        await palette.getByRole('group', { name: 'Go to' }).waitFor();
+        await shot('c-palette-empty');
+        await type('plan');
+        await shot('c-palette-plan');
+        await type('usability');
+        await shot('c-palette-title');
+        await type('igdb');
+        await shot('c-palette-keyword');
+        await window.keyboard.press('Escape');
+        // In Stats the palette still filters by game; places and actions come below.
+        await go(window, '/stats');
+        await window.keyboard.press('Control+k');
+        await type('lantern');
+        await shot('c-palette-stats');
+        await window.keyboard.press('Escape');
+      } finally {
+        await close(launched);
+      }
+    }
   }
 });

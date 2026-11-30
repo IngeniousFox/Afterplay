@@ -22,6 +22,9 @@ import {
 //    el juego, con el destino de serie de cada sitio; se apunta un juego en el
 //    Plan sin pasar por la pantalla del Plan; cambiar de destino no pierde el
 //    juego elegido; el radar y la saga abren la misma alta.
+//  - C. Ctrl K encuentra todo: juegos, sitios («Go to») y acciones, con
+//    palabras clave y en grupos con su título; «plan» ofrece primero «Plan a
+//    game»; Journey, Upcoming y una sección de Settings se alcanzan escribiendo.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: la app entera es real; la biblioteca es
 // inventada (títulos de mentira); el radar, el catálogo y la saga se
@@ -223,6 +226,67 @@ test.describe('B. One door for adding a game', () => {
         .poll(() => hash(window))
         .toBe(`#/plan/${gameIdOf(sandbox, 'Usability Harbour')}`);
       expect(await planAsked(app)).toEqual([{ igdbId: 991_101 }]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
+const openPalette = async (page: Page): Promise<Locator> => {
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
+  await expect(palette).toBeVisible();
+  return palette;
+};
+
+test.describe('C. Ctrl K finds everything', () => {
+  test('games, places and actions, grouped, and reached by keywords', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      // Without typing: recently played, the actions, and the places with no tab.
+      let palette = await openPalette(window);
+      for (const group of ['Recently played', 'Actions', 'Go to']) {
+        await expect(palette.getByRole('group', { name: group })).toBeVisible();
+      }
+      await expect(
+        palette.getByRole('group', { name: 'Go to' }).getByRole('option', {
+          name: 'Go to Plan › Upcoming',
+        }),
+      ).toBeVisible();
+      await expect(palette.getByRole('option', { name: 'Go to Library' })).toHaveCount(0);
+
+      // "plan": Plan a game first, and Enter opens the dialog on "I want to play it".
+      const input = palette.getByRole('combobox');
+      await input.fill('plan');
+      const first = palette.getByRole('option').first();
+      await expect(first).toHaveAccessibleName('Plan a game, To your Plan');
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await input.press('Enter');
+      await expectDestination(window, 'I want to play it');
+      await window.keyboard.press('Escape');
+      await expect(window.getByRole('dialog')).toHaveCount(0);
+
+      // Keywords take you to places: story → Journey, calendar → Upcoming, igdb → Integrations.
+      for (const [word, name, target] of [
+        ['story', 'Go to Stats › Journey', '#/stats?tab=journey'],
+        ['calendar', 'Go to Plan › Upcoming', '#/plan?tab=upcoming'],
+        ['igdb', 'Go to Settings › Integrations', '#/settings/integrations'],
+      ] as const) {
+        palette = await openPalette(window);
+        await palette.getByRole('combobox').fill(word);
+        await palette.getByRole('option', { name }).click();
+        await expect.poll(() => hash(window)).toBe(target);
+      }
+
+      // A title: the games come first, with a Plan game said as such.
+      palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('usability');
+      const groups = palette.getByRole('listbox').getByRole('group');
+      await expect(groups.first()).toHaveAccessibleName('Games');
+      await expect(palette.getByRole('option', { name: /Usability Harbour/ })).toContainText(
+        'On your Plan',
+      );
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

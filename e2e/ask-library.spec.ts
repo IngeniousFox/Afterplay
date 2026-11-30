@@ -29,14 +29,14 @@ test.describe('Ask your library', () => {
   test('sin clave, la paleta sigue igual que siempre', async () => {
     await withApp({ credentials: { anthropicApiKey: null } }, async ({ window: page }) => {
       await page.keyboard.press('Control+k');
-      const palette = page.getByRole('dialog', { name: 'Jump to a game' });
+      const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
       await expect(palette).toBeVisible();
       const input = palette.getByRole('combobox');
-      await expect(input).toHaveAttribute('placeholder', 'Jump to a game…');
+      await expect(input).toHaveAttribute('placeholder', 'Jump to a game, a screen or an action…');
 
       await page.keyboard.type('cosy games I left half done');
       await expect(
-        palette.getByText('No games match “cosy games I left half done”.'),
+        palette.getByText('Nothing matches “cosy games I left half done”.'),
       ).toBeVisible();
       await expect(palette.getByRole('option', { name: /Ask your library/ })).toHaveCount(0);
       await expect(palette.getByRole('button', { name: 'Settings → Integrations' })).toBeVisible();
@@ -68,9 +68,12 @@ test.describe('Ask your library', () => {
       });
 
       await page.keyboard.press('Control+k');
-      const palette = page.getByRole('dialog', { name: 'Jump to a game' });
+      const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
       const input = palette.getByRole('combobox');
-      await expect(input).toHaveAttribute('placeholder', 'Jump to a game, or ask your library…');
+      await expect(input).toHaveAttribute(
+        'placeholder',
+        'Jump to a game, a screen or an action, or ask…',
+      );
       await page.keyboard.type('short RPGs on PC');
       const askRow = palette.getByRole('option', { name: /Ask your library: “short RPGs on PC”/ });
       await expect(askRow).toBeVisible();
@@ -128,7 +131,7 @@ test.describe('Ask your library', () => {
     await withApp({ credentials: { anthropicApiKey: null } }, async ({ app, window: page }) => {
       await simulateAskLibrary(app, { result: { ok: false, error: 'network' } });
       await page.keyboard.press('Control+k');
-      const palette = page.getByRole('dialog', { name: 'Jump to a game' });
+      const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
       const input = palette.getByRole('combobox');
       await page.keyboard.type('long games from the nineties');
       await input.press('Enter');

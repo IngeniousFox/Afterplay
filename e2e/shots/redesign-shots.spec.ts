@@ -1581,7 +1581,7 @@ test('capturas de movimiento', async () => {
     await window.waitForTimeout(1200);
     await holdNew();
     await window.keyboard.press('Control+k');
-    const palette = window.getByRole('dialog', { name: 'Jump to a game' });
+    const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
     await palette.waitFor();
     await frames('palette-open', [20, 60, 110, 180, 260, 420], {
       x: 440,
