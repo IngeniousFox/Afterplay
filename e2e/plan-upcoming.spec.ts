@@ -32,13 +32,15 @@ test.describe('Plan > Upcoming', () => {
       'aria-checked',
       'true',
     );
-    await expect(window.getByRole('button', { name: 'Plan a game' })).toBeVisible();
+    // «Refresh data» es de la cola; el alta es la de la barra (sin botón propio aquí).
+    await expect(window.getByRole('button', { name: 'Refresh data' })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Plan a game' })).toHaveCount(0);
 
     await tabs.getByRole('radio', { name: 'Upcoming' }).click();
     await window.waitForFunction(() => globalThis.location.hash === '#/plan?tab=upcoming');
     // El main de la rama devuelve el feed vacío: sin caché todavía.
     await expect(window.getByText('No releases loaded yet')).toBeVisible();
-    await expect(window.getByRole('button', { name: 'Plan a game' })).toHaveCount(0);
+    await expect(window.getByRole('button', { name: 'Refresh data' })).toHaveCount(0);
 
     await tabs.getByRole('radio', { name: 'Your queue' }).click();
     await window.waitForFunction(() => globalThis.location.hash === '#/plan');

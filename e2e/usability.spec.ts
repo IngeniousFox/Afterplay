@@ -173,12 +173,12 @@ test.describe('B. One door for adding a game', () => {
       await window.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
 
-      // On the Plan screens the same button opens on "I want to play it", and so does "Plan a game".
+      // On the Plan screens the same top-bar button opens on "I want to play it"; the
+      // Plan header has no second add button of its own.
       await goTo(window, '/plan');
+      await expect(window.getByRole('button', { name: 'Refresh data' })).toBeVisible();
+      await expect(window.getByRole('button', { name: 'Plan a game' })).toHaveCount(0);
       await window.getByRole('button', { name: 'Add game' }).first().click();
-      await expectDestination(window, 'I want to play it');
-      await window.keyboard.press('Escape');
-      await window.getByRole('button', { name: 'Plan a game' }).click();
       await expectDestination(window, 'I want to play it');
       await window.keyboard.press('Escape');
       // Not remembered between openings.
