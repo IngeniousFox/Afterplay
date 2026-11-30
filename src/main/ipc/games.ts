@@ -38,6 +38,7 @@ import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { warmImageCache, warmSteamData } from '../external/warmNewGame';
 import type { ExecutableStatus, GameInstallInfo } from '../../shared/devices';
+import type { GameRow } from '../../shared/dto';
 import type { GameId } from '../../shared/entityIds';
 import type { LaunchExecutableResult } from '../../shared/types';
 
@@ -95,6 +96,38 @@ const enrichForNewGame = async (
   return resolveGameEnrichment(request.source, request.overrides);
 };
 
+/**
+ * El alta en el Plan de `games:createPlanned` (el botón Add game), la misma
+ * que usa Talk al apuntar un juego (`add_to_plan`): mismos datos, carátula y
+ * lo que se calienta de fondo.
+ */
+export async function addPlannedGame(input: CreatePlannedGameInput): Promise<GameRow<string>> {
+  const enrichment = await enrichForNewGame(input);
+  const game = createPlannedGame(appCtx(), input, enrichment);
+  warmImageCache(game);
+  // Las etiquetas SÍ, a diferencia de las curiosidades: la tienda de Steam
+  // contesta sobre el juego tengas la cuenta que tengas, y las etiquetas son
+  // justo uno de los datos con los que la pantalla del Plan se decide.
+  warmSteamData(game);
+  // Curiosidades NO aquí: un Plan to Play puede ser un juego que ni ha
+  // salido todavía, del que no se sabe nada — pedirle trivia al modelo en
+  // ese momento es pagar por un "no lo sé" seguro, y encima lo dejaría
+  // marcado como generado para siempre (una sola vez EN LA VIDA, ver
+  // generate.ts), así que ni al salir el juego de verdad se le volvería a
+  // preguntar. Se genera al pasar a la biblioteca (games:promote), que es
+  // cuando el juego es real de verdad.
+  //
+  // Los logros SÍ, y aquí no hay ninguna de esas pegas: el catálogo de
+  // Steam contesta tengas el juego o no, el alta ya trae el appid (viene
+  // en el mismo enriquecimiento de IGDB) y la ficha de un planeado ya
+  // pinta su sección de logros. Sin esto el juego se quedaba con appid
+  // pero sin catálogo hasta el siguiente arranque de la app, que es la
+  // única pasada que recogía a los planeados. Sin aviso en pantalla:
+  // planear un juego no es haberlo jugado.
+  void queueAchievementsRefreshForGame(game.id, { notify: false });
+  return game;
+}
+
 export const registerGamesHandlers = (): void => {
   handle('games:getAll', async () => {
     return getGames(appCtx());
@@ -131,32 +164,9 @@ export const registerGamesHandlers = (): void => {
     return getPlannedGameExtras(appCtx());
   });
 
-  handle('games:createPlanned', async (_event, input: CreatePlannedGameInput) => {
-    const enrichment = await enrichForNewGame(input);
-    const game = createPlannedGame(appCtx(), input, enrichment);
-    warmImageCache(game);
-    // Las etiquetas SÍ, a diferencia de las curiosidades: la tienda de Steam
-    // contesta sobre el juego tengas la cuenta que tengas, y las etiquetas son
-    // justo uno de los datos con los que la pantalla del Plan se decide.
-    warmSteamData(game);
-    // Curiosidades NO aquí: un Plan to Play puede ser un juego que ni ha
-    // salido todavía, del que no se sabe nada — pedirle trivia al modelo en
-    // ese momento es pagar por un "no lo sé" seguro, y encima lo dejaría
-    // marcado como generado para siempre (una sola vez EN LA VIDA, ver
-    // generate.ts), así que ni al salir el juego de verdad se le volvería a
-    // preguntar. Se genera al pasar a la biblioteca (games:promote), que es
-    // cuando el juego es real de verdad.
-    //
-    // Los logros SÍ, y aquí no hay ninguna de esas pegas: el catálogo de
-    // Steam contesta tengas el juego o no, el alta ya trae el appid (viene
-    // en el mismo enriquecimiento de IGDB) y la ficha de un planeado ya
-    // pinta su sección de logros. Sin esto el juego se quedaba con appid
-    // pero sin catálogo hasta el siguiente arranque de la app, que es la
-    // única pasada que recogía a los planeados. Sin aviso en pantalla:
-    // planear un juego no es haberlo jugado.
-    void queueAchievementsRefreshForGame(game.id, { notify: false });
-    return game;
-  });
+  handle('games:createPlanned', async (_event, input: CreatePlannedGameInput) =>
+    addPlannedGame(input),
+  );
 
   // "Up next" (PLAN-TO-PLAY.md §2.2) — fijar/soltar un planeado como
   // prioridad de verdad. Un solo campo, sin nada externo que resolver.

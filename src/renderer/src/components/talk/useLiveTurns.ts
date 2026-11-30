@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type {
+  TalkAction,
   TalkEngine,
   TalkErrorReason,
   TalkEvent,
@@ -27,6 +28,7 @@ export type LiveTurn = {
     games?: TalkToolGame[];
     outside?: TalkOutsideGame;
     shown?: TalkShownGame[];
+    action?: TalkAction;
   }[];
   refs: LiveRef[];
   /** El motor del turno (lo dice `started`). */
@@ -87,6 +89,10 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
         text: turn.text + event.delta,
         refsBeforeText: turn.refsBeforeText ?? turn.refs.length,
       };
+    case 'discard':
+      // Lo escrito antes de una herramienta no era la respuesta: se quita, y
+      // vuelve la frase de lo que hace mientras trabaja.
+      return { ...turn, text: '', refsBeforeText: null };
     case 'tool':
       return {
         ...turn,
@@ -98,6 +104,7 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
             ...(event.games ? { games: event.games } : {}),
             ...(event.outside ? { outside: event.outside } : {}),
             ...(event.shown ? { shown: event.shown } : {}),
+            ...(event.action ? { action: event.action } : {}),
           },
         ],
       };

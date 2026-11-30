@@ -131,8 +131,8 @@ export function notebookBlock(notes: readonly NotebookNote[]): string {
  * el ajuste encendido las de la web al final. Mismo ajuste, misma lista, byte
  * a byte (el prefijo cacheado). La marca de caché, en la última.
  */
-export function apiTools(webSearch: boolean): Anthropic.ToolUnion[] {
-  const tools: Anthropic.ToolUnion[] = listCompanionTools().map((tool) => ({
+export function apiTools(webSearch: boolean, actions = true): Anthropic.ToolUnion[] {
+  const tools: Anthropic.ToolUnion[] = listCompanionTools({ actions }).map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: toStrictSchema(tool.inputSchema) as Anthropic.Tool.InputSchema,
@@ -269,6 +269,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       input.emit({ type: 'model', model });
       const stream = streamFor(apiKey);
       const ctx = options.ctx();
+      const actions = input.actions !== false;
       const recorder = new TurnRecorder(input.emit);
       const usage: TalkUsage = {
         inputTokens: 0,
@@ -280,12 +281,14 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       const system: Anthropic.TextBlockParam[] = [
         {
           type: 'text',
-          text: companionSystemPrompt(input.webSearch),
+          text: companionSystemPrompt(input.webSearch, actions),
           cache_control: EPHEMERAL,
         },
         { type: 'text', text: notebookBlock(listNotes(ctx)), cache_control: EPHEMERAL },
       ];
-      const tools = apiTools(input.webSearch);
+      const tools = apiTools(input.webSearch, actions);
+      // El freno de las manos: una cuenta por turno.
+      const toolOptions = { actions, brake: { count: 0 } };
       const cited: { title: unknown; url: unknown }[] = [];
       const messages: Anthropic.MessageParam[] = [
         ...historyMessages(input.history),
@@ -308,6 +311,13 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       const texts: string[] = [];
       let current = '';
       const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+      // Lo escrito después de la última herramienta (la respuesta). Lo de
+      // antes de una herramienta no llega al jugador: si hay texto final, la
+      // respuesta es ese; si no, lo que haya (`partial`).
+      let afterLastTool: string[] = [];
+      let liveSinceDiscard = false;
+      const toolish = (block: Anthropic.ContentBlock): boolean =>
+        block.type !== 'text' && block.type !== 'thinking' && block.type !== 'redacted_thinking';
 
       for (let step = 0; step < API_MAX_STEPS; step++) {
         if (input.signal.aborted) throw new TurnCancelled(partial());
@@ -332,9 +342,16 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
               signal: input.signal,
               onText: (delta) => {
                 current += delta;
+                liveSinceDiscard = true;
                 input.emit({ type: 'text', delta });
               },
-              onBlock: (block) => recordWebBlock(recorder, block),
+              onBlock: (block) => {
+                recordWebBlock(recorder, block);
+                if (toolish(block) && liveSinceDiscard) {
+                  liveSinceDiscard = false;
+                  input.emit({ type: 'discard' });
+                }
+              },
             },
           );
         } catch (error) {
@@ -358,6 +375,18 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           .join('');
         current = '';
         if (text.trim() !== '') texts.push(text.trim());
+        for (const block of response.content) {
+          if (block.type === 'text') afterLastTool.push(block.text);
+          else if (toolish(block)) afterLastTool = [];
+        }
+        if (response.stop_reason === 'tool_use') {
+          afterLastTool = [];
+          // Un doble sin streaming no avisó con `onBlock`: se avisa ahora.
+          if (liveSinceDiscard) {
+            liveSinceDiscard = false;
+            input.emit({ type: 'discard' });
+          }
+        }
 
         switch (response.stop_reason) {
           case 'refusal':
@@ -384,7 +413,9 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
               (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
             );
             const outcomes = await Promise.all(
-              uses.map((block) => runCompanionTool(ctx, block.name, dropNulls(block.input))),
+              uses.map((block) =>
+                runCompanionTool(ctx, block.name, dropNulls(block.input), toolOptions),
+              ),
             );
             for (const [index, block] of uses.entries()) {
               const outcome = outcomes[index]!;
@@ -408,7 +439,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           default:
             recorder.keepCitedSources(cited);
             return {
-              text: partial(),
+              text: afterLastTool.join('').trim() || partial(),
               toolsUsed: recorder.toolsUsed,
               notesUsed: recorder.notesUsed,
               usage,

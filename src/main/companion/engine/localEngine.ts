@@ -48,6 +48,18 @@ import {
 
 export const LOCAL_MAX_TURNS = 40;
 
+/** Antes del mensaje del jugador, en cada turno del motor local. */
+export const LOCAL_LANGUAGE_LINE =
+  "Answer in the language of the player's message below, whatever the language of your notes or the library.";
+
+/**
+ * La cuenta de las manos del turno local en marcha (el freno, `ACTIONS_PER_TURN`).
+ * Las herramientas llegan por el conector, que no sabe de turnos: la lee de aquí.
+ * Solo hay un turno a la vez con este motor por conversación; si hubiera dos
+ * en conversaciones distintas, comparten la cuenta, que es más prudente.
+ */
+export const localTurnBrake = { current: { count: 0 } };
+
 export interface LocalEngineOptions {
   readonly detect: () => Promise<{ state: LocalClaudeState; cli: ClaudeCli | null }>;
   /** Arranca (si hace falta) el conector y dice cómo lanzar su puente; null si no pudo. */
@@ -220,7 +232,11 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           }),
           { mode: 0o600 },
         );
-        writeFileSync(systemPromptPath, companionSystemPrompt(input.webSearch), { mode: 0o600 });
+        const actions = input.actions !== false;
+        writeFileSync(systemPromptPath, companionSystemPrompt(input.webSearch, actions), {
+          mode: 0o600,
+        });
+        localTurnBrake.current = { count: 0 };
 
         const session = input.conversation.cliSessionId
           ? ({ mode: 'resume', id: input.conversation.cliSessionId } as const)
@@ -232,8 +248,12 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           maxTurns: LOCAL_MAX_TURNS,
           model: options.model?.() ?? null,
           webSearch: input.webSearch,
+          actions,
         });
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
+        // El idioma, dicho otra vez junto al mensaje: con Claude Code (visto con
+        // Sonnet 5.5 de serie) una pregunta en inglés salía a veces en español,
+        // el idioma de las notas y de la biblioteca. Con la API no pasa.
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n${LOCAL_LANGUAGE_LINE}\n\n${input.userText}`;
         return await runCli(
           cli,
           args,
@@ -276,6 +296,8 @@ function runCli(
     let settled = false;
     let buffer = '';
     const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+    // Lo escrito después de la última herramienta: la respuesta (ver apiEngine).
+    let afterLastTool: string[] = [];
 
     const child = spawn(cli.command, [...cli.prefixArgs, ...args], {
       cwd,
@@ -348,6 +370,12 @@ function runCli(
           current = '';
           if (text.trim() !== '') texts.push(text.trim());
           for (const block of contentOf(line)) {
+            if (block.type === 'text') afterLastTool.push(String(block.text ?? ''));
+            else if (block.type === 'tool_use') {
+              // Lo de antes de una herramienta no es la respuesta: fuera de lo que se ve.
+              if (afterLastTool.join('').trim() !== '') input.emit({ type: 'discard' });
+              afterLastTool = [];
+            }
             if (block.type === 'tool_use' && typeof block.id === 'string') {
               const name = String(block.name ?? '');
               pending.set(block.id, { name, input: block.input });
@@ -441,7 +469,7 @@ function runCli(
               }
             : null;
           resolve({
-            text: partial(),
+            text: afterLastTool.join('').trim() || partial(),
             toolsUsed: recorder.toolsUsed,
             notesUsed: recorder.notesUsed,
             usage: talkUsage,

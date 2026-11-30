@@ -14,7 +14,7 @@ const prompt = withWeb;
 describe('system prompt del compañero', () => {
   it('es fijo y acotado: sin fechas, cifras ni ejemplos', () => {
     for (const variant of [withWeb, withoutWeb]) {
-      assert.ok(variant.length < 7_000, `${variant.length} caracteres`);
+      assert.ok(variant.length < 8_000, `${variant.length} caracteres`);
       assert.doesNotMatch(variant, /\d{4}/, 'sin años ni fechas: rompería la caché');
       assert.doesNotMatch(variant, /\be\.g\.|for example|for instance/i, 'sin ejemplos');
     }
@@ -77,7 +77,7 @@ describe('system prompt del compañero', () => {
   it('atascado: la pista más pequeña primero; logros sin desbloquear solo si los pide', () => {
     assert.match(
       prompt,
-      /Being stuck is a request for help with that one point\. Give ONE hint first, the smallest that gets them moving, and stop there/,
+      /Being stuck is a request for help with that one point\. Check where they are in the game first \(get_game\), then give ONE hint, the smallest that gets them moving \(one hint, not a list of tips\), and stop there/,
     );
     assert.match(
       prompt,
@@ -196,7 +196,10 @@ describe('system prompt del compañero', () => {
 
   it('contesta y escribe las notas en el idioma del jugador', () => {
     assert.match(prompt, /Write notes in the language the player writes in/);
-    assert.match(prompt, /Answer in the language the player writes in/);
+    assert.match(
+      prompt,
+      /Answer in the language the player writes in, even when your notes or the library are in another one/,
+    );
   });
 
   it('solo nombra herramientas que existen', () => {

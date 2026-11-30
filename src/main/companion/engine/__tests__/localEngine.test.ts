@@ -260,7 +260,7 @@ describe('motor local: argumentos', () => {
     assert.ok(!joined.includes(homedir()), 'ninguna ruta del usuario');
     assert.doesNotMatch(joined, /api[-_]?key|token|oauth|\.claude|credential|bypass|dangerously/i);
     assert.ok(ALLOWED_TOOLS.every((tool) => tool.startsWith('mcp__afterplay__')));
-    assert.equal(ALLOWED_TOOLS.length, 21);
+    assert.equal(ALLOWED_TOOLS.length, 26);
     assert.deepEqual(
       buildClaudeArgs({
         mcpConfigPath: 'm',
@@ -334,6 +334,28 @@ describe('motor local: la web', () => {
     });
     assert.equal(off[off.indexOf('--tools') + 1], '');
     assert.equal(off[off.indexOf('--allowedTools') + 1], ALLOWED_TOOLS.join(','));
+  });
+
+  it('con las manos apagadas, ni se permiten: el resto del conector, igual', () => {
+    const args = buildClaudeArgs({
+      mcpConfigPath: 'm',
+      systemPromptPath: 's',
+      session: { mode: 'new', id: SESSION },
+      maxTurns: 12,
+      actions: false,
+    });
+    const allowed = args[args.indexOf('--allowedTools') + 1]!.split(',');
+    assert.ok(allowed.includes('mcp__afterplay__get_game'));
+    for (const hand of [
+      'add_to_plan',
+      'pin_up_next',
+      'order_up_next',
+      'add_game_note',
+      'propose_status',
+    ]) {
+      assert.ok(ALLOWED_TOOLS.includes(`mcp__afterplay__${hand}`), hand);
+      assert.ok(!allowed.includes(`mcp__afterplay__${hand}`), hand);
+    }
   });
 
   it('busca y abre una página: actividad al empezar, fuentes y nada crudo guardado', async () => {
@@ -447,7 +469,11 @@ describe('motor local: un turno entero', () => {
     // una carpeta de trabajo vacía y temporal.
     assert.equal(run.args[0], '-p');
     assert.equal(run.args[run.args.indexOf('--session-id') + 1]?.length, 36);
-    assert.match(run.stdin, /^Today is \d{4}-\d{2}-\d{2}\.\n\nDo I like lantern games\?$/);
+    // El idioma, dicho otra vez junto al mensaje (con Claude Code se escapaba).
+    assert.match(
+      run.stdin,
+      /^Today is \d{4}-\d{2}-\d{2}\.\nAnswer in the language of the player's message below, whatever the language of your notes or the library\.\n\nDo I like lantern games\?$/,
+    );
     assert.ok(run.cwd.startsWith(tempRoot));
     assert.equal(run.inheritedApiKey, false, 'la clave de la app no llega al Claude Code');
     assert.deepEqual(run.mcpConfig, {
@@ -462,7 +488,7 @@ describe('motor local: un turno entero', () => {
 
     assert.deepEqual(
       events.map((e) => e.type),
-      ['started', 'text', 'text', 'tool', 'tool', 'note', 'text', 'done'],
+      ['started', 'text', 'text', 'discard', 'tool', 'tool', 'note', 'text', 'done'],
     );
     const end = last();
     assert.deepEqual(end.type === 'done' ? end.usage : null, {
@@ -477,7 +503,7 @@ describe('motor local: un turno entero', () => {
       saved.messages.map((m) => [m.role, m.text]),
       [
         ['user', 'Do I like lantern games?'],
-        ['assistant', 'Let me check.\n\nNoted.'],
+        ['assistant', 'Noted.'],
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [

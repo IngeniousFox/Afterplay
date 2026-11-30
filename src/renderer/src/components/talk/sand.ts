@@ -1,5 +1,6 @@
 import {
   foldGameTitle,
+  type TalkAction,
   type TalkMessageView,
   type TalkOutsideGame,
   type TalkShownGame,
@@ -232,6 +233,34 @@ export function sandKept(messages: readonly TalkMessageView[], live: SandLive | 
         seen.add(key);
         out.push({ kind: 'call', id: ref.id, action: ref.action });
       }
+    }
+  }
+  return out;
+}
+
+export type SandDone = {
+  /** La respuesta que lo hizo (a la que se salta). */
+  messageId: string;
+  action: TalkAction;
+};
+
+/**
+ * Lo que la charla hizo en Afterplay (sus «manos») y los cambios de estado que
+ * aceptaste: lo más reciente primero. Las propuestas sin contestar o
+ * descartadas no cuentan (no se hizo nada); lo deshecho sale, apagado.
+ * Solo lo guardado: lo vivo se ve bajo su respuesta.
+ */
+export function sandDone(messages: readonly TalkMessageView[]): SandDone[] {
+  const out: SandDone[] = [];
+  for (const message of [...messages].reverse()) {
+    if (message.role !== 'assistant') continue;
+    for (const tool of [...(message.toolsUsed ?? [])].reverse()) {
+      const action = tool.action;
+      if (!action) continue;
+      if (action.kind === 'status' && action.state !== 'accepted' && action.state !== 'undone') {
+        continue;
+      }
+      out.push({ messageId: message.id, action });
     }
   }
   return out;

@@ -167,6 +167,8 @@ describe('motor de API: un turno entero', () => {
       'model',
       'text',
       'text',
+      // «Let me look.» iba antes de las herramientas: no es la respuesta.
+      'discard',
       'tool',
       'tool',
       'note',
@@ -220,7 +222,7 @@ describe('motor de API: un turno entero', () => {
       saved.messages.map((m) => [m.role, m.text]),
       [
         ['user', 'Do I like lantern games?'],
-        ['assistant', 'Let me look.\n\nYou played it a lot. I noted that.'],
+        ['assistant', 'You played it a lot. I noted that.'],
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [
@@ -262,11 +264,11 @@ describe('motor de API: un turno entero', () => {
       assert.equal(params.output_config?.effort, API_EFFORT[model]);
       assert.deepEqual(params.tool_choice, { type: 'auto' }, 'nunca forzada');
       assert.equal('temperature' in params, false, 'sin muestreo');
-      // Las 21 de Afterplay y, con la web encendida (de serie), las dos de la web.
+      // Las 26 de Afterplay (con las manos, de serie) y, con la web encendida (de serie), las dos de la web.
       const all = params.tools as Anthropic.ToolUnion[];
-      assert.equal(all.length, 23);
+      assert.equal(all.length, 28);
       assert.deepEqual(
-        all.slice(21).map((t) => ({ ...t, cache_control: undefined })),
+        all.slice(26).map((t) => ({ ...t, cache_control: undefined })),
         [
           { type: 'web_search_20260209', name: 'web_search', cache_control: undefined },
           { type: 'web_fetch_20260209', name: 'web_fetch', cache_control: undefined },
@@ -274,7 +276,7 @@ describe('motor de API: un turno entero', () => {
         'sin max_uses ni dominios: el tope es el del turno',
       );
       assert.deepEqual(all[all.length - 1]!.cache_control, { type: 'ephemeral' });
-      const tools = all.slice(0, 21) as Anthropic.Tool[];
+      const tools = all.slice(0, 26) as Anthropic.Tool[];
       // Las de consulta fuera de la base van sin esquema estricto: la API
       // admite 20 estrictas por petición. Las demás, estrictas.
       const loose = new Set([
@@ -284,6 +286,7 @@ describe('motor de API: un turno entero', () => {
         'coming_up',
         'achievements',
         'my_numbers',
+        'propose_status',
       ]);
       assert.deepEqual(
         tools
@@ -629,12 +632,31 @@ describe('motor de API: la web (herramientas de servidor, respuestas inventadas)
     const { talk, calls } = service([message([text('I cannot look that up.')], 'end_turn')]);
     await turn(talk, 'search the web');
     const tools = calls[0]!.tools as Anthropic.ToolUnion[];
-    assert.equal(tools.length, 21);
+    assert.equal(tools.length, 26);
     assert.ok(tools.every((t) => !('type' in t) || !String(t.type).startsWith('web_')));
-    assert.deepEqual(tools[20]!.cache_control, { type: 'ephemeral' });
+    assert.deepEqual(tools[25]!.cache_control, { type: 'ephemeral' });
     const system = calls[0]!.system as Anthropic.TextBlockParam[];
     assert.match(system[0]!.text, /You cannot browse the web/);
     assert.doesNotMatch(system[0]!.text, /you can search the web/);
+  });
+
+  it('con las manos apagadas: ni sus herramientas ni la frase que las permite', async () => {
+    settings = { ...settings, actions: false };
+    const { talk, calls } = service([message([text('You can do that yourself.')], 'end_turn')]);
+    await turn(talk, 'add it to my plan');
+    const names = (calls[0]!.tools as Anthropic.Tool[]).map((t) => t.name);
+    for (const hand of [
+      'add_to_plan',
+      'pin_up_next',
+      'order_up_next',
+      'add_game_note',
+      'propose_status',
+    ]) {
+      assert.ok(!names.includes(hand), hand);
+    }
+    const system = calls[0]!.system as Anthropic.TextBlockParam[];
+    assert.match(system[0]!.text, /You cannot change anything in Afterplay/);
+    assert.doesNotMatch(system[0]!.text, /add_to_plan/);
   });
 
   it('el mismo ajuste da la misma petición, byte a byte (la caché del prefijo)', async () => {

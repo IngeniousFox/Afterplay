@@ -105,6 +105,47 @@ describe('conector MCP en el mismo proceso', () => {
     }
   });
 
+  it('las manos: respetan el ajuste en cada llamada y el freno del turno', async () => {
+    let actions = true;
+    const brake = { count: 0 };
+    const server = createCompanionMcpServer({
+      ctx: () => fx.ctx,
+      isEnabled: () => enabled,
+      actionsEnabled: () => actions,
+      brake: () => brake,
+    });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(clientSide);
+    try {
+      const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
+      const names = async (): Promise<string[]> =>
+        (await client.listTools()).tools.map((tool) => tool.name);
+      assert.ok((await names()).includes('add_game_note'));
+      const done = (await client.callTool({
+        name: 'add_game_note',
+        arguments: { gameId, text: 'Up to the bell tower.' },
+      })) as TextResult;
+      assert.notEqual(done.isError, true);
+      assert.equal(brake.count, 1, 'cuenta para el freno del turno');
+      assert.match(textOf(done), /"undo|"appended"/);
+
+      actions = false;
+      assert.ok(!(await names()).includes('add_game_note'));
+      assert.ok((await names()).includes('get_game'));
+      const refused = (await client.callTool({
+        name: 'add_game_note',
+        arguments: { gameId, text: 'Again.' },
+      })) as TextResult;
+      assert.equal(refused.isError, true);
+      assert.match(textOf(refused), /unknown_tool/);
+      assert.equal(brake.count, 1);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('con Talk apagado no ofrece nada y no ejecuta nada', async () => {
     const client = await inMemoryClient();
     try {

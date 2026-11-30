@@ -144,6 +144,31 @@ export function appendMessage(
   });
 }
 
+/** Un mensaje por su id, o null. */
+export function getMessage(ctx: QueryContext, messageId: string): TalkMessage | null {
+  return (
+    ctx.db.select().from(localTalkMessages).where(eq(localTalkMessages.id, messageId)).get() ?? null
+  );
+}
+
+/**
+ * Reescribe el registro de herramientas de una respuesta: al deshacer algo
+ * que hizo Talk o al pulsar una propuesta, para que al reabrir la charla se
+ * vea en qué quedó. No mueve `lastActivityAt`.
+ */
+export function updateMessageTools(
+  ctx: QueryContext,
+  messageId: string,
+  toolsUsed: readonly TalkToolUse[],
+): boolean {
+  const result = ctx.db
+    .update(localTalkMessages)
+    .set({ toolsUsed: [...toolsUsed] })
+    .where(eq(localTalkMessages.id, messageId))
+    .run();
+  return Number(result.changes) > 0;
+}
+
 /** Las conversaciones, de la más reciente a la más antigua. */
 export function listConversations(ctx: QueryContext, limit = 50): TalkConversation[] {
   return ctx.db

@@ -5,6 +5,9 @@ import {
   type LocalClaudeState,
   type StartTurnRequest,
   type StartTurnResult,
+  type TalkAction,
+  type TalkActionResult,
+  type TalkToolRecord,
   type TalkConversationDetail,
   type TalkConversationSummary,
   type TalkEvent,
@@ -23,12 +26,15 @@ import {
   createConversation,
   deleteConversation,
   getConversation,
+  getMessage,
   listConversations,
   renameConversation,
   searchConversations,
   updateConversationEngine,
+  updateMessageTools,
   type TalkConversation,
 } from '../db/v2/queries/companion';
+import { undoAcceptedStatus, undoAction, undoBlocked } from './tools/hands';
 import { getGameById } from '../db/v2/queries/library';
 import { talkStarters } from './starters';
 import { dayKey } from './tools/shape';
@@ -70,6 +76,8 @@ const TALK_OFF: TalkRefusal = {
   message: 'Talk is turned off on this PC.',
 };
 
+const ACTIONS_OFF: TalkActionResult = { ok: false, reason: 'talk_off', message: TALK_OFF.message };
+
 const TITLE_MAX = TALK_TITLE_MAX;
 
 /** Una línea, sin espacios de sobra y como mucho `TITLE_MAX` (cortada en palabra, con «…»). */
@@ -92,6 +100,46 @@ export function cleanTitle(text: string): string | null {
   return oneLineTitle(text) || null;
 }
 
+/** Lo hecho que ya no se puede deshacer, con su porqué (al leer la charla). */
+function withUndoState(ctx: QueryContext, tools: TalkToolRecord[] | null): TalkToolRecord[] | null {
+  if (!tools?.some((tool) => tool.action?.state === 'done')) return tools;
+  return tools.map((tool) =>
+    tool.action?.state === 'done'
+      ? { ...tool, action: { ...tool.action, undoBlocked: undoBlocked(ctx, tool.action) } }
+      : tool,
+  );
+}
+
+const blocked = (message: string): TalkActionResult => ({ ok: false, reason: 'blocked', message });
+
+/**
+ * Cambia una acción guardada con una respuesta: `change` hace lo que toque y
+ * devuelve la acción en su estado nuevo (o un rechazo). Se guarda en el
+ * registro de la respuesta, así al reabrir la charla se ve igual.
+ */
+function changeAction(
+  ctx: QueryContext,
+  messageId: string,
+  index: number,
+  change: (action: TalkAction) => TalkAction | TalkActionResult,
+): TalkActionResult {
+  const message = getMessage(ctx, messageId);
+  const tools = message?.toolsUsed ?? null;
+  const action = tools?.[index]?.action;
+  if (!message || !tools || !action) {
+    return { ok: false, reason: 'not_found', message: 'That is no longer in this talk.' };
+  }
+  return ctx.store.transaction(() => {
+    const next = change(action);
+    if ('ok' in next) return next;
+    const clean: TalkAction = { ...next };
+    delete clean.undoBlocked;
+    const updated = tools.map((tool, at) => (at === index ? { ...tool, action: clean } : tool));
+    updateMessageTools(ctx, messageId, updated);
+    return { ok: true, action: clean };
+  });
+}
+
 interface Running {
   readonly turnId: string;
   readonly controller: AbortController;
@@ -111,6 +159,17 @@ export interface TalkService {
   /** De qué hablar en una conversación vacía: solo la biblioteca de este PC. */
   starters(): TalkStarter[] | TalkRefusal;
   startTurn(request: StartTurnRequest): StartTurnResult;
+  /** Deshace lo que hizo Talk (la acción `index` del registro de esa respuesta). */
+  undoAction(messageId: string, index: number): TalkActionResult;
+  /** La persona pulsó una propuesta de estado (aceptada: ya aplicada, con lo que creó). */
+  settleProposal(
+    messageId: string,
+    index: number,
+    settle: {
+      outcome: 'accepted' | 'declined';
+      created?: { eventIds: string[]; iterationId: string | null };
+    },
+  ): TalkActionResult;
   cancel(conversationId: string): boolean;
   /** Talk se apagó o la app se cierra: cancela todo y para el conector. */
   shutdown(): Promise<void>;
@@ -182,6 +241,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         followUps,
         snapshot: history.length === 0 ? playerSnapshot(ctx) : null,
         webSearch: settings.webSearch,
+        actions: settings.actions,
         signal: controller.signal,
         emit: send,
       });
@@ -249,7 +309,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           role: m.role,
           text: m.text,
           at: m.at,
-          toolsUsed: m.toolsUsed,
+          toolsUsed: withUndoState(options.ctx(), m.toolsUsed),
           notesUsed: m.notesUsed,
           endedAs: m.endedAs,
         })),
@@ -338,6 +398,36 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         });
       running.set(conversation.id, { turnId, controller, done });
       return { ok: true, conversationId: conversation.id, turnId };
+    },
+
+    undoAction(messageId, index) {
+      if (!enabled()) return ACTIONS_OFF;
+      const ctx = options.ctx();
+      return changeAction(ctx, messageId, index, (action) => {
+        if (action.kind === 'status') {
+          if (action.state !== 'accepted') return blocked('Only an accepted change can be undone.');
+          const undone = undoAcceptedStatus(ctx, action);
+          return undone.ok ? { ...action, state: 'undone' } : blocked(undone.reason);
+        }
+        const undone = undoAction(ctx, action);
+        return undone.ok ? { ...action, state: 'undone' } : blocked(undone.reason);
+      });
+    },
+
+    settleProposal(messageId, index, settle) {
+      if (!enabled()) return ACTIONS_OFF;
+      const ctx = options.ctx();
+      return changeAction(ctx, messageId, index, (action) => {
+        if (action.kind !== 'status' || action.state !== 'proposed') {
+          return blocked('That proposal is already settled.');
+        }
+        if (settle.outcome === 'declined') return { ...action, state: 'declined' };
+        return {
+          ...action,
+          state: 'accepted',
+          created: settle.created ?? { eventIds: [], iterationId: null },
+        };
+      });
     },
 
     cancel(conversationId) {

@@ -66,7 +66,7 @@ const releaseLabel = (release: CatalogRelease | null, year: number | null): stri
 
 /** Dónde tiene el jugador cada juego del catálogo, por su id de IGDB. */
 type Owned = { where: 'library' | 'plan'; id: string; status: string | null };
-function ownedByIgdb(ctx: QueryContext): Map<number, Owned> {
+export function ownedByIgdb(ctx: QueryContext): Map<number, Owned> {
   const out = new Map<number, Owned>();
   for (const game of getPlannedGames(ctx)) {
     if (game.igdbId !== null) out.set(game.igdbId, { where: 'plan', id: game.id, status: null });
@@ -107,7 +107,7 @@ const hitFields = (hit: CatalogHit, owned: Owned | undefined): Record<string, un
 export const searchCatalog = defineTool({
   name: 'search_catalog',
   description:
-    'Search the public game catalogue (IGDB, the one Afterplay uses to add games) by title, for games the player may NOT have. Use it after search_library when a game is not in Afterplay, to talk about it with real data, and to check the exact title and id of a game you want to recommend. Each result has an external id (`igdb:<n>`, use it with catalog_game, saga and show_games), title, release year, genres, platforms, a short summary and `inAfterplay` (where the player already has it, with its Afterplay id) or null. Titles only: it does not search by genre or mood.',
+    'Search the public game catalogue (IGDB, the one Afterplay uses to add games) by title, for games the player may NOT have. Use it after search_library when a game is not in Afterplay, to talk about it with real data, and whenever you recommend games from outside Afterplay: search each title you have in mind to get its exact title and id. Each result has an external id (`igdb:<n>`, use it with catalog_game, saga and show_games), title, release year, genres, platforms, a short summary and `inAfterplay` (where the player already has it, with its Afterplay id) or null. Titles only: it does not search by genre or mood.',
   input: z
     .object({
       query: z.string().trim().min(1).max(100).describe('A game title, or words from it.'),
@@ -130,16 +130,20 @@ export const searchCatalog = defineTool({
 export const catalogGame = defineTool({
   name: 'catalog_game',
   description:
-    "The catalogue card of one game by its external id (`igdb:<n>`, from search_catalog, saga or coming_up): everything search_catalog gives plus the whole summary, its series, similar games according to the catalogue (each with its external id), release date, developer and publisher, critic and user scores (0-100) and how long people take to beat it in hours (HowLongToBeat, when known). Public data, not the player's: for their own games use get_game. Summaries can hint at story; never pass on more of it than the player asked for.",
+    "The catalogue card of one game by its external id: the exact `igdb:<n>` that search_catalog, saga or coming_up returned (never a title: call search_catalog first if you only have a title). An Afterplay game id also works when that game has a catalogue id. It gives everything search_catalog gives plus the whole summary, its series, similar games according to the catalogue (each with its external id), release date, developer and publisher, critic and user scores (0-100) and how long people take to beat it in hours (HowLongToBeat, when known). Public data, not the player's: for their own games use get_game. Summaries can hint at story; never pass on more of it than the player asked for.",
   input: z.object({ game: id.describe('External id, `igdb:<n>`.') }).strict(),
   writes: 'none',
   strict: false,
   handler: async (ctx, input) => {
-    const igdbId = igdbOf(input.game);
+    // Un id de Afterplay vale si el juego tiene id de catálogo.
+    const fromAfterplay = igdbOf(input.game) === null ? getGameById(ctx, input.game) : null;
+    const igdbId = igdbOf(input.game) ?? fromAfterplay?.igdbId ?? null;
     if (igdbId === null) {
       throw new ToolFailure(
         'not_found',
-        'Use an external id like igdb:1234 (from search_catalog).',
+        fromAfterplay
+          ? `${fromAfterplay.title} has no catalogue id; use get_game for it.`
+          : 'Use the exact external id search_catalog returned (like igdb:1234), not a title: call search_catalog first.',
       );
     }
     const game = await fromCatalog(() => companionCatalog().game(igdbId));

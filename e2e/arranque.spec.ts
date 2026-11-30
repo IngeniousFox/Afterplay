@@ -66,6 +66,7 @@ test.describe('arranque de la app', () => {
       apiModel: 'claude-opus-5-5',
       localModel: 'default',
       webSearch: true,
+      actions: true,
     });
 
     // Y con Talk apagado los canales de conversación lo rechazan todo, sin

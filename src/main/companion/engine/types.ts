@@ -35,6 +35,11 @@ export interface TurnInput {
   readonly snapshot?: TurnContext['snapshot'];
   /** Puede buscar en la web en este turno (el ajuste de Talk al empezarlo). */
   readonly webSearch: boolean;
+  /**
+   * Puede hacer cosas en Afterplay (las manos) en este turno. Sin el campo,
+   * sí (el ajuste viene encendido de serie).
+   */
+  readonly actions?: boolean;
   readonly signal: AbortSignal;
   readonly emit: (event: EngineEvent) => void;
 }

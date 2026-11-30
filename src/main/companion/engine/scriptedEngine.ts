@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   TALK_WEB_FETCH_TOOL,
   TALK_WEB_SEARCH_TOOL,
@@ -6,7 +8,7 @@ import {
   type TalkErrorReason,
 } from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
-import { runCompanionTool } from '../tools/registry';
+import { getCompanionTool, runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
 import {
   TurnCancelled,
@@ -49,6 +51,10 @@ export type ScriptStep =
       readonly fails?: boolean;
     }
   | { readonly wait: number }
+  // Espera a que el test abra la compuerta: un fichero con ese nombre en la
+  // carpeta de compuertas (para que el guion no pueda acabar antes de lo que
+  // el test quiere comprobar).
+  | { readonly gate: string }
   | { readonly hang: true }
   | { readonly error: TalkErrorReason; readonly message?: string };
 
@@ -59,6 +65,12 @@ export interface TalkScript {
   readonly apiKeyPresent?: boolean;
   /** Un guion por turno, en orden; el último se repite. */
   readonly turns: readonly (readonly ScriptStep[])[];
+  /**
+   * Como los motores de verdad: lo escrito antes de una herramienta no es la
+   * respuesta (se quita de lo vivo y no se guarda). Sin esto, el guion guarda
+   * todo su texto (las pruebas del ritmo cuentan con ello).
+   */
+  readonly dropBetweenTools?: boolean;
 }
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -97,6 +109,8 @@ export function createScriptedEngine(
   ctx: () => QueryContext,
   script: () => TalkScript,
   nextTurn: () => number,
+  /** La carpeta de las compuertas de `gate` (la aislada de los e2e). */
+  gateDir: () => string = () => '.',
 ): CompanionEngine {
   return {
     kind,
@@ -109,6 +123,14 @@ export function createScriptedEngine(
       const recorder = new TurnRecorder(input.emit);
       let text = '';
       let webCalls = 0;
+      const brake = { count: 0 };
+      let afterLastTool = '';
+      const drop = current.dropBetweenTools === true;
+      const toolStep = (): void => {
+        if (!drop) return;
+        if (afterLastTool.trim() !== '') input.emit({ type: 'discard' });
+        afterLastTool = '';
+      };
       for (const step of steps) {
         if (input.signal.aborted) throw new TurnCancelled(text.trim());
         if ('text' in step) {
@@ -117,17 +139,25 @@ export function createScriptedEngine(
             await sleep(step.every ?? 25, input.signal);
             if (input.signal.aborted) throw new TurnCancelled(text.trim());
             text += piece;
+            afterLastTool += piece;
             input.emit({ type: 'text', delta: piece });
           }
         } else if ('burst' in step) {
           for (const piece of step.burst.match(/[\s\S]{1,15}/g) ?? []) {
             text += piece;
+            afterLastTool += piece;
             input.emit({ type: 'text', delta: piece });
           }
         } else if ('model' in step) {
           input.emit({ type: 'model', model: step.model });
         } else if ('tool' in step) {
-          const outcome = await runCompanionTool(ctx(), step.tool, step.input ?? {});
+          // Con las manos apagadas esas herramientas no existen: el paso no ocurre.
+          if (getCompanionTool(step.tool)?.hands === true && input.actions === false) continue;
+          toolStep();
+          const outcome = await runCompanionTool(ctx(), step.tool, step.input ?? {}, {
+            actions: input.actions !== false,
+            brake,
+          });
           recorder.record(
             step.tool,
             step.input ?? {},
@@ -138,6 +168,7 @@ export function createScriptedEngine(
           // Como los motores de verdad: con la web apagada no hay herramienta,
           // así que el paso no ocurre.
           if (!input.webSearch) continue;
+          toolStep();
           const callId = `scripted-web-${webCalls++}`;
           const search = 'webSearch' in step;
           const kind = search ? TALK_WEB_SEARCH_TOOL : TALK_WEB_FETCH_TOOL;
@@ -154,6 +185,12 @@ export function createScriptedEngine(
           recorder.finishWeb(kind, callId, step.fails !== true, step.fails ? [] : pages);
         } else if ('wait' in step) {
           await sleep(step.wait, input.signal);
+        } else if ('gate' in step) {
+          const path = join(gateDir(), step.gate.replace(/[^a-z0-9-]/gi, ''));
+          while (!existsSync(path)) {
+            await sleep(50, input.signal);
+            if (input.signal.aborted) throw new TurnCancelled(text.trim());
+          }
         } else if ('hang' in step) {
           await new Promise<void>((resolve) =>
             input.signal.addEventListener('abort', () => resolve()),
@@ -164,7 +201,7 @@ export function createScriptedEngine(
         }
       }
       return {
-        text: text.trim(),
+        text: (drop ? afterLastTool.trim() || text : text).trim(),
         toolsUsed: recorder.toolsUsed,
         notesUsed: recorder.notesUsed,
         usage: null,

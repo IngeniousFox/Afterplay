@@ -19,6 +19,7 @@ describe('ajuste Talk', () => {
       apiModel: 'claude-opus-5-5',
       localModel: 'default',
       webSearch: true,
+      actions: true,
     });
     assert.deepEqual(sanitizeTalkSettings(undefined), TALK_SETTINGS_DEFAULTS);
     assert.deepEqual(sanitizeTalkSettings({}), TALK_SETTINGS_DEFAULTS);
@@ -42,6 +43,7 @@ describe('ajuste Talk', () => {
         apiModel: 'claude-sonnet-5-5',
         localModel: 'claude-fable-5-2',
         webSearch: false,
+        actions: false,
       }),
       {
         enabled: true,
@@ -49,6 +51,7 @@ describe('ajuste Talk', () => {
         apiModel: 'claude-sonnet-5-5',
         localModel: 'claude-fable-5-2',
         webSearch: false,
+        actions: false,
       },
     );
     assert.deepEqual(
@@ -58,6 +61,7 @@ describe('ajuste Talk', () => {
         apiModel: 'gpt',
         localModel: 'opus',
         webSearch: 'no',
+        actions: 'off',
       }),
       TALK_SETTINGS_DEFAULTS,
       'nada distinto de true lo enciende; nada distinto de false apaga la web',

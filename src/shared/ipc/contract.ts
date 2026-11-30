@@ -26,6 +26,7 @@ import {
   type TalkRefusal,
   type TalkSearchResult,
   type TalkSettings,
+  type TalkActionResult,
   type TalkCatalogCard,
   type TalkStarter,
   type TalkStatus,
@@ -398,6 +399,7 @@ export const contract = {
           apiModel: z.enum(TALK_API_MODELS).optional(),
           localModel: z.enum(TALK_LOCAL_MODELS).optional(),
           webSearch: z.boolean().optional(),
+          actions: z.boolean().optional(),
         })
         .strict(),
     ]),
@@ -508,6 +510,32 @@ export const contract = {
   'talk:catalogGame': invoke(
     z.tuple([z.number().int().positive()]),
     type<TalkCatalogCard | null | 'unavailable'>(),
+  ),
+  // Lo que hizo Talk en una respuesta (sus «manos»), por mensaje y posición en
+  // su registro: deshacerlo, o pulsar una propuesta de estado (la persona ya
+  // aplicó el cambio con el mismo flujo que la ficha y manda lo que creó).
+  'talk:undoAction': invoke(
+    z.tuple([z.string().min(1).max(64), z.number().int().min(0).max(500)]),
+    type<TalkActionResult>(),
+  ),
+  'talk:settleProposal': invoke(
+    z.tuple([
+      z.string().min(1).max(64),
+      z.number().int().min(0).max(500),
+      z
+        .object({
+          outcome: z.enum(['accepted', 'declined']),
+          created: z
+            .object({
+              eventIds: z.array(z.string().min(1).max(64)).max(4),
+              iterationId: z.string().min(1).max(64).nullable(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    ]),
+    type<TalkActionResult>(),
   ),
   'talk:event': event(type<TalkEvent>()),
   // El cuaderno visto y editado por la persona (fase 3). Con Talk apagado,

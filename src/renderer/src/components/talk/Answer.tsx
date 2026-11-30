@@ -272,8 +272,11 @@ export const Answer = ({
   onLandedAll,
   onShowPages,
   shownGames = null,
+  actions = null,
   now,
 }: {
+  /** Lo que hizo o propuso en Afterplay (sus «manos»), con su Deshacer. */
+  actions?: React.ReactNode;
   /** Los juegos que puso delante (`show_games`): salen bajo el texto al acabar. */
   shownGames?: React.ReactNode;
   /** El chip de las páginas: la arena trae a la vista las de esta respuesta. */
@@ -509,6 +512,7 @@ export const Answer = ({
         </div>
       )}
       {settled && shownGames && <Grow animate={liveMode}>{shownGames}</Grow>}
+      {settled && actions && <Grow animate={liveMode}>{actions}</Grow>}
       {settled && sources.length > 0 && (
         <Grow animate={liveMode}>
           <PagesChip sources={sources} onShow={onShowPages} />
