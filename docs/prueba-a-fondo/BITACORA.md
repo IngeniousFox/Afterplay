@@ -9,7 +9,7 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | | |
 | --- | --- |
 | Ronda | **R0 · Montaje**, empezada: compilación hecha e imagen de Windows descargada y comprobada |
-| Siguiente paso | Que el dueño cierre sesión de Windows y vuelva a entrar; comprobar entonces que `Get-VM` funciona sin elevar. Después, plan §4.3: fichero de respuestas, kit y máquina. |
+| Siguiente paso | **Al volver el dueño a entrar en Windows:** 1) comprobar que `Get-VM` funciona sin elevar; 2) acabar de probar el ayudante (ver diario) y pasarle el lint; 3) plan §4.3: fichero de respuestas, kit y máquina. |
 | Bloquea el montaje | Que el dueño cierre sesión de Windows y vuelva a entrar: hasta entonces esta sesión no puede usar Hyper-V. |
 | Máquina virtual | No existe |
 | Puntos de control | Ninguno |
@@ -32,7 +32,7 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Máquina virtual | §4.2 | Sin crear | |
 | Instalación desatendida | §4.3 | Sin probar | Es la pieza con más riesgo del montaje. |
 | Kit | §5.6 | Sin hacer | |
-| Ayudante | §5.5 | Sin hacer | |
+| Ayudante | §5.5 | **Escrito, a medio probar, sin guardar en git** (2026-11-30) | `scripts/playtest/helper/ayudante.mjs`, en el árbol de trabajo. Probado en el anfitrión, solo en `127.0.0.1`: rechaza sin testigo (401), `/hola` y `/ejecuta` contestan bien. `/lanza`, `/fichero` y `/mata` **no están probados**: la orden de prueba tenía mal las comillas, no es un fallo visto del ayudante. `/elevado` no se puede probar sin la tarea elevada. Falta pasarle el lint (da errores) antes de guardarlo. |
 | Tarea elevada | §4.5 | Sin hacer | |
 | Conductor | §5.7 | Sin hacer | |
 | Carpetas de juegos del banco | §5.3, §6.3 | Sin hacer | 23 patrones. |
@@ -76,3 +76,5 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Creada la carpeta `D:\AfterplayPlaytest\` (`builds\`, `vm\`, `salida\`).
 - Lanzada la compilación `2.0.0-playtest.1` desde el commit `6ba59bf`: `npm run ludusavi:fetch`, `npm run build` y `electron-builder --win --publish never -c.extraMetadata.version=2.0.0-playtest.1 -c.directories.output=D:/AfterplayPlaytest/builds/2.0.0-playtest.1`. Registro en `D:\AfterplayPlaytest\builds\build-playtest.1.log`. **Resultado: compilada sin errores.** `Afterplay-2.0.0-playtest.1-setup.exe`, 159 294 250 bytes, SHA-256 `966260D58CEDB3442D07E5F2C4D0FF3CEAE1F44398D170FDE8956463575256FF`. Instalador de un clic y por usuario, sin firmar. La app desempaquetada ocupa 600 MB. **No se ha ejecutado**: en el anfitrión abriría la carpeta de datos real del dueño (plan §2.1), así que solo se abre dentro de la máquina.
 - Lanzada la descarga de la imagen de Windows 11 en español desde microsoft.com: `Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes (8,4 GiB, más de los 6 GB que se le dijeron al dueño), a `D:\AfterplayPlaytest\vm\iso\`. SHA-256 que publica Microsoft para «Español 64-bit»: `9828703784880421E6602504DFD99064E4CB739CC9B20ABA22E3934372A14F9A`. **Resultado: descargada entera y comprobada.** El tamaño coincide y el SHA-256 calculado es idéntico al publicado.
+- Empezado el ayudante (estado en la tabla «Qué está montado»).
+- El dueño pide que se le cierre la sesión de Windows para que entre en vigor su pertenencia a Administradores de Hyper-V. Se programa el cierre (sin forzar: si una aplicación tiene algo sin guardar, Windows pregunta). **Con el cierre se acaba esta sesión de trabajo**; lo siguiente está en «Siguiente paso».
