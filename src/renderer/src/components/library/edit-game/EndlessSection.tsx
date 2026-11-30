@@ -5,6 +5,7 @@ import { Dropdown } from '../add-game/Dropdown';
 import { HoursPlayedField } from '../add-game/HoursPlayedField';
 import { fieldLabelClass } from '../add-game/styles';
 import { BLUE } from '../../../lib/colors';
+import { StatusCorrectsNote } from './StatusCorrectsNote';
 import { editStatusOptions } from './types';
 import type { EditGameFormValues, EditStatusKey } from './types';
 
@@ -28,7 +29,7 @@ export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX
       </div>
       <div className="rounded-sm bg-bone/[0.02] px-3 py-2 text-[12px] text-muted-foreground">
         No playthroughs — sessions add up on their own. Log hours you played outside the app and
-        keep its status current here.
+        correct its status here.
       </div>
 
       <div className="flex items-end gap-2.5">
@@ -61,6 +62,7 @@ export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX
           />
         </div>
       </div>
+      <StatusCorrectsNote />
     </div>
   );
 };

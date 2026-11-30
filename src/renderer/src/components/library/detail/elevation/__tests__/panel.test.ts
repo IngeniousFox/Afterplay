@@ -41,7 +41,7 @@ describe('ficha: las cifras del panel', () => {
     assert.equal(by.last!.goes, 'day');
   });
 
-  it('sin gasto no hay por hora; sin catálogo no hay logros; sin sentadas, sin media ni última vez', () => {
+  it('sin gasto no hay gastado ni por hora; sin catálogo no hay logros; sin sentadas, sin media ni última vez', () => {
     const figures = gameFigures({
       now: NOW,
       hours: 2,
@@ -56,6 +56,7 @@ describe('ficha: las cifras del panel', () => {
     const by = Object.fromEntries(figures.map((f) => [f.key, f]));
     // Una cifra sin nada que decir no se dibuja.
     assert.equal(by.achievements, undefined);
+    assert.equal(by.spent, undefined);
     assert.equal(by.perHour, undefined);
     assert.equal(by.average, undefined);
     assert.equal(by.last, undefined);

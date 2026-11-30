@@ -93,6 +93,10 @@ test('saving Edit on an Unplayed game keeps it Unplayed, with no Beaten in Histo
   // El dropdown de Status dice la verdad: Unplayed, no Beaten.
   await expect(dialog.getByRole('button', { name: 'Unplayed', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Beaten', exact: true })).toHaveCount(0);
+  // Bajo el desplegable, qué lo distingue del botón de estado de la ficha.
+  await expect(dialog.locator('[data-status-corrects]')).toHaveText(
+    "This corrects the record. To log a change that just happened, use the status button on the game's page.",
+  );
   // Sin estado no hay fecha de salida que editar.
   await expect(dialog.getByText('Finished / left')).toBeVisible();
   await expect(dialog.getByText('(auto)')).toHaveCount(2);

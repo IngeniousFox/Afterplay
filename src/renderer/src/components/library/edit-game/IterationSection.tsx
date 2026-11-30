@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
+import { StatusCorrectsNote } from './StatusCorrectsNote';
 import { editStatusOptions, iterationFormValues, statusLeavesEndDate } from './types';
 import type { EditGameFormValues } from './types';
 
@@ -202,6 +203,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
           </div>
           <FormHoursPlayed />
         </div>
+        <StatusCorrectsNote />
 
         <PlaythroughPlatformFormatOrigin
           platform={platform}
