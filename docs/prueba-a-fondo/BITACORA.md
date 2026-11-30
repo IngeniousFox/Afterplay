@@ -8,8 +8,8 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 | | |
 | --- | --- |
-| Ronda | **R0 · Montaje**, empezada: compilación hecha, imagen de Windows descargándose |
-| Siguiente paso | Que el dueño cierre sesión de Windows y vuelva a entrar; comprobar entonces que `Get-VM` funciona sin elevar. Comprobar que la imagen terminó de bajar y que su SHA-256 coincide (reanudar con `curl -C -` si no). Después, plan §4.3. |
+| Ronda | **R0 · Montaje**, empezada: compilación hecha e imagen de Windows descargada y comprobada |
+| Siguiente paso | Que el dueño cierre sesión de Windows y vuelva a entrar; comprobar entonces que `Get-VM` funciona sin elevar. Después, plan §4.3: fichero de respuestas, kit y máquina. |
 | Bloquea el montaje | Que el dueño cierre sesión de Windows y vuelva a entrar: hasta entonces esta sesión no puede usar Hyper-V. |
 | Máquina virtual | No existe |
 | Puntos de control | Ninguno |
@@ -28,7 +28,7 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Juego falso | §5.1 | **Hecho y probado en el anfitrión** (2026-11-30) | Fuente en `scripts/playtest/fake-game/FakeGame.cs`. Se compila con `csc /nologo /target:winexe /out:FakeGame.exe FakeGame.cs` (el `csc` de `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319`). Probado: lanzador que abre el juego, cierre solo, partida guardada, registro, y fichero `.alive` tras matarlo (menos de 1 s de margen). |
 | Guion de valores esperados de P3 | §6.4 | **Hecho y ejecutado** (2026-11-30) | `scripts/playtest/p3-oracle/p3oracle.py`. Con `python -X utf8` reproduce las cifras de la tabla C. |
 | Carpeta `D:\AfterplayPlaytest\` | §0.4 | Sin crear | |
-| Imagen de Windows 11 | §4.3 | Sin tener | PA-04. |
+| Imagen de Windows 11 | §4.3 | **Descargada y comprobada** (2026-11-30) | `D:\AfterplayPlaytest\vm\iso\Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes. SHA-256 igual al que publica Microsoft. Varias ediciones, en español, versión 26H2. |
 | Máquina virtual | §4.2 | Sin crear | |
 | Instalación desatendida | §4.3 | Sin probar | Es la pieza con más riesgo del montaje. |
 | Kit | §5.6 | Sin hacer | |
@@ -75,4 +75,4 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - **Hyper-V sigue sin acceso desde esta sesión.** Su usuario ya figura en Administradores de Hyper-V, pero `Get-VM` sigue dando «no dispone del permiso»: la pertenencia al grupo no entra en vigor hasta que cierre sesión de Windows y vuelva a entrar. Es lo único que bloquea crear la máquina.
 - Creada la carpeta `D:\AfterplayPlaytest\` (`builds\`, `vm\`, `salida\`).
 - Lanzada la compilación `2.0.0-playtest.1` desde el commit `6ba59bf`: `npm run ludusavi:fetch`, `npm run build` y `electron-builder --win --publish never -c.extraMetadata.version=2.0.0-playtest.1 -c.directories.output=D:/AfterplayPlaytest/builds/2.0.0-playtest.1`. Registro en `D:\AfterplayPlaytest\builds\build-playtest.1.log`. **Resultado: compilada sin errores.** `Afterplay-2.0.0-playtest.1-setup.exe`, 159 294 250 bytes, SHA-256 `966260D58CEDB3442D07E5F2C4D0FF3CEAE1F44398D170FDE8956463575256FF`. Instalador de un clic y por usuario, sin firmar. La app desempaquetada ocupa 600 MB. **No se ha ejecutado**: en el anfitrión abriría la carpeta de datos real del dueño (plan §2.1), así que solo se abre dentro de la máquina.
-- Lanzada la descarga de la imagen de Windows 11 en español desde microsoft.com: `Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes (8,4 GiB, más de los 6 GB que se le dijeron al dueño), a `D:\AfterplayPlaytest\vm\iso\`. SHA-256 que publica Microsoft para «Español 64-bit»: `9828703784880421E6602504DFD99064E4CB739CC9B20ABA22E3934372A14F9A`. El enlace caduca el 2026-12-01 a las 20:53 UTC; está guardado en `enlace.txt` junto a la imagen y la descarga se puede reanudar con `curl -C -`. **Resultado: pendiente de apuntar.**
+- Lanzada la descarga de la imagen de Windows 11 en español desde microsoft.com: `Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes (8,4 GiB, más de los 6 GB que se le dijeron al dueño), a `D:\AfterplayPlaytest\vm\iso\`. SHA-256 que publica Microsoft para «Español 64-bit»: `9828703784880421E6602504DFD99064E4CB739CC9B20ABA22E3934372A14F9A`. **Resultado: descargada entera y comprobada.** El tamaño coincide y el SHA-256 calculado es idéntico al publicado.
