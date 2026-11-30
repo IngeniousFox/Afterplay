@@ -61,7 +61,12 @@ export function useWrittenText(
       const all = painted >= received;
       const cut = ended && all ? text.length : cutAtWord(text, painted);
       const memory = heat.current;
-      if (cut !== memory.painted) {
+      if (cut < memory.painted) {
+        // Lo recibido se quitó (texto entre herramientas): sin restos calientes.
+        memory.hot = NO_HOT;
+        memory.painted = cut;
+        setView({ cut, hot: NO_HOT });
+      } else if (cut !== memory.painted) {
         memory.hot = growHot(memory.hot, memory.painted, cut, now, memory.next);
         if (memory.hot.at(-1)?.id === memory.next) memory.next++;
         memory.painted = cut;

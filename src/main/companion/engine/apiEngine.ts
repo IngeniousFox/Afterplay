@@ -308,6 +308,13 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       const texts: string[] = [];
       let current = '';
       const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+      // Lo escrito después de la última herramienta (la respuesta). Lo de
+      // antes de una herramienta no llega al jugador: si hay texto final, la
+      // respuesta es ese; si no, lo que haya (`partial`).
+      let afterLastTool: string[] = [];
+      let liveSinceDiscard = false;
+      const toolish = (block: Anthropic.ContentBlock): boolean =>
+        block.type !== 'text' && block.type !== 'thinking' && block.type !== 'redacted_thinking';
 
       for (let step = 0; step < API_MAX_STEPS; step++) {
         if (input.signal.aborted) throw new TurnCancelled(partial());
@@ -332,9 +339,16 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
               signal: input.signal,
               onText: (delta) => {
                 current += delta;
+                liveSinceDiscard = true;
                 input.emit({ type: 'text', delta });
               },
-              onBlock: (block) => recordWebBlock(recorder, block),
+              onBlock: (block) => {
+                recordWebBlock(recorder, block);
+                if (toolish(block) && liveSinceDiscard) {
+                  liveSinceDiscard = false;
+                  input.emit({ type: 'discard' });
+                }
+              },
             },
           );
         } catch (error) {
@@ -358,6 +372,18 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           .join('');
         current = '';
         if (text.trim() !== '') texts.push(text.trim());
+        for (const block of response.content) {
+          if (block.type === 'text') afterLastTool.push(block.text);
+          else if (toolish(block)) afterLastTool = [];
+        }
+        if (response.stop_reason === 'tool_use') {
+          afterLastTool = [];
+          // Un doble sin streaming no avisó con `onBlock`: se avisa ahora.
+          if (liveSinceDiscard) {
+            liveSinceDiscard = false;
+            input.emit({ type: 'discard' });
+          }
+        }
 
         switch (response.stop_reason) {
           case 'refusal':
@@ -408,7 +434,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
           default:
             recorder.keepCitedSources(cited);
             return {
-              text: partial(),
+              text: afterLastTool.join('').trim() || partial(),
               toolsUsed: recorder.toolsUsed,
               notesUsed: recorder.notesUsed,
               usage,

@@ -87,6 +87,10 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
         text: turn.text + event.delta,
         refsBeforeText: turn.refsBeforeText ?? turn.refs.length,
       };
+    case 'discard':
+      // Lo escrito antes de una herramienta no era la respuesta: se quita, y
+      // vuelve la frase de lo que hace mientras trabaja.
+      return { ...turn, text: '', refsBeforeText: null };
     case 'tool':
       return {
         ...turn,

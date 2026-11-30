@@ -462,7 +462,7 @@ describe('motor local: un turno entero', () => {
 
     assert.deepEqual(
       events.map((e) => e.type),
-      ['started', 'text', 'text', 'tool', 'tool', 'note', 'text', 'done'],
+      ['started', 'text', 'text', 'discard', 'tool', 'tool', 'note', 'text', 'done'],
     );
     const end = last();
     assert.deepEqual(end.type === 'done' ? end.usage : null, {
@@ -477,7 +477,7 @@ describe('motor local: un turno entero', () => {
       saved.messages.map((m) => [m.role, m.text]),
       [
         ['user', 'Do I like lantern games?'],
-        ['assistant', 'Let me check.\n\nNoted.'],
+        ['assistant', 'Noted.'],
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [

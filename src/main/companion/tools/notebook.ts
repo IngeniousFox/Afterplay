@@ -191,7 +191,7 @@ export const listCallsTool = defineTool({
 export const recordCallTool = defineTool({
   name: 'record_call',
   description:
-    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Use gameId when the game is in the library (or Plan); otherwise give its title, its external id (externalId, like "igdb:1234" from search_catalog, or "steam:5678"), or both. The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
+    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Always say which game. Use gameId when the game is in the library (or Plan); otherwise give its title, its external id (externalId, like "igdb:1234" from search_catalog, or "steam:5678"), or both. The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
   input: z
     .object({
       gameId: id.optional(),
@@ -208,7 +208,7 @@ export const recordCallTool = defineTool({
           : value.title !== undefined || value.externalId !== undefined,
       {
         message:
-          'Give gameId (a game in Afterplay) or, for a game outside it, its title and/or externalId; not gameId and title together.',
+          'Say which game: gameId (its Afterplay id, from search_library or get_game) or, for a game outside Afterplay, title and/or externalId (from search_catalog). Not gameId and title together.',
       },
     ),
   writes: 'notebook_calls',

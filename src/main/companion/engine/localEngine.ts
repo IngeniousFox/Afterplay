@@ -276,6 +276,8 @@ function runCli(
     let settled = false;
     let buffer = '';
     const partial = (): string => [...texts, current].filter(Boolean).join('\n\n');
+    // Lo escrito después de la última herramienta: la respuesta (ver apiEngine).
+    let afterLastTool: string[] = [];
 
     const child = spawn(cli.command, [...cli.prefixArgs, ...args], {
       cwd,
@@ -348,6 +350,12 @@ function runCli(
           current = '';
           if (text.trim() !== '') texts.push(text.trim());
           for (const block of contentOf(line)) {
+            if (block.type === 'text') afterLastTool.push(String(block.text ?? ''));
+            else if (block.type === 'tool_use') {
+              // Lo de antes de una herramienta no es la respuesta: fuera de lo que se ve.
+              if (afterLastTool.join('').trim() !== '') input.emit({ type: 'discard' });
+              afterLastTool = [];
+            }
             if (block.type === 'tool_use' && typeof block.id === 'string') {
               const name = String(block.name ?? '');
               pending.set(block.id, { name, input: block.input });
@@ -441,7 +449,7 @@ function runCli(
               }
             : null;
           resolve({
-            text: partial(),
+            text: afterLastTool.join('').trim() || partial(),
             toolsUsed: recorder.toolsUsed,
             notesUsed: recorder.notesUsed,
             usage: talkUsage,

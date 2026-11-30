@@ -167,6 +167,8 @@ describe('motor de API: un turno entero', () => {
       'model',
       'text',
       'text',
+      // «Let me look.» iba antes de las herramientas: no es la respuesta.
+      'discard',
       'tool',
       'tool',
       'note',
@@ -220,7 +222,7 @@ describe('motor de API: un turno entero', () => {
       saved.messages.map((m) => [m.role, m.text]),
       [
         ['user', 'Do I like lantern games?'],
-        ['assistant', 'Let me look.\n\nYou played it a lot. I noted that.'],
+        ['assistant', 'You played it a lot. I noted that.'],
       ],
     );
     assert.deepEqual(saved.messages[1]!.toolsUsed, [

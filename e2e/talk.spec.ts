@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
@@ -44,6 +46,13 @@ const go = async (page: Page, hash: string): Promise<void> => {
     globalThis.location.hash = `#${target}`;
   }, hash);
   await page.waitForFunction((target) => globalThis.location.hash === `#${target}`, hash);
+};
+
+/** Abre una compuerta del guion (`{ gate }`): el turno sigue desde ahí. */
+const openGate = (sandbox: LaunchedApp['sandbox'], name: string): void => {
+  const dir = join(sandbox.userDataDir, 'talk-e2e-gates');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), '');
 };
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
@@ -1640,14 +1649,21 @@ test.describe('el escritorio: lo pequeño', () => {
   test('una respuesta que acaba en otra charla deja su punto hasta abrirla', async ({
     talkApp,
   }) => {
-    const slow = [{ text: 'Thinking it through slowly. '.repeat(8), every: 60 }];
-    const { window } = await talkApp(talkOptions({ script: { turns: [slow] } }));
+    // La respuesta espera a que el test abra la compuerta: no puede acabar
+    // antes de que se compruebe que sigue contestando.
+    const slow = [
+      { text: 'Thinking it through slowly. ', every: 20 },
+      { gate: 'finish' },
+      { text: 'And done.', every: 20 },
+    ];
+    const { window, sandbox } = await talkApp(talkOptions({ script: { turns: [slow] } }));
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await say(window, 'Take your time');
     await expect(window.locator('[data-answer] [data-answer-text]')).toContainText('Thinking');
     await newTalk(window);
     const row = rowOf(window, 'Take your time');
     await expect(row.locator('[data-talk-answering]')).toBeVisible();
+    openGate(sandbox, 'finish');
     await expect(row.locator('[data-talk-unread]')).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('[data-talk-answering]')).toHaveCount(0);
     await row.getByRole('link').click();

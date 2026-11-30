@@ -190,6 +190,11 @@ export type TalkEvent = TalkEventBase &
     /** El modelo que contesta, en cuanto se sabe (el motor local lo lee de la línea init). */
     | { type: 'model'; model: string }
     | { type: 'text'; delta: string }
+    /**
+     * Lo escrito hasta ahora fue «entre herramientas» (vino una herramienta
+     * detrás): no es la respuesta y se quita de lo que se ve en vivo.
+     */
+    | { type: 'discard' }
     /** `games` y `outside`: como en `TalkToolRecord`; ausentes si no hay. */
     | {
         type: 'tool';
