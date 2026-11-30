@@ -935,7 +935,7 @@ const AddGameModalBody = ({
                       checked={endless}
                       onToggle={() => handleEndlessToggle(!endless)}
                       title="Endless game"
-                      description={`No ending (Minecraft, Factorio…). Hides "Complete", never counts as backlog.`}
+                      description={`No ending (Minecraft, Factorio…). Hides "Mark as Beaten", never counts as backlog.`}
                       accent="green"
                       icon={InfinityIcon}
                     />

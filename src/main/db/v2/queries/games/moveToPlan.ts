@@ -18,7 +18,7 @@ import { writePlanEntry } from './planEntry';
 // Plan acabara llamándose "Playthrough 3" sin haberse jugado nunca. Y un id
 // aleatorio con lápida no se puede resucitar (`store.create` → `exists`).
 
-const CANNOT_MOVE = 'This game has play records or is already in Plan to Play.';
+const CANNOT_MOVE = 'This game has play records or is already on your Plan.';
 
 /**
  * Devuelve el juego al Plan y lo devuelve como `GameRow` (`planned: true`).

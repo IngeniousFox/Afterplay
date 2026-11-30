@@ -595,7 +595,7 @@ test.describe('PWA', () => {
   test('plan', async ({ page }) => {
     await mockApi(page);
     await page.goto('/plan');
-    await page.getByText('Next up').waitFor();
+    await page.getByText('Up next').waitFor();
     await shot(page, '07-plan');
     await shot(page, '07-plan-full', true);
     await page.getByRole('button', { name: 'Reorder' }).click();
@@ -612,11 +612,11 @@ test.describe('PWA', () => {
   test('add game', async ({ page }) => {
     await mockApi(page);
     await page.goto('/plan');
-    await page.getByRole('button', { name: 'Add a game to your plan' }).first().click();
+    await page.getByRole('button', { name: 'Add a game to your Plan' }).first().click();
     await page.getByRole('searchbox', { name: 'Search for a game' }).fill('dark');
     await page.getByText('Darkling Grove').waitFor();
-    await page.getByRole('button', { name: 'Add Darkwater Depths to your plan' }).click();
-    await page.getByText('Added to your plan').waitFor();
+    await page.getByRole('button', { name: 'Add Darkwater Depths to your Plan' }).click();
+    await page.getByText('Added to your Plan').waitFor();
     await shot(page, '10-add-game');
   });
 

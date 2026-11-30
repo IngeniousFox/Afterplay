@@ -47,7 +47,7 @@ export const moveToPlan = async (gameId: number): Promise<GameRow<number>> => {
         and(eq(gamesTable.id, gameId), eq(gamesTable.planned, false), canMoveToPlanWhere(gameId)),
       )
       .returning(gameColumns);
-    if (!game) throw new Error('This game has play records or is already in Plan to Play.');
+    if (!game) throw new Error('This game has play records or is already on your Plan.');
 
     const [iteration] = await tx
       .select({ id: iterationsTable.id })

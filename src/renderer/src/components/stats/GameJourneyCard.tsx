@@ -82,7 +82,7 @@ export const GameJourneyCard = ({
   const chips: string[] = [];
   if (firstStarted) {
     const wait = daysBetween(addedAt, firstStarted.occurredAt);
-    if (wait >= 1) chips.push(`Waited ${humanizeSpan(wait)} in the backlog`);
+    if (wait >= 1) chips.push(`Waited ${humanizeSpan(wait)} before you started`);
     // Playthroughs del pasado ("I played this before"): el started es
     // anterior a la propia alta en la app — no hay espera que contar.
     else if (wait < 0) chips.push('Played before it joined Afterplay');

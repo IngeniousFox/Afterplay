@@ -64,7 +64,7 @@ export const UpcomingPlanCount = (): React.JSX.Element => {
   const count = countUpcomingInPlan(feed, ownership, localTodayUtc(now));
   return (
     <span className="text-small text-dust tabular-nums">
-      {count > 0 ? `${count} upcoming on your plan` : 'Nothing followed yet'}
+      {count > 0 ? `${count} upcoming on your Plan` : 'Nothing followed yet'}
     </span>
   );
 };

@@ -133,10 +133,8 @@ const PlanBanner = ({ addedAt }: { addedAt: number }): React.JSX.Element => (
       <Bookmark size={19} aria-hidden="true" />
     </span>
     <div className="min-w-0">
-      <div className="text-body font-semibold text-st-backlog">Plan to play</div>
-      <div className="text-small text-dust">
-        On your plan since {relativeDay(addedAt).toLowerCase()}.
-      </div>
+      <div className="text-body font-semibold text-st-backlog">On your Plan</div>
+      <div className="text-small text-dust">Added {relativeDay(addedAt).toLowerCase()}.</div>
     </div>
   </DetailCard>
 );

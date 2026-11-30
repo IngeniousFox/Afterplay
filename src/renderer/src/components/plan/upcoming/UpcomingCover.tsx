@@ -88,9 +88,9 @@ const CoverBadges = ({
   saga: boolean;
 }): React.JSX.Element | null => {
   if (ownership === 'plan')
-    return <Badge className="border-phosphor bg-phosphor text-ink">In Plan</Badge>;
+    return <Badge className="border-phosphor bg-phosphor text-ink">In your Plan</Badge>;
   if (ownership === 'library')
-    return <Badge className="border-bone bg-bone text-ink">In library</Badge>;
+    return <Badge className="border-bone bg-bone text-ink">In your library</Badge>;
   if (saga) return <Badge className="border-phosphor text-phosphor">Your saga</Badge>;
   if (forYou) return <Badge className="border-phosphor text-phosphor">For you</Badge>;
   return null;

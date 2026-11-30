@@ -69,7 +69,7 @@ export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.El
       }
       howCalculated={{
         formula:
-          'Games with two playthroughs or more, most playthroughs first (then most hours). Each playthrough is listed by the year it started, with its hours. Years between runs need both starts known to the month or better.',
+          'Games with two playthroughs or more, most playthroughs first (then most hours). Each playthrough is listed by the year it started, with its hours. Years between playthroughs need both starts known to the month or better.',
         sample: `${r.sample.n} games with more than one playthrough.`,
         exclusions: ['Starts with no known date show as undated'],
       }}
@@ -79,7 +79,7 @@ export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.El
           gameId: game.gameId,
           title: game.title,
           coverUrl: model.games.get(game.gameId)?.coverUrl ?? null,
-          value: plural(game.runs.length, 'run'),
+          value: plural(game.runs.length, 'playthrough'),
           detail: game.runs
             .map((run) => `${run.year ?? 'undated'}: ${hoursLabel(run.hours)}`)
             .join(' · '),
@@ -104,7 +104,7 @@ export const C6Replays = ({ model }: { model: HowYouFinishModel }): React.JSX.El
                   <CoverNote
                     title={game.title}
                     coverUrl={model.games.get(game.gameId)?.coverUrl ?? null}
-                    detail={`${plural(game.runs.length, 'run')} · ${hoursLabel(game.hours)}`}
+                    detail={`${plural(game.runs.length, 'playthrough')} · ${hoursLabel(game.hours)}`}
                     note={yearsOf(game)}
                   />
                 </li>

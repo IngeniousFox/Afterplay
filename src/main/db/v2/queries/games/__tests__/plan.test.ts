@@ -440,7 +440,7 @@ describe('moveToPlan', () => {
       () => moveToPlan(fx.ctx, gameId),
       (error) =>
         isGameWriteError(error, 'cannot_move_to_plan') &&
-        error.message === 'This game has play records or is already in Plan to Play.',
+        error.message === 'This game has play records or is already on your Plan.',
     );
     assert.equal(count(fx.local, 'plan_entries', 'syncDirty = 1'), 0);
     assert.throws(

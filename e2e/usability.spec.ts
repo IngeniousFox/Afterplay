@@ -68,7 +68,7 @@ test.describe('A. Direct fixes', () => {
         second.getByRole('button', { name: 'Move Usability Second Pick up' }),
       );
 
-      await window.getByRole('button', { name: /On the horizon/ }).click();
+      await window.getByRole('button', { name: /Not out yet/ }).click();
       const radar = window.getByRole('button', { name: 'Not interested', exact: true });
       await expectShown(window, radar);
     } finally {
@@ -197,7 +197,7 @@ test.describe('B. One door for adding a game', () => {
       await answerRadar(app);
       await answerCatalog(app);
       await goTo(window, '/plan');
-      await window.getByRole('button', { name: /On the horizon/ }).click();
+      await window.getByRole('button', { name: /Not out yet/ }).click();
       await window.getByRole('button', { name: RADAR_TITLE, exact: true }).click();
       const dialog = window.getByRole('dialog');
       await expectDestination(window, 'I want to play it');

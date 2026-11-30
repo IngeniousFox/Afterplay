@@ -23,7 +23,7 @@ const ALL_TIME_KEYS: StatusKey[] = ['unplayed', 'playing', 'beaten', 'on_hold', 
 
 const YEAR_ENTRIES: { type: StateEvent['type']; label: string }[] = [
   { type: 'started', label: 'Started' },
-  { type: 'completed', label: 'Completed' },
+  { type: 'completed', label: 'Beaten' },
   { type: 'dropped', label: 'Dropped' },
   { type: 'on_hold', label: 'Put on Hold' },
 ];
@@ -106,7 +106,7 @@ export const StatusBreakdown = (props: StatusBreakdownProps): React.JSX.Element 
               <TooltipContent>
                 {props.mode === 'all-time'
                   ? "Snapshot of every game's current status right now: one game, one bar, always."
-                  : `How many times each status was reached in ${props.year}. A game replayed and completed twice that year counts twice: these are transitions, not how many games are in that status now.`}
+                  : `How many times each status was reached in ${props.year}. A game replayed and beaten twice that year counts twice: these are transitions, not how many games are in that status now.`}
               </TooltipContent>
             </Tooltip>
           </span>
@@ -208,7 +208,7 @@ export const StatusBreakdown = (props: StatusBreakdownProps): React.JSX.Element 
       {total > 0 && (
         <p className="mt-auto pt-3 text-small text-dust">
           {props.mode === 'all-time'
-            ? 'Pick a year and this counts transitions instead: started, completed, dropped, put on hold.'
+            ? 'Pick a year and this counts transitions instead: started, beaten, dropped, put on hold.'
             : `Transitions reached in ${props.year}, not games: a game finished twice that year counts twice.`}
         </p>
       )}

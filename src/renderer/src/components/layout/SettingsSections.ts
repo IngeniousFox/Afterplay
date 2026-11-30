@@ -75,12 +75,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: 'sync',
     label: 'Sync',
-    blurb: 'Keep your library, sessions and plan the same on every device.',
+    blurb: 'Keep your library, sessions and Plan the same on every device.',
     icon: RefreshCw,
   },
   {
     id: 'achievements',
-    label: 'Achievements',
+    label: 'Achievements & stories',
     blurb: 'Your trophies, and the stories Afterplay writes about your playing.',
     icon: Trophy,
   },

@@ -60,7 +60,7 @@ export const MemoriesSection = (): React.JSX.Element => {
 
   return (
     <SettingsCard
-      title="Your story"
+      title="Journey stories"
       description="Each month and year of your playing, told back to you in a few lines, written when the period closes and kept in your Journey."
       extra={
         <>

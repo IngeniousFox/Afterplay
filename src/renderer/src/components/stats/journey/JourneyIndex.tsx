@@ -236,7 +236,7 @@ export const JourneyIndex = ({
         {eras.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="h-1 w-5 rounded-full bg-st-beaten" />
-            Long runs, start to finish
+            Long playthroughs, start to finish
           </span>
         )}
       </div>

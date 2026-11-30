@@ -35,7 +35,7 @@ type StatusCardProps = {
 
 const STATUS_ITEM_LABEL: Record<PastStatusKey, string> = {
   playing: 'Mark as Playing',
-  beaten: 'Mark as Completed',
+  beaten: 'Mark as Beaten',
   dropped: 'Drop',
   on_hold: 'Put on Hold',
   resting: 'Rest',

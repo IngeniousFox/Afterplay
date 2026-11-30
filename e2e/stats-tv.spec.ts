@@ -69,7 +69,7 @@ const readBacklogDebtCard = (page: Page): Promise<BacklogDebtSnapshot | null> =>
     return {
       hours: card.querySelector('[data-debt-hours]')?.textContent?.trim() ?? null,
       neverTouched: readSplit('Never touched'),
-      planToPlay: readSplit('Plan to play'),
+      planToPlay: readSplit('On your Plan'),
     };
   });
 

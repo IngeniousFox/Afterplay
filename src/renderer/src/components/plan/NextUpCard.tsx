@@ -54,7 +54,7 @@ export const NextUpCard = ({
 
   return (
     <article
-      aria-label="Next up"
+      aria-label="Up next, first in line"
       className="relative isolate overflow-hidden rounded-md border border-line bg-panel"
     >
       {/* El arte a la derecha, fundido hacia el panel para que el texto se
@@ -103,8 +103,8 @@ export const NextUpCard = ({
 
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-baseline gap-x-2 text-small">
-            <span className="font-semibold text-phosphor">Next up</span>
-            <span className="text-dust">first in your queue</span>
+            <span className="font-semibold text-phosphor">Up next</span>
+            <span className="text-dust">first in line</span>
           </p>
           {/* Parpadeo de encendido una vez por título: la tarjeta cambia de
               juego cuando reordenas, y es ahí cuando se vuelve a encender. */}

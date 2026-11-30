@@ -101,7 +101,7 @@ export const RadarRow = ({ game, onAdd, onDismiss }: RadarRowProps): React.JSX.E
 
       {/* Siempre a la vista y con su nombre: callado en reposo, claro al
           señalarlo. Descartar es tan respuesta a la noticia como añadirla. */}
-      <Tip label="Hide this one from the radar">
+      <Tip label="Stop showing this one here">
         <button
           type="button"
           onClick={(event) => {

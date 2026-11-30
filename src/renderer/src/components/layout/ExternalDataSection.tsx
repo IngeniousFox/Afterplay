@@ -192,7 +192,7 @@ export const ExternalDataSection = (): React.JSX.Element => {
   return (
     <SettingsCard
       title="External data"
-      description="Ratings, summaries, full release dates, Steam tags and Steam reviews for every game, from IGDB and Steam in one pass. Your plan has its own refresh button for just the games you're deciding between."
+      description="Ratings, summaries, full release dates, Steam tags and Steam reviews for every game, from IGDB and Steam in one pass. Your Plan has its own refresh button for just the games you're deciding between."
       action={
         <button
           type="button"

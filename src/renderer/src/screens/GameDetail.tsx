@@ -210,10 +210,10 @@ const GameDetailView = ({
     void moveToPlan
       .mutateAsync(game.id)
       .then(() => {
-        toast.success('Moved to Plan to Play');
+        toast.success('Moved to your Plan');
         onMovedToPlan();
       })
-      .catch(() => toast.error("Couldn't move this game to Plan to Play."));
+      .catch(() => toast.error("Couldn't move this game to your Plan."));
   };
 
   const history = (

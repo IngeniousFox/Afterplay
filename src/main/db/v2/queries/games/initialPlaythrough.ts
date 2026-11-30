@@ -36,7 +36,7 @@ export function assertInitialStatus(
   if (status === 'plan_to_play') {
     throw new GameWriteError(
       'invalid_input',
-      'plan_to_play is not a playthrough state: add the game to Plan to Play instead.',
+      'plan_to_play is not a playthrough state: add the game to the Plan instead.',
     );
   }
   return status;
