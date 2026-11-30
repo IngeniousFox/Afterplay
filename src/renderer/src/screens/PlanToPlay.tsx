@@ -1,4 +1,4 @@
-import { Bookmark, CalendarClock, Gamepad2, ListOrdered, Pin, Plus, RefreshCw } from 'lucide-react';
+import { Bookmark, CalendarClock, Gamepad2, ListOrdered, Pin, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -141,7 +141,7 @@ const scheduleIdle = (run: () => void): (() => void) => {
 // que el radar encontró) quedan a un clic de la entrada, no enterradas bajo
 // doscientas filas.
 //
-// Lo que NO cambia (§1.1): la búsqueda, el alta («Plan a game»: la de siempre con «I want to play it» marcado), la
+// Lo que NO cambia (§1.1): la búsqueda, el alta (la de la barra, que aquí abre con «I want to play it» marcado), la
 // ficha del planeado y toda la fontanería. La divergencia es de PRESENTACIÓN.
 export const PlanToPlay = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -155,7 +155,9 @@ export const PlanToPlay = (): React.JSX.Element => {
   const forYou = usePlanForYou();
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>(PLAN_SCROLL_KEY);
   const [queueLimit, setQueueLimit] = useState(initialQueueRows);
-  // «Plan a game» abre EL alta del armazón, con «I want to play it» marcado.
+  // «Plan a game» del estado vacío: EL alta del armazón, con «I want to play
+  // it» marcado. Con algo en el Plan no hay botón propio: el «Add game» de la
+  // barra ya abre así en estas pantallas.
   const { openAddGame } = useShell();
   const planAGame = (): void => openAddGame({ mode: 'plan' });
   // La paleta de Ctrl K («Open in Plan») puede llegar con una lente pedida en
@@ -365,6 +367,9 @@ export const PlanToPlay = (): React.JSX.Element => {
               options={PLAN_TABS}
               onChange={selectTab}
             />
+            {/* Sin botón de alta propio: el «Add game» de la barra ya abre el
+                alta con «I want to play it» marcado en las pantallas del Plan.
+                Solo el estado vacío lleva su «Plan a game». */}
             {tab === 'queue' && (
               <>
                 {/* Puerta 1 de las dos del refresco (§5.1): la del día a día, solo
@@ -408,14 +413,6 @@ export const PlanToPlay = (): React.JSX.Element => {
                     </button>
                   </Tip>
                 )}
-                <button
-                  type="button"
-                  onClick={planAGame}
-                  className={cn(primaryButtonClass, buttonSize.md)}
-                >
-                  <Plus aria-hidden size={16} />
-                  Plan a game
-                </button>
               </>
             )}
           </div>

@@ -162,9 +162,12 @@ test('Usability: captures', async () => {
         await shot('b-add-chosen-plan', 1_000);
         await window.keyboard.press('Escape');
 
-        // From the Plan: "Plan a game" opens the same dialog on "I want to play it".
+        // On the Plan the header has no add button of its own (e-plan-header), and
+        // the top bar's "Add game" opens on "I want to play it".
         await go(window, '/plan');
-        await window.getByRole('button', { name: 'Plan a game' }).click();
+        await window.getByRole('button', { name: 'Refresh data' }).waitFor();
+        await shot('e-plan-header');
+        await window.getByRole('button', { name: 'Add game' }).first().click();
         await dialog.getByRole('radiogroup', { name: 'Where does it go?' }).waitFor();
         await shot('b-add-from-plan');
         await window.keyboard.press('Escape');
