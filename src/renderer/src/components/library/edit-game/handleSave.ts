@@ -19,7 +19,7 @@ import {
 import { activeOrLastIteration } from '../../../lib/iterations';
 import { parseIsoDate } from '../add-game/precisionDate';
 import { DEFAULT_FORM_VALUES, parseOptionalNumber } from '../add-game/types';
-import { edgeEventPickerValue } from './types';
+import { edgeEventPickerValue, statusToWrite } from './types';
 import type { EditGameFormValues } from './types';
 import type { IterationId } from '../../../../../shared/entityIds';
 
@@ -89,13 +89,15 @@ export const saveEndlessIteration = async (
     });
     // Tras una conversión el historial acaba de limpiarse entero (el
     // currentState del prop es una foto vieja) — el estado elegido se
-    // escribe SIEMPRE; sin conversión, solo si cambió de verdad.
+    // escribe SIEMPRE; sin conversión, solo si cambió de verdad. Y nunca uno
+    // que el usuario no eligió: 'unplayed' (sin estado) no escribe nada.
     const previousStatus =
       !converting && container.currentState ? STATE_TO_STATUS_KEY[container.currentState] : null;
-    if (converting || values.status !== previousStatus) {
+    const status = statusToWrite(values.status, previousStatus, converting);
+    if (status) {
       await addStateEvent.mutateAsync({
         iterationId: container.id,
-        type: STATUS_TO_STATE_TYPE[values.status],
+        type: STATUS_TO_STATE_TYPE[status],
         occurredAt: new Date(),
         datePrecision: 'datetime',
         note: null,
@@ -110,13 +112,16 @@ export const saveEndlessIteration = async (
       format: values.format,
       manualTotalPlayed: manualHours,
     });
-    await addStateEvent.mutateAsync({
-      iterationId: iteration.id,
-      type: STATUS_TO_STATE_TYPE[values.status],
-      occurredAt: new Date(),
-      datePrecision: 'datetime',
-      note: null,
-    });
+    const status = statusToWrite(values.status, null, true);
+    if (status) {
+      await addStateEvent.mutateAsync({
+        iterationId: iteration.id,
+        type: STATUS_TO_STATE_TYPE[status],
+        occurredAt: new Date(),
+        datePrecision: 'datetime',
+        note: null,
+      });
+    }
   }
 };
 
@@ -213,9 +218,14 @@ export const saveExistingIteration = async (
   // On Hold → Playing: On Hold no es un desenlace, es una pausa REAL del
   // mismo playthrough, así que volver a Playing es retomarlo (mismo gesto
   // que el menú Status), no borrar la pausa.
-  if (values.status !== previousStatus) {
-    const newType = STATUS_TO_STATE_TYPE[values.status];
-    const leavesEndDate = END_EVENT_STATUS_KEYS.includes(values.status);
+  //
+  // Un playthrough SIN estado se carga como 'unplayed' y statusToWrite lo
+  // deja en null: guardar sin elegir un estado no escribe ninguno (antes caía
+  // al último else y apuntaba un Beaten de hoy que nadie había elegido).
+  const status = statusToWrite(values.status, previousStatus);
+  if (status) {
+    const newType = STATUS_TO_STATE_TYPE[status];
+    const leavesEndDate = END_EVENT_STATUS_KEYS.includes(status);
     const resumeNow = {
       iterationId,
       type: 'started' as const,

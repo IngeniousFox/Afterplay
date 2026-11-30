@@ -1,10 +1,66 @@
 import type { IterationDetail, IterationEdgeEvent } from '../../../../../shared/types';
-import { STATE_TO_STATUS_KEY } from '../../../lib/gameStatus';
-import type { PastStatusKey } from '../../../lib/gameStatus';
+import {
+  END_EVENT_STATUS_KEYS,
+  ENDLESS_STATUS_OPTIONS,
+  NORMAL_STATUS_OPTIONS,
+  STATE_TO_STATUS_KEY,
+} from '../../../lib/gameStatus';
+import type { PastStatusKey, StatusKey } from '../../../lib/gameStatus';
 import type { PrecisionDateValue } from '../add-game/DateWithPrecisionPicker';
 import { toPickerValue } from '../add-game/precisionDate';
 import type { ManualPlaythroughEntry } from '../add-game/types';
 import type { IterationId } from '../../../../../shared/entityIds';
+
+// El estado tal y como lo lleva el formulario de Edit: los estados que se
+// pueden escribir MÁS 'unplayed', que no es una elección sino la verdad de un
+// playthrough sin ningún evento de estado (un juego añadido sin jugar). Antes
+// el formulario no tenía forma de decir "sin estado", caía a 'beaten' (o a
+// 'resting' en un endless) y CUALQUIER guardado — cambiar solo la ruta, por
+// ejemplo — escribía ese Beaten en el log sin que nadie lo hubiera elegido.
+export type EditStatusKey = PastStatusKey | 'unplayed';
+
+// 'unplayed' solo se ofrece mientras el playthrough NO tiene estado: no es una
+// forma de borrar uno que ya existe (eso se hace en el History de la ficha).
+export const editStatusOptions = (endless: boolean, hasStatus: boolean): EditStatusKey[] => {
+  const options = endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
+  return hasStatus ? options : ['unplayed', ...options];
+};
+
+// Al marcar/desmarcar "Endless" el estado del formulario puede quedar
+// apuntando a una opción que el dropdown del OTRO tipo de juego ni ofrece (en
+// los dos sentidos). Si sigue siendo una opción válida se conserva; si no,
+// cae al MISMO default de siempre ('resting' para un endless, 'beaten' para un
+// juego normal), salvo que el playthrough no tenga estado: entonces vuelve a
+// 'unplayed', que no escribe nada al guardar — marcar la casilla no es elegir
+// un estado.
+export const statusAfterEndlessToggle = (
+  current: EditStatusKey,
+  nextEndless: boolean,
+  hasStatus: boolean,
+): EditStatusKey => {
+  if (editStatusOptions(nextEndless, hasStatus).includes(current)) return current;
+  if (!hasStatus) return 'unplayed';
+  return nextEndless ? 'resting' : 'beaten';
+};
+
+// Si el estado elegido deja fecha de salida ("Finished / left"). 'unplayed'
+// nunca la deja.
+export const statusLeavesEndDate = (status: EditStatusKey): boolean =>
+  status !== 'unplayed' && END_EVENT_STATUS_KEYS.includes(status);
+
+// La decisión de si un guardado de Edit escribe estado, y cuál: solo si el
+// usuario eligió uno de verdad y es distinto del que ya había (`force`: la
+// conversión a endless, que acaba de vaciar el historial y por eso escribe
+// aunque coincida). 'unplayed' no se escribe nunca: no hay evento que lo
+// represente, y solo puede estar en el formulario si no había estado.
+export const statusToWrite = (
+  formStatus: EditStatusKey,
+  previousStatus: StatusKey | null,
+  force = false,
+): PastStatusKey | null => {
+  if (formStatus === 'unplayed') return null;
+  return force || formStatus !== previousStatus ? formStatus : null;
+};
 
 // Formulario único para juego + la iteración que se esté viendo/creando en
 // el momento de guardar (SPEC 4.5: "nuevo manual" vs "editar existente" son
@@ -32,7 +88,7 @@ export type EditGameFormValues = {
   started: PrecisionDateValue | null;
   finished: PrecisionDateValue | null;
   extraContent: boolean;
-  status: PastStatusKey;
+  status: EditStatusKey;
   platform: string;
   format: 'digital' | 'physical';
   origin: string;
@@ -72,15 +128,7 @@ export type IterationFormValues = Pick<
 // 'resting'/'beaten' según el tipo de juego —, y con dos copias cualquier
 // campo nuevo (o cualquier cambio de la regla de startedBySession) carga el
 // formulario distinto según por dónde hayas llegado a él.
-//
-// `endless` es el del FORMULARIO (el checkbox), no el del juego en la DB:
-// decide el fallback de estado cuando la iteración no tiene ninguno, y ese
-// fallback tiene que casar con el dropdown que el usuario tiene DELANTE —
-// que sigue al checkbox, no a la fila de games.
-export const iterationFormValues = (
-  iteration: IterationDetail | null,
-  endless: boolean,
-): IterationFormValues => ({
+export const iterationFormValues = (iteration: IterationDetail | null): IterationFormValues => ({
   label: iteration?.label ?? '',
   // Modelo v2 — las fechas de borde SON eventos del log. Solo entran al
   // formulario (editables) cuando su dueño es un evento: un inicio que viene
@@ -90,14 +138,13 @@ export const iterationFormValues = (
     iteration && !iteration.startedBySession ? edgeEventPickerValue(iteration.startEvent) : null,
   finished: iteration ? edgeEventPickerValue(iteration.endEvent) : null,
   extraContent: iteration?.extraContent ?? false,
-  // El fallback depende del tipo de juego: un endless sin estado arranca en
-  // 'resting' (su dropdown ni ofrece 'beaten'). El cast es seguro:
-  // currentState sale de latestRealStateEvent, que ignora 'plan_to_play'.
+  // Sin estado = 'unplayed', en un juego normal y en un endless: el
+  // formulario dice la verdad, y guardar sin tocar el dropdown no escribe
+  // nada (statusToWrite). El cast es seguro: currentState sale de
+  // latestRealStateEvent, que ignora 'plan_to_play'.
   status: iteration?.currentState
     ? (STATE_TO_STATUS_KEY[iteration.currentState] as PastStatusKey)
-    : endless
-      ? 'resting'
-      : 'beaten',
+    : 'unplayed',
   platform: iteration?.playedPlatform ?? 'Steam',
   format: iteration?.format ?? 'digital',
   origin: iteration?.origin ?? 'Purchased',
