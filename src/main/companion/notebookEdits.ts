@@ -1,5 +1,6 @@
 import {
   NOTE_TEXT_MAX,
+  type CallResolution,
   type NotebookCall,
   type NotebookNote,
   type NotebookSection,
@@ -77,20 +78,33 @@ export const userConfirmNote = (ctx: QueryContext, id: string): NotebookNote | n
 export const userRemoveNote = (ctx: QueryContext, id: string): boolean => removeNote(ctx, id);
 
 /**
- * La persona da por bueno o por malo un pronóstico abierto (el agua del
- * cielo): `by: 'user'`, sin frase (la interfaz dice «You said so on…»). La
- * regla de lo jugado no toca lo que no decidió ella. Uno ya resuelto, o que no
- * existe, no cambia: null.
+ * La persona tiene la última palabra sobre un pronóstico (el agua del cielo).
+ * `right`/`wrong`: lo da por bueno o por malo, esté abierto o lo haya resuelto
+ * quien sea (ella, el modelo o la regla de lo jugado); queda `by: 'user'`, sin
+ * frase (la interfaz dice «You said so on…»), y ni la regla ni el modelo lo
+ * vuelven a tocar. Repetir su propio veredicto no escribe nada.
+ * `open`: retira un veredicto suyo y el pronóstico vuelve a ser uno abierto
+ * cualquiera (la regla puede resolverlo otra vez). Solo el suyo: lo que
+ * decidió otro se cambia, no se retira.
+ * Uno que no existe, o un `open` que no toca: null.
  */
 export function userResolveCall(
   ctx: QueryContext,
   id: string,
-  resolution: 'right' | 'wrong',
+  resolution: CallResolution,
 ): NotebookCall | null {
   const call = getCall(ctx, id);
-  if (!call || call.resolution !== 'open') return null;
+  if (!call) return null;
+  if (resolution === 'open') {
+    if (call.resolution === 'open' || call.resolvedBy !== 'user') return null;
+  } else if (call.resolution === resolution && call.resolvedBy === 'user') {
+    return call;
+  }
   const result = resolveCall(ctx, id, { resolution, by: 'user', text: null });
-  return result.ok ? { ...result.call, notPlayedSince: false } : null;
+  if (!result.ok) return null;
+  return resolution === 'open'
+    ? { ...result.call, notPlayedSince: notPlayedSince(ctx, result.call, ctx.now()) }
+    : result.call;
 }
 
 /** El pronóstico más reciente sobre un juego de la biblioteca, si hay alguno. */

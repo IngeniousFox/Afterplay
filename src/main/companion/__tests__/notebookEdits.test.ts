@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { addNote, recordCall, resolveCall } from '../../db/v2/queries/companion';
+import { addNote, getCall, recordCall, resolveCall } from '../../db/v2/queries/companion';
 import {
   openQueryDb,
   seedGame,
+  seedPlaythrough,
+  seedSession,
+  seedStateEvent,
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import {
@@ -20,6 +23,7 @@ import { applyCallChecks } from '../callChecks';
 // Lo que la persona hace a mano en el cuaderno: su origen es «tú» y una
 // reescritura guarda lo que decía. Datos inventados.
 
+const DAY = 24 * 60 * 60 * 1000;
 let fx: QueryFixture;
 beforeEach(() => {
   fx = openQueryDb();
@@ -99,14 +103,118 @@ describe('el cuaderno a mano', () => {
     assert.equal(right?.resolutionText, null);
     assert.equal(right?.resolvedAt?.getTime(), fx.ctx.now().getTime());
     assert.equal(userResolveCall(fx.ctx, other.call.id, 'wrong')?.resolution, 'wrong');
-    // Ya resuelto, o que no existe: no cambia.
-    assert.equal(userResolveCall(fx.ctx, open.call.id, 'wrong'), null);
+    // Que no existe: null.
     assert.equal(userResolveCall(fx.ctx, 'missing', 'right'), null);
+    assert.equal(userResolveCall(fx.ctx, 'missing', 'open'), null);
     // La regla de lo jugado deja en paz lo que decidió la persona.
     applyCallChecks(fx.ctx);
     const view = notebookView(fx.ctx);
     assert.equal(view.calls.find((call) => call.id === open.call.id)?.resolution, 'right');
     assert.equal(view.calls.find((call) => call.id === open.call.id)?.resolvedBy, 'user');
     assert.deepEqual(view.counts, { right: 1, wrong: 1, open: 0, notPlayedSince: 0 });
+  });
+
+  it('la persona cambia su veredicto: de bueno a malo, con la fecha nueva', () => {
+    const made = recordCall(fx.ctx, {
+      title: 'Invented Kiln',
+      stance: 'will_like',
+      statement: 'You will like it.',
+    });
+    assert.ok(made.ok);
+    userResolveCall(fx.ctx, made.call.id, 'right');
+    fx.wall.advance(86_400_000);
+    const wrong = userResolveCall(fx.ctx, made.call.id, 'wrong');
+    assert.equal(wrong?.resolution, 'wrong');
+    assert.equal(wrong?.resolvedBy, 'user');
+    assert.equal(wrong?.resolvedAt?.getTime(), fx.ctx.now().getTime());
+    assert.deepEqual(notebookView(fx.ctx).counts, {
+      right: 0,
+      wrong: 1,
+      open: 0,
+      notPlayedSince: 0,
+    });
+    // Repetir su propio veredicto no escribe nada: la fecha no se mueve.
+    const at = wrong?.resolvedAt?.getTime();
+    fx.wall.advance(60_000);
+    assert.equal(userResolveCall(fx.ctx, made.call.id, 'wrong')?.resolvedAt?.getTime(), at);
+  });
+
+  it('la persona cambia lo que resolvió la regla, la regla ya no lo toca, y al retirarlo vuelve', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const made = recordCall(fx.ctx, {
+      gameId,
+      stance: 'will_like',
+      statement: 'You will like it.',
+    });
+    assert.ok(made.ok);
+    // Lo juega una tarde y lo deja: la regla dice que falló.
+    const pt = seedPlaythrough(fx.ctx, { gameId });
+    const at = (days: number): Date => new Date(fx.ctx.now().getTime() + days * DAY);
+    seedStateEvent(fx.ctx, { playthroughId: pt, type: 'started', occurredAt: at(1) });
+    seedSession(fx.ctx, {
+      playthroughId: pt,
+      startedAt: at(1),
+      endedAt: new Date(at(1).getTime() + 3_600_000),
+    });
+    seedStateEvent(fx.ctx, { playthroughId: pt, type: 'dropped', occurredAt: at(1.1) });
+    fx.wall.advance(5 * DAY);
+    applyCallChecks(fx.ctx);
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolvedBy, 'rule');
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolution, 'wrong');
+
+    // Lo que resolvió otro se cambia, pero no se retira.
+    assert.equal(userResolveCall(fx.ctx, made.call.id, 'open'), null);
+    const right = userResolveCall(fx.ctx, made.call.id, 'right');
+    assert.equal(right?.resolution, 'right');
+    assert.equal(right?.resolvedBy, 'user');
+    assert.equal(right?.resolutionText, null);
+    fx.wall.advance(DAY);
+    applyCallChecks(fx.ctx);
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolution, 'right');
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolvedBy, 'user');
+
+    // Retirado, vuelve a ser uno abierto cualquiera: la regla lo resuelve otra vez.
+    assert.equal(userResolveCall(fx.ctx, made.call.id, 'open')?.resolution, 'open');
+    applyCallChecks(fx.ctx);
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolution, 'wrong');
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolvedBy, 'rule');
+  });
+
+  it('la persona cambia lo que resolvió el modelo, pero no lo retira', () => {
+    const made = recordCall(fx.ctx, {
+      title: 'Invented Other',
+      stance: 'unsure',
+      statement: 'Hm.',
+    });
+    assert.ok(made.ok);
+    resolveCall(fx.ctx, made.call.id, { resolution: 'right', text: 'They told me.' });
+    assert.equal(userResolveCall(fx.ctx, made.call.id, 'open'), null);
+    const wrong = userResolveCall(fx.ctx, made.call.id, 'wrong');
+    assert.equal(wrong?.resolution, 'wrong');
+    assert.equal(wrong?.resolvedBy, 'user');
+    assert.equal(wrong?.resolutionText, null);
+  });
+
+  it('la persona retira su veredicto y vuelve a ser un pronóstico abierto cualquiera', () => {
+    const made = recordCall(fx.ctx, {
+      title: 'Invented Kiln',
+      stance: 'wont_like',
+      statement: 'Too slow for you.',
+    });
+    assert.ok(made.ok);
+    userResolveCall(fx.ctx, made.call.id, 'wrong');
+    const reopened = userResolveCall(fx.ctx, made.call.id, 'open');
+    assert.equal(reopened?.resolution, 'open');
+    assert.equal(reopened?.resolvedBy, null);
+    assert.equal(reopened?.resolvedAt, null);
+    assert.equal(reopened?.resolutionText, null);
+    assert.deepEqual(notebookView(fx.ctx).counts, {
+      right: 0,
+      wrong: 0,
+      open: 1,
+      notPlayedSince: 0,
+    });
+    // Ya abierto: no hay nada que retirar.
+    assert.equal(userResolveCall(fx.ctx, made.call.id, 'open'), null);
   });
 });
