@@ -11,9 +11,9 @@ import { useCreateIteration } from '../../../hooks/iterations';
 import { useAddStateEvent } from '../../../hooks/stateEvents';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { STATUS_TO_STATE_TYPE } from '../../../lib/gameStatus';
-import { parseIsoDate } from './precisionDate';
+import { parseIsoDate, todayValue } from './precisionDate';
 import type { PrecisionDateValue } from './precisionDate';
-import { parseOptionalNumber } from './types';
+import { DEFAULT_FORM_VALUES, parseOptionalNumber } from './types';
 import type { AddGameFormValues } from './types';
 import type { GameId } from '../../../../../shared/entityIds';
 
@@ -163,6 +163,24 @@ export const savePlannedGame = async (
     heroUrl: values.heroUrl,
     steamGridDbId: values.steamGridDbId,
   });
+
+// El formulario tal como se abre, sin tocar nada: los valores de serie con la
+// fecha de compra de hoy. Es con lo que arranca (y a lo que vuelve) el alta.
+export const untouchedFormValues = (): AddGameFormValues => ({
+  ...DEFAULT_FORM_VALUES,
+  moneySpentDate: todayValue(),
+});
+
+// Apuntar en el Plan sin abrir el diálogo («Add to Plan» directo de Ctrl K):
+// EXACTAMENTE lo que el alta en modo Plan manda si se guarda sin tocar nada.
+// La única cosa que el diálogo rellena por su cuenta, el fondo (la primera
+// candidata del detalle de IGDB, AddGameImagesField), es la misma que el main
+// pone cuando llega vacío (resolveGameEnrichment: `heroes[0]`), igual que la
+// carátula (`covers[0]`) y el resto de datos: el juego guardado es el mismo.
+export const savePlannedGameAsIs = (
+  selected: SelectedGame,
+  createPlanned: ReturnType<typeof useCreatePlannedGame>,
+): Promise<GameRow> => savePlannedGame(selected, untouchedFormValues(), createPlanned);
 
 // savePromotedGame y saveNewLibraryGame (promote/createGame + assignSession +
 // playthroughs extra) vivían aquí como funciones aparte, pero AddGameModal

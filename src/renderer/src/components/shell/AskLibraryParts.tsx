@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AskLibraryErrorKind } from '../../../../shared/askLibrary';
 import type { QueryChip } from '../../lib/askLibrary';
@@ -144,9 +144,26 @@ export const AskKeyHint = ({
 }: {
   onOpenSettings: () => void;
 }): React.JSX.Element => (
-  <p className="mt-3 flex flex-wrap items-center gap-x-1.5 text-small text-dust">
-    <Sparkles aria-hidden size={13} className="flex-none text-dust" />
+  <KeyHint icon={Sparkles} onOpenSettings={onOpenSettings}>
     Ask in plain words with an Anthropic key —
+  </KeyHint>
+);
+
+// Una clave que falta, dicha en una línea con su botón a Settings ›
+// Integrations. La forma única de la paleta: la de Anthropic (preguntar) y la
+// de IGDB (los juegos del catálogo).
+export const KeyHint = ({
+  icon: Icon,
+  onOpenSettings,
+  children,
+}: {
+  icon: LucideIcon;
+  onOpenSettings: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element => (
+  <p className="mt-3 flex flex-wrap items-center gap-x-1.5 text-small text-dust">
+    <Icon aria-hidden size={13} className="flex-none text-dust" />
+    {children}
     <button type="button" onClick={onOpenSettings} className={textLinkClass}>
       Settings → Integrations
     </button>

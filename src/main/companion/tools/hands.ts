@@ -5,6 +5,7 @@ import {
   type TalkCatalogCard,
   type TalkStatusProposal,
 } from '../../../shared/companion';
+import { planAddUndoBlocked } from '../../../shared/planUndo';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import {
   createPlannedGame,
@@ -334,20 +335,9 @@ export const HAND_TOOLS = [addToPlan, pinUpNext, orderUpNext, addGameNote, propo
 export function undoBlocked(ctx: QueryContext, action: TalkAction): string | null {
   if (action.state !== 'done') return null;
   switch (action.kind) {
-    case 'add_to_plan': {
-      const game = getGameById(ctx, action.gameId);
-      if (!game) return 'It is no longer in Afterplay.';
-      if (!game.planned) return 'It has moved to your library since.';
-      if (game.iterations.some((iteration) => iteration.sessions.length > 0)) {
-        return 'It has sessions since.';
-      }
-      if (game.iterations.length > 0 || game.stateHistory.length > 0) {
-        return 'It has a status since.';
-      }
-      if (game.spendHistory.length > 0) return 'It has spending since.';
-      if ((game.notes ?? '').trim() !== '') return 'It has notes since.';
-      return null;
-    }
+    case 'add_to_plan':
+      // La misma cautela que el «Add to Plan» directo de Ctrl K.
+      return planAddUndoBlocked(getGameById(ctx, action.gameId));
     case 'note': {
       const game = getGameById(ctx, action.gameId);
       if (!game) return 'The game is no longer in Afterplay.';

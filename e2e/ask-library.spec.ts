@@ -1,5 +1,5 @@
 import { askCalls, askQuery, simulateAskLibrary } from './askLibrary';
-import { expect, launchAfterplay, test, type LaunchedApp } from './fixtures';
+import { expect, launchAfterplay, offlineCatalog, test, type LaunchedApp } from './fixtures';
 
 // «ASK YOUR LIBRARY» EN LA PALETA DE CTRL K, SIN LLAMAR A LA API.
 //
@@ -18,6 +18,8 @@ const withApp = async (
 ): Promise<void> => {
   const launched = await launchAfterplay(options);
   try {
+    // La paleta pregunta también al catálogo al escribir: aquí contesta vacío, sin red.
+    await offlineCatalog(launched.app);
     await body(launched);
   } finally {
     await launched.app.close().catch(() => {});
@@ -32,7 +34,10 @@ test.describe('Ask your library', () => {
       const palette = page.getByRole('dialog', { name: 'Search games, screens and actions' });
       await expect(palette).toBeVisible();
       const input = palette.getByRole('combobox');
-      await expect(input).toHaveAttribute('placeholder', 'Jump to a game, a screen or an action…');
+      await expect(input).toHaveAttribute(
+        'placeholder',
+        'Find a game, yours or new, a screen or an action…',
+      );
 
       await page.keyboard.type('cosy games I left half done');
       await expect(
@@ -72,7 +77,7 @@ test.describe('Ask your library', () => {
       const input = palette.getByRole('combobox');
       await expect(input).toHaveAttribute(
         'placeholder',
-        'Jump to a game, a screen or an action, or ask…',
+        'Find a game, yours or new, a screen or an action, or ask…',
       );
       await page.keyboard.type('short RPGs on PC');
       const askRow = palette.getByRole('option', { name: /Ask your library: “short RPGs on PC”/ });

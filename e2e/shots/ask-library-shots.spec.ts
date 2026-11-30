@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type Locator } from '@playwright/test';
 import { askQuery, simulateAskLibrary } from '../askLibrary';
-import { goTo, launchAfterplay } from '../fixtures';
+import { goTo, launchAfterplay, offlineCatalog } from '../fixtures';
 
 // CAPTURAS DE «ASK YOUR LIBRARY» (paleta de Ctrl K) con respuestas simuladas:
 // el IPC de la pregunta lo contesta el propio test (e2e/askLibrary.ts), así
@@ -20,6 +20,8 @@ test('ask your library: estados de la paleta', async () => {
     credentials: { anthropicApiKey: null },
   });
   try {
+    // La paleta pregunta también al catálogo al escribir: aquí contesta vacío, sin red.
+    await offlineCatalog(app);
     await goTo(window, '/home');
     const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
     const input = palette.getByRole('combobox');

@@ -11,10 +11,12 @@ import { useTiltRegion } from '../fx/tilt';
 import {
   INITIAL_LIBRARY_VIEW,
   ShellContext,
+  type AddGameOptions,
   type LibraryView,
   type ShellActions,
 } from '../shell/shellContext';
 import { TopBar } from '../shell/TopBar';
+import { useQuickPlan } from '../shell/useQuickPlan';
 import { NowPlayingCard } from './NowPlayingCard';
 import { settingsPath, type SettingsLocationState } from './SettingsSections';
 
@@ -85,10 +87,16 @@ export const RootLayout = (): React.JSX.Element => {
   const tiltRegion = useTiltRegion();
 
   // El alta abierta, con su destino de serie (null: cerrada).
-  const [addGame, setAddGame] = useState<{ mode: AddDestination } | null>(null);
+  const [addGame, setAddGame] = useState<
+    (Omit<AddGameOptions, 'mode'> & { mode: AddDestination }) | null
+  >(null);
   const addGameOpen = addGame !== null;
-  const openAddGame = (options?: { mode?: AddDestination }): void =>
-    setAddGame({ mode: defaultDestination(pathname, options?.mode) });
+  const openAddGame = (options?: AddGameOptions): void =>
+    setAddGame({
+      mode: defaultDestination(pathname, options?.mode),
+      preselected: options?.preselected,
+      initialQuery: options?.initialQuery,
+    });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [Palette, setPalette] = useState<PaletteComponent | null>(null);
   useEffect(() => {
@@ -161,17 +169,19 @@ export const RootLayout = (): React.JSX.Element => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modalOpen]);
 
+  const openGame = (id: GameId, where: AddDestination = 'library'): void => {
+    navigate(gamePagePath(id, where));
+  };
+  const addToPlan = useQuickPlan(openGame);
+
   const shell: ShellActions = {
     openSettings,
     openAddGame,
+    addToPlan,
     openPalette: () => setPaletteOpen(true),
     library,
     cameFrom: trail.trail.get(location.key) ?? null,
     updateLibrary: (patch) => setLibrary((current) => ({ ...current, ...patch })),
-  };
-
-  const openGame = (id: GameId, where: AddDestination = 'library'): void => {
-    navigate(gamePagePath(id, where));
   };
 
   return (
@@ -198,6 +208,8 @@ export const RootLayout = (): React.JSX.Element => {
           <AddGameModal
             open
             mode={addGame.mode}
+            preselected={addGame.preselected}
+            initialQuery={addGame.initialQuery}
             onOpenChange={(next) => {
               if (!next) setAddGame(null);
             }}
@@ -212,7 +224,7 @@ export const RootLayout = (): React.JSX.Element => {
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
           initialQuery={typeAhead}
-          onAddGame={() => openAddGame()}
+          onAddGame={(initialQuery) => openAddGame({ initialQuery })}
         />
       )}
     </ShellContext.Provider>

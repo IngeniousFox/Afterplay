@@ -10,6 +10,7 @@ import {
   GitCompareArrows,
   History,
   House,
+  KeyRound,
   LayoutGrid,
   Library,
   MessageCircle,
@@ -25,10 +26,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { AskLibraryErrorKind, LibraryQuery } from '../../../../shared/askLibrary';
-import type { GameListItem } from '../../../../shared/types';
+import type { GameListItem, IgdbSearchResult } from '../../../../shared/types';
 import { useAskLibraryStatus } from '../../hooks/askLibrary';
 import { requestEnterBigPicture } from '../../hooks/useBigPicture';
-import { useTalkSettings } from '../../hooks/settings';
+import { useCatalogSearch } from '../../hooks/igdb';
+import { useCredentials, useTalkSettings } from '../../hooks/settings';
 import { useGames, usePlannedGames } from '../../hooks/games';
 import { queryKeys } from '../../hooks/queryKeys';
 import {
@@ -39,7 +41,17 @@ import {
   toLibraryView,
   toPlanLens,
 } from '../../lib/askLibrary';
+import { IGDB_KEYS_NEEDED, selectedFromIgdb } from '../../lib/addGame';
 import { formatHours } from '../../lib/format';
+import {
+  activeIndexFor,
+  catalogBeforeAsk,
+  paletteTailOrder,
+  shouldSearchCatalog,
+  splitCatalog,
+  type PaletteSelection,
+  type PaletteTailGroup,
+} from '../../lib/paletteCatalog';
 import {
   paletteCommands,
   restingCommands,
@@ -54,7 +66,14 @@ import { availableGenres, statusKeyOf as gameStatusKey } from '../../lib/gameFil
 import { STATUS_META } from '../../lib/gameStatus';
 import { StatusLed } from '../library/statusLed';
 import { useStagger } from '../fx/useStagger';
-import { AskError, AskKeyHint, AskLoading, AskResultsHeader, AskRow } from './AskLibraryParts';
+import {
+  AskError,
+  AskKeyHint,
+  AskLoading,
+  AskResultsHeader,
+  AskRow,
+  KeyHint,
+} from './AskLibraryParts';
 import { buttonSize, kbdClass, secondaryButtonClass } from './controls';
 import { useShell } from './shellContext';
 
@@ -81,6 +100,15 @@ import { useShell } from './shellContext';
 // uno) y los resultados agrupados en Library y Plan. La búsqueda por título
 // sigue igual de instantánea: escribir otra cosa vuelve a ella.
 //
+// «Not in Afterplay yet» (lib/paletteCatalog.ts): con 3 letras o más y las
+// claves de IGDB, cuando dejas de escribir, la paleta pregunta al catálogo (el
+// mismo buscador que «Add game», con su espera y su caché) y añade al final
+// los juegos que todavía no tienes (y, en «Already in Afterplay», los tuyos
+// que encontró por otro nombre: «Games» no cambia al contestar). Enter abre el alta con ese juego elegido;
+// Ctrl+Enter o su botón lo apunta en el Plan directamente (el armazón lo hace,
+// con su Undo). La fila activa es la primera mientras no la muevas; movida, se
+// sigue por su clave, así que lo que llega tarde no cambia lo que hará Enter.
+//
 // Entrada: el encendido de tubo en su versión rápida (150 ms) y los
 // resultados escalonados SOLO al abrir; escribir no vuelve a animarlos. Es
 // algo que el teclado abre una y otra vez (README-sistema, principio 8), así
@@ -101,7 +129,9 @@ type Item =
   | { kind: 'game'; key: string; game: GameListItem }
   | { kind: 'plan'; key: string; game: PlanGame }
   | { kind: 'command'; key: string; command: PaletteCommand }
-  | { kind: 'ask'; key: string };
+  | { kind: 'ask'; key: string }
+  | { kind: 'catalog'; key: string; result: IgdbSearchResult }
+  | { kind: 'more'; key: string };
 
 // Un grupo de la lista: su título (para la vista y el lector de pantalla) y sus filas.
 type Section = { id: string; label: string | null; items: Item[] };
@@ -128,7 +158,8 @@ export const CommandPalette = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAddGame: () => void;
+  // Abre «Add game», con lo escrito ya en su buscador si lo hay.
+  onAddGame: (initialQuery?: string) => void;
   // Lo tecleado antes de que la paleta llegara (RootLayout): se abre con ello.
   initialQuery?: string;
 }): React.JSX.Element => {
@@ -148,9 +179,9 @@ export const CommandPalette = ({
             inputRef={inputRef}
             initialQuery={initialQuery}
             onClose={() => onOpenChange(false)}
-            onAddGame={() => {
+            onAddGame={(text) => {
               onOpenChange(false);
-              onAddGame();
+              onAddGame(text);
             }}
           />
         </DialogPrimitive.Popup>
@@ -168,7 +199,7 @@ const PaletteBody = ({
   inputRef: React.RefObject<HTMLInputElement | null>;
   initialQuery: string;
   onClose: () => void;
-  onAddGame: () => void;
+  onAddGame: (initialQuery?: string) => void;
 }): React.JSX.Element => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -189,7 +220,8 @@ const PaletteBody = ({
     // Solo al abrir: lo de después lo escribe la persona.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [active, setActive] = useState(0);
+  // La fila elegida a mano; null mientras no se mueva (ver activeIndexFor).
+  const [selection, setSelection] = useState<PaletteSelection>(null);
   const [ask, setAsk] = useState<AskState>({ phase: 'idle' });
   // Cada pregunta lleva su número: una respuesta que llega cuando el texto ya
   // ha cambiado (u otra pregunta la ha adelantado) se descarta.
@@ -233,8 +265,43 @@ const PaletteBody = ({
     list.map((command) => ({ kind: 'command', key: `c${command.id}`, command }));
 
   const trimmed = query.trim();
+
+  // El catálogo: lo que contesta a lo escrito AHORA (no a lo de hace una tecla).
+  const { data: credentials } = useCredentials();
+  const igdbReady = Boolean(credentials?.twitchClientId && credentials?.twitchClientSecret);
+  const catalogOn = shouldSearchCatalog({
+    text: trimmed,
+    igdbReady,
+    asking: ask.phase !== 'idle',
+  });
+  const { asked, result: catalog } = useCatalogSearch(trimmed, { enabled: catalogOn, retry: 1 });
+  const catalogCurrent = catalogOn && asked === trimmed;
+  const catalogPending = catalogOn && (!catalogCurrent || catalog.isPending);
+  const catalogFailed = catalogCurrent && catalog.isError;
+  const catalogResults = catalogCurrent ? catalog.data : undefined;
+  // Lo tuyo, por igdbId, con la fila que sería en la lista. Los planeados en
+  // Stats y Sessions no se ofrecen: casan (no salen como nuevos) pero no suben.
+  const owned = useMemo(() => {
+    const map = new Map<number, { id: string; item: Item } | null>();
+    for (const game of planned) {
+      if (game.igdbId === null) continue;
+      map.set(
+        game.igdbId,
+        scope ? null : { id: `p${game.id}`, item: { kind: 'plan', key: `p${game.id}`, game } },
+      );
+    }
+    for (const game of games) {
+      if (game.igdbId === null) continue;
+      map.set(game.igdbId, { id: `g${game.id}`, item: { kind: 'game', key: `g${game.id}`, game } });
+    }
+    return map;
+  }, [games, planned, scope]);
+
   const sections: Section[] = [];
   let showAsk = false;
+  let catalogSection: Section | null = null;
+  let ownedSection: Section | null = null;
+  let catalogFirst = false;
   if (askResults) {
     const library = askResults.library.slice(0, ASK_GROUP_LIMIT);
     const plan = askResults.plan.slice(0, ASK_GROUP_LIMIT);
@@ -279,8 +346,40 @@ const PaletteBody = ({
         }
       }
       const found = searchCommands(commands, trimmed);
+      const listed = gameItems.slice(0, RESULT_LIMIT);
+      if (catalogResults) {
+        const split = splitCatalog({
+          results: catalogResults,
+          owned,
+          shownIds: new Set(listed.map((item) => item.key)),
+        });
+        // Tuyos que el catálogo encontró por otro nombre: su propio grupo.
+        // «Games» no cambia nunca al contestar la red.
+        ownedSection = {
+          id: 'owned',
+          label: 'Already in Afterplay',
+          items: split.promoted.map((entry) => entry.item),
+        };
+        catalogSection = {
+          id: 'catalog',
+          label: 'Not in Afterplay yet',
+          items: [
+            ...split.fresh.map((result): Item => ({
+              kind: 'catalog',
+              key: `n${result.igdbId}`,
+              result,
+            })),
+            ...(split.more ? [{ kind: 'more', key: 'more' } satisfies Item] : []),
+          ],
+        };
+        catalogFirst = catalogBeforeAsk({
+          firstFreshTitle: split.fresh[0]?.title ?? null,
+          text: trimmed,
+          scoped: scope !== null,
+        });
+      }
       const byId = {
-        games: { id: 'games', label: 'Games', items: gameItems.slice(0, RESULT_LIMIT) },
+        games: { id: 'games', label: 'Games', items: listed },
         actions: { id: 'actions', label: 'Actions', items: commandItems(found.actions) },
         places: { id: 'places', label: 'Go to', items: commandItems(found.places) },
       } satisfies Record<string, Section>;
@@ -288,19 +387,37 @@ const PaletteBody = ({
       showAsk = canAsk && looksLikePhrase(trimmed, gameItems.length);
     }
   }
-  // La fila de preguntar va la última: Enter sigue abriendo lo primero que
-  // casa, y Tab pregunta desde cualquier sitio. Sin nada más, es la única.
-  if (showAsk) sections.push({ id: 'ask', label: null, items: [{ kind: 'ask', key: 'ask' }] });
+  // La fila de preguntar va tras los grupos de siempre: Enter sigue abriendo
+  // lo primero que casa, y Tab pregunta desde cualquier sitio. Sin nada más,
+  // es la única. Lo que trae el catálogo va en la cola con ella, en el orden de
+  // paletteTailOrder: lo nuevo antes si lo escrito era un título, después si
+  // parece una frase; lo tuyo encontrado por otro nombre, siempre en medio.
+  const tail: Record<PaletteTailGroup, Section | null> = {
+    ask: showAsk ? { id: 'ask', label: null, items: [{ kind: 'ask', key: 'ask' }] } : null,
+    owned: ownedSection,
+    fresh: catalogSection,
+  };
+  for (const id of paletteTailOrder(catalogFirst)) {
+    const section = tail[id];
+    if (section) sections.push(section);
+  }
   const visibleSections = sections.filter((section) => section.items.length > 0);
   const shown = visibleSections.flatMap((section) => section.items);
   const indexOf = new Map(shown.map((item, index) => [item.key, index]));
-  const activeIndex = Math.min(active, Math.max(0, shown.length - 1));
+  const activeIndex = activeIndexFor(
+    shown.map((item) => item.key),
+    selection,
+  );
   const activeItem = shown[activeIndex];
+  const pick = (index: number): void => {
+    const item = shown[index];
+    if (item) setSelection({ key: item.key, index });
+  };
 
   const runAsk = (text: string): void => {
     const seq = ++askSeq.current;
     setAsk({ phase: 'loading', text });
-    setActive(0);
+    setSelection(null);
     const request = { text, genres: availableGenres([...games, ...planned]) };
     window.api.askLibrary.interpret(request).then(
       (result) => {
@@ -310,7 +427,7 @@ const PaletteBody = ({
             ? { phase: 'done', text, query: result.query }
             : { phase: 'error', text, error: result.error },
         );
-        setActive(0);
+        setSelection(null);
       },
       () => {
         if (askSeq.current !== seq) return;
@@ -338,7 +455,13 @@ const PaletteBody = ({
       return;
     }
     onClose();
-    if (item.kind === 'command') {
+    if (item.kind === 'catalog') {
+      // Ctrl+Enter: al Plan sin diálogo. Enter: el alta con el juego elegido.
+      if (openPage) shell.addToPlan(item.result);
+      else shell.openAddGame({ preselected: selectedFromIgdb(item.result) });
+    } else if (item.kind === 'more') {
+      shell.openAddGame({ initialQuery: trimmed });
+    } else if (item.kind === 'command') {
       runCommand(item.command);
     } else if (item.kind === 'plan') {
       navigate(`/plan/${item.game.id}`);
@@ -354,7 +477,7 @@ const PaletteBody = ({
   const move = (delta: 1 | -1): void => {
     if (shown.length === 0) return;
     const next = (activeIndex + delta + shown.length) % shown.length;
-    setActive(next);
+    pick(next);
     listRef.current
       ?.querySelector<HTMLElement>(`[data-index="${next}"]`)
       ?.scrollIntoView({ block: 'nearest' });
@@ -395,7 +518,7 @@ const PaletteBody = ({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setSelection(null);
             // Escribir otra cosa vuelve a la búsqueda por título (y descarta
             // la respuesta que esté en camino).
             if (ask.phase !== 'idle') {
@@ -430,8 +553,8 @@ const PaletteBody = ({
             scope
               ? `Filter ${SCOPE_LABEL[scope]} by game, or jump to a screen…`
               : canAsk
-                ? 'Jump to a game, a screen or an action, or ask…'
-                : 'Jump to a game, a screen or an action…'
+                ? 'Find a game, yours or new, a screen or an action, or ask…'
+                : 'Find a game, yours or new, a screen or an action…'
           }
           className="h-14 min-w-0 flex-1 bg-transparent text-lead text-bone outline-hidden placeholder:text-dust"
         />
@@ -447,7 +570,7 @@ const PaletteBody = ({
           planCount={askResults.plan.length}
           onRemoveChip={(chip) => {
             setAsk({ ...ask, query: chip.remove(ask.query) });
-            setActive(0);
+            setSelection(null);
           }}
           onOpenLibrary={openLibrary}
           onOpenPlan={openPlan}
@@ -466,6 +589,15 @@ const PaletteBody = ({
               Remove a filter above, or ask in other words.
             </p>
           </div>
+        ) : catalogPending ? (
+          // Nada tuyo casa, pero el catálogo aún puede contestar: no se dice
+          // «Nothing matches» antes de tiempo.
+          <div role="status" className="px-5.5 py-5">
+            <p className="text-body font-semibold text-bone">Looking in the catalog…</p>
+            <p className="mt-1 text-small text-dust">
+              {`Nothing of yours matches “${trimmed}”. Games you don’t have yet will show here.`}
+            </p>
+          </div>
         ) : (
           <div className="px-5.5 py-5">
             <p className="text-body font-semibold text-bone">{`Nothing matches “${trimmed}”.`}</p>
@@ -474,12 +606,18 @@ const PaletteBody = ({
                 ? 'Your library is empty. Add a game, or try a screen such as Plan or Settings.'
                 : 'No game, screen or action by that name. Check the spelling, or add the game.'}
             </p>
+            {catalogFailed && <CatalogUnreachable />}
+            {credentials !== undefined && !igdbReady && (
+              <KeyHint icon={KeyRound} onOpenSettings={openSettings}>
+                {IGDB_KEYS_NEEDED} Add them in
+              </KeyHint>
+            )}
             {askStatus?.available === false && !scope && looksLikePhrase(trimmed, 0) && (
               <AskKeyHint onOpenSettings={openSettings} />
             )}
             <button
               type="button"
-              onClick={onAddGame}
+              onClick={() => onAddGame(trimmed)}
               className={cn(secondaryButtonClass, buttonSize.md, 'mt-4')}
             >
               <Plus aria-hidden size={15} />
@@ -488,61 +626,87 @@ const PaletteBody = ({
           </div>
         )
       ) : (
-        <div
-          ref={listRef}
-          id="palette-results"
-          role="listbox"
-          aria-label={listLabel}
-          className="min-h-0 flex-1 overflow-y-auto p-1.5"
-        >
-          {visibleSections.map((section) => (
-            <div
-              key={section.id}
-              role="group"
-              aria-labelledby={section.label ? `palette-group-${section.id}` : undefined}
-              aria-label={section.label ? undefined : 'Ask your library'}
-              className="[&+&]:mt-1"
-            >
-              {section.label && (
-                <GroupLabel id={`palette-group-${section.id}`}>{section.label}</GroupLabel>
-              )}
-              {section.items.map((item) => {
-                const index = indexOf.get(item.key) ?? 0;
-                return item.kind === 'ask' ? (
-                  <AskRow
-                    key={item.key}
-                    id={optionId(index)}
-                    index={index}
-                    text={trimmed}
-                    active={index === activeIndex}
-                    onHover={() => setActive(index)}
-                    onChoose={() => choose(item, false)}
-                  />
-                ) : item.kind === 'command' ? (
-                  <CommandRow
-                    key={item.key}
-                    id={optionId(index)}
-                    index={index}
-                    command={item.command}
-                    active={index === activeIndex}
-                    onHover={() => setActive(index)}
-                    onChoose={() => choose(item, false)}
-                  />
-                ) : (
-                  <PaletteRow
-                    key={item.key}
-                    id={optionId(index)}
-                    index={index}
-                    item={item}
-                    active={index === activeIndex}
-                    scope={scope}
-                    onHover={() => setActive(index)}
-                    onChoose={(openPage) => choose(item, openPage)}
-                  />
-                );
-              })}
+        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <div ref={listRef} id="palette-results" role="listbox" aria-label={listLabel}>
+            {visibleSections.map((section) => (
+              <div
+                key={section.id}
+                role="group"
+                aria-labelledby={section.label ? `palette-group-${section.id}` : undefined}
+                aria-label={section.label ? undefined : 'Ask your library'}
+                className={cn(
+                  '[&+&]:mt-1',
+                  // Lo que llega tarde entra con un fundido corto, sin moverse.
+                  (section.id === 'catalog' || section.id === 'owned') &&
+                    'motion-safe:animate-fade-in',
+                )}
+              >
+                {section.label && (
+                  <GroupLabel id={`palette-group-${section.id}`}>{section.label}</GroupLabel>
+                )}
+                {section.items.map((item) => {
+                  const index = indexOf.get(item.key) ?? 0;
+                  return item.kind === 'ask' ? (
+                    <AskRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      text={trimmed}
+                      active={index === activeIndex}
+                      onHover={() => pick(index)}
+                      onChoose={() => choose(item, false)}
+                    />
+                  ) : item.kind === 'catalog' ? (
+                    <CatalogRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      result={item.result}
+                      active={index === activeIndex}
+                      onHover={() => pick(index)}
+                      onChoose={(toPlan) => choose(item, toPlan)}
+                    />
+                  ) : item.kind === 'more' ? (
+                    <MoreRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      text={trimmed}
+                      active={index === activeIndex}
+                      onHover={() => pick(index)}
+                      onChoose={() => choose(item, false)}
+                    />
+                  ) : item.kind === 'command' ? (
+                    <CommandRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      command={item.command}
+                      active={index === activeIndex}
+                      onHover={() => pick(index)}
+                      onChoose={() => choose(item, false)}
+                    />
+                  ) : (
+                    <PaletteRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      item={item}
+                      active={index === activeIndex}
+                      scope={scope}
+                      onHover={() => pick(index)}
+                      onChoose={(openPage) => choose(item, openPage)}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          {catalogFailed && (
+            <div className="px-3 pb-1.5">
+              <CatalogUnreachable />
             </div>
-          ))}
+          )}
         </div>
       )}
 
@@ -555,22 +719,38 @@ const PaletteBody = ({
             <kbd className={kbdClass}>Enter</kbd>{' '}
             {activeItem?.kind === 'ask'
               ? 'to ask'
-              : activeItem?.kind === 'command'
-                ? activeItem.command.group === 'place'
-                  ? 'to go there'
-                  : 'to do it'
-                : scope
-                  ? `to show in ${SCOPE_LABEL[scope]}`
-                  : 'to open'}
+              : activeItem?.kind === 'catalog'
+                ? 'to add it'
+                : activeItem?.kind === 'more'
+                  ? 'to see them all'
+                  : activeItem?.kind === 'command'
+                    ? activeItem.command.group === 'place'
+                      ? 'to go there'
+                      : 'to do it'
+                    : scope
+                      ? `to show in ${SCOPE_LABEL[scope]}`
+                      : 'to open'}
           </span>
-          {scope && activeItem?.kind !== 'command' && (
+          {activeItem?.kind === 'catalog' ? (
             <span>
-              <kbd className={kbdClass}>Ctrl Enter</kbd> to open the game page
+              <kbd className={kbdClass}>Ctrl Enter</kbd> to add it to your Plan
             </span>
+          ) : (
+            scope &&
+            (activeItem?.kind === 'game' || activeItem?.kind === 'all') && (
+              <span>
+                <kbd className={kbdClass}>Ctrl Enter</kbd> to open the game page
+              </span>
+            )
           )}
           {showAsk && (
             <span>
               <kbd className={kbdClass}>Tab</kbd> to ask your library
+            </span>
+          )}
+          {catalogPending && (
+            <span role="status" className="ml-auto">
+              Looking in the catalog…
             </span>
           )}
         </div>
@@ -687,7 +867,7 @@ const PaletteRow = ({
 }: {
   id: string;
   index: number;
-  item: Exclude<Item, { kind: 'ask' } | { kind: 'command' }>;
+  item: Extract<Item, { kind: 'all' | 'game' | 'plan' }>;
   active: boolean;
   scope: Scope;
   onHover: () => void;
@@ -748,5 +928,132 @@ const PaletteRow = ({
       </>
     )}
     {active && <CornerDownLeft aria-hidden size={14} className="flex-none text-dust" />}
+  </div>
+);
+
+const CatalogUnreachable = (): React.JSX.Element => (
+  <p role="status" className="mt-3 text-small text-dust">
+    Couldn’t reach the catalog.
+  </p>
+);
+
+const optionClass = (active: boolean): string =>
+  cn(
+    'relative flex min-h-12 cursor-pointer items-center gap-3 rounded-sm px-3 py-1.5',
+    active &&
+      'bg-phosphor-tint before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-phosphor',
+  );
+
+// Un juego del catálogo que todavía no tienes: su carátula (como las filas de
+// tus juegos), el título entero, debajo y callados el año y hasta dos géneros,
+// y a la derecha, siempre a la vista, «Add to Plan».
+//
+// Accesibilidad: la lista es un listbox y el foco se queda en la caja, como en
+// todo combobox; los hijos de una opción no son navegables, así que el botón es
+// para el ratón (fuera del orden de tabulación) y con teclado se hace con
+// Ctrl+Enter. La opción lo dice en su descripción (aria-describedby).
+const CatalogRow = ({
+  id,
+  index,
+  result,
+  active,
+  onHover,
+  onChoose,
+}: {
+  id: string;
+  index: number;
+  result: IgdbSearchResult;
+  active: boolean;
+  onHover: () => void;
+  onChoose: (toPlan: boolean) => void;
+}): React.JSX.Element => {
+  const facts = [
+    ...(result.releaseYear !== null ? [String(result.releaseYear)] : []),
+    ...result.genres.slice(0, 2),
+  ].join(' · ');
+  return (
+    <div
+      id={id}
+      data-index={index}
+      data-catalog={result.igdbId}
+      role="option"
+      aria-selected={active}
+      aria-label={result.title}
+      aria-describedby={`${id}-about`}
+      onMouseMove={active ? undefined : onHover}
+      onClick={(event) => onChoose(event.ctrlKey || event.metaKey)}
+      className={optionClass(active)}
+    >
+      <GameCover
+        url={result.coverUrl}
+        className="h-10 w-7.5 flex-none overflow-hidden rounded-xs bg-raised"
+        iconSize={12}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block text-body font-semibold text-bone">{result.title}</span>
+        {facts !== '' && <span className="mt-0.5 block text-micro text-dust">{facts}</span>}
+      </span>
+      <span id={`${id}-about`} className="sr-only">
+        {`${facts === '' ? '' : `${facts}. `}Not in Afterplay yet. Enter adds it; Control Enter adds it to your Plan.`}
+      </span>
+      <button
+        type="button"
+        tabIndex={-1}
+        // El foco se queda en la caja de búsqueda.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onChoose(true);
+        }}
+        className={cn(secondaryButtonClass, buttonSize.sm)}
+      >
+        <Bookmark aria-hidden size={13} />
+        Add to Plan
+      </button>
+      <CornerDownLeft
+        aria-hidden
+        size={14}
+        className={cn('flex-none text-dust', !active && 'invisible')}
+      />
+    </div>
+  );
+};
+
+// La última fila del catálogo cuando trae más de los que caben: abre «Add
+// game» en su buscador con lo escrito (la lista entera, el respaldo de Steam
+// y el escaneo de carpetas están ahí).
+const MoreRow = ({
+  id,
+  index,
+  text,
+  active,
+  onHover,
+  onChoose,
+}: {
+  id: string;
+  index: number;
+  text: string;
+  active: boolean;
+  onHover: () => void;
+  onChoose: () => void;
+}): React.JSX.Element => (
+  <div
+    id={id}
+    data-index={index}
+    role="option"
+    aria-selected={active}
+    onMouseMove={active ? undefined : onHover}
+    onClick={onChoose}
+    className={cn(optionClass(active), 'min-h-10')}
+  >
+    <span aria-hidden className="flex w-7.5 flex-none items-center justify-center">
+      <Search size={14} className="text-dust" />
+    </span>
+    <span className="min-w-0 flex-1 text-small text-dust">{`See all results for “${text}”`}</span>
+    <CornerDownLeft
+      aria-hidden
+      size={14}
+      className={cn('flex-none text-dust', !active && 'invisible')}
+    />
   </div>
 );

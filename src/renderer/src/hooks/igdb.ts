@@ -12,15 +12,31 @@ import { useDebouncedValue } from './useDebouncedValue';
 // Espera 300ms tras la última pulsación antes de disparar la búsqueda —
 // si no, cada tecla mientras escribes el título dispararía su propia
 // petición a IGDB.
-export const useIgdbSearch = (query: string): UseQueryResult<IgdbSearchResult[], Error> => {
+export const useIgdbSearch = (query: string): UseQueryResult<IgdbSearchResult[], Error> =>
+  useCatalogSearch(query).result;
+
+// La misma búsqueda (misma espera, misma clave de caché) diciendo además a qué
+// texto contesta: la paleta de Ctrl K solo enseña lo que corresponde a lo que
+// hay escrito AHORA, no a lo de hace una tecla. Con `enabled` en false no
+// pregunta nada (sin claves de IGDB, o mientras pregunta a la biblioteca).
+// `retry`: cuántas veces reintenta antes de dar el fallo (la paleta no espera
+// los siete segundos de los tres reintentos de serie para decir que no llega).
+// Como comparte la clave con el alta, abrir «Add game» con ese texto encuentra
+// los resultados ya en la caché.
+export const useCatalogSearch = (
+  query: string,
+  { enabled = true, retry }: { enabled?: boolean; retry?: number } = {},
+): { asked: string; result: UseQueryResult<IgdbSearchResult[], Error> } => {
   const debouncedQuery = useDebouncedValue(query, 300);
   const trimmed = debouncedQuery.trim();
 
-  return useQuery({
+  const result = useQuery({
     queryKey: queryKeys.igdb.search(trimmed),
     queryFn: () => window.api.igdb.search(trimmed),
-    enabled: trimmed.length > 0,
+    enabled: enabled && trimmed.length > 0,
+    ...(retry === undefined ? {} : { retry }),
   });
+  return { asked: trimmed, result };
 };
 
 // El respaldo del buscador: la tienda de Steam, SOLO cuando IGDB ha vuelto

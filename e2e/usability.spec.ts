@@ -1,9 +1,20 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, gameIdOf, goTo, launchAfterplay, test, type Route } from './fixtures';
+import { simulateAskLibrary } from './askLibrary';
+import {
+  expect,
+  gameIdOf,
+  goTo,
+  launchAfterplay,
+  offlineCatalog,
+  test,
+  type Route,
+} from './fixtures';
 import {
   answerCatalog,
+  answerPaletteCatalog,
   answerRadar,
   CATALOG_TITLE,
+  catalogCalls,
   giveSaga,
   planAsked,
   RADAR_TITLE,
@@ -25,10 +36,15 @@ import {
 //  - C. Ctrl K encuentra todo: juegos, sitios («Go to») y acciones, con
 //    palabras clave y en grupos con su título; «plan» ofrece primero «Plan a
 //    game»; Journey, Upcoming y una sección de Settings se alcanzan escribiendo.
+//  - D. Ctrl K también encuentra juegos que aún no tienes («Not in Afterplay
+//    yet»): Enter abre el alta con el juego elegido; Ctrl+Enter o su botón lo
+//    apunta en el Plan con Undo; lo tuyo no sale como nuevo; una frase sigue
+//    preguntando a la biblioteca; lo que llega tarde no mueve la selección;
+//    sin claves no se pregunta; con el catálogo caído, el resto sigue.
 //
 // QUÉ ES REAL Y QUÉ ES DOBLE: la app entera es real; la biblioteca es
-// inventada (títulos de mentira); el radar, el catálogo y la saga se
-// contestan desde el main.
+// inventada (títulos de mentira); el radar, el catálogo, la saga y el alta en
+// el Plan se contestan desde el main, sin red.
 
 const hash = (page: Page): Promise<string> => page.evaluate(() => globalThis.location.hash);
 
@@ -244,6 +260,7 @@ test.describe('C. Ctrl K finds everything', () => {
   test('games, places and actions, grouped, and reached by keywords', async () => {
     const { app, window, sandbox } = await launchAfterplay({ games: SEED });
     try {
+      await offlineCatalog(app);
       // Without typing: recently played, the actions, and the places with no tab.
       let palette = await openPalette(window);
       for (const group of ['Recently played', 'Actions', 'Go to']) {
@@ -287,6 +304,296 @@ test.describe('C. Ctrl K finds everything', () => {
       await expect(palette.getByRole('option', { name: /Usability Harbour/ })).toContainText(
         'On your Plan',
       );
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
+const catalogGroup = (palette: Locator): Locator =>
+  palette.getByRole('group', { name: 'Not in Afterplay yet' });
+
+const ownedGroup = (palette: Locator): Locator =>
+  palette.getByRole('group', { name: 'Already in Afterplay' });
+
+const plannedTitles = (page: Page): Promise<string[]> =>
+  page.evaluate(async () => (await globalThis.api.games.getPlanned()).map((game) => game.title));
+
+test.describe('D. Ctrl K finds games you do not have yet', () => {
+  test('a title you do not have: Enter opens Add game with it chosen', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app);
+      await stubPlanCreation(app, 'Usability Orchard');
+      const palette = await openPalette(window);
+      const input = palette.getByRole('combobox');
+      await expect(input).toHaveAttribute(
+        'placeholder',
+        'Find a game, yours or new, a screen or an action…',
+      );
+      await input.fill('quillmoor');
+      const group = catalogGroup(palette);
+      await expect(group).toBeVisible();
+      // Five new ones, in the catalog's order, and a quiet row for the rest.
+      await expect(group.getByRole('option')).toHaveCount(6);
+      const first = group.getByRole('option').first();
+      await expect(first).toHaveAccessibleName('Quillmoor Odyssey');
+      await expect(first).toHaveAccessibleDescription(
+        '2025 · Adventure · Puzzle. Not in Afterplay yet. Enter adds it; Control Enter adds it to your Plan.',
+      );
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await expect(
+        group.getByRole('option', { name: 'See all results for “quillmoor”' }),
+      ).toBeVisible();
+      await expect(palette.getByText('Enter to add it', { exact: true })).toBeVisible();
+
+      await input.press('Enter');
+      await expect(palette).toHaveCount(0);
+      const dialog = window.getByRole('dialog');
+      await expect(dialog.getByText('Quillmoor Odyssey', { exact: true })).toBeVisible();
+      await expectDestination(window, 'I have it');
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      await dialog.getByRole('button', { name: 'Add to Plan' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => hash(window))
+        .toBe(`#/plan/${gameIdOf(sandbox, 'Usability Orchard')}`);
+      expect(await planAsked(app)).toEqual([{ igdbId: 991_301 }]);
+
+      // "See all results" opens Add game on its search, with the text.
+      const again = await openPalette(window);
+      await again.getByRole('combobox').fill('quillmoor');
+      await again.getByRole('option', { name: 'See all results for “quillmoor”' }).click();
+      await expect(
+        window.getByRole('dialog').getByRole('textbox', { name: 'Search a game' }),
+      ).toHaveValue('quillmoor');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('Ctrl Enter and the row button add it to the Plan, and Undo takes it off', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app);
+      // The made-up add answers with a seeded Plan game: Undo takes that one off.
+      await stubPlanCreation(app, 'Usability Orchard');
+      let palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('quillmoor');
+      await expect(catalogGroup(palette)).toBeVisible();
+      await expect(
+        palette.getByText('Ctrl Enter to add it to your Plan', { exact: true }),
+      ).toBeVisible();
+      await palette.getByRole('combobox').press('Control+Enter');
+      await expect(palette).toHaveCount(0);
+      await expect(window.getByRole('dialog')).toHaveCount(0);
+      await expect(window.getByText('Quillmoor Odyssey is on your Plan')).toBeVisible();
+      expect(await planAsked(app)).toEqual([{ igdbId: 991_301 }]);
+      expect(await plannedTitles(window)).toContain('Usability Orchard');
+      await window.getByRole('button', { name: 'Undo' }).click();
+      await expect(window.getByText('Quillmoor Odyssey is off your Plan again.')).toBeVisible();
+      await expect.poll(() => plannedTitles(window)).not.toContain('Usability Orchard');
+
+      // The button on the row, always in sight.
+      await stubPlanCreation(app, 'Usability Second Pick');
+      palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('tidewater');
+      const row = catalogGroup(palette).getByRole('option', { name: /Tidewater/ });
+      const button = row.getByRole('button', { name: 'Add to Plan' });
+      await expectShown(window, button);
+      await button.click();
+      await expect(palette).toHaveCount(0);
+      await expect(
+        window.getByText(
+          'Quillmoor Odyssey: The Tidewater Chapters of the Long Night Archive is on your Plan',
+        ),
+      ).toBeVisible();
+      expect(await planAsked(app)).toEqual([{ igdbId: 991_302 }]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a game you already have does not come out as new', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app);
+      const palette = await openPalette(window);
+      const input = palette.getByRole('combobox');
+      // Listed above by its own name: the catalog's copy goes away.
+      await input.fill('harbour');
+      await expect(
+        catalogGroup(palette).getByRole('option', { name: 'Harbourlight' }),
+      ).toBeVisible();
+      await expect(palette.getByRole('option', { name: /The Harbour Keeper/ })).toHaveCount(0);
+      await expect(
+        palette
+          .getByRole('group', { name: 'Games' })
+          .getByRole('option', { name: /Usability Harbour/ }),
+      ).toBeVisible();
+
+      // Found by another name: in its own group, as yours, with its status;
+      // Games does not change when the catalog answers.
+      await input.fill('harbour keeper');
+      const mine = ownedGroup(palette);
+      await expect(mine.getByRole('option', { name: /Usability Harbour/ })).toContainText(
+        'On your Plan',
+      );
+      await expect(palette.getByRole('group', { name: 'Games' })).toHaveCount(0);
+      await expect(palette.getByRole('option', { name: /The Harbour Keeper/ })).toHaveCount(0);
+      // No ask row here: yours goes before the new ones, and Enter opens its page.
+      const groups = palette.getByRole('listbox').getByRole('group');
+      await expect(groups).toHaveCount(2);
+      await expect(groups.nth(0)).toHaveAccessibleName('Already in Afterplay');
+      await expect(groups.nth(1)).toHaveAccessibleName('Not in Afterplay yet');
+      await input.press('Enter');
+      await expect
+        .poll(() => hash(window))
+        .toBe(`#/plan/${gameIdOf(sandbox, 'Usability Harbour')}`);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a phrase still asks the library; a title opens Add game', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app);
+      await simulateAskLibrary(app, { result: { ok: false, error: 'network' } });
+      let palette = await openPalette(window);
+      let input = palette.getByRole('combobox');
+      await input.fill('games I beat this year');
+      // The catalog answers with something loose: it goes after the ask row.
+      await expect(
+        catalogGroup(palette).getByRole('option', { name: 'Beatbox Parade' }),
+      ).toBeVisible();
+      await expect(palette.getByRole('option').first()).toHaveAccessibleName(/Ask your library/);
+      await input.press('Enter');
+      await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
+      await window.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+
+      // A phrase whose catalog answer is a game you have, by another name: it
+      // shows right under the ask row, and Enter still asks.
+      palette = await openPalette(window);
+      input = palette.getByRole('combobox');
+      await input.fill('games like the keeper');
+      await expect(
+        ownedGroup(palette).getByRole('option', { name: /Usability Harbour/ }),
+      ).toBeVisible();
+      await expect(palette.getByRole('group', { name: 'Games' })).toHaveCount(0);
+      const rows = palette.getByRole('option');
+      await expect(rows.first()).toHaveAccessibleName(/Ask your library/);
+      await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+      await expect(rows.nth(1)).toContainText('Usability Harbour');
+      await input.press('Enter');
+      await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
+      await window.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+
+      palette = await openPalette(window);
+      input = palette.getByRole('combobox');
+      await input.fill('quillmoor odyssey');
+      await expect(catalogGroup(palette)).toBeVisible();
+      // A title: the catalog goes before the ask row and takes Enter.
+      await expect(palette.getByRole('option').first()).toHaveAccessibleName('Quillmoor Odyssey');
+      await expect(palette.getByRole('option', { name: /Ask your library/ })).toBeVisible();
+      await input.press('Enter');
+      await expect(
+        window.getByRole('dialog').getByText('Quillmoor Odyssey', { exact: true }),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a selection moved by hand stays when the catalog arrives', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app, { delayMs: 1_500 });
+      await simulateAskLibrary(app, { result: { ok: false, error: 'network' } });
+      await window.mouse.move(2, 2);
+      const palette = await openPalette(window);
+      const input = palette.getByRole('combobox');
+      // Two words, nothing of yours: only the ask row while the catalog looks.
+      await input.fill('usability tales');
+      const ask = palette.getByRole('option', { name: /Ask your library/ });
+      await expect(ask).toHaveAttribute('aria-selected', 'true');
+      await expect(palette.getByText('Looking in the catalog…')).toBeVisible();
+      // Moved by hand (the only row, so it stays on it).
+      await input.press('ArrowDown');
+      // The catalog arrives with a title that goes first…
+      await expect(catalogGroup(palette)).toBeVisible();
+      await expect(palette.getByRole('option').first()).toHaveAccessibleName('Usability Tales');
+      // …and Enter still does what it was going to do.
+      await expect(ask).toHaveAttribute('aria-selected', 'true');
+      await input.press('Enter');
+      await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('without IGDB keys the catalog is not asked, and the empty list says why', async () => {
+    const { app, window, sandbox } = await launchAfterplay({
+      games: SEED,
+      credentials: { twitchClientId: '', twitchClientSecret: '' },
+    });
+    try {
+      await answerPaletteCatalog(app);
+      // Without keys the app opens on Settings › Integrations the first time.
+      await goTo(window, '/home');
+      let palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('quillmoor');
+      await expect(palette.getByText('Nothing matches “quillmoor”.')).toBeVisible();
+      // Its own line, with its way to Settings (the Anthropic one may sit below it).
+      const why = (): Locator =>
+        palette.getByRole('paragraph').filter({ hasText: 'Game search needs your IGDB keys.' });
+      await expect(why()).toBeVisible();
+      // Longer than the catalog's wait: still nothing asked.
+      await window.waitForTimeout(800);
+      expect(await catalogCalls(app)).toEqual([]);
+      // Add game says the same.
+      await palette.getByRole('button', { name: 'Add game' }).click();
+      await expect(window.getByRole('dialog')).toContainText('Game search needs your IGDB keys.');
+      await window.keyboard.press('Escape');
+      await expect(window.getByRole('dialog')).toHaveCount(0);
+
+      palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('quillmoor');
+      await why().getByRole('button', { name: 'Settings → Integrations' }).click();
+      await expect(palette).toHaveCount(0);
+      await expect.poll(() => hash(window)).toBe('#/settings/integrations');
+      expect(await catalogCalls(app)).toEqual([]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('with the catalog down, a quiet line and the rest works', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app, { down: true });
+      const palette = await openPalette(window);
+      const input = palette.getByRole('combobox');
+      await input.fill('usability');
+      await expect(palette.getByText('Couldn’t reach the catalog.')).toBeVisible();
+      await expect(catalogGroup(palette)).toHaveCount(0);
+      const first = palette.getByRole('option').first();
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await expect(first).toContainText('Usability');
+      await input.press('Enter');
+      await expect(palette).toHaveCount(0);
+      await expect.poll(() => hash(window)).toMatch(/^#\/(games|plan)\//);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

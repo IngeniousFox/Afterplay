@@ -1,3 +1,5 @@
+import type { IgdbSearchResult, SelectedGame } from '../../../shared/types';
+
 // A DÓNDE VA UN JUEGO NUEVO. El alta es una sola («Add game») y lo primero que
 // pregunta, a la vista, es a dónde va: «I have it» → la biblioteca, «I want to
 // play it» → el Plan. Aquí, la respuesta de serie y las palabras de cada sitio.
@@ -42,3 +44,21 @@ export const DESTINATIONS: readonly {
     submit: 'Add to Plan',
   },
 ];
+
+/**
+ * Un resultado del catálogo (IGDB) pasa a ser LA selección del alta. Lo usan
+ * el buscador de «Add game» y Ctrl K, que abre el alta con el juego ya elegido
+ * o lo apunta en el Plan directamente: la misma selección por los dos caminos.
+ */
+export const selectedFromIgdb = (result: IgdbSearchResult): SelectedGame => ({
+  source: { igdbId: result.igdbId },
+  title: result.title,
+  coverUrl: result.coverUrl,
+  releaseYear: result.releaseYear,
+  platforms: result.platforms,
+  genres: result.genres,
+  summary: result.summary,
+});
+
+/** Sin las claves de IGDB no hay catálogo: lo dicen igual el alta y Ctrl K. */
+export const IGDB_KEYS_NEEDED = 'Game search needs your IGDB keys.';
