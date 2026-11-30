@@ -109,8 +109,8 @@ export const gameFigures = (input: {
 }): PanelFigure[] => {
   const { now } = input;
   // Una cifra sin nada que decir no se dibuja: sin sesiones, ni sesiones ni
-  // media ni última vez (y en su lugar, desde cuándo lo tienes); sin gasto o
-  // sin horas, sin «por hora».
+  // media ni última vez (y en su lugar, desde cuándo lo tienes); sin gasto, ni
+  // gastado ni «por hora»; sin horas, sin «por hora».
   const figures: PanelFigure[] = [
     {
       key: 'average',
@@ -146,7 +146,9 @@ export const gameFigures = (input: {
     {
       key: 'spent',
       label: 'Spent',
-      value: input.spent,
+      // Sin gasto no se dibuja (como en el Plan): «€0.00» no es una cifra, y
+      // apuntar uno ya está en la cabecera, «Add spend».
+      value: input.spent > 0 ? input.spent : null,
       format: money,
       goes: 'spend',
     },

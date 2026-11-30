@@ -82,7 +82,7 @@ export const AddGameSheet = ({ onClose }: { onClose: () => void }): React.JSX.El
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Add a game to your plan"
+      aria-label="Add a game to your Plan"
       className="fixed inset-0 z-50 flex animate-fade-in flex-col bg-cabinet"
     >
       <div className="flex flex-none items-center gap-2 border-b border-line px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3">
@@ -174,7 +174,7 @@ export const AddGameSheet = ({ onClose }: { onClose: () => void }): React.JSX.El
                           {game.owned === 'plan' ? 'Already planned' : 'In your library'}
                         </span>
                       )}
-                      {done && <span className="font-semibold text-tube">Added to your plan</span>}
+                      {done && <span className="font-semibold text-tube">Added to your Plan</span>}
                     </div>
                   </div>
                   {game.owned ? (
@@ -186,7 +186,7 @@ export const AddGameSheet = ({ onClose }: { onClose: () => void }): React.JSX.El
                       type="button"
                       disabled={done || busy}
                       onClick={() => add.mutate(game)}
-                      aria-label={done ? 'Added' : `Add ${game.title} to your plan`}
+                      aria-label={done ? 'Added' : `Add ${game.title} to your Plan`}
                       aria-busy={busy}
                       className={cn(
                         iconButtonClass,
@@ -220,7 +220,7 @@ export const AddGameSheet = ({ onClose }: { onClose: () => void }): React.JSX.El
 
       <div className="flex-none border-t border-line px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+14px)]">
         <p className="text-small text-dust">
-          Games you add show up in your plan right away. Your PC fills in the times and store data
+          Games you add show up in your Plan right away. Your PC fills in the times and store data
           the next time it syncs.
         </p>
       </div>

@@ -85,7 +85,7 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
       conclusion={ready ? conclusionOf(f) : undefined}
       howCalculated={{
         formula:
-          'Finished ÷ (finished + dropped), by how the game came to you and by what it cost. The price is the sum of the game’s purchases, so a replay costs the same as the first run.',
+          'Finished ÷ (finished + dropped), by how the game came to you and by what it cost. The price is the sum of the game’s purchases, so a replay costs the same as the first playthrough.',
         sample: `${f.sample.n} finished or dropped games. A group needs 5 to show a rate.`,
         exclusions: [
           `Endless games (${f.endlessExcluded} closed), counted apart`,

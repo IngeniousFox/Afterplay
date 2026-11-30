@@ -1543,7 +1543,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   <HistoryStat label="Sessions" value={String(gameSessions.length)} />
                   <HistoryStat label="Longest" value={formatHours(longestSec / 3600)} accent />
                   <HistoryStat
-                    label="In library"
+                    label="In your library"
                     value={humanizeSpan(daysBetween(live.addedAt, new Date()))}
                   />
                 </div>

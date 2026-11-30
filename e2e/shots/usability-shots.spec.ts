@@ -21,13 +21,15 @@ import {
 //   npm run build
 //   $env:USABILITY_SHOTS_DIR='<carpeta>'; npx playwright test -c playwright.shots.config.ts usability-shots
 //
-// USABILITY_SHOTS_PARTS='a,b' acota las partes.
+// USABILITY_SHOTS_PARTS='a,b' acota las partes; USABILITY_SHOTS_SIZES='1366',
+// los tamaños. La parte d es la de los nombres (una palabra por cosa).
 
 const OUT = process.env.USABILITY_SHOTS_DIR ?? join(tmpdir(), 'afterplay-usability-shots');
+const onlySizes = process.env.USABILITY_SHOTS_SIZES?.split(',');
 const SIZES = [
   { name: '1920', width: 1920, height: 1080 },
   { name: '1366', width: 1366, height: 768 },
-] as const;
+].filter((size) => !onlySizes || onlySizes.includes(size.name));
 const onlyParts = process.env.USABILITY_SHOTS_PARTS?.split(',');
 const part = (name: string): boolean => !onlyParts || onlyParts.includes(name);
 
@@ -91,10 +93,10 @@ test('Usability: captures', async () => {
         await go(window, '/plan');
         await window.getByRole('region', { name: 'Up next' }).waitFor();
         await shot('a-plan-rows');
-        await window.getByRole('button', { name: /On the horizon/ }).click();
+        await window.getByRole('button', { name: /Not out yet/ }).click();
         await window.getByRole('button', { name: 'Not interested', exact: true }).waitFor();
         await window
-          .getByRole('region', { name: 'On the horizon' })
+          .getByRole('region', { name: 'Not out yet' })
           .evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await shot('a-plan-horizon');
 
@@ -168,7 +170,7 @@ test('Usability: captures', async () => {
         await window.keyboard.press('Escape');
 
         // From the radar: the game already chosen, both answers in sight.
-        await window.getByRole('button', { name: /On the horizon/ }).click();
+        await window.getByRole('button', { name: /Not out yet/ }).click();
         await window.getByRole('button', { name: RADAR_TITLE, exact: true }).click();
         await dialog.getByRole('button', { name: 'Add to Plan' }).waitFor();
         await shot('b-add-from-radar', 1_000);
@@ -206,6 +208,44 @@ test('Usability: captures', async () => {
         await type('lantern');
         await shot('c-palette-stats');
         await window.keyboard.press('Escape');
+      } finally {
+        await close(launched);
+      }
+    }
+
+    if (part('d')) {
+      const launched = await openLibrary();
+      const { window } = launched;
+      const shot = shotOf(window, size.name);
+      try {
+        await resize(launched, size.width, size.height);
+        // The Plan: the debt strip and Not out yet, open, with its saga find.
+        await go(window, '/plan');
+        await window.getByRole('region', { name: 'Up next' }).waitFor();
+        await window.getByRole('button', { name: /Not out yet/ }).click();
+        await window
+          .getByRole('region', { name: 'Not out yet' })
+          .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await shot('d-plan-not-out-yet');
+        // A library game with no spend: no «€0.00 Spent» among its figures.
+        await go(window, `/games/${gameIdOf(launched.sandbox, 'Usability Lantern')}`);
+        await window.locator('[data-overview-centre] [data-figure]').first().waitFor();
+        await shot('d-overview-no-spend', 1_200);
+        // The status menu of the header, with «Mark as Beaten».
+        await window.locator('[data-status-control="header"]').click();
+        await window.getByRole('radio', { name: /Mark as Beaten/ }).waitFor();
+        await shot('d-status-menu');
+        await window.keyboard.press('Escape');
+        // Edit: the quiet line under Status.
+        await window.getByRole('button', { name: 'Edit', exact: true }).first().click();
+        const status = window.getByRole('dialog').locator('[data-status-corrects]');
+        await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await shot('d-edit-status-line', 1_000);
+        await window.keyboard.press('Escape');
+        // Settings: «Achievements & stories» and its Journey stories card.
+        await go(window, '/settings/achievements');
+        await window.getByRole('heading', { name: 'Achievements & stories' }).waitFor();
+        await shot('d-settings-achievements', 1_000);
       } finally {
         await close(launched);
       }

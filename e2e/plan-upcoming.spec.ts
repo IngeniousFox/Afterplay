@@ -60,7 +60,7 @@ test.describe('Plan > Upcoming', () => {
       await expect(window.locator('[data-upcoming-day="0"]')).toBeVisible();
       await expect(window.locator('[data-upcoming-day="0"]')).toContainText('Today');
       await expect(window.getByText(/^8 of \d+ with interest$/).first()).toBeVisible();
-      await expect(window.getByText('1 upcoming on your plan')).toBeVisible();
+      await expect(window.getByText('1 upcoming on your Plan')).toBeVisible();
 
       // Lo que sale solo en PC desaparece al apagar PC, y vuelve al encenderlo.
       const filters = window.getByRole('group', { name: 'Filters' });
@@ -89,7 +89,7 @@ test.describe('Plan > Upcoming', () => {
       await expect(detail.getByRole('heading', { name: 'Rayman Legends Retold' })).toBeVisible();
       await expect(detail.getByText('In your Plan')).toBeVisible();
       await expect(detail.getByRole('button', { name: 'Watch trailer' })).toBeVisible();
-      await expect(cover(window, 'Rayman Legends Retold').first()).toContainText('In Plan');
+      await expect(cover(window, 'Rayman Legends Retold').first()).toContainText('In your Plan');
 
       await cover(window, 'Warhammer 40,000: Dawn of War IV').first().click();
       await expect(

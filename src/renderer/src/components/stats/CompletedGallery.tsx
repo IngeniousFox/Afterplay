@@ -140,7 +140,7 @@ export const CompletedGallery = ({
     <StatCard className="afterplay-completed-card flex h-full flex-col border-line-strong px-7 py-6 max-[1279px]:px-5.5 max-[1279px]:py-5">
       <ChartHeading
         className="mb-4"
-        title="Completed"
+        title="Finished"
         right={
           <div className="flex items-center gap-2.5">
             {completions.length > 0 && (
@@ -162,7 +162,7 @@ export const CompletedGallery = ({
 
       {completions.length === 0 ? (
         <StatCardEmpty>
-          {year === 'all' ? 'Nothing completed yet.' : `Nothing completed in ${year}.`}
+          {year === 'all' ? 'Nothing finished yet.' : `Nothing finished in ${year}.`}
         </StatCardEmpty>
       ) : (
         <div ref={attach} className="afterplay-completed-body relative min-h-[340px] flex-1">
@@ -294,7 +294,7 @@ const LatestCompleted = ({
           <TiltGlare />
         </span>
         <span className="block border-t border-line px-4 pt-3 pb-3.5">
-          <span className="block text-micro font-semibold text-phosphor">Latest completed</span>
+          <span className="block text-micro font-semibold text-phosphor">Latest finished</span>
           <span className="afterplay-completed-latest-title mt-0.5 block text-lead font-semibold text-bone">
             {game.title}
           </span>

@@ -101,7 +101,7 @@ export const GameBadges = ({
     {
       key: 'beaten',
       label: 'Beaten',
-      criteria: 'Complete the game at least once.',
+      criteria: 'Beat the game at least once.',
       Icon: Trophy,
       color: '#ffb347',
       earned: beaten,

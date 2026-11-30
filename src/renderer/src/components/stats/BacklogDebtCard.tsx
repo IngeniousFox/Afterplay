@@ -3,6 +3,7 @@ import { Hourglass, Info, TrendingDown, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
 import type { GameListItem, StateEventSummary } from '../../../../shared/types';
 import { formatHours, pluralize } from '../../lib/format';
+import { Tip } from '../ui/tip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { StatCard } from './StatCard';
 import type { GameId } from '../../../../shared/entityIds';
@@ -31,6 +32,9 @@ type BacklogDebtCardProps = {
 // salida ANTES que la entrada. Ese nunca fue backlog — se descarta entero en
 // vez de contarlo como un movimiento negativo imposible.
 const TERMINAL_TYPES = new Set(['started', 'completed', 'dropped']);
+
+const BACKLOG_MEANS =
+  "Your backlog is your Plan plus the games in your library you haven't started. Endless games don't count.";
 
 type DebtWindow = { hours: number; enteredAt: number; leftAt: number | null };
 
@@ -216,13 +220,21 @@ const MovementCard = ({
               </span>
               <span className="text-body text-dust">hours</span>
             </div>
-            <div className="mt-1 text-body text-bone">
-              {stats.netHours === 0
-                ? 'You broke even'
-                : grew
-                  ? 'Your backlog grew'
-                  : 'You gained ground on it'}
-            </div>
+            {/* «Backlog» aquí NO es el Plan: es el Plan más lo que tienes en
+                la biblioteca sin empezar. Se dice una vez, donde está la
+                cifra. */}
+            <Tip label={BACKLOG_MEANS}>
+              <div
+                tabIndex={0}
+                className="mt-1 w-fit cursor-help rounded-xs text-body text-bone underline decoration-dust/50 decoration-dotted underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+              >
+                {stats.netHours === 0
+                  ? 'You broke even'
+                  : grew
+                    ? 'Your backlog grew'
+                    : 'You gained ground on it'}
+              </div>
+            </Tip>
             {stats.withoutEstimate > 0 && (
               <div className="mt-1.5 text-small text-dust">
                 + {pluralize(stats.withoutEstimate, 'game')} with no HowLongToBeat estimate
@@ -249,7 +261,7 @@ const MovementCard = ({
               barClass="bg-phosphor"
             />
             <MovementSide
-              label="Left it (started, completed or dropped)"
+              label="Left it (started, beaten or dropped)"
               hours={stats.clearedHours}
               count={stats.clearedCount}
               countLabel="cleared"

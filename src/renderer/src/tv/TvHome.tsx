@@ -197,7 +197,7 @@ const RecapDoor = ({
     >
       <div className="flex items-center gap-[0.45em] text-[0.92em] font-semibold text-dust">
         <BookOpen className="size-[1.1em] text-phosphor" />
-        Your story · {label}
+        Journey · {label}
       </div>
       <div className="mt-[0.3em] flex items-baseline gap-[1em]">
         <div className="min-w-0">

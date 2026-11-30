@@ -643,7 +643,7 @@ test('capturas de Plan y Sessions', async () => {
     await resize(1600, 1000);
     await goTo(window, '/plan');
     await shot('t4-plan');
-    await window.getByRole('button', { name: /On the horizon/ }).click();
+    await window.getByRole('button', { name: /Not out yet/ }).click();
     await window.mouse.wheel(0, 900);
     await shot('t4-plan-queue');
 

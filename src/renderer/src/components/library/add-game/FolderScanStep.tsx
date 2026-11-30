@@ -262,7 +262,7 @@ const Results = ({
         <span className="flex items-center gap-2.5">
           {planned.length > 0 && (
             <span className="text-micro" style={{ color: BLUE }}>
-              {planned.length} from your plan
+              {planned.length} from your Plan
             </span>
           )}
           {unmatched.length > 0 && (
@@ -405,7 +405,7 @@ const CandidateRow = ({
                 className="flex-none rounded-md px-1.75 py-0.5 text-micro font-semibold"
                 style={{ background: `${BLUE}22`, color: BLUE }}
               >
-                In your plan
+                In your Plan
               </span>
             )}
           </div>
@@ -444,7 +444,7 @@ const CandidateRow = ({
           {plannedGameId !== null && (
             <p className="mt-1.5 text-micro leading-relaxed" style={{ color: BLUE }}>
               {isLocked
-                ? 'Already in your plan.'
+                ? 'Already in your Plan.'
                 : 'Planned and already installed — move it into your library.'}
             </p>
           )}

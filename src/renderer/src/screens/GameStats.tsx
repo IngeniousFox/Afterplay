@@ -688,7 +688,7 @@ export const GameStats = ({
           <StatCard className={cn('afterplay-game-playthroughs relative mt-4', revealClass)}>
             <ChartHeading
               className="mb-4"
-              title="Every run"
+              title="Every playthrough"
               subtitle="How each playthrough stacks up"
               right={pluralize(game.iterations.length, 'playthrough')}
             />

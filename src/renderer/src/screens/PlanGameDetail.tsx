@@ -55,7 +55,7 @@ export const PlanGameDetail = ({
       <QueryStatePlaceholder
         isLoading={isLoading}
         errorText="Couldn't load this game."
-        backLabel="Back to plan"
+        backLabel="Back to Plan"
         onBack={onBack}
       />
     );

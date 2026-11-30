@@ -88,7 +88,7 @@ export const WhatsNextSagaReleases = ({
         next ? (
           <>
             {plural(entries.length, 'new game')} announced in series you own
-            {out > 0 ? `, ${out} already out` : ''}. Next up: <b>{next.title}</b>,{' '}
+            {out > 0 ? `, ${out} already out` : ''}. Next to come out: <b>{next.title}</b>,{' '}
             {releaseLabel(next, now)}.
           </>
         ) : null
@@ -98,11 +98,12 @@ export const WhatsNextSagaReleases = ({
       howCalculated={{
         formula: (
           <>
-            Announced games in IGDB series you have games from, found by the weekly series radar.
-            What you have played and finished comes from your own games in each series.
+            Announced games in IGDB series you have games from, found by Afterplay&apos;s weekly
+            look at your series. What you have played and finished comes from your own games in each
+            series.
           </>
         ),
-        exclusions: ['Games you dismissed from the radar.', 'Games you already own.'],
+        exclusions: ['Games you marked Not interested.', 'Games you already own.'],
       }}
       onDrilldown={
         items.length > 0
@@ -129,7 +130,7 @@ export const WhatsNextSagaReleases = ({
       </ul>
       {entries.length > visible.length && (
         <p className="mt-2 text-small text-dust">
-          And {entries.length - visible.length} more at the bottom of your Plan, in On the horizon.
+          And {entries.length - visible.length} more at the bottom of your Plan, in Not out yet.
         </p>
       )}
     </InsightCard>

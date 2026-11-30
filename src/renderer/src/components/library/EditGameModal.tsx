@@ -318,7 +318,7 @@ export const EditGameModal = ({
                     >
                       <Info size={13} className="flex-none" />
                       Saving clears its status history and playthrough outcomes — tracked sessions
-                      and hours are kept; an endless game just has no discrete runs.
+                      and hours are kept; an endless game just has no separate playthroughs.
                       {/* Los pendientes preparados aquí tampoco sobreviven, y al
                         marcar el checkbox ya no están a la vista para darse
                         cuenta — se dice antes de guardar, no después. */}
@@ -410,7 +410,7 @@ export const EditGameModal = ({
                   );
                 }}
                 title="Endless game"
-                description={`No ending (Minecraft, Factorio…). Hides "Complete", never counts as backlog.`}
+                description={`No ending (Minecraft, Factorio…). Hides "Mark as Beaten", never counts as backlog.`}
                 accent="green"
                 icon={InfinityIcon}
               />

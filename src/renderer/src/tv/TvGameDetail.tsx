@@ -587,7 +587,7 @@ export const TvGameDetail = (): React.JSX.Element | null => {
           {game.addedAt.getFullYear()}
         </span>
       ),
-      label: 'In library since',
+      label: 'In your library since',
     },
   ];
 

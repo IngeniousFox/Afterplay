@@ -275,7 +275,7 @@ export const PlanRow = ({
             <Tip
               label={
                 <TipBody
-                  title="On your plan since"
+                  title="On your Plan since"
                   detail={game.addedAt.toLocaleDateString('en-US', {
                     weekday: 'long',
                     day: 'numeric',

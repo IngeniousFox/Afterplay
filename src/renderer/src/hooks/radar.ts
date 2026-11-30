@@ -44,7 +44,7 @@ export const useRadarActivity = (): void => {
         event.discovered === 1
           ? 'A new entry in one of your sagas'
           : `${event.discovered} new entries in your sagas`,
-        { description: "They're waiting in On the horizon, at the bottom of your plan." },
+        { description: "They're waiting in Not out yet, at the bottom of your Plan." },
       );
     });
   }, [queryClient]);

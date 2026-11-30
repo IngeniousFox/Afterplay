@@ -60,7 +60,7 @@ export const rowLinkClass = cn(
 );
 
 // El LED de estado: uno de los cinco tonos de Fósforo. On Hold comparte el de
-// Resting, y Unplayed / Plan to play el de Backlog (src/shared/gameStatus.ts).
+// Resting, y Unplayed / On your Plan el de Backlog (src/shared/gameStatus.ts).
 const LED_CLASS: Record<StateType, string> = {
   started: 'bg-st-playing',
   completed: 'bg-st-beaten',

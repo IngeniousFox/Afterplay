@@ -16,7 +16,7 @@ export const PlanGameDetailRoute = (): React.JSX.Element => {
       <QueryStatePlaceholder
         isLoading={false}
         errorText="Couldn't load this game."
-        backLabel="Back to plan"
+        backLabel="Back to Plan"
         onBack={() => navigate('/plan', { viewTransition: true })}
       />
     );

@@ -345,7 +345,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                 !isError &&
                 games.length > 0 && (
                   <span className="text-small text-dust tabular-nums">
-                    {pluralize(games.length, 'game')} on your plan
+                    {pluralize(games.length, 'game')} on your Plan
                   </span>
                 )
               )}
@@ -372,7 +372,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                 etiquetas de Steam — justo los datos que esta pantalla usa
                 para decidir. */}
                 {!isEmpty && (
-                  <Tip label="Re-fetch ratings, summaries, release dates and Steam tags for your plan">
+                  <Tip label="Re-fetch ratings, summaries, release dates and Steam tags for your Plan">
                     <button
                       type="button"
                       onClick={runRefresh}
@@ -427,12 +427,12 @@ export const PlanToPlay = (): React.JSX.Element => {
           </div>
         ) : isLoading ? (
           <p className="animate-screen-in text-body text-dust" style={enter(1)}>
-            Loading your plan…
+            Loading your Plan…
           </p>
         ) : isError ? (
           <div className="flex animate-screen-in flex-col items-start gap-3" style={enter(1)}>
             <p className="text-body text-live">
-              Something went wrong loading your plan. Try again in a moment.
+              Something went wrong loading your Plan. Try again in a moment.
             </p>
             <button
               type="button"
@@ -577,11 +577,11 @@ export const PlanToPlay = (): React.JSX.Element => {
                              vista. DOS fuentes mezcladas por fecha: tus
                              planeados sin salir y lo que el radar (§4)
                              descubrió — las del radar, punteadas. */
-                          <section aria-label="On the horizon" className={cn('mt-8', expandClass)}>
+                          <section aria-label="Not out yet" className={cn('mt-8', expandClass)}>
                             <PlanSectionHeading
                               Icon={CalendarClock}
                               iconClassName="text-st-resting"
-                              label="On the horizon"
+                              label="Not out yet"
                               count={horizonItems.length}
                               hint={
                                 horizonOpen ? undefined : horizonHeadline ? (
@@ -598,10 +598,8 @@ export const PlanToPlay = (): React.JSX.Element => {
                                     </span>
                                   </span>
                                 ) : radarGames.length > 0 ? (
-                                  `not out yet · ${radarGames.length} found by radar`
-                                ) : (
-                                  'not out yet'
-                                )
+                                  `${radarGames.length} from your sagas`
+                                ) : undefined
                               }
                               collapsible={{
                                 open: horizonOpen,
@@ -713,10 +711,10 @@ export const PlanToPlay = (): React.JSX.Element => {
                               className="text-dust"
                             />
                             <p className="text-body font-semibold text-bone">
-                              Everything on your plan is still to come.
+                              Everything on your Plan is still to come.
                             </p>
                             <p className="max-w-80 text-small text-dust">
-                              Nothing here is playable tonight — open the horizon above to see
+                              Nothing here is playable tonight — open Not out yet above to see
                               what&apos;s on the way.
                             </p>
                           </div>

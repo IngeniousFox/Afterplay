@@ -30,7 +30,7 @@ export const PlanDebtHeader = ({
   horizonCount,
 }: PlanDebtHeaderProps): React.JSX.Element => (
   <section
-    aria-label="Backlog debt"
+    aria-label="Plan debt"
     className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 rounded-md border border-line bg-panel px-6 py-5"
   >
     <div className="min-w-0">
@@ -44,7 +44,7 @@ export const PlanDebtHeader = ({
         <span className="text-lead font-semibold text-bone">hours ahead</span>
       </div>
       <p className="mt-2 text-small text-dust">
-        across {pluralize(debt.totalGames, 'game')} on your plan
+        across {pluralize(debt.totalGames, 'game')} on your Plan
         {/* Los juegos sin estimación se cuentan aparte — rellenarlos con la
             media daría una cifra que parece exacta y no lo es (la misma regla
             que Backlog debt). */}
@@ -72,7 +72,7 @@ export const PlanDebtHeader = ({
       {horizonCount > 0 && (
         <DebtFigure
           Icon={CalendarClock}
-          label="Not out"
+          label="Not out yet"
           value={horizonCount}
           className="text-bone"
           iconClassName="text-st-resting"

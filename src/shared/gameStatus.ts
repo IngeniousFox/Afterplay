@@ -13,7 +13,7 @@ export type StatusMeta<Icon> = {
 // Fósforo status LEDs: the same values as --color-st-* in
 // src/shared/theme/fosforo.css. They stay as hex here because callers append
 // alpha suffixes (`${color}1f`). The design has five LED tones, so On Hold
-// shares Resting's and Unplayed and Plan to play share Backlog's.
+// shares Resting's and Unplayed and On your Plan share Backlog's.
 // Icon names keep this module free of React and of either app's dependencies.
 const STATUS_DEFINITIONS = {
   playing: { label: 'Playing', color: '#ffb347', icon: 'Play', filled: true },
@@ -22,7 +22,7 @@ const STATUS_DEFINITIONS = {
   on_hold: { label: 'On Hold', color: '#b9a6ff', icon: 'Pause', filled: false },
   resting: { label: 'Resting', color: '#b9a6ff', icon: 'Moon', filled: false },
   unplayed: { label: 'Unplayed', color: '#5fd3e0', icon: 'Circle', filled: false },
-  plan: { label: 'Plan to play', color: '#5fd3e0', icon: 'Bookmark', filled: false },
+  plan: { label: 'On your Plan', color: '#5fd3e0', icon: 'Bookmark', filled: false },
 } satisfies Record<
   StatusKey,
   { label: string; color: string; icon: StatusIconName; filled: boolean }

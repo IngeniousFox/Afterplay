@@ -205,7 +205,7 @@ const NextUpCard = ({
         'shadow-[inset_2px_0_0_var(--color-phosphor),0_0_24px_-10px_rgb(255_179_71/0.45)]',
       )}
     >
-      {/* El brillo del Next up: un reflejo que cruza la tarjeta cada pocos
+      {/* El brillo del Up next: un reflejo que cruza la tarjeta cada pocos
         segundos (transform) y se para fuera de la vista. */}
       <span
         aria-hidden="true"
@@ -221,7 +221,7 @@ const NextUpCard = ({
         <Cover url={game.coverUrl} title={game.title} className="w-20 shadow-lift" />
       </Link>
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <GlowText className="text-small font-semibold text-phosphor">Next up</GlowText>
+        <GlowText className="text-small font-semibold text-phosphor">Up next</GlowText>
         <Link
           to={`/game/${game.id}`}
           className="mt-0.5 rounded-sm font-display text-title font-bold text-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
@@ -345,7 +345,7 @@ export const PlanScreen = (): React.JSX.Element => {
     <button
       type="button"
       onClick={() => setAdding(true)}
-      aria-label="Add a game to your plan"
+      aria-label="Add a game to your Plan"
       className={cn(iconButtonClass, '-mr-3 text-phosphor')}
     >
       <Plus size={22} />
@@ -372,7 +372,7 @@ export const PlanScreen = (): React.JSX.Element => {
     return (
       <div className="px-4">
         {header}
-        <Loading label="Reading your plan" />
+        <Loading label="Reading your Plan" />
       </div>
     );
   if (plan.isError)
@@ -472,8 +472,8 @@ export const PlanScreen = (): React.JSX.Element => {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search your plan"
-              aria-label="Search your plan"
+              placeholder="Search your Plan"
+              aria-label="Search your Plan"
               type="search"
               autoCorrect="off"
               autoCapitalize="none"
@@ -577,7 +577,7 @@ export const PlanScreen = (): React.JSX.Element => {
 
               {horizon.length > 0 && (
                 <Collapsible
-                  label="On the horizon"
+                  label="Not out yet"
                   Icon={Telescope}
                   count={horizon.length}
                   open={horizonOpen}

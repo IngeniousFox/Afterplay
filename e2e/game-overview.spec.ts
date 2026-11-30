@@ -272,9 +272,11 @@ test('a game you have not played yet: its plot outlined to the chosen length', a
   await expect(page.locator('[data-plot="outline"]')).toBeVisible();
   await expect(page.locator('[data-elevation-headline]')).toHaveText('Not started yet.');
   await expect(page.locator('[data-overview-empty]')).toContainText('No sessions yet');
-  // Solo las cifras que dicen algo: lo gastado y desde cuándo lo tienes.
+  // Solo las cifras que dicen algo: sin gasto, ni «€0.00 Spent»; queda desde
+  // cuándo lo tienes.
   const figures = page.locator('[data-overview-centre] [data-figure]');
-  await expect(figures).toHaveCount(2);
+  await expect(figures).toHaveCount(1);
+  await expect(page.locator('[data-figure="spent"]')).toHaveCount(0);
   await expect(page.locator('[data-figure="since"]')).toContainText('In your library since');
   await expect(page.locator('[data-recent-sessions]')).toHaveCount(0);
   const before = (await page.locator('[data-plot="outline"]').boundingBox())!.height;
@@ -608,6 +610,12 @@ test('the last sessions are rows with their note and delete buttons in sight', a
   const page = await open(BARE);
   const rows = page.locator('[data-recent-sessions] [data-recent-session]');
   await expect(rows).toHaveCount(5);
+  // Sin gasto no hay «€0.00 Spent» ni «por hora»; apuntar uno está en la cabecera.
+  const centre = page.locator('[data-overview-centre]');
+  await expect(centre.locator('[data-figure="sessions"]')).toBeVisible();
+  await expect(centre.locator('[data-figure="spent"]')).toHaveCount(0);
+  await expect(centre.locator('[data-figure="perHour"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add spend' })).toBeVisible();
   const first = rows.first();
   const id = (await first.getAttribute('data-recent-session')) as string;
   await expect(first.getByRole('button', { name: 'Add a note' })).toBeVisible();

@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
+import { StatusCorrectsNote } from './StatusCorrectsNote';
 import { editStatusOptions, iterationFormValues, statusLeavesEndDate } from './types';
 import type { EditGameFormValues } from './types';
 
@@ -123,7 +124,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
           <div className="flex flex-col items-center gap-2.5 rounded-md border border-dashed border-border py-9 text-center">
             <p className="text-[13px] font-semibold text-foreground">No playthroughs yet.</p>
             <p className="max-w-72 text-[12px] text-muted-foreground">
-              Add a manual playthrough to log a run you already did outside the app.
+              Add a manual playthrough to log one you already played outside the app.
             </p>
           </div>
         )}
@@ -202,6 +203,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
           </div>
           <FormHoursPlayed />
         </div>
+        <StatusCorrectsNote />
 
         <PlaythroughPlatformFormatOrigin
           platform={platform}
@@ -384,7 +386,7 @@ const FormCheckboxExtraContent = (): React.JSX.Element => {
       checked={checked}
       onToggle={() => setValue('extraContent', !checked)}
       title="Extra content only"
-      description="This run was just for added content (DLC/expansion), not a full base-game replay."
+      description="This playthrough was just for added content (DLC/expansion), not a full base-game replay."
       accent="blue"
       icon={Package}
     />

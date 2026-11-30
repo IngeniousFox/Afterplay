@@ -45,7 +45,7 @@ export const USABILITY_SEED: SeedGame[] = [
   },
 ];
 
-/** Un descubrimiento del radar, aún sin salir: vive en «On the horizon». */
+/** Un descubrimiento del radar, aún sin salir: vive en «Not out yet». */
 export const RADAR_TITLE = 'Usability Sequel';
 
 export const answerRadar = async (app: ElectronApplication): Promise<void> => {

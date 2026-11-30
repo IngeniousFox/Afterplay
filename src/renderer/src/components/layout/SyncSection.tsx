@@ -67,7 +67,7 @@ const PairForm = ({ available }: { available: boolean }): React.JSX.Element => {
           <span className="font-display text-title font-bold">Not paired.</span>
         </span>
       }
-      description="Keep your library, sessions and plan in step across your PCs and your phone through your own Afterplay hub. The app works the same without it."
+      description="Keep your library, sessions and Plan in step across your PCs and your phone through your own Afterplay hub. The app works the same without it."
       action={
         !open && (
           <button type="button" onClick={() => setOpen(true)} className={secondaryClass}>

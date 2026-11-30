@@ -32,7 +32,7 @@ const BIGGEST = 3;
 
 const SOURCES = [
   { key: 'unplayed', label: 'Never touched', dot: 'bg-tube' },
-  { key: 'planned', label: 'Plan to play', dot: 'bg-phosphor' },
+  { key: 'planned', label: 'On your Plan', dot: 'bg-phosphor' },
 ] as const;
 
 export const H3WaitingSummary = ({
@@ -115,7 +115,7 @@ export const H3WaitingSummary = ({
       onDrilldown={() =>
         drilldown.open({
           title: 'Everything waiting',
-          subtitle: 'Never touched and Plan to play, in HowLongToBeat hours',
+          subtitle: 'Never touched and on your Plan, in HowLongToBeat hours',
           items: [...pending]
             .sort((a, b) => (b.hltbMain ?? -1) - (a.hltbMain ?? -1))
             .map((game) => ({
@@ -124,7 +124,7 @@ export const H3WaitingSummary = ({
               title: game.title,
               coverUrl: game.coverUrl,
               value: game.hltbMain !== null ? formatWholeHours(game.hltbMain) : 'No HLTB time',
-              detail: summary.planned.includes(game) ? 'Plan to play' : 'Never touched',
+              detail: summary.planned.includes(game) ? 'On your Plan' : 'Never touched',
             })),
         })
       }
@@ -254,7 +254,7 @@ export const H3WaitingSummary = ({
                   </span>
                   <span className="flex-none text-micro text-dust tabular-nums">
                     {formatWholeHours(game.hltbMain ?? 0)} ·{' '}
-                    {summary.planned.includes(game) ? 'Plan to play' : 'Never touched'}
+                    {summary.planned.includes(game) ? 'On your Plan' : 'Never touched'}
                   </span>
                 </li>
               ))}
