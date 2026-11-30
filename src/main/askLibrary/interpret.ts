@@ -22,7 +22,9 @@ import {
 // Salidas estructuradas (`output_config.format`) en vez de una herramienta
 // forzada: este modelo piensa siempre, y forzar la herramienta no casa con el
 // pensamiento. El esquema garantiza la forma; zod vuelve a validar los
-// límites que el JSON Schema de la API no admite (rangos, longitudes).
+// límites que el JSON Schema de la API no admite (rangos, longitudes). El
+// esquema que viaja tiene su propia forma (pocas uniones, ver
+// shared/askLibrary.ts) y el prompt la describe; parseLibraryQuery la traduce.
 //
 // Coste y privacidad:
 //   · una llamada por Enter (o Tab), nunca por tecla: la paleta solo llama
@@ -37,7 +39,7 @@ const MAX_TOKENS = 8_000;
 export const ASK_TIMEOUT_MS = 8_000;
 const CACHE_LIMIT = 64;
 
-export const SYSTEM_PROMPT = `You turn a short request about the user's own video game collection into a filter for Afterplay, a personal game-tracking app. You never pick games yourself: the app applies your filter locally. Fill every field of the output schema; use null or an empty list for "no condition".
+export const SYSTEM_PROMPT = `You turn a short request about the user's own video game collection into a filter for Afterplay, a personal game-tracking app. You never pick games yourself: the app applies your filter locally. Fill every field of the output schema. For "no condition" use: an empty list for statuses and genres, an empty string for titleContains and unsupported, "none" for sort, 0 for minRating and limit, null for the yes/no fields (started, released, upNext, emulated, endless), and null for both bounds of a range (hoursPlayed, hltbMain, releaseYear are always objects).
 
 The collection has two parts:
 - library: games the user owns and plays or played. Each has a status, hours played, sessions, genres, release year, HowLongToBeat main-story length, and flags for emulated and endless games.
@@ -47,20 +49,20 @@ Fields:
 - scope: "plan" for things the user wants to play next, plans to play, has pending/queued/wishlisted, or picks what to play next from; "library" when the request is about status, hours played, sessions or games already played; otherwise "all".
 - statuses (library only): playing, beaten (finished/completed), dropped (abandoned), on_hold (paused), resting (endless games taking a break), unplayed (in the library but never started). "Unfinished" means playing, on_hold, dropped and unplayed. "Left half-done" or "abandoned midway" means dropped and on_hold.
 - genres: only names from the provided genre list, spelled exactly as listed. Pick the closest listed genre for synonyms (e.g. "cosy" may map to a listed simulation or puzzle genre only if one fits; "horror" to a listed horror genre). If nothing listed fits, leave it out and mention it in unsupported. Several genres mean the game must have all of them, so prefer one.
-- titleContains: part of a title or series name the user named, else null.
-- hoursPlayed: hours the user already played. atLeast is inclusive, under is exclusive.
+- titleContains: part of a title or series name the user named, else "".
+- hoursPlayed: hours the user already played. atLeast is inclusive, under is exclusive; a bound with no condition is null.
 - started: false for "never played / not started / untouched" library games, true for "started"; else null.
 - hltbMain: how long the game is to beat (HowLongToBeat main story, hours). Words like short, quick, a weekend, long, epic, or "under 30 h" without saying "played" refer to this, not to hours played. A rough guide: short is under 8, a weekend under 12, long at least 30.
 - releaseYear: from/to inclusive. Decades are full ranges (the 2000s: 2000-2009). "Recent" means the last three years.
 - released: false for unreleased/upcoming games, true for games already out; else null.
 - upNext: true for games pinned as "Up next" in the plan.
 - emulated, endless: true or false only when the user asks about them.
-- minRating: 0-100 when the user asks for well rated (75) or highly acclaimed (85) games.
-- sort: the ordering the user asked for, or the natural one (shortest first is hltb-asc, best rated is rating-desc, most played is hours-desc, newest release is release-desc, recently added is added-desc, longest waiting in the plan is added-asc). null if nothing suggests an order.
-- limit: only when the user asks for a number of games ("top 5", "one game").
-- unsupported: a few plain words on anything you could not express (for example platform, price, multiplayer or a mood with no matching genre), else null.
+- minRating: 1-100 when the user asks for well rated (75) or highly acclaimed (85) games, else 0.
+- sort: the ordering the user asked for, or the natural one (shortest first is hltb-asc, best rated is rating-desc, most played is hours-desc, newest release is release-desc, recently added is added-desc, longest waiting in the plan is added-asc). "none" if nothing suggests an order.
+- limit: only when the user asks for a number of games ("top 5", "one game"), else 0.
+- unsupported: a few plain words on anything you could not express (for example platform, price, multiplayer or a mood with no matching genre), else "".
 
-If the request is not about filtering the user's games at all, return the empty filter (scope "all", everything else null or empty) and explain briefly in unsupported.`;
+If the request is not about filtering the user's games at all, return the empty filter (scope "all", every other field at its "no condition" value) and explain briefly in unsupported.`;
 
 const buildUserPrompt = (request: AskLibraryRequest, year: number): string => {
   const genres = request.genres.length > 0 ? request.genres.join(', ') : '(none yet)';

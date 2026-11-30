@@ -10,8 +10,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
-import { EMPTY_LIBRARY_QUERY } from '../../../shared/askLibrary';
-import { ASK_TIMEOUT_MS, createInterpreter, type CreateMessage } from '../interpret';
+import {
+  EMPTY_LIBRARY_QUERY,
+  EMPTY_LIBRARY_QUERY_WIRE,
+  LIBRARY_QUERY_JSON_SCHEMA,
+} from '../../../shared/askLibrary';
+import { ASK_TIMEOUT_MS, SYSTEM_PROMPT, createInterpreter, type CreateMessage } from '../interpret';
 
 const message = (
   text: string,
@@ -47,7 +51,15 @@ const fakeClient = (
 };
 
 const REQUEST = { text: 'cosy games under 5 hours', genres: ['Simulator', 'Puzzle'] };
+// Lo que contesta el modelo con salidas estructuradas: la forma del cable.
 const GOOD = JSON.stringify({
+  ...EMPTY_LIBRARY_QUERY_WIRE,
+  genres: ['Simulator'],
+  hltbMain: { atLeast: null, under: 5 },
+});
+// La misma respuesta en la forma interna (con null), que el modo de JSON a
+// secas también puede devolver.
+const GOOD_INTERNAL = JSON.stringify({
   ...EMPTY_LIBRARY_QUERY,
   genres: ['Simulator'],
   hltbMain: { atLeast: null, under: 5 },
@@ -73,12 +85,18 @@ describe('createInterpreter', () => {
     });
     const result = await interpreter.interpret(REQUEST);
     assert.ok(result.ok);
-    assert.deepEqual(result.query.genres, ['Simulator']);
+    assert.deepEqual(result.query, {
+      ...EMPTY_LIBRARY_QUERY,
+      genres: ['Simulator'],
+      hltbMain: { atLeast: null, under: 5 },
+    });
 
+    assert.equal(client.calls.length, 1);
     const [{ params, options }] = client.calls;
     assert.equal(params.model, 'claude-haiku-5-5');
     assert.equal(params.output_config?.effort, 'low');
     assert.equal(params.output_config?.format?.type, 'json_schema');
+    assert.equal(params.output_config?.format?.schema, LIBRARY_QUERY_JSON_SCHEMA);
     assert.deepEqual(options, { timeout: ASK_TIMEOUT_MS, maxRetries: 0 });
     assert.equal(ASK_TIMEOUT_MS, 8_000);
     assert.equal(params.messages.length, 1);
@@ -120,25 +138,41 @@ describe('createInterpreter', () => {
   });
 
   it('si la API rechaza el formato estructurado, repite una vez pidiendo JSON a secas', async () => {
-    let first = true;
-    const client = fakeClient(async () => {
-      if (first) {
-        first = false;
-        throw new Anthropic.BadRequestError(
-          400,
-          undefined,
-          'output_config.format not supported',
-          new Headers(),
-        );
-      }
-      return message('```json\n' + GOOD + '\n```');
-    });
-    const interpreter = createInterpreter({ getApiKey: () => 'k', createFor: client.createFor });
-    const result = await interpreter.interpret(REQUEST);
-    assert.equal(result.ok, true);
-    assert.equal(client.calls.length, 2);
-    assert.ok(client.calls[0].params.output_config?.format);
-    assert.equal(client.calls[1].params.output_config?.format, undefined);
+    // El JSON a secas no lo ata el esquema: vale en la forma del cable y en la
+    // interna, y las dos dan el mismo filtro.
+    for (const reply of [GOOD, GOOD_INTERNAL]) {
+      let first = true;
+      const client = fakeClient(async () => {
+        if (first) {
+          first = false;
+          throw new Anthropic.BadRequestError(
+            400,
+            undefined,
+            'output_config.format not supported',
+            new Headers(),
+          );
+        }
+        return message('```json\n' + reply + '\n```');
+      });
+      const interpreter = createInterpreter({ getApiKey: () => 'k', createFor: client.createFor });
+      const result = await interpreter.interpret(REQUEST);
+      assert.ok(result.ok);
+      assert.deepEqual(result.query, {
+        ...EMPTY_LIBRARY_QUERY,
+        genres: ['Simulator'],
+        hltbMain: { atLeast: null, under: 5 },
+      });
+      assert.equal(client.calls.length, 2);
+      assert.ok(client.calls[0].params.output_config?.format);
+      assert.equal(client.calls[1].params.output_config?.format, undefined);
+    }
+  });
+
+  it('el prompt describe la forma del cable, no la interna', () => {
+    assert.doesNotMatch(SYSTEM_PROMPT, /use null or an empty list/);
+    assert.match(SYSTEM_PROMPT, /"none" for sort/);
+    assert.match(SYSTEM_PROMPT, /an empty string for titleContains and unsupported/);
+    assert.match(SYSTEM_PROMPT, /0 for minRating and limit/);
   });
 
   it('cada fallo vuelve con su nombre', async () => {
