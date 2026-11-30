@@ -104,6 +104,9 @@ export type SeedGame = {
   // arranque no tengan nada que buscar: un test no debe esperar a la red ni
   // tocarla.
   steamAppId?: number | null;
+  // Su ficha en IGDB, para cruzarlo con lo que contesta el catálogo (inventado
+  // en cada test). Sin poner, ninguna, como los juegos de Steam o emulados.
+  igdbId?: number;
   releaseYear?: number | null;
   genres?: string[];
   // Los tres tramos de HowLongToBeat, que alimentan la Deuda del Backlog.
@@ -238,6 +241,7 @@ const seedDatabase = (
         addedAt,
         promotedAt: seed.promotedAt ?? null,
         steamAppId,
+        ...(seed.igdbId === undefined ? {} : { igdbId: seed.igdbId }),
         metadata: {
           releaseYear: seed.releaseYear ?? null,
           genres: seed.genres ?? null,

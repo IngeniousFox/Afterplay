@@ -27,7 +27,14 @@ export const USABILITY_SEED: SeedGame[] = [
       },
     ],
   },
-  { title: 'Usability Harbour', planned: true, steamAppId: 9_100_002, releaseYear: 2023 },
+  {
+    title: 'Usability Harbour',
+    planned: true,
+    steamAppId: 9_100_002,
+    // El catálogo de la paleta lo conoce por otro nombre (PALETTE_CATALOG).
+    igdbId: 991_330,
+    releaseYear: 2023,
+  },
   { title: 'Usability Orchard', planned: true, steamAppId: 9_100_003, releaseYear: 2022 },
   {
     title: 'Usability First Pick',
@@ -175,3 +182,78 @@ export const giveSaga = async (app: ElectronApplication, gameId: string): Promis
     { id: gameId, next: SAGA_NEXT_TITLE },
   );
 };
+
+/**
+ * El catálogo de la paleta de Ctrl K, inventado. Contesta según lo escrito:
+ * los juegos cuyo título lleva alguna de las palabras de tres letras o más.
+ * «The Harbour Keeper» es, con otro nombre, el «Usability Harbour» del Plan.
+ */
+export const PALETTE_CATALOG: { igdbId: number; title: string; year: number; genres: string[] }[] =
+  [
+    {
+      igdbId: 991_301,
+      title: 'Quillmoor Odyssey',
+      year: 2025,
+      genres: ['Adventure', 'Puzzle', 'Strategy'],
+    },
+    {
+      igdbId: 991_302,
+      title: 'Quillmoor Odyssey: The Tidewater Chapters of the Long Night Archive',
+      year: 2026,
+      genres: ['Adventure'],
+    },
+    { igdbId: 991_303, title: 'Quillmoor Tactics', year: 2023, genres: ['Strategy'] },
+    { igdbId: 991_304, title: 'Quillmoor Racing', year: 2021, genres: ['Racing', 'Sport'] },
+    { igdbId: 991_305, title: 'Quillmoor Gardens', year: 2020, genres: ['Simulator'] },
+    { igdbId: 991_306, title: 'Quillmoor Pocket', year: 2019, genres: ['Puzzle'] },
+    { igdbId: 991_307, title: 'Quillmoor Remastered', year: 2027, genres: ['Adventure'] },
+    { igdbId: 991_330, title: 'The Harbour Keeper', year: 2023, genres: ['Simulator'] },
+    { igdbId: 991_331, title: 'Harbourlight', year: 2024, genres: ['Puzzle'] },
+    { igdbId: 991_340, title: 'Beatbox Parade', year: 2022, genres: ['Music'] },
+    { igdbId: 991_350, title: 'Usability Tales', year: 2025, genres: ['Adventure'] },
+  ];
+
+/**
+ * Sustituye `igdb:search` por PALETTE_CATALOG, contestando según lo escrito,
+ * y apunta cada pregunta (ver catalogCalls). `down`: el catálogo no contesta.
+ * `delayMs`: tarda en contestar (para probar lo que llega tarde).
+ */
+export const answerPaletteCatalog = async (
+  app: ElectronApplication,
+  { down = false, delayMs = 0 }: { down?: boolean; delayMs?: number } = {},
+): Promise<void> => {
+  await app.evaluate(
+    ({ ipcMain }, { entries, down: isDown, delayMs: delay }) => {
+      const calls: string[] = [];
+      (globalThis as { paletteCatalogCalls?: string[] }).paletteCatalogCalls = calls;
+      ipcMain.removeHandler('igdb:search');
+      ipcMain.handle('igdb:search', async (_event, query: string) => {
+        calls.push(query);
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        if (isDown) throw new Error('The made-up catalog is down.');
+        const words = query
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((word) => word.length >= 3);
+        return entries
+          .filter((entry) => words.some((word) => entry.title.toLowerCase().includes(word)))
+          .map((entry) => ({
+            igdbId: entry.igdbId,
+            title: entry.title,
+            coverUrl: null,
+            releaseYear: entry.year,
+            platforms: ['PC (Microsoft Windows)'],
+            genres: entry.genres,
+            summary: null,
+          }));
+      });
+      ipcMain.removeHandler('igdb:getById');
+      ipcMain.handle('igdb:getById', () => null);
+    },
+    { entries: PALETTE_CATALOG, down, delayMs },
+  );
+};
+
+/** Lo que la paleta preguntó al catálogo (ver answerPaletteCatalog). */
+export const catalogCalls = (app: ElectronApplication): Promise<string[]> =>
+  app.evaluate(() => (globalThis as { paletteCatalogCalls?: string[] }).paletteCatalogCalls ?? []);

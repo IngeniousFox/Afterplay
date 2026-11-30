@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, goTo, test } from './fixtures';
+import { expect, goTo, offlineCatalog, test } from './fixtures';
 import type { GameId } from '../src/shared/entityIds';
 
 // LOS GESTOS DE LA BIBLIOTECA, EN LA UI REAL.
@@ -237,6 +237,8 @@ test.describe('biblioteca', () => {
   });
 
   test('Ctrl K abre la paleta y salta a la ficha de un juego', async ({ afterplay }) => {
+    // La paleta pregunta también al catálogo al escribir: contesta vacío, sin red.
+    await offlineCatalog(afterplay.app);
     const { window: page } = afterplay;
 
     await page.keyboard.press('Control+k');

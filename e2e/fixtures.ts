@@ -70,9 +70,15 @@ export const launchAfterplay = async (options: SandboxOptions = {}): Promise<Lau
   // pintable). Esperar a que el shell exista es lo que evita que un test
   // empiece a buscar botones sobre un documento vacío.
   await window.waitForLoadState('domcontentloaded');
-  // Desde Fósforo la app arranca en Home (#/home), bajo la barra superior.
+  // Desde Fósforo la app arranca en Home (#/home), bajo la barra superior. Sin
+  // claves de IGDB (un sandbox que las vacía a propósito) la primera vez va
+  // sola a Settings › Integrations, a veces antes de que esto mire: también vale.
   await window.getByRole('link', { name: 'Home', exact: true }).waitFor({ state: 'visible' });
-  await window.waitForFunction(() => globalThis.location.hash === '#/home');
+  await window.waitForFunction(
+    () =>
+      globalThis.location.hash === '#/home' ||
+      globalThis.location.hash === '#/settings/integrations',
+  );
   return { app, window, sandbox };
 };
 
@@ -112,6 +118,17 @@ export const goTo = async (page: Page, route: Route): Promise<void> => {
   // anterior. waitForFunction y no un sleep: se espera al HECHO, no a un
   // número de milisegundos inventado.
   await page.waitForFunction((target) => globalThis.location.hash === `#${target}`, route);
+};
+
+// EL CATÁLOGO SIN RED. La paleta de Ctrl K pregunta al catálogo (IGDB) en
+// cuanto hay tres letras escritas y claves puestas, y el sandbox siempre lleva
+// claves (las de .env.test o unas de mentira). Un test que escribe en la
+// paleta sin probar el catálogo lo deja contestando vacío: nada sale a la red.
+export const offlineCatalog = async (app: ElectronApplication): Promise<void> => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('igdb:search');
+    ipcMain.handle('igdb:search', () => []);
+  });
 };
 
 // El test con la app ya arrancada y limpiada al terminar. Cada test estrena
