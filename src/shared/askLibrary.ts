@@ -110,16 +110,30 @@ export const EMPTY_LIBRARY_QUERY: LibraryQuery = {
 // estructuradas). Escrito a mano y no generado: las salidas estructuradas
 // piden `additionalProperties: false` y todos los campos en `required`, y no
 // admiten `minimum`/`maxItems`; los límites los vuelve a poner zod al validar.
+//
+// LA FORMA QUE VIAJA NO ES `LibraryQuery`. La API compila el esquema a una
+// gramática y limita a 16 los parámetros con unión (`anyOf` o `type` en lista,
+// o sea, cada `nullable`) sumando todo el esquema; la forma interna tenía 19 y
+// la API devolvía 400 en cada pregunta. Así que en el cable «sin condición» se
+// dice sin null siempre que hay un valor neutro:
+//   · titleContains y unsupported: cadena vacía;
+//   · sort: 'none';
+//   · limit y minRating: 0 (un mínimo de 0 no filtra nada);
+//   · los tres rangos siempre presentes, con sus dos límites a null.
+// Solo quedan con null los cinco sí/no (null = «no importa») y los seis límites
+// de rango (0 es un límite válido): 11 uniones. `coerceLibraryQuery` lo
+// devuelve a la forma interna, así que nada aguas abajo cambia. Un test cuenta
+// las uniones para que no vuelvan a crecer hasta el límite.
+export const ASK_LIBRARY_NO_SORT = 'none';
 const nullable = (schema: Record<string, unknown>): Record<string, unknown> => ({
   anyOf: [schema, { type: 'null' }],
 });
-const rangeJson = (low: string, high: string): Record<string, unknown> =>
-  nullable({
-    type: 'object',
-    properties: { [low]: nullable({ type: 'number' }), [high]: nullable({ type: 'number' }) },
-    required: [low, high],
-    additionalProperties: false,
-  });
+const rangeJson = (low: string, high: string): Record<string, unknown> => ({
+  type: 'object',
+  properties: { [low]: nullable({ type: 'number' }), [high]: nullable({ type: 'number' }) },
+  required: [low, high],
+  additionalProperties: false,
+});
 
 export const LIBRARY_QUERY_JSON_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -127,7 +141,7 @@ export const LIBRARY_QUERY_JSON_SCHEMA: Record<string, unknown> = {
     scope: { type: 'string', enum: [...ASK_LIBRARY_SCOPES] },
     statuses: { type: 'array', items: { type: 'string', enum: [...ASK_LIBRARY_STATUSES] } },
     genres: { type: 'array', items: { type: 'string' } },
-    titleContains: nullable({ type: 'string' }),
+    titleContains: { type: 'string' },
     hoursPlayed: rangeJson('atLeast', 'under'),
     started: nullable({ type: 'boolean' }),
     hltbMain: rangeJson('atLeast', 'under'),
@@ -136,20 +150,45 @@ export const LIBRARY_QUERY_JSON_SCHEMA: Record<string, unknown> = {
     upNext: nullable({ type: 'boolean' }),
     emulated: nullable({ type: 'boolean' }),
     endless: nullable({ type: 'boolean' }),
-    minRating: nullable({ type: 'number' }),
-    sort: nullable({ type: 'string', enum: [...ASK_LIBRARY_SORTS] }),
-    limit: nullable({ type: 'integer' }),
-    unsupported: nullable({ type: 'string' }),
+    minRating: { type: 'number' },
+    sort: { type: 'string', enum: [ASK_LIBRARY_NO_SORT, ...ASK_LIBRARY_SORTS] },
+    limit: { type: 'integer' },
+    unsupported: { type: 'string' },
   },
   required: Object.keys(EMPTY_LIBRARY_QUERY),
   additionalProperties: false,
 };
+
+// El filtro vacío tal como lo escribe el modelo con ese esquema.
+export const EMPTY_LIBRARY_QUERY_WIRE = {
+  scope: 'all',
+  statuses: [],
+  genres: [],
+  titleContains: '',
+  hoursPlayed: { atLeast: null, under: null },
+  started: null,
+  hltbMain: { atLeast: null, under: null },
+  releaseYear: { from: null, to: null },
+  released: null,
+  upNext: null,
+  emulated: null,
+  endless: null,
+  minRating: 0,
+  sort: ASK_LIBRARY_NO_SORT,
+  limit: 0,
+  unsupported: '',
+} as const;
 
 // Before validating, pull a slightly-off model answer back inside the schema
 // instead of throwing the whole filter away: unknown keys go, missing keys take
 // their "no condition" value, out-of-range numbers are clamped or dropped, long
 // strings are cut, and unknown enum values become null (or "all" for scope).
 // Only an answer that is not an object at all is rejected.
+//
+// It also turns the wire shape (LIBRARY_QUERY_JSON_SCHEMA) into the internal
+// one, and accepts both, because the plain-JSON fallback may answer either way:
+// "" becomes null, sort "none" becomes null, limit 0 and minRating 0 become
+// null. Ranges with both bounds null are collapsed later by parseLibraryQuery.
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const numberOrNull = (value: unknown, min: number, max: number, int = false): number | null => {
@@ -190,6 +229,7 @@ export const coerceLibraryQuery = (raw: unknown): unknown => {
         .slice(0, 10)
     : [];
   const limit = numberOrNull(raw.limit, -Infinity, Infinity, true);
+  const minRating = numberOrNull(raw.minRating, 0, 100);
   return {
     scope: pick(raw.scope, ASK_LIBRARY_SCOPES) ?? 'all',
     statuses,
@@ -203,7 +243,7 @@ export const coerceLibraryQuery = (raw: unknown): unknown => {
     upNext: boolOrNull(raw.upNext),
     emulated: boolOrNull(raw.emulated),
     endless: boolOrNull(raw.endless),
-    minRating: numberOrNull(raw.minRating, 0, 100),
+    minRating: minRating === 0 ? null : minRating,
     sort: pick(raw.sort, ASK_LIBRARY_SORTS),
     limit: limit === null || limit < 1 ? null : Math.min(limit, ASK_LIBRARY_MAX_LIMIT),
     unsupported: stringOrNull(raw.unsupported, 200),
