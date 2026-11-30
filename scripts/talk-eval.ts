@@ -330,7 +330,9 @@ type Question = {
   text: string;
   good: string;
   /** Lo de antes en la misma charla. «!undo» deshace lo último que hizo, como el botón. */
-  history?: string[];
+  history?: (string | { text: string; images?: string[] })[];
+  /** Imágenes (ficheros de `images/` en la carpeta de la eval) que van con la pregunta. */
+  images?: string[];
   expect?: Expect;
   /** El ajuste de la web para esta pregunta (sin decirlo, encendida). */
   web?: boolean;
@@ -467,7 +469,11 @@ async function main(): Promise<void> {
   const results: { id: string; usd: number; tools: number; ok: boolean; fails: string[] }[] = [];
   for (const question of questions) {
     if (limitHit) break;
-    const turnsHere = (question.history?.filter((t) => !t.startsWith('!')).length ?? 0) + 1;
+    const steps = [
+      ...(question.history ?? []),
+      { text: question.text, images: question.images },
+    ].map((step) => (typeof step === 'string' ? { text: step, images: undefined } : step));
+    const turnsHere = steps.filter((step) => !step.text.startsWith('!')).length;
     const average = results.length > 0 ? total.usd / results.length : 0.5;
     if (total.usd + average * Math.max(1.5, turnsHere / 2) > budget) {
       console.log(
@@ -527,6 +533,7 @@ async function main(): Promise<void> {
       settings: () => settings,
       apiKeyPresent: () => true,
       localClaude: async () => cli?.state ?? { state: 'missing' },
+      images: { dir: () => join(workRoot, 'talk-images'), src: (path) => path },
       emit: (event) => {
         events.push(event);
         if (event.type === 'done' && local) current.usd += event.usage?.costUsd ?? 0;
@@ -546,7 +553,7 @@ async function main(): Promise<void> {
     let conversationId: string | null = null;
     const turns: { user: string; answer: string | null; tools: unknown[]; error?: string }[] = [];
     // Lo de antes en la misma charla (si la pregunta lo trae), y luego la pregunta.
-    for (const text of [...(question.history ?? []), question.text]) {
+    for (const { text, images: pictures } of steps) {
       if (text === '!undo') {
         // Lo último que hizo, deshecho con el mismo camino que el botón.
         const detail = conversationId ? getConversation(fx.ctx, conversationId) : null;
@@ -572,7 +579,13 @@ async function main(): Promise<void> {
       const finished = new Promise<TalkEvent>((resolve) => {
         done = resolve;
       });
-      const result = service.startTurn({ conversationId, text, gameId: null });
+      // Las imágenes, como las añade la app: guardadas como pendientes y mandadas con el mensaje.
+      const imageIds = (pictures ?? []).map((name) => {
+        const added = service.addImage(readFileSync(join(dir, 'images', name)));
+        if (!added.ok) throw new Error(`addImage ${name}: ${added.reason}`);
+        return added.image.id;
+      });
+      const result = service.startTurn({ conversationId, text, gameId: null, imageIds });
       if (!result.ok) throw new Error(`startTurn: ${result.reason}`);
       conversationId = result.conversationId;
       const ended = await finished;
@@ -582,7 +595,7 @@ async function main(): Promise<void> {
       const answer = detail?.messages.filter((m) => m.role === 'assistant').at(-1);
       const error = ended.type === 'error' ? `${ended.reason}: ${ended.message}` : undefined;
       turns.push({
-        user: text,
+        user: pictures?.length ? `${text} [${pictures.join(', ')}]` : text,
         answer: answer?.text ?? null,
         tools: (answer?.toolsUsed ?? []).map((tool) => ({
           tool: tool.tool,
