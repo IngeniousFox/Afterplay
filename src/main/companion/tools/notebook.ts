@@ -191,7 +191,7 @@ export const listCallsTool = defineTool({
 export const recordCallTool = defineTool({
   name: 'record_call',
   description:
-    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. Always say which game. Use gameId when the game is in the library (or Plan); otherwise give its title, its external id (externalId, like "igdb:1234" from search_catalog, or "steam:5678"), or both. The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
+    'Record a call you just made about whether the player will like a game, so it can be checked later against what they actually play. At most one or two per answer, for the games you really commit to: never one per recommended game, and never the same game again in a talk. Always say which game. Use gameId when the game is in the library (or Plan); otherwise give its title, its external id (externalId, like "igdb:1234" from search_catalog, or "steam:5678"), or both. The statement is the call as you said it: one spoiler-free sentence of about 140 characters at most. The app shows it under a short headline ("You\'ll like this one." and so on), so don\'t start it by repeating that.',
   input: z
     .object({
       gameId: id.optional(),

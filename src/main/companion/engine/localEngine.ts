@@ -48,6 +48,10 @@ import {
 
 export const LOCAL_MAX_TURNS = 40;
 
+/** Antes del mensaje del jugador, en cada turno del motor local. */
+export const LOCAL_LANGUAGE_LINE =
+  "Answer in the language of the player's message below, whatever the language of your notes or the library.";
+
 /**
  * La cuenta de las manos del turno local en marcha (el freno, `ACTIONS_PER_TURN`).
  * Las herramientas llegan por el conector, que no sabe de turnos: la lee de aquí.
@@ -246,7 +250,10 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
           webSearch: input.webSearch,
           actions,
         });
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
+        // El idioma, dicho otra vez junto al mensaje: con Claude Code (visto con
+        // Sonnet 5.5 de serie) una pregunta en inglés salía a veces en español,
+        // el idioma de las notas y de la biblioteca. Con la API no pasa.
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n${LOCAL_LANGUAGE_LINE}\n\n${input.userText}`;
         return await runCli(
           cli,
           args,
