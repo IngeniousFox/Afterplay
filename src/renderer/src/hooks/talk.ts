@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  CallResolution,
   NotebookCall,
   NotebookNote,
   NotebookSection,
@@ -244,14 +245,14 @@ export const useConfirmNote = (): UseMutationResult<
 export const useRemoveNote = (): UseMutationResult<boolean | TalkRefusal, Error, string, unknown> =>
   useNotebookMutation((id: string) => window.api.notebook.removeNote(id));
 
-/** La persona da por bueno o por malo un pronóstico abierto. */
+/** La persona da por bueno o por malo un pronóstico, lo cambia o retira el suyo (`open`). */
 export const useResolveCall = (): UseMutationResult<
   NotebookCall | null | TalkRefusal,
   Error,
-  { id: string; resolution: 'right' | 'wrong' },
+  { id: string; resolution: CallResolution },
   unknown
 > =>
-  useNotebookMutation(({ id, resolution }: { id: string; resolution: 'right' | 'wrong' }) =>
+  useNotebookMutation(({ id, resolution }: { id: string; resolution: CallResolution }) =>
     window.api.notebook.resolveCall(id, resolution),
   );
 

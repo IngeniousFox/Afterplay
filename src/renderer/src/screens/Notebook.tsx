@@ -9,7 +9,8 @@ import {
   useState,
 } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Undo2 } from 'lucide-react';
+import { Tip } from '@/components/ui/tip';
 import { cn } from '@/lib/utils';
 import {
   NOTEBOOK_SECTIONS,
@@ -68,7 +69,9 @@ import {
 //   `#note-<id>` la elige y la trae a la vista;
 // - el horizonte: la misma ciudad, más grande, con su reflejo;
 // - el agua: sus pronósticos, con el marcador y los farolillos por zonas, de
-//   lejos a cerca; los abiertos se pueden dar por buenos o malos y un fallo del
+//   lejos a cerca; los abiertos se pueden dar por buenos o malos, a los
+//   resueltos (los resuelva quien los resuelva) se les cambia el veredicto, el
+//   que dio la persona se puede retirar, y un fallo del
 //   que no se habló lleva a Talk con su caja elegida («Tell it why»); `#water`
 //   baja hasta aquí. Mientras el agua queda abajo, una pestaña lo dice;
 // - la orilla: «Back to the shore» y el aviso entero.
@@ -88,6 +91,12 @@ const HORIZON_WATER = 120;
 /** Un botón pequeño del cielo (36 px de alto). */
 const miniButton = cn(
   'inline-flex h-9 items-center rounded-[8px] border border-[rgb(200_215_255/0.22)] bg-[rgb(8_13_24/0.6)] px-3 text-small whitespace-nowrap text-bone transition-colors duration-150 hover:border-phosphor disabled:opacity-50',
+  focusRing,
+);
+
+/** Uno más callado, para cambiar lo ya decidido (32 px de alto, icono y texto). */
+const quietButton = cn(
+  'inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[rgb(200_215_255/0.14)] bg-[rgb(8_13_24/0.4)] px-2.5 text-small whitespace-nowrap text-moon/85 transition-colors duration-150 hover:border-[rgb(200_215_255/0.4)] hover:text-bone disabled:opacity-50 motion-reduce:transition-none',
   focusRing,
 );
 
@@ -558,10 +567,11 @@ const WaterCall = ({
           {last.lead ? ' ' : ''}
           {last.rest}
         </p>
-        {zone === 'water' && (
-          <div className="mt-2 flex gap-1.5">
+        {(zone === 'water' || zone === 'aside') && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
             <button
               type="button"
+              data-call-verdict="right"
               className={miniButton}
               disabled={resolve.isPending}
               onClick={() => resolve.mutate({ id: call.id, resolution: 'right' })}
@@ -570,6 +580,7 @@ const WaterCall = ({
             </button>
             <button
               type="button"
+              data-call-verdict="wrong"
               className={miniButton}
               disabled={resolve.isPending}
               onClick={() => resolve.mutate({ id: call.id, resolution: 'wrong' })}
@@ -578,20 +589,59 @@ const WaterCall = ({
             </button>
           </div>
         )}
-        {out && canTellWhy(call) && (
-          <div className="mt-2 flex gap-1.5">
-            <button
-              type="button"
-              className={miniButton}
-              onClick={(event) => {
-                // El botón se queda inerte al inclinar la escena: que no se lleve el foco
-                // que la orilla da a la caja elegida.
-                event.currentTarget.blur();
-                void navigate(`/talk?pick=${encodeURIComponent(tellWhyKey(call))}`);
-              }}
+        {(zone === 'city' || out) && (
+          // La persona tiene la última palabra: cambiar el veredicto, y retirar el suyo.
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {out && canTellWhy(call) && (
+              <button
+                type="button"
+                className={miniButton}
+                onClick={(event) => {
+                  // El botón se queda inerte al inclinar la escena: que no se lleve el foco
+                  // que la orilla da a la caja elegida.
+                  event.currentTarget.blur();
+                  void navigate(`/talk?pick=${encodeURIComponent(tellWhyKey(call))}`);
+                }}
+              >
+                Tell it why
+              </button>
+            )}
+            <Tip
+              side="bottom"
+              label={
+                out
+                  ? 'Change the verdict: the lantern relights and reaches the city'
+                  : 'Change the verdict: the lantern goes out'
+              }
             >
-              Tell it why
-            </button>
+              <button
+                type="button"
+                data-call-verdict={out ? 'right' : 'wrong'}
+                className={quietButton}
+                disabled={resolve.isPending}
+                onClick={() => resolve.mutate({ id: call.id, resolution: out ? 'right' : 'wrong' })}
+              >
+                <ArrowLeftRight size={13} aria-hidden />
+                {out ? 'It was right' : 'It was wrong'}
+              </button>
+            </Tip>
+            {call.resolvedBy === 'user' && (
+              <Tip
+                side="bottom"
+                label="Take your verdict back: the lantern floats on the water again, open"
+              >
+                <button
+                  type="button"
+                  data-call-verdict="open"
+                  className={quietButton}
+                  disabled={resolve.isPending}
+                  onClick={() => resolve.mutate({ id: call.id, resolution: 'open' })}
+                >
+                  <Undo2 size={13} aria-hidden />
+                  Take it back
+                </button>
+              </Tip>
+            )}
           </div>
         )}
         <SaveError shown={failed} />

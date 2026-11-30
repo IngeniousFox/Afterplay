@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { StoreChange } from '../../../db/v2/store';
+import { userResolveCall } from '../../notebookEdits';
 import {
   openQueryDb,
   seedGame,
@@ -633,6 +634,20 @@ describe('cuaderno y pronósticos por herramientas', () => {
     assert.equal(resolved.resolution, 'right');
     const open = ok('list_calls', { resolution: 'open' }) as { total: number };
     assert.equal(open.total, 0);
+  });
+
+  it('lo que decidió la persona no lo cambia el modelo', () => {
+    const call = ok('record_call', {
+      title: 'Invented Kiln',
+      stance: 'wont_like',
+      statement: 'Too slow for you.',
+    }) as { id: string };
+    userResolveCall(fx.ctx, call.id, 'right');
+    assert.equal(errorCode('resolve_call', { callId: call.id, resolution: 'wrong' }), 'conflict');
+    assert.equal(errorCode('resolve_call', { callId: call.id, resolution: 'open' }), 'conflict');
+    // Si lo retira, vuelve a ser del modelo también.
+    userResolveCall(fx.ctx, call.id, 'open');
+    ok('resolve_call', { callId: call.id, resolution: 'wrong', text: 'They said it dragged.' });
   });
 });
 

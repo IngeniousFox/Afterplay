@@ -1,5 +1,6 @@
 import { invoke, subscribe } from '../ipc';
 import type {
+  CallResolution,
   NotebookCall,
   NotebookNote,
   NotebookSection,
@@ -60,7 +61,7 @@ export const notebookApi = {
   removeNote: (id: string): Promise<boolean | TalkRefusal> => invoke('notebook:removeNote', id),
   resolveCall: (
     id: string,
-    resolution: 'right' | 'wrong',
+    resolution: CallResolution,
   ): Promise<NotebookCall | null | TalkRefusal> => invoke('notebook:resolveCall', id, resolution),
   latestCallForGame: (gameId: string): Promise<NotebookCall | null | TalkRefusal> =>
     invoke('notebook:latestCallForGame', gameId),

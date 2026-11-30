@@ -687,11 +687,37 @@ test.describe('el cielo', () => {
     await expect(settled.locator('[data-call-last]')).toHaveText(/^Right\. You said so on .+\.$/);
     await expect(score('reached the city')).toHaveText('2');
     await expect(score('still on the water')).toHaveText('1');
+    // Las cajas abiertas no tienen nada que retirar.
+    await expect(
+      window.locator('[data-sky-call][data-zone="water"]').getByRole('button', {
+        name: 'Take it back',
+      }),
+    ).toHaveCount(0);
+
+    // La persona tiene la última palabra: cambia su veredicto al contrario…
+    await settled.getByRole('button', { name: 'It was wrong' }).click();
+    await expect(settled).toHaveAttribute('data-zone', 'out');
+    await expect(settled.locator('[data-call-last]')).toHaveText(/^Wrong\. You said so on .+\.$/);
+    await expect(score('reached the city')).toHaveText('1');
+    await expect(score('went out')).toHaveText('2');
+    await expect(score('still on the water')).toHaveText('1');
+    // …y lo retira: vuelve al agua, abierto, como uno cualquiera.
+    await settled.getByRole('button', { name: 'Take it back' }).click();
+    await expect(settled).toHaveAttribute('data-zone', 'water');
+    await expect(settled).toContainText(/Set on the water on /);
+    await expect(settled.getByRole('button', { name: 'It was right' })).toBeVisible();
+    await expect(settled.getByRole('button', { name: 'Take it back' })).toHaveCount(0);
+    await expect(score('reached the city')).toHaveText('1');
+    await expect(score('went out')).toHaveText('1');
+    await expect(score('still on the water')).toHaveText('2');
 
     // Un fallo de la regla del que no se habló: «Tell it why» lleva a Talk
     // con su caja elegida y la frase empezada, sin enviar nada.
     const ember = window.locator('[data-sky-call]', { hasText: 'Invented Ember' });
     await expect(ember).toHaveAttribute('data-zone', 'out');
+    // Lo que decidió la regla se puede cambiar, pero no retirar: no es suyo.
+    await expect(ember.getByRole('button', { name: 'It was right' })).toBeVisible();
+    await expect(ember.getByRole('button', { name: 'Take it back' })).toHaveCount(0);
     await ember.getByRole('button', { name: 'Tell it why' }).click();
     await expect(window.locator('[data-talk-stage]')).toHaveAttribute('data-talk-stage', 'shore');
     const composer = window.getByRole('textbox', { name: 'Say something' });

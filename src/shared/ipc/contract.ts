@@ -528,9 +528,10 @@ export const contract = {
     z.tuple([z.string().min(1).max(64)]),
     type<boolean | TalkRefusal>(),
   ),
-  // La persona da por bueno o por malo un pronóstico abierto (el agua del cielo).
+  // La persona da por bueno o por malo un pronóstico, cambia el veredicto o
+  // retira el suyo con `open` (el agua del cielo).
   'notebook:resolveCall': invoke(
-    z.tuple([z.string().min(1).max(64), z.enum(['right', 'wrong'])]),
+    z.tuple([z.string().min(1).max(64), z.enum(['open', 'right', 'wrong'])]),
     type<NotebookCall | null | TalkRefusal>(),
   ),
   'notebook:latestCallForGame': invoke(

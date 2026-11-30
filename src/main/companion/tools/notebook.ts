@@ -16,6 +16,7 @@ import {
   EXTERNAL_ID_PATTERN,
   addNote,
   confirmNote,
+  getCall,
   listCalls,
   listNotes,
   recordCall,
@@ -226,7 +227,7 @@ export const recordCallTool = defineTool({
 export const resolveCallTool = defineTool({
   name: 'resolve_call',
   description:
-    'Resolve a call as right or wrong when you know something the library does not (for example the player told you), or reopen it with "open", with a one-line reason and no spoilers. Afterplay also resolves calls by itself from what the player plays (finished, dropped, set down or left); a call you resolve here is not overwritten by that. If it was wrong and you rewrote a note because of it, link that note.',
+    'Resolve a call as right or wrong when you know something the library does not (for example the player told you), or reopen it with "open", with a one-line reason and no spoilers. Afterplay also resolves calls by itself from what the player plays (finished, dropped, set down or left); a call you resolve here is not overwritten by that. A call the player settled themselves is theirs: you cannot change it. If it was wrong and you rewrote a note because of it, link that note.',
   input: z
     .object({
       callId: id,
@@ -237,6 +238,13 @@ export const resolveCallTool = defineTool({
     .strict(),
   writes: 'notebook_calls',
   handler: (ctx, input) => {
+    // La persona tiene la última palabra: lo que decidió ella no lo cambia el modelo.
+    if (getCall(ctx, input.callId)?.resolvedBy === 'user') {
+      throw new ToolFailure(
+        'conflict',
+        `The player settled call ${input.callId} themselves. Leave it as they said.`,
+      );
+    }
     const result = resolveCall(ctx, input.callId, {
       resolution: input.resolution,
       text: input.text ?? null,
