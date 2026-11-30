@@ -12,6 +12,8 @@ import {
   TALK_API_MODELS,
   TALK_LOCAL_MODELS,
   TALK_ENGINES,
+  TALK_IMAGE_MAX_BYTES,
+  TALK_IMAGES_PER_REQUEST,
   TALK_MESSAGE_MAX,
   TALK_SEARCH_QUERY_MAX,
   NOTEBOOK_SECTIONS,
@@ -27,6 +29,7 @@ import {
   type TalkSearchResult,
   type TalkSettings,
   type TalkActionResult,
+  type TalkAddImageResult,
   type TalkCatalogCard,
   type TalkStarter,
   type TalkStatus,
@@ -482,11 +485,26 @@ export const contract = {
           conversationId: z.string().min(1).max(64).nullable(),
           text: z.string().max(TALK_MESSAGE_MAX),
           gameId: z.string().min(1).max(64).nullable().optional(),
+          imageIds: z.array(z.string().min(1).max(64)).max(TALK_IMAGES_PER_REQUEST).optional(),
         })
         .strict(),
     ]),
     type<StartTurnResult>(),
   ),
+  // Una imagen para el próximo mensaje (pegada, soltada o elegida), ya
+  // reducida por el renderer: el main la comprueba por sus bytes y la guarda
+  // en la carpeta de Talk. Quitar una pendiente borra su fichero.
+  'talk:addImage': invoke(
+    z.tuple([
+      z
+        .custom<Uint8Array>((value) => value instanceof Uint8Array, 'Expected bytes')
+        .refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= TALK_IMAGE_MAX_BYTES, {
+          message: 'Picture too large',
+        }),
+    ]),
+    type<TalkAddImageResult>(),
+  ),
+  'talk:discardImage': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
   'talk:cancel': invoke(z.tuple([z.string().min(1).max(64)]), type<boolean>()),
   // Buscar (título y mensajes, sin mayúsculas ni tildes, todas las palabras;
   // vacío = []), renombrar (limpia y recorta a TALK_TITLE_MAX; vacío = rechazo

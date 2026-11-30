@@ -40,6 +40,8 @@ export const registerTalkHandlers = (): void => {
   handle('talk:getConversation', (_event, id) => getTalkService().getConversation(id));
   handle('talk:startTurn', (_event, request) => getTalkService().startTurn(request));
   handle('talk:cancel', (_event, conversationId) => getTalkService().cancel(conversationId));
+  handle('talk:addImage', (_event, bytes) => getTalkService().addImage(bytes));
+  handle('talk:discardImage', (_event, id) => getTalkService().discardImage(id));
   handle('talk:undoAction', (_event, messageId, index) =>
     getTalkService().undoAction(messageId, index),
   );

@@ -18,6 +18,7 @@ import {
   type NotebookView,
   type TalkConversationSummary,
   type TalkErrorReason,
+  type TalkImageView,
   type TalkMessageView,
   type TalkShownGame,
 } from '../../../shared/companion';
@@ -69,7 +70,9 @@ import { lanternStateOf } from '../components/talk/shore/water';
 import { TalkHeader } from '../components/talk/TalkHeader';
 import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
-import { activityPhrase, modelName } from '../components/talk/words';
+import { activityPhrase, modelName, picturesBlockedLine } from '../components/talk/words';
+import { ImageViewer } from '../components/talk/TalkImages';
+import { isTalkImageFile, NOT_A_PICTURE, prepareImage } from '../components/talk/prepareImage';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
 import { focusRing, textLinkClass } from '../components/shell/controls';
 import { getGameStatusMeta } from '../lib/gameStatus';
@@ -86,6 +89,7 @@ import {
   useTalkConversation,
   useTalkConversations,
   useTalkStarters,
+  useTalkStatus,
 } from '../hooks/talk';
 
 // LA PESTAÑA TALK: «LA ORILLA». Home es la ventana a la ciudad de lo que
@@ -270,6 +274,17 @@ export const Talk = ({
   const [stopAsked, setStopAsked] = useState<string | null>(null);
   // Lo escrito y sin mandar, por charla.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Las imágenes pendientes de cada charla (como el borrador), lo que hay que
+  // decir de ellas, las que se están preparando y la que se ve en grande.
+  const [imagesBy, setImagesBy] = useState<Record<string, TalkImageView[]>>({});
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(0);
+  const [viewer, setViewer] = useState<{
+    images: readonly TalkImageView[];
+    index: number;
+  } | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const { data: talkStatus } = useTalkStatus();
   // La caja elegida en el corro (el juego de la charla nueva).
   const [picked, setPicked] = useState<OpeningBox | null>(null);
   // El juego y el título de una charla recién mandada, mientras el main no los trae.
@@ -376,6 +391,7 @@ export const Talk = ({
     : `new-${newTalkSeq}`;
   const draftKey = conversationId ?? `new:${gameParam ?? ''}`;
   const draft = drafts[draftKey] ?? '';
+  const pendingImages = imagesBy[draftKey] ?? [];
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const writingLive = unsettled === `${threadKey}:${liveKey}`;
   const errorReason =
@@ -904,8 +920,60 @@ export const Talk = ({
     setUnsettled(null);
   };
 
+  /**
+   * Ficheros que entran (pegados, soltados o elegidos): cada imagen se prepara
+   * (`prepareImage`), el main la guarda y sale en la caja. Lo que no es una
+   * imagen no entra y se dice en una línea.
+   */
+  const addFiles = (files: readonly File[]): void => {
+    const key = draftKey;
+    const blocked = picturesBlockedLine(settings?.engine ?? null, talkStatus?.localClaude ?? null);
+    if (blocked) {
+      setImageNote(blocked);
+      return;
+    }
+    const pictures = files.filter(isTalkImageFile);
+    setImageNote(pictures.length < files.length ? NOT_A_PICTURE : null);
+    for (const file of pictures) {
+      setPreparing((count) => count + 1);
+      void (async () => {
+        try {
+          const prepared = await prepareImage(file);
+          if ('error' in prepared) {
+            setImageNote(prepared.error);
+            return;
+          }
+          const saved = await window.api.talk.addImage(prepared.bytes);
+          if (!saved.ok) {
+            setImageNote(saved.message);
+            return;
+          }
+          if (prepared.note) setImageNote(prepared.note);
+          setImagesBy((current) => ({
+            ...current,
+            [key]: [...(current[key] ?? []), saved.image],
+          }));
+        } catch {
+          setImageNote('That picture could not be added.');
+        } finally {
+          setPreparing((count) => count - 1);
+        }
+      })();
+    }
+  };
+
+  const removeImage = (id: string): void => {
+    setImagesBy((current) => ({
+      ...current,
+      [draftKey]: (current[draftKey] ?? []).filter((image) => image.id !== id),
+    }));
+    setImageNote(null);
+    void window.api.talk.discardImage(id);
+  };
+
   const send = (text: string): boolean => {
     setStartError(null);
+    setImageNote(null);
     stickToEnd.current = true;
     setAway(false);
     setNewBelow(false);
@@ -915,6 +983,10 @@ export const Talk = ({
     stopOnStart.current = false;
     const key = pendingKey;
     const thread = threadKey;
+    // Las pendientes van con el mensaje; si no llega a empezar, vuelven a la caja.
+    const images = imagesBy[draftKey] ?? [];
+    const imagesKey = draftKey;
+    setImagesBy((current) => ({ ...current, [imagesKey]: [] }));
     // Desde la apertura: la caja de escribir viaja y lo de arriba se funde.
     if (opening) {
       dockFrom.current = dockRef.current?.getBoundingClientRect() ?? null;
@@ -943,26 +1015,28 @@ export const Talk = ({
     // Se ve ya, antes de que el main conteste: la burbuja, Stop y la actividad.
     setPendingBy((current) => ({
       ...current,
-      [key]: { text, savedUserCount, turnBefore: anyTurn?.turnId ?? null },
+      [key]: { text, images, savedUserCount, turnBefore: anyTurn?.turnId ?? null },
     }));
     const flight = `${thread}:reply-${savedUserCount + 1}-0`;
     setUnsettled(flight);
     setFlying(flight);
     setLanded(new Set());
     // Si no llegó a empezar, no queda como mandado: el fallo y «Try again» lo cuentan.
-    const drop = (): void =>
+    const drop = (): void => {
       setPendingBy((current) => {
         const next = { ...current };
         delete next[key];
         return next;
       });
+      if (images.length > 0) setImagesBy((current) => ({ ...current, [imagesKey]: images }));
+    };
     const gameId = conversationId
       ? null
       : picked?.kind === 'game'
         ? picked.gameId
         : (gameParam ?? null);
     start.mutate(
-      { conversationId, text, gameId },
+      { conversationId, text, gameId, imageIds: images.map((image) => image.id) },
       {
         onSuccess: (result) => {
           if (!result.ok) {
@@ -1215,6 +1289,8 @@ export const Talk = ({
           <UserBubble
             key={`user-${users}`}
             text={message.text}
+            images={message.attachments ?? []}
+            onOpenImage={(index) => setViewer({ images: message.attachments ?? [], index })}
             messageId={message.id}
             lit={lit?.id === message.id}
             className={litClass(message.id, false) || undefined}
@@ -1254,7 +1330,15 @@ export const Talk = ({
       );
     });
     if (pending) {
-      items.push(<UserBubble key={`user-${liveOrdinal}`} text={pending.text} enter />);
+      items.push(
+        <UserBubble
+          key={`user-${liveOrdinal}`}
+          text={pending.text}
+          images={pending.images ?? []}
+          onOpenImage={(index) => setViewer({ images: pending.images ?? [], index })}
+          enter
+        />,
+      );
     }
     if (liveShown && !items.some((item) => item.key === liveKey)) {
       answerItem(
@@ -1398,8 +1482,32 @@ export const Talk = ({
           <main className="relative z-2 flex min-h-0 min-w-0 justify-center gap-[clamp(20px,2.4vw,44px)] px-[clamp(14px,2.4vw,36px)]">
             <div
               data-talk-column
+              data-dropping={dropping || undefined}
+              // Soltar imágenes sobre la charla las adjunta.
+              onDragEnter={(event) => {
+                if (!event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault();
+                setDropping(true);
+              }}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+              }}
+              onDragLeave={(event) => {
+                const next = event.relatedTarget;
+                if (next instanceof Node && event.currentTarget.contains(next)) return;
+                setDropping(false);
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault();
+                setDropping(false);
+                addFiles([...event.dataTransfer.files]);
+                composerRef.current?.focus();
+              }}
               className={cn(
-                'flex min-h-0 min-w-0 flex-1 flex-col pb-3.5',
+                'relative flex min-h-0 min-w-0 flex-1 flex-col pb-3.5',
                 opening
                   ? 'items-center pt-[clamp(12px,4%,40px)]'
                   : // La columna del hilo (880) y los 14 px de cada lado del hueco de su barra.
@@ -1408,6 +1516,17 @@ export const Talk = ({
                 opening && openingMode === 'empty' && 'justify-center pb-[10vh]',
               )}
             >
+              {dropping && (
+                <div
+                  data-drop-zone
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-3.5 top-2 bottom-3.5 z-20 grid place-items-center rounded-[16px] border border-dashed border-phosphor/55 bg-[rgb(12_16_18/0.62)]"
+                >
+                  <p className="m-0 rounded-full border border-line-strong bg-overlay/90 px-4 py-2 text-body text-bone">
+                    Drop it to show it to Talk
+                  </p>
+                </div>
+              )}
               {opening ? (
                 <>
                   <div className="absolute top-3 left-4 z-3">{nightsButton}</div>
@@ -1525,12 +1644,26 @@ export const Talk = ({
                   engineNote={engineNote}
                   lastMessage={lastUserText}
                   onSend={send}
+                  images={pendingImages}
+                  onAddFiles={addFiles}
+                  onRemoveImage={removeImage}
+                  onOpenImage={(index) => setViewer({ images: pendingImages, index })}
+                  imageNote={imageNote}
+                  preparing={preparing > 0}
                   onStop={() => {
                     setStopAsked(pendingKey);
                     // Sin conversación aún (charla nueva recién mandada): al empezar.
                     if (conversationId) cancel.mutate(conversationId);
                     else stopOnStart.current = true;
                   }}
+                />
+                <ImageViewer
+                  images={viewer?.images ?? []}
+                  index={viewer?.index ?? null}
+                  onIndex={(index) =>
+                    setViewer((current) => (current ? { ...current, index } : null))
+                  }
+                  onClose={() => setViewer(null)}
                 />
               </div>
               {opening && (

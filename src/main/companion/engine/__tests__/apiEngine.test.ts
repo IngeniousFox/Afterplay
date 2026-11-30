@@ -20,6 +20,10 @@ import {
 } from '../../../db/v2/queries/common/__tests__/fixtures';
 import { createTalkService, titleFrom, type TalkService } from '../../service';
 import { API_EFFORT, createApiEngine, type StreamMessage } from '../apiEngine';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makePng } from '../../__tests__/pngFixture';
 import type { CompanionEngine } from '../types';
 
 type Params = Anthropic.MessageCreateParamsNonStreaming;
@@ -774,5 +778,100 @@ describe('títulos', () => {
     const long = titleFrom('word '.repeat(40));
     assert.ok(long.length <= 60);
     assert.ok(long.endsWith('…'));
+  });
+});
+
+describe('motor de API: imágenes', () => {
+  let imagesDir: string;
+  beforeEach(() => {
+    imagesDir = mkdtempSync(join(tmpdir(), 'afterplay-talk-images-test-'));
+  });
+  afterEach(() => rmSync(imagesDir, { recursive: true, force: true }));
+
+  const withImages = (steps: Step[]): { talk: TalkService; calls: Params[] } => {
+    const fake = fakeStream(steps);
+    const talk = createTalkService({
+      ctx: () => fx.ctx,
+      settings: () => settings,
+      emit: (event) => events.push(event),
+      apiKeyPresent: () => true,
+      localClaude: async () => ({ state: 'missing' }),
+      images: { dir: () => imagesDir, src: (path) => `afterplay-image://local/${path}` },
+      engines: {
+        'api-key': createApiEngine({
+          ctx: () => fx.ctx,
+          getApiKey: () => apiKey,
+          getModel: () => settings.apiModel,
+          streamFor: fake.streamFor,
+        }),
+        'local-claude': { kind: 'local-claude', runTurn: () => Promise.reject(new Error('no')) },
+      },
+    });
+    return { talk, calls: fake.calls };
+  };
+
+  it('la imagen va delante del texto; en el turno siguiente sigue en el historial; sin texto también vale', async () => {
+    const { talk, calls } = withImages([
+      message([text('A blue square.')], 'end_turn'),
+      message([text('It was blue.')], 'end_turn'),
+    ]);
+    const png = makePng(8, 8);
+    const added = talk.addImage(png);
+    assert.ok(added.ok);
+    assert.match(added.image.src, /^afterplay-image:\/\/local\//);
+    const started = talk.startTurn({ conversationId: null, text: '', imageIds: [added.image.id] });
+    assert.ok(started.ok, JSON.stringify(started));
+    await talk.idle(started.conversationId);
+    assert.equal(last().type, 'done');
+
+    const first = calls[0]!.messages.at(-1)!;
+    const blocks = first.content as Anthropic.ContentBlockParam[];
+    assert.equal(blocks[0]!.type, 'image');
+    assert.deepEqual((blocks[0] as Anthropic.ImageBlockParam).source, {
+      type: 'base64',
+      media_type: 'image/png',
+      data: Buffer.from(png).toString('base64'),
+    });
+    assert.equal(blocks[1]!.type, 'text', 'después, el contexto del turno');
+    assert.equal(blocks.length, 2, 'sin texto del jugador, ningún bloque vacío');
+
+    await turn(talk, 'What colour was it?', started.conversationId);
+    const history = calls[1]!.messages;
+    const firstUser = history[0]!.content as Anthropic.ContentBlockParam[];
+    assert.equal(firstUser[0]!.type, 'image', 'la imagen del primer turno sigue en el historial');
+    assert.equal(history.at(-1)!.role, 'user');
+
+    // Guardada con su mensaje y vista con su dirección local al reabrir.
+    const detail = talk.getConversation(started.conversationId);
+    assert.ok(detail && 'messages' in detail);
+    const sent = detail.messages[0]!;
+    assert.equal(sent.text, '');
+    assert.equal(sent.attachments?.[0]?.id, added.image.id);
+    assert.match(sent.attachments?.[0]?.src ?? '', /\.png$/);
+    assert.equal(detail.conversation.title, 'A picture');
+  });
+
+  it('una imagen que ya no está en disco se dice con una línea, sin romper el turno', async () => {
+    const { talk, calls } = withImages([message([text('Ok.')], 'end_turn')]);
+    const added = talk.addImage(makePng(4, 4));
+    assert.ok(added.ok);
+    rmSync(join(imagesDir, added.image.fileName));
+    const started = talk.startTurn({
+      conversationId: null,
+      text: 'Look',
+      imageIds: [added.image.id],
+    });
+    assert.ok(started.ok);
+    await talk.idle(started.conversationId);
+    const blocks = calls[0]!.messages.at(-1)!.content as Anthropic.ContentBlockParam[];
+    assert.equal(blocks[0]!.type, 'text');
+    assert.match((blocks[0] as Anthropic.TextBlockParam).text, /no longer on this PC/);
+  });
+
+  it('pendientes que no existen o de más: se rechaza sin empezar nada', () => {
+    const { talk } = withImages([]);
+    const missing = talk.startTurn({ conversationId: null, text: 'x', imageIds: ['nope'] });
+    assert.deepEqual(missing.ok ? null : missing.reason, 'image_missing');
+    assert.equal(talk.addImage(Buffer.from('not a picture')).ok, false);
   });
 });

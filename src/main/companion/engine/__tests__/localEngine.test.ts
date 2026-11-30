@@ -42,6 +42,7 @@ import {
   type ClaudeCli,
 } from '../claudeCli';
 import { createLocalEngine, webPages } from '../localEngine';
+import { makePng } from '../../__tests__/pngFixture';
 import type { CompanionEngine } from '../types';
 
 const STUB = join(import.meta.dirname, 'claudeStub.mjs');
@@ -113,6 +114,7 @@ function service(
     emit: (event) => events.push(event),
     apiKeyPresent: () => false,
     localClaude: async () => detection.state,
+    images: { dir: () => join(dir, 'images'), src: (path) => path },
     engines: {
       'api-key': unused,
       'local-claude': createLocalEngine({
@@ -854,5 +856,69 @@ describe('detección del Claude Code', () => {
       state: 'missing',
     });
     assert.equal(existsSync(STUB), true);
+  });
+});
+
+describe('motor local: imágenes', () => {
+  it('con imágenes va por stream-json: un mensaje de usuario con la imagen delante del texto', async () => {
+    const cli = { ...CLI, version: '2.1.322' };
+    detection = { state: { state: 'found', version: cli.version }, cli };
+    const { talk, recorded } = service([
+      init,
+      assistant([{ type: 'text', text: 'Blue.' }]),
+      success,
+    ]);
+    const png = makePng(6, 4);
+    const added = talk.addImage(png);
+    assert.ok(added.ok);
+    const started = talk.startTurn({
+      conversationId: null,
+      text: 'What colour is it?',
+      imageIds: [added.image.id],
+    });
+    assert.ok(started.ok, JSON.stringify(started));
+    await talk.idle(started.conversationId);
+    assert.equal(last().type, 'done');
+    const run = recorded();
+    assert.equal(run.args[run.args.indexOf('--input-format') + 1], 'stream-json');
+    // Lo demás, como siempre: restringido y sin herramientas propias.
+    assert.ok(run.args.includes('--restricted'));
+    assert.equal(run.args[run.args.indexOf('--tools') + 1], 'WebSearch,WebFetch');
+    const message = JSON.parse(run.stdin.trim()) as {
+      type: string;
+      message: {
+        role: string;
+        content: { type: string; source?: { data: string; media_type: string }; text?: string }[];
+      };
+    };
+    assert.equal(message.type, 'user');
+    assert.equal(message.message.role, 'user');
+    const [image, text] = message.message.content;
+    assert.equal(image?.type, 'image');
+    assert.equal(image?.source?.media_type, 'image/png');
+    assert.equal(image?.source?.data, Buffer.from(png).toString('base64'));
+    assert.match(text?.text ?? '', /What colour is it\?$/);
+  });
+
+  it('sin imágenes, el mensaje sigue yendo como texto', async () => {
+    const { talk, recorded } = service([init, assistant([{ type: 'text', text: 'Hi.' }]), success]);
+    await turn(talk, 'Hello');
+    assert.equal(recorded().args.includes('--input-format'), false);
+  });
+
+  it('un Claude Code sin imágenes comprobadas: lo dice y no lanza nada', async () => {
+    const { talk } = service([init, success]);
+    const added = talk.addImage(makePng(4, 4));
+    assert.ok(added.ok);
+    const started = talk.startTurn({
+      conversationId: null,
+      text: 'Look',
+      imageIds: [added.image.id],
+    });
+    assert.ok(started.ok);
+    await talk.idle(started.conversationId);
+    assert.equal(reason(), 'claude_images_unsupported');
+    const end = last();
+    assert.match(end.type === 'error' ? end.message : '', /2\.1\.300/);
   });
 });

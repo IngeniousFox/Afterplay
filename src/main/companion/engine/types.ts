@@ -3,6 +3,7 @@ import type {
   TalkEngine,
   TalkErrorReason,
   TalkEvent,
+  TalkImage,
   TalkUsage,
 } from '../../../shared/companion';
 import type { TalkConversation, TalkMessage } from '../../db/v2/queries/companion';
@@ -40,6 +41,13 @@ export interface TurnInput {
    * sí (el ajuste viene encendido de serie).
    */
   readonly actions?: boolean;
+  /** Las imágenes que manda el jugador con este mensaje, en su orden. */
+  readonly images?: readonly TalkImage[];
+  /**
+   * Los bytes (base64) de una imagen guardada, de este turno o del historial;
+   * null si el fichero ya no está.
+   */
+  readonly loadImage?: (image: TalkImage) => string | null;
   readonly signal: AbortSignal;
   readonly emit: (event: EngineEvent) => void;
 }

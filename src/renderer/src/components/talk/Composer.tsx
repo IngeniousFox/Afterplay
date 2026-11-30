@@ -1,8 +1,15 @@
-import { forwardRef } from 'react';
+import { forwardRef, useRef } from 'react';
+import { ImagePlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { TALK_MESSAGE_MAX } from '../../../../shared/companion';
-import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
+import {
+  TALK_IMAGE_TYPES,
+  TALK_MESSAGE_MAX,
+  type TalkImageView,
+} from '../../../../shared/companion';
+import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
+import { Tip } from '../ui/tip';
 import { charsLeftLine } from './desk';
+import { PendingImages } from './TalkImages';
 
 // DONDE SE ESCRIBE (fases 3 y 4), sobre la mesa y en la luz: con el foco, un
 // halo suave de fósforo (no un cambio brusco de borde). Enter manda;
@@ -10,6 +17,11 @@ import { charsLeftLine } from './desk';
 // esta charla. Cerca del tope dice cuántas letras quedan. Lo escrito es de
 // su charla (lo guarda Talk). Mientras llega una respuesta se puede seguir
 // escribiendo, pero el botón es «Stop» y no se manda nada hasta que acabe.
+//
+// Imágenes (entrega 3): Ctrl+V con una imagen en el portapapeles la adjunta
+// (pegar texto sigue igual) y el botón de la imagen abre el selector. Las
+// pendientes salen sobre el texto, cada una con su «quitar»; se puede mandar
+// una imagen sin texto.
 
 export const Composer = forwardRef<
   HTMLTextAreaElement,
@@ -25,6 +37,16 @@ export const Composer = forwardRef<
     onStop: () => void;
     /** Tu último mensaje de esta charla, para ↑ con la caja vacía. */
     lastMessage?: string | null;
+    /** Las imágenes pendientes, en su orden. */
+    images?: readonly TalkImageView[];
+    /** Ficheros que entran (pegados o elegidos): las imágenes se preparan y se añaden. */
+    onAddFiles?: (files: File[]) => void;
+    onRemoveImage?: (id: string) => void;
+    onOpenImage?: (index: number) => void;
+    /** Una línea sobre las imágenes (un GIF que va quieto, algo que no se pudo añadir). */
+    imageNote?: string | null;
+    /** Se están preparando imágenes: Send espera. */
+    preparing?: boolean;
   }
 >(
   (
@@ -38,14 +60,20 @@ export const Composer = forwardRef<
       onSend,
       onStop,
       lastMessage = null,
+      images = [],
+      onAddFiles,
+      onRemoveImage,
+      onOpenImage,
+      imageNote = null,
+      preparing = false,
     },
     ref,
   ) => {
+    const picker = useRef<HTMLInputElement | null>(null);
+    const canSend = (value.trim() !== '' || images.length > 0) && !preparing;
     const send = (): void => {
-      if (running) return;
-      const message = value.trim();
-      if (!message) return;
-      if (onSend(message)) onChange('');
+      if (running || !canSend) return;
+      if (onSend(value.trim())) onChange('');
     };
     const left = charsLeftLine(value.length, TALK_MESSAGE_MAX);
     return (
@@ -61,53 +89,105 @@ export const Composer = forwardRef<
         </label>
         <div
           className={cn(
-            'flex items-end gap-2.5 rounded-[14px] border border-line-strong bg-[rgb(12_16_18/0.84)] py-2 pr-2 pl-3 shadow-[0_18px_40px_-18px_rgb(0_0_0/0.9)]',
+            'flex flex-col rounded-[14px] border border-line-strong bg-[rgb(12_16_18/0.84)] py-2 pr-2 pl-3 shadow-[0_18px_40px_-18px_rgb(0_0_0/0.9)]',
             'transition-[border-color,box-shadow] duration-220 ease-out motion-reduce:transition-none',
             'focus-within:border-phosphor/60 focus-within:shadow-[0_0_0_4px_rgb(255_179_71/0.09),0_0_44px_rgb(255_150_60/0.14),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
           )}
         >
-          <textarea
-            ref={ref}
-            id="talk-composer"
-            rows={1}
-            value={value}
-            maxLength={TALK_MESSAGE_MAX}
-            placeholder={placeholder}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                send();
-              } else if (event.key === 'ArrowUp' && value === '' && lastMessage) {
-                event.preventDefault();
-                onChange(lastMessage);
-                const box = event.currentTarget;
-                requestAnimationFrame(() =>
-                  box.setSelectionRange(box.value.length, box.value.length),
-                );
-              }
-            }}
-            className="field-sizing-content max-h-[156px] min-h-[44px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-[10px] text-[16px] leading-[24px] text-bone outline-hidden placeholder:text-dust"
+          <PendingImages
+            images={images}
+            onOpen={(index) => onOpenImage?.(index)}
+            onRemove={(id) => onRemoveImage?.(id)}
           />
-          {running ? (
-            <button
-              type="button"
-              onClick={onStop}
-              disabled={stopping}
-              className={cn(secondaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-4.5')}
-            >
-              {stopping ? 'Stopping…' : 'Stop'}
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={value.trim() === ''}
-              className={cn(primaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-5')}
-            >
-              Send
-            </button>
-          )}
+          <div className="flex items-end gap-2.5">
+            <textarea
+              ref={ref}
+              id="talk-composer"
+              rows={1}
+              value={value}
+              maxLength={TALK_MESSAGE_MAX}
+              placeholder={placeholder}
+              onChange={(event) => onChange(event.target.value)}
+              onPaste={(event) => {
+                // Una imagen del portapapeles se adjunta; el texto se pega como siempre.
+                const files = [...event.clipboardData.files].filter((file) =>
+                  file.type.startsWith('image/'),
+                );
+                if (files.length === 0 || !onAddFiles) return;
+                event.preventDefault();
+                onAddFiles(files);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  send();
+                } else if (event.key === 'ArrowUp' && value === '' && lastMessage) {
+                  event.preventDefault();
+                  onChange(lastMessage);
+                  const box = event.currentTarget;
+                  requestAnimationFrame(() =>
+                    box.setSelectionRange(box.value.length, box.value.length),
+                  );
+                }
+              }}
+              className="field-sizing-content max-h-[156px] min-h-[44px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-[10px] text-[16px] leading-[24px] text-bone outline-hidden placeholder:text-dust"
+            />
+            {onAddFiles && (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  accept={TALK_IMAGE_TYPES.join(',')}
+                  multiple
+                  hidden
+                  data-image-picker
+                  onChange={(event) => {
+                    const files = [...(event.target.files ?? [])];
+                    event.target.value = '';
+                    if (files.length > 0) onAddFiles(files);
+                  }}
+                />
+                <Tip label="Attach a picture. It is sent to Claude with your message.">
+                  <button
+                    type="button"
+                    data-attach-image
+                    aria-label="Attach a picture"
+                    onClick={() => picker.current?.click()}
+                    className={cn(
+                      'grid size-11 flex-none place-items-center rounded-[9px] text-soft transition-colors duration-150 ease-out hover:bg-bone/6 hover:text-bone',
+                      focusRing,
+                    )}
+                  >
+                    <ImagePlus size={19} aria-hidden />
+                  </button>
+                </Tip>
+              </>
+            )}
+            {running ? (
+              <button
+                type="button"
+                onClick={onStop}
+                disabled={stopping}
+                className={cn(secondaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-4.5')}
+              >
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSend}
+                className={cn(primaryButtonClass, buttonSize.md, 'h-11 rounded-[9px] px-5')}
+              >
+                Send
+              </button>
+            )}
+          </div>
         </div>
+        {imageNote && (
+          <p data-image-note role="status" className="m-0 px-0.5 text-small text-phosphor">
+            {imageNote}
+          </p>
+        )}
         <p className="m-0 flex flex-wrap justify-between gap-x-4 px-0.5 text-micro text-dust">
           <span>{engineNote}</span>
           {left && (

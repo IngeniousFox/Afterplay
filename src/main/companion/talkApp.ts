@@ -16,6 +16,8 @@ import { createLocalEngine } from './engine/localEngine';
 import { createTalkService, type TalkService } from './service';
 import { getTalkSettings } from './settings';
 import { setPlanAdder } from './tools/hands';
+import { TALK_IMAGES_FOLDER } from './talkImages';
+import { toImageProtocolUrl } from '../images/protocol';
 import { addPlannedGame } from '../ipc/games';
 
 // La instancia de la app del servicio de conversaciones: el contexto de la
@@ -111,6 +113,25 @@ const applyE2ECatalog = (): void => {
 /** Solo E2E: donde el test abre las compuertas del guion (`gate`). */
 const gates = (): string => join(app.getPath('userData'), 'talk-e2e-gates');
 
+/**
+ * Las imágenes de Talk: en la carpeta de datos del perfil, junto a las de la
+ * caché de carátulas y capturas, y pintadas con el mismo esquema local.
+ */
+const talkImages = {
+  dir: (): string => join(app.getPath('userData'), TALK_IMAGES_FOLDER),
+  src: toImageProtocolUrl,
+};
+
+/** Al crear el servicio: fuera los ficheros que no son de ningún mensaje. */
+const sweepImages = (talk: TalkService): TalkService => {
+  try {
+    talk.sweepImages();
+  } catch (error) {
+    console.warn('[companion] no se pudieron repasar las imágenes de Talk:', error);
+  }
+  return talk;
+};
+
 function createE2EService(script: () => TalkScript): TalkService {
   let turns = 0;
   const next = (): number => turns++;
@@ -122,6 +143,7 @@ function createE2EService(script: () => TalkScript): TalkService {
     emit: (event) => emitter(event),
     prepareTurn,
     followedUp,
+    images: talkImages,
     engines: {
       'api-key': createScriptedEngine('api-key', appCtx, script, next, gates),
       'local-claude': createScriptedEngine('local-claude', appCtx, script, next, gates),
@@ -132,7 +154,7 @@ function createE2EService(script: () => TalkScript): TalkService {
 export function getTalkService(): TalkService {
   if (!service) applyE2ECatalog();
   if (!service && e2eScript()) {
-    service = createE2EService(() => e2eScript() ?? { turns: [] });
+    service = sweepImages(createE2EService(() => e2eScript() ?? { turns: [] }));
     return service;
   }
   if (!service) {
@@ -150,7 +172,8 @@ export function getTalkService(): TalkService {
       return { id: String(game.id) };
     });
   }
-  service ??= createTalkService({
+  if (service) return service;
+  service = createTalkService({
     ctx: appCtx,
     settings: getTalkSettings,
     apiKeyPresent: () => Boolean(process.env.ANTHROPIC_API_KEY),
@@ -159,6 +182,7 @@ export function getTalkService(): TalkService {
     prepareTurn,
     followedUp,
     stopConnector: stopCompanionConnector,
+    images: talkImages,
     engines: {
       'api-key': createApiEngine({
         ctx: appCtx,
@@ -180,7 +204,7 @@ export function getTalkService(): TalkService {
       }),
     },
   });
-  return service;
+  return sweepImages(service);
 }
 
 /** Talk se apagó o la app se cierra: corta los turnos y para el conector. */

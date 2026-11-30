@@ -35,6 +35,7 @@ const user = (id: string, text: string, minute = 0): TalkMessageView => ({
   toolsUsed: null,
   notesUsed: null,
   endedAs: null,
+  attachments: null,
 });
 const reply = (id: string, tools: TalkToolRecord[], minute = 0): TalkMessageView => ({
   id,
@@ -45,6 +46,7 @@ const reply = (id: string, tools: TalkToolRecord[], minute = 0): TalkMessageView
   toolsUsed: tools,
   notesUsed: null,
   endedAs: null,
+  attachments: null,
 });
 const looked = (...games: [string, string][]): TalkToolRecord => ({
   tool: 'search_library',

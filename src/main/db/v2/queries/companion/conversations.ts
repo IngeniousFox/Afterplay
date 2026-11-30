@@ -1,6 +1,7 @@
-import { asc, desc, eq, max } from 'drizzle-orm';
+import { asc, desc, eq, isNotNull, max } from 'drizzle-orm';
 import type {
   TalkEngine,
+  TalkImage,
   TalkMessageEnding,
   TalkMessageRole,
 } from '../../../../../shared/companion';
@@ -98,6 +99,8 @@ export interface AppendMessageInput {
   readonly notesUsed?: readonly string[];
   /** Solo del asistente: si no terminó (la paró la persona o falló). */
   readonly endedAs?: TalkMessageEnding | null;
+  /** Solo del jugador: las imágenes que mandó con el mensaje. */
+  readonly attachments?: readonly TalkImage[];
 }
 
 /**
@@ -133,6 +136,7 @@ export function appendMessage(
       toolsUsed: assistant && input.toolsUsed ? [...input.toolsUsed] : null,
       notesUsed: assistant && input.notesUsed ? [...input.notesUsed] : null,
       endedAs: assistant ? (input.endedAs ?? null) : null,
+      attachments: !assistant && input.attachments?.length ? [...input.attachments] : null,
     };
     ctx.db.insert(localTalkMessages).values(row).run();
     ctx.db
@@ -167,6 +171,28 @@ export function updateMessageTools(
     .where(eq(localTalkMessages.id, messageId))
     .run();
   return Number(result.changes) > 0;
+}
+
+/** Las imágenes de los mensajes de una conversación (para borrar sus ficheros). */
+export function conversationImages(ctx: QueryContext, conversationId: string): TalkImage[] {
+  return ctx.db
+    .select({ attachments: localTalkMessages.attachments })
+    .from(localTalkMessages)
+    .where(eq(localTalkMessages.conversationId, conversationId))
+    .all()
+    .flatMap((row) => row.attachments ?? []);
+}
+
+/** Los ficheros de imagen que nombra algún mensaje (los demás sobran). */
+export function referencedImageFiles(ctx: QueryContext): Set<string> {
+  return new Set(
+    ctx.db
+      .select({ attachments: localTalkMessages.attachments })
+      .from(localTalkMessages)
+      .where(isNotNull(localTalkMessages.attachments))
+      .all()
+      .flatMap((row) => (row.attachments ?? []).map((image) => image.fileName)),
+  );
 }
 
 /** Las conversaciones, de la más reciente a la más antigua. */

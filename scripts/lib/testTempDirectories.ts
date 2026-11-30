@@ -24,6 +24,7 @@ const TEST_TEMP_PREFIXES = [
   'afterplay-cutover-', // migration/__tests__/legacyCutover.test.ts, legacyPending.test.ts
   'afterplay-barrier-', // __tests__/noTursoInMain.test.ts
   'afterplay-local-engine-test-', // companion/engine/__tests__/localEngine.test.ts
+  'afterplay-talk-images-test-', // companion/__tests__/talkImages.test.ts, engine/__tests__/apiEngine.test.ts
 ] as const;
 
 // Node's mkdtemp appends exactly six random alphanumeric characters. Full

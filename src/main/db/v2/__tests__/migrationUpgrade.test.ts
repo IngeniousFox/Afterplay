@@ -29,6 +29,7 @@ const THIRD_MIGRATION = '20261126170036_companion_notebook';
 const FOURTH_MIGRATION = '20261126173036_talk_cli_session';
 const FIFTH_MIGRATION = '20261126174919_talk_message_end';
 const SIXTH_MIGRATION = '20261126182146_call_check';
+const SEVENTH_MIGRATION = '20261130121733_talk_message_images';
 
 // Relojes inventados (§8.2): creación, y escrituras posteriores de cada PC.
 const C_CREATED = '1763020800000-0000-aaaaaa';
@@ -194,6 +195,7 @@ describe('migración incremental del esquema 1 al 2 (sessions.controllerSec)', (
         FOURTH_MIGRATION,
         FIFTH_MIGRATION,
         SIXTH_MIGRATION,
+        SEVENTH_MIGRATION,
       ]);
 
       for (const id of SESSION_IDS) {
@@ -350,6 +352,72 @@ describe('migración del esquema 2 al 3 (cuaderno del compañero)', () => {
       assert.ok(pushedTables.has('notebook_notes'));
       for (const table of pushedTables) assert.ok(!table.startsWith('local_'), table);
       assert.equal(hub.count('local_talk_conversations'), 0);
+    } finally {
+      local.close();
+    }
+  });
+});
+
+describe('migración de las imágenes de Talk (local_talk_messages.attachments)', () => {
+  it('añade una columna local vacía: los mensajes de antes siguen igual y nada sube al hub', async () => {
+    const { path } = databaseWith([
+      FIRST_MIGRATION,
+      SECOND_MIGRATION,
+      THIRD_MIGRATION,
+      FOURTH_MIGRATION,
+      FIFTH_MIGRATION,
+      SIXTH_MIGRATION,
+    ]);
+    // Una charla de antes, con un mensaje, escrita con el esquema anterior.
+    const client = new DatabaseSync(path);
+    try {
+      client
+        .prepare(
+          `INSERT INTO local_talk_conversations (id, title, createdAt, lastActivityAt, engine) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run('conversation-1', 'A private talk', T0, T0, 'api-key');
+      client
+        .prepare(
+          `INSERT INTO local_talk_messages (id, conversationId, position, role, text, at) VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run('message-1', 'conversation-1', 0, 'user', 'Stuck on a bridge.', T0);
+    } finally {
+      client.close();
+    }
+    const before = dumpTables(path);
+    assert.equal('attachments' in (before.local_talk_messages![0] as object), false);
+
+    const local = openUpgraded(path);
+    try {
+      const after = dumpTables(path);
+      const message = after.local_talk_messages![0] as Record<string, unknown>;
+      assert.equal(message.attachments, null);
+      assert.equal(message.text, 'Stuck on a bridge.');
+      for (const [name, rows] of Object.entries(before)) {
+        if (name.startsWith('local_')) continue;
+        assert.deepEqual(after[name], rows, name);
+      }
+      // Una imagen guardada en la columna no viaja: el sync no conoce la tabla.
+      local.db.$client.prepare('UPDATE local_talk_messages SET attachments = ? WHERE id = ?').run(
+        JSON.stringify([
+          {
+            id: 'image-1',
+            mediaType: 'image/png',
+            width: 10,
+            height: 10,
+            bytes: 100,
+            fileName: 'image-1.png',
+          },
+        ]),
+        'message-1',
+      );
+      const hub = new FakeHub(T0 + 10 * 86_400_000);
+      const engine = createSyncEngine({ local, transport: hub, now: () => hub.time });
+      const result = await engine.runCycle();
+      assert.equal(result.status, 'ok', result.error?.message);
+      const pushed = new Set(hub.pushBodies.flatMap((body) => body.rows.map((r) => r.table)));
+      for (const table of pushed) assert.ok(!table.startsWith('local_'), table);
+      assert.equal(hub.count('local_talk_messages'), 0);
     } finally {
       local.close();
     }

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  TALK_IMAGES_PER_REQUEST,
   TALK_MESSAGE_MAX,
   TALK_TITLE_MAX,
   type LocalClaudeState,
@@ -7,6 +10,9 @@ import {
   type StartTurnResult,
   type TalkAction,
   type TalkActionResult,
+  type TalkAddImageResult,
+  type TalkImage,
+  type TalkImageView,
   type TalkToolRecord,
   type TalkConversationDetail,
   type TalkConversationSummary,
@@ -22,11 +28,13 @@ import type { QueryContext } from '../db/v2/queries/common/context';
 import {
   appendMessage,
   conversationExists,
+  conversationImages,
   countMessages,
   createConversation,
   deleteConversation,
   getConversation,
   getMessage,
+  referencedImageFiles,
   listConversations,
   renameConversation,
   searchConversations,
@@ -35,6 +43,14 @@ import {
   type TalkConversation,
 } from '../db/v2/queries/companion';
 import { undoAcceptedStatus, undoAction, undoBlocked } from './tools/hands';
+import {
+  deleteImages,
+  imagePath,
+  readImageBase64,
+  saveImage,
+  sweepOrphanImages,
+  type ImageRejection,
+} from './talkImages';
 import { getGameById } from '../db/v2/queries/library';
 import { talkStarters } from './starters';
 import { dayKey } from './tools/shape';
@@ -68,7 +84,19 @@ export interface TalkServiceOptions {
   readonly followedUp?: (ids: readonly string[]) => void;
   /** Al apagar Talk o salir: parar el conector local. */
   readonly stopConnector?: () => Promise<void>;
+  /**
+   * Dónde viven las imágenes de Talk en este PC y cómo se pintan (la app:
+   * `<perfil>/talk-images` y `afterplay-image:`). Sin la opción, una carpeta
+   * temporal (tests).
+   */
+  readonly images?: { readonly dir: () => string; readonly src: (path: string) => string };
 }
+
+const IMAGE_REFUSALS: Record<ImageRejection, string> = {
+  not_image: 'That is not a picture Talk can show to Claude (PNG, JPEG, WebP or GIF).',
+  too_large: 'That picture is too large to send, even made smaller.',
+  too_many_pixels: 'That picture is larger than Claude can look at.',
+};
 
 const TALK_OFF: TalkRefusal = {
   ok: false,
@@ -159,6 +187,12 @@ export interface TalkService {
   /** De qué hablar en una conversación vacía: solo la biblioteca de este PC. */
   starters(): TalkStarter[] | TalkRefusal;
   startTurn(request: StartTurnRequest): StartTurnResult;
+  /** Guarda una imagen pendiente (aún sin mensaje): para mandarla con el siguiente. */
+  addImage(bytes: Uint8Array): TalkAddImageResult;
+  /** Quita una pendiente (su fichero también). */
+  discardImage(id: string): boolean;
+  /** Borra los ficheros que no son de ningún mensaje (adjuntos olvidados). */
+  sweepImages(now?: number): number;
   /** Deshace lo que hizo Talk (la acción `index` del registro de esa respuesta). */
   undoAction(messageId: string, index: number): TalkActionResult;
   /** La persona pulsó una propuesta de estado (aceptada: ya aplicada, con lo que creó). */
@@ -193,11 +227,21 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
 
   const enabled = (): boolean => options.settings().enabled;
 
+  // Las imágenes: su carpeta, cómo se pintan y las pendientes (aún sin mensaje).
+  // Sin la opción (tests que no usan imágenes), una carpeta fija del temporal.
+  const imagesDir = (): string => options.images?.dir() ?? join(tmpdir(), 'afterplay-talk-images');
+  const imageView = (image: TalkImage): TalkImageView => {
+    const path = imagePath(imagesDir(), image) ?? '';
+    return { ...image, src: options.images?.src(path) ?? path };
+  };
+  const pending = new Map<string, TalkImage>();
+
   const runTurn = async (
     conversation: TalkConversation,
     turnId: string,
     text: string,
     controller: AbortController,
+    images: readonly TalkImage[] = [],
   ): Promise<void> => {
     const ctx = options.ctx();
     const settings = options.settings();
@@ -208,7 +252,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
     };
     const detail = getConversation(ctx, conversation.id);
     const history = detail ? detail.messages : [];
-    appendMessage(ctx, conversation.id, { role: 'user', text });
+    appendMessage(ctx, conversation.id, { role: 'user', text, attachments: images });
     const game = conversation.gameId ? getGameById(ctx, conversation.gameId) : null;
     const followUps = options.prepareTurn?.() ?? [];
     send({ type: 'started', engine: engine.kind });
@@ -242,6 +286,8 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         snapshot: history.length === 0 ? playerSnapshot(ctx) : null,
         webSearch: settings.webSearch,
         actions: settings.actions,
+        images,
+        loadImage: (image) => readImageBase64(imagesDir(), image),
         signal: controller.signal,
         emit: send,
       });
@@ -312,6 +358,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           toolsUsed: withUndoState(options.ctx(), m.toolsUsed),
           notesUsed: m.notesUsed,
           endedAs: m.endedAs,
+          attachments: m.attachments?.length ? m.attachments.map(imageView) : null,
         })),
       };
     },
@@ -344,7 +391,35 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       // escribe nada (ver `runTurn` y `appendMessage`). Del Claude Code local
       // solo se olvida el id de su sesión: sus ficheros no son nuestros.
       running.get(id)?.controller.abort();
-      return deleteConversation(options.ctx(), id);
+      // Sus imágenes, del disco también (son de este PC y de esta charla).
+      const images = conversationImages(options.ctx(), id);
+      const deleted = deleteConversation(options.ctx(), id);
+      if (deleted && images.length > 0) deleteImages(imagesDir(), images);
+      return deleted;
+    },
+
+    addImage(bytes) {
+      if (!enabled()) return { ok: false, reason: 'talk_off', message: TALK_OFF.message };
+      const saved = saveImage(imagesDir(), bytes);
+      if (typeof saved === 'string') {
+        return { ok: false, reason: saved, message: IMAGE_REFUSALS[saved] };
+      }
+      pending.set(saved.id, saved);
+      return { ok: true, image: imageView(saved) };
+    },
+
+    discardImage(id) {
+      const image = pending.get(id);
+      if (!image) return false;
+      pending.delete(id);
+      deleteImages(imagesDir(), [image]);
+      return true;
+    },
+
+    sweepImages(now = Date.now()) {
+      const keep = referencedImageFiles(options.ctx());
+      for (const image of pending.values()) keep.add(image.fileName);
+      return sweepOrphanImages(imagesDir(), keep, now);
     },
 
     starters() {
@@ -355,7 +430,20 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
     startTurn(request) {
       if (!enabled()) return TALK_OFF;
       const text = request.text.trim();
-      if (text === '') return { ok: false, reason: 'empty', message: 'Say something first.' };
+      // Las pendientes que van con el mensaje: todas o ninguna.
+      const imageIds = request.imageIds ?? [];
+      const images = imageIds.map((imageId) => pending.get(imageId));
+      if (images.some((image) => image === undefined)) {
+        return {
+          ok: false,
+          reason: 'image_missing',
+          message: 'A picture is no longer there. Add it again.',
+        };
+      }
+      const attached = images as TalkImage[];
+      if (text === '' && attached.length === 0) {
+        return { ok: false, reason: 'empty', message: 'Say something first.' };
+      }
       if (text.length > TALK_MESSAGE_MAX) {
         return { ok: false, reason: 'too_long', message: 'That message is too long.' };
       }
@@ -368,12 +456,21 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         if (running.has(found.conversation.id)) {
           return { ok: false, reason: 'busy', message: 'Wait for the answer before saying more.' };
         }
+        // El tope de la API cuenta las imágenes de toda la petición, historial incluido.
+        const before = found.messages.reduce((sum, m) => sum + (m.attachments?.length ?? 0), 0);
+        if (before + attached.length > TALK_IMAGES_PER_REQUEST) {
+          return {
+            ok: false,
+            reason: 'too_many_images',
+            message: `This talk already has ${before} pictures, and Claude takes at most ${TALK_IMAGES_PER_REQUEST} in one message, history included. Start a new talk to show more.`,
+          };
+        }
         conversation = found.conversation;
       } else {
         const settings = options.settings();
         const gameId = request.gameId && getGameById(ctx, request.gameId) ? request.gameId : null;
         conversation = createConversation(ctx, {
-          title: titleFrom(text),
+          title: text === '' ? 'A picture' : titleFrom(text),
           engine: settings.engine,
           model: settings.engine === 'api-key' ? settings.apiModel : null,
           gameId,
@@ -381,7 +478,8 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       }
       const turnId = randomUUID();
       const controller = new AbortController();
-      const done = runTurn(conversation, turnId, text, controller)
+      for (const image of attached) pending.delete(image.id);
+      const done = runTurn(conversation, turnId, text, controller, attached)
         .catch((error: unknown) => {
           // Solo llega aquí un fallo de la base al guardar: el turno se da por perdido.
           console.warn('[companion] no se pudo guardar el turno:', error);

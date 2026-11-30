@@ -64,6 +64,7 @@ const PUBLISHED_MIGRATIONS = [
   '20261126173036_talk_cli_session',
   '20261126174919_talk_message_end',
   '20261126182146_call_check',
+  '20261130121733_talk_message_images',
 ];
 
 describe('migración 2.0', () => {

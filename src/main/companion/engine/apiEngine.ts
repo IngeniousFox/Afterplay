@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { TalkApiModel, TalkUsage } from '../../../shared/companion';
+import type { TalkApiModel, TalkImage, TalkUsage } from '../../../shared/companion';
 import type { NotebookNote } from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
 import { listNotes } from '../../db/v2/queries/companion';
@@ -232,21 +232,56 @@ const addUsage = (total: TalkUsage, usage: Anthropic.Usage): void => {
   total.cacheWriteTokens += usage.cache_creation_input_tokens ?? 0;
 };
 
-/** El historial de las tablas locales, solo texto, empezando por el jugador. */
-export function historyMessages(history: TurnInput['history']): Anthropic.MessageParam[] {
+/**
+ * Las imágenes de un mensaje como bloques de la API (base64), en su orden.
+ * Una cuyo fichero ya no está se dice con una línea, sin inventarla.
+ */
+export function imageBlocks(
+  images: readonly TalkImage[],
+  load: ((image: TalkImage) => string | null) | undefined,
+): Anthropic.ContentBlockParam[] {
+  return images.map((image): Anthropic.ContentBlockParam => {
+    const data = load?.(image) ?? null;
+    return data === null
+      ? { type: 'text', text: '(A picture the player sent here is no longer on this PC.)' }
+      : { type: 'image', source: { type: 'base64', media_type: image.mediaType, data } };
+  });
+}
+
+/**
+ * El historial de las tablas locales, empezando por el jugador: el texto y,
+ * de los mensajes del jugador, sus imágenes (delante del texto), para que se
+ * pueda volver sobre ellas. Van en el prefijo cacheado de la vuelta siguiente.
+ */
+export function historyMessages(
+  history: TurnInput['history'],
+  loadImage?: TurnInput['loadImage'],
+): Anthropic.MessageParam[] {
   const recent = history
     .slice(-API_HISTORY_LIMIT)
     // Una respuesta sin texto (visto con Claude Opus 5.5: un pronóstico
     // apuntado y nada escrito) sigue contando como respuesta. Si se quitara,
     // quedarían dos mensajes del jugador seguidos y el modelo volvería a
-    // contestar el anterior.
-    .filter((m) => m.text.trim() !== '' || m.role === 'assistant')
+    // contestar el anterior. Un mensaje con solo imágenes también cuenta.
+    .filter(
+      (m) => m.text.trim() !== '' || m.role === 'assistant' || (m.attachments?.length ?? 0) > 0,
+    )
     .map((m) =>
       m.role === 'assistant' && m.text.trim() === '' ? { ...m, text: '(No written answer.)' } : m,
     );
   const firstUser = recent.findIndex((m) => m.role === 'user');
   if (firstUser === -1) return [];
-  return recent.slice(firstUser).map((m) => ({ role: m.role, content: m.text }));
+  return recent.slice(firstUser).map((m): Anthropic.MessageParam => {
+    const images = m.role === 'user' ? (m.attachments ?? []) : [];
+    if (images.length === 0) return { role: m.role, content: m.text };
+    return {
+      role: 'user',
+      content: [
+        ...imageBlocks(images, loadImage),
+        ...(m.text.trim() === '' ? [] : [{ type: 'text' as const, text: m.text }]),
+      ],
+    };
+  });
 }
 
 export interface ApiEngineOptions {
@@ -291,10 +326,12 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
       const toolOptions = { actions, brake: { count: 0 } };
       const cited: { title: unknown; url: unknown }[] = [];
       const messages: Anthropic.MessageParam[] = [
-        ...historyMessages(input.history),
+        ...historyMessages(input.history, input.loadImage),
         {
           role: 'user',
           content: [
+            // Las imágenes, delante del texto (lo que recomienda la guía de visión).
+            ...imageBlocks(input.images ?? [], input.loadImage),
             {
               type: 'text',
               text: turnContext({
@@ -304,7 +341,9 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
                 snapshot: input.snapshot ?? null,
               }),
             },
-            { type: 'text', text: input.userText },
+            ...(input.userText.trim() === ''
+              ? []
+              : [{ type: 'text' as const, text: input.userText }]),
           ],
         },
       ];

@@ -6,9 +6,11 @@ import type {
   NotebookCall,
   NotebookNote,
   TalkErrorReason,
+  TalkImageView,
   TalkMessageEnding,
   TalkToolSource,
 } from '../../../../shared/companion';
+import { MessageImages } from './TalkImages';
 import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { AssistantText, PlainInline } from './assistantText';
 import { lookedGames } from './desk';
@@ -76,7 +78,12 @@ export const UserBubble = ({
   messageId,
   lit = false,
   className,
+  images = [],
+  onOpenImage,
 }: {
+  /** Las imágenes que mandó con el mensaje: miniaturas sobre el texto. */
+  images?: readonly TalkImageView[];
+  onOpenImage?: (index: number) => void;
   text: string;
   /** Recién mandado: entra con un fundido corto. */
   enter?: boolean;
@@ -97,8 +104,19 @@ export const UserBubble = ({
       className,
     )}
   >
-    <span className="sr-only">You said: </span>
-    {text}
+    {images.length > 0 && (
+      <MessageImages
+        images={images}
+        onOpen={(index) => onOpenImage?.(index)}
+        className={cn(text !== '' && 'mb-2.5')}
+      />
+    )}
+    {text !== '' && (
+      <>
+        <span className="sr-only">You said: </span>
+        {text}
+      </>
+    )}
   </div>
 );
 
