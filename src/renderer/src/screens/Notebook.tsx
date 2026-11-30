@@ -65,7 +65,8 @@ import {
 //   note yourself»; debajo, las tres constelaciones como una carta anotada (las
 //   estrellas en zigzag por su carril, unidas por orden, y de cada una una
 //   línea de puntos hasta su nota, con su origen, lo que decía antes y, si ya
-//   pregunta, «Still true?»). Rewrite y «Put it out» al pasar o con el foco;
+//   pregunta, «Still true?»). Rewrite y «Put it out» en la nota elegida (su estrella o un
+//   clic en lo que dice);
 //   `#note-<id>` la elige y la trae a la vista;
 // - el horizonte: la misma ciudad, más grande, con su reflejo;
 // - el agua: sus pronósticos, con el marcador y los farolillos por zonas, de
@@ -338,7 +339,12 @@ const SkyNote = ({
           </div>
         </form>
       ) : (
-        <>
+        // Un clic en lo que dice también la elige (el teclado va por su
+        // estrella, que es el botón): así sus acciones salen donde se mira.
+        <div
+          onClick={selected ? undefined : () => onSelect(note.id)}
+          className={cn(!selected && 'cursor-pointer')}
+        >
           <p
             className={cn(
               'm-0 text-[17px] leading-[24px] italic [overflow-wrap:anywhere]',
@@ -356,7 +362,7 @@ const SkyNote = ({
               {before} “{note.previousText}”
             </p>
           )}
-        </>
+        </div>
       )}
       {mode === 'ask' && (
         <div
@@ -389,15 +395,10 @@ const SkyNote = ({
           </button>
         </div>
       )}
-      {mode === 'idle' && !(stale && !checkedToday) && (
-        <div
-          className={cn(
-            'mt-2 flex gap-1.5 transition-opacity duration-150',
-            selected
-              ? 'opacity-100'
-              : 'opacity-0 group-focus-within/note:opacity-100 group-hover/note:opacity-100',
-          )}
-        >
+      {/* Las acciones de la nota ELEGIDA (su estrella, o un clic en lo que
+          dice): a la vista mientras está elegida, sin depender del ratón. */}
+      {mode === 'idle' && selected && !(stale && !checkedToday) && (
+        <div className="mt-2 flex gap-1.5 transition-[opacity,translate] duration-150 ease-out starting:-translate-y-0.5 starting:opacity-0 motion-reduce:transition-none">
           <button
             type="button"
             className={miniButton}

@@ -25,6 +25,7 @@ import type {
 } from '../../../../../shared/types';
 import { cn } from '@/lib/utils';
 import {
+  focusRing,
   ghostButtonClass,
   primaryButtonClass,
   secondaryButtonClass,
@@ -836,7 +837,10 @@ const FolderRow = ({
             type="button"
             onClick={onRemove}
             aria-label="Stop backing up this folder"
-            className="flex size-7 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/folder:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
+            className={cn(
+              'flex size-7 flex-none items-center justify-center rounded-sm text-dust/55 transition-[color,background-color] duration-150 group-hover/folder:text-dust hover:bg-live/12 hover:text-live focus-visible:text-live',
+              focusRing,
+            )}
           >
             <X size={14} />
           </button>
@@ -1099,14 +1103,17 @@ const VersionList = ({
                 Restore
               </button>
             </Tip>
-            {/* La papelera solo asoma al pasar por la fila: borrar de la nube
+            {/* La papelera, siempre a la vista pero callada: borrar de la nube
                 es lo que menos veces se hace aquí. */}
             <Tip label="Delete this version from the cloud">
               <button
                 type="button"
                 onClick={() => setDeleting(version)}
                 aria-label="Delete this version from the cloud"
-                className="flex size-8 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/version:opacity-100 hover:bg-live/12 hover:text-live focus-visible:opacity-100"
+                className={cn(
+                  'flex size-8 flex-none items-center justify-center rounded-sm text-dust/55 transition-[color,background-color] duration-150 group-hover/version:text-dust hover:bg-live/12 hover:text-live focus-visible:text-live',
+                  focusRing,
+                )}
               >
                 <Trash2 size={14} />
               </button>

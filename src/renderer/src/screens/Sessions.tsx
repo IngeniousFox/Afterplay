@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { startOfDayMs } from '../../../shared/dateMath';
 import type { SessionId } from '../../../shared/entityIds';
@@ -79,7 +79,12 @@ import {
 } from '../components/sessions/tower/towerWords';
 import { useGameLights } from '../components/sessions/tower/useGameLights';
 import { useSessionLights } from '../components/sessions/tower/useSessionLights';
-import { buttonSize, focusRing, secondaryButtonClass } from '../components/shell/controls';
+import {
+  buttonSize,
+  focusRing,
+  secondaryButtonClass,
+  textLinkClass,
+} from '../components/shell/controls';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { useSessionUnlocks } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
@@ -773,10 +778,18 @@ export const Sessions = (): React.JSX.Element => {
                     When you play, the hours you played light up in the colour of the game. A gold
                     light is an achievement, a small white flag a note you left.
                   </p>
+                  {/* Lo que hay de verdad: las luces son sesiones cronometradas. Las
+                      horas de antes de Afterplay se apuntan en la página de cada
+                      juego (Edit, o su Overview mientras no tiene sesiones) y
+                      quedan como base escrita a mano, sin ventanas. */}
                   <p className="text-dust">
-                    Play a game with Afterplay running, or log a session by hand, and the first
-                    light goes on.
+                    Play a game with Afterplay running and the first light goes on. Hours you played
+                    before Afterplay go on the game&apos;s own page, under Edit: they are kept as
+                    written down by hand, without windows.
                   </p>
+                  <Link to="/games" className={cn(textLinkClass, 'self-start text-[15px]')}>
+                    Open your library
+                  </Link>
                 </aside>
               ) : (
                 <>

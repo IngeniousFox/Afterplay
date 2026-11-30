@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useQuery } from '@tanstack/react-query';
 import { CornerDownLeft, LayoutGrid, Plus, Search } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { AskLibraryErrorKind, LibraryQuery } from '../../../../shared/askLibrary';
@@ -85,10 +85,13 @@ export const CommandPalette = ({
   open,
   onOpenChange,
   onAddGame,
+  initialQuery = '',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAddGame: () => void;
+  // Lo tecleado antes de que la paleta llegara (RootLayout): se abre con ello.
+  initialQuery?: string;
 }): React.JSX.Element => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   return (
@@ -102,6 +105,7 @@ export const CommandPalette = ({
           <DialogPrimitive.Title className="sr-only">Jump to a game</DialogPrimitive.Title>
           <PaletteBody
             inputRef={inputRef}
+            initialQuery={initialQuery}
             onClose={() => onOpenChange(false)}
             onAddGame={() => {
               onOpenChange(false);
@@ -116,10 +120,12 @@ export const CommandPalette = ({
 
 const PaletteBody = ({
   inputRef,
+  initialQuery,
   onClose,
   onAddGame,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
+  initialQuery: string;
   onClose: () => void;
   onAddGame: () => void;
 }): React.JSX.Element => {
@@ -132,7 +138,16 @@ const PaletteBody = ({
   const { data: planned = [] } = usePlannedGames();
   const { data: askStatus } = useAskLibraryStatus();
   const canAsk = askStatus?.available === true;
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
+  // Con texto ya escrito (lo tecleado mientras la paleta llegaba), el cursor
+  // va al final para seguir escribiendo.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (input && initialQuery !== '')
+      input.setSelectionRange(input.value.length, input.value.length);
+    // Solo al abrir: lo de después lo escribe la persona.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [active, setActive] = useState(0);
   const [ask, setAsk] = useState<AskState>({ phase: 'idle' });
   // Cada pregunta lleva su número: una respuesta que llega cuando el texto ya

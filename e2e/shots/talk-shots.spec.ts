@@ -265,7 +265,7 @@ test('Talk: capturas', async () => {
         // Una nota reescribiéndose, en su sitio.
         const note = sky.window.locator('[data-sky-note]', { hasText: 'Slow openings lose you.' });
         await note.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-        await note.hover();
+        await note.locator('[data-sky-star]').click();
         await note.getByRole('button', { name: 'Rewrite' }).click();
         await sky.window
           .getByLabel('Rewrite this note')

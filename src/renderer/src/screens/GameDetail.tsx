@@ -231,6 +231,7 @@ const GameDetailView = ({
   return (
     <DetailLayout
       game={game}
+      section="library"
       tabs={tabs}
       tab={tab}
       onTabChange={setTab}

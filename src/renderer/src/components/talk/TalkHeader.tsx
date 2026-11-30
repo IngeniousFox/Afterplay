@@ -72,7 +72,8 @@ export const TalkHeader = ({
                   aria-label="Rename this talk"
                   onClick={() => setMode('rename')}
                   className={cn(
-                    'inline-flex size-9 flex-none items-center justify-center rounded-sm text-dust opacity-0 transition-opacity duration-150 ease-out group-hover/title:opacity-100 hover:text-bone focus-visible:opacity-100',
+                    // Siempre a la vista: callado en reposo, claro al señalarlo.
+                    'inline-flex size-9 flex-none items-center justify-center rounded-sm text-dust/55 transition-colors duration-150 ease-out group-hover/title:text-dust hover:text-bone focus-visible:text-bone motion-reduce:transition-none',
                     focusRing,
                   )}
                 >
