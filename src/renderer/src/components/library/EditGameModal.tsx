@@ -20,7 +20,6 @@ import {
   useDeleteStateEvent,
   useUpdateStateEvent,
 } from '../../hooks/stateEvents';
-import { ENDLESS_STATUS_OPTIONS, NORMAL_STATUS_OPTIONS } from '../../lib/gameStatus';
 import { activeOrLastIteration } from '../../lib/iterations';
 import { BLUE, GRAY, GREEN, TEAL, VIOLET } from '../../lib/colors';
 import {
@@ -50,7 +49,7 @@ import {
   saveNewPlaythroughs,
 } from './edit-game/handleSave';
 import { IterationSection } from './edit-game/IterationSection';
-import { iterationFormValues } from './edit-game/types';
+import { iterationFormValues, statusAfterEndlessToggle } from './edit-game/types';
 import type { EditGameFormValues } from './edit-game/types';
 
 type EditGameModalProps = {
@@ -79,7 +78,7 @@ const buildDefaults = (game: GameDetail): EditGameFormValues => {
     // IterationSection.loadIteration al cambiar de playthrough dentro del
     // modal — escrita a mano en los dos sitios ya había derivado (ver
     // iterationFormValues).
-    ...iterationFormValues(iteration, game.endless),
+    ...iterationFormValues(iteration),
   };
 };
 
@@ -102,6 +101,14 @@ export const EditGameModal = ({
   // desaparecen de la vista con IterationSection — sin decirlo, "Save
   // changes" cerraba el modal como si se hubieran guardado.
   const newPlaythroughs = useWatch({ control, name: 'newPlaythroughs' });
+  // Si los playthroughs en los que escribiría el estado ya tienen uno en la
+  // DB: el contenedor (lo que edita EndlessSection) y el seleccionado (lo que
+  // edita IterationSection). Sin estado, el dropdown dice "Unplayed".
+  const endlessHasStatus = Boolean(activeOrLastIteration(game.iterations)?.currentState);
+  const selectedHasStatus = (): boolean => {
+    const selectedId = getValues('selectedIterationId');
+    return Boolean(game.iterations.find((it) => it.id === selectedId)?.currentState);
+  };
 
   // Se resetea al ABRIR y al cambiar de juego, nunca en cada refetch. Antes
   // el efecto dependía de la IDENTIDAD del objeto `game`: cualquier
@@ -319,7 +326,7 @@ export const EditGameModal = ({
                         ' The manual playthroughs you prepared will be discarded.'}
                     </div>
                   )}
-                  <EndlessSection />
+                  <EndlessSection hasStatus={endlessHasStatus} />
                 </div>
               ) : (
                 <div className={expandClass}>
@@ -386,16 +393,21 @@ export const EditGameModal = ({
                   // evento (previousStatus también era 'resting'), así que el
                   // juego se quedaba NO endless y en un estado al que su propia
                   // ficha ya no podía volver.
-                  const nextOptions = next ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
-                  if (!nextOptions.includes(getValues('status'))) {
-                    // Al MISMO default que iterationFormValues, no a options[0]:
-                    // un endless nuevo arranca en 'resting' (asi lo pinta
-                    // EndlessSection desde siempre) y un juego normal en
-                    // 'beaten'. Con options[0] a secas, marcar Endless sobre un
-                    // Beaten aterrizaba en 'playing' — un cambio visual que
-                    // nadie pidio y un estado que el usuario no eligio.
-                    setValue('status', next ? 'resting' : 'beaten');
-                  }
+                  // Con options[0] a secas, marcar Endless sobre un Beaten
+                  // aterrizaba en 'playing' — un cambio visual que nadie pidió
+                  // y un estado que el usuario no eligió; y sobre un
+                  // playthrough SIN estado, cualquier default escribiría uno
+                  // al guardar (ver statusAfterEndlessToggle). Cada lado mira
+                  // SU playthrough: el endless escribe en el contenedor, el
+                  // normal en el seleccionado.
+                  setValue(
+                    'status',
+                    statusAfterEndlessToggle(
+                      getValues('status'),
+                      next,
+                      next ? endlessHasStatus : selectedHasStatus(),
+                    ),
+                  );
                 }}
                 title="Endless game"
                 description={`No ending (Minecraft, Factorio…). Hides "Complete", never counts as backlog.`}

@@ -1,12 +1,12 @@
 import { History } from 'lucide-react';
 import { Controller, useFormContext } from 'react-hook-form';
-import { ENDLESS_STATUS_OPTIONS, STATUS_META } from '../../../lib/gameStatus';
-import type { PastStatusKey } from '../../../lib/gameStatus';
+import { STATUS_META } from '../../../lib/gameStatus';
 import { Dropdown } from '../add-game/Dropdown';
 import { HoursPlayedField } from '../add-game/HoursPlayedField';
 import { fieldLabelClass } from '../add-game/styles';
 import { BLUE } from '../../../lib/colors';
-import type { EditGameFormValues } from './types';
+import { editStatusOptions } from './types';
+import type { EditGameFormValues, EditStatusKey } from './types';
 
 // Contrapartida de IterationSection para juegos ENDLESS: sin playthroughs
 // discretos que editar, pero sí lo que Add Game ya dejaba registrar para
@@ -14,7 +14,10 @@ import type { EditGameFormValues } from './types';
 // contenedor) y su estado (Playing/Resting/Dropped). Antes esto era solo un
 // aviso de "Tracked by sessions" sin campos; lo jugado por fuera no se podía
 // tocar una vez creado el juego.
-export const EndlessSection = (): React.JSX.Element => {
+//
+// `hasStatus`: si el playthrough contenedor YA tiene estado. Sin él, el
+// dropdown ofrece (y arranca en) "Unplayed" en vez de inventarse un Resting.
+export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX.Element => {
   const { control } = useFormContext<EditGameFormValues>();
 
   return (
@@ -40,9 +43,9 @@ export const EndlessSection = (): React.JSX.Element => {
             control={control}
             name="status"
             render={({ field }) => (
-              <Dropdown<PastStatusKey>
+              <Dropdown<EditStatusKey>
                 value={field.value}
-                options={ENDLESS_STATUS_OPTIONS}
+                options={editStatusOptions(true, hasStatus)}
                 onChange={field.onChange}
                 renderOption={(option) => {
                   const meta = STATUS_META[option];

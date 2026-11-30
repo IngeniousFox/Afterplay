@@ -5,7 +5,7 @@ import type { GameDetail, IterationDetail } from '../../../../../shared/types';
 import { useDeleteIteration } from '../../../hooks/iterations';
 import { useTimeFormat } from '../../../hooks/settings';
 import { formatByPrecision, pluralize } from '../../../lib/format';
-import { END_EVENT_STATUS_KEYS, NORMAL_STATUS_OPTIONS, STATUS_META } from '../../../lib/gameStatus';
+import { STATUS_META } from '../../../lib/gameStatus';
 import { StatusIcon } from '../../StatusIcon';
 import { CheckboxRow } from '../add-game/CheckboxRow';
 import { DateWithPrecisionPicker } from '../add-game/DateWithPrecisionPicker';
@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
-import { iterationFormValues } from './types';
+import { editStatusOptions, iterationFormValues, statusLeavesEndDate } from './types';
 import type { EditGameFormValues } from './types';
 
 type IterationSectionProps = {
@@ -40,7 +40,7 @@ type IterationSectionProps = {
 // falsea. Corregirla de verdad pediría editar sesiones sueltas, que no
 // existe.
 export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Element => {
-  const { control, setValue, getValues } = useFormContext<EditGameFormValues>();
+  const { control, setValue } = useFormContext<EditGameFormValues>();
   const iterationMode = useWatch({ control, name: 'iterationMode' });
   const selectedIterationId = useWatch({ control, name: 'selectedIterationId' });
   const status = useWatch({ control, name: 'status' });
@@ -58,11 +58,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
     // borde, fallback de estado, horas manuales…) viven UNA vez, compartidas
     // con el buildDefaults de EditGameModal: escritas a mano en los dos
     // sitios ya habían derivado — ver iterationFormValues.
-    // El endless del FORMULARIO, no game.endless: el dropdown de estados que
-    // el usuario tiene delante sigue al checkbox — con el checkbox desmarcado
-    // sobre un juego que en la DB sigue siendo endless, caer al default de
-    // endless ('resting') pintaria un estado que ese dropdown ni ofrece.
-    const next = iterationFormValues(iteration, getValues('endless'));
+    const next = iterationFormValues(iteration);
     setValue('label', next.label);
     setValue('extraContent', next.extraContent);
     setValue('status', next.status);
@@ -180,7 +176,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
                 fecha de salida (Playing → Beaten/Dropped/Hold): esa fecha
                 fechará el evento nuevo al guardar (ver saveExistingIteration)
                 en vez de caer siempre en "hoy". */}
-            {selectedIteration.endEvent || END_EVENT_STATUS_KEYS.includes(status) ? (
+            {selectedIteration.endEvent || statusLeavesEndDate(status) ? (
               <FormDatePicker name="finished" label="Finished / left" />
             ) : (
               <ReadonlyDateField
@@ -202,7 +198,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
         <div className="flex items-end gap-2.5">
           <div className="flex-1">
             <div className={fieldLabelClass}>Status</div>
-            <FormStatusDropdown />
+            <FormStatusDropdown hasStatus={Boolean(selectedIteration?.currentState)} />
           </div>
           <FormHoursPlayed />
         </div>
@@ -356,13 +352,16 @@ const FormHoursPlayed = (): React.JSX.Element => {
   return <HoursPlayedField {...register('hoursPlayed')} />;
 };
 
-const FormStatusDropdown = (): React.JSX.Element => {
+// `hasStatus`: si el playthrough YA tiene estado en la DB. Sin él, el
+// dropdown arranca en "Unplayed" y lo ofrece; con él, "Unplayed" no aparece
+// (no es una forma de borrar un estado — eso vive en el History).
+const FormStatusDropdown = ({ hasStatus }: { hasStatus: boolean }): React.JSX.Element => {
   const { control, setValue } = useFormContext<EditGameFormValues>();
   const value = useWatch({ control, name: 'status' });
   return (
     <Dropdown
       value={value}
-      options={NORMAL_STATUS_OPTIONS}
+      options={editStatusOptions(false, hasStatus)}
       onChange={(next) => setValue('status', next)}
       renderOption={(option) => {
         const meta = STATUS_META[option];
