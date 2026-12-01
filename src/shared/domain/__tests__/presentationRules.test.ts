@@ -68,12 +68,12 @@ const enLasDos = <R>(
 // ══ FORMATO DE CIFRAS ══════════════════════════════════════════════════════
 
 describe('formato de cifras', () => {
-  it('las horas se parten en "Xh Ym" con un único redondeo a minutos', () => {
+  it('las horas se parten en "Xh Ym" con un único redondeo a minutos, sin "0h" delante', () => {
     // 2.0083 h son 2 h y 30 s: redondear hacia arriba diría "2h 1m".
     const casos: Array<[number, string]> = [
-      [0.004, '0h'],
-      [0.009, '0h 1m'],
-      [0.5, '0h 30m'],
+      [0.004, 'under 1m'],
+      [0.009, 'under 1m'],
+      [0.5, '30m'],
       [2.0083, '2h'],
       [12.5, '12h 30m'],
       [99.999, '100h'],
@@ -81,9 +81,9 @@ describe('formato de cifras', () => {
     for (const [horas, esperado] of casos) assert.equal(formatHours(horas), esperado);
   });
 
-  it('una duración negativa se pinta como "0h", nunca con signo', () => {
+  it('una duración negativa se pinta como "0m", nunca con signo', () => {
     // Sesiones con el fin antes del inicio (reloj corregido, edición manual).
-    assert.equal(formatHours(-1), '0h');
+    assert.equal(formatHours(-1), '0m');
     assert.equal(formatElapsed(-5), '00:00:00');
   });
 

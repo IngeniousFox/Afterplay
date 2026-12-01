@@ -2,6 +2,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { localSessionBeats, sessions, type SessionClosedBy, type SessionRow } from '../../schema';
 import { alive, isStoreError, type StoreError } from '../../store';
 import type { QueryContext } from './context';
+import { describeError } from '../../../../lib/safeLog';
 
 // Cerrar sesiones PROPIAS (CONSULTAS.md §2.2 "sessions" y "stateEvents", §3.2;
 // decisiones R-10 y R-12).
@@ -59,7 +60,7 @@ function measuredControllerSec(
   try {
     seconds = ctx.controllerTime.secondsFor({ id: row.id, startedAt: row.startedAt }, endedAt);
   } catch (error) {
-    console.warn(`[sessions] no pude medir el mando de ${row.id}:`, error);
+    console.warn(`[sessions] no pude medir el mando de ${row.id}:`, describeError(error));
     return null;
   }
   if (seconds === null || !Number.isFinite(seconds)) return null;

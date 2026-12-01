@@ -1,3 +1,5 @@
+import { UNDER_A_MINUTE, formatDuration } from './format';
+
 // "1h 47m" — cuánto duró una sesión recién cerrada, con la MISMA aritmética
 // en todas las superficies que anuncian ese mismo evento
 // (SessionClosedEvent.durationSec): el toast dentro de la app, el panel del
@@ -15,19 +17,9 @@
 // puede importar del renderer, y de shared ya importa (playthroughState,
 // timerFreshness).
 
-// El suelo de 1 minuto es deliberado: una sesión de cuarenta segundos existió
-// de verdad, y anunciar "0m" se lee como un fallo de la app.
-export const splitSessionDuration = (seconds: number): { value: string; unit: string } => {
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return { value: hours > 0 ? `${hours}h ${minutes}` : String(minutes), unit: 'm' };
-};
-
-// Partida en cifra y unidad para quien pinta el número grande y la "m"
-// pequeña (el toast); en una sola cadena para quien escribe texto plano (el
-// panel de TV y el cuerpo de la notificación de Windows).
-export const formatSessionDuration = (seconds: number): string => {
-  const { value, unit } = splitSessionDuration(seconds);
-  return `${value}${unit}`;
-};
+// Una sesión cerrada existió de verdad: por debajo del minuto se anuncia
+// «under 1m», nunca «0m» (se lee como un fallo) ni «1m» (ARM-H5: la
+// notificación decía «1m played» de una sesión de 9 s). El resto, con la
+// duración de la casa (shared/format): «1h 47m», «25m», «2h».
+export const formatSessionDuration = (seconds: number): string =>
+  seconds < 60 ? UNDER_A_MINUTE : formatDuration(seconds);

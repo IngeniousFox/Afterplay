@@ -1,4 +1,5 @@
 import type { IgdbCollection, ReleaseDatePrecision, SteamTag } from '../../schema';
+import { safeErrorMessage } from '../../../../../shared/safeError';
 
 // Las formas de lo que traen las fuentes externas, tal como las reciben las
 // consultas de este paquete (P6 · refresco externo y claves).
@@ -90,7 +91,7 @@ export interface SourceFailure {
 
 export const failed = (error?: unknown): SourceFailure => ({
   failed: true,
-  ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
+  ...(error === undefined ? {} : { error: safeErrorMessage(error) }),
 });
 
 export const isFailure = (value: unknown): value is SourceFailure =>

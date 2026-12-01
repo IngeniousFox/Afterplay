@@ -31,18 +31,18 @@ export const signalAgeMs = (session: LiveSessionSignal, now: number): number =>
 export const hasNoSignal = (session: LiveSessionSignal, now: number): boolean =>
   signalAgeMs(session, now) > NO_SIGNAL_AFTER_MS;
 
-/** "4 min", "2 h 5 min", "1 d 3 h": para "No signal for X". */
+/** «4m», «2h 5m», «1d 3h»: para «No signal for X», con la duración de la casa (§2.5). */
 export const formatSignalAge = (ms: number): string => {
   const minutes = Math.max(1, Math.floor(ms / 60_000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
     const rest = minutes % 60;
-    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+    return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
   }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return restHours === 0 ? `${days} d` : `${days} d ${restHours} h`;
+  return restHours === 0 ? `${days}d` : `${days}d ${restHours}h`;
 };
 
 export type LiveSessionOwner = {

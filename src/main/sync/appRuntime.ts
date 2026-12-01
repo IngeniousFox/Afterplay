@@ -11,6 +11,7 @@ import { getConfigValue, setConfigValue } from '../config/store';
 import { appLocalDb } from '../db/v2/appDb';
 import { devProfileBlocksHub } from '../lib/devProfileRules';
 import { isE2E } from '../lib/e2e';
+import { describeError } from '../lib/safeLog';
 import { getMachineName } from '../saves/machine';
 import type { SyncChange, SyncLogger } from './engine';
 import { setSyncRuntime } from './instance';
@@ -28,10 +29,13 @@ import { SyncRuntime, type CredentialsSource } from './runtime';
 // E2E. index.ts solo pasa los avisos a la ventana. Se llama una vez, con la
 // base ya abierta.
 
+// Los detalles pueden ser errores del transporte (con la petición al hub y su
+// token de dispositivo dentro): se describen, nunca se vuelcan (ARM-H1).
+const safeDetails = (details: readonly unknown[]): string[] => details.map(describeError);
 const logger: SyncLogger = {
-  info: (message, ...details) => console.log(`[sync] ${message}`, ...details),
-  warn: (message, ...details) => console.warn(`[sync] ${message}`, ...details),
-  error: (message, ...details) => console.error(`[sync] ${message}`, ...details),
+  info: (message, ...details) => console.log(`[sync] ${message}`, ...safeDetails(details)),
+  warn: (message, ...details) => console.warn(`[sync] ${message}`, ...safeDetails(details)),
+  error: (message, ...details) => console.error(`[sync] ${message}`, ...safeDetails(details)),
 };
 
 /**

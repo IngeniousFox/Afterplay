@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { describeError } from '../lib/safeLog';
 
 // LO QUE SE SABE DE CADA PROCESO CANDIDATO (Fase 2 del barrido, watcher.ts):
 // la ruta de su ejecutable, quién lo lanzó (pid del padre) y cuándo nació.
@@ -180,7 +181,10 @@ export const readProcessDetails = async (pids: readonly number[]): Promise<Proce
     // Solo ASCII en los logs del watcher (ver watcher.ts, start()).
     if (!failureLogged) {
       failureLogged = true;
-      console.error('[watcher] no se pudo leer la ruta de los procesos candidatos:', error);
+      console.error(
+        '[watcher] no se pudo leer la ruta de los procesos candidatos:',
+        describeError(error),
+      );
     }
   }
   return new Map(unique.map((pid) => [pid, null]));
@@ -227,7 +231,10 @@ export const readSystemResumeTimes = async (): Promise<SystemResumeTimes> => {
   try {
     return parseResumeTimes(await runPowershell(RESUME_TIMES_SCRIPT));
   } catch (error) {
-    console.error('[watcher] no se pudo leer el ultimo arranque o despertar:', error);
+    console.error(
+      '[watcher] no se pudo leer el ultimo arranque o despertar:',
+      describeError(error),
+    );
     return { bootMs: null, wakeMs: null };
   }
 };

@@ -226,7 +226,7 @@ const MovementCard = ({
             <Tip label={BACKLOG_MEANS}>
               <div
                 tabIndex={0}
-                className="mt-1 w-fit cursor-help rounded-xs text-body text-bone underline decoration-dust/50 decoration-dotted underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+                className="mt-1 w-fit cursor-help rounded-xs text-body text-bone underline decoration-dust/50 decoration-dotted underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
               >
                 {stats.netHours === 0
                   ? 'You broke even'

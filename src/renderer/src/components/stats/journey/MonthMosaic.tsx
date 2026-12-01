@@ -60,7 +60,7 @@ const MosaicTile = ({
       className={cn(
         'group/tile relative min-w-16 cursor-pointer overflow-hidden rounded-sm border bg-raised text-left',
         'transition-[border-color,box-shadow,opacity] duration-200 ease-out motion-reduce:transition-none',
-        'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+        'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
         // El hover común de Stats: la tesela señalada en fósforo, sin moverse.
         hovered ? 'border-phosphor shadow-glow-bar' : 'border-line hover:border-line-strong',
         dimmed && 'opacity-40',

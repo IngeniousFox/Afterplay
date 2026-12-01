@@ -196,7 +196,7 @@ const LegalLinks = (): React.JSX.Element | null => {
           key={file.path}
           type="button"
           onClick={() => window.api.saves.openPath(file.path)}
-          className="rounded-xs font-semibold text-tube underline-offset-2 hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+          className="rounded-xs font-semibold text-tube underline-offset-2 hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
           {file.name.includes('LICENSE') ? 'License' : 'Third-party notices'}
         </button>

@@ -3,7 +3,8 @@ import type { GameListItem, StateEventSummary } from '../../../../shared/types';
 import { useCuriosities } from '../../hooks/curiosities';
 import { useDeviceContext } from '../../hooks/devices';
 import { useGames } from '../../hooks/games';
-import { useGameSessions } from '../../hooks/sessions';
+import { useGameSessions, usePendingSessions } from '../../hooks/sessions';
+import { isAnyOverlayOpen, mayAmbientStart } from '../../lib/shellGate';
 import { useSessionStats } from '../../hooks/stats';
 import { useAmbientIdleMinutes } from '../../hooks/settings';
 import { useSpendEvents } from '../../hooks/spend';
@@ -82,17 +83,15 @@ const shuffled = <T,>(items: T[], seed: number): T[] => {
 
 // A nivel de módulo (y no dentro del componente) porque useIdle la mete en
 // las dependencias de su efecto: una función nueva en cada render volvería a
-// montar el temporizador sesenta veces por minuto.
-//
-// Se mira el DOM en vez de llevar la cuenta de modales abiertos por la app:
-// los diálogos de Base UI solo montan su portal mientras están abiertos, así
-// que preguntarle al DOM es la fuente de verdad y no hay ningún estado que
-// mantener sincronizado.
-const isDialogOpen = (): boolean =>
-  document.querySelector('[role="dialog"], [data-slot="dialog-portal"]') !== null;
+// montar el temporizador sesenta veces por minuto. Qué cuenta como "algo
+// abierto encima" lo decide lib/shellGate (también las confirmaciones,
+// `role="alertdialog"`, que antes se colaban: ARM-H10).
+const isBlocked = (): boolean => isAnyOverlayOpen();
 
 export const AmbientMode = (): React.JSX.Element | null => {
   const { data: games = [] } = useGames();
+  // Una sesión de emulador sin asignar también es estar jugando (ARM-H11).
+  const { data: pendingSessions = [] } = usePendingSessions();
   // Sin respuesta todavía se asume el valor por defecto en vez de 0: con 0
   // el hook arrancaría apagado y se encendería un instante después, y ese
   // parpadeo de configuración no aporta nada.
@@ -105,7 +104,9 @@ export const AmbientMode = (): React.JSX.Element | null => {
   // Solo cuenta lo que corre en ESTE PC (§10.8): el modo ambiente es lo que
   // enseña el PC cuando nadie lo usa, y que otro PC esté jugando no cambia eso.
   const { thisDeviceId } = useDeviceContext();
-  const anyLive = games.some((game) => game.isLive && !isLiveElsewhere(game, thisDeviceId));
+  const liveGamesHere = games.filter(
+    (game) => game.isLive && !isLiveElsewhere(game, thisDeviceId),
+  ).length;
   const windowVisible = useWindowVisible();
   // La señal de pintado de Chromium, además del canal del main: cubre la
   // ventana TOTALMENTE TAPADA por otras (oclusión nativa de Windows), que
@@ -121,8 +122,15 @@ export const AmbientMode = (): React.JSX.Element | null => {
   // aparezca "de sopetón" recién reabierta.
   const idle = useIdle(
     idleMinutes * 60,
-    idleMinutes > 0 && !anyLive && candidates.length > 0 && windowVisible && pageVisible,
-    isDialogOpen,
+    mayAmbientStart({
+      idleMinutes,
+      liveGamesHere,
+      openEmulatorSessions: pendingSessions.filter((session) => session.endedAt === null).length,
+      slides: candidates.length,
+      windowVisible,
+      pageVisible,
+    }),
+    isBlocked,
   );
 
   // El sello del despertar (lib/ambientWake): estampado en useLayoutEffect a

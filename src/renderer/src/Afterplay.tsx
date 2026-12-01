@@ -53,7 +53,7 @@ const toastClassNames = {
   description: 'text-micro font-semibold text-muted-foreground',
   // El «Undo» de los avisos que deshacen algo (Home, la estantería).
   actionButton:
-    'flex-none rounded-sm border border-line-strong bg-raised px-3 py-1.5 text-small font-semibold text-bone transition-colors duration-150 hover:border-line-hover hover:bg-raised-hover outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+    'flex-none rounded-sm border border-line-strong bg-raised px-3 py-1.5 text-small font-semibold text-bone transition-colors duration-150 hover:border-line-hover hover:bg-raised-hover outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
 };
 
 // Los avisos salen abajo a la derecha, justo donde se acopla la barra "Now

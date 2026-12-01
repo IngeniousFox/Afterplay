@@ -85,7 +85,7 @@ export const NextUpCard = ({
           type="button"
           onClick={onOpen}
           aria-label={`Open ${game.title}`}
-          className="flex-none self-start rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+          className="flex-none self-start rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
           <TiltCover className="rounded-sm">
             <span className="relative block h-56 w-42 overflow-hidden rounded-sm border border-line-strong bg-raised shadow-lift">

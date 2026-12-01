@@ -13,6 +13,7 @@ import { formatHours } from '../lib/format';
 import type { PastStatusKey } from '../lib/gameStatus';
 import { quickStatusOptions, STATUS_META, STATUS_TO_STATE_TYPE } from '../lib/gameStatus';
 import { requestAchievementFlash } from '../lib/achievementFlash';
+import { isSessionToastHeld } from '../lib/sessionToastHold';
 import { expandClass } from '../lib/styles';
 import { celebrate, GlowText, pressClass, PressButton, Stagger, Ticker } from './fx';
 import { Figure } from './sessions/Figure';
@@ -61,6 +62,8 @@ type SessionClosedToastProps = {
   toastId: string | number;
   durationMs: number;
   onOpenGame: () => void;
+  /** Avisa de si el toast debe quedarse quieto (foco dentro o nota sin guardar). */
+  onHoldChange?: (held: boolean) => void;
 };
 
 // AFTERPLAY-LOOP.md §6 — el estado rápido vive AQUÍ y no en una bandeja de
@@ -74,9 +77,23 @@ export const SessionClosedToast = ({
   toastId,
   durationMs,
   onOpenGame,
+  onHoldChange,
 }: SessionClosedToastProps): React.JSX.Element => {
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(false);
+  // ARM-H7: Sonner solo para su cuenta atrás con el ratón encima, no con el
+  // foco. Sacabas el ratón para escribir y a los 15 s el aviso se iba con la
+  // nota. Mientras el foco está dentro o hay texto sin guardar, el aviso se
+  // retiene (duración infinita, ver useSessionClosedToast); al soltarlo vuelve
+  // a contar desde el principio.
+  const [focusWithin, setFocusWithin] = useState(false);
+  const held = isSessionToastHeld({ saved, focusWithin, note });
+  const reportedHeld = useRef(false);
+  useEffect(() => {
+    if (reportedHeld.current === held) return;
+    reportedHeld.current = held;
+    onHoldChange?.(held);
+  }, [held, onHoldChange]);
   // El campo de la nota se abre con Add note, EN SU SITIO (sin modal) — y
   // nunca solo: robar el foco al llegar pausaría la cuenta atrás para siempre.
   const [noteOpen, setNoteOpen] = useState(false);
@@ -174,6 +191,14 @@ export const SessionClosedToast = ({
 
   return (
     <div
+      data-held={held || undefined}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(blurEvent) => {
+        // Solo cuando el foco sale del aviso, no al pasar de un control a otro.
+        if (!blurEvent.currentTarget.contains(blurEvent.relatedTarget as Node | null)) {
+          setFocusWithin(false);
+        }
+      }}
       className={cn(
         // `afterplay-toast` es el gancho del arreglo de alto de Sonner en
         // main.css (el aviso crece cuando llegan los logros).
@@ -467,8 +492,9 @@ export const SessionClosedToast = ({
           repintar) y el aviso, con su overflow-hidden, lo va recortando: la
           punta, al rojo blanco, se come la barra de derecha a izquierda. Es
           información (cuánto queda), así que corre también con reduced
-          motion. */}
-      {!saved && (
+          motion. Retenido (foco dentro o nota sin guardar) no hay cuenta
+          atrás: se quita, y al soltarlo vuelve a empezar entera, como Sonner. */}
+      {!saved && !held && (
         <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.75 bg-bone/8">
           <div
             className="afterplay-toast-countdown relative h-full animate-[afterplay-burn_var(--afterplay-toast-duration,15s)_linear_forwards] group-focus-within/toast:[animation-play-state:paused] group-hover/toast:[animation-play-state:paused]"

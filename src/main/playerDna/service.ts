@@ -9,6 +9,7 @@ import { toPreviousReading } from './cacheFormat';
 import { MODEL, PROMPT_VERSION, generatePlayerDnaProfile } from './generate';
 import { stalenessOf } from './staleness';
 import { MIN_PLAYED_GAMES, buildPlayerDnaSummary, type PlayerDnaSummary } from './summary';
+import { safeErrorMessage } from '../lib/safeLog';
 
 // El estado de la sección y la generación bajo demanda. Las lecturas son las
 // consultas de Stats que ya existen (solo lectura): la biblioteca, las
@@ -76,8 +77,8 @@ export const generatePlayerDna = (): Promise<PlayerDnaState> => {
         previous: replaced ? toPreviousReading(replaced) : null,
       });
     } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      console.warn('[playerDna] no se pudo generar el perfil:', lastError);
+      lastError = safeErrorMessage(error);
+      console.warn(`[playerDna] no se pudo generar el perfil: ${lastError}`);
     }
   };
   // El .then corre siempre después de esta asignación (es asíncrono), así que

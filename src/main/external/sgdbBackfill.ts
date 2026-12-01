@@ -7,6 +7,7 @@ import {
   type SourceFailure,
 } from '../db/v2/queries/external';
 import { resolveSgdbId } from '../sgdb/api';
+import { describeError } from '../lib/safeLog';
 
 // EL ID DE STEAMGRIDDB DE LOS QUE NO LO TIENEN.
 //
@@ -114,7 +115,7 @@ export const fillMissingSgdbIds = async (scope: RefreshScope = 'all'): Promise<n
     return found;
   } catch (error) {
     // Accesorio: que esto falle no puede tumbar el refresco que lo llamó.
-    console.warn('[sgdb] fallo rellenando los ids que faltaban:', error);
+    console.warn('[sgdb] fallo rellenando los ids que faltaban:', describeError(error));
     return 0;
   }
 };

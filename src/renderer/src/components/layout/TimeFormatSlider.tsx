@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { TimeFormat } from '../../../../shared/types';
+import { formatTime } from '../../lib/format';
 import { SegmentedControl } from '../ui/segmented-control';
 
 type TimeFormatSliderProps = {
@@ -17,11 +18,7 @@ const OPTIONS = [
 // La muestra es la de cuando se abrió la sección: no necesita correr.
 export const TimeFormatSlider = ({ value, onChange }: TimeFormatSliderProps): React.JSX.Element => {
   const [now] = useState(() => new Date());
-  const sample = now.toLocaleTimeString(value === '12h' ? 'en-US' : 'en-GB', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: value === '12h',
-  });
+  const sample = formatTime(now, value);
 
   return (
     <div className="flex items-center gap-3">

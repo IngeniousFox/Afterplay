@@ -1,5 +1,6 @@
 import { lstatSync, rmSync } from 'node:fs';
 import { toSlashes } from './paths';
+import { describeError } from '../lib/safeLog';
 
 // Restauración exacta (AFTERPLAY-2.0.md §12.7, F-22; D-20).
 //
@@ -56,7 +57,7 @@ export function removeSaveFiles(paths: readonly string[]): { removed: string[]; 
       rmSync(path, { force: true });
       removed.push(path);
     } catch (error) {
-      console.warn(`[saves] restauración exacta: no se pudo borrar ${path}:`, error);
+      console.warn(`[saves] restauración exacta: no se pudo borrar ${path}:`, describeError(error));
       failed.push(path);
     }
   }

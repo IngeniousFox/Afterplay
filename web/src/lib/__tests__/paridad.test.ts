@@ -127,7 +127,7 @@ describe('formato: una fecha se pinta con la precisión que de verdad se sabe', 
     );
     // Y con el slider en 12h el escritorio sí cambia: la diferencia existe, es
     // conocida y solo la ve quien lo ha cambiado a mano en su PC.
-    assert.equal(pcFormato.formatByPrecision(date, 'datetime', '12h'), 'Jan 10, 2026 · 06:30 PM');
+    assert.equal(pcFormato.formatByPrecision(date, 'datetime', '12h'), 'Jan 10, 2026 · 6:30 PM');
   });
 });
 

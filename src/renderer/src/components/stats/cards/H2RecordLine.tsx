@@ -285,7 +285,7 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
                   className={cn(
                     'absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full outline-hidden',
                     'flex items-center justify-center',
-                    'focus-visible:outline-2 focus-visible:outline-phosphor',
+                    'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
                   )}
                   style={{ left: `${x(step.at.getTime())}%`, top: `${y(step.seconds)}%` }}
                 >

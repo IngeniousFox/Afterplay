@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { SessionClosedToast } from '../components/SessionClosedToast';
@@ -54,14 +54,21 @@ export const getPendingSessionFlash = (): SessionId | null => pendingFlashSessio
 // sesión. Una sola suscripción para toda la app, montada en la raíz.
 //
 // Cierres encadenados (cierras A, no tocas nada, abres y cierras B) NO apilan
-// diálogos: cada aviso REEMPLAZA al anterior reusando el mismo toastId. Como
-// mucho hay uno, siempre el del último cierre — y la nota de A no se pierde
-// ninguna oportunidad, porque su campo sigue en la fila de esa sesión para
-// siempre. El toast es un atajo, no la única puerta.
-const TOAST_ID = 'session-closed';
+// diálogos: cada aviso nuevo retira al anterior. Como mucho hay uno, siempre
+// el del último cierre — y la nota de A no se pierde ninguna oportunidad,
+// porque su campo sigue en la fila de esa sesión para siempre. El toast es un
+// atajo, no la única puerta.
+//
+// SALVO uno RETENIDO (ARM-H7): mientras tiene el foco o una nota a medio
+// escribir no se va solo (duración infinita) ni lo retira el siguiente; el
+// nuevo sale a su lado. Cada aviso tiene su id (el de su sesión) para que la
+// nota escrita nunca acabe en otra sesión.
+const toastIdFor = (sessionId: SessionId): string => `session-closed:${sessionId}`;
 
 export const useSessionClosedToast = (): void => {
   const navigate = useNavigate();
+  // Los avisos en pantalla y si están retenidos.
+  const live = useRef(new Map<string, boolean>());
 
   useEffect(() => {
     return window.api.sessions.onSessionClosed((event) => {
@@ -76,21 +83,47 @@ export const useSessionClosedToast = (): void => {
 
       // La sesión se escribió en la DB desde el main y 'data:changed' ya puso
       // al día lo que hubiera abierto: este aviso solo trae el toast.
-      toast.custom(
-        (id) => (
-          <SessionClosedToast
-            event={event}
-            toastId={id}
-            durationMs={TOAST_DURATION_MS}
-            onOpenGame={() => {
-              requestSessionFlash(event.sessionId);
-              navigate(`/games/${event.gameId}`);
-              toast.dismiss(id);
-            }}
-          />
-        ),
-        { id: TOAST_ID, duration: TOAST_DURATION_MS },
-      );
+      for (const [id, held] of live.current) {
+        if (held) continue;
+        toast.dismiss(id);
+        live.current.delete(id);
+      }
+      const toastId = toastIdFor(event.sessionId);
+      const forget = (): void => {
+        live.current.delete(toastId);
+      };
+      // Volver a llamar a toast.custom con el mismo id actualiza el aviso en
+      // su sitio (el componente conserva su estado): así cambia su duración.
+      let shown = false;
+      const show = (held: boolean): void => {
+        // Ya cerrado (Escape, Dismiss, guardado): un último cambio de foco al
+        // desmontarse no puede volver a levantarlo.
+        if (shown && !live.current.has(toastId)) return;
+        shown = true;
+        live.current.set(toastId, held);
+        toast.custom(
+          (id) => (
+            <SessionClosedToast
+              event={event}
+              toastId={id}
+              durationMs={TOAST_DURATION_MS}
+              onHoldChange={show}
+              onOpenGame={() => {
+                requestSessionFlash(event.sessionId);
+                navigate(`/games/${event.gameId}`);
+                toast.dismiss(id);
+              }}
+            />
+          ),
+          {
+            id: toastId,
+            duration: held ? Number.POSITIVE_INFINITY : TOAST_DURATION_MS,
+            onDismiss: forget,
+            onAutoClose: forget,
+          },
+        );
+      };
+      show(false);
     });
   }, [navigate]);
 };

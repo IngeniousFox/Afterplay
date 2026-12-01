@@ -208,7 +208,7 @@ export const SessionLengthHistogram = ({
                     className={cn(
                       'afterplay-session-column relative h-full min-w-0 flex-1 rounded-t-sm outline-hidden',
                       'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
-                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                      'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                       isHovered && 'bg-raised/60',
                       isActive ? 'is-active' : '',
                       isDimmed ? cn('is-dimmed', hoverDim) : '',

@@ -138,7 +138,7 @@ export const QuietMonthRow = ({
       <summary
         className={cn(
           'grid cursor-pointer list-none grid-cols-[8.5rem_1fr] items-center gap-x-5 rounded-sm py-1.5 [&::-webkit-details-marker]:hidden',
-          'outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor',
+          'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
         )}
       >
         <span className="relative border-r border-dashed border-line-strong pr-5 text-right text-small font-semibold text-dust">

@@ -472,7 +472,7 @@ export const HowLongToBeatCard = ({
                       'afterplay-game-hltb-milestone',
                       'relative grid min-h-17.5 min-w-0 grid-cols-[30px_minmax(0,_1fr)] items-center gap-2 rounded-sm',
                       'p-2.25',
-                      '[--tier-color:var(--primary)] border border-line outline-hidden bg-bone/[0.018]',
+                      '[--tier-color:var(--primary)] border border-line outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor bg-bone/[0.018]',
                       '[&.is-reached:not(:where(.is-hovered,:hover,:focus-visible))]:border-[color-mix(in_srgb,var(--tier-color)_23%,rgba(233,228,216,0.04))]',
                       '[&.is-reached:not(:where(.is-hovered,:hover,:focus-visible))]:bg-[color-mix(in_srgb,var(--tier-color)_6%,rgba(233,228,216,0.015))]',
                       '[&.is-hovered]:z-[2]',

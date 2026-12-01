@@ -58,7 +58,7 @@ export const DestinationPicker = ({
             className={cn(
               'group/dest relative flex min-w-0 items-start gap-3 rounded-md border px-3.5 py-3 text-left',
               'transition-[border-color,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
-              'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2',
+              'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2',
               plan ? 'focus-visible:outline-tube' : 'focus-visible:outline-phosphor',
               checked
                 ? plan

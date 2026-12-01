@@ -5,6 +5,7 @@ import { RARE, ULTRA_RARE } from '../../../shared/achievements';
 import { cacheImage } from '../../images/cache';
 import { buildOverlayHtml, OVERLAY_HEIGHT, OVERLAY_WIDTH } from './overlayHtml';
 import type { OverlayPayload } from './overlayHtml';
+import { describeError } from '../../lib/safeLog';
 
 // El aviso flotante de "logro desbloqueado" (LOGROS.md §8).
 //
@@ -289,7 +290,7 @@ const drain = async (): Promise<void> => {
       }
     }
   } catch (error) {
-    console.warn('[steam] fallo enseñando el aviso de logro:', error);
+    console.warn('[steam] fallo enseñando el aviso de logro:', describeError(error));
   } finally {
     showing = false;
   }

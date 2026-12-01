@@ -4,6 +4,7 @@ import {
   selectSteamAppIdBackfillCandidates,
 } from '../db/v2/queries/external';
 import { getSteamAppIds } from '../igdb/api';
+import { describeError } from '../lib/safeLog';
 
 // Backfill del appid de Steam (LOGROS.md) — el "regenerado hacia atrás" para
 // los juegos que ya existían antes de la columna: TODOS, planeados y
@@ -52,6 +53,6 @@ export const runSteamAppIdBackfill = async (): Promise<void> => {
   } catch (error) {
     // IGDB caído o sin red: nada queda a medias (los lotes son atómicos) y
     // los no marcados se reintentan solos en el próximo arranque.
-    console.warn('[steam] fallo en el backfill de appids (se reintentara):', error);
+    console.warn('[steam] fallo en el backfill de appids (se reintentara):', describeError(error));
   }
 };

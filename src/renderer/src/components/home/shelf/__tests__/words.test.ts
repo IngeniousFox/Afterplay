@@ -11,7 +11,8 @@ describe('estantería: las palabras', () => {
     assert.equal(hm(1.55), '1h 33m');
     assert.equal(hm(0.67), '40m');
     assert.equal(hm(12), '12h');
-    assert.equal(hm(0), '1m');
+    assert.equal(hm(0), '0m');
+    assert.equal(hm(0.004), 'under 1m');
   });
 
   it('tardes si es corto, semanas a tu ritmo si no, horas sin ritmo', () => {

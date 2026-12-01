@@ -318,7 +318,7 @@ describe('la duración de la casa', () => {
     assert.equal(houseDuration(45 * 60), '45m');
     assert.equal(houseDuration(12 * 3600), '12h');
     assert.equal(houseDuration(38 * 60), '38m');
-    assert.equal(houseDuration(20), '1m');
+    assert.equal(houseDuration(20), 'under 1m');
     assert.equal(houseDuration(0), '0m');
     assert.equal(houseDuration(626 * 3600 + 600), '626h 10m');
     assert.equal(longDuration(20), 'under a minute');

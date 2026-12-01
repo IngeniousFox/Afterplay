@@ -5,6 +5,7 @@ import { MODEL } from '../memories/generate';
 import { renderAttributesForPrompt } from './attributes';
 import { renderFactsForPrompt, renderPlanForPrompt } from './summary';
 import { parsePlayerDnaResponse, type PlayerDnaSheetContext } from './validate';
+import { safeErrorMessage } from '../lib/safeLog';
 
 // LA LLAMADA AL MODELO: el resumen agregado → el perfil «Tu ADN de jugador».
 //
@@ -129,7 +130,7 @@ export const friendlyApiError = (error: unknown): string => {
     }
     return 'Anthropic refused the request. Try again later.';
   }
-  return error instanceof Error ? error.message : String(error);
+  return safeErrorMessage(error);
 };
 
 /** Llama al modelo y devuelve el perfil validado. Lanza si no hay perfil que guardar. */

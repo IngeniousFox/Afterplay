@@ -5,6 +5,7 @@ import { runStartup } from './bootstrap/startup';
 import { registerStartupContentIpc } from './ipc/mainProcess';
 import { registerQuitLifecycle } from './lifecycle/quit';
 import { acquireSingleInstance } from './lifecycle/singleInstance';
+import { installSafeConsole } from './lib/safeLog';
 
 // El proceso principal solo compone módulos (AFTERPLAY-2.0.md §15.1):
 //   bootstrap/  las fases del arranque, en orden
@@ -16,6 +17,11 @@ import { acquireSingleInstance } from './lifecycle/singleInstance';
 // (los de arriba y su árbol entero) ya están evaluados: esta marca separa el
 // arranque de Electron/Chromium del coste de cargar nuestro propio código.
 mark('imports del main evaluados');
+
+// Nada que se escriba en la consola puede llevar una clave (ARM-H1): desde
+// aquí cada argumento de console.* sale ya tapado, también los de Electron y
+// los de las librerías.
+installSafeConsole();
 
 // Nombre de la app, perfil de desarrollo, carpeta de datos de los E2E, política
 // de audio y esquema de imágenes: todo antes de whenReady() y de cualquier

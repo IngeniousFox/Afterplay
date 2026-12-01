@@ -16,6 +16,7 @@ import { raConsoleIdsForPlatforms } from './consoles';
 import { readRaState, writeRaState } from './state';
 import { syncRaGame } from './sync';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // El emparejado y las pasadas de RetroAchievements (RETROACHIEVEMENTS.md
 // §5-6). La regla de oro que gobierna todo el archivo: ningún "no" de RA se
@@ -191,7 +192,7 @@ const runRaSyncChain = async (games: SyncableRaGame[]): Promise<void> => {
     try {
       await syncRaGame(game, false);
     } catch (error) {
-      console.warn(`[ra] fallo sincronizando "${game.title}":`, error);
+      console.warn(`[ra] fallo sincronizando "${game.title}":`, describeError(error));
     }
     await sleep(BREATHE_MS);
   }
@@ -254,7 +255,10 @@ export const runRaStartupPass = async (): Promise<void> => {
         try {
           lists.set(consoleId, await getRaGameList(consoleId));
         } catch (error) {
-          console.warn(`[ra] no se pudo bajar la lista de la consola ${consoleId}:`, error);
+          console.warn(
+            `[ra] no se pudo bajar la lista de la consola ${consoleId}:`,
+            describeError(error),
+          );
         }
       }
 
@@ -357,7 +361,7 @@ export const runRaStartupPass = async (): Promise<void> => {
   } catch (error) {
     // RA caído o sin red: nada queda a medias (raCheckedAt solo se marca con
     // lista en mano) y el próximo arranque reintenta solo.
-    console.warn('[ra] fallo en la pasada de arranque (se reintentara):', error);
+    console.warn('[ra] fallo en la pasada de arranque (se reintentara):', describeError(error));
   }
 };
 
@@ -443,7 +447,7 @@ export const refreshRaForGame = async (
     await syncRaGame({ id: game.id, title: game.title, raGameId, heroUrl: game.heroUrl }, notify);
     return true;
   } catch (error) {
-    console.warn('[ra] fallo refrescando un juego:', error);
+    console.warn('[ra] fallo refrescando un juego:', describeError(error));
     return false;
   }
 };

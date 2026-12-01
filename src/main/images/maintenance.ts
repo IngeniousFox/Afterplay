@@ -11,6 +11,7 @@ import {
   forgetPermanentFailures,
   getImageCacheDir,
 } from './cache';
+import { describeError } from '../lib/safeLog';
 
 // Mantenimiento de la caché de imágenes: cuánto ocupa, qué sobra y volver a
 // bajarlo todo. Es local del todo — estas carpetas viven en userData, no
@@ -154,7 +155,7 @@ export const cleanUnusedImages = async (): Promise<{
         files++;
         bytes += orphan.size;
       } catch (error) {
-        console.warn(`[images] no se pudo borrar ${orphan.path}:`, error);
+        console.warn(`[images] no se pudo borrar ${orphan.path}:`, describeError(error));
         // Sigue ocupando sitio y sigue sin usarse: no puede desaparecer del
         // recuento de prescindibles solo porque el borrado fallara.
         survivors.push(orphan);

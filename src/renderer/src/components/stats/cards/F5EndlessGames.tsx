@@ -215,7 +215,7 @@ export const F5EndlessGames = ({ data }: { data: YourHistoryData }): React.JSX.E
                         'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
                         hovered?.index === index && 'bg-raised/60',
                         hovered && hovered.index !== index && hoverDim,
-                        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                        'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                       )}
                     >
                       <span

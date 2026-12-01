@@ -20,6 +20,7 @@ import {
 } from './machine';
 import * as r2 from './r2';
 import { getConfigValue } from '../config/store';
+import { describeError } from '../lib/safeLog';
 
 // Identidad de esta máquina frente al bucket (PARTIDAS-GUARDADAS.md §7.2 y
 // §9). Existe por un fallo real del diseño anterior:
@@ -215,7 +216,10 @@ export const ensureIdentityBeforeUpload = async (): Promise<void> => {
   } catch (error) {
     // Nunca puede tumbar un backup: sin identidad reconciliada se sube con
     // el id actual, que es exactamente lo que se hacía antes de todo esto.
-    console.warn('[saves] no se pudo reconciliar la identidad de la maquina:', error);
+    console.warn(
+      '[saves] no se pudo reconciliar la identidad de la maquina:',
+      describeError(error),
+    );
   }
 };
 

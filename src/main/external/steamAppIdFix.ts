@@ -1,4 +1,5 @@
 import { findSteamAppIdCorrections } from '../igdb/api';
+import { describeError } from '../lib/safeLog';
 
 // LA CORRECCIÓN DEL APPID GUARDADO, EN UN SOLO SITIO.
 //
@@ -63,6 +64,6 @@ export const findSteamAppIdFix = async (game: AppIdCandidate): Promise<number | 
   findSteamAppIdFixes([game])
     .then((fixes) => fixes.get(game.igdbId))
     .catch((error: unknown) => {
-      console.warn('[refresh] no se pudo revisar el appid de Steam:', error);
+      console.warn('[refresh] no se pudo revisar el appid de Steam:', describeError(error));
       return undefined;
     });

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { z } from 'zod';
+import { describeError } from '../lib/safeLog';
 
 // El % de reseñas de Steam, pedido a la PROPIA Steam.
 //
@@ -132,7 +133,10 @@ export const getSteamReviewCounts = async (appId: number): Promise<SteamReviewCo
     if (status === 429) {
       console.warn(`[steam] limite de peticiones de resenas alcanzado (appid ${appId})`);
     } else {
-      console.warn(`[steam] sin resenas para el appid ${appId} (sigo sin ellas):`, error);
+      console.warn(
+        `[steam] sin resenas para el appid ${appId} (sigo sin ellas):`,
+        describeError(error),
+      );
     }
     return null;
   }

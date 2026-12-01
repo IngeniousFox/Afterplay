@@ -53,7 +53,7 @@ const viewButtonClass = (active: boolean): string =>
   cn(
     'afterplay-stats-view-button relative flex h-9 items-center gap-2 px-4 text-body font-semibold max-[1279px]:px-3',
     'transition-colors duration-150 outline-hidden',
-    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+    'focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
     active ? 'bg-raised text-bone' : 'text-dust hover:bg-raised/60 hover:text-bone',
   );
 

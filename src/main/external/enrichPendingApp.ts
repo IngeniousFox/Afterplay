@@ -4,6 +4,7 @@ import { appJobClaims } from '../sync/jobClaims';
 import { createEnrichRunner, type EnrichSummary } from './enrichPending';
 import { refreshGameEverything } from './refreshGame';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // El completado de juegos pendientes de ESTA app: la orquestación de
 // `enrichPending.ts` cableada con la base, las concesiones del hub y
@@ -33,7 +34,10 @@ export const runEnrichPending = async (): Promise<EnrichSummary | null> => {
   try {
     return await runner.run();
   } catch (error) {
-    console.warn('[enrich] fallo completando juegos pendientes (se reintentara):', error);
+    console.warn(
+      '[enrich] fallo completando juegos pendientes (se reintentara):',
+      describeError(error),
+    );
     return null;
   }
 };

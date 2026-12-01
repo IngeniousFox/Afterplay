@@ -42,6 +42,7 @@ import { appState } from './appState';
 import { startBackgroundJobs } from './backgroundJobs';
 import { wireDomainNotifiers } from './notifiers';
 import { mark } from './startupClock';
+import { describeError } from '../lib/safeLog';
 
 // Las fases del arranque, explícitas y en el orden de AFTERPLAY-2.0.md §15.1.
 // Cada una es una función; runStartup() las encadena. Lo que una fase deja
@@ -89,7 +90,10 @@ function loadConfigAndCredentials(): void {
   try {
     initCredentials();
   } catch (error) {
-    console.warn('[credentials] fallo cargando credenciales (sigo sin ellas):', error);
+    console.warn(
+      '[credentials] fallo cargando credenciales (sigo sin ellas):',
+      describeError(error),
+    );
   }
   mark('credenciales cargadas');
 }
@@ -130,7 +134,7 @@ function openLocalDb(): boolean {
   try {
     initAppDb();
   } catch (error) {
-    console.error('[v2] no se pudo abrir la base:', error);
+    console.error('[v2] no se pudo abrir la base:', describeError(error));
     getSplashWindow()?.close();
     dialog.showErrorBox(
       'Afterplay',
@@ -212,7 +216,10 @@ function revealWindowWhenDbReady(): void {
   // que esa copia exista ya. Va DESPUÉS de enseñar la ventana: la copia es
   // síncrona y no debe ir por delante de las primeras consultas del renderer.
   void runDailyBackup().catch((error: unknown) => {
-    console.warn('[backup] fallo inesperado en la copia diaria (sigo igualmente):', error);
+    console.warn(
+      '[backup] fallo inesperado en la copia diaria (sigo igualmente):',
+      describeError(error),
+    );
   });
 }
 
@@ -323,7 +330,7 @@ function startUpdater(): void {
   void import('../updater')
     .then(({ startAutoUpdater }) => startAutoUpdater())
     .catch((error: unknown) => {
-      console.warn('[updater] no se pudo arrancar el auto-actualizador:', error);
+      console.warn('[updater] no se pudo arrancar el auto-actualizador:', describeError(error));
     });
 }
 

@@ -8,6 +8,7 @@ import { fillMissingSgdbIds } from '../external/sgdbBackfill';
 import { isExternalRefreshRunning, startExternalRefresh } from '../external/refresh';
 import { appJobClaims, isoWeekKey, runLeased } from '../sync/jobClaims';
 import { notifyRadarActivity } from './notify';
+import { describeError } from '../lib/safeLog';
 
 // EL RADAR DE SECUELAS (PLAN-TO-PLAY.md §4) — la única cosa de todo este
 // documento que corre SOLA, sin que pulses nada.
@@ -213,7 +214,10 @@ const claimExternalRefresh = async (week: string): Promise<boolean> => {
     async (): Promise<boolean> => {
       if (isExternalRefreshRunning()) return false;
       void startExternalRefresh('all').catch((error: unknown) => {
-        console.warn('[radar] el refresco externo de la pasada semanal fallo:', error);
+        console.warn(
+          '[radar] el refresco externo de la pasada semanal fallo:',
+          describeError(error),
+        );
       });
       return true;
     },
@@ -365,7 +369,7 @@ export const runRadarPass = async (force = false): Promise<RadarPassResult | nul
 
     return { collections: collectionCount, discovered, seeding };
   } catch (error) {
-    console.warn('[radar] la pasada semanal fallo (se reintentara):', error);
+    console.warn('[radar] la pasada semanal fallo (se reintentara):', describeError(error));
     return null;
   } finally {
     running = false;

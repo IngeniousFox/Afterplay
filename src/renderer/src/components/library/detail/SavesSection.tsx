@@ -610,7 +610,7 @@ const Detected = ({
             role="switch"
             aria-checked={state.enabled}
             onClick={() => setEnabled.mutate({ gameId, enabled: !state.enabled })}
-            className="group/switch flex w-full items-center gap-3 rounded-sm text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+            className="group/switch flex w-full items-center gap-3 rounded-sm text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
           >
             <span
               aria-hidden
@@ -816,7 +816,7 @@ const FolderRow = ({
         <button
           type="button"
           onClick={() => window.api.saves.openPath(path)}
-          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xs text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xs text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
           {isFile ? (
             <FileText size={15} className="mt-0.5 flex-none text-dust" />

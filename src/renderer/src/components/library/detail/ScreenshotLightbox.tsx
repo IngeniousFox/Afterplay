@@ -94,7 +94,7 @@ const Thumb = ({
       onClick={onClick}
       aria-label={slide.kind === 'trailer' ? 'Show trailer' : 'Show screenshot'}
       aria-current={active ? 'true' : undefined}
-      className="relative h-12.5 w-21 flex-none cursor-pointer overflow-hidden rounded-sm border-2 transition-[opacity,box-shadow] duration-150 hover:opacity-100 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+      className="relative h-12.5 w-21 flex-none cursor-pointer overflow-hidden rounded-sm border-2 transition-[opacity,box-shadow] duration-150 hover:opacity-100 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
       style={{
         borderColor: active ? GREEN : 'transparent',
         opacity: active ? 1 : 0.5,
@@ -158,7 +158,7 @@ export const ScreenshotLightbox = ({
         // gana sobre cualquier clase (por mucho hover: que le pongas), así que
         // hover:bg-bone/10 sería letra muerta si el fondo base siguiera en
         // `style`.
-        className="absolute top-5.5 right-6.5 z-10 flex h-10 w-10 items-center justify-center rounded-sm border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+        className="absolute top-5.5 right-6.5 z-10 flex h-10 w-10 items-center justify-center rounded-sm border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
       >
         <X aria-hidden size={18} />
       </button>
@@ -170,7 +170,7 @@ export const ScreenshotLightbox = ({
         }}
         disabled={index <= 0}
         aria-label="Previous"
-        className="absolute top-1/2 left-5.5 z-10 flex h-13 w-13 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 disabled:opacity-30 disabled:hover:border-line-strong disabled:hover:bg-[rgba(36,44,49,.7)] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+        className="absolute top-1/2 left-5.5 z-10 flex h-13 w-13 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 disabled:opacity-30 disabled:hover:border-line-strong disabled:hover:bg-[rgba(36,44,49,.7)] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
       >
         <ChevronLeft size={24} />
       </button>
@@ -182,7 +182,7 @@ export const ScreenshotLightbox = ({
         }}
         disabled={index >= slides.length - 1}
         aria-label="Next"
-        className="absolute top-1/2 right-5.5 z-10 flex h-13 w-13 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 disabled:opacity-30 disabled:hover:border-line-strong disabled:hover:bg-[rgba(36,44,49,.7)] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+        className="absolute top-1/2 right-5.5 z-10 flex h-13 w-13 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-[rgba(36,44,49,.7)] transition-colors hover:border-line-hover hover:bg-bone/10 disabled:opacity-30 disabled:hover:border-line-strong disabled:hover:bg-[rgba(36,44,49,.7)] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
       >
         <ChevronRight size={24} />
       </button>

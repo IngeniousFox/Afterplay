@@ -58,6 +58,7 @@ import type {
   MappingBackupNode,
 } from './types';
 import type { GameId } from '../../shared/entityIds';
+import { describeError, safeErrorMessage } from '../lib/safeLog';
 
 // Orquestación: ludusavi (local) + R2 (nube) + la tabla save_backups
 // (índice). Aquí es donde se cumplen las reglas de PARTIDAS-GUARDADAS.md que
@@ -457,7 +458,7 @@ const removeDeletedLocalVersions = (gameId: GameId, ludusaviName: string): void 
     );
   } catch (error) {
     throw new Error(
-      `Some versions of "${ludusaviName}" were deleted, but their local copies couldn't be removed, so no new backup was made (it would bring them back). ${error instanceof Error ? error.message : String(error)}`,
+      `Some versions of "${ludusaviName}" were deleted, but their local copies couldn't be removed, so no new backup was made (it would bring them back). ${safeErrorMessage(error)}`,
       { cause: error },
     );
   }
@@ -543,7 +544,7 @@ export const getGameSavesState = async (
     } catch (error) {
       // Que no se pueda leer el estado local no debe romper la sección: la
       // parte de nube sigue siendo válida y accionable.
-      console.warn('[saves] no se pudo leer el estado local del juego:', error);
+      console.warn('[saves] no se pudo leer el estado local del juego:', describeError(error));
     }
   }
 

@@ -11,6 +11,7 @@ import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { getSteamReviewCounts } from '../steam/reviews';
 import { findSteamAppIdFix } from './steamAppIdFix';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // El ⟳ de la card "Ratings" de la ficha — las TRES notas que esa card enseña.
 //
@@ -95,7 +96,10 @@ export const refreshGameRatings = async (gameId: GameId): Promise<RatingsRefresh
 
   if (outcome.status === 'applied' && outcome.appIdChanged === 'corrected') {
     await queueAchievementsRefreshForGame(gameId, { notify: false }).catch((error: unknown) => {
-      console.warn('[refresh] no se pudieron re-encolar los logros del appid corregido:', error);
+      console.warn(
+        '[refresh] no se pudieron re-encolar los logros del appid corregido:',
+        describeError(error),
+      );
       return false;
     });
   }

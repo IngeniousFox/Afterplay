@@ -9,6 +9,7 @@ import type {
   ResultOf,
   SendChannelOf,
 } from '../../shared/ipc/define';
+import { safeErrorMessage } from '../lib/safeLog';
 
 // EL LADO DEL MAIN DEL CONTRATO IPC (AFTERPLAY-2.0.md §15.3).
 //
@@ -69,8 +70,30 @@ export const handle = <C extends InvokeChannel>(
 ): void => {
   ipcMain.handle(channel, (event, ...rawArgs: unknown[]) => {
     const args = parseIpcArgs(channel, rawArgs) as ArgsOut<Contract[C]>;
-    return fn(event, ...args);
+    let result: ResultOf<Contract[C]> | Promise<ResultOf<Contract[C]>>;
+    try {
+      result = fn(event, ...args);
+    } catch (error) {
+      throw toRendererError(error);
+    }
+    return result instanceof Promise
+      ? result.catch((error: unknown) => {
+          throw toRendererError(error);
+        })
+      : result;
   });
+};
+
+/**
+ * Lo que llega al renderer cuando un manejador lanza (ARM-H1). Electron solo
+ * pasa el `message`, pero registra el error entero en la consola del main: con
+ * un error de Axios eso era la petición con su clave. Aquí se cambia por un
+ * `Error` nuevo con el mensaje ya tapado y sin nada más colgando.
+ */
+export const toRendererError = (error: unknown): Error => {
+  const safe = new Error(safeErrorMessage(error));
+  if (error instanceof Error && error.name !== 'Error') safe.name = error.name;
+  return safe;
 };
 
 /**

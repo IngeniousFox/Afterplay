@@ -1,5 +1,6 @@
 import type Sdl from '@kmamal/sdl';
 import type { PadReader, PadState } from './controllerActivity/meter';
+import { describeError } from './lib/safeLog';
 
 // Lectura de mandos EN EL PROCESO MAIN (OVERLAY.md §6.1-bis) — la pieza que
 // desbloquea el mando para el overlay, y la única forma de leerlo con la app
@@ -81,7 +82,7 @@ const loadSdl = (): Promise<SdlModule | null> => {
       sdlFailed = true;
       console.warn(
         '[gamepad] SDL no disponible: sin mando para el overlay ni medida de tiempo con mando (OVERLAY.md §11):',
-        error,
+        describeError(error),
       );
       return null;
     })
@@ -115,7 +116,7 @@ const openInstances = (
       opened.push(instance);
     } catch (error) {
       // Otro proceso lo tiene en exclusiva, o se desenchufó entre medias.
-      console.warn('[gamepad] no pude abrir un mando (sigo con el resto):', error);
+      console.warn('[gamepad] no pude abrir un mando (sigo con el resto):', describeError(error));
     }
   }
   return opened;
@@ -251,7 +252,7 @@ export const sdlPadReader: PadReader = {
       }
       return states;
     } catch (error) {
-      console.warn('[gamepad] no pude leer los mandos:', error);
+      console.warn('[gamepad] no pude leer los mandos:', describeError(error));
       return [];
     }
   },

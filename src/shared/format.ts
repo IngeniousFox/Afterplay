@@ -15,15 +15,33 @@ export const UNKNOWN_DATE_LABEL = 'Date unknown';
 export const pluralize = (count: number, noun: string): string =>
   `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-// "Xh Ym" si hay minutos sueltos, "Xh" si es un número redondo de horas,
-// "0h" si no hay nada — mismo formato que el prototipo (fmtH).
-export const formatHours = (hours: number): string => {
-  const totalMinutes = Math.round(hours * 60);
-  if (totalMinutes <= 0) return '0h';
-  const wholeHours = Math.floor(totalMinutes / 60);
+// LA DURACIÓN DE LA CASA (§2.5), una sola para toda la app: «2h 30m», «45m»,
+// «12h». Nunca «0h 6m», ni «2h 0m», ni «11h 04m», ni «2 h 30». Había copias
+// a mano en el toast, la notificación de Windows, Home, la torre de sesiones,
+// la ficha… y cada una se torcía a su manera (ARM-H4, H5).
+//
+//   · Nada (o negativo: un reloj corregido) es «0m».
+//   · Menos de un minuto, pero algo, es «under 1m»: anunciar «1m» de una
+//     sesión de 9 s es mentir, y «0m» se lee como un fallo (ARM-H5).
+//   · Lo demás se redondea UNA vez a minutos y se parte en horas y minutos;
+//     las horas llevan separador de millares («1,204h»).
+export const UNDER_A_MINUTE = 'under 1m';
+
+export const formatDuration = (rawSeconds: number): string => {
+  // Al milisegundo: 60 s que llegan como horas (60 / 3600 · 3600) pueden ser
+  // 59,999999 y no deben caer en «under 1m».
+  const seconds = Math.round(rawSeconds * 1000) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 1) return '0m';
+  if (seconds < 60) return UNDER_A_MINUTE;
+  const totalMinutes = Math.round(seconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60).toLocaleString('en-GB');
   const minutes = totalMinutes % 60;
-  return minutes ? `${wholeHours}h ${minutes}m` : `${wholeHours}h`;
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
 };
+
+// Lo mismo desde horas (los totales vienen en horas con decimales).
+export const formatHours = (hours: number): string => formatDuration(hours * 3600);
 
 // Mismo separador decimal que el placeholder "0.00" del campo de gasto —
 // nunca coma, sin importar el locale del sistema.
@@ -59,12 +77,18 @@ export const formatCount = (value: number): string => {
 // según el ajuste de Settings (slider 12h/24h, 24h por defecto).
 //
 // Desktop supplies its preference; the PWA adapter deliberately uses 24h.
-export const formatTime = (date: Date, timeFormat: TimeFormat): string =>
-  date.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: timeFormat === '12h',
-  });
+//
+// «17:54» en 24 h y «5:54 PM» en 12 h: sin cero delante de la hora en 12 h
+// (ARM-H19; `hour: '2-digit'` escribía «05:54 PM»). A mano y no con
+// toLocaleTimeString: así no depende de cómo trate cada motor la medianoche
+// («24:00» con hour12:false) ni cabe otra variante.
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+export const formatTime = (date: Date, timeFormat: TimeFormat): string => {
+  const hours = date.getHours();
+  const minutes = pad2(date.getMinutes());
+  if (timeFormat === '24h') return `${pad2(hours)}:${minutes}`;
+  return `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
+};
 
 // 'en-US' fijo, no el locale del sistema — el resto de la UI está en inglés
 // sin i18n, así que dejar que esto cambie de idioma solo (el navegador de

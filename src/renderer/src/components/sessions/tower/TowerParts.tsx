@@ -240,7 +240,7 @@ const lightBase = cn(
   'bg-[linear-gradient(180deg,color-mix(in_srgb,var(--c)_58%,#fff),var(--c)_70%)]',
   'shadow-[0_0_9px_0_color-mix(in_srgb,var(--c)_62%,transparent)]',
   'transition-[opacity,filter] duration-250 motion-reduce:transition-none',
-  'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-phosphor',
+  'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-phosphor',
 );
 
 /** Un piso: la fecha, el cristal con sus luces y el total del día. */
@@ -279,7 +279,7 @@ export const FloorRow = ({
         aria-label={ariaLabel}
         aria-pressed={selected}
         onClick={() => onPick(dayKey)}
-        className="absolute inset-0 z-1 cursor-pointer rounded-[2px] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-phosphor"
+        className="absolute inset-0 z-1 cursor-pointer rounded-[2px] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor"
       />
       <span
         className={cn(
@@ -323,7 +323,7 @@ export const FloorRow = ({
                 tabIndex={-1}
                 aria-label={`${hand.title}. ${hand.detail}`}
                 onClick={() => onPick(dayKey)}
-                className="pointer-events-auto absolute top-[3px] bottom-[2px] left-0 z-1 w-3.5 cursor-pointer bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.6)_0_2px,transparent_2px_5px)] outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor"
+                className="pointer-events-auto absolute top-[3px] bottom-[2px] left-0 z-1 w-3.5 cursor-pointer bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.6)_0_2px,transparent_2px_5px)] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
               />
             }
           />

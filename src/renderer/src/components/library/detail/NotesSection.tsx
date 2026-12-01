@@ -56,7 +56,7 @@ export const NotesSection = ({
       <button
         type="button"
         onClick={onEdit}
-        className="flex min-h-11 w-full max-w-[64ch] items-center gap-2.5 rounded-md border border-dashed border-line-strong px-4 py-3 text-left transition-colors duration-150 outline-hidden hover:border-line-hover hover:bg-bone/3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+        className="flex min-h-11 w-full max-w-[64ch] items-center gap-2.5 rounded-md border border-dashed border-line-strong px-4 py-3 text-left transition-colors duration-150 outline-hidden hover:border-line-hover hover:bg-bone/3 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
       >
         <NotebookPen size={15} className="flex-none text-dust" />
         <span className="text-body text-dust">Add notes about this game — markdown supported.</span>
@@ -113,7 +113,7 @@ export const NotesSection = ({
         <button
           type="button"
           onClick={onEdit}
-          className="flex w-full items-center gap-2.5 rounded-md border border-dashed border-line-strong px-5 py-4 text-left transition-colors duration-150 hover:border-line-hover hover:bg-bone/3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+          className="flex w-full items-center gap-2.5 rounded-md border border-dashed border-line-strong px-5 py-4 text-left transition-colors duration-150 hover:border-line-hover hover:bg-bone/3 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
           <NotebookPen size={15} className="flex-none text-dust" />
           <span className="text-body text-dust">

@@ -151,7 +151,7 @@ export const F4StillWaiting = ({
                   onFocus={() => hover.focus(index)}
                   onBlur={hover.clear}
                   onClick={() => bucket.count > 0 && openBucket(index)}
-                  className="flex h-full flex-col items-center justify-end gap-1 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+                  className="flex h-full flex-col items-center justify-end gap-1 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
                 >
                   <span
                     className={cn(

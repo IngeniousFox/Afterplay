@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { getDirectorySize } from '../lib/directorySize';
 import { guessExecutables } from './executable';
 import type { ScannedFolder } from './contracts';
+import { describeError } from '../lib/safeLog';
 
 // Escaneo de "mi carpeta de juegos": cada SUBCARPETA de primer nivel es un
 // juego candidato, y su nombre es el título con el que buscar en IGDB.
@@ -74,7 +75,7 @@ export const listGameFolders = async (roots: string[]): Promise<FolderListing> =
     } catch (error) {
       // Raíz que ya no existe (disco externo desenchufado, carpeta borrada):
       // se salta, no se tumba el escaneo de las demás.
-      console.warn(`[scan] no se pudo leer ${root}:`, error);
+      console.warn(`[scan] no se pudo leer ${root}:`, describeError(error));
       unreadableRoots.push(root);
       continue;
     }

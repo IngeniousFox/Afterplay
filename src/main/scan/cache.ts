@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IgdbSearchResult } from '../igdb/types';
 import type { ScannedFolder } from './contracts';
+import { describeError } from '../lib/safeLog';
 
 // Lo que el escaneo de carpetas ya sabe, guardado entre cierres de la app.
 //
@@ -112,7 +113,7 @@ const write = (file: ScanCacheFile): void => {
   } catch (error) {
     // Que no se pueda escribir la caché no puede tumbar un escaneo: como
     // mucho significa que la próxima vez habrá que repetirlo.
-    console.warn('[scan] no se pudo guardar la cache:', error);
+    console.warn('[scan] no se pudo guardar la cache:', describeError(error));
   }
 };
 

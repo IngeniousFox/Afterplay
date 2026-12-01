@@ -135,7 +135,7 @@ export const B8TasteOverTime = ({ insights }: { insights: StatsInsights }): Reac
             <button
               type="button"
               onClick={() => openYear(year)}
-              className="w-full rounded-sm text-left outline-hidden transition-colors duration-150 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+              className="w-full rounded-sm text-left outline-hidden transition-colors duration-150 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
               aria-label={`${year.year}: ${year.top.slice(0, TOP_PER_YEAR).join(', ')}`}
             >
               <span className="block font-display text-[20px] leading-none font-bold text-bone tabular-nums">

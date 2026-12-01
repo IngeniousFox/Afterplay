@@ -143,7 +143,7 @@ export const NowPlayingCard = (): React.JSX.Element | null => {
             {second && (
               <SecondStrip
                 entry={second}
-                more={rest.length}
+                rest={rest}
                 onAssign={(session) => setAssigning(session)}
               />
             )}
@@ -365,25 +365,67 @@ const PendingBar = ({
   );
 };
 
-// La segunda sesión, en una tira de 40 px bajo la barra.
-const SecondStrip = ({
+// La segunda sesión, en una tira de 40 px bajo la barra. Con tres o más, la
+// tira suma «+N more», que despliega una tira igual por cada una de las
+// demás (ARM-H6: era un texto sin enlace y la tercera no se podía ni abrir ni
+// parar). Cada tira lleva sus acciones siempre a la vista.
+const stripClass =
+  'flex h-10 animate-np-in items-center gap-3 border-t border-line bg-cabinet/40 px-5 text-small';
+
+const keyOf = (entry: LiveEntry): string =>
+  entry.kind === 'game' ? `g${entry.game.id}` : `p${entry.session.id}`;
+
+const StripBody = ({
   entry,
-  more,
   onAssign,
 }: {
   entry: LiveEntry;
-  more: number;
   onAssign: (session: PendingSession) => void;
-}): React.JSX.Element => (
-  <div className="flex h-10 animate-np-in items-center gap-3 border-t border-line bg-cabinet/40 px-5 text-small">
-    {entry.kind === 'game' ? (
-      <GameStripBody entry={entry} />
-    ) : (
-      <PendingStripBody entry={entry} onAssign={onAssign} />
-    )}
-    {more > 0 && <span className="flex-none text-dust">+{more} more</span>}
-  </div>
-);
+}): React.JSX.Element =>
+  entry.kind === 'game' ? (
+    <GameStripBody entry={entry} />
+  ) : (
+    <PendingStripBody entry={entry} onAssign={onAssign} />
+  );
+
+const SecondStrip = ({
+  entry,
+  rest,
+  onAssign,
+}: {
+  entry: LiveEntry;
+  rest: readonly LiveEntry[];
+  onAssign: (session: PendingSession) => void;
+}): React.JSX.Element => {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <div className={stripClass}>
+        <StripBody entry={entry} onAssign={onAssign} />
+        {rest.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="now-playing-more"
+            onClick={() => setExpanded((open) => !open)}
+            className={cn(ghostButtonClass, buttonSize.sm, 'flex-none')}
+          >
+            {expanded ? 'Show less' : `+${rest.length} more`}
+          </button>
+        )}
+      </div>
+      {expanded && rest.length > 0 && (
+        <div id="now-playing-more" data-testid="now-playing-more">
+          {rest.map((other) => (
+            <div key={keyOf(other)} className={stripClass}>
+              <StripBody entry={other} onAssign={onAssign} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
 
 const GameStripBody = ({
   entry,
@@ -391,9 +433,14 @@ const GameStripBody = ({
   entry: Extract<LiveEntry, { kind: 'game' }>;
 }): React.JSX.Element => {
   const navigate = useNavigate();
+  const closeSession = useCloseSession();
   const elapsed = useLiveTimer(entry.startedAt);
   const device = useEntryDevice(entry);
+  const { thisDeviceId } = useDeviceContext();
   const silent = device.noSignal !== null;
+  // También desde la tira se para (ARM-H6): con la misma regla que la barra.
+  const session = entry.session;
+  const canStop = session !== null && canStopLiveSession(session, thisDeviceId);
   return (
     <>
       <GameCover
@@ -425,6 +472,18 @@ const GameStripBody = ({
       >
         Open game
       </button>
+      {session !== null && canStop && (
+        <button
+          type="button"
+          onClick={() => closeSession.mutate({ id: session.id, endedAt: new Date() })}
+          disabled={closeSession.isPending}
+          aria-label={`Stop ${entry.game.title}`}
+          className={cn(liveButtonClass, buttonSize.sm)}
+        >
+          <Square aria-hidden size={10} fill="currentColor" />
+          Stop
+        </button>
+      )}
     </>
   );
 };

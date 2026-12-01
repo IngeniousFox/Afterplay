@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { deriveLocations, toSlashes } from './paths';
 import type { BackupMapping, MappingBackupNode } from './types';
+import { describeError } from '../lib/safeLog';
 
 // Lectura del mapping.yaml, el índice que ludusavi deja junto a los zips de
 // un juego (PARTIDAS-GUARDADAS.md §4.5). Aquí importa por dos motivos:
@@ -48,7 +49,7 @@ export const readMapping = (gameBackupDir: string): BackupMapping | null => {
   try {
     return (parse(readFileSync(path, 'utf-8')) as BackupMapping | null) ?? null;
   } catch (error) {
-    console.warn(`[saves] mapping.yaml ilegible en ${gameBackupDir}:`, error);
+    console.warn(`[saves] mapping.yaml ilegible en ${gameBackupDir}:`, describeError(error));
     return null;
   }
 };

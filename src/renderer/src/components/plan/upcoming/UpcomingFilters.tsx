@@ -9,7 +9,7 @@ import { platformLabel } from './upcomingView';
 const chipClass = (on: boolean, toggle: boolean): string =>
   cn(
     'h-8 rounded-full border px-3.25 text-small font-semibold whitespace-nowrap transition-[background-color,border-color,color] duration-150',
-    'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+    'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
     'disabled:cursor-not-allowed',
     on
       ? toggle

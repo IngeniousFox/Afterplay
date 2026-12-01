@@ -62,3 +62,39 @@ describe('filterByTitle', () => {
     assert.equal(filterByTitle(list, '   '), list);
   });
 });
+
+describe('filterByTitle con otros alfabetos y solo signos (ARM-H13)', () => {
+  const list = items(['Hollow Knight', '夜明けの旅', 'Ведьмак 3', 'Pokémon Rojo']);
+
+  it('una consulta solo de signos no lista la biblioteca entera', () => {
+    assert.deepEqual(filterByTitle(list, '!!!'), []);
+    assert.deepEqual(filterByTitle(list, '???'), []);
+  });
+
+  it('salvo un título que lleve esos mismos signos tal cual', () => {
+    const odd = items(['!!!', 'Other']);
+    assert.deepEqual(
+      filterByTitle(odd, '!!!').map((i) => i.title),
+      ['!!!'],
+    );
+  });
+
+  it('encuentra títulos en otros alfabetos, y una consulta sin coincidencia no trae nada', () => {
+    assert.deepEqual(
+      filterByTitle(list, '夜明け').map((i) => i.title),
+      ['夜明けの旅'],
+    );
+    assert.deepEqual(
+      filterByTitle(list, 'ведьмак').map((i) => i.title),
+      ['Ведьмак 3'],
+    );
+    assert.deepEqual(filterByTitle(list, '雪'), []);
+  });
+
+  it('sigue plegando acentos', () => {
+    assert.deepEqual(
+      filterByTitle(list, 'pokemon').map((i) => i.title),
+      ['Pokémon Rojo'],
+    );
+  });
+});

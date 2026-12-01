@@ -175,7 +175,7 @@ export const ShareButton = ({
         onClick={() => setActive(content())}
         className={cn(
           'inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-small text-dust transition-colors duration-150 hover:text-bone',
-          'outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor disabled:opacity-50',
+          'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor disabled:opacity-50',
           className,
         )}
       >

@@ -9,7 +9,7 @@ import { monthName, sectionKey, type UpcomingSection } from './upcomingView';
 const itemClass = (current: boolean): string =>
   cn(
     'relative block rounded-xs px-2 py-0.5 text-left text-body whitespace-nowrap transition-colors duration-150 xl:w-full xl:rounded-none xl:px-5 xl:py-1',
-    'outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+    'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
     current ? 'font-bold text-phosphor' : 'font-medium text-dust hover:text-bone',
   );
 

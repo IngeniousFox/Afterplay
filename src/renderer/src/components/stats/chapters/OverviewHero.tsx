@@ -494,7 +494,7 @@ export const OverviewHero = ({
                 'afterplay-stats-leader relative flex w-full items-center gap-4 overflow-hidden rounded-md border border-line-strong bg-cabinet/70 p-3.5 text-left backdrop-blur-md',
                 'transition-[border-color,background-color] duration-150 hover:border-line-hover hover:bg-raised/80',
                 'group-data-tilting/tilt:border-phosphor/45',
-                'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
               )}
               aria-label={`Open ${headlineGame.title}`}
             >

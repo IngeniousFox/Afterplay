@@ -68,7 +68,7 @@ export const YearDropdown = ({
                 }}
                 className={cn(
                   'block w-full cursor-pointer rounded-sm px-2.5 py-1.75 text-center text-[13px] text-foreground hover:bg-bone/[0.06]',
-                  'outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+                  'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
                   isSelected && 'bg-bone/[0.06] font-semibold',
                 )}
               >

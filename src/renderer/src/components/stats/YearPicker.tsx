@@ -18,7 +18,7 @@ type YearPickerProps = {
 };
 
 const optionClass =
-  'flex w-full items-center justify-between rounded-sm px-2.75 py-2 text-left text-small font-semibold text-bone hover:bg-raised-hover focus-visible:outline-2 focus-visible:outline-phosphor';
+  'flex w-full items-center justify-between rounded-sm px-2.75 py-2 text-left text-small font-semibold text-bone hover:bg-raised-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor';
 
 // Desplegable de año compacto: la card de Activity de un juego individual
 // (su propio filtro, independiente del de la página).
@@ -42,7 +42,7 @@ export const YearPicker = ({
         className={cn(
           'flex flex-none items-center gap-1.5 rounded-sm border border-line-strong bg-raised px-3 py-1.5 text-small font-semibold text-bone',
           'transition-colors hover:border-line-hover hover:bg-raised-hover',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+          'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
           disabled && 'cursor-default opacity-55 hover:border-line-strong hover:bg-raised',
         )}
       >
@@ -76,7 +76,7 @@ const tabClass = (active: boolean): string =>
   cn(
     'relative flex h-9 items-center rounded-sm px-3 text-body font-semibold whitespace-nowrap tabular-nums',
     'transition-colors duration-150 outline-hidden',
-    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+    'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
     active ? 'bg-raised text-bone' : 'text-dust hover:bg-raised/60 hover:text-bone',
   );
 
@@ -133,7 +133,7 @@ export const YearTabs = ({
             data-active={restActive}
             className={cn(
               'ml-2 flex h-9 items-center gap-1.5 rounded-sm border px-3 text-body font-semibold whitespace-nowrap',
-              'transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+              'transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
               restActive
                 ? 'border-phosphor/60 bg-raised text-bone'
                 : 'border-line-strong text-dust hover:border-line-hover hover:text-bone',

@@ -1,3 +1,4 @@
+import { formatDuration } from './format';
 // LOS PRONÓSTICOS, CONTRASTADOS CON LO JUGADO (AFTERPLAY-2.0.md §15.10.4).
 //
 // Una función pura: dado un pronóstico y lo que la biblioteca sabe de ese
@@ -71,14 +72,9 @@ const NUMBER_WORDS = [
 const count = (n: number, one: string, many: string): string =>
   `${n <= 10 ? NUMBER_WORDS[n] : String(n)} ${n === 1 ? one : many}`;
 
-/** «2 h 10 m», «45 m», «under a minute». */
+/** «2h 10m», «45m», «under a minute»: la duración de la casa, en una frase. */
 export function playedTime(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) return 'under a minute';
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m} m`;
-  return m === 0 ? `${h} h` : `${h} h ${m} m`;
+  return seconds < 60 ? 'under a minute' : formatDuration(seconds);
 }
 
 const dayKey = (date: Date): string =>

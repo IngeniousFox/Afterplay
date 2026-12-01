@@ -1,5 +1,6 @@
 import { app, dialog } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { describeError } from './lib/safeLog';
 
 // Auto-actualización vía GitHub Releases (electron-builder.yml, provider
 // github). Flujo pensado para una app de bandeja que puede pasar días sin
@@ -60,7 +61,10 @@ export const startAutoUpdater = (): void => {
   autoUpdater.on('error', (error) => {
     // Sin red, GitHub caído, release a medio subir... nunca debe molestar:
     // se reintenta en el próximo ciclo.
-    console.warn('[updater] fallo comprobando actualizaciones (reintento luego):', error);
+    console.warn(
+      '[updater] fallo comprobando actualizaciones (reintento luego):',
+      describeError(error),
+    );
   });
 
   checkForUpdates();

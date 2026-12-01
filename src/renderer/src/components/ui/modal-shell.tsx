@@ -115,7 +115,7 @@ export const ModalShell = ({
               onClick={onClose}
               disabled={closeDisabled}
               aria-label="Close"
-              className="flex h-8.5 w-8.5 flex-none items-center justify-center rounded-sm text-dust outline-hidden transition-[background-color,color,transform,scale] duration-150 hover:bg-bone/6 hover:text-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor active:scale-[.97] active:bg-bone/11 disabled:pointer-events-none disabled:opacity-40"
+              className="flex h-8.5 w-8.5 flex-none items-center justify-center rounded-sm text-dust outline-hidden transition-[background-color,color,transform,scale] duration-150 hover:bg-bone/6 hover:text-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor active:scale-[.97] active:bg-bone/11 disabled:pointer-events-none disabled:opacity-40"
             >
               <X size={18} />
             </button>

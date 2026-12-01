@@ -115,15 +115,15 @@ describe('la regla de lo jugado', () => {
       text: 'You finished it in four evenings.',
     });
     const dropped = check('will_like', DROPPED);
-    assert.equal(dropped.state !== 'open' ? dropped.text : null, 'You dropped it after 2 h 10 m.');
+    assert.equal(dropped.state !== 'open' ? dropped.text : null, 'You dropped it after 2h 10m.');
     const setDown = check('will_like', SET_DOWN);
-    assert.equal(setDown.state !== 'open' ? setDown.text : null, 'You set it down after 30 m.');
+    assert.equal(setDown.state !== 'open' ? setDown.text : null, 'You set it down after 30m.');
     const left = check('will_like', LEFT);
     assert.equal(
       left.state !== 'open' ? left.text : null,
-      'You started it and left it after 1 h 10 m.',
+      'You started it and left it after 1h 10m.',
     );
-    assert.equal(playedTime(7_200), '2 h');
+    assert.equal(playedTime(7_200), '2h');
     assert.equal(playedTime(30), 'under a minute');
   });
 

@@ -1,6 +1,7 @@
 import { scopeRange } from '../../shared/memory/chapters';
 import { enqueueMemories } from './queue';
 import { computeMemoriesOverview } from './status';
+import { describeError } from '../lib/safeLog';
 
 // La detección automática — el corazón del cambio respecto a la v1
 // (AFTERPLAY-LOOP.md §3.3): al arrancar la app y una vez al día mientras viva
@@ -50,6 +51,6 @@ export const runMemoriesDailyTick = async (): Promise<void> => {
     // Que un fallo (DB ocupada en un swap, lo que sea) no queme el día: se
     // reintenta en el siguiente tic.
     lastDetectionDay = null;
-    console.error('[memories] fallo en la detección automática:', error);
+    console.error('[memories] fallo en la detección automática:', describeError(error));
   }
 };

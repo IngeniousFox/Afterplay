@@ -1,5 +1,5 @@
 import { Flag, Flame, Loader2, Trophy } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { AchievementId, SessionId } from '../../../../../shared/entityIds';
@@ -7,6 +7,7 @@ import { momentsBySession, type Moment } from '../../../../../shared/memory/mome
 import type { SessionsFilter, SessionUnlock, SessionWithGame } from '../../../../../shared/types';
 import { useSessionsJournal } from '../../../hooks/sessions';
 import { useNearViewport } from '../../../hooks/useNearViewport';
+import { useScrollMemory } from '../../../hooks/useScrollMemory';
 import { buttonSize, focusRing, secondaryButtonClass } from '../../shell/controls';
 import { DiaryRow } from './DiaryRow';
 import { lightsFromSessions } from './towerLights';
@@ -104,7 +105,18 @@ export const Diary = ({
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = journal;
   const total = pages?.[0]?.total ?? 0;
 
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // El diario recuerda su scroll al volver de una ficha (ARM-H16), igual que
+  // el edificio que lo contiene.
+  const scrollMemory = useScrollMemory<HTMLDivElement>('sessions-diary');
+  const { attachRef: attachScrollMemory, onScroll: rememberScroll } = scrollMemory;
+  const attachList = useCallback(
+    (element: HTMLDivElement | null) => {
+      listRef.current = element;
+      attachScrollMemory(element);
+    },
+    [attachScrollMemory],
+  );
   const { observe: observeEnd, near: nearEnd } = useNearViewport();
   useEffect(() => {
     if (nearEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -131,7 +143,8 @@ export const Diary = ({
   // El día de arriba del diario, para marcarlo en el edificio.
   const frame = useRef(0);
   const current = useRef<string | null>(null);
-  const onScroll = (): void => {
+  const onScroll = (event: React.UIEvent<HTMLDivElement>): void => {
+    rememberScroll(event);
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const list = listRef.current;
@@ -197,7 +210,7 @@ export const Diary = ({
         )}
       </h2>
       <div
-        ref={listRef}
+        ref={attachList}
         onScroll={onScroll}
         data-diary
         className={cn(

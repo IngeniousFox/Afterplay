@@ -3,6 +3,7 @@ import { appCtx } from '../db/v2/appDb';
 import { applyWarmSteamData } from '../db/v2/queries/external';
 import { getSteamGameData } from './steamData';
 import { cacheImage } from '../images/cache';
+import { describeError } from '../lib/safeLog';
 
 // El "calentado" de un juego RECIÉN dado de alta: su carátula en la caché de
 // imágenes y sus etiquetas y reseñas de Steam.
@@ -23,12 +24,12 @@ import { cacheImage } from '../images/cache';
 export const warmImageCache = (game: Pick<GameRow, 'coverUrl' | 'heroUrl'>): void => {
   if (game.coverUrl) {
     cacheImage(game.coverUrl, 'covers').catch((error) => {
-      console.error('[images] fallo precacheando cover:', error);
+      console.error('[images] fallo precacheando cover:', describeError(error));
     });
   }
   if (game.heroUrl) {
     cacheImage(game.heroUrl, 'heroes').catch((error) => {
-      console.error('[images] fallo precacheando hero:', error);
+      console.error('[images] fallo precacheando hero:', describeError(error));
     });
   }
 };
@@ -48,6 +49,6 @@ export const warmSteamData = (game: Pick<GameRow, 'id' | 'steamAppId'>): void =>
       applyWarmSteamData(appCtx(), game.id, appId, data);
     })
     .catch((error) => {
-      console.error('[steam] fallo guardando etiquetas del alta:', error);
+      console.error('[steam] fallo guardando etiquetas del alta:', describeError(error));
     });
 };

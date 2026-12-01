@@ -24,6 +24,7 @@ import { purchaseValue, type D1Result } from '../../../shared/domain/insights/dh
 import { H2_MIN_SESSIONS, recordLine } from '../../../shared/domain/insights/dh/records';
 import type { DhSession } from '../../../shared/domain/insights/dh/types';
 import { libraryGamesOf, type StatsInsights } from '../../../shared/domain/statsInsights';
+import { formatHours } from '../../../shared/format';
 import {
   c3Ready,
   c7Ready,
@@ -81,11 +82,7 @@ export const statsHrefOf = (link: StatsChapterLink): string =>
 /** «37h»; por debajo de 2 h, con minutos («1h 30m»). */
 export const roundHours = (hours: number): string => {
   if (hours >= 2) return `${Math.round(hours)}h`;
-  const minutes = Math.max(1, Math.round(hours * 60));
-  const whole = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (whole === 0) return `${rest}m`;
-  return rest ? `${whole}h ${rest}m` : `${whole}h`;
+  return formatHours(hours);
 };
 
 /** «7 in 10», sin bajar de 1 ni pasar de 10 para lo que no es 0 ni 1. */

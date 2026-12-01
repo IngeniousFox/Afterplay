@@ -17,6 +17,7 @@ import {
 } from './queue';
 import { applyEmuUnlocksForGame } from './syncAchievements';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // La pasada de logros: encuentra los juegos pendientes y los encola. Mismo
 // papel que curiosities/backfill.ts — el trabajo real lo hace la cola, esto
@@ -60,7 +61,10 @@ export const runAchievementsStartupPass = async (): Promise<void> => {
       console.log(`[steam] logros: ${queued} juegos sin catalogo, encolados`);
     }
   } catch (error) {
-    console.warn('[steam] fallo en la pasada inicial de logros (se reintentara):', error);
+    console.warn(
+      '[steam] fallo en la pasada inicial de logros (se reintentara):',
+      describeError(error),
+    );
   }
 };
 
@@ -98,7 +102,10 @@ export const runEmuUnlocksSweep = async (): Promise<void> => {
       console.log(`[steam] logros de emulador: ${withUnlocks} juego(s) con desbloqueos locales`);
     }
   } catch (error) {
-    console.warn('[steam] fallo en el barrido de emuladores (se reintentara):', error);
+    console.warn(
+      '[steam] fallo en el barrido de emuladores (se reintentara):',
+      describeError(error),
+    );
   }
 };
 
@@ -146,7 +153,7 @@ export const queueAchievementsRefreshForGame = async (
           ]) > 0;
       }
     } catch (error) {
-      console.warn('[steam] fallo encolando el refresco tras la sesion:', error);
+      console.warn('[steam] fallo encolando el refresco tras la sesion:', describeError(error));
     }
   }
 

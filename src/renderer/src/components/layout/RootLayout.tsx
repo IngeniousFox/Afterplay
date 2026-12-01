@@ -4,6 +4,7 @@ import type { GameId } from '../../../../shared/entityIds';
 import { useCredentials } from '../../hooks/settings';
 import { defaultDestination, gamePagePath, type AddDestination } from '../../lib/addGame';
 import { recordNavigation, type Trail, type TrailLocation } from '../../lib/backLink';
+import { isModalOpen, mayOpenPalette } from '../../lib/shellGate';
 import { useMemoryArrivalToast } from '../../hooks/useMemoryArrivalToast';
 import { useSessionClosedToast } from '../../hooks/useSessionClosedToast';
 import { CrtReveal } from '../fx/CrtReveal';
@@ -156,18 +157,19 @@ export const RootLayout = (): React.JSX.Element => {
   }, [credentials, navigate]);
 
   // Ctrl K (Cmd K en macOS) desde cualquier pantalla, también escribiendo en
-  // un campo. Con otro diálogo abierto no se apila encima.
-  const modalOpen = addGameOpen;
+  // un campo. Con otro diálogo abierto no se apila encima: ni el de Add game
+  // ni una confirmación como «Delete game» (ARM-H12). Lo decide lib/shellGate.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-      if (event.altKey || event.shiftKey || modalOpen) return;
+      if (event.altKey || event.shiftKey) return;
+      if (!mayOpenPalette({ addGameOpen, modalOpen: isModalOpen() })) return;
       event.preventDefault();
       setPaletteOpen(true);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen]);
+  }, [addGameOpen]);
 
   const openGame = (id: GameId, where: AddDestination = 'library'): void => {
     navigate(gamePagePath(id, where));

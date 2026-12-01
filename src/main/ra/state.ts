@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { describeError } from '../lib/safeLog';
 
 // La memoria de "qué consolas soportaba RA la última vez que miramos"
 // (RETROACHIEVEMENTS.md §6, nivel 1): un JSON en userData, no en la DB — es
@@ -32,6 +33,6 @@ export const writeRaState = (state: RaState): void => {
     // Sin estado guardado, el próximo arranque re-detecta consolas "nuevas"
     // de más — inofensivo (el emparejado es idempotente), así que no es un
     // error que deba parar nada.
-    console.warn('[ra] no se pudo guardar el estado de consolas:', error);
+    console.warn('[ra] no se pudo guardar el estado de consolas:', describeError(error));
   }
 };

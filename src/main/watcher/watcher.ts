@@ -34,6 +34,7 @@ import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // el Worker, así que se importa en vez de reescribirse: ver timerFreshness.ts.
 import { TIMER_STALE_MS, isTimerStale, timerLastBeat } from '../../shared/timerFreshness';
 import { parseEntityId, type GameId, type SessionId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -203,7 +204,10 @@ const ownerClose = (
     ),
   );
   if (result.ok) return result.value;
-  console.error(`[watcher] la base rechazo cerrar la sesion ${sessionId}:`, result.error);
+  console.error(
+    `[watcher] la base rechazo cerrar la sesion ${sessionId}:`,
+    describeError(result.error),
+  );
   return null;
 };
 
@@ -230,7 +234,10 @@ const openSessionFor = (target: WatchTarget, startedAt?: Date): Session<string> 
     ),
   );
   if (result.ok) return result.value;
-  console.error(`[watcher] la base rechazo abrir sesion para ${target.key}:`, result.error);
+  console.error(
+    `[watcher] la base rechazo abrir sesion para ${target.key}:`,
+    describeError(result.error),
+  );
   return null;
 };
 
@@ -414,7 +421,10 @@ export class ProcessWatcher {
     try {
       row = readSessionRow(appCtx(), session.sessionId);
     } catch (error) {
-      console.error(`[watcher] no se pudo releer la sesion ${session.sessionId}:`, error);
+      console.error(
+        `[watcher] no se pudo releer la sesion ${session.sessionId}:`,
+        describeError(error),
+      );
       return { kind: 'failed' };
     }
     if (row === undefined || row.syncDeleted !== null) return { kind: 'gone' };
@@ -575,7 +585,7 @@ export class ProcessWatcher {
       }
       for (const gameId of gameIds) void scheduleSaveBackup(gameId);
     } catch (error) {
-      console.error('[watcher] no se pudieron cerrar las sesiones al salir:', error);
+      console.error('[watcher] no se pudieron cerrar las sesiones al salir:', describeError(error));
     }
     // `active` ya no manda: el sondeo está parado y todo lo suyo está cerrado.
     this.active.clear();
@@ -603,7 +613,7 @@ export class ProcessWatcher {
             const backupGameId = gameIdToBackUp(key, activeSession);
             if (backupGameId !== null) void scheduleSaveBackup(backupGameId);
           } catch (error) {
-            console.error(`[watcher] [${reason}] no se pudo cerrar ${key}:`, error);
+            console.error(`[watcher] [${reason}] no se pudo cerrar ${key}:`, describeError(error));
           }
         }
       } finally {
@@ -825,7 +835,10 @@ export class ProcessWatcher {
                 try {
                   await this.syncBeforeCreate(CREATE_SYNC_LIMIT_MS);
                 } catch (error) {
-                  console.error('[watcher] el sync rapido antes de abrir fallo:', error);
+                  console.error(
+                    '[watcher] el sync rapido antes de abrir fallo:',
+                    describeError(error),
+                  );
                 }
                 // La espera es un hueco por el que cabe una pausa o el cierre
                 // de la app: lo que sigue ESCRIBE, y ya no vale.
@@ -949,7 +962,7 @@ export class ProcessWatcher {
           for (const failure of beat.failed) {
             console.error(
               `[watcher] la base rechazo el latido de la sesion ${failure.sessionId}:`,
-              failure.error,
+              describeError(failure.error),
             );
           }
         }
@@ -978,7 +991,7 @@ export class ProcessWatcher {
     } catch (error) {
       // Un fallo de un ciclo no debe tumbar el intervalo: se reintenta al
       // siguiente tick.
-      console.error('[watcher] Error en el ciclo de sondeo:', error);
+      console.error('[watcher] Error en el ciclo de sondeo:', describeError(error));
     } finally {
       this.polling = false;
     }
@@ -1211,7 +1224,7 @@ export class ProcessWatcher {
     try {
       pruneSessionBeats(appCtx());
     } catch (error) {
-      console.error('[watcher] no se pudieron limpiar los latidos locales:', error);
+      console.error('[watcher] no se pudieron limpiar los latidos locales:', describeError(error));
     }
   }
 
@@ -1356,7 +1369,7 @@ export class ProcessWatcher {
     try {
       lastEnd = latestOwnSessionEndForGame(appCtx(), info.target.refId)?.getTime() ?? null;
     } catch (error) {
-      console.error(`[watcher] no se pudo leer la ultima sesion de ${key}:`, error);
+      console.error(`[watcher] no se pudo leer la ultima sesion de ${key}:`, describeError(error));
       return undefined;
     }
     const alreadyMeasured = [lastEnd, this.pausedAt, this.resumedAt, this.releasedAt.get(key)];

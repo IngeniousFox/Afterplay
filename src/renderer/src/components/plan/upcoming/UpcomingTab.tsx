@@ -176,7 +176,7 @@ export const UpcomingTab = (): React.JSX.Element => {
           <button
             type="button"
             onClick={() => void navigate('/settings/integrations')}
-            className="rounded-xs font-semibold text-tube outline-hidden hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+            className="rounded-xs font-semibold text-tube outline-hidden hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
           >
             Add them in Settings → Integrations
           </button>

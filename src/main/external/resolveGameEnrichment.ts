@@ -2,6 +2,7 @@ import { getGameDetails, resolveAchievementsSteamAppId } from '../igdb/api';
 import { getHltbTimes } from '../hltb/api';
 import { sgdbSearch, sgdbSearchBySteamAppId } from '../sgdb/api';
 import { getSteamStoreDetails } from '../steam/store';
+import { describeError } from '../lib/safeLog';
 
 // Enriquecimiento externo compartido por createGameWithDetails (alta normal)
 // y createPlannedGame (alta en Plan to Play): mismo detalle de IGDB, mismos
@@ -105,7 +106,10 @@ const resolveFromSteam = async (
   // no puede tumbar el alta.
   const [hltb, steamGridDbId] = await Promise.all([
     getHltbTimes(details.title, details.releaseYear).catch((error) => {
-      console.warn('[hltb] sin tiempos para este alta de Steam (sigo sin ellos):', error);
+      console.warn(
+        '[hltb] sin tiempos para este alta de Steam (sigo sin ellos):',
+        describeError(error),
+      );
       return null;
     }),
     // Por APPID y no por nombre: aquí el emparejado es exacto (el appid es el
@@ -182,13 +186,19 @@ export const resolveGameEnrichment = async (
     // otros dos ingredientes de este mismo Promise.all ya tenían su .catch;
     // a este se le había quedado fuera.
     getHltbTimes(detail.title, detail.releaseYear).catch((error) => {
-      console.warn('[hltb] sin tiempos de HowLongToBeat para este alta (sigo sin ellos):', error);
+      console.warn(
+        '[hltb] sin tiempos de HowLongToBeat para este alta (sigo sin ellos):',
+        describeError(error),
+      );
       return null;
     }),
     overrides.steamGridDbId !== null
       ? Promise.resolve(overrides.steamGridDbId)
       : sgdbSearch(detail.title, detail.releaseYear).catch((error) => {
-          console.warn('[sgdb] sin id de SteamGridDB para este alta (sigo sin él):', error);
+          console.warn(
+            '[sgdb] sin id de SteamGridDB para este alta (sigo sin él):',
+            describeError(error),
+          );
           return null;
         }),
     overrides.steamAppIdOverride != null
@@ -200,7 +210,10 @@ export const resolveGameEnrichment = async (
         ).catch((error) => {
           // El appid es un extra para los logros, no un requisito del alta: si
           // esto falla, el juego se da de alta igual y el backfill lo recogerá.
-          console.warn('[steam] fallo resolviendo el appid en el alta (sigo sin el):', error);
+          console.warn(
+            '[steam] fallo resolviendo el appid en el alta (sigo sin el):',
+            describeError(error),
+          );
           return null;
         }),
   ]);

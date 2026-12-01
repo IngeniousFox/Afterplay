@@ -306,7 +306,7 @@ const FameMedallion = ({
         }}
         className={cn(
           'afterplay-fame-medallion group/fame relative flex flex-col items-center gap-2 overflow-hidden rounded-md',
-          'border border-line px-2 pt-3.5 pb-3 text-center isolate outline-hidden',
+          'border border-line px-2 pt-3.5 pb-3 text-center isolate outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
           '[transition:transform_320ms_cubic-bezier(0.22,1,0.36,1),border-color_240ms_ease,box-shadow_280ms_ease,background-color_240ms_ease]',
           "before:content-[''] before:absolute before:-z-1 before:inset-0 before:pointer-events-none before:opacity-0",
           'before:[background:radial-gradient(circle_at_50%_34%,color-mix(in_srgb,var(--fame-accent)_18%,transparent),transparent_58%)]',
@@ -718,7 +718,7 @@ const AlmostThereRow = ({
       onClick={() => onOpenGame(game.gameId)}
       className={cn(
         'afterplay-almost-card group relative flex min-w-0 items-center gap-3.5 overflow-hidden rounded-md border',
-        'border-line px-3.5 py-3 text-left min-h-27.5 outline-hidden',
+        'border-line px-3.5 py-3 text-left min-h-27.5 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
         '[background:linear-gradient(120deg,rgba(255,179,71,0.045),rgba(233,228,216,0.018))]',
         '[box-shadow:inset_0_1px_0_rgba(233,228,216,0.02)]',
         '[transition:transform_300ms_cubic-bezier(0.22,1,0.36,1),border-color_220ms_ease,box-shadow_260ms_ease,background-color_220ms_ease]',
@@ -1416,7 +1416,7 @@ export const AchievementsShowcase = ({
                   type="button"
                   onClick={() => onOpenGame(game.gameId)}
                   className={cn(
-                    'afterplay-completed-button block w-full relative overflow-hidden rounded-md outline-hidden',
+                    'afterplay-completed-button block w-full relative overflow-hidden rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                     '[transition:transform_260ms_cubic-bezier(0.22,1,0.36,1),box-shadow_220ms_ease]',
                     '[&:is(:hover,:focus-visible)]:[box-shadow:0_10px_22px_rgba(3,6,7,0.34)]',
                     '[&:is(:hover,:focus-visible)]:[transform:translateY(-2px)]',

@@ -34,6 +34,7 @@ import type {
   StoreChange,
   StoreChangeListener,
 } from './types';
+import { describeError } from '../../../lib/safeLog';
 
 // La puerta única de escritura (AFTERPLAY-2.0.md §8.6).
 //
@@ -145,7 +146,7 @@ export class WriteStore {
     this.transactionRunner = options.transactionRunner;
     this.onListenerError =
       options.onListenerError ??
-      ((error) => console.error('[store] un oyente de cambios ha fallado', error));
+      ((error) => console.error('[store] un oyente de cambios ha fallado', describeError(error)));
   }
 
   // ── Escrituras ────────────────────────────────────────────────────────────

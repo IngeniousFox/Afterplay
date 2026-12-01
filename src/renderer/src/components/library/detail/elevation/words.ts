@@ -3,7 +3,7 @@
 // 15 October», fechas según su precisión, y el día de juego que empieza a las
 // 06:00 (una noche que cruza la medianoche sigue siendo la misma tarde).
 
-import { shortMonthName } from '../../../../lib/format';
+import { formatHours, shortMonthName } from '../../../../lib/format';
 
 export type Precision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
 
@@ -13,13 +13,8 @@ const DAY_MS = 24 * HOUR_MS;
 // Las duraciones, en el formato de la casa (el de Home, Library, Stats y
 // `formatHours`): «17h 53m», «45m», «12h». Nunca «0h 38m» ni «1 h 33 min».
 
-/** «17h 53m», «12h», «45m». Nunca menos de un minuto. */
-export const hrs = (hours: number): string => {
-  const minutes = Math.max(1, Math.round(hours * 60));
-  if (minutes < 60) return `${minutes}m`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)}h${rest ? ` ${rest}m` : ''}`;
-};
+/** «17h 53m», «12h», «45m»: la duración de la casa (shared/format). */
+export const hrs = (hours: number): string => formatHours(hours);
 
 /** Lo mismo, a partir de segundos: «1h 33m», «45m», «2h». */
 export const dur = (seconds: number): string => hrs(seconds / 3600);

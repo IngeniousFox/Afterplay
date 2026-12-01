@@ -47,6 +47,7 @@ import {
   activeIndexFor,
   catalogBeforeAsk,
   paletteTailOrder,
+  shouldOfferAddRow,
   shouldSearchCatalog,
   splitCatalog,
   type PaletteSelection,
@@ -59,7 +60,7 @@ import {
   sectionOrder,
   type PaletteCommand,
 } from '../../lib/paletteCommands';
-import { filterByTitle } from '../../lib/search';
+import { filterByTitle, normalizeForSearch } from '../../lib/search';
 import { SETTINGS_SECTIONS } from '../layout/SettingsSections';
 import { GameCover } from '../GameCover';
 import { availableGenres, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
@@ -131,7 +132,9 @@ type Item =
   | { kind: 'command'; key: string; command: PaletteCommand }
   | { kind: 'ask'; key: string }
   | { kind: 'catalog'; key: string; result: IgdbSearchResult }
-  | { kind: 'more'; key: string };
+  | { kind: 'more'; key: string }
+  // «Add game» con lo escrito: la puerta de alta cuando nada tuyo casa (ARM-H15).
+  | { kind: 'add'; key: string };
 
 // Un grupo de la lista: su título (para la vista y el lector de pantalla) y sus filas.
 type Section = { id: string; label: string | null; items: Item[] };
@@ -302,6 +305,8 @@ const PaletteBody = ({
   let catalogSection: Section | null = null;
   let ownedSection: Section | null = null;
   let catalogFirst = false;
+  // ¿Algo TUYO (juego, planeado, sitio o acción) casa con lo escrito?
+  let matchedYours = false;
   if (askResults) {
     const library = askResults.library.slice(0, ASK_GROUP_LIMIT);
     const plan = askResults.plan.slice(0, ASK_GROUP_LIMIT);
@@ -384,7 +389,14 @@ const PaletteBody = ({
         places: { id: 'places', label: 'Go to', items: commandItems(found.places) },
       } satisfies Record<string, Section>;
       for (const id of sectionOrder(found, scope !== null)) sections.push(byId[id]);
-      showAsk = canAsk && looksLikePhrase(trimmed, gameItems.length);
+      matchedYours =
+        listed.length > 0 ||
+        found.actions.length > 0 ||
+        found.places.length > 0 ||
+        (ownedSection?.items.length ?? 0) > 0;
+      // Solo signos («!!!») no es una pregunta: no se ofrece preguntar (ARM-H13).
+      showAsk =
+        canAsk && normalizeForSearch(trimmed) !== '' && looksLikePhrase(trimmed, gameItems.length);
     }
   }
   // La fila de preguntar va tras los grupos de siempre: Enter sigue abriendo
@@ -400,6 +412,22 @@ const PaletteBody = ({
   for (const id of paletteTailOrder(catalogFirst)) {
     const section = tail[id];
     if (section) sections.push(section);
+  }
+  // UNA PUERTA (ARM-H15): si nada tuyo casa pero la lista no está vacía (la
+  // fila de preguntar, o lo del catálogo), «Add game» con lo escrito tiene que
+  // seguir ahí, como en el vacío de «Nothing matches». Si el catálogo ya trae
+  // «See all results», esa fila es la misma puerta y no se repite.
+  if (
+    shouldOfferAddRow({
+      text: trimmed,
+      asking: ask.phase !== 'idle',
+      waiting: catalogPending,
+      matchedYours,
+      otherRows: sections.reduce((count, section) => count + section.items.length, 0),
+      hasMoreRow: catalogSection?.items.some((item) => item.kind === 'more') ?? false,
+    })
+  ) {
+    sections.push({ id: 'add', label: null, items: [{ kind: 'add', key: 'add' }] });
   }
   const visibleSections = sections.filter((section) => section.items.length > 0);
   const shown = visibleSections.flatMap((section) => section.items);
@@ -459,7 +487,7 @@ const PaletteBody = ({
       // Ctrl+Enter: al Plan sin diálogo. Enter: el alta con el juego elegido.
       if (openPage) shell.addToPlan(item.result);
       else shell.openAddGame({ preselected: selectedFromIgdb(item.result) });
-    } else if (item.kind === 'more') {
+    } else if (item.kind === 'more' || item.kind === 'add') {
       shell.openAddGame({ initialQuery: trimmed });
     } else if (item.kind === 'command') {
       runCommand(item.command);
@@ -665,6 +693,16 @@ const PaletteBody = ({
                       active={index === activeIndex}
                       onHover={() => pick(index)}
                       onChoose={(toPlan) => choose(item, toPlan)}
+                    />
+                  ) : item.kind === 'add' ? (
+                    <AddGameRow
+                      key={item.key}
+                      id={optionId(index)}
+                      index={index}
+                      text={trimmed}
+                      active={index === activeIndex}
+                      onHover={() => pick(index)}
+                      onChoose={() => choose(item, false)}
                     />
                   ) : item.kind === 'more' ? (
                     <MoreRow
@@ -1028,6 +1066,48 @@ const CatalogRow = ({
     </div>
   );
 };
+
+// La puerta de alta cuando nada tuyo casa (ARM-H15): dice que no hay nada
+// tuyo con ese nombre y abre Add game con lo escrito.
+const AddGameRow = ({
+  id,
+  index,
+  text,
+  active,
+  onHover,
+  onChoose,
+}: {
+  id: string;
+  index: number;
+  text: string;
+  active: boolean;
+  onHover: () => void;
+  onChoose: () => void;
+}): React.JSX.Element => (
+  <div
+    id={id}
+    data-index={index}
+    data-testid="palette-add-game"
+    role="option"
+    aria-selected={active}
+    onMouseMove={active ? undefined : onHover}
+    onClick={onChoose}
+    className={cn(optionClass(active), 'min-h-10')}
+  >
+    <span aria-hidden className="flex w-7.5 flex-none items-center justify-center">
+      <Plus size={14} className="text-dust" />
+    </span>
+    <span className="min-w-0 flex-1 text-small">
+      <span className="text-bone">Add game</span>
+      <span className="text-dust">{` · nothing of yours matches “${text}”`}</span>
+    </span>
+    <CornerDownLeft
+      aria-hidden
+      size={14}
+      className={cn('flex-none text-dust', !active && 'invisible')}
+    />
+  </div>
+);
 
 // La última fila del catálogo cuando trae más de los que caben: abre «Add
 // game» en su buscador con lo escrito (la lista entera, el respaldo de Steam

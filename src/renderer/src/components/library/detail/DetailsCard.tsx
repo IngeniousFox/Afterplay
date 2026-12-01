@@ -84,7 +84,7 @@ export const DetailsCard = ({ game }: DetailsCardProps): React.JSX.Element => {
           type="button"
           onClick={() => setEditingSteamId(true)}
           aria-label="Edit Steam App ID"
-          className="flex min-h-10 w-full items-center gap-2 rounded-sm border border-border bg-bone/[0.02] px-2.5 py-2 text-left transition-colors hover:border-primary/35 hover:bg-bone/[0.05] focus-visible:outline-2 focus-visible:outline-primary"
+          className="flex min-h-10 w-full items-center gap-2 rounded-sm border border-border bg-bone/[0.02] px-2.5 py-2 text-left transition-colors hover:border-primary/35 hover:bg-bone/[0.05] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary"
         >
           <Hash size={13} className="flex-none text-muted-foreground" />
           <span className="min-w-0 flex-1 font-mono text-[12px] text-foreground tabular-nums">

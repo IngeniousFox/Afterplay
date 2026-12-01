@@ -23,10 +23,10 @@ describe('ficha: las palabras', () => {
     assert.equal(hrs(17.27), '17h 16m');
     assert.equal(hrs(12), '12h');
     assert.equal(hrs(0.75), '45m');
-    assert.equal(hrs(0), '1m');
+    assert.equal(hrs(0), '0m');
     assert.equal(dur(5580), '1h 33m');
     assert.equal(dur(7200), '2h');
-    assert.equal(dur(30), '1m');
+    assert.equal(dur(30), 'under 1m');
   });
 
   it('días cortos y largos, con el año solo si no es este', () => {

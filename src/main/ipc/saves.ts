@@ -76,6 +76,7 @@ import {
 import { normalizeTitle } from '../lib/titleMatch';
 import { isGameRunning } from '../watcher/runningGames';
 import type { GameId, SaveBackupId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // Partidas guardadas (PARTIDAS-GUARDADAS.md). Aquí viven las reglas que no
 // son de ninguna capa por separado — sobre todo las de seguridad del
@@ -608,7 +609,10 @@ export const registerSavesHandlers = (): void => {
           doomed.map((candidate) => candidate.backupName),
         );
       } catch (error) {
-        console.warn(`[saves] no se pudo limpiar la copia local de "${row.backupName}":`, error);
+        console.warn(
+          `[saves] no se pudo limpiar la copia local de "${row.backupName}":`,
+          describeError(error),
+        );
       }
     }
     return true;

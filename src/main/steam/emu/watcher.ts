@@ -7,6 +7,7 @@ import { applyEmuUnlocksForGame } from '../syncAchievements';
 import { maybeCelebrateCompletion } from '../notifications/complete';
 import { enqueueAchievementToasts } from '../notifications/overlay';
 import { notifyAchievementsActivity } from '../notify';
+import { describeError } from '../../lib/safeLog';
 
 // Enterarse de un logro EN EL MOMENTO en que lo sacas (LOGROS.md §8.1).
 //
@@ -121,7 +122,7 @@ const flush = async (): Promise<void> => {
       } catch (error) {
         console.warn(
           `[steam] fallo leyendo logros en vivo del appid ${appId} (se reintenta):`,
-          error,
+          describeError(error),
         );
         dirtyAppIds.add(appId);
       }
@@ -129,7 +130,7 @@ const flush = async (): Promise<void> => {
   } catch (error) {
     // Un fallo ANTES del bucle (la lectura de la lista de juegos): se re-encola
     // todo lo que había, que si no se perdería igual que arriba.
-    console.warn('[steam] fallo leyendo logros en vivo:', error);
+    console.warn('[steam] fallo leyendo logros en vivo:', describeError(error));
     for (const appId of appIds) dirtyAppIds.add(appId);
   } finally {
     flushing = false;
@@ -163,12 +164,12 @@ export const startEmuWatcher = (): void => {
         schedule();
       });
       watcher.on('error', (error) => {
-        console.warn(`[steam] vigilancia de ${base} caida:`, error);
+        console.warn(`[steam] vigilancia de ${base} caida:`, describeError(error));
       });
       watchers.push(watcher);
     } catch (error) {
       // Una carpeta que desaparece o sin permisos no puede tumbar al resto.
-      console.warn(`[steam] no se pudo vigilar ${base}:`, error);
+      console.warn(`[steam] no se pudo vigilar ${base}:`, describeError(error));
     }
   }
 

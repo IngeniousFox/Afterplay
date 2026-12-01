@@ -317,7 +317,7 @@ export const A6Eras = ({ data }: { data: YourHistoryData }): React.JSX.Element =
                 className={cn(
                   'afterplay-eras-segment relative h-full min-w-px overflow-hidden outline-hidden',
                   'transition-[filter,opacity] duration-150 motion-reduce:transition-none',
-                  'focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+                  'focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
                   segment.kind === 'game' &&
                     (isEra ? (tone?.fill ?? 'bg-[#3d7a57]') : 'bg-bone/25'),
                   segment.kind === 'mixed' && 'bg-bone/12',

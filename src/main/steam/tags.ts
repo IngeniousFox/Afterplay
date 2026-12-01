@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { z } from 'zod';
 import type { SteamTag } from '../igdb/types';
+import { describeError } from '../lib/safeLog';
 
 // Las ETIQUETAS de Steam, pedidas a la propia Steam.
 //
@@ -132,7 +133,7 @@ export const getSteamTags = async (appIds: number[]): Promise<Map<number, SteamT
     // Solo ASCII, misma convención que el resto de logs del main: la consola
     // de Windows no siempre usa UTF-8. Se devuelve lo que se hubiera reunido
     // hasta el fallo: media biblioteca con etiquetas es mejor que ninguna.
-    console.warn('[steam] fallo pidiendo las etiquetas (sigo sin ellas):', error);
+    console.warn('[steam] fallo pidiendo las etiquetas (sigo sin ellas):', describeError(error));
   }
 
   return result;

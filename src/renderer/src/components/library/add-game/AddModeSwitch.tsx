@@ -17,7 +17,7 @@ export const AddModeSwitch = ({
   const item = (active: boolean): string =>
     cn(
       'flex h-8 items-center gap-2 rounded-xs px-3.5 text-body font-semibold transition-colors duration-150',
-      'outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+      'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
       active ? 'bg-raised text-bone shadow-lift' : 'text-dust hover:text-bone',
     );
   return (

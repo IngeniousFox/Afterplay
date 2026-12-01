@@ -57,14 +57,43 @@ export const useIdle = (
     if (enabled && idle) setIdle(false);
   }
 
+  // Lo que el sondeo dijo la última vez, para el listener de teclado (que no
+  // puede leer el estado de React de este mismo instante).
+  const idleRef = useRef(false);
+
   useEffect(() => {
     if (!enabled) return;
     lastActivityRef.current = Date.now();
+    idleRef.current = false;
 
     const bump = (): void => {
       lastActivityRef.current = Date.now();
+      idleRef.current = false;
       setIdle(false);
     };
+
+    // LA TECLA QUE DESPIERTA SE CONSUME (ARM-H9, BIG-PICTURE.md §5.5): con el
+    // foco en «Add game» (o en un botón destructivo), el Intro que quita el
+    // salvapantallas pulsaba además el botón. En captura sobre window, antes
+    // que nadie: se cancela su acción por defecto y no sigue su camino, y su
+    // keyup tampoco (el Espacio de un botón actúa al soltarse). El ratón ya lo
+    // consume el velo (pointer-events), y el mando su propia puerta.
+    let swallowedKey: string | null = null;
+    const onKeyDownCapture = (event: KeyboardEvent): void => {
+      if (!idleRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      swallowedKey = event.key;
+      bump();
+    };
+    const onKeyUpCapture = (event: KeyboardEvent): void => {
+      if (swallowedKey === null || event.key !== swallowedKey) return;
+      swallowedKey = null;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', onKeyDownCapture, { capture: true });
+    window.addEventListener('keyup', onKeyUpCapture, { capture: true });
 
     for (const name of ACTIVITY_EVENTS) {
       window.addEventListener(name, bump, { passive: true });
@@ -76,13 +105,19 @@ export const useIdle = (
     const timer = setInterval(() => {
       if (isBlocked?.()) {
         lastActivityRef.current = Date.now();
+        idleRef.current = false;
         setIdle(false);
         return;
       }
-      setIdle(Date.now() - lastActivityRef.current >= thresholdSeconds * 1000);
+      const next = Date.now() - lastActivityRef.current >= thresholdSeconds * 1000;
+      idleRef.current = next;
+      setIdle(next);
     }, POLL_MS);
 
     return () => {
+      window.removeEventListener('keydown', onKeyDownCapture, { capture: true });
+      window.removeEventListener('keyup', onKeyUpCapture, { capture: true });
+      idleRef.current = false;
       for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, bump);
       window.removeEventListener('focus', bump);
       clearInterval(timer);

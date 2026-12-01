@@ -4,16 +4,7 @@ import { pngIcon } from '../lib/appIcon';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { setSessionClosedNotifier } from '../watcher/notifySession';
 import { getMainWindow, showMainWindow } from './mainWindow';
-
-// "1h 47m" para el cuerpo de la notificación de Windows. Aquí y no en
-// lib/format del renderer: el main no puede importar del renderer, y son tres
-// líneas.
-const formatDuration = (seconds: number): string => {
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-};
+import { formatSessionDuration } from '../../shared/sessionDuration';
 
 // Notificaciones nativas todavía en pantalla. Electron NO retiene sus propias
 // Notification: sin una referencia viva desde JS, el recolector se lleva el
@@ -56,7 +47,7 @@ export const wireSessionClosedNotice = (): void => {
     const notification = new Notification({
       icon: pngIcon,
       title: event.gameTitle,
-      body: `${formatDuration(event.durationSec)} played${
+      body: `${formatSessionDuration(event.durationSec)} played${
         event.isLongest ? ' · your longest session yet' : ''
       }`,
     });

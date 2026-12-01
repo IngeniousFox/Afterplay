@@ -260,7 +260,7 @@ export const H3WhatIf = ({
               onChange={(event) => setHoursPerWeek(Number(event.target.value))}
               className={cn(
                 'afterplay-whatif-slider h-1.5 w-full cursor-pointer appearance-none rounded-full bg-raised accent-phosphor',
-                'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-phosphor',
+                'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-phosphor',
                 '[&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full',
                 '[&::-webkit-slider-thumb]:bg-phosphor [&::-webkit-slider-thumb]:shadow-glow-bar',
                 '[&::-webkit-slider-thumb]:transition-[scale] [&::-webkit-slider-thumb]:hover:scale-125 motion-reduce:[&::-webkit-slider-thumb]:transition-none',

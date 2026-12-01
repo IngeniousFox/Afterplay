@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { vacuumInto } from './backupCore';
 import { getConfigValue } from '../config/store';
 import { removeSidecars, sweepStraySidecars } from './sidecars';
+import { describeError } from '../lib/safeLog';
 
 // Afterplay2-: las copias de la base 2.0 no se mezclan con las de la 1.x
 // (Afterplay-<sello>.db), que se quedan en la carpeta sin rotar: son la vuelta
@@ -126,7 +127,7 @@ export const runDailyBackup = async (): Promise<void> => {
     await vacuumInto(filePath);
     console.log(`[backup] copia local creada: ${filePath}`);
   } catch (error) {
-    console.warn('[backup] no se pudo crear la copia local:', error);
+    console.warn('[backup] no se pudo crear la copia local:', describeError(error));
     return;
   }
 
@@ -137,7 +138,7 @@ export const runDailyBackup = async (): Promise<void> => {
     try {
       unlinkSync(backupPath);
     } catch (error) {
-      console.warn(`[backup] no se pudo borrar la copia antigua ${name}:`, error);
+      console.warn(`[backup] no se pudo borrar la copia antigua ${name}:`, describeError(error));
     }
     // Y sus acompañantes: si la copia se va, lo que iba con ella no pinta nada.
     removeSidecars(backupPath);

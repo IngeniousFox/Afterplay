@@ -3,6 +3,7 @@ import { createClaimQueue } from '../lib/claimQueue';
 import { appJobClaims, runLeased } from '../sync/jobClaims';
 import { generateCuriositiesForGame } from './generate';
 import { notifyCuriositiesActivity } from './notify';
+import { describeError } from '../lib/safeLog';
 
 // La ÚNICA puerta por la que se generan curiosidades. Los caminos que existen
 // (alta directa en biblioteca, paso de Plan to Play a biblioteca, y la pasada
@@ -61,10 +62,10 @@ const queue = createClaimQueue<PendingCuriositiesGame>({
   // Un juego que falla (red, Wikipedia caída, 429) se queda sin marcar y por
   // tanto pendiente: la siguiente pasada lo recoge. No tumba al resto.
   onItemError: (game, error) => {
-    console.error(`[curiosities] fallo generando "${game.title}":`, error);
+    console.error(`[curiosities] fallo generando "${game.title}":`, describeError(error));
   },
   onWorkerError: (error) => {
-    console.error('[curiosities] la cola se detuvo por un error inesperado:', error);
+    console.error('[curiosities] la cola se detuvo por un error inesperado:', describeError(error));
   },
 });
 

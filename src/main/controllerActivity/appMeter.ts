@@ -3,6 +3,7 @@ import type { ControllerTimeSource, QueryContext } from '../db/v2/queries/common
 import type { WriteStore } from '../db/v2/store';
 import { sdlPadReader } from '../gamepad';
 import { ControllerMeter } from './meter';
+import { describeError } from '../lib/safeLog';
 
 // El medidor de tiempo con mando de la app (§10.9): UNO por proceso, con el
 // lector de SDL. La base lo recibe como `controllerTime` de su contexto
@@ -44,7 +45,7 @@ export function startControllerMeter(store: WriteStore, ctx: QueryContext): () =
       meter.setOpenSessions(ownOpenSessions(ctx));
     } catch (error) {
       // Medir es accesorio: un fallo aquí nunca toca las sesiones.
-      console.warn('[controller] no pude leer las sesiones abiertas:', error);
+      console.warn('[controller] no pude leer las sesiones abiertas:', describeError(error));
     }
   };
   refresh();

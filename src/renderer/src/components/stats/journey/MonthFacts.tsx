@@ -22,7 +22,7 @@ const KIND_META: Record<JourneyEventKind, { verb: string; icon: typeof Play; col
 };
 
 const chipClass =
-  'inline-flex max-w-full items-center gap-1.5 rounded-sm border bg-panel px-2.5 py-1 text-small text-bone transition-colors duration-150 hover:bg-raised outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor';
+  'inline-flex max-w-full items-center gap-1.5 rounded-sm border bg-panel px-2.5 py-1 text-small text-bone transition-colors duration-150 hover:bg-raised outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor';
 
 const eventDay = (event: JourneyMonthEvent): string =>
   event.precision === 'year' || event.precision === 'month'

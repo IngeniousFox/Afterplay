@@ -147,7 +147,7 @@ export const D4PurchaseCalendar = ({
                   onBlur={hover.clear}
                   className={cn(
                     'relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-t-sm outline-hidden',
-                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                    'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                   )}
                 >
                   {month.amount > 0 && (

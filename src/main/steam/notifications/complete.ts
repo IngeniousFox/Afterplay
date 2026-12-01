@@ -2,6 +2,7 @@ import { appCtx } from '../../db/v2/appDb';
 import { getGameCompletion } from '../../db/v2/queries/achievements';
 import { enqueueAchievementToasts } from './overlay';
 import type { GameId } from '../../../shared/entityIds';
+import { describeError } from '../../lib/safeLog';
 
 // La celebración del 100% (LOGROS-IDEAS.md §3.6): cuando una tanda de
 // desbloqueos EN VIVO deja un juego con todos sus logros, cae la tarjeta
@@ -75,7 +76,7 @@ export const maybeCelebrateCompletion = (
           },
         ]);
       } catch (error) {
-        console.warn('[steam] fallo comprobando el 100%:', error);
+        console.warn('[steam] fallo comprobando el 100%:', describeError(error));
       }
     })();
   }, AFTER_BATCH_MS);

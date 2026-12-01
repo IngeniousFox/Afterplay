@@ -7,6 +7,7 @@ import { notifyMemoriesActivity } from './notify';
 import { quietKeyOf, type QuietScope } from './quiet';
 import type { FactsSnapshot } from './status';
 import { chapterFor, loadFactsSnapshot } from './status';
+import { describeError } from '../lib/safeLog';
 
 // La ÚNICA puerta por la que se generan recaps — la misma cola serial con
 // reserva que curiosidades y logros (lib/claimQueue, clavada por el test de
@@ -122,10 +123,10 @@ const queue = createClaimQueue<QueuedScope>({
   // Un periodo que falla (red, 429, respuesta rota) queda sin marcar y por
   // tanto pendiente: la siguiente pasada lo recoge. No tumba al resto.
   onItemError: (item, error) => {
-    console.error(`[memories] fallo generando "${scopeLabel(item.scope)}":`, error);
+    console.error(`[memories] fallo generando "${scopeLabel(item.scope)}":`, describeError(error));
   },
   onWorkerError: (error) => {
-    console.error('[memories] la cola se detuvo por un error inesperado:', error);
+    console.error('[memories] la cola se detuvo por un error inesperado:', describeError(error));
   },
 });
 

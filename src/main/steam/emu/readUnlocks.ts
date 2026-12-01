@@ -1,5 +1,6 @@
 import type { EmuUnlock } from './parsers';
 import { findEmuFilesForGame } from './locations';
+import { describeError } from '../../lib/safeLog';
 
 // Los desbloqueos de emulador de UN juego, fundidos de todas las fuentes que
 // existan en este PC (un juego puede tener fichero de más de un crack si se
@@ -21,7 +22,7 @@ export const readEmuUnlocksForGame = (
     } catch (error) {
       // Un fichero corrupto o a medio escribir (el juego puede estar
       // escribiéndolo AHORA) no tumba la lectura de los demás.
-      console.warn(`[steam] no se pudo leer ${file.filePath} (sigo sin el):`, error);
+      console.warn(`[steam] no se pudo leer ${file.filePath} (sigo sin el):`, describeError(error));
       continue;
     }
     if (parsed.length > 0) emus.add(file.emu);

@@ -13,6 +13,7 @@ import { startSteamLivePoll } from '../steam/livePoll';
 import { runUpcomingTick, scheduleUpcomingStartupPass } from '../upcoming/service';
 import { appState } from './appState';
 import { mark } from './startupClock';
+import { describeError } from '../lib/safeLog';
 
 const MEMORIES_TICK_MS = 60 * 60 * 1000;
 
@@ -55,7 +56,7 @@ export const startBackgroundJobs = (): void => {
     try {
       await appState.syncRuntime?.start();
     } catch (error) {
-      console.warn('[sync] el arranque del sync falló (sigo sin él):', error);
+      console.warn('[sync] el arranque del sync falló (sigo sin él):', describeError(error));
     }
     mark('sync inicial hecho o con tope');
     // Reindexado de las partidas tras importar la 1.x: solo hace algo si la
@@ -141,7 +142,10 @@ export const startBackgroundJobs = (): void => {
     // (mira la fecha de la última que existe), así que llamarla cada hora es
     // barato y hace que el ajuste signifique lo que dice.
     void runDailyBackup().catch((error: unknown) => {
-      console.warn('[backup] fallo inesperado en la copia periodica (sigo igualmente):', error);
+      console.warn(
+        '[backup] fallo inesperado en la copia periodica (sigo igualmente):',
+        describeError(error),
+      );
     });
   }, MEMORIES_TICK_MS);
 };

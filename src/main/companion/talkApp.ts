@@ -19,6 +19,7 @@ import { setPlanAdder } from './tools/hands';
 import { TALK_IMAGES_FOLDER } from './talkImages';
 import { toImageProtocolUrl } from '../images/protocol';
 import { addPlannedGame } from '../ipc/games';
+import { describeError } from '../lib/safeLog';
 
 // La instancia de la app del servicio de conversaciones: el contexto de la
 // base, el ajuste Talk, la clave de API (la misma que recaps y Player DNA:
@@ -127,7 +128,7 @@ const sweepImages = (talk: TalkService): TalkService => {
   try {
     talk.sweepImages();
   } catch (error) {
-    console.warn('[companion] no se pudieron repasar las imágenes de Talk:', error);
+    console.warn('[companion] no se pudieron repasar las imágenes de Talk:', describeError(error));
   }
   return talk;
 };

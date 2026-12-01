@@ -1,3 +1,4 @@
+import { formatHours } from '../../../shared/format';
 // EL SYSTEM PROMPT DEL COMPAÑERO, el mismo para los dos motores (AFTERPLAY-2.0.md
 // §15.10). Fijo a propósito y sin ejemplos de juegos reales. Dos variantes
 // fijas, con y sin la búsqueda en la web (el ajuste de Talk). Es fijo: nada de
@@ -108,12 +109,7 @@ export interface TurnContext {
   readonly snapshot?: PlayerSnapshot | null;
 }
 
-const hoursLabel = (hours: number): string => {
-  const minutes = Math.round(hours * 60);
-  if (minutes < 60) return `${minutes}m`;
-  const rest = minutes % 60;
-  return rest ? `${Math.floor(minutes / 60)}h ${rest}m` : `${minutes / 60}h`;
-};
+const hoursLabel = (hours: number): string => formatHours(hours);
 
 /** La foto del primer turno, en líneas cortas (null si no hay nada que contar). */
 export function snapshotLines(snapshot: PlayerSnapshot): string | null {

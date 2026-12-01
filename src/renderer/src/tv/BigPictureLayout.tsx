@@ -9,6 +9,7 @@ import { useGames } from '../hooks/games';
 import { queryKeys } from '../hooks/queryKeys';
 import { consumeAmbientWake } from '../lib/ambientWake';
 import { useTimeFormat } from '../hooks/settings';
+import { formatTime } from '../lib/format';
 import { TvFocusProvider } from './focus';
 import { useTvFocusActions } from './focusContext';
 import type { FireflySpec } from './FireflyCanvas';
@@ -180,11 +181,7 @@ const useClock = (): string => {
     return () => clearInterval(timer);
   }, []);
 
-  return now.toLocaleTimeString('en-US', {
-    hour: timeFormat === '12h' ? 'numeric' : '2-digit',
-    minute: '2-digit',
-    hour12: timeFormat === '12h',
-  });
+  return formatTime(now, timeFormat);
 };
 
 // ── El shell interior (necesita estar DENTRO del TvFocusProvider) ─────────
@@ -572,7 +569,7 @@ const TvShell = (): React.JSX.Element => {
                 // suena por el ciclo de capa (pushLayer/popLayer) — sin esto
                 // el click apilaba confirmar + apertura.
                 data-tv-sound="none"
-                className="ml-auto flex items-center gap-[0.5em] rounded-sm outline-hidden transition-colors duration-150 hover:text-bone focus-visible:outline-[0.12em] focus-visible:outline-offset-[0.12em] focus-visible:outline-phosphor"
+                className="ml-auto flex items-center gap-[0.5em] rounded-sm outline-hidden transition-colors duration-150 hover:text-bone focus-visible:outline-[0.12em] focus-visible:outline-solid focus-visible:outline-offset-[0.12em] focus-visible:outline-phosphor"
               >
                 <PadGlyph label={glyphs.start} />
                 Start menu

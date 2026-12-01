@@ -11,7 +11,7 @@ const TitleBarTip = lazy(() => import('./TitleBarTip'));
 
 const controlButtonClass = cn(
   'flex h-full w-11 items-center justify-center text-dust outline-hidden transition-colors duration-150',
-  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+  'focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
   'hover:bg-raised hover:text-bone focus-visible:bg-raised focus-visible:text-bone',
 );
 

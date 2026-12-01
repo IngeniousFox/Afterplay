@@ -42,7 +42,7 @@ export const UpcomingCover = ({
     onClick={onSelect}
     className={cn(
       'group/cover flex min-w-0 flex-col items-stretch rounded-sm text-left',
-      'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-phosphor',
+      'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-phosphor',
       'transition-opacity duration-200 motion-reduce:transition-none',
       dimmed && 'opacity-30 hover:opacity-80 focus-visible:opacity-100',
       className,

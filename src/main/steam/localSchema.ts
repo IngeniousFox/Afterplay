@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { isVdfObject, parseBinaryVdf } from './binaryVdf';
 import type { VdfObject, VdfValue } from './binaryVdf';
+import { describeError } from '../lib/safeLog';
 
 // Las descripciones de los logros OCULTOS, sacadas de tu propia instalación
 // de Steam (LOGROS.md §6).
@@ -138,7 +139,10 @@ export const getLocalAchievementTexts = async (
 
     collectAchievements(parseBinaryVdf(raw), result);
   } catch (error) {
-    console.warn(`[steam] no se pudo leer el schema local de ${appId} (sigo sin el):`, error);
+    console.warn(
+      `[steam] no se pudo leer el schema local de ${appId} (sigo sin el):`,
+      describeError(error),
+    );
   }
 
   return result;

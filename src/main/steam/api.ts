@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { z } from 'zod';
 import { hasImageFilename, normalizeSteamCommunityImageUrl } from '../images/steamCdn';
+import { describeError } from '../lib/safeLog';
 
 // Cliente de la Steam Web API para los logros (LOGROS.md §3).
 //
@@ -204,7 +205,10 @@ export const getGlobalPercentages = async (appId: number): Promise<Map<string, n
     // porcentajes" no es "este juego no publica porcentajes". El día que salga
     // los tendrá, y hasta entonces no hay por qué escribir nada.
     if (!(error instanceof SteamNoStatsError)) {
-      console.warn(`[steam] sin rareza para ${appId} (se conserva la guardada):`, error);
+      console.warn(
+        `[steam] sin rareza para ${appId} (se conserva la guardada):`,
+        describeError(error),
+      );
     }
     return null;
   }

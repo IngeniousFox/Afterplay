@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { describeError } from '../lib/safeLog';
 
 // Los ficheros que SQLite deja AL LADO de una base de datos en modo WAL. La
 // copia hereda el modo del original, así que VACUUM INTO no escribe un
@@ -17,7 +18,7 @@ const unlinkQuietly = (filePath: string): void => {
   try {
     if (existsSync(filePath)) unlinkSync(filePath);
   } catch (error) {
-    console.warn(`[backup] no se pudo borrar ${filePath}:`, error);
+    console.warn(`[backup] no se pudo borrar ${filePath}:`, describeError(error));
   }
 };
 
@@ -39,7 +40,7 @@ export const removeEmptySidecars = (dbPath: string): void => {
       }
       unlinkSync(sidecar);
     } catch (error) {
-      console.warn(`[backup] no se pudo borrar ${sidecar}:`, error);
+      console.warn(`[backup] no se pudo borrar ${sidecar}:`, describeError(error));
     }
   }
 };

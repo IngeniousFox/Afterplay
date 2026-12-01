@@ -5,6 +5,7 @@ import { LIBRARY_TOOLS } from './library';
 import { NOTEBOOK_TOOLS } from './notebook';
 import { WORLD_TOOLS } from './world';
 import { ToolFailure, type CompanionTool, type ToolOutcome } from './types';
+import { describeError } from '../../lib/safeLog';
 
 // EL registro de herramientas del compañero: lo único que ven los dos motores
 // y el conector MCP. Añadir una herramienta es añadirla aquí; el conector no
@@ -131,7 +132,7 @@ async function runChecked(
     output = await tool.handler(ctx, parsed.data);
   } catch (error) {
     if (error instanceof ToolFailure) return fail(error.code, error.message);
-    console.warn(`[companion] la herramienta ${name} falló:`, error);
+    console.warn(`[companion] la herramienta ${name} falló:`, describeError(error));
     return fail('internal_error', `The tool "${name}" failed. Try again or continue without it.`);
   }
   if (tool.hands === true && options.brake) options.brake.count++;

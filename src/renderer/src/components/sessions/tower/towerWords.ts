@@ -1,6 +1,7 @@
 import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
+import { formatDuration, formatTime } from '../../../../../shared/format';
 
 // CÓMO HABLA EL EDIFICIO: duraciones, días y tramos en frases cortas, en
 // inglés llano. Puro: las frases se prueban solas.
@@ -48,13 +49,7 @@ export const plural = (n: number, one: string, many = `${one}s`): string =>
  * La duración de la casa (la de Home, Library, Stats y `formatHours`):
  * «2h 30m», «45m», «12h»; nunca «0h 38m» ni «2 h 30». Al menos «1m» si hubo algo.
  */
-export const houseDuration = (seconds: number): string => {
-  if (seconds <= 0) return '0m';
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes}m`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60).toLocaleString('en-GB')}h${rest ? ` ${rest}m` : ''}`;
-};
+export const houseDuration = (seconds: number): string => formatDuration(seconds);
 
 /** En una frase: «under a minute» por debajo del minuto; si no, la duración de la casa. */
 export const longDuration = (seconds: number): string =>
@@ -67,12 +62,8 @@ export const shortDuration = (seconds: number): string => houseDuration(seconds)
 export const roundHours = (seconds: number): string => houseDuration(seconds);
 
 /** «18:01» o «6:01 PM», según el ajuste de la app. */
-export const clockOf = (ms: number, timeFormat: TimeFormat): string => {
-  const at = new Date(ms);
-  if (timeFormat === '24h') return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  const hours = at.getHours() % 12 || 12;
-  return `${hours}:${pad(at.getMinutes())} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
-};
+export const clockOf = (ms: number, timeFormat: TimeFormat): string =>
+  formatTime(new Date(ms), timeFormat);
 
 /** «19:00» o «7 PM». */
 export const hourOf = (hour: number, timeFormat: TimeFormat): string =>

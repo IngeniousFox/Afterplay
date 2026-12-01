@@ -6,6 +6,7 @@ import { Home } from './screens/Home';
 import { Library } from './screens/Library';
 import { loadStatsRoute } from './lib/statsRoute';
 import { ModeBridge } from './tv/ModeBridge';
+import { NotFound, RouteError, ShellError } from './screens/RouteFallbacks';
 import { BigPictureLayout, TvGameDetail, TvHome, TvJourney, TvLibrary } from './tv/LazyScreens';
 
 // Todo el árbol de TV (BIG-PICTURE.md §3) en imports dinámicos, y no en el
@@ -71,77 +72,89 @@ const tvFallback = (
 export const router = createHashRouter([
   {
     element: <ModeBridge />,
+    // Si se rompe el armazón entero no queda barra que conservar (ARM-H2).
+    errorElement: <ShellError />,
     children: [
       {
         path: '/',
         element: <RootLayout />,
         children: [
-          { index: true, element: <Navigate to="/home" replace /> },
-          { path: 'home', element: <Home /> },
           {
-            path: 'games',
+            // Una ruta sin camino que envuelve todas las pantallas: un error de
+            // pintado o una ruta inventada se pintan DENTRO del armazón, con la
+            // barra superior y una salida (ARM-H2).
+            errorElement: <RouteError />,
             children: [
-              { index: true, element: <Library /> },
+              { index: true, element: <Navigate to="/home" replace /> },
+              { path: 'home', element: <Home /> },
               {
-                path: ':id',
-                lazy: () =>
-                  import('./screens/GameDetailRoute').then((m) => ({
-                    Component: m.GameDetailRoute,
-                  })),
-              },
-            ],
-          },
-          {
-            path: 'plan',
-            children: [
-              {
-                index: true,
-                lazy: () =>
-                  import('./screens/PlanToPlay').then((m) => ({ Component: m.PlanToPlay })),
+                path: 'games',
+                children: [
+                  { index: true, element: <Library /> },
+                  {
+                    path: ':id',
+                    lazy: () =>
+                      import('./screens/GameDetailRoute').then((m) => ({
+                        Component: m.GameDetailRoute,
+                      })),
+                  },
+                ],
               },
               {
-                path: ':id',
-                lazy: () =>
-                  import('./screens/PlanGameDetailRoute').then((m) => ({
-                    Component: m.PlanGameDetailRoute,
-                  })),
+                path: 'plan',
+                children: [
+                  {
+                    index: true,
+                    lazy: () =>
+                      import('./screens/PlanToPlay').then((m) => ({ Component: m.PlanToPlay })),
+                  },
+                  {
+                    path: ':id',
+                    lazy: () =>
+                      import('./screens/PlanGameDetailRoute').then((m) => ({
+                        Component: m.PlanGameDetailRoute,
+                      })),
+                  },
+                ],
               },
-            ],
-          },
-          {
-            path: 'sessions',
-            lazy: () => import('./screens/Sessions').then((m) => ({ Component: m.Sessions })),
-          },
-          {
-            path: 'stats',
-            // The separate module is warmed after startup and reused on navigation.
-            lazy: loadStatsRoute,
-          },
-          {
-            // El compañero Talk (§15.10). Las pantallas se cargan aparte y
-            // cada una vuelve a Home si Talk está apagado.
-            path: 'talk',
-            children: [
               {
-                // Una sola ruta para /talk, /talk/<id> y el cielo (/talk/notebook):
-                // al mandar el primer mensaje de una charla nueva la pantalla no
-                // se vuelve a montar, y mirar el cielo es inclinar la cámara sobre
-                // la misma escena (TalkStage), sin desmontar la charla.
-                path: ':conversationId?',
-                lazy: () => talkScreens().then((m) => ({ Component: m.TalkStage })),
+                path: 'sessions',
+                lazy: () => import('./screens/Sessions').then((m) => ({ Component: m.Sessions })),
               },
-            ],
-          },
-          {
-            // Ajustes es una página (Fósforo): /settings/<sección>. Sin
-            // sección, General.
-            path: 'settings',
-            children: [
-              { index: true, element: <Navigate to="/settings/general" replace /> },
               {
-                path: ':section',
-                lazy: () => import('./screens/Settings').then((m) => ({ Component: m.Settings })),
+                path: 'stats',
+                // The separate module is warmed after startup and reused on navigation.
+                lazy: loadStatsRoute,
               },
+              {
+                // El compañero Talk (§15.10). Las pantallas se cargan aparte y
+                // cada una vuelve a Home si Talk está apagado.
+                path: 'talk',
+                children: [
+                  {
+                    // Una sola ruta para /talk, /talk/<id> y el cielo (/talk/notebook):
+                    // al mandar el primer mensaje de una charla nueva la pantalla no
+                    // se vuelve a montar, y mirar el cielo es inclinar la cámara sobre
+                    // la misma escena (TalkStage), sin desmontar la charla.
+                    path: ':conversationId?',
+                    lazy: () => talkScreens().then((m) => ({ Component: m.TalkStage })),
+                  },
+                ],
+              },
+              {
+                // Ajustes es una página (Fósforo): /settings/<sección>. Sin
+                // sección, General.
+                path: 'settings',
+                children: [
+                  { index: true, element: <Navigate to="/settings/general" replace /> },
+                  {
+                    path: ':section',
+                    lazy: () =>
+                      import('./screens/Settings').then((m) => ({ Component: m.Settings })),
+                  },
+                ],
+              },
+              { path: '*', element: <NotFound /> },
             ],
           },
         ],

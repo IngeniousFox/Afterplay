@@ -229,7 +229,7 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
                   'transition-[background-color,opacity] duration-150 motion-reduce:transition-none',
                   hovered === m && 'bg-raised/60',
                   hovered !== null && hovered !== m && hoverDim,
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                  'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                 )}
               >
                 {v !== null && v > 0 && (

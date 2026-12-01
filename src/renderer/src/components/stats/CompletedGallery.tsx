@@ -250,7 +250,7 @@ const LatestCompleted = ({
         className={cn(
           'afterplay-completed-latest relative flex h-full flex-col overflow-hidden rounded-md border border-line-strong bg-cabinet text-left',
           'transition-[border-color] duration-150 hover:border-line-hover group-data-tilting/tilt:border-phosphor/45',
-          'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+          'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
         )}
         aria-label={`Open ${game.title}`}
       >
@@ -339,7 +339,7 @@ const CompletedCover = ({
         onClick={() => onOpenGame(game.id)}
         className={cn(
           'afterplay-completed-button relative block w-full overflow-hidden rounded-sm outline-hidden',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+          'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
           '[transition:transform_260ms_cubic-bezier(0.22,1,0.36,1),box-shadow_220ms_ease]',
           '[&:is(:hover,:focus-visible)]:shadow-lift',
           '[&:is(:hover,:focus-visible)]:[transform:translateY(-2px)]',

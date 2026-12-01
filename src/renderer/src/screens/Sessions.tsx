@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { startOfDayMs } from '../../../shared/dateMath';
 import type { SessionId } from '../../../shared/entityIds';
@@ -94,6 +94,7 @@ import { usePendingSessions } from '../hooks/sessions';
 import { useTimeFormat } from '../hooks/settings';
 import { useStateEvents } from '../hooks/stateEvents';
 import { useNow } from '../hooks/useNow';
+import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { requestAchievementFlash } from '../lib/achievementFlash';
 
 // LA PESTAÑA SESSIONS: TU EDIFICIO.
@@ -125,6 +126,9 @@ const chipClass = cn(
   'h-9 flex-none cursor-pointer rounded-full border border-line-strong bg-[rgb(12_16_18/0.6)] px-[13px] text-[13.5px] font-medium text-bone transition-[border-color] duration-150 hover:border-phosphor',
   focusRing,
 );
+
+// La clave del scroll del edificio (hooks/useScrollMemory).
+const SESSIONS_SCROLL_KEY = 'sessions';
 
 export const Sessions = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -252,7 +256,23 @@ export const Sessions = (): React.JSX.Element => {
     pickedOpen ??
     (day && pickedMonth && !isNearMonth(pickedMonth, tower.today, null) ? pickedMonth : null);
   const [scrollTo, setScrollTo] = useState<{ key: DayKey; at: number } | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Volver a Sessions desde la ficha de un juego deja el edificio donde
+  // estaba (ARM-H16), como Library. Se lee antes de montar: si había scroll
+  // guardado y se vuelve con «atrás», no se salta al piso de la URL.
+  const navigationType = useNavigationType();
+  const [returning] = useState(
+    () => navigationType === 'POP' && getStoredScroll(SESSIONS_SCROLL_KEY) > 0,
+  );
+  const scrollMemory = useScrollMemory<HTMLDivElement>(SESSIONS_SCROLL_KEY);
+  const { attachRef: attachScrollMemory } = scrollMemory;
+  const attachScroller = useCallback(
+    (element: HTMLDivElement | null) => {
+      scrollRef.current = element;
+      attachScrollMemory(element);
+    },
+    [attachScrollMemory],
+  );
 
   const scrollToFloor = (key: DayKey, smooth: boolean): void => {
     const scroller = scrollRef.current;
@@ -276,8 +296,8 @@ export const Sessions = (): React.JSX.Element => {
   useEffect(() => {
     if (landed.current || !hasFloors) return;
     landed.current = true;
-    if (day) scrollToFloor(dayKeyOf(day), false);
-  }, [hasFloors, day]);
+    if (day && !returning) scrollToFloor(dayKeyOf(day), false);
+  }, [hasFloors, day, returning]);
 
   const pick = (key: DayKey): void => update({ day: new Date(`${key}T00:00:00`) });
   const go = (key: DayKey): void => {
@@ -609,7 +629,8 @@ export const Sessions = (): React.JSX.Element => {
 
   return (
     <div
-      ref={scrollRef}
+      ref={attachScroller}
+      onScroll={scrollMemory.onScroll}
       data-sessions-building
       className="relative h-full overflow-x-hidden overflow-y-auto bg-cabinet [scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]"
       style={towerVars}

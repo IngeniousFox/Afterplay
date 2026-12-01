@@ -6,6 +6,7 @@ import { enqueueAchievementToasts } from './notifications/overlay';
 import { notifyAchievementsActivity } from './notify';
 import { storeUnlocks } from './syncAchievements';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // El sondeo en vivo de logros de Steam — el gemelo de ra/livePoll.ts, y por
 // el mismo motivo: hasta ahora los logros de Steam LEGÍTIMO solo se recogían
@@ -86,7 +87,7 @@ const tick = async (getActiveGameIds: () => GameId[]): Promise<void> => {
   } catch (error) {
     // Un tick fallido no tumba el sondeo: el siguiente reintenta, y como se
     // pide la lista completa de desbloqueos no hay ventana que se pierda.
-    console.warn('[steam] fallo en el sondeo en vivo:', error);
+    console.warn('[steam] fallo en el sondeo en vivo:', describeError(error));
   } finally {
     polling = false;
   }

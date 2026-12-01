@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { simulateAskLibrary } from './askLibrary';
+import { giveCovers } from './covers';
 import {
   expect,
   gameIdOf,
@@ -1082,5 +1083,212 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
       await app.close().catch(() => {});
       sandbox.cleanup();
     }
+  });
+});
+
+// ── G. EL ARMAZÓN (capítulo 11 de la prueba a fondo) ────────────────────────
+//
+// LO QUE BLINDA: el aro de foco se pinta con el teclado (ARM-H3); una ruta que
+// no existe se pinta dentro del armazón, con la barra y una salida (ARM-H2);
+// Ctrl K no se abre encima de una confirmación (ARM-H12) y con solo signos no
+// lista la biblioteca, mientras «Add game» sigue a mano aunque haya una fila
+// de preguntar (ARM-H13, H15); el modo ambiente no entra encima de un diálogo
+// y la tecla que lo despierta no pulsa el botón enfocado (ARM-H10, H9); con
+// tres juegos en marcha, el tercero se alcanza y se para (ARM-H6).
+
+type FocusInfo = { name: string; style: string; width: string };
+
+/** El control enfocado y su contorno calculado. */
+const focused = (page: Page): Promise<FocusInfo | null> =>
+  page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    if (!element || element === document.body) return null;
+    const style = getComputedStyle(element);
+    return {
+      name: (element.getAttribute('aria-label') ?? element.textContent ?? '').trim(),
+      style: style.outlineStyle,
+      width: style.outlineWidth,
+    };
+  });
+
+/** Tab hasta el control con ese nombre; devuelve su contorno. */
+const tabTo = async (page: Page, name: string, limit = 25): Promise<FocusInfo> => {
+  for (let step = 0; step < limit; step++) {
+    await page.keyboard.press('Tab');
+    const info = await focused(page);
+    if (info?.name === name) return info;
+  }
+  throw new Error(`Tab did not reach «${name}»`);
+};
+
+const goToHash = async (page: Page, target: string): Promise<void> => {
+  await page.evaluate((next) => {
+    globalThis.location.hash = next;
+  }, target);
+};
+
+test.describe('G. The shell', () => {
+  test('keyboard focus draws a ring on links, buttons and the search', async ({ afterplay }) => {
+    const { window } = afterplay;
+    await goTo(window, '/games');
+    await window.mouse.move(2, 2);
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    for (const name of [
+      'Afterplay',
+      'Library',
+      'Search games, screens and actions',
+      'Add game',
+      'Settings',
+    ]) {
+      const ring = await tabTo(window, name);
+      expect(ring, name).toEqual({ name, style: 'solid', width: '2px' });
+    }
+    // Con el ratón no hay aro: es solo para el teclado.
+    await window.getByRole('link', { name: 'Library' }).click();
+    expect((await focused(window))?.style).toBe('none');
+  });
+
+  test('an unknown route keeps the top bar and a way back', async ({ afterplay }) => {
+    const { window } = afterplay;
+    const routerErrors: string[] = [];
+    window.on('console', (message) => {
+      if (message.text().includes('React Router default ErrorBoundary')) {
+        routerErrors.push(message.text());
+      }
+    });
+    await goToHash(window, '#/ruta-que-no-existe');
+    const notFound = window.getByTestId('route-not-found');
+    await expect(notFound).toBeVisible();
+    await expect(notFound).toContainText('This page doesn’t exist');
+    await expect(window.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await expect(window.getByText('Unexpected Application Error')).toHaveCount(0);
+
+    // Ctrl K sigue funcionando desde ahí.
+    const palette = await openPalette(window);
+    await window.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // Los botones de ui/button también llevan su aro con el teclado.
+    await notFound.getByRole('button', { name: 'Go to Home' }).focus();
+    const ring = await tabTo(window, 'Open Library', 5);
+    expect(ring).toEqual({ name: 'Open Library', style: 'solid', width: '2px' });
+
+    await notFound.getByRole('button', { name: 'Go to Home' }).click();
+    await expect.poll(() => hash(window)).toBe('#/home');
+    expect(routerErrors).toEqual([]);
+  });
+
+  test('Ctrl K: symbols list nothing, Add game stays, and never over a confirmation', async ({
+    afterplay,
+  }) => {
+    const { app, window, sandbox } = afterplay;
+    await offlineCatalog(app);
+
+    // Solo signos: ni la biblioteca entera ni la fila de preguntar.
+    let palette = await openPalette(window);
+    let input = palette.getByRole('combobox');
+    await input.fill('!!!');
+    await expect(palette.getByText('Nothing matches “!!!”.')).toBeVisible();
+    await expect(palette.getByRole('group', { name: 'Games' })).toHaveCount(0);
+    await expect(palette.getByRole('option')).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // Con «Ask your library» disponible, lo que no casa con nada tuyo sigue
+    // ofreciendo «Add game» con lo escrito.
+    await simulateAskLibrary(app, { result: { ok: false, error: 'network' } });
+    palette = await openPalette(window);
+    input = palette.getByRole('combobox');
+    await input.fill('!!!');
+    await expect(palette.getByText('Nothing matches “!!!”.')).toBeVisible();
+    await expect(palette.getByRole('option', { name: /Ask your library/ })).toHaveCount(0);
+    await input.fill('zzzzqx');
+    await expect(palette.getByRole('option', { name: /Ask your library/ })).toBeVisible();
+    const add = palette.getByTestId('palette-add-game');
+    await expect(add).toBeVisible();
+    await expect(add).toContainText('nothing of yours matches “zzzzqx”');
+    await add.click();
+    await expect(palette).toHaveCount(0);
+    await expect(
+      window.getByRole('dialog').getByPlaceholder('Search a game by its title…'),
+    ).toHaveValue('zzzzqx');
+    await window.keyboard.press('Escape');
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+
+    // Encima de «Delete game», Ctrl K no hace nada.
+    await goTo(window, `/games/${gameIdOf(sandbox, '112 Operator')}` as Route);
+    await window.getByRole('button', { name: 'Delete game' }).click();
+    const confirm = window.getByRole('alertdialog');
+    await expect(confirm).toBeVisible();
+    await window.keyboard.press('Control+k');
+    await window.waitForTimeout(300);
+    await expect(
+      window.getByRole('dialog', { name: 'Search games, screens and actions' }),
+    ).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+  });
+
+  test('ambient mode: never over a confirmation, and the waking key does nothing else', async () => {
+    const { app, window, sandbox } = await launchAfterplay();
+    try {
+      await giveCovers(app, window, sandbox, ['Terraria', 'Alan Wake', '112 Operator']);
+      // Tres segundos de espera en vez de tres minutos.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('settings:getAmbientIdleMinutes');
+        ipcMain.handle('settings:getAmbientIdleMinutes', () => 0.05);
+      });
+      await window.reload();
+      await window.waitForLoadState('domcontentloaded');
+      const ambient = window.locator('[data-afterplay-ambient]');
+
+      // Con «Delete game» abierto no entra (ARM-H10).
+      await goTo(window, `/games/${gameIdOf(sandbox, '112 Operator')}` as Route);
+      await window.getByRole('button', { name: 'Delete game' }).click();
+      const confirm = window.getByRole('alertdialog');
+      await expect(confirm).toBeVisible();
+      await window.waitForTimeout(6_000);
+      await expect(ambient).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(confirm).toHaveCount(0);
+
+      // Con el foco en «Add game», el Intro que lo despierta no abre el alta (ARM-H9).
+      await goTo(window, '/home');
+      await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await tabTo(window, 'Add game');
+      await ambient.waitFor({ timeout: 20_000 });
+      await window.keyboard.press('Enter');
+      await expect(ambient).toHaveCount(0);
+      await window.waitForTimeout(800);
+      await expect(window.getByRole('dialog')).toHaveCount(0);
+      // Y la siguiente pulsación ya actúa.
+      await window.keyboard.press('Enter');
+      await expect(window.getByRole('dialog')).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('with three games running, the third is reached and stopped', async ({ afterplay }) => {
+    const { window, sandbox } = afterplay;
+    for (const title of ['Terraria', 'Alan Wake', '112 Operator']) {
+      await window.evaluate(
+        (id) => globalThis.api.sessions.startForGame(id as never),
+        gameIdOf(sandbox, title),
+      );
+      await window.waitForTimeout(1_100);
+    }
+    const bar = window.getByTestId('now-playing');
+    await expect(bar).toBeVisible();
+    const more = bar.getByRole('button', { name: '+1 more' });
+    await expect(more).toBeVisible();
+    await more.click();
+    const extra = window.getByTestId('now-playing-more');
+    await expect(extra).toContainText('Terraria');
+    await expect(extra.getByRole('button', { name: 'Open game' })).toBeVisible();
+    await extra.getByRole('button', { name: 'Stop Terraria' }).click();
+    await expect(bar.getByRole('button', { name: /more/ })).toHaveCount(0);
+    await expect(bar).not.toContainText('Terraria');
   });
 });

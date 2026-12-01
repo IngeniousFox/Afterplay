@@ -776,7 +776,7 @@ test.describe('los pronósticos contra lo jugado', () => {
     await expect(lantern).toHaveCount(1);
     await expect(window.locator('[data-calls-line]')).toHaveText('Its calls: 1 went out');
     await lantern.hover();
-    await expect(window.getByText('Went out. You dropped it after 2 h.')).toBeVisible();
+    await expect(window.getByText('Went out. You dropped it after 2h.')).toBeVisible();
     await window.mouse.move(2, 2);
 
     // La primera caja del corro, con su farolillo apagado colgado: cogerla la

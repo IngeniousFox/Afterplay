@@ -68,7 +68,7 @@ export const Dropdown = <T extends string>({
           onChange(option);
           close();
         }}
-        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-2.75 py-2.25 text-left text-[13.5px] transition-colors duration-100 hover:bg-bone/[0.07] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor ${
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-2.75 py-2.25 text-left text-[13.5px] transition-colors duration-100 hover:bg-bone/[0.07] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor ${
           isSelected ? 'text-primary' : 'text-foreground'
         }`}
         style={isSelected ? { background: 'rgba(255,179,71,.08)' } : undefined}

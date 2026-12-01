@@ -115,7 +115,7 @@ export const JourneyIndex = ({
                     onClick={() => onYear(year)}
                     className={cn(
                       'relative pl-1.5 text-left font-display text-[16px] leading-tight font-bold tabular-nums transition-colors duration-150',
-                      'outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor',
+                      'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
                       active ? 'text-bone' : 'text-dust hover:text-bone',
                     )}
                   >
@@ -152,7 +152,7 @@ export const JourneyIndex = ({
                         onBlur={hover.clear}
                         className={cn(
                           'h-3.5 rounded-[2px] transition-[outline-color,scale,opacity] duration-150 motion-reduce:transition-none',
-                          'outline-1 outline-offset-1 outline-transparent focus-visible:outline-2 focus-visible:outline-phosphor',
+                          'outline-1 outline-offset-1 outline-transparent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
                           isHovered
                             ? 'scale-125 bg-phosphor shadow-glow-bar'
                             : HEAT_CLASS[entry.heat],

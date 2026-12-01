@@ -80,7 +80,7 @@ export const RewriteButton = ({
       }}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1 text-small font-semibold text-bone',
-        'transition-colors duration-150 hover:border-phosphor hover:text-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor',
+        'transition-colors duration-150 hover:border-phosphor hover:text-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
         className,
       )}
     >
@@ -223,7 +223,7 @@ export const MonthRecap = ({
               key={vignette.gameId}
               type="button"
               onClick={() => onOpenGame(vignette.gameId)}
-              className="flex items-start gap-3 rounded-sm p-1.5 text-left transition-colors duration-150 hover:bg-raised outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor"
+              className="flex items-start gap-3 rounded-sm p-1.5 text-left transition-colors duration-150 hover:bg-raised outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
             >
               <VignetteCover art={art.get(vignette.gameId)} />
               <span className="min-w-0">
@@ -319,7 +319,7 @@ export const YearCover = ({
                       <button
                         type="button"
                         onClick={() => onOpenGame(award.gameId as string)}
-                        className="text-left font-semibold hover:text-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor"
+                        className="text-left font-semibold hover:text-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
                       >
                         {award.subject}
                       </button>

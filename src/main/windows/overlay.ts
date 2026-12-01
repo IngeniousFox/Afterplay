@@ -7,6 +7,7 @@ import { startGuideWatcher, stopGuideWatcher } from '../gamepad';
 import { emit, handle, on } from '../ipc/contractHandlers';
 import type { Contract } from '../../shared/ipc/contract';
 import type { EventArgs, EventChannelOf } from '../../shared/ipc/define';
+import { describeError } from '../lib/safeLog';
 
 // Overlay in-game (OVERLAY.md) — la capa que se abre SOBRE el juego con la
 // sesión en vivo, sus logros y la nota rápida.
@@ -341,7 +342,10 @@ function hideOverlay(): void {
 
 const toggleOverlay = (): void => {
   if (overlayVisible) hideOverlay();
-  else void showOverlay().catch((error) => console.warn('[overlay] no se pudo mostrar:', error));
+  else
+    void showOverlay().catch((error) =>
+      console.warn('[overlay] no se pudo mostrar:', describeError(error)),
+    );
 };
 
 const syncShortcut = (): void => {
@@ -371,7 +375,7 @@ const syncShortcut = (): void => {
   try {
     ok = globalShortcut.register(wanted, toggleOverlay);
   } catch (error) {
-    console.warn(`[overlay] accelerator inválido "${wanted}":`, error);
+    console.warn(`[overlay] accelerator inválido "${wanted}":`, describeError(error));
   }
   if (ok) {
     registeredShortcut = wanted;
@@ -420,7 +424,7 @@ const setGameLive = (live: boolean): void => {
     // que la primera invocación la creará como antes.
     if (getConfigValue('overlayEnabled')) {
       void ensureWindow().catch((error) =>
-        console.warn('[overlay] no pude precalentar la ventana:', error),
+        console.warn('[overlay] no pude precalentar la ventana:', describeError(error)),
       );
     }
   } else {

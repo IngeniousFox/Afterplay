@@ -5,6 +5,7 @@ import { notifySavesActivity } from './notify';
 import { backupGameToCloud } from './orchestrator';
 import { isR2Configured } from './r2';
 import type { GameId } from '../../shared/entityIds';
+import { describeError, safeErrorMessage } from '../lib/safeLog';
 
 // El único disparador automático de toda la función: cerrar una sesión
 // (PARTIDAS-GUARDADAS.md §10.2). Y solo hace BACKUP — restaurar no se
@@ -124,7 +125,7 @@ const runBackup = async (gameId: GameId): Promise<void> => {
   } catch (error) {
     // Un fallo de backup no interrumpe nada: la partida sigue en el disco
     // del usuario y el próximo cierre de sesión reintenta.
-    console.warn(`[saves] backup automatico fallido (juego ${gameId}):`, error);
-    notifySavesActivity({ gameId, phase: 'failed', message: String(error) });
+    console.warn(`[saves] backup automatico fallido (juego ${gameId}):`, describeError(error));
+    notifySavesActivity({ gameId, phase: 'failed', message: safeErrorMessage(error) });
   }
 };

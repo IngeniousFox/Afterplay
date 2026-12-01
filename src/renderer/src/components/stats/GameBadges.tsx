@@ -232,7 +232,7 @@ export const GameBadges = ({
               'afterplay-game-badge group/badge',
               'relative grid min-h-15 min-w-0 grid-cols-[34px_minmax(0,_1fr)] items-center gap-2.25 overflow-visible',
               'rounded-md p-2.25',
-              '[--badge-color:var(--primary)] border border-line outline-hidden bg-bone/[0.02]',
+              '[--badge-color:var(--primary)] border border-line outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor bg-bone/[0.02]',
               '[&.is-earned:not(:where(:hover,:focus-visible))]:border-[color-mix(in_srgb,var(--badge-color)_22%,rgba(233,228,216,0.045))]',
               '[&.is-earned:not(:where(:hover,:focus-visible))]:[background:linear-gradient(135deg,color-mix(in_srgb,var(--badge-color)_7%,transparent),rgba(233,228,216,0.017))]',
               '[&.is-locked:not(:where(:hover,:focus-visible))]:opacity-[0.44]',

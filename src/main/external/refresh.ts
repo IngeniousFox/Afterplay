@@ -24,6 +24,7 @@ import { notifyExternalActivity } from './notify';
 import { findSteamAppIdFixes } from './steamAppIdFix';
 import { mergeSteamPatch, type SteamGamePatch } from './steamData';
 import type { GameId } from '../../shared/entityIds';
+import { describeError, safeErrorMessage } from '../lib/safeLog';
 
 // Datos externos de la biblioteca (PLAN-TO-PLAY.md §5): UN solo mecanismo con
 // DOS puertas — el botón de la cabecera del Plan (solo los planeados, la
@@ -205,7 +206,7 @@ export const startExternalRefresh = async (scope: RefreshScope): Promise<number>
       total: 0,
       currentTitle: null,
       summary: null,
-      error: caught instanceof Error ? caught.message : String(caught),
+      error: safeErrorMessage(caught),
     });
     // Y se relanza: leer la lista es lo único que este invoke hace de verdad
     // antes de contestar, así que su fallo tiene que llegar al renderer
@@ -352,7 +353,10 @@ const runPass = async (scope: RefreshScope, initialGames: TargetGame[]): Promise
       } catch (caught) {
         hltbFailureStreak++;
         hltbByGameId.set(orphan.gameId, failed(caught));
-        console.warn(`[hltb] la repesca no pudo con "${orphan.title}" (sigo):`, caught);
+        console.warn(
+          `[hltb] la repesca no pudo con "${orphan.title}" (sigo):`,
+          describeError(caught),
+        );
         if (hltbFailureStreak >= HLTB_ORPHANS_ABORT_AFTER) {
           console.warn(
             `[hltb] ${HLTB_ORPHANS_ABORT_AFTER} fallos seguidos - HLTB parece caido, la repesca se rinde con ${orphans.length - index - 1} huerfanos sin mirar`,
@@ -390,7 +394,10 @@ const runPass = async (scope: RefreshScope, initialGames: TargetGame[]): Promise
 
     for (const gameId of applied.correctedGameIds) {
       await queueAchievementsRefreshForGame(gameId, { notify: false }).catch((error: unknown) => {
-        console.warn(`[steam] no se pudieron re-encolar los logros del juego ${gameId}:`, error);
+        console.warn(
+          `[steam] no se pudieron re-encolar los logros del juego ${gameId}:`,
+          describeError(error),
+        );
         return false;
       });
     }
@@ -410,8 +417,8 @@ const runPass = async (scope: RefreshScope, initialGames: TargetGame[]): Promise
       hltbFound,
     };
   } catch (caught) {
-    error = caught instanceof Error ? caught.message : String(caught);
-    console.error('[external] la pasada de datos externos fallo:', caught);
+    error = safeErrorMessage(caught);
+    console.error('[external] la pasada de datos externos fallo:', describeError(caught));
   } finally {
     running = false;
     notifyExternalActivity({

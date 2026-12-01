@@ -114,7 +114,7 @@ const Timeline = ({
                   aria-label={`${year.year}: ${year.name} in ${year.gameTitle}, ${percentLabel(year.globalPercent)} of players`}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-sm px-1 pt-0.5 pb-1 outline-hidden',
-                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor',
+                    'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor',
                     hoverTransitionHtml,
                     dimmed && hoverDim,
                   )}

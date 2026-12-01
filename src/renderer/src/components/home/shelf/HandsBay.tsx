@@ -141,7 +141,7 @@ const NoteForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
       <button
         type="submit"
         disabled={setNote.isPending}
-        className="h-[22px] rounded-[4px] border border-ink/45 bg-transparent px-2.25 text-[12.5px] leading-5 font-semibold text-ink outline-hidden focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-50"
+        className="h-[22px] rounded-[4px] border border-ink/45 bg-transparent px-2.25 text-[12.5px] leading-5 font-semibold text-ink outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink disabled:opacity-50"
       >
         Save
       </button>
@@ -292,7 +292,11 @@ export const HandsBay = ({
           <Ambient hand={hero} />
           <div
             data-hero
-            className="flex min-w-0 flex-[0_1_auto] items-end gap-[clamp(14px,1.8cqw,22px)]"
+            // Sin min-w-0: el bloque de delante no se encoge por debajo de su
+            // contenido. Con dieciséis juegos en las manos se encogía él en vez
+            // de la pila, y la tira de papel acababa encima de «Continue» y de
+            // «Turn the box over» (ARM-H17). Ahora cede la pila de la derecha.
+            className="flex flex-[0_1_auto] items-end gap-[clamp(14px,1.8cqw,22px)]"
           >
             <HandCase
               hand={hero}
@@ -312,7 +316,7 @@ export const HandsBay = ({
         </>
       )}
       {others.length > 0 && (
-        <div className="ml-auto flex min-w-0 flex-[0_1_auto] items-end">
+        <div className="ml-auto flex min-w-0 flex-[0_1_auto] items-end overflow-x-clip">
           {others.map((hand, index) => (
             <HandCase
               key={hand.id}
@@ -320,7 +324,7 @@ export const HandsBay = ({
               handlers={handlers}
               label={`${hand.title}, in your hands. Bring it to the front`}
               className={cn(
-                'w-[clamp(84px,10cqw,118px)] min-w-11 flex-[0_1_auto] origin-bottom',
+                'w-[clamp(84px,10cqw,118px)] min-w-8 flex-[0_1_auto] origin-bottom',
                 index % 2 === 0 ? '-rotate-3' : 'rotate-[2.5deg]',
                 index > 0 && '-ml-3.5',
               )}

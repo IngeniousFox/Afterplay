@@ -57,7 +57,7 @@ export const CheckboxRow = ({
       role="checkbox"
       aria-checked={checked}
       onClick={onToggle}
-      className="flex w-full cursor-pointer items-start gap-2.75 rounded-sm bg-bone/[0.02] px-3.25 py-2.75 text-left transition-[border-color,background-color] duration-150 hover:bg-bone/[0.035] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor"
+      className="flex w-full cursor-pointer items-start gap-2.75 rounded-sm bg-bone/[0.02] px-3.25 py-2.75 text-left transition-[border-color,background-color] duration-150 hover:bg-bone/[0.035] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor"
       style={{
         border: `1px solid ${rowBorderFollowsChecked && checked ? borderColorChecked : 'var(--border)'}`,
       }}

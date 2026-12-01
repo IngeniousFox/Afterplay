@@ -53,6 +53,46 @@ test.describe('Aviso de sesión › línea notable', () => {
     }
   });
 
+  test('escribiendo la nota el aviso no se va, y menos de un minuto no es «1m»', async () => {
+    const launched = await launchAfterplay({ games: thinLibrary() });
+    try {
+      const { app, window, sandbox } = launched;
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      await goTo(window, '/sessions');
+      await closeSession(app, {
+        gameId: gameIdOf(sandbox, 'Lonely Start'),
+        gameTitle: 'Lonely Start',
+        durationSec: 9,
+      });
+      const toast = window.locator('.afterplay-toast');
+      await expect(toast).toBeVisible();
+      // Nueve segundos se dicen como lo que son (ARM-H5), y el total sin «0h» (ARM-H4).
+      await expect(toast).toContainText('under');
+      await expect(toast).not.toContainText(/\b0h\b/);
+
+      // «Add note», el ratón fuera del aviso, y una letra de vez en cuando:
+      // pasados los 15 s del aviso sigue ahí con lo escrito (ARM-H7).
+      await toast.getByRole('button', { name: 'Add note' }).click();
+      await window.mouse.move(5, 5);
+      const field = toast.getByRole('textbox', { name: 'Session note' });
+      await expect(field).toBeFocused();
+      for (const letter of 'left at boss') {
+        await window.keyboard.type(letter);
+        await window.waitForTimeout(1_500);
+      }
+      await expect(toast).toBeVisible();
+      await expect(field).toHaveValue('left at boss');
+      await expect(toast).toHaveAttribute('data-held', 'true');
+
+      // Escape lo cierra: es la persona quien decide.
+      await window.keyboard.press('Escape');
+      await expect(toast).toHaveCount(0);
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
+  });
+
   test('sin muestra, no hay línea', async () => {
     const launched = await launchAfterplay({ games: thinLibrary() });
     try {

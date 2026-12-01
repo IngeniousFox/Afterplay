@@ -308,7 +308,7 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                       className={cn(
                         'afterplay-age-era grid grid-cols-[12px_minmax(0,1fr)_auto_44px] items-center gap-3 rounded-sm border-b border-line px-1.5 py-2 text-left last:border-b-0',
                         'transition-colors duration-150 outline-hidden hover:bg-raised',
-                        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+                        'focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
                         "data-[active='true']:bg-raised",
                       )}
                       data-active={isActive ? 'true' : 'false'}

@@ -14,6 +14,7 @@ import {
   CATALOG_LIMIT,
   catalogBeforeAsk,
   paletteTailOrder,
+  shouldOfferAddRow,
   shouldSearchCatalog,
   splitCatalog,
 } from '../paletteCatalog';
@@ -166,5 +167,31 @@ describe('activeIndexFor', () => {
   it('keeps the place when the chosen row goes away', () => {
     assert.equal(activeIndexFor(['a', 'c', 'd'], { key: 'b', index: 1 }), 1);
     assert.equal(activeIndexFor(['a'], { key: 'b', index: 3 }), 0);
+  });
+});
+
+describe('shouldOfferAddRow (ARM-H15: una puerta)', () => {
+  const base = {
+    text: 'zzzzqx',
+    asking: false,
+    matchedYours: false,
+    otherRows: 1,
+    hasMoreRow: false,
+  };
+
+  it('nada tuyo casa pero hay la fila de preguntar: se ofrece «Add game»', () => {
+    assert.equal(shouldOfferAddRow(base), true);
+  });
+
+  it('no con algo tuyo, sin texto, preguntando, o con «See all results» ya puesto', () => {
+    assert.equal(shouldOfferAddRow({ ...base, matchedYours: true }), false);
+    assert.equal(shouldOfferAddRow({ ...base, text: '  ' }), false);
+    assert.equal(shouldOfferAddRow({ ...base, asking: true }), false);
+    assert.equal(shouldOfferAddRow({ ...base, hasMoreRow: true }), false);
+    assert.equal(shouldOfferAddRow({ ...base, waiting: true }), false);
+  });
+
+  it('con la lista vacía no: ahí ya está el vacío de «Nothing matches» con su botón', () => {
+    assert.equal(shouldOfferAddRow({ ...base, otherRows: 0 }), false);
   });
 });

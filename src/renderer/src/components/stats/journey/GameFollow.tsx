@@ -23,7 +23,7 @@ export const GameFilterChip = ({
         type="button"
         aria-label={`Stop following ${title}`}
         onClick={onClear}
-        className="ml-1 inline-flex size-6 items-center justify-center rounded-sm text-dust transition-colors duration-150 hover:bg-raised hover:text-bone outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor"
+        className="ml-1 inline-flex size-6 items-center justify-center rounded-sm text-dust transition-colors duration-150 hover:bg-raised hover:text-bone outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
       >
         <X aria-hidden size={14} />
       </button>
@@ -49,7 +49,7 @@ export const SeeInJourneyLink = ({
       onClick={() => navigate(journeyGameHref(gameId))}
       className={cn(
         'inline-flex items-center gap-1.5 self-start text-small font-semibold text-dust transition-colors duration-150 hover:text-phosphor',
-        'outline-hidden focus-visible:outline-2 focus-visible:outline-phosphor',
+        'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
         className,
       )}
     >

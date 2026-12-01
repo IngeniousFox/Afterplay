@@ -8,6 +8,7 @@ import {
 } from '../db/v2/queries/external';
 import { getGameDetails, getIgdbIdsBySteamAppIds } from '../igdb/api';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // CUANDO IGDB POR FIN TIENE EL JUEGO — el cambio de fuente.
 //
@@ -81,7 +82,10 @@ export const adoptIgdbForGame = async (
     );
     return igdbId;
   } catch (error) {
-    console.warn(`[igdb] no se pudo comprobar si el juego ${gameId} ya esta en IGDB:`, error);
+    console.warn(
+      `[igdb] no se pudo comprobar si el juego ${gameId} ya esta en IGDB:`,
+      describeError(error),
+    );
     return null;
   }
 };
@@ -96,7 +100,10 @@ export const adoptIgdbForCandidates = async (candidates: AdoptionCandidate[]): P
   try {
     byAppId = await getIgdbIdsBySteamAppIds(candidates.map((game) => game.steamAppId));
   } catch (error) {
-    console.warn('[igdb] fallo comprobando los juegos que solo estaban en Steam:', error);
+    console.warn(
+      '[igdb] fallo comprobando los juegos que solo estaban en Steam:',
+      describeError(error),
+    );
     return 0;
   }
   let adopted = 0;
@@ -120,7 +127,7 @@ export const adoptIgdbForCandidates = async (candidates: AdoptionCandidate[]): P
     } catch (error) {
       console.warn(
         `[igdb] no se pudo adoptar el juego ${candidate.gameId} (sigo con los demas):`,
-        error,
+        describeError(error),
       );
     }
   }

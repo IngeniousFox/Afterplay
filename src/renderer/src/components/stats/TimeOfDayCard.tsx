@@ -331,7 +331,7 @@ export const TimeOfDayCard = ({ sessions }: TimeOfDayCardProps): React.JSX.Eleme
                     'afterplay-game-daypart',
                     'grid min-w-0 grid-cols-[30px_minmax(0,_1fr)] grid-rows-[auto_auto] items-center gap-2 rounded-md',
                     'p-2.25',
-                    '[--daypart-color:var(--primary)] border border-line outline-hidden bg-bone/[0.018]',
+                    '[--daypart-color:var(--primary)] border border-line outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor bg-bone/[0.018]',
                     '[&.is-active]:border-[color-mix(in_srgb,var(--daypart-color)_28%,rgba(233,228,216,0.04))]',
                     '[&.is-active]:bg-[color-mix(in_srgb,var(--daypart-color)_7%,rgba(233,228,216,0.015))]',
                     '[&:is(:hover,:focus-visible)]:border-[color-mix(in_srgb,var(--daypart-color)_28%,rgba(233,228,216,0.04))]',

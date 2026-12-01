@@ -122,3 +122,29 @@ export const activeIndexFor = (keys: readonly string[], selection: PaletteSelect
   if (found >= 0) return found;
   return Math.max(0, Math.min(selection.index, keys.length - 1));
 };
+
+/**
+ * Si la paleta añade la fila «Add game» con lo escrito (ARM-H15, «una puerta»).
+ * Cuando no queda NADA en la lista ya sale el vacío de «Nothing matches» con
+ * su botón; esto cubre el caso de en medio: nada tuyo casa, pero hay otras
+ * filas (preguntar a la biblioteca, lo del catálogo) y faltaba la de alta. No
+ * se repite si el catálogo ya ofrece «See all results», que abre lo mismo, ni
+ * sale mientras el catálogo aún busca: la fila de preguntar sigue siendo la
+ * única y la selección no se mueve a una fila que quizá sobre.
+ */
+export const shouldOfferAddRow = ({
+  text,
+  asking,
+  waiting = false,
+  matchedYours,
+  otherRows,
+  hasMoreRow,
+}: {
+  text: string;
+  asking: boolean;
+  waiting?: boolean;
+  matchedYours: boolean;
+  otherRows: number;
+  hasMoreRow: boolean;
+}): boolean =>
+  text.trim() !== '' && !asking && !waiting && !matchedYours && otherRows > 0 && !hasMoreRow;

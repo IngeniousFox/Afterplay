@@ -7,6 +7,7 @@ import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
 import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../shared/upcoming';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 import { TALK_SETTINGS_DEFAULTS, type TalkSettings } from '../../shared/companion';
+import { describeError } from '../lib/safeLog';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
 // diferencia de "iniciar con Windows", que vive en el registro vía
@@ -124,7 +125,10 @@ const readConfig = (): AppConfig => {
       // escaneo, posición de ventana y formato de hora sin enterarse de nada.
       // El writeFileAtomicSync de abajo ya casi lo impide, pero si aún pasa,
       // que al menos quede constancia en el log.
-      console.warn('[config] config.json ilegible, arranco con los valores por defecto:', error);
+      console.warn(
+        '[config] config.json ilegible, arranco con los valores por defecto:',
+        describeError(error),
+      );
       next = { ...DEFAULT_CONFIG };
     }
   } else {

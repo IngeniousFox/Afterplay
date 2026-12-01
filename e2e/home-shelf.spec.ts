@@ -1148,6 +1148,54 @@ test.describe('Home › the shelf', () => {
     });
   });
 
+  test('with many games in your hands, the slip never covers the front box buttons', async () => {
+    // Trece juegos más en Playing: la pila de la derecha se llena (ARM-H17).
+    const playing = Array.from({ length: 13 }, (_, index): SeedGame => ({
+      title: `Busy Hands ${index + 1}`,
+      hltb: { main: 10 },
+      playthroughs: [
+        {
+          events: [{ type: 'started', at: daysAgo(40 + index), precision: 'datetime' }],
+          sessions: [{ at: daysAgo(30 + index), hours: 1 }],
+        },
+      ],
+    }));
+    await withApp(async (launched) => {
+      const { window } = launched;
+      for (const [width, height] of [
+        [1000, 700],
+        [1280, 800],
+        [1600, 1000],
+      ] as const) {
+        await setSize(launched, width, height);
+        await window.waitForTimeout(300);
+        const turn = hero(window).getByRole('button', { name: 'Turn the box over', exact: true });
+        await expect(turn).toBeVisible();
+        // Lo que hay en el centro de cada botón de delante es el propio botón,
+        // y la tira de papel empieza donde acaba la columna del juego.
+        const layout = await window.evaluate(() => {
+          const buttons = [
+            ...document.querySelectorAll<HTMLButtonElement>('[data-hero] button'),
+          ].filter((button) => !button.hasAttribute('data-hero-case'));
+          const covered = buttons
+            .filter((button) => {
+              const box = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return hit !== button && !button.contains(hit);
+            })
+            .map((button) => button.textContent);
+          const heroBox = document.querySelector('[data-hero]')?.getBoundingClientRect();
+          const slipBox = document.querySelector('[data-slip]')?.getBoundingClientRect();
+          return {
+            covered,
+            overlap: heroBox && slipBox ? Math.max(0, heroBox.right - slipBox.left) : -1,
+          };
+        });
+        expect(layout, `${width} × ${height}`).toEqual({ covered: [], overlap: 0 });
+      }
+    }, playing);
+  });
+
   test('a note persists, no pixel type, no horizontal scroll, and stillness under reduced motion', async () => {
     await withApp(async (launched) => {
       const { window } = launched;

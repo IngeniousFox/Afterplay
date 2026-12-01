@@ -5,6 +5,7 @@ import { enqueueAchievementToasts } from '../steam/notifications/overlay';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { storeUnlocks } from '../steam/syncAchievements';
 import { getRaRecentUnlocks, hasRaCredentials } from './api';
+import { describeError } from '../lib/safeLog';
 
 // El sondeo en vivo de RetroAchievements (RETROACHIEVEMENTS.md §7).
 //
@@ -94,7 +95,7 @@ const tick = async (isEmulatorRunning: () => boolean): Promise<void> => {
   } catch (error) {
     // Un tick fallido no tumba el sondeo: el siguiente reintenta, y la
     // ventana de LOOKBACK recoge lo que este se perdió.
-    console.warn('[ra] fallo en el sondeo en vivo:', error);
+    console.warn('[ra] fallo en el sondeo en vivo:', describeError(error));
   } finally {
     polling = false;
   }

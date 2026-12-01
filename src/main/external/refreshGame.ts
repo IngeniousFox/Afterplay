@@ -17,6 +17,7 @@ import { adoptIgdbForGame } from './adoptIgdb';
 import { findSteamAppIdFix } from './steamAppIdFix';
 import { getSteamGameData } from './steamData';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // "Actualízalo TODO" de UN juego — el botón de su ficha.
 //
@@ -79,7 +80,10 @@ export const refreshGameEverything = async (
     game.igdbId === null
       ? null
       : await getGameDetails(game.igdbId).catch((error) => {
-          console.warn('[refresh] IGDB no contesto para este juego (sigo con el resto):', error);
+          console.warn(
+            '[refresh] IGDB no contesto para este juego (sigo con el resto):',
+            describeError(error),
+          );
           return undefined;
         });
   const igdb: GameFullRefreshResult['igdb'] =
@@ -88,7 +92,10 @@ export const refreshGameEverything = async (
   const [times, resolvedAppId, appIdFix] = await Promise.all([
     getHltbTimes(detail?.title ?? game.title, detail?.releaseYear ?? game.releaseYear).catch(
       (error: unknown) => {
-        console.warn('[refresh] HowLongToBeat no contesto (sigo sin sus tiempos):', error);
+        console.warn(
+          '[refresh] HowLongToBeat no contesto (sigo sin sus tiempos):',
+          describeError(error),
+        );
         return failed(error);
       },
     ),
@@ -99,7 +106,7 @@ export const refreshGameEverything = async (
           detail.parentIgdbId,
           detail.directSteamAppId,
         ).catch((error) => {
-          console.warn('[refresh] no se pudo resolver el appid de Steam:', error);
+          console.warn('[refresh] no se pudo resolver el appid de Steam:', describeError(error));
           return undefined;
         }),
     manualAppId || game.steamAppId === null || !detail
@@ -168,7 +175,7 @@ export const refreshGameEverything = async (
     notify: false,
     forceRaRematch: true,
   }).catch((error) => {
-    console.warn('[refresh] fallo refrescando los logros:', error);
+    console.warn('[refresh] fallo refrescando los logros:', describeError(error));
     return undefined;
   });
 

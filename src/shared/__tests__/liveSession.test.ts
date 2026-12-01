@@ -69,17 +69,17 @@ describe('lastSignalAt', () => {
 
 describe('formatSignalAge', () => {
   it('minutos, horas con minutos y días con horas', () => {
-    assert.equal(formatSignalAge(4 * MIN), '4 min');
-    assert.equal(formatSignalAge(59 * MIN), '59 min');
-    assert.equal(formatSignalAge(60 * MIN), '1 h');
-    assert.equal(formatSignalAge(125 * MIN), '2 h 5 min');
-    assert.equal(formatSignalAge(24 * 60 * MIN), '1 d');
-    assert.equal(formatSignalAge((24 * 60 + 3 * 60) * MIN), '1 d 3 h');
+    assert.equal(formatSignalAge(4 * MIN), '4m');
+    assert.equal(formatSignalAge(59 * MIN), '59m');
+    assert.equal(formatSignalAge(60 * MIN), '1h');
+    assert.equal(formatSignalAge(125 * MIN), '2h 5m');
+    assert.equal(formatSignalAge(24 * 60 * MIN), '1d');
+    assert.equal(formatSignalAge((24 * 60 + 3 * 60) * MIN), '1d 3h');
   });
 
   it('nunca dice 0 min', () => {
-    assert.equal(formatSignalAge(0), '1 min');
-    assert.equal(formatSignalAge(20_000), '1 min');
+    assert.equal(formatSignalAge(0), '1m');
+    assert.equal(formatSignalAge(20_000), '1m');
   });
 });
 

@@ -78,7 +78,7 @@ const MoreButton = ({
   <button
     type="button"
     onClick={onClick}
-    className="mt-4.5 rounded-xs text-body font-semibold text-tube outline-hidden hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+    className="mt-4.5 rounded-xs text-body font-semibold text-tube outline-hidden hover:text-tube-hi hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
   >
     {children}
   </button>
@@ -118,7 +118,7 @@ export const TheseWeeks = ({
           type="button"
           onClick={onToday}
           data-upcoming-today
-          className="pointer-events-auto rounded-full border border-phosphor bg-cabinet px-3.5 py-1.5 text-small font-semibold text-phosphor shadow-lift outline-hidden transition-colors hover:bg-phosphor hover:text-cabinet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+          className="pointer-events-auto rounded-full border border-phosphor bg-cabinet px-3.5 py-1.5 text-small font-semibold text-phosphor shadow-lift outline-hidden transition-colors hover:bg-phosphor hover:text-cabinet focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
         >
           Back to today
         </button>

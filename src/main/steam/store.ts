@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { z } from 'zod';
 import type { ReleaseDatePrecision } from '../igdb/types';
+import { describeError } from '../lib/safeLog';
 
 // La ficha de un juego SEGÚN STEAM — para los juegos que existen en Steam y
 // que IGDB todavía no tiene.
@@ -184,7 +185,10 @@ export const getSteamStoreDetails = async (appId: number): Promise<SteamStoreDet
     // Aquí dentro ya solo queda LEER lo que Steam contestó: si no se puede
     // leer, no hay ficha. Solo ASCII, misma convención que el resto de logs
     // del main.
-    console.warn(`[steam] respuesta ilegible de la tienda para el appid ${appId}:`, error);
+    console.warn(
+      `[steam] respuesta ilegible de la tienda para el appid ${appId}:`,
+      describeError(error),
+    );
     return null;
   }
 };
@@ -224,14 +228,14 @@ export const searchSteamStore = async (query: string): Promise<SteamSearchResult
     });
     data = response.data;
   } catch (error) {
-    console.warn('[steam] la tienda no contesta a la busqueda:', error);
+    console.warn('[steam] la tienda no contesta a la busqueda:', describeError(error));
     throw new SteamStoreUnreachableError();
   }
   const parsed = searchSchema.safeParse(data);
   if (!parsed.success) {
     // Contestó algo que no es una búsqueda (una página de error, un cambio de
     // formato): para quien busca es lo mismo que no contestar.
-    console.warn('[steam] respuesta ilegible de la busqueda:', parsed.error);
+    console.warn('[steam] respuesta ilegible de la busqueda:', describeError(parsed.error));
     throw new SteamStoreUnreachableError();
   }
   return (parsed.data.items ?? []).map((item) => ({

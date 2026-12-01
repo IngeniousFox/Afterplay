@@ -1,4 +1,5 @@
 import type { FinishOdds, ShelfPace } from '../../../../../shared/domain/home/shelf';
+import { formatHours } from '../../../lib/format';
 
 // LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
 // maqueta se puedan probar: horas en «1h 33m», cuánto tarda algo en tus
@@ -47,13 +48,8 @@ export const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** «1h 33m», «40m», «12h». Nunca menos de un minuto. */
-export const hm = (hours: number): string => {
-  const minutes = Math.max(1, Math.round(hours * 60));
-  if (minutes < 60) return `${minutes}m`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)}h${rest ? ` ${String(rest).padStart(2, '0')}m` : ''}`;
-};
+/** «1h 33m», «40m», «12h»: la duración de la casa (shared/format). */
+export const hm = (hours: number): string => formatHours(hours);
 
 /** «an hour», «68 hours». */
 export const hoursWord = (hours: number): string =>

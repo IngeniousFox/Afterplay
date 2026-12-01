@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { appCtx } from '../../db/v2/appDb';
 import { getGoldbergCatalogItems } from '../../db/v2/queries/achievements';
 import type { GameId } from '../../../shared/entityIds';
+import { describeError } from '../../lib/safeLog';
 
 // Escribir el achievements.json que a Goldberg/GSE le falta (LOGROS.md §7.2).
 //
@@ -151,7 +152,7 @@ export const ensureGoldbergCatalog = async (
     } catch (error) {
       // Carpeta protegida o disco de solo lectura: no es motivo para fallar
       // la sync — simplemente ese emulador seguira sin registrar.
-      console.warn(`[steam] no se pudo escribir el catalogo en ${dir}:`, error);
+      console.warn(`[steam] no se pudo escribir el catalogo en ${dir}:`, describeError(error));
     }
   }
   return written;

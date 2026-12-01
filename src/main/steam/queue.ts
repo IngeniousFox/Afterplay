@@ -3,6 +3,7 @@ import { syncGameAchievements } from './syncAchievements';
 import { hasSteamKey } from './api';
 import { notifyAchievementsActivity } from './notify';
 import type { GameId } from '../../shared/entityIds';
+import { describeError } from '../lib/safeLog';
 
 // La ÚNICA puerta por la que se sincronizan logros — la misma cola serial con
 // reserva que curiosidades y recaps (lib/claimQueue, clavada por el test de
@@ -110,10 +111,13 @@ const queue = createClaimQueue<PendingAchievementsGame>({
     // si no, el reintento perdería el notify por segunda vez.
     failedGames.set(game.id, intents.get(game.id) ?? game);
     intents.delete(game.id);
-    console.error(`[steam] fallo sincronizando logros de "${game.title}":`, error);
+    console.error(`[steam] fallo sincronizando logros de "${game.title}":`, describeError(error));
   },
   onWorkerError: (error) => {
-    console.error('[steam] la cola de logros se detuvo por un error inesperado:', error);
+    console.error(
+      '[steam] la cola de logros se detuvo por un error inesperado:',
+      describeError(error),
+    );
   },
   // Respiro entre juegos. La pasada completa son 300 y pico juegos, cada uno
   // con varias transacciones de escritura, y el ciclo de sync con Turso corre

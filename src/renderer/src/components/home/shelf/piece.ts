@@ -57,7 +57,9 @@ export const howLong = (hours: number, shelf: Shelf, joiner = ': '): string => {
 export const lastEveningLine = (hand: ShelfHand): string => {
   if (hand.lastEvening) {
     const day = new Date(hand.lastEvening.day).toLocaleDateString('en-GB', { weekday: 'short' });
-    return `Last evening: ${day} ${shortDay(hand.lastEvening.day)}, ${hm(hand.lastEvening.seconds / 3600)}`;
+    // La duración no se parte en dos líneas («11h» / «4m»): espacio duro (ARM-H17).
+    const evening = hm(hand.lastEvening.seconds / 3600).replace(/ /g, '\u00a0');
+    return `Last evening: ${day} ${shortDay(hand.lastEvening.day)}, ${evening}`;
   }
   if (hand.hours <= 0 && (hand.heldDays ?? 0) <= 1) return 'Just off the pile. No evenings yet.';
   return hand.heldDays === null

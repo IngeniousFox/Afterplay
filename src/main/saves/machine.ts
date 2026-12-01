@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toSlashes } from './paths';
+import { describeError } from '../lib/safeLog';
 
 // Capa POR MÁQUINA de las partidas guardadas (PARTIDAS-GUARDADAS.md §7.2):
 // un fichero plano en userData que NO sincroniza nunca.
@@ -127,7 +128,10 @@ const write = (file: MachineSavesFile): void => {
     writeAtomic(getBackupPath(), content);
   } catch (error) {
     // La copia es una red, no una condición: sin ella el principal sigue bien.
-    console.warn('[saves] no se pudo escribir la copia de machine-saves.json:', error);
+    console.warn(
+      '[saves] no se pudo escribir la copia de machine-saves.json:',
+      describeError(error),
+    );
   }
 };
 
@@ -263,7 +267,7 @@ const keepAside = (path: string): void => {
   try {
     copyFileSync(path, `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   } catch (error) {
-    console.warn('[saves] no se pudo apartar el machine-saves.json dañado:', error);
+    console.warn('[saves] no se pudo apartar el machine-saves.json dañado:', describeError(error));
   }
 };
 

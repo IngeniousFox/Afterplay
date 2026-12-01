@@ -97,7 +97,7 @@ describe('aplicar la regla', () => {
     fx.wall.advance(5 * DAY);
     assert.equal(applyCallChecks(fx.ctx).resolved, 1);
     assert.equal(getCall(fx.ctx, made.call.id)?.resolution, 'wrong');
-    assert.equal(getCall(fx.ctx, made.call.id)?.resolutionText, 'You dropped it after 2 h.');
+    assert.equal(getCall(fx.ctx, made.call.id)?.resolutionText, 'You dropped it after 2h.');
 
     const changes: StoreChange[] = [];
     const off = fx.local.store.onChange((change) => changes.push(change));
@@ -188,7 +188,7 @@ describe('la pregunta después de un fallo', () => {
     const context = turnContext({ today: '2026-01-15', game: null, followUps: seen[0]?.followUps });
     assert.match(
       context,
-      /"Invented Kiln": you said "Your kind of game\." — You dropped it after 2 h\./,
+      /"Invented Kiln": you said "Your kind of game\." — You dropped it after 2h\./,
     );
     assert.match(context, /ask what you missed \(without spoilers\)/);
     assert.ok(getCall(fx.ctx, made.call.id)?.followedUpAt, 'marcado como hablado');

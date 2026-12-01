@@ -1,3 +1,4 @@
+import { describeError } from '../lib/safeLog';
 // El cierre ordenado de la app (AFTERPLAY-2.0.md §10.6). Vive aparte de
 // main/index.ts para poder probarlo con pasos de mentira: lo que importa es el
 // ORDEN y los TOPES, y ninguno de los dos se ve desde dentro de un
@@ -66,7 +67,7 @@ export async function runQuitSequence(
   steps: QuitSteps,
   options: QuitOptions = {},
 ): Promise<QuitOutcome> {
-  const warn = options.warn ?? ((message, error) => console.warn(message, error));
+  const warn = options.warn ?? ((message, error) => console.warn(message, describeError(error)));
   const saveBackupsMs = options.saveBackupsTimeoutMs ?? SAVE_BACKUPS_QUIT_MS;
 
   // Cada paso en su try/catch: un fallo se anota y no impide los siguientes.

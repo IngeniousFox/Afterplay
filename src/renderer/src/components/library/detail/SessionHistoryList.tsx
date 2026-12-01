@@ -596,6 +596,19 @@ export const SessionsTab = ({
     [allSessions, gameId],
   );
   const [openBlips, setOpenBlips] = useState<ReadonlySet<string>>(new Set());
+  // La sesión del aviso de cierre puede ser un arranque corto, plegado en
+  // «And ten starts of under two minutes»: sin desplegarlo no hay fila que
+  // destelle ni que se vea (ARM-H18). Se despliega su día, y se queda abierto.
+  const flashedBlipDay =
+    flashKey !== null &&
+    days
+      .find((day) => day.key === flashKey)
+      ?.lights.some((light) => light.id === flashSessionId && isBlip(light))
+      ? flashKey
+      : null;
+  if (flashedBlipDay !== null && !openBlips.has(flashedBlipDay)) {
+    setOpenBlips((previous) => new Set(previous).add(flashedBlipDay));
+  }
 
   const rowOf = (light: TowerLight, dayLabel: string, hit: boolean): React.JSX.Element => {
     const session = sessionsById.get(light.id) ?? null;

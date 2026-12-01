@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { getBackupDir, getConfigDir } from './run';
 import type { LudusaviConfig, LudusaviCustomGame, LudusaviRedirect } from './types';
+import { describeError } from '../lib/safeLog';
 
 // El config.yaml de ludusavi, siempre por READ-MODIFY-WRITE
 // (PARTIDAS-GUARDADAS.md §8.2).
@@ -26,7 +27,10 @@ export const readLudusaviConfig = (): LudusaviConfig => {
   try {
     return (parse(readFileSync(path, 'utf-8')) as LudusaviConfig | null) ?? {};
   } catch (error) {
-    console.warn('[saves] config.yaml de ludusavi ilegible, se parte de cero:', error);
+    console.warn(
+      '[saves] config.yaml de ludusavi ilegible, se parte de cero:',
+      describeError(error),
+    );
     return {};
   }
 };

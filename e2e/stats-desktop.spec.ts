@@ -294,7 +294,7 @@ test.describe('Stats de escritorio', () => {
         /^Measured sessions only, since /,
       );
       await expect(sessionLength.locator('.afterplay-session-insights > div')).toHaveCount(3);
-      await expect(sessionLength.getByText('0h 39m', { exact: true })).toBeVisible();
+      await expect(sessionLength.getByText('39m', { exact: true })).toBeVisible();
       await expect(sessionLength.getByText('77%', { exact: true })).toBeVisible();
       await expect(sessionLength.getByText('2h 30m', { exact: true })).toBeVisible();
 

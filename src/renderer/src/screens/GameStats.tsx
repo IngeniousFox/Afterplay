@@ -279,7 +279,7 @@ const GamePicker = ({
                 aria-current={game.id === currentId ? 'true' : undefined}
                 className={cn(
                   'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left',
-                  'hover:bg-raised-hover focus-visible:outline-2 focus-visible:outline-phosphor',
+                  'hover:bg-raised-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
                   game.id === currentId && 'bg-selected',
                 )}
               >
@@ -530,7 +530,7 @@ export const GameStats = ({
           <button
             type="button"
             onClick={onClearFilter}
-            className="rounded-sm font-semibold text-tube hover:text-tube-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor"
+            className="rounded-sm font-semibold text-tube hover:text-tube-hi focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-phosphor"
           >
             Overview
           </button>

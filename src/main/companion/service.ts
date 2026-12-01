@@ -57,6 +57,7 @@ import { dayKey } from './tools/shape';
 import { playerSnapshot } from './snapshot';
 import { TurnCancelled, TurnError, type CompanionEngine, type EngineEvent } from './engine/types';
 import type { TurnContext } from './engine/systemPrompt';
+import { describeError } from '../lib/safeLog';
 
 type TurnFollowUp = NonNullable<TurnContext['followUps']>[number];
 
@@ -318,7 +319,8 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
         error instanceof TurnError
           ? error
           : new TurnError('engine_failed', 'The talk failed unexpectedly.');
-      if (!(error instanceof TurnError)) console.warn('[companion] el turno falló:', error);
+      if (!(error instanceof TurnError))
+        console.warn('[companion] el turno falló:', describeError(error));
       saveAssistant(failure.partialText, [], [], 'failed');
       send({ type: 'error', reason: failure.reason, message: failure.message });
     }
@@ -482,7 +484,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       const done = runTurn(conversation, turnId, text, controller, attached)
         .catch((error: unknown) => {
           // Solo llega aquí un fallo de la base al guardar: el turno se da por perdido.
-          console.warn('[companion] no se pudo guardar el turno:', error);
+          console.warn('[companion] no se pudo guardar el turno:', describeError(error));
           options.emit({
             type: 'error',
             conversationId: conversation.id,

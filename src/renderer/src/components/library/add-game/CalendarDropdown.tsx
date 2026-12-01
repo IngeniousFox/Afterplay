@@ -95,7 +95,7 @@ export const CalendarDropdown = ({
                 aria-pressed={isSelected}
                 disabled={option.disabled}
                 onClick={() => !option.disabled && emitChange(option.value)}
-                className={`block w-full rounded-sm px-2.5 py-1.75 text-left text-[13px] text-foreground outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor ${
+                className={`block w-full rounded-sm px-2.5 py-1.75 text-left text-[13px] text-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor ${
                   option.disabled
                     ? 'pointer-events-none opacity-40'
                     : 'cursor-pointer hover:bg-bone/[0.06]'

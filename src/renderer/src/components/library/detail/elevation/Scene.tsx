@@ -469,7 +469,7 @@ export const Scene = ({
                         onClick={() => onPickBand(band)}
                         className={cn(
                           'absolute inset-x-0 z-[1] cursor-pointer border-t border-bone/25 outline-hidden transition-colors duration-150 motion-reduce:transition-none',
-                          'focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-phosphor',
+                          'focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor',
                           band.live && 'bg-phosphor/22',
                           isHot && 'bg-[rgb(255_210_122/0.2)] shadow-[inset_0_0_0_2px_#ffd27a]',
                         )}

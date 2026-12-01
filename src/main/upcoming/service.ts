@@ -11,6 +11,7 @@ import { isE2E } from '../lib/e2e';
 import { readUpcomingCache, writeUpcomingCache } from './cache';
 import { createUpcomingPass } from './pass';
 import type { UpcomingTransport } from './sources';
+import { describeError } from '../lib/safeLog';
 
 // UPCOMING (Plan > Upcoming): lo que contesta el main al renderer. El
 // calendario se arma en una pasada de fondo (IGDB + tienda de Steam, ver
@@ -55,7 +56,7 @@ const upcomingPass = createUpcomingPass({
   hasCredentials: () => Boolean(process.env.TWITCH_CLIENT_ID && process.env.TWITCH_CLIENT_SECRET),
   // Solo ASCII en consola, misma convención que el resto del main.
   log: (message, error) =>
-    error === undefined ? console.log(message) : console.warn(message, error),
+    error === undefined ? console.log(message) : console.warn(message, describeError(error)),
 });
 
 export const getUpcomingFeed = async (): Promise<UpcomingFeed> => upcomingPass.getFeed();

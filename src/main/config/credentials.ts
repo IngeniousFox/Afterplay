@@ -21,6 +21,7 @@ import type {
   CredentialsValues,
   StartupKeysImport,
 } from '../../shared/types';
+import { describeError } from '../lib/safeLog';
 
 // Credenciales de servicios externos (Twitch/IGDB, SteamGridDB, Turso),
 // guardadas en userData/credentials.json cifradas con safeStorage (DPAPI en
@@ -66,7 +67,7 @@ const decryptValue = (stored: string, encrypted: boolean): string | null => {
   } catch (error) {
     // Cifrado con otra cuenta de usuario/máquina (DPAPI es por usuario) o
     // fichero corrupto — se trata como "sin valor" y se re-teclea en Ajustes.
-    console.warn('[credentials] no se pudo descifrar un valor guardado:', error);
+    console.warn('[credentials] no se pudo descifrar un valor guardado:', describeError(error));
     return null;
   }
 };
@@ -437,7 +438,10 @@ const importDroppedKeysFile = (): void => {
     try {
       unlinkSync(path);
     } catch (error) {
-      console.warn('[credentials] no se pudo borrar el fichero de claves importado:', error);
+      console.warn(
+        '[credentials] no se pudo borrar el fichero de claves importado:',
+        describeError(error),
+      );
     }
   } catch (error) {
     // NO se retira: se deja donde está para poder corregirlo y volver a
@@ -491,12 +495,15 @@ const importLegacyEnv = (): void => {
         try {
           renameSync(userDataEnvPath, `${userDataEnvPath}.imported.bak`);
         } catch (error) {
-          console.warn('[credentials] no se pudo renombrar el .env importado:', error);
+          console.warn(
+            '[credentials] no se pudo renombrar el .env importado:',
+            describeError(error),
+          );
         }
       }
       return;
     } catch (error) {
-      console.warn(`[credentials] no se pudo importar ${envPath}:`, error);
+      console.warn(`[credentials] no se pudo importar ${envPath}:`, describeError(error));
     }
   }
 };

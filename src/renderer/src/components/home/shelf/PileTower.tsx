@@ -429,7 +429,7 @@ export const PileTower = ({
                 type="button"
                 data-label-for={slab.id}
                 onClick={(event) => handlers.onPiece(piece, event.currentTarget)}
-                className="group pointer-events-auto absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.2] font-medium text-bone outline-hidden [text-shadow:0_1px_6px_rgb(0_0_0/0.8)] focus-visible:outline-2 focus-visible:outline-phosphor"
+                className="group pointer-events-auto absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.2] font-medium text-bone outline-hidden [text-shadow:0_1px_6px_rgb(0_0_0/0.8)] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
                 style={{ top: layout.labels[slab.id] ?? 0 }}
               >
                 <b className="font-medium group-hover:text-phosphor group-focus-visible:text-phosphor">

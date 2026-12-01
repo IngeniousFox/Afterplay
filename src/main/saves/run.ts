@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getLudusaviPath, isLudusaviAvailable } from './binary';
+import { describeError } from '../lib/safeLog';
 
 // Invocación de ludusavi. Todo lo que hay aquí sale de las pruebas reales de
 // PARTIDAS-GUARDADAS.md §4.7 y §4.9 — son detalles que cuestan una tarde
@@ -171,7 +172,7 @@ const updateManifest = async (): Promise<void> => {
       ),
     );
   } catch (error) {
-    console.warn('[saves] no se pudo actualizar el manifest de ludusavi:', error);
+    console.warn('[saves] no se pudo actualizar el manifest de ludusavi:', describeError(error));
   }
 };
 

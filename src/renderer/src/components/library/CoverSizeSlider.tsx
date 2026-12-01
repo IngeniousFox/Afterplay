@@ -26,7 +26,7 @@ export const CoverSizeSlider = ({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
         onDoubleClick={() => onChange(LIBRARY_COVER_SIZE_DEFAULT)}
-        className="h-1.5 w-32 cursor-pointer appearance-none rounded-full bg-raised accent-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-phosphor [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-phosphor [&::-webkit-slider-thumb]:shadow-glow-bar [&::-webkit-slider-thumb]:transition-[scale] [&::-webkit-slider-thumb]:hover:scale-125"
+        className="h-1.5 w-32 cursor-pointer appearance-none rounded-full bg-raised accent-phosphor outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-phosphor [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-phosphor [&::-webkit-slider-thumb]:shadow-glow-bar [&::-webkit-slider-thumb]:transition-[scale] [&::-webkit-slider-thumb]:hover:scale-125"
       />
       <Image aria-hidden size={17} />
     </label>

@@ -99,7 +99,7 @@ export const Tabs = <K extends string>({
             onClick={() => onChange(item.key)}
             className={cn(
               'relative flex h-12 items-center gap-2 px-4.5 text-lead whitespace-nowrap transition-colors duration-150',
-              'outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+              'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
               'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:transition-colors after:duration-150',
               active
                 ? cn('font-semibold text-bone', !sliding && 'after:bg-phosphor')
