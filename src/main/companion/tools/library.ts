@@ -14,6 +14,7 @@ import {
   LIBRARY_STATUSES,
   clip,
   dayKey,
+  eveningKey,
   dayOrNull,
   round1,
   statusOf,
@@ -353,7 +354,7 @@ export const recentActivity = defineTool({
     );
     const evenings = new Map<string, Map<string, { title: string; seconds: number }>>();
     for (const session of sessions) {
-      const day = dayKey(session.startedAt);
+      const day = eveningKey(session.startedAt);
       const games = evenings.get(day) ?? new Map<string, { title: string; seconds: number }>();
       const entry = games.get(session.gameId) ?? { title: session.gameTitle, seconds: 0 };
       entry.seconds += session.durationSec ?? 0;

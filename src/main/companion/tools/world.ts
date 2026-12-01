@@ -18,6 +18,7 @@ import {
   type CatalogRelease,
 } from '../catalog';
 import { clip, dayKey, dayOrNull, round1, statusOf } from './shape';
+import { playDayStartOf } from '../../../shared/playDay';
 import { ToolFailure, defineTool } from './types';
 
 // LO QUE EL COMPAÑERO VE MÁS ALLÁ DE LA BIBLIOTECA (solo lectura): el
@@ -391,7 +392,15 @@ export const myNumbers = defineTool({
   handler: (ctx, input) => {
     const from = new Date(`${input.from}T00:00:00`);
     const to = new Date(new Date(`${input.to}T00:00:00`).getTime() + DAY_MS);
-    const summary = getSessionsSummary(ctx, { gameId: null, deviceId: null, from, to });
+    // Las sesiones van por días de juego (de 06:00 a 06:00, `shared/playDay`),
+    // la misma regla que Stats y Sessions; las fechas de calendario (finales,
+    // compras), por su medianoche.
+    const summary = getSessionsSummary(ctx, {
+      gameId: null,
+      deviceId: null,
+      from: playDayStartOf(from),
+      to: playDayStartOf(new Date(new Date(`${input.to}T12:00:00`).getTime() + DAY_MS)),
+    });
     const inPeriod = (date: Date): boolean =>
       date.getTime() >= from.getTime() && date.getTime() < to.getTime();
     const titles = new Map(

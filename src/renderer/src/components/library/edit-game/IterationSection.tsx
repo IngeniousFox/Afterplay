@@ -186,7 +186,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
                 fechará el evento nuevo al guardar (ver saveExistingIteration)
                 en vez de caer siempre en "hoy". */}
             {selectedIteration.endEvent || statusLeavesEndDate(status) ? (
-              <FormDatePicker name="finished" label="Finished / left" />
+              <FormDatePicker name="finished" label="Finished / left" game={game} />
             ) : (
               <ReadonlyDateField
                 label="Finished / left"
@@ -198,7 +198,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
         ) : (
           <div className="flex gap-2.5">
             <FormDatePicker name="started" label="Started" />
-            <FormDatePicker name="finished" label="Finished / left" />
+            <FormDatePicker name="finished" label="Finished / left" game={game} />
           </div>
         )}
         <FinishedProblem game={game} />
@@ -369,11 +369,14 @@ const FinishedProblem = ({ game }: { game: GameDetail }): React.JSX.Element | nu
   });
   const problem = finishedProblem(game, { status, started, finished, selectedIterationId });
   return problem === null ? null : (
-    <p role="alert" className="-mt-1 text-[12px] text-destructive">
+    <p id={FINISHED_PROBLEM_ID} role="alert" className="-mt-1 text-[12px] text-destructive">
       {problem}
     </p>
   );
 };
+
+/** El aviso de arriba, al que apunta el campo «Finished / left» cuando no vale. */
+const FINISHED_PROBLEM_ID = 'edit-game-finished-problem';
 
 const FormHoursPlayed = (): React.JSX.Element => {
   const { control, register } = useFormContext<EditGameFormValues>();
@@ -429,21 +432,33 @@ const FormCheckboxExtraContent = (): React.JSX.Element => {
 const FormDatePicker = ({
   name,
   label,
+  game,
 }: {
   name: 'started' | 'finished';
   label: string;
+  /** Con él, «Finished / left» se marca cuando `finishedProblem` no lo deja guardar. */
+  game?: GameDetail;
 }): React.JSX.Element => {
   const { control, setValue } = useFormContext<EditGameFormValues>();
   const value = useWatch({ control, name });
   // Si "Finished" todavía no tiene fecha, que abra navegado al mismo mes que
   // "Started" (sin seleccionar nada) en vez de al mes de hoy.
-  const started = useWatch({ control, name: 'started' });
+  const [started, status, finished, selectedIterationId] = useWatch({
+    control,
+    name: ['started', 'status', 'finished', 'selectedIterationId'],
+  });
+  const invalid =
+    name === 'finished' &&
+    game !== undefined &&
+    finishedProblem(game, { status, started, finished, selectedIterationId }) !== null;
   return (
     <DateWithPrecisionPicker
       label={label}
       value={value}
       onChange={(next) => setValue(name, next)}
       defaultMonth={name === 'finished' && started ? parseIsoDate(started.isoDate) : undefined}
+      invalid={invalid}
+      describedBy={FINISHED_PROBLEM_ID}
     />
   );
 };

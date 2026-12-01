@@ -232,7 +232,7 @@ describe('buildMonthFacts (J1)', () => {
     );
     assert.match(
       text,
-      /\[period\.hours\] Time this month: tracked play 9 hours across 2 sessions\. {2}\{figure: 9 h played\}/,
+      /\[period\.hours\] Time this month: tracked play 9h across 2 sessions\. {2}\{figure: 9h played\}/,
     );
   });
 });
@@ -256,7 +256,7 @@ describe('buildYearFacts y premios (J4)', () => {
   it('elige los premios en código', () => {
     const awards = new Map(computeYearAwards(2026, w).map((award) => [award.id, award]));
     assert.equal(awards.get('most_played')?.subject, 'Moss Kingdom');
-    assert.equal(awards.get('most_played')?.value, '30 h');
+    assert.equal(awards.get('most_played')?.value, '30h');
     assert.equal(awards.get('rarest_feat')?.value, '0.8%');
     assert.equal(awards.get('fastest_finish')?.subject, 'Hollow Pines');
     assert.equal(awards.get('fastest_finish')?.value, '9 days');

@@ -34,6 +34,8 @@ export const buttonSize = {
 export const primaryButtonClass = cn(
   buttonBase,
   'bg-phosphor text-ink hover:bg-phosphor-hi active:bg-phosphor-lo',
+  // Con foco, un filo oscuro por dentro: el aro ámbar no se funde con el botón.
+  'focus-visible:shadow-[inset_0_0_0_2px_var(--color-ink)]',
 );
 
 export const secondaryButtonClass = cn(

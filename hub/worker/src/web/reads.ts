@@ -47,7 +47,7 @@ import type {
   PlannedGameListItem,
   SessionWithGame as DesktopSession,
 } from '../../../../src/shared/types';
-import { yearOf } from '../../../../src/shared/yearOf';
+import { playYearIn } from '../../../../src/shared/playDay';
 import type { SyncErrorBody } from '../../../../src/shared/sync/protocol';
 import { ok, type Outcome } from '../outcome';
 import type { TenantService } from '../tenantService';
@@ -447,7 +447,8 @@ export const READS_ROUTES: readonly WebRoute[] = [
         return fail('invalid_request', 'tz no es una zona horaria conocida');
       }
       // El año cambia sin que cambie la secuencia: va en la clave.
-      const year = yearOf(new Date(service.hub.hubNow()), timeZone);
+      // El año de juego (de 06:00 a 06:00), el mismo que usa el resumen.
+      const year = playYearIn(new Date(service.hub.hubNow()), timeZone);
       return cachedRead<StatsSummary>(
         service,
         `stats:${timeZone ?? ''}:${year}`,

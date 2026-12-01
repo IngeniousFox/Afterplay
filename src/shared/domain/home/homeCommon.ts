@@ -9,6 +9,7 @@
 // Puro: sin React, sin IPC, con `now` inyectado y todo en hora LOCAL.
 
 import { DAY_MS, startOfDayMs } from '../../dateMath';
+import { playDayMsOf, playDaysBetween } from '../../playDay';
 
 export type Ms = number;
 
@@ -53,8 +54,17 @@ export const median = (values: readonly number[]): number => {
 export const calendarDays = (from: Ms, to: Ms): number =>
   Math.round((startOfDayMs(new Date(to)) - startOfDayMs(new Date(from))) / DAY_MS);
 
-/** La medianoche local del día de `at`. */
+/** La medianoche local del día de `at`. Para fechas de calendario (logros, finales). */
 export const localDay = (at: Ms): Ms => startOfDayMs(new Date(at));
+
+// El tiempo JUGADO va por el día de juego (de 06:00 a 06:00, `shared/playDay`):
+// una noche que pasa de medianoche es de la tarde en que empezó.
+
+/** La medianoche del día de juego de un instante de sesión. */
+export const playDay = (at: Ms): Ms => playDayMsOf(at);
+
+/** Días de juego de `from` a `to` (0 = el mismo día de juego). */
+export const playDays = (from: Ms, to: Ms): number => playDaysBetween(from, to);
 
 // ── El pie ──────────────────────────────────────────────────────────────────
 
@@ -67,7 +77,7 @@ export type HomeUnlock = {
 };
 
 export type HomeFooter = {
-  /** Días de calendario desde la última sesión medida (0 = hoy). */
+  /** Días de juego desde la última sesión medida (0 = hoy). */
   daysSinceLast: number | null;
   twoWeeks: { seconds: number; games: number } | null;
   run: { kind: 'current'; days: number } | { kind: 'last'; days: number; from: Ms; to: Ms } | null;
@@ -90,9 +100,12 @@ export const footerOf = (
     null,
   );
 
-  const today = startOfDayMs(new Date(now));
+  // «Hoy» y las dos semanas van por el día de juego: la ventana empieza a las
+  // 06:00 de hace trece días.
+  const today = playDay(now);
   const windowStart = new Date(today);
   windowStart.setDate(windowStart.getDate() - (TWO_WEEKS_DAYS - 1));
+  windowStart.setHours(6);
   let seconds = 0;
   const games = new Set<string>();
   for (const session of measured) {
@@ -104,7 +117,7 @@ export const footerOf = (
   }
 
   // Rachas: días con al menos una sesión medida (abierta incluida), como Stats.
-  const dayKeys = new Set(measured.map((session) => startOfDayMs(new Date(session.startedAt))));
+  const dayKeys = new Set(measured.map((session) => playDay(session.startedAt)));
   const days = [...dayKeys].sort((a, b) => a - b);
   const runs: { from: Ms; to: Ms; days: number }[] = [];
   for (const day of days) {
@@ -130,7 +143,7 @@ export const footerOf = (
   }
 
   return {
-    daysSinceLast: last === null ? null : calendarDays(last, now),
+    daysSinceLast: last === null ? null : playDays(last, now),
     twoWeeks: seconds > 0 ? { seconds, games: games.size } : null,
     run,
     achievement: unlocks[0] ?? null,

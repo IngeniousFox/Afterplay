@@ -80,9 +80,11 @@ describe('A2 typicalYear', () => {
     assert.match(describeTypicalYear(t), /^August is your month: \+\d+% activity/);
   });
 
-  it('con años de sesiones usa horas medidas y parte la sesión de fin de mes', () => {
+  it('con años de sesiones usa horas medidas y parte la sesión de fin de mes a las 06:00', () => {
+    // Del 1 de febrero a las 05:00 a las 07:00: la primera hora es aún la
+    // noche del 31 de enero (día de juego), la segunda ya es febrero.
     const sessions = [
-      session('a', 'g', at(2024, 1, 31, 23), 120),
+      session('a', 'g', at(2024, 2, 1, 5), 120),
       session('b', 'g', at(2025, 1, 10, 20), 60),
       session('c', 'g', at(2026, 1, 10, 20), 30),
     ];

@@ -1,4 +1,5 @@
-import { DAY_MS, startOfDayMs } from '../dateMath';
+import { DAY_MS } from '../dateMath';
+import { playWeekdayMonOf, sessionDayMsOf, sessionYearOf } from '../playDay';
 import { hasMeasuredDuration } from './sessionMeasure';
 import { longestStreak } from './streaks';
 
@@ -96,18 +97,53 @@ export type LibraryShape<G extends FactsGame> = {
   dropRate: number | null;
 };
 
-export const libraryShapeOf = <G extends FactsGame>(games: readonly G[]): LibraryShape<G> => {
+/**
+ * Lo que la historia dice de cada juego (STA-H12): terminado alguna vez,
+ * abandonado alguna vez. El estado ACTUAL lo olvida: un juego terminado y
+ * vuelto a empezar ya no está «completed», y uno soltado y retomado ya no está
+ * «dropped», pero los dos pasaron (y Stats › Status changes los cuenta).
+ */
+export type GameHistory = { finished: ReadonlySet<string>; dropped: ReadonlySet<string> };
+
+export const gameHistoryOf = (
+  games: readonly Pick<FactsGame, 'id' | 'currentState'>[],
+  stateEvents: readonly Pick<FactsStateEvent, 'gameId' | 'type'>[] = [],
+): GameHistory => {
+  const finished = new Set<string>();
+  const dropped = new Set<string>();
+  for (const game of games) {
+    if (game.currentState === 'completed') finished.add(game.id);
+    if (game.currentState === 'dropped') dropped.add(game.id);
+  }
+  for (const event of stateEvents) {
+    if (event.type === 'completed') finished.add(event.gameId);
+    if (event.type === 'dropped') dropped.add(event.gameId);
+  }
+  return { finished, dropped };
+};
+
+/**
+ * `finished` y `dropped` son los juegos terminados o abandonados ALGUNA VEZ
+ * (por su historia de estados, `gameHistoryOf`), no solo los que lo están hoy.
+ */
+export const libraryShapeOf = <G extends FactsGame>(
+  games: readonly G[],
+  stateEvents: readonly Pick<FactsStateEvent, 'gameId' | 'type'>[] = [],
+): LibraryShape<G> => {
+  const history = gameHistoryOf(games, stateEvents);
   const played = games.filter((game) => game.totalHours > 0);
-  const finished = games.filter((game) => game.currentState === 'completed');
-  const dropped = games.filter((game) => game.currentState === 'dropped');
+  const finished = games.filter((game) => history.finished.has(game.id));
+  const dropped = games.filter((game) => history.dropped.has(game.id));
   const enough = played.length >= FACT_MINIMUMS.rateGames;
+  const playedFinished = played.filter((game) => history.finished.has(game.id)).length;
+  const playedDropped = played.filter((game) => history.dropped.has(game.id)).length;
   return {
     played,
     finished,
     dropped,
     totalHours: played.reduce((sum, game) => sum + game.totalHours, 0),
-    finishRate: enough ? percentOf(finished.length, played.length) : null,
-    dropRate: enough ? percentOf(dropped.length, played.length) : null,
+    finishRate: enough ? percentOf(playedFinished, played.length) : null,
+    dropRate: enough ? percentOf(playedDropped, played.length) : null,
   };
 };
 
@@ -149,8 +185,11 @@ export type GenreRow = {
   dropped: number;
 };
 
-/** Una fila por género principal, en el orden en que aparecen. */
-export const genreRowsOf = (played: readonly FactsGame[]): Map<string, GenreRow> => {
+/** Una fila por género principal, en el orden en que aparecen. Terminados y abandonados, por su historia. */
+export const genreRowsOf = (
+  played: readonly FactsGame[],
+  history: GameHistory = gameHistoryOf(played),
+): Map<string, GenreRow> => {
   const genres = new Map<string, GenreRow>();
   for (const game of played) {
     const genre = game.genres?.[0];
@@ -158,8 +197,8 @@ export const genreRowsOf = (played: readonly FactsGame[]): Map<string, GenreRow>
     const row = genres.get(genre) ?? { name: genre, games: 0, hours: 0, finished: 0, dropped: 0 };
     row.games += 1;
     row.hours += game.totalHours;
-    if (game.currentState === 'completed') row.finished += 1;
-    if (game.currentState === 'dropped') row.dropped += 1;
+    if (history.finished.has(game.id)) row.finished += 1;
+    if (history.dropped.has(game.id)) row.dropped += 1;
     genres.set(genre, row);
   }
   return genres;
@@ -332,7 +371,8 @@ export const timeOfDayFactsOf = (sessions: readonly FactsSession[]): TimeOfDayFa
     const hours = (session.durationSec ?? 0) / 3600;
     const hour = session.startedAt.getHours();
     byHour[hour] += hours;
-    byWeekday[(session.startedAt.getDay() + 6) % 7] += hours;
+    // El día de la semana de juego: las 02:00 del sábado son la noche del viernes.
+    byWeekday[playWeekdayMonOf(session.startedAt)] += hours;
     if (hour < 5) afterMidnightCount += 1;
   }
   const sumOf = (values: number[]): number => values.reduce((sum, hours) => sum + hours, 0);
@@ -387,9 +427,7 @@ export type ActiveDayFacts = {
 /** Null con menos de `timedSessions` días con sesión medida. */
 export const activeDayFactsOf = (sessions: readonly FactsSession[]): ActiveDayFacts | null => {
   const dayKeys = new Set(
-    sessions
-      .filter((session) => !session.isManual)
-      .map((session) => startOfDayMs(session.startedAt)),
+    sessions.filter((session) => !session.isManual).map((session) => sessionDayMsOf(session)),
   );
   if (dayKeys.size < FACT_MINIMUMS.timedSessions) return null;
   const first = Math.min(...dayKeys);
@@ -424,7 +462,7 @@ export const releaseAgeFactsOf = (
     const release = releaseOf.get(session.gameId);
     const hours = (session.durationSec ?? 0) / 3600;
     if (release == null || hours <= 0) continue;
-    const age = session.startedAt.getFullYear() - release;
+    const age = sessionYearOf(session) - release;
     datedHours += hours;
     if (age <= 0) newHours += hours;
     if (age >= 10) retroHours += hours;

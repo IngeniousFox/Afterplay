@@ -4,7 +4,7 @@ import { getAllStateEvents } from '../db/v2/queries/playthroughs';
 import { readStatsSessionRows } from '../db/v2/queries/stats';
 import type { PlayerSnapshot } from './engine/systemPrompt';
 import { orderPlan } from './tools/library';
-import { dayKey, round1, statusOf } from './tools/shape';
+import { dayKey, eveningKey, round1, statusOf } from './tools/shape';
 
 // «CÓMO ESTÁS AHORA», para el primer turno de una charla: a qué juega (título,
 // horas, última vez), lo último terminado, cuántos juegos hay en el Plan y los
@@ -37,7 +37,7 @@ export function playerSnapshot(ctx: QueryContext): PlayerSnapshot {
       title: game.title,
       id: game.id,
       hours: round1(game.totalHours),
-      lastPlayed: dayKey(session.startedAt),
+      lastPlayed: eveningKey(session.startedAt),
     });
     if (playing.length >= PLAYING_MAX) break;
   }

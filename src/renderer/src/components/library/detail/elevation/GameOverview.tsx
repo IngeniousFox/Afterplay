@@ -1,4 +1,5 @@
 import { Gamepad2, Keyboard } from 'lucide-react';
+import { playDayOf } from '../../../../../../shared/playDay';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { controllerVerdictOf } from '../../../../../../shared/domain/insights/controllerShare';
@@ -163,10 +164,8 @@ export const GameOverview = ({
 
   const hasSessions = sessions.length > 0;
   const tower = useGameTower(game.id, sessions, achievements, now);
-  const today = useMemo(() => {
-    const at = new Date(now);
-    return new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  }, [now]);
+  // «Hoy» es el piso de ahora (de 06:00 a 06:00, `shared/playDay`), como las luces.
+  const today = useMemo(() => playDayOf(now), [now]);
   const light = useSettledGameLight(game.id, game.coverUrl);
   const floorOf = (day: NamedDay | null | undefined): DayKey | null =>
     floorOfNamedDay(day, tower.days);

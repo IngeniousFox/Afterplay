@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { isAddedAtArtifact, latestRealStateEvent } from '../playthroughState';
 import type { GameId, IterationId } from '../entityIds';
+import { playDayOf, sessionDayOf } from '../playDay';
 
 export type JourneySession = Pick<
   SessionWithGame,
@@ -100,16 +101,27 @@ const meaningfulEvents = (events: StateEventSummary[], game: GameListItem): Stat
 // porque estaba escrito dos veces y solo una de las dos cortaba los AÑOS: el
 // Journey de escritorio abría la línea temporal con un capítulo "2027" entero
 // que en el modo TV no existía. Quien pinta ordena y decide el resto.
-export const groupEntriesByYearMonth = <T extends { lastAt: Date }>(
+//
+// Una fecha con hora cae en su día de juego (de 06:00 a 06:00, `shared/playDay`):
+// una noche que pasa al día 1 se queda en el mes en que empezó; una fecha de
+// solo día, mes o año, por su calendario. «Ahora» es el día de juego de ahora.
+export const groupEntriesByYearMonth = <
+  T extends { lastAt: Date; lastPrecision?: EventDatePrecision | null },
+>(
   entries: T[],
   now: Date = new Date(),
 ): Map<number, Map<number, T[]>> => {
   const grouped = new Map<number, Map<number, T[]>>();
+  const today = playDayOf(now);
   for (const entry of entries) {
-    const year = entry.lastAt.getFullYear();
-    const month = entry.lastAt.getMonth();
-    if (year > now.getFullYear()) continue;
-    if (year === now.getFullYear() && month > now.getMonth()) continue;
+    const day = sessionDayOf({
+      startedAt: entry.lastAt,
+      datePrecision: entry.lastPrecision ?? 'day',
+    });
+    const year = day.getFullYear();
+    const month = day.getMonth();
+    if (year > today.getFullYear()) continue;
+    if (year === today.getFullYear() && month > today.getMonth()) continue;
     const months = grouped.get(year) ?? new Map<number, T[]>();
     const monthEntries = months.get(month) ?? [];
     monthEntries.push(entry);
@@ -323,7 +335,9 @@ export const buildEntries = (
       return bucket;
     };
 
-    for (const session of gameSessions) getMonthBucket(session.startedAt).sessions.push(session);
+    // Las sesiones, por su mes de juego; los eventos, por su fecha.
+    for (const session of gameSessions)
+      getMonthBucket(sessionDayOf(session)).sessions.push(session);
     for (const event of gameEvents) getMonthBucket(event.occurredAt).events.push(event);
 
     // Las horas a mano de un juego infinito no son de ningún mes (2026-11-25,
@@ -342,7 +356,7 @@ export const buildEntries = (
     // manual y sin log): se le abre un mes igualmente para que no desaparezca
     // del viaje teniendo horas de verdad.
     if (monthBuckets.size === 0 && game.totalHours > 0) {
-      getMonthBucket(game.lastPlayedAt ?? game.addedAt);
+      getMonthBucket(game.lastPlayedAt ? playDayOf(game.lastPlayedAt) : game.addedAt);
     }
 
     // El total del juego es el canónico (game.totalHours, el mismo que
@@ -446,10 +460,9 @@ export const trailSessions = <T extends JourneySession & { iterationId: Iteratio
   gameSessions: readonly T[],
 ): T[] =>
   gameSessions
-    .filter((session) =>
-      entry.month
-        ? session.startedAt.getFullYear() === entry.month.year &&
-          session.startedAt.getMonth() === entry.month.month
-        : session.iterationId === entry.iterationId,
-    )
+    .filter((session) => {
+      if (!entry.month) return session.iterationId === entry.iterationId;
+      const day = sessionDayOf(session);
+      return day.getFullYear() === entry.month.year && day.getMonth() === entry.month.month;
+    })
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { DAY_MS, monthKey } from '../../../../../../shared/dateMath';
+import { DAY_MS } from '../../../../../../shared/dateMath';
+import { sessionDayOf, sessionMonthKeyOf, sessionYearOf } from '../../../../../../shared/playDay';
 import {
   hoursByGameFromTrackedSeconds,
   hoursByGameInYear,
@@ -41,7 +42,8 @@ import { getAllSessions } from '../../sessions/read';
 import { getJourneyEntries, getSessionStats, getSessionsPage } from '..';
 
 // F-41: "ninguna pantalla pide todas las sesiones". Estas cifras las calculaba
-// el renderer recorriendo la lista entera de sesiones; ahora las calcula el
+// el renderer recorriendo la lista entera de sesiones (cada sesión en su día
+// de juego, de 06:00 a 06:00: `shared/playDay`); ahora las calcula el
 // main. Este test es la prueba de que los números NO han cambiado: siembra una
 // biblioteca con todo lo que desempata o excluye (sesiones manuales, abiertas,
 // de varios años, de la misma duración, de un juego sin jugar) y compara, valor
@@ -139,10 +141,7 @@ describe('F-41: los agregados del main dan las mismas cifras que el renderer sob
     assert.ok(sessions.length >= 18);
 
     // Años con alguna sesión.
-    assert.deepEqual(
-      stats.years,
-      sortedDesc(new Set(sessions.map((s) => s.startedAt.getFullYear()))),
-    );
+    assert.deepEqual(stats.years, sortedDesc(new Set(sessions.map((s) => sessionYearOf(s)))));
 
     // Horas por juego y año (cualquier sesión, más las manuales del año).
     const gameIds = games.map((game) => game.id);
@@ -188,15 +187,15 @@ describe('F-41: los agregados del main dan las mismas cifras que el renderer sob
     const measuredClosed = sessions.filter(hasMeasuredDuration);
     const byMonth = new Map<number, number>();
     for (const s of measuredClosed) {
-      const key = monthKey(s.startedAt);
+      const key = sessionMonthKeyOf(s);
       byMonth.set(key, (byMonth.get(key) ?? 0) + (s.durationSec ?? 0));
     }
     assert.deepEqual(secondsByMonthOf(stats), byMonth);
     for (const year of ['all', 2024, 2025, 2026] as const) {
       const weekday = Array.from({ length: 7 }, () => 0);
       for (const s of measuredClosed) {
-        if (year !== 'all' && s.startedAt.getFullYear() !== year) continue;
-        weekday[(s.startedAt.getDay() + 6) % 7] += s.durationSec ?? 0;
+        if (year !== 'all' && sessionYearOf(s) !== year) continue;
+        weekday[(sessionDayOf(s).getDay() + 6) % 7] += s.durationSec ?? 0;
       }
       assert.deepEqual(secondsByWeekdayOf(stats, year), weekday, `semana ${year}`);
     }
@@ -206,9 +205,7 @@ describe('F-41: los agregados del main dan las mismas cifras que el renderer sob
 
     // Récords: sesión más larga, día y mes más cargados.
     for (const year of ['all', 2024, 2025, 2026] as const) {
-      const scope = measuredClosed.filter(
-        (s) => year === 'all' || s.startedAt.getFullYear() === year,
-      );
+      const scope = measuredClosed.filter((s) => year === 'all' || sessionYearOf(s) === year);
       const old = sessionActivity(scope);
       const now = recordsFor(stats, year);
       assert.deepEqual(
@@ -230,7 +227,7 @@ describe('F-41: los agregados del main dan las mismas cifras que el renderer sob
       const durations: number[] = [];
       for (const s of sessions) {
         if (!hasMeasuredDuration(s)) continue;
-        if (year !== 'all' && s.startedAt.getFullYear() !== year) continue;
+        if (year !== 'all' && sessionYearOf(s) !== year) continue;
         const seconds = s.durationSec ?? 0;
         durations.push(seconds);
         counts[limits.findIndex((limit) => seconds < limit)] += 1;

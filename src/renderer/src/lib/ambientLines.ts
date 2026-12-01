@@ -1,6 +1,9 @@
+// Las sesiones se colocan en su día de juego (de 06:00 a 06:00, `shared/playDay`):
+// la noche de Nochevieja que pasa de medianoche sigue siendo Nochevieja.
+import { playDayOf } from '../../../shared/playDay';
 import type { GameListItem, SessionWithGame, StateEventSummary } from '../../../shared/types';
 import { DAY_MS } from './dateMath';
-import { formatElapsed, formatHours, formatMoney } from './format';
+import { formatDuration, formatHours, formatMoney } from './format';
 import { entityIdSeed } from '../../../shared/entityIds';
 
 // Lo que el modo ambiente susurra debajo del título.
@@ -329,8 +332,8 @@ export const ambientLines = (
     null,
   );
   if (longest && (longest.durationSec ?? 0) >= 2 * 3600) {
-    const label = formatElapsed(longest.durationSec ?? 0);
-    const when = longest.startedAt;
+    const label = formatDuration(longest.durationSec ?? 0);
+    const when = playDayOf(longest.startedAt);
     lines.push(
       say(
         `your longest sitting here was ${label}`,
@@ -355,7 +358,7 @@ export const ambientLines = (
   // ── Cuándo lo juegas: patrones que no sabías de ti ─────────────────────
   if (tracked.length >= 6) {
     const byWeekday = dominant(
-      tracked.map((session) => session.startedAt.getDay()),
+      tracked.map((session) => playDayOf(session.startedAt).getDay()),
       0.4,
     );
     if (byWeekday) {
@@ -384,7 +387,7 @@ export const ambientLines = (
 
     // Fin de semana contra diario: otro patrón que no sabías de ti.
     const weekendShare =
-      tracked.filter((session) => [0, 6].includes(session.startedAt.getDay())).length /
+      tracked.filter((session) => [0, 6].includes(playDayOf(session.startedAt).getDay())).length /
       tracked.length;
     if (weekendShare >= 0.75) {
       lines.push(say('strictly a weekend affair', 'this one waits for the weekend, and so do you'));
@@ -414,18 +417,22 @@ export const ambientLines = (
   // ── Días señalados: nadie recuerda un martes, todos recuerdan navidad ──
   const onDate = (month: number, day: number): SessionWithGame | undefined =>
     tracked.find(
-      (session) => session.startedAt.getMonth() === month && session.startedAt.getDate() === day,
+      (session) =>
+        playDayOf(session.startedAt).getMonth() === month &&
+        playDayOf(session.startedAt).getDate() === day,
     );
   const christmas = onDate(11, 25);
   if (christmas) {
-    lines.push(`this kept you company on christmas day, ${christmas.startedAt.getFullYear()}`);
+    lines.push(
+      `this kept you company on christmas day, ${playDayOf(christmas.startedAt).getFullYear()}`,
+    );
   }
   const newYearsEve = onDate(11, 31);
   if (newYearsEve) {
     lines.push(
       say(
-        `you saw out ${newYearsEve.startedAt.getFullYear()} playing this`,
-        `new year's eve ${newYearsEve.startedAt.getFullYear()}, and you were here`,
+        `you saw out ${playDayOf(newYearsEve.startedAt).getFullYear()} playing this`,
+        `new year's eve ${playDayOf(newYearsEve.startedAt).getFullYear()}, and you were here`,
       ),
     );
   }
@@ -436,7 +443,7 @@ export const ambientLines = (
 
   // ── Cuándo empezó todo ─────────────────────────────────────────────────
   if (firstSession) {
-    const when = firstSession.startedAt;
+    const when = playDayOf(firstSession.startedAt);
     lines.push(
       say(
         `it all started in ${MONTHS[when.getMonth()]} ${when.getFullYear()}`,
@@ -749,7 +756,7 @@ export const ambientLines = (
 
   // ── Cuánto tardaste en llegar a él ─────────────────────────────────────
   if (game.releaseYear !== null && firstSession) {
-    const gap = firstSession.startedAt.getFullYear() - game.releaseYear;
+    const gap = playDayOf(firstSession.startedAt).getFullYear() - game.releaseYear;
     if (gap >= 8) {
       lines.push(
         say(
@@ -787,7 +794,7 @@ export const ambientLines = (
     // La maratón: el día que más veces volviste a abrirlo.
     const byDay = new Map<string, number>();
     for (const session of ordered) {
-      const key = session.startedAt.toDateString();
+      const key = playDayOf(session.startedAt).toDateString();
       byDay.set(key, (byDay.get(key) ?? 0) + 1);
     }
     const busiest = Math.max(...byDay.values());
@@ -795,7 +802,9 @@ export const ambientLines = (
 
     // La racha: días SEGUIDOS de calendario con sesión. El margen 23-25h
     // absorbe los cambios de hora sin dejar pasar días saltados.
-    const uniqueDays = [...new Set(ordered.map((session) => session.startedAt.toDateString()))]
+    const uniqueDays = [
+      ...new Set(ordered.map((session) => playDayOf(session.startedAt).toDateString())),
+    ]
       .map((key) => new Date(key).getTime())
       .sort((a, b) => a - b);
     let streak = 1;
@@ -821,7 +830,8 @@ export const ambientLines = (
     // En cuántos meses distintos aparece: mide la constancia, no el total.
     const months = new Set(
       ordered.map(
-        (session) => `${session.startedAt.getFullYear()}-${session.startedAt.getMonth()}`,
+        (session) =>
+          `${playDayOf(session.startedAt).getFullYear()}-${playDayOf(session.startedAt).getMonth()}`,
       ),
     ).size;
     if (months >= 6) lines.push(`this one shows up across ${months} different months`);
@@ -829,8 +839,8 @@ export const ambientLines = (
     // El mes que más le diste: la temporada alta de este juego.
     const hoursByMonth = new Map<string, { at: Date; hours: number }>();
     for (const session of ordered) {
-      const key = `${session.startedAt.getFullYear()}-${session.startedAt.getMonth()}`;
-      const entry = hoursByMonth.get(key) ?? { at: session.startedAt, hours: 0 };
+      const key = `${playDayOf(session.startedAt).getFullYear()}-${playDayOf(session.startedAt).getMonth()}`;
+      const entry = hoursByMonth.get(key) ?? { at: playDayOf(session.startedAt), hours: 0 };
       entry.hours += (session.durationSec ?? 0) / 3600;
       hoursByMonth.set(key, entry);
     }
@@ -844,9 +854,9 @@ export const ambientLines = (
     // La tradición: el mismo mes del año, varios años seguidos.
     const yearsByMonth = new Map<number, Set<number>>();
     for (const session of ordered) {
-      const month = session.startedAt.getMonth();
+      const month = playDayOf(session.startedAt).getMonth();
       const set = yearsByMonth.get(month) ?? new Set<number>();
-      set.add(session.startedAt.getFullYear());
+      set.add(playDayOf(session.startedAt).getFullYear());
       yearsByMonth.set(month, set);
     }
     for (const [month, years] of yearsByMonth) {
@@ -883,7 +893,7 @@ export const ambientLines = (
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   if (notes.length > 0) {
     const note = notes[0].note?.trim() ?? '';
-    const when = notes[0].startedAt;
+    const when = playDayOf(notes[0].startedAt);
     lines.push(
       say(
         `your last note here: "${note}"`,
@@ -941,7 +951,7 @@ export const ambientLines = (
   if (tracked.length >= 8) {
     const season = dominant(
       tracked.map((session) => {
-        const month = session.startedAt.getMonth();
+        const month = playDayOf(session.startedAt).getMonth();
         if (month <= 1 || month === 11) return 'winter';
         if (month <= 4) return 'spring';
         if (month <= 7) return 'summer';

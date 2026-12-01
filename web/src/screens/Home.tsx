@@ -18,7 +18,7 @@ import { useInView } from '../components/fx/viewport';
 import { VuMeter } from '../components/fx/VuMeter';
 import { ErrorState, Loading } from '../components/States';
 import { cn } from '../lib/cn';
-import { formatHours, pluralize, relativeDay } from '../lib/format';
+import { formatHours, pluralize, relativePlayDay } from '../lib/format';
 import { statusOf } from '../lib/status';
 import {
   iconButtonClass,
@@ -275,7 +275,7 @@ export const Home = (): React.JSX.Element => {
                       {session.gameTitle}
                     </div>
                     <div className="mt-0.5 text-small text-dust">
-                      {relativeDay(session.startedAt)}
+                      {relativePlayDay(session.startedAt)}
                     </div>
                   </div>
                   {session.durationSec !== null ? (

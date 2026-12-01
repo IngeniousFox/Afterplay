@@ -65,7 +65,7 @@ describe('getSessionGroup', () => {
 });
 
 describe('groupPageByDate', () => {
-  const pageNow = new Date(2026, 6, 31);
+  const pageNow = new Date(2026, 6, 31, 12); // a mediodía: «hoy» es el día de juego (06:00 a 06:00)
 
   it('junta filas CONSECUTIVAS del mismo grupo bajo una sola cabecera', () => {
     const sessions = [

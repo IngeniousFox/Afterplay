@@ -369,8 +369,14 @@ const PendingBar = ({
 // tira suma «+N more», que despliega una tira igual por cada una de las
 // demás (ARM-H6: era un texto sin enlace y la tercera no se podía ni abrir ni
 // parar). Cada tira lleva sus acciones siempre a la vista.
+//
+// Compactas (14-varios-juegos): la barra de arriba conserva su tamaño y las
+// demás son filas densas de 36 px con la cifra a 18 px. Desplegadas, las de
+// más van en una lista de alto fijo (dos filas) que se desplaza por dentro:
+// con tres, cuatro o diez juegos en marcha la banda no pasa de unos 150 px y
+// no se come las baldas de Home. «Open game» y «Stop» siguen en cada fila.
 const stripClass =
-  'flex h-10 animate-np-in items-center gap-3 border-t border-line bg-cabinet/40 px-5 text-small';
+  'flex h-9 animate-np-in items-center gap-3 border-t border-line bg-cabinet/40 px-5 text-small';
 
 const keyOf = (entry: LiveEntry): string =>
   entry.kind === 'game' ? `g${entry.game.id}` : `p${entry.session.id}`;
@@ -415,7 +421,11 @@ const SecondStrip = ({
         )}
       </div>
       {expanded && rest.length > 0 && (
-        <div id="now-playing-more" data-testid="now-playing-more">
+        <div
+          id="now-playing-more"
+          data-testid="now-playing-more"
+          className="max-h-18 overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+        >
           {rest.map((other) => (
             <div key={keyOf(other)} className={stripClass}>
               <StripBody entry={other} onAssign={onAssign} />
@@ -461,7 +471,7 @@ const GameStripBody = ({
         </span>
       )}
       {silent && <span className="flex-none text-dust">· {device.noSignal}</span>}
-      <span className="flex-none font-display text-[24px] leading-none font-bold text-bone tabular-nums">
+      <span className="flex-none font-display text-[18px] leading-none font-bold text-bone tabular-nums">
         {formatElapsed(elapsed)}
       </span>
       <span className="flex-1" />
@@ -502,7 +512,7 @@ const PendingStripBody = ({
       <span className="flex-none text-dust">Also running</span>
       <span className="min-w-0 font-semibold text-bone">{entry.session.emulatorName}</span>
       <span className="flex-none text-dust">· not assigned yet</span>
-      <span className="flex-none font-display text-[24px] leading-none font-bold text-phosphor tabular-nums">
+      <span className="flex-none font-display text-[18px] leading-none font-bold text-phosphor tabular-nums">
         {formatElapsed(elapsed)}
       </span>
       <span className="flex-1" />

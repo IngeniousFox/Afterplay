@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
-import { isRouteErrorResponse, useLocation, useNavigate, useRouteError } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { isRouteErrorResponse, useNavigate, useRouteError } from 'react-router-dom';
 import { describeError } from '../../../shared/safeError';
 import { Button } from '../components/ui/button';
+import { useHeadingFocus } from './useHeadingFocus';
 
 // LO QUE SE PINTA CUANDO UNA RUTA NO EXISTE O UNA PANTALLA SE ROMPE (ARM-H2).
 //
@@ -22,37 +23,40 @@ const Panel = ({
   body: string;
   testId: string;
   children: React.ReactNode;
-}): React.JSX.Element => (
-  <div
-    role="alert"
-    data-testid={testId}
-    className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-10 text-center"
-  >
-    <h1 className="font-display text-page font-bold text-bone">{title}</h1>
-    <p className="max-w-[46ch] text-body text-dust">{body}</p>
-    <div className="flex flex-wrap items-center justify-center gap-2.5">{children}</div>
-  </div>
-);
-
-/** Una ruta que no existe (`#/lo-que-sea`), dentro del armazón. */
-export const NotFound = (): React.JSX.Element => {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
+}): React.JSX.Element => {
+  const heading = useHeadingFocus();
   return (
-    <Panel
-      testId="route-not-found"
-      title="This page doesn’t exist"
-      body={`There’s nothing at “${pathname}”. It may be an old link.`}
+    <div
+      role="alert"
+      data-testid={testId}
+      className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-10 text-center"
     >
-      <Button autoFocus onClick={() => navigate('/home', { replace: true })}>
-        Go to Home
-      </Button>
-      <Button variant="secondary" onClick={() => navigate('/games')}>
-        Open Library
-      </Button>
-    </Panel>
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="font-display text-page font-bold text-bone outline-hidden"
+      >
+        {title}
+      </h1>
+      <p className="max-w-[46ch] text-body text-dust">{body}</p>
+      <div className="flex flex-wrap items-center justify-center gap-2.5">{children}</div>
+    </div>
   );
 };
+
+/**
+ * Una ruta que no existe (`#/lo-que-sea`), dentro del armazón. Su calle de
+ * noche (NotFoundStreet) se carga aparte: las piezas del edificio de Sessions
+ * no tienen que viajar en el arranque de la app para una pantalla que casi
+ * nunca se ve. Mientras llega, el armazón y nada más.
+ */
+const NotFoundStreet = lazy(() => import('./NotFoundStreet'));
+
+export const NotFound = (): React.JSX.Element => (
+  <Suspense fallback={null}>
+    <NotFoundStreet />
+  </Suspense>
+);
 
 const useLoggedRouteError = (): unknown => {
   const error = useRouteError();
@@ -76,9 +80,7 @@ export const RouteError = (): React.JSX.Element => {
       title="This screen ran into a problem"
       body="Something went wrong while showing it. Your library is safe. Try again, or go somewhere else."
     >
-      <Button autoFocus onClick={() => navigate(0)}>
-        Try again
-      </Button>
+      <Button onClick={() => navigate(0)}>Try again</Button>
       <Button variant="secondary" onClick={() => navigate('/home', { replace: true })}>
         Go to Home
       </Button>
@@ -103,9 +105,7 @@ export const ShellError = (): React.JSX.Element => {
         title="Afterplay ran into a problem"
         body="Something went wrong while showing this window. Your library is safe."
       >
-        <Button autoFocus onClick={goHome}>
-          Go to Home
-        </Button>
+        <Button onClick={goHome}>Go to Home</Button>
       </Panel>
     </div>
   );

@@ -120,7 +120,10 @@ describe('shared presentation contracts', () => {
       ],
     );
     assert.equal(groups[0].sessions[0], entries[0]);
-    assert.equal(groupPageByDate(entries.slice(3), new Date(2026, 1, 1))[0].label, 'December 2025');
+    assert.equal(
+      groupPageByDate(entries.slice(3), new Date(2026, 1, 1, 12))[0].label,
+      'December 2025',
+    );
     assert.deepEqual(groupPageByDate([], new Date(2026, 0, 30)), []);
   });
 

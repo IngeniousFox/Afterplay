@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { X } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { wrapTabInModal } from '../../lib/focusWrap';
 import { primaryButtonClass, secondaryButtonClass } from '../../lib/styles';
@@ -43,7 +43,15 @@ type ModalShellProps = {
   children: React.ReactNode;
 };
 
-const DEFAULT_BODY_CLASS = 'min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-5.5 py-5';
+// El cuerpo es lo que se desplaza bajo la cabecera fija del diálogo. Un campo
+// que entra en vista (con Tab, o al ir a uno que no vale) se queda con margen
+// por encima para que su rótulo, que va encima del campo, también se vea; y
+// un poco por debajo, para su aviso.
+const DEFAULT_BODY_CLASS = cn(
+  'min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-5.5 py-5',
+  '[&_:is(input,textarea,select,button,[role=combobox],[contenteditable=true])]:scroll-mt-12',
+  '[&_:is(input,textarea,select,button,[role=combobox],[contenteditable=true])]:scroll-mb-8',
+);
 
 // Shell compartido por los 6 modales de la app (auditoría del refactor de
 // UI): mismo Dialog + DialogContent con la clase canónica que todos
@@ -164,6 +172,39 @@ type ModalFooterProps = {
   onStartOver?: () => void;
 };
 
+/**
+ * «Start over» (tira el borrador): un control de verdad, del mismo alto que
+ * Cancel y con su icono, pero callado — sin relleno y con borde discontinuo,
+ * para no competir con la acción principal. El mismo en Add game, Edit game y
+ * Edit notes. Antes era texto gris sin caja, más apagado que Cancel, y se
+ * leía como una etiqueta.
+ */
+export const StartOverButton = ({
+  onClick,
+  disabled,
+  className,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+}): React.JSX.Element => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    data-start-over
+    className={cn(
+      ghostButtonClass,
+      'mr-auto border border-dashed border-line-strong px-3.5 py-2.5 text-[13.5px] text-bone/85',
+      'hover:border-line-hover',
+      className,
+    )}
+  >
+    <RotateCcw aria-hidden size={14} className="text-dust" />
+    Start over
+  </button>
+);
+
 // Par Cancel + botón primario que hoy repiten los footers de los modales de
 // edición (Edit Game, Change Cover, Edit Notes). Add Game no lo usa: su botón
 // de guardar tiene un estilo adicional (gris) cuando aún no hay juego
@@ -179,16 +220,7 @@ export const ModalFooter = ({
   onStartOver,
 }: ModalFooterProps): React.JSX.Element => (
   <>
-    {onStartOver && (
-      <button
-        type="button"
-        onClick={onStartOver}
-        disabled={submitting}
-        className={cn(ghostButtonClass, 'mr-auto')}
-      >
-        Start over
-      </button>
-    )}
+    {onStartOver && <StartOverButton onClick={onStartOver} disabled={submitting} />}
     <button type="button" onClick={onCancel} disabled={submitting} className={secondaryButtonClass}>
       Cancel
     </button>

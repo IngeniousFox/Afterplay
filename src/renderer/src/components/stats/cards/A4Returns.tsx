@@ -1,3 +1,4 @@
+import { playDayMsOf } from '../../../../../shared/playDay';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { A4_MIN_BREAKS, type Returns } from '../../../../../shared/domain/insights';
@@ -235,7 +236,7 @@ export const A4Returns = ({ model }: { model: HowYouFinishModel }): React.JSX.El
             coverUrl: game?.coverUrl ?? null,
             value: plural(Math.floor(gap.days), 'day'),
             detail: `Back on ${formatDay(gap.returnedAt)}`,
-            sessions: { day: gap.returnedAt },
+            sessions: { day: playDayMsOf(gap.returnedAt) },
           };
         });
         drilldown.open({

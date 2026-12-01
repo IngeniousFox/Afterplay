@@ -5,19 +5,21 @@
 // concreto jugado. Hoy ya no se crea ninguna, pero las filas viejas siguen
 // ahí (ver isManual en schema.ts).
 
-import { addDays, DAY_MS, startOfDay } from '../dateMath';
+import { addDays, DAY_MS } from '../dateMath';
+import { playDayOf, sessionDayMsOf } from '../playDay';
 import { isMeasuredSession } from './sessionMeasure';
 
-type StreakSession = { startedAt: Date; isManual: boolean };
+type StreakSession = { startedAt: Date; isManual: boolean; datePrecision?: string | null };
 
-// Días jugados como claves de medianoche local (ms) — la base de las dos
-// funciones de abajo. Cuentan también las sesiones aún abiertas (abrir la
-// sesión ya suma el día, no hace falta que termine).
+// Días jugados como claves de día de juego (medianoche local del día de 06:00
+// a 06:00, `shared/playDay`) — la base de las dos funciones de abajo. Cuentan
+// también las sesiones aún abiertas (abrir la sesión ya suma el día, no hace
+// falta que termine).
 export const playedDayKeys = (sessions: StreakSession[]): Set<number> => {
   const keys = new Set<number>();
   for (const session of sessions) {
     if (!isMeasuredSession(session)) continue;
-    keys.add(startOfDay(session.startedAt).getTime());
+    keys.add(sessionDayMsOf(session));
   }
   return keys;
 };
@@ -45,9 +47,10 @@ export const longestStreak = (dayKeys: Set<number>, year?: number): number => {
 
 // La racha actual: días consecutivos hasta hoy. Si hoy todavía no se ha
 // jugado pero ayer sí, la racha sigue VIVA (aún puede extenderse jugando
-// hoy) — solo se pierde cuando pasa un día entero sin jugar.
-export const currentStreak = (dayKeys: Set<number>): number => {
-  const today = startOfDay(new Date());
+// hoy) — solo se pierde cuando pasa un día entero sin jugar. «Hoy» es el día
+// de juego de ahora: a las 02:00 sigue siendo el de ayer.
+export const currentStreak = (dayKeys: Set<number>, now: Date = new Date()): number => {
+  const today = playDayOf(now);
   let cursor = dayKeys.has(today.getTime()) ? today : addDays(today, -1);
   if (!dayKeys.has(cursor.getTime())) return 0;
 

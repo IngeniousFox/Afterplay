@@ -298,13 +298,22 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                 </div>
               </div>
 
-              <div className="afterplay-age-eras flex min-w-55 flex-1 flex-col">
+              {/* STA-H10: las filas no son botones (no filtran nada). Son la
+                  leyenda: con el ratón o con el foco señalan su era en el anillo
+                  y abren su ficha, igual que al pasar por el sector. */}
+              <ul
+                aria-label="Playtime by game age"
+                className="afterplay-age-eras flex min-w-55 flex-1 flex-col"
+              >
                 {slices.map((slice) => {
                   const isActive = slice.key === active.key;
                   return (
-                    <button
+                    <li
                       key={slice.key}
-                      type="button"
+                      // Enfocable para que el teclado vea la misma ficha que el ratón.
+                      tabIndex={0}
+                      data-age-era={slice.key}
+                      aria-label={`${slice.label}: ${formatHours(slice.hours)}, ${Math.round(slice.fraction * 100)}% of the time, ${pluralize(slice.gameCount, 'game')}`}
                       className={cn(
                         'afterplay-age-era grid grid-cols-[12px_minmax(0,1fr)_auto_44px] items-center gap-3 rounded-sm border-b border-line px-1.5 py-2 text-left last:border-b-0',
                         'transition-colors duration-150 outline-hidden hover:bg-raised',
@@ -312,7 +321,6 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                         "data-[active='true']:bg-raised",
                       )}
                       data-active={isActive ? 'true' : 'false'}
-                      aria-pressed={isActive}
                       onMouseEnter={() => show(slice.key)}
                       onMouseLeave={() => setHover(null)}
                       onFocus={() => show(slice.key)}
@@ -336,10 +344,10 @@ export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.El
                       <span className="afterplay-age-era-percent text-right text-micro text-dust tabular-nums">
                         {Math.round(slice.fraction * 100)}%
                       </span>
-                    </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
               {hover && tip && hovered && hovered.fraction > 0 && (
                 <ChartTip left={tip.left} top={tip.top}>
                   <ChartTipBody

@@ -160,7 +160,7 @@ test.describe('B. One door for adding a game', () => {
         .click();
       await expectDestination(window, 'I want to play it');
       // Scanning the disk is for games you have.
-      await expect(dialog.getByRole('button', { name: 'Scan your folders' })).toHaveCount(0);
+      await expect(dialog.getByRole('tab', { name: 'Scan your folders' })).toHaveCount(0);
       await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
       await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
       await dialog.getByRole('button', { name: 'Add to Plan' }).click();
@@ -693,7 +693,7 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await stubLibraryCreation(app, 'Usability Lantern');
       await window.getByRole('button', { name: 'Add game' }).first().click();
       const dialog = window.getByRole('dialog');
-      await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+      await dialog.getByRole('tab', { name: 'Scan your folders' }).click();
       await dialog.getByRole('button', { name: new RegExp(SCANNED_MATCH_TITLE) }).click();
       // Game A, from its folder: the form says where it came from.
       await expect(dialog.getByRole('textbox', { name: 'Executable path' })).toHaveValue(
@@ -705,8 +705,8 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await expect(dialog.getByText('Saltmarsh Tales', { exact: true })).toBeVisible();
 
       // Change, back to the scan list, then the catalog: game B.
-      await dialog.getByRole('button', { name: 'Change', exact: true }).first().click();
-      await dialog.getByRole('button', { name: 'Search the catalog' }).click();
+      await dialog.getByRole('button', { name: 'Change game', exact: true }).click();
+      await dialog.getByRole('tab', { name: 'Search the catalog' }).click();
       await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
       await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
       await expect(dialog.getByRole('textbox', { name: 'Executable path' })).toHaveValue('');
@@ -782,7 +782,7 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await answerScan(app, { withExecutable: false });
       await window.getByRole('button', { name: 'Add game' }).first().click();
       const dialog = window.getByRole('dialog');
-      await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+      await dialog.getByRole('tab', { name: 'Scan your folders' }).click();
       await dialog.getByRole('button', { name: new RegExp(SCANNED_MATCH_TITLE) }).click();
       await expect(dialog.getByRole('textbox', { name: 'Install folder' })).toHaveValue(
         SCANNED_FOLDER,
@@ -876,6 +876,14 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await chooseYear(1, '2020');
       await expect(warning).toBeVisible();
       await expect(add).toBeDisabled();
+      // El campo que no vale se marca como un número que no vale, y apunta al aviso.
+      const finished = panel.locator('[data-date-field="Finished / left"]');
+      await expect(finished).toHaveAttribute('aria-invalid', 'true');
+      await expect(panel.locator('[data-date-field="Started"]')).not.toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      await window.screenshot({ path: test.info().outputPath('add-game-invalid-date.png') });
 
       // "Started 2023" with "Finished March 2023" is fine.
       await panel.getByRole('button', { name: 'Clear finished / left' }).click();
@@ -886,6 +894,10 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await popovers.getByRole('button', { name: 'Mar', exact: true }).click();
       await expect(warning).toHaveCount(0);
       await expect(add).toBeEnabled();
+      await expect(panel.locator('[data-date-field="Finished / left"]')).not.toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();
@@ -1458,7 +1470,7 @@ test.describe('Folder scan findings', () => {
   const openScan = async (window: Page): Promise<Locator> => {
     await window.getByRole('button', { name: 'Add game' }).first().click();
     const dialog = window.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+    await dialog.getByRole('tab', { name: 'Scan your folders' }).click();
     return dialog;
   };
 

@@ -1,3 +1,4 @@
+import { playYearOf } from '../../../../../shared/playDay';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Laptop, Monitor } from 'lucide-react';
@@ -172,7 +173,7 @@ export const G1Devices = ({
     const inPeriod = timedSessions(all).filter(
       (session) =>
         session.deviceKind !== 'legacy' &&
-        (year === 'all' || session.startedAt.getFullYear() === year),
+        (year === 'all' || playYearOf(session.startedAt) === year),
     );
     return {
       result: deviceHabits(all, { legacy: 'exclude', year: year === 'all' ? undefined : year }),

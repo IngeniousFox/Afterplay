@@ -14,6 +14,7 @@
 //
 // Todo se agrupa en hora LOCAL del proceso.
 
+import { playDayMsOf } from '../../playDay';
 import type { InsightPlaythrough, InsightPrecision, InsightStateEvent, Ms } from './types';
 
 export const HOUR_MS = 60 * 60 * 1000;
@@ -93,6 +94,9 @@ export const wilson = (successes: number, total: number): { lo: number; hi: numb
 
 // ── Fechas locales ─────────────────────────────────────────────────────────
 
+/** La medianoche del día de juego (de 06:00 a 06:00) de un instante de sesión. */
+export const playDayStart = (ms: Ms): Ms => playDayMsOf(ms);
+
 export const startOfLocalDay = (ms: Ms): Ms => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -143,20 +147,10 @@ export const splitByLocalHour = (start: Ms, end: Ms): { at: Ms; ms: number }[] =
   return chunks;
 };
 
-/** Corta [start, end) por días locales. */
-export const splitByLocalDay = (start: Ms, end: Ms): { day: Ms; ms: number }[] => {
-  const chunks: { day: Ms; ms: number }[] = [];
-  let cursor = start;
-  while (cursor < end) {
-    const day = startOfLocalDay(cursor);
-    const d = new Date(day);
-    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-    const stop = Math.min(next, end);
-    chunks.push({ day, ms: stop - cursor });
-    cursor = stop;
-  }
-  return chunks;
-};
+// El tiempo JUGADO se reparte por días de juego (de 06:00 a 06:00 locales,
+// `shared/playDay`), la misma regla que Sessions: una noche que pasa de
+// medianoche es del día en que empezó. Las claves son la medianoche de ese día.
+export { splitByPlayDay } from '../../playDay';
 
 // ── Eventos y estado de una partida ────────────────────────────────────────
 

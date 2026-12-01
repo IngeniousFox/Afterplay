@@ -56,13 +56,14 @@ describe('H2 · línea de récords', () => {
     assert.equal(result.missing, H2_MIN_SESSIONS - 1);
   });
 
-  it('el día del récord diario depende de la zona', () => {
+  it('el día del récord diario depende de la zona (y empieza a las 06:00)', () => {
     const split = [
-      session('a', '2026-07-01T22:30:00Z', 60),
-      session('a', '2026-07-02T00:30:00Z', 90),
+      session('a', '2026-07-02T05:30:00Z', 60),
+      session('a', '2026-07-02T06:30:00Z', 90),
     ];
+    // En UTC la primera es aún la noche del 1 de julio (día de juego).
     assert.equal(recordLine(split, UTC).biggestDay.length, 2);
-    // En Madrid las dos son del 2 de julio: un único día de 2,5 h.
+    // En Madrid (07:30 y 08:30) las dos son del 2 de julio: un único día de 2,5 h.
     const madrid = recordLine(split, { timeZone: 'Europe/Madrid' });
     assert.equal(madrid.biggestDay.length, 1);
     assert.equal(madrid.biggestDay[0].seconds, 9000);

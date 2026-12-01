@@ -1,8 +1,9 @@
+import { playDaysBetween } from '../../../../shared/playDay';
 import { cn } from '../../lib/utils';
 import type { PlanHistory, StateEvent } from '../../../../shared/types';
 import type { CSSProperties } from 'react';
 import { useTimeFormat } from '../../hooks/settings';
-import { calendarDaysBetween, daysBetween, humanizeSpan } from '../../lib/dateMath';
+import { daysBetween, humanizeSpan } from '../../lib/dateMath';
 import { formatByPrecision } from '../../lib/format';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { enteredViaPlan, planMilestones } from '../../lib/planMilestones';
@@ -103,7 +104,9 @@ export const GameJourneyCard = ({
     // anunciaba "Played today" un juego que hoy no habías tocado (y un día y
     // pico se redondeaba a "2 days ago"). Es la cicatriz que GameCard y el
     // modo TV ya tenían curada; esta card se había quedado con la vieja.
-    const ago = calendarDaysBetween(lastPlayedAt, new Date());
+    // Y días de JUEGO (de 06:00 a 06:00, `shared/playDay`): una sesión que
+    // acabó a la 01:00 sigue siendo «hoy» hasta las 06:00.
+    const ago = playDaysBetween(lastPlayedAt, new Date());
     chips.push(ago < 1 ? 'Played today' : `Last played ${humanizeSpan(ago)} ago`);
   }
 

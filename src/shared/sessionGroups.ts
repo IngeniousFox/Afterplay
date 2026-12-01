@@ -1,20 +1,26 @@
-import { DAY_MS, monthKey, startOfDayMs } from './dateMath';
+import { DAY_MS, monthKey } from './dateMath';
 import { asDate, type DateValue } from './dateTypes';
+import { playDayOf, sessionDayOf } from './playDay';
 
 // Only whole, closed months carry a scope for the desktop diary recap.
 // Week buckets win even when their sessions fall in the previous month.
 export type SessionBucket = { label: string; monthScopeKey: string | null };
 export type SessionGroup<T> = SessionBucket & { sessions: T[] };
 
-const createBucketReader = (now: Date): ((value: DateValue) => SessionBucket) => {
-  const today = startOfDayMs(now);
-  const currentMonth = monthKey(now);
-  const currentYear = now.getFullYear();
+// Days follow the play day (06:00 to 06:00, `playDay.ts`): a session at 02:00
+// still belongs to the evening before, so "Today" only turns at 06:00.
+const createBucketReader = (
+  now: Date,
+): ((value: DateValue, datePrecision?: string | null) => SessionBucket) => {
+  const todayDate = playDayOf(now);
+  const today = todayDate.getTime();
+  const currentMonth = monthKey(todayDate);
+  const currentYear = todayDate.getFullYear();
   const months = new Map<number, SessionBucket>();
 
-  return (value) => {
-    const date = asDate(value);
-    const diffDays = Math.round((today - startOfDayMs(date)) / DAY_MS);
+  return (value, datePrecision) => {
+    const date = sessionDayOf({ startedAt: asDate(value), datePrecision });
+    const diffDays = Math.round((today - date.getTime()) / DAY_MS);
 
     if (diffDays <= 0) return { label: 'Today', monthScopeKey: null };
     if (diffDays === 1) return { label: 'Yesterday', monthScopeKey: null };
@@ -42,12 +48,15 @@ const createBucketReader = (now: Date): ((value: DateValue) => SessionBucket) =>
   };
 };
 
-export const getSessionGroup = (date: DateValue, now: Date): SessionBucket =>
-  createBucketReader(now)(date);
+export const getSessionGroup = (
+  date: DateValue,
+  now: Date,
+  datePrecision?: string | null,
+): SessionBucket => createBucketReader(now)(date, datePrecision);
 
 // Group only consecutive rows of this page: a page always starts with its
 // own heading, even when the previous page ended in the same bucket.
-export const groupPageByDate = <T extends { startedAt: DateValue }>(
+export const groupPageByDate = <T extends { startedAt: DateValue; datePrecision?: string | null }>(
   sessions: readonly T[],
   now: Date,
 ): SessionGroup<T>[] => {
@@ -56,7 +65,7 @@ export const groupPageByDate = <T extends { startedAt: DateValue }>(
   const bucketFor = createBucketReader(now);
   const groups: SessionGroup<T>[] = [];
   for (const session of sessions) {
-    const bucket = bucketFor(session.startedAt);
+    const bucket = bucketFor(session.startedAt, session.datePrecision);
     const last = groups[groups.length - 1];
     if (last && last.label === bucket.label) last.sessions.push(session);
     else groups.push({ ...bucket, sessions: [session] });

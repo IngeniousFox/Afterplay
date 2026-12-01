@@ -1,3 +1,4 @@
+import { playDayOf, sessionDayOf } from '../../../shared/playDay';
 import { formatMonthYear } from '../../../shared/format';
 import { BookOpen, ChevronRight, Gamepad2, Play } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -341,22 +342,24 @@ export const TvHome = (): React.JSX.Element => {
   // distintas del mismo mes.
   //
   // Solo las del mes en curso (F-41): el rango se fija al montar el salón.
+  // El mes de juego (de 06:00 a 06:00): el rango pide un día de más al final
+  // (la madrugada del día 1 siguiente) y el filtro de abajo decide por el día
+  // de juego de cada sesión.
   const [monthRange] = useState(() => {
-    const today = new Date();
+    const today = playDayOf(new Date());
     return {
       from: new Date(today.getFullYear(), today.getMonth(), 1),
-      to: new Date(today.getFullYear(), today.getMonth() + 1, 1),
+      to: new Date(today.getFullYear(), today.getMonth() + 1, 2),
     };
   });
   const { data: monthSessions = [] } = useSessionsInRange(monthRange);
   const monthStats = useMemo(() => {
-    const now = new Date();
-    const rows = monthSessions.filter(
-      (session) =>
-        hasMeasuredDuration(session) &&
-        session.startedAt.getMonth() === now.getMonth() &&
-        session.startedAt.getFullYear() === now.getFullYear(),
-    );
+    const now = playDayOf(new Date());
+    const rows = monthSessions.filter((session) => {
+      if (!hasMeasuredDuration(session)) return false;
+      const day = sessionDayOf(session);
+      return day.getMonth() === now.getMonth() && day.getFullYear() === now.getFullYear();
+    });
     const seconds = rows.reduce((sum, session) => sum + (session.durationSec ?? 0), 0);
     return {
       hours: seconds / 3600,

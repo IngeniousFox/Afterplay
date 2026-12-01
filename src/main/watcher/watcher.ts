@@ -38,6 +38,23 @@ import { describeError } from '../lib/safeLog';
 
 const POLL_INTERVAL_MS = 5000;
 
+/**
+ * La hora con la que se cierra la sesión de un proceso que se vio en la lista
+ * y se fue sin leer su ruta (V9-1, V10-1). Salió entre la última lista que lo
+ * traía y la primera que no: se cierra en esta (la regla de un cierre
+ * seguido), salvo que el hueco entre las dos sea mayor que un sondeo normal
+ * (el PC se suspendió, una consulta se colgó): entonces solo se sabe que vivió
+ * hasta la última, y se cierra ahí, sin inventar tiempo.
+ */
+export const vanishedEndOf = (sighting: {
+  readonly lastListedAtMs: number;
+  readonly goneAtMs: number;
+}): number =>
+  sighting.goneAtMs >= sighting.lastListedAtMs &&
+  sighting.goneAtMs - sighting.lastListedAtMs <= POLL_INTERVAL_MS
+    ? sighting.goneAtMs
+    : sighting.lastListedAtMs;
+
 // Hasta dónde se puede fechar hacia atrás el inicio de una sesión nueva cuando
 // el proceso nació antes de que el watcher lo viera (H-008). Es la red para lo
 // que el PC no deja saber: si Afterplay no estaba abierta, un bloqueo de
@@ -1282,24 +1299,27 @@ export class ProcessWatcher {
   // Play, que espera a ver el proceso para adoptarla) se cierra cuando la
   // lista trajo un proceso con el nombre de su .exe, sin ruta legible, y una
   // lista posterior ya no lo trae: el juego arrancó y se fue entre dos
-  // vistazos. Se cierra en la última lista que lo traía (lo que se sabe que
-  // vivió, nunca inventado), con su aviso de sesión cerrada y su backup, como
-  // un cierre seguido. Solo si esa lista es posterior al inicio de la sesión:
-  // un proceso visto antes de que existiera no habla de ella. Lo que nunca
-  // salió en la lista (un lanzador lento) sigue esperando la gracia de 120 s.
+  // vistazos. Se cierra con su aviso de sesión cerrada y su backup, como un
+  // cierre seguido, y en la misma hora que uno (V10-1): la de la primera lista
+  // que ya no lo traía (`vanishedEndOf`), no la de la última que sí, que se
+  // quedaba corta todo lo que tardara el vistazo siguiente. Solo si la última
+  // lista que lo traía es posterior al inicio de la sesión: un proceso visto
+  // antes de que existiera no habla de ella. Lo que nunca salió en la lista (un
+  // lanzador lento) sigue esperando la gracia de 120 s.
   private closeVanishedSessions(
     openSessions: OpenSession[],
     running: Map<string, RunningTarget>,
     vanished: readonly VanishedSighting[],
   ): boolean {
     let changed = false;
-    for (const { key, lastListedAtMs } of vanished) {
+    for (const sighting of vanished) {
+      const { key, lastListedAtMs } = sighting;
       if (running.has(key) || this.active.has(key)) continue;
       const session = openSessions.find(
         (open) => open.startedBy !== 'timer' && openSessionKey(open) === key,
       );
       if (!session || lastListedAtMs < session.startedAt.getTime()) continue;
-      const closed = ownerClose(session.sessionId, new Date(lastListedAtMs), 'if-open');
+      const closed = ownerClose(session.sessionId, new Date(vanishedEndOf(sighting)), 'if-open');
       if (!closed) continue;
       changed = true;
       this.releasedAt.set(key, Date.now());

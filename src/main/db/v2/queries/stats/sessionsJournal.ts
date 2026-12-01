@@ -1,4 +1,5 @@
 import { startOfDay } from '../../../../../shared/dateMath';
+import { playDayOf, playDayStartOf } from '../../../../../shared/playDay';
 import {
   buildSessionsSummary,
   type SessionsSummary,
@@ -42,14 +43,8 @@ const filterOptions = (filter: SessionsFilter<string>): FilterOptions => ({
       }),
 });
 
-/** Las 06:00 del día de un piso (el día va de 06:00 a 06:00, SES-H16). */
-const FLOOR_EDGE_HOUR = 6;
-const floorStartOf = (at: Date): Date => {
-  const edge = new Date(at.getFullYear(), at.getMonth(), at.getDate(), FLOOR_EDGE_HOUR);
-  return at.getTime() >= edge.getTime()
-    ? edge
-    : new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1, FLOOR_EDGE_HOUR);
-};
+/** Las 06:00 del día de juego de un instante (el día va de 06:00 a 06:00, `shared/playDay`). */
+const floorStartOf = (at: Date): Date => playDayStartOf(playDayOf(at));
 
 const earliest = (a: Date | undefined, b: Date | null): Date | undefined => {
   if (b === null) return a;
@@ -74,12 +69,11 @@ export function getSessionsJournal(
 
   // El día entero de la última: desde su medianoche (o el borde del filtro,
   // si cae dentro del día) hasta el cursor.
-  // Con la regla de los pisos, el día de una sesión con hora empieza a las
-  // 06:00: cortar a medianoche partía un piso entre dos tramos.
+  // Con la regla del día de juego, el día de una sesión con hora empieza a las
+  // 06:00: cortar a medianoche partía un día entre dos tramos. Las de solo el
+  // día (o mes, o año) van por su fecha.
   const dayStart =
-    request.floors && last.datePrecision === 'datetime'
-      ? floorStartOf(last.startedAt)
-      : startOfDay(last.startedAt);
+    last.datePrecision === 'datetime' ? floorStartOf(last.startedAt) : startOfDay(last.startedAt);
   const dayIsEdge =
     filter.startedFrom !== undefined && filter.startedFrom.getTime() >= dayStart.getTime();
   const items = getAllSessions(ctx, {

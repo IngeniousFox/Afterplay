@@ -1,9 +1,9 @@
 import {
   byDesc,
-  dayKeyOf,
+  playDayKeyOf,
+  playYearOfKey,
   fmtDayKey,
   fmtDuration,
-  localParts,
   notEnoughSentence,
   sampleOf,
   sentence,
@@ -59,7 +59,7 @@ const dayTotals = (
 ): Map<string, DayTotal> => {
   const days = new Map<string, DayTotal>();
   for (const session of sessions) {
-    const dayKey = dayKeyOf(session.startedAt, timeZone);
+    const dayKey = playDayKeyOf(session.startedAt, timeZone);
     const day = days.get(dayKey) ?? {
       dayKey,
       firstStart: session.startedAt,
@@ -91,7 +91,7 @@ export const recordLine = (sessions: readonly DhSession[], options: DhOptions = 
     if (seconds <= best) continue;
     longestSession.push({
       at: session.startedAt,
-      dayKey: dayKeyOf(session.startedAt, options.timeZone),
+      dayKey: playDayKeyOf(session.startedAt, options.timeZone),
       seconds,
       previousSeconds: best,
       gameTitles: [session.gameTitle],
@@ -173,7 +173,7 @@ export const biggestDays = (sessions: readonly DhSession[], options: H5Options =
   const timed = timedSessions(sessions).filter(
     (session) =>
       options.year === undefined ||
-      localParts(session.startedAt, options.timeZone).year === options.year,
+      playYearOfKey(session.startedAt, options.timeZone) === options.year,
   );
   const limit = options.limit ?? H5_TOP;
   const days = [...dayTotals(timed, options.timeZone).values()];

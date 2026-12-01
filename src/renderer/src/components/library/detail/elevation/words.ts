@@ -3,6 +3,7 @@
 // 15 October», fechas según su precisión, y el día de juego que empieza a las
 // 06:00 (una noche que cruza la medianoche sigue siendo la misma tarde).
 
+import { playDayMsOf } from '../../../../../../shared/playDay';
 import { formatDayMonthYear, formatHours, shortMonthName } from '../../../../lib/format';
 
 export type Precision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
@@ -115,10 +116,9 @@ export const cap = (text: string): string => text.charAt(0).toUpperCase() + text
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** El día de juego: de 06:00 a 06:00 en hora local. Devuelve la medianoche de ese día. */
-export const playDayOf = (at: number): number => {
-  const shifted = new Date(at - 6 * HOUR_MS);
-  return new Date(shifted.getFullYear(), shifted.getMonth(), shifted.getDate()).getTime();
-};
+// La regla compartida (`shared/playDay`): restar seis horas de reloj real se
+// equivocaba de día en la mañana de un cambio de hora.
+export const playDayOf = (at: number): number => playDayMsOf(at);
 
 /** Días de calendario entre dos medianoches locales (inmune al cambio de hora). */
 export const daysApart = (from: number, to: number): number => Math.round((to - from) / DAY_MS);

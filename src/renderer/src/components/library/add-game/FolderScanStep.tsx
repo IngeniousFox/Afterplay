@@ -721,7 +721,7 @@ const MatchCardGrid = ({
   onPickPlanned?: (gameId: GameId) => void;
   ownedByIgdbId: Map<number, OwnedGameMatch>;
 }): React.JSX.Element => (
-  <div className="grid grid-cols-4 gap-2.5">
+  <div className="grid grid-cols-4 items-start gap-x-2.5 gap-y-3.5">
     {matches.map((match, index) => {
       const owned = ownedByIgdbId.get(match.igdbId);
       const canPromote = owned?.where === 'plan' && onPickPlanned !== undefined;
@@ -733,69 +733,79 @@ const MatchCardGrid = ({
         <button
           type="button"
           disabled={isLocked}
+          data-match-card
           onClick={() => (owned && canPromote ? onPickPlanned?.(owned.gameId) : onPick(match))}
-          className={`group/alt relative w-full overflow-hidden rounded-sm border border-border bg-muted text-left outline-hidden transition-[transform,scale,border-color,box-shadow] duration-200 ease-[cubic-bezier(.16,1,.3,1)] ${
-            isLocked
-              ? 'pointer-events-none cursor-default opacity-45'
-              : 'hover:-translate-y-1 hover:border-primary/60 hover:shadow-[0_12px_28px_rgba(3,6,7,.5)] focus-visible:border-primary/60'
+          className={`group/alt flex w-full flex-col gap-1.5 rounded-sm text-left outline-hidden ${
+            isLocked ? 'pointer-events-none cursor-default opacity-45' : ''
           } ${revealClass}`}
-          // La proporción EXACTA de cover_big de IGDB (264×374): con aspect-[3/4]
-          // el object-cover recortaba la carátula por los lados — en portadas
-          // con texto (dotAge y sus expansiones) se comía letras enteras.
-          style={{ aspectRatio: '264 / 374', ...revealStyle(Math.min(index, 6)) }}
+          style={revealStyle(Math.min(index, 6))}
         >
-          <CoverThumb
-            url={match.coverUrl}
-            alt=""
-            className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover/alt:scale-105"
-          />
+          {/* La carátula sola, de esquina a esquina: nada encima de su propio
+              arte salvo el año y «ya es tuyo». La proporción EXACTA de
+              cover_big de IGDB (264×374): con aspect-[3/4] el object-cover
+              recortaba la carátula por los lados. */}
+          <span
+            data-match-cover
+            className={`relative block w-full overflow-hidden rounded-sm border border-border bg-muted transition-[transform,scale,border-color,box-shadow] duration-200 ease-[cubic-bezier(.16,1,.3,1)] motion-reduce:transition-none ${
+              isLocked
+                ? ''
+                : 'group-hover/alt:-translate-y-1 group-hover/alt:border-primary/60 group-hover/alt:shadow-[0_12px_28px_rgba(3,6,7,.5)] group-focus-visible/alt:border-primary/60 group-focus-visible/alt:outline-2 group-focus-visible/alt:outline-offset-2 group-focus-visible/alt:outline-phosphor group-focus-visible/alt:outline-solid'
+            }`}
+            style={{ aspectRatio: '264 / 374' }}
+          >
+            <CoverThumb
+              url={match.coverUrl}
+              alt=""
+              className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover/alt:scale-105"
+            />
 
-          {/* El año SOBRE la carátula: entre cinco juegos homónimos es el dato
-              que desempata, y aquí no puede perderse por truncado. */}
-          {match.releaseYear !== null && (
-            <span className="absolute top-1.5 right-1.5 rounded-sm bg-inset/75 px-1.5 py-0.5 text-micro font-bold text-bone tabular-nums shadow-[0_2px_6px_rgba(3,6,7,.4)] backdrop-blur-sm">
-              {match.releaseYear}
-            </span>
-          )}
+            {/* El año SOBRE la carátula: entre cinco juegos homónimos es el
+                dato que desempata, y aquí no puede perderse por truncado. */}
+            {match.releaseYear !== null && (
+              <span className="absolute top-1.5 right-1.5 rounded-sm bg-inset/75 px-1.5 py-0.5 text-micro font-bold text-bone tabular-nums shadow-[0_2px_6px_rgba(3,6,7,.4)] backdrop-blur-sm">
+                {match.releaseYear}
+              </span>
+            )}
 
-          {/* Ya es tuyo: se dice sobre la propia carátula, que es donde está
-              mirando el ojo al elegir de una rejilla. */}
-          {owned && (
-            <span
-              className="absolute top-1.5 left-1.5 rounded-sm px-1.5 py-0.5 text-micro font-semibold shadow-[0_2px_6px_rgba(3,6,7,.4)] backdrop-blur-sm"
-              style={{ background: 'rgba(8,11,12,.82)', color: owned.color }}
-            >
-              {owned.label}
-            </span>
-          )}
+            {/* Ya es tuyo: se dice sobre la propia carátula, que es donde está
+                mirando el ojo al elegir de una rejilla. */}
+            {owned && (
+              <span
+                className="absolute top-1.5 left-1.5 rounded-sm px-1.5 py-0.5 text-micro font-semibold shadow-[0_2px_6px_rgba(3,6,7,.4)] backdrop-blur-sm"
+                style={{ background: 'rgba(8,11,12,.82)', color: owned.color }}
+              >
+                {owned.label}
+              </span>
+            )}
 
-          {/* Título como rótulo al pie de la propia carátula, sobre un degradado
-              que SIEMPRE está (no solo al hover): así la card es carátula pura
-              de esquina a esquina y aun así se puede leer qué juego es. */}
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-inset/85 via-inset/45 to-transparent px-2 pt-5 pb-1.75">
-            <span className="line-clamp-2 text-micro leading-tight font-bold text-bone drop-shadow-[0_1px_2px_rgba(3,6,7,.8)]">
-              {match.title}
-            </span>
+            {/* Al hover, la carátula ofrece la acción: píldora verde con el
+                mismo acento que el botón principal de la app. En los apagados
+                no aparece — no hay acción que ofrecer. */}
+            {!isLocked && (
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-inset/0 opacity-0 transition-[opacity,background-color] duration-150 group-hover/alt:bg-inset/35 group-hover/alt:opacity-100">
+                <span
+                  className="flex items-center gap-1.25 rounded-full px-2.75 py-1.25 text-micro font-bold"
+                  style={accentGradientStyle}
+                >
+                  <Check size={11} strokeWidth={3} />
+                  {canPromote ? 'To library' : 'Use this'}
+                </span>
+              </span>
+            )}
           </span>
 
-          {/* Al hover, el rótulo cede el sitio a la acción: píldora verde con
-              el mismo acento que el botón principal de la app. En los apagados
-              no aparece — no hay acción que ofrecer. */}
-          {!isLocked && (
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-inset/0 opacity-0 transition-[opacity,background-color] duration-150 group-hover/alt:bg-inset/35 group-hover/alt:opacity-100">
-              <span
-                className="flex items-center gap-1.25 rounded-full px-2.75 py-1.25 text-micro font-bold"
-                style={accentGradientStyle}
-              >
-                <Check size={11} strokeWidth={3} />
-                {canPromote ? 'To library' : 'Use this'}
-              </span>
-            </span>
-          )}
+          {/* El título DEBAJO de la carátula, entero y partido en palabras
+              (19-escaneo-quisiste-decir): encima se pintaba sobre el propio
+              logo de la portada y se leían los dos a la vez. */}
+          <span
+            data-match-title
+            className="block px-0.5 text-[12.5px] leading-tight font-semibold wrap-break-word text-bone"
+          >
+            {match.title}
+          </span>
         </button>
       );
-      // El título entero (en la carátula va recortado a dos líneas), su año y
-      // si ya es tuyo. Bloqueada, la carta no recibe el ratón: el tooltip va
+      // El título, su año y si ya es tuyo, también al pasar el ratón. Bloqueada, la carta no recibe el ratón: el tooltip va
       // en un span que la envuelve.
       return (
         <Tip

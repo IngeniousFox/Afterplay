@@ -12,6 +12,7 @@
 // La frase principal es la franja de 3 horas seguidas con más peso dentro de
 // un mismo día de la semana (no cruza al día siguiente).
 
+import { playWeekdayMonOf, playYearOf } from '../../playDay';
 import {
   measuredSessions,
   notEnoughLine,
@@ -109,8 +110,10 @@ export const sessionHourGrid = (
   const counted = new Set<string>();
   for (const s of measuredSessions(sessions)) {
     for (const chunk of splitByLocalHour(s.startedAt, s.startedAt + s.durationSec * 1000)) {
-      if (year !== null && yearOf(chunk.at) !== year) continue;
-      const day = weekdayMon(chunk.at);
+      // El año y el día de la semana van por el día de juego (de 06:00 a
+      // 06:00): las 02:00 del sábado son la noche del viernes. La hora, la del reloj.
+      if (year !== null && playYearOf(chunk.at) !== year) continue;
+      const day = playWeekdayMonOf(chunk.at);
       const hour = new Date(chunk.at).getHours();
       values[day]![hour]! += chunk.ms / 1000;
       ids[day]![hour]!.add(s.sessionId);

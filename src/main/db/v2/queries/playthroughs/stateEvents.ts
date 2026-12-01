@@ -87,7 +87,9 @@ function assertStatusAllowed(type: string, endless: boolean): void {
  *   2. El evento.
  *   3. Si el tipo cierra sesión (`closesOpenSession`), se cierran las sesiones
  *      abiertas PROPIAS del playthrough que empezaron en el instante del hito o
- *      antes (`closeOpenOwnSessions`, corte `>=`).
+ *      antes (`closeOpenOwnSessions`, corte `>=`). Con una fecha elegida en el
+ *      picker (`isPickedDate`), todas las abiertas propias, AHORA, con la regla
+ *      del Stop (el juego no queda terminado y en marcha a la vez).
  *
  * El orden de 1 y 2 importa: la pausa se crea ANTES que el evento, así que a
  * igual instante el evento nuevo es el más reciente por creación y el juego se
@@ -116,7 +118,10 @@ function assertStatusAllowed(type: string, endless: boolean): void {
  * aviso de sesión cerrada) frente a una `Date` (una fecha ELEGIDA en el
  * picker): ver `addStateEventNow`. Una `Date` sigue exactamente la regla de
  * arriba, y omitir `occurredAt` también (el hub y los tests la usan así).
- * `options.sessionNow` solo se usa con `'now'`.
+ * `options.sessionNow` se usa con `'now'` y con una fecha ELEGIDA (precisión
+ * de día, mes, año o «sin fecha») de un estado que cierra sesión: la sesión
+ * en marcha en este PC se cierra entonces ahora, con la regla del Stop, y el
+ * estado guarda la fecha elegida (Edit sobre un juego en marcha).
  */
 export function addStateEvent(
   ctx: QueryContext,
@@ -158,7 +163,21 @@ export function addStateEvent(
     const eventId = writeEvent(ctx, input, occurredAt);
 
     if (closesOpenSession(input.type)) {
-      closeOpenOwnSessions(ctx, input.iterationId, { endedAt: occurredAt, closedBy: 'user' });
+      if (isPickedDate(input)) {
+        // Una fecha ELEGIDA en el picker (Edit) para un juego que está en
+        // marcha en este PC: el juego no puede quedar terminado (o soltado,
+        // aparcado, en reposo) y «jugando ahora» a la vez. La sesión viva se
+        // cierra como con el Stop, con su tiempo real hasta este momento
+        // (nunca retrasada a la fecha elegida, que no es cuándo dejaste de
+        // jugar), y el estado guarda la fecha que elegiste. Las sesiones de
+        // otro PC no se tocan (R-10): las cierra su dueño.
+        closeOpenOwnSessionsNow(ctx, input.iterationId, {
+          wall: ctx.now(),
+          sessionNow: options.sessionNow,
+        });
+      } else {
+        closeOpenOwnSessions(ctx, input.iterationId, { endedAt: occurredAt, closedBy: 'user' });
+      }
     }
     return eventId;
   });
@@ -189,11 +208,21 @@ function isTodayWhilePlaying(ctx: QueryContext, input: AddStateEventInput<string
   return sameDay && hasOpenOwnSession(ctx, input.iterationId);
 }
 
+/**
+ * Una fecha elegida por una persona en el picker (día, mes, año o «sin
+ * fecha»), no un instante con hora que escribe una máquina (watcher, alta,
+ * tests de la regla del corte). Es la del Edit.
+ */
+function isPickedDate(input: AddStateEventInput<string>): boolean {
+  return input.occurredAt instanceof Date && input.datePrecision !== 'datetime';
+}
+
 export interface AddStateEventOptions {
   /**
    * El "ahora" de cada sesión que sigue el watcher (`trackedSessionNow`). Lo
    * pasa el IPC; sin él (hub, tests), cada sesión se cierra con la pared y el
-   * suelo de `closeOwnSessionNow`.
+   * suelo de `closeOwnSessionNow`. Se usa con `'now'` y con una fecha elegida
+   * en el picker que cierra la sesión en marcha (`isPickedDate`).
    */
   readonly sessionNow?: TrackedSessionNow;
 }

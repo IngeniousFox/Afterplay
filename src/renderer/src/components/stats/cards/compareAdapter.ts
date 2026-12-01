@@ -1,3 +1,5 @@
+import { playDayOf, playYearOf } from '../../../../../shared/playDay';
+import { sessionYearOf } from '../../../../../shared/domain/insights/dh/core';
 import {
   libraryGamesOf,
   type StatsGameFacts,
@@ -86,7 +88,8 @@ export const hoursByGameInYear = (input: DhYearInput, year: number): Map<string,
   const out = new Map<string, number>();
   for (const session of input.sessions) {
     if (!session.durationSec || session.durationSec <= 0) continue;
-    if (session.startedAt.getFullYear() !== year) continue;
+    // El año de juego (de 06:00 a 06:00) si es medida; su fecha si es manual antigua.
+    if (sessionYearOf(session) !== year) continue;
     out.set(session.gameId, (out.get(session.gameId) ?? 0) + session.durationSec / 3600);
   }
   for (const playthrough of input.playthroughs)
@@ -110,18 +113,15 @@ export const topGamesOfYear = (
     .sort((a, b) => b.hours - a.hours || a.title.localeCompare(b.title))
     .slice(0, limit);
 
-/** Segundos MEDIDOS por día local de un año (`día del año` desde 0 → segundos). */
+/** Segundos MEDIDOS por día de juego de un año (`día del año` desde 0 → segundos). */
 export const measuredDaysOfYear = (input: DhYearInput, year: number): Map<number, number> => {
   const out = new Map<number, number>();
   const start = new Date(year, 0, 1);
   for (const session of input.sessions) {
     if (!session.measured || !session.durationSec || session.durationSec <= 0) continue;
-    const at = session.startedAt;
+    const at = playDayOf(session.startedAt);
     if (at.getFullYear() !== year) continue;
-    const day = Math.round(
-      (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - start.getTime()) /
-        86_400_000,
-    );
+    const day = Math.round((at.getTime() - start.getTime()) / 86_400_000);
     out.set(day, (out.get(day) ?? 0) + session.durationSec);
   }
   return out;
@@ -132,7 +132,7 @@ export const measuredGamesOfYear = (input: DhYearInput, year: number): Map<strin
   const out = new Map<string, number>();
   for (const session of input.sessions) {
     if (!session.measured || !session.durationSec || session.durationSec <= 0) continue;
-    if (session.startedAt.getFullYear() !== year) continue;
+    if (playYearOf(session.startedAt) !== year) continue;
     out.set(session.gameId, (out.get(session.gameId) ?? 0) + session.durationSec / 3600);
   }
   return out;

@@ -244,14 +244,17 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       .map((row) => row.gameId),
   );
 
-  // Las sesiones medidas y cerradas de cada emulador. El año, local (como las tarjetas).
+  // Las sesiones medidas y cerradas de cada emulador. El año, el de juego
+  // (`shared/playDay`: el día va de 06:00 a 06:00): se pasa a la hora local y
+  // se le restan 6 horas de RELOJ, así una noche de Nochevieja que pasa de
+  // medianoche se queda en el año en que empezó, como en las tarjetas.
   const emulatorRows = ctx.db
     .select({ id: emulators.id, name: emulators.name })
     .from(emulators)
     .where(liveEmulator())
     .orderBy(asc(emulators.syncCreated), asc(emulators.id))
     .all();
-  const yearOfStart = sql<string>`strftime('%Y', ${sessions.startedAt} / 1000, 'unixepoch', 'localtime')`;
+  const yearOfStart = sql<string>`strftime('%Y', ${sessions.startedAt} / 1000, 'unixepoch', 'localtime', '-6 hours')`;
   const emulatorGroups =
     emulatorRows.length === 0
       ? []

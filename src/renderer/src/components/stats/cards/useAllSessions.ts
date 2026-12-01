@@ -12,16 +12,23 @@ import { useSessionsInRange } from '../../../hooks/sessions';
 // medida→mañana…) y la misma historia viajaba hasta cinco veces.
 //
 // El rango cubre cualquier sesión posible (las de la 1.x incluidas, que traen
-// `isManual`) hasta el final de hoy. Depende solo del DÍA en que se monta,
-// así que todos los capítulos montados el mismo día comparten la clave; una
-// sesión nueva llega con la invalidación de `sessions` de siempre.
+// `isManual`), también las que empiezan después de ahora (STA-H5): una sesión
+// con fecha futura —un reloj adelantado, una prueba— cuenta en TODAS las
+// tarjetas o en ninguna, y el resumen del main (Hours per month, Session
+// length, las rachas de GameStats) ya las cuenta todas. Una sola regla: la
+// sesión es de su fecha, sin recortar por «ahora». La clave no cambia nunca,
+// así que todos los capítulos la comparten; una sesión nueva llega con la
+// invalidación de `sessions` de siempre.
 
 const HISTORY_START = new Date(1990, 0, 1);
 
-/** El rango compartido: desde 1990 hasta el final del día de `today`. */
-export const allSessionsRange = (today: Date): SessionsRangeRequest => ({
+/** Sin tope: lo bastante lejos para que ninguna fecha real se quede fuera. */
+const HISTORY_END = new Date(2200, 0, 1);
+
+/** El rango compartido: toda la historia, sin recortar por hoy (STA-H5). */
+export const allSessionsRange = (): SessionsRangeRequest => ({
   from: HISTORY_START,
-  to: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1),
+  to: HISTORY_END,
 });
 
 /**
@@ -29,7 +36,6 @@ export const allSessionsRange = (today: Date): SessionsRangeRequest => ({
  * que comparar), pero la clave sigue siendo la misma cuando se activa.
  */
 export const useAllSessions = (enabled = true): UseQueryResult<SessionWithGame[], Error> => {
-  const dayKey = new Date().toDateString();
-  const range = useMemo(() => allSessionsRange(new Date(dayKey)), [dayKey]);
+  const range = useMemo(() => allSessionsRange(), []);
   return useSessionsInRange(enabled ? range : null);
 };

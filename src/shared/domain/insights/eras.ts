@@ -26,7 +26,7 @@ import {
   notEnoughLine,
   sample,
   sortedEvents,
-  splitByLocalDay,
+  splitByPlayDay,
   type Sample,
 } from './common';
 import type { InsightPlaythrough, InsightSession } from './types';
@@ -139,7 +139,7 @@ export const eras = (
     }
   }
   for (const s of measuredSessions(sessions)) {
-    for (const chunk of splitByLocalDay(s.startedAt, s.startedAt + s.durationSec * 1000))
+    for (const chunk of splitByPlayDay(s.startedAt, s.startedAt + s.durationSec * 1000))
       add(measured, monthKeyOf(chunk.day), s.gameId, chunk.ms / 3_600_000, s.sessionId);
   }
 

@@ -3,6 +3,7 @@ import {
   fmtDuration,
   fmtPercent,
   localParts,
+  playYearOfKey,
   median,
   notEnoughSentence,
   safeRatio,
@@ -81,7 +82,7 @@ export const deviceHabits = (sessions: readonly DhSession[], options: G1Options 
     (session) =>
       (legacyMode === 'mark' || session.deviceKind !== 'legacy') &&
       (options.year === undefined ||
-        localParts(session.startedAt, options.timeZone).year === options.year),
+        playYearOfKey(session.startedAt, options.timeZone) === options.year),
   );
   const groups = new Map<string, DhSession[]>();
   for (const session of included) {

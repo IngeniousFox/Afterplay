@@ -5,6 +5,7 @@ import {
   Infinity as InfinityIcon,
   Info,
   NotebookPen,
+  Radio,
   Rocket,
   Save,
   SquarePen,
@@ -21,6 +22,7 @@ import {
   useUpdateStateEvent,
 } from '../../hooks/stateEvents';
 import { activeOrLastIteration } from '../../lib/iterations';
+import { useDeviceContext } from '../../hooks/devices';
 import { BLUE, GRAY, GREEN, TEAL, VIOLET } from '../../lib/colors';
 import {
   expandClass,
@@ -46,7 +48,7 @@ import { FormSection } from './add-game/FormSection';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './add-game/styles';
-import { finishedProblem, titleProblem } from './edit-game/checks';
+import { finishedProblem, runningSessionNotice, titleProblem } from './edit-game/checks';
 import { EndlessSection } from './edit-game/EndlessSection';
 import {
   saveBaseGamePatch,
@@ -148,6 +150,15 @@ export const EditGameModal = ({
     iterationMode === 'existing' &&
     finishedProblem(game, { status, started, finished, selectedIterationId }) !== null;
   const blocked = hoursInvalid || titleError !== null || datesInvalid;
+  // Un estado que cierra sesión sobre un playthrough en marcha: se avisa antes
+  // de guardar (el guardado cierra la sesión de este PC con su tiempo real).
+  const { thisDeviceId, nameOf } = useDeviceContext();
+  const statusTarget = endless
+    ? (activeOrLastIteration(game.iterations) ?? null)
+    : iterationMode === 'existing'
+      ? (game.iterations.find((it) => it.id === selectedIterationId) ?? null)
+      : null;
+  const running = runningSessionNotice(statusTarget, status, thisDeviceId);
   // Si los playthroughs en los que escribiría el estado ya tienen uno en la
   // DB: el contenedor (lo que edita EndlessSection) y el seleccionado (lo que
   // edita IterationSection). Sin estado, el dropdown dice "Unplayed".
@@ -439,6 +450,18 @@ export const EditGameModal = ({
                 <div className={expandClass}>
                   <IterationSection game={game} />
                 </div>
+              )}
+              {running && (
+                <p
+                  role="status"
+                  data-running-notice={running.where}
+                  className="mt-3.5 flex items-start gap-1.75 rounded-sm bg-live/10 px-3 py-2 text-[12px] font-semibold text-live"
+                >
+                  <Radio size={13} aria-hidden className="mt-px flex-none" />
+                  {running.where === 'here'
+                    ? `${game.title} is running right now. Saving ends this session.`
+                    : `${game.title} is running on ${nameOf(running.deviceId)}. Saving does not end that session: it ends on that device.`}
+                </p>
               )}
             </div>
           </div>

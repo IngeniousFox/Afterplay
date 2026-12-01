@@ -21,7 +21,7 @@ import { useOffscreenAnimation } from '../hooks/useOffscreenAnimation';
 import { chartGroup, chartPaused, GlowText, ScanBeam, Ticker, useInView } from '../components/fx';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { yearsDesc } from '../lib/dateMath';
-import { formatDateOnly, formatElapsed, formatHours, formatMoney, pluralize } from '../lib/format';
+import { formatDateOnly, formatDuration, formatHours, formatMoney, pluralize } from '../lib/format';
 import { getGameStatusMeta } from '../lib/gameStatus';
 import { hasMeasuredDuration, sessionDurationStats } from '../../../shared/domain/sessionMeasure';
 import {
@@ -30,6 +30,7 @@ import {
   topWeekdayIndexOf,
 } from '../../../shared/domain/sessionStats';
 import { sessionActivity } from '../../../shared/domain/sessionActivity';
+import { playYearOf, sessionDayOf } from '../../../shared/playDay';
 import {
   floatingPanelClass,
   primaryButtonClass,
@@ -349,9 +350,8 @@ export const GameStats = ({
   // ofrecerse en el desplegable — salia elegido por defecto con la card vacia.
   const heatmapYears = useMemo(
     () =>
-      yearsDesc(
-        realSessions.filter((session) => !session.isManual).map((session) => session.startedAt),
-      ),
+      // El año de juego de cada sesión (de 06:00 a 06:00), como el heatmap.
+      yearsDesc(realSessions.filter((session) => !session.isManual).map(sessionDayOf)),
     [realSessions],
   );
   // Propio de esta card, independiente del año que esté elegido (si acaso)
@@ -371,7 +371,7 @@ export const GameStats = ({
     setSeenGameId(gameId);
     setHeatmapYear(null);
   }
-  const effectiveHeatmapYear = heatmapYear ?? heatmapYears[0] ?? new Date().getFullYear();
+  const effectiveHeatmapYear = heatmapYear ?? heatmapYears[0] ?? playYearOf(new Date());
   // Memoizados: los 4 useCountUp de abajo reprintan el componente en cada
   // frame de su animación (~700ms) mientras suben, y sin esto cada frame
   // repetía el filter+reduce de sessionDurationStats y el spread+sort de
@@ -657,7 +657,7 @@ export const GameStats = ({
           <GameMetric
             label={
               avgSessionSec > 0
-                ? `Sessions, ${formatElapsed(avgSessionSec)} average`
+                ? `Sessions, ${formatDuration(avgSessionSec)} average`
                 : 'Sessions, no measured time'
             }
             value={<Ticker value={realSessions.length} />}
@@ -672,9 +672,13 @@ export const GameStats = ({
               )
             }
           />
+          {/* STA-H11: sin gasto apuntado no hay cifra (un «€0.00» al lado de
+              «Cost per hour —» se leía como el coste por hora). */}
           <GameMetric
             label={game.totalSpend > 0 ? 'Spent' : 'Spent, nothing logged'}
-            value={<Ticker value={game.totalSpend} format={formatMoney} />}
+            value={
+              game.totalSpend > 0 ? <Ticker value={game.totalSpend} format={formatMoney} /> : '—'
+            }
           />
         </div>
 
@@ -774,10 +778,13 @@ export const GameStats = ({
               <div className="afterplay-game-record-grid mt-4 grid grid-cols-2 gap-x-10 gap-y-3">
                 <RecordTile
                   label="Average length"
-                  value={formatElapsed(avgSessionSec)}
+                  value={avgSessionSec > 0 ? formatDuration(avgSessionSec) : '—'}
                   detail={`across ${pluralize(realSessions.length, 'session')}`}
                 />
-                <RecordTile label="Longest session" value={formatElapsed(longestSessionSec)} />
+                <RecordTile
+                  label="Longest session"
+                  value={longestSessionSec > 0 ? formatDuration(longestSessionSec) : '—'}
+                />
                 <RecordTile
                   label="Biggest day"
                   value={records.biggestDay ? formatHours(records.biggestDay.seconds / 3600) : '—'}

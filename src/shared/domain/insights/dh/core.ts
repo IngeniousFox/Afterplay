@@ -221,6 +221,8 @@ export const localParts = (date: Date, timeZone?: string | null): LocalParts => 
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
+const DAY_EDGE_HOUR = 6;
+
 export const dayKeyOf = (date: Date, timeZone?: string | null): string => {
   const parts = localParts(date, timeZone);
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
@@ -242,6 +244,28 @@ export const dayKeyOfNumber = (dayNumber: number): string => {
   const date = new Date(dayNumber * 86_400_000);
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 };
+
+// EL DÍA DE JUEGO en el reloj del que mira (de 06:00 a 06:00, la regla de
+// `shared/playDay`): una sesión a las 02:00 es de la noche anterior. Para el
+// tiempo jugado; las fechas de calendario siguen con `dayKeyOf`.
+export const playDayKeyOf = (date: Date, timeZone?: string | null): string => {
+  const parts = localParts(date, timeZone);
+  const key = `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+  return parts.hour < DAY_EDGE_HOUR ? dayKeyOfNumber(dayNumberOfKey(key) - 1) : key;
+};
+
+/** El año de juego de un instante de sesión, en el reloj del que mira. */
+export const playYearOfKey = (date: Date, timeZone?: string | null): number =>
+  Number(playDayKeyOf(date, timeZone).slice(0, 4));
+
+/** El año de una sesión: el de juego si es medida; si es manual antigua (fecha gruesa), su fecha. */
+export const sessionYearOf = (
+  session: { startedAt: Date; measured: boolean },
+  timeZone?: string | null,
+): number =>
+  session.measured
+    ? playYearOfKey(session.startedAt, timeZone)
+    : localParts(session.startedAt, timeZone).year;
 
 // Lunes de la semana de un día (clave 'YYYY-MM-DD').
 export const weekKeyOf = (dayKey: string): string => {

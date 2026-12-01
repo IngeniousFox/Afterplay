@@ -170,11 +170,12 @@ console.error = (): void => {};
 // ── Los módulos reales, DESPUÉS de registrar los mocks ────────────────────
 
 let ProcessWatcher: typeof import('../watcher').ProcessWatcher;
+let vanishedEndOf: typeof import('../watcher').vanishedEndOf;
 
 const closedEvents: SessionClosedEvent[] = [];
 
 before(async () => {
-  ({ ProcessWatcher } = await import('../watcher'));
+  ({ ProcessWatcher, vanishedEndOf } = await import('../watcher'));
   const { setSessionClosedNotifier } = await import('../notifySession');
   // Por la misma puerta que usa main/index.ts: notifySession es puro
   // (lib/makeNotifier), así que no hace falta doblarlo.
@@ -2809,6 +2810,17 @@ describe('el Play pide vistazos pronto (BIB-H13, V9-1)', () => {
       `duracion ${row.durationSec}`,
     );
     assert.equal(closedEvents.length, 1, 'con su aviso de sesion cerrada');
+  });
+
+  it('la hora de cierre de un desaparecido es la de la primera lista sin él, acotada (V10-1)', () => {
+    // El caso del banco: visto a los 0,5 s, el vistazo siguiente aplazado a
+    // los 2,5 s por una consulta lenta; el juego salió a los 2,05 s. Antes se
+    // cerraba a los 0,5 s (1 s de sesión); ahora a los 2,5 s, como un cierre seguido.
+    assert.equal(vanishedEndOf({ lastListedAtMs: 500, goneAtMs: 2_500 }), 2_500);
+    // Un hueco mayor que un sondeo (el PC se suspendió): solo se sabe lo visto.
+    assert.equal(vanishedEndOf({ lastListedAtMs: 500, goneAtMs: 60_000 }), 500);
+    // Un reloj que va hacia atrás no alarga nada.
+    assert.equal(vanishedEndOf({ lastListedAtMs: 500, goneAtMs: 400 }), 500);
   });
 
   it('un proceso del mismo nombre con su ruta legible en otra carpeta no cuenta (V9-1)', async () => {

@@ -83,8 +83,21 @@ const pathsOf = (details: ProcessDetailsMap): ExecutablePaths =>
 // juego que no esté siguiendo. Un proceso del mismo nombre cuya ruta SÍ se lee
 // y es de otra carpeta no se apunta: no es el juego.
 
+//
+// V10-1: el proceso salió entre la última lista que lo traía y la primera que
+// ya no; las dos horas acotan su salida. Cerrar en la primera (la de la
+// ausencia) es lo que hace un cierre seguido, y en la otra se quedaba corto
+// hasta 1,7 s cuando un vistazo se aplazaba tras una consulta lenta (la sesión
+// de un juego de 2,05 s salía de 1 s). Se apuntan las dos.
+
 /** Un proceso con el nombre del .exe vinculado, sin ruta legible, que estaba en la lista y ya no. */
-export type VanishedSighting = { readonly key: string; readonly lastListedAtMs: number };
+export type VanishedSighting = {
+  readonly key: string;
+  /** La última lista que lo traía (vivo, seguro). */
+  readonly lastListedAtMs: number;
+  /** La primera lista que ya no lo traía (para entonces ya había salido). */
+  readonly goneAtMs: number;
+};
 
 /** Un proceso tal y como lo da la lista del sistema (ps-list). */
 export type ListedProcess = { readonly pid: number; readonly name: string; readonly ppid: number };
@@ -185,7 +198,11 @@ export class ProcessTracker {
         continue;
       }
       this.sightings.delete(pid);
-      this.vanished.push({ key: sighting.key, lastListedAtMs: sighting.lastListedAtMs });
+      this.vanished.push({
+        key: sighting.key,
+        lastListedAtMs: sighting.lastListedAtMs,
+        goneAtMs: listedAtMs,
+      });
     }
     if (targets.length === 0) {
       this.linkedRunning.clear();

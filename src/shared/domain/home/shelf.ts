@@ -29,6 +29,8 @@ import {
   footerOf,
   isSitting,
   localDay,
+  playDay,
+  playDays,
   measuredSeconds,
   median,
   type HomeFooter,
@@ -470,7 +472,7 @@ const paceOf = (
       const value = measuredSeconds(session, input.now);
       if (value <= 0) continue;
       seconds += value;
-      days.add(localDay(session.startedAt));
+      days.add(playDay(session.startedAt));
     }
     if (seconds > 0 && first !== null && days.size >= WEEK_FALLBACK_MIN_DAYS) {
       const covered = Math.min(WEEK_FALLBACK_WEEKS, Math.max(1, (input.now - first) / WEEK_MS));
@@ -635,7 +637,7 @@ const handOf = (
   const measured = sessions.filter((session) => !session.manual);
   const days = new Map<Ms, number>();
   for (const session of measured) {
-    const day = localDay(session.startedAt);
+    const day = playDay(session.startedAt);
     days.set(day, (days.get(day) ?? 0) + measuredSeconds(session, now));
   }
   const lastDay = days.size > 0 ? Math.max(...days.keys()) : null;
@@ -655,7 +657,7 @@ const handOf = (
     null,
   );
   const hltb = usualOf(game.hltbMain, false);
-  const daysSinceLast = game.lastPlayedAt === null ? null : calendarDays(game.lastPlayedAt, now);
+  const daysSinceLast = game.lastPlayedAt === null ? null : playDays(game.lastPlayedAt, now);
   const heldDays = started === null ? null : calendarDays(started, now);
   const idle = daysSinceLast ?? heldDays;
 
@@ -702,7 +704,7 @@ const stretchOf = (
     thisDeviceId === null ? [] : measured.filter((session) => session.deviceId === thisDeviceId);
   const pool = here.length > 0 ? here : measured;
   if (pool.length === 0) return null;
-  const days = [...new Set(pool.map((session) => localDay(session.startedAt)))].sort(
+  const days = [...new Set(pool.map((session) => playDay(session.startedAt)))].sort(
     (a, b) => b - a,
   );
   let from = days[0] as Ms;
@@ -912,7 +914,7 @@ export const buildShelf = (input: ShelfInput): Shelf => {
       null,
     );
     if (last === null) continue;
-    const daysSinceLast = Math.max(0, calendarDays(last, now));
+    const daysSinceLast = Math.max(0, playDays(last, now));
     if (daysSinceLast > PLUGGED_WINDOW_DAYS) continue;
     plugged.push({
       id: game.id,

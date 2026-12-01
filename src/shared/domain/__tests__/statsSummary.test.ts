@@ -47,8 +47,9 @@ describe('deriveStatsSummary', () => {
     assert.equal(summary.gamesThisYear, 1);
   });
 
-  it('el año se lee en la zona de quien mira', () => {
-    const now = new Date('2026-12-31T23:30:00Z');
+  it('el año se lee en la zona de quien mira (y cambia a las 06:00 del 1 de enero)', () => {
+    // 05:30 en UTC (aún la noche de 2026) y 06:30 en Madrid (ya 2027).
+    const now = new Date('2027-01-01T05:30:00Z');
     const sessions = [
       { gameId: 1, startedAt: new Date('2026-12-31T22:30:00Z'), durationSec: 3600 },
     ];

@@ -48,7 +48,10 @@ export const formatLongMonthYear = formatMonthYear;
 /** «14 Nov 2026». */
 export const formatDay = (date: Date | number): string => formatDayMonthYear(new Date(date));
 
-/** Un día local como clave de URL de Sessions (`?day=2026-11-14`). */
+/**
+ * Un día como clave de URL de Sessions (`?day=2026-11-14`). Recibe la
+ * medianoche de un día de juego (`shared/playDay`), no el instante de una sesión.
+ */
 export const dayParam = (date: Date | number): string => {
   const value = new Date(date);
   const month = String(value.getMonth() + 1).padStart(2, '0');

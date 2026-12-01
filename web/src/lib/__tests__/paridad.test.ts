@@ -215,7 +215,7 @@ describe('sesiones: los mismos cubos de fecha en la lista del PC y en la del mó
       sesion('2026-08-13T10:00'),
       sesion('2026-08-13T08:00'),
       sesion('2026-08-11T20:00'),
-      sesion('2026-08-13T02:00'),
+      sesion('2026-08-13T07:00'), // a las 02:00 sería aún «Yesterday» (día de juego)
     ];
     const grupos = movilCubos.groupPageByDate(pagina, ahora);
     assert.deepEqual(

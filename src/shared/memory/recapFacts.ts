@@ -17,7 +17,9 @@
 
 import type { Chapter, ChapterStateEvent, ChapterUnlock, ManualBlock } from './chapters';
 import { isMeaningfulStateEvent, scopeRange } from './chapters';
+import { formatHours } from '../format';
 import type { MemorySession } from './moments';
+import { playDayOf, playMonthKeyOf } from '../playDay';
 
 // ── Entrada ─────────────────────────────────────────────────────────────────
 
@@ -118,12 +120,11 @@ export const monthName = (month: number): string => MONTHS[month] ?? '';
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
-export const hoursText = (hours: number): string => {
-  const value = round1(hours);
-  return `${value} ${value === 1 ? 'hour' : 'hours'}`;
-};
+// STA-H4: la duración de la casa (`formatDuration`: «7h 10m», «45m», «under
+// 1m»), la misma que enseña Overview; antes «0.1 hours» y «7.2 h».
+export const hoursText = (hours: number): string => formatHours(hours);
 
-export const hoursFigure = (hours: number): string => `${round1(hours)} h`;
+export const hoursFigure = (hours: number): string => formatHours(hours);
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
@@ -211,7 +212,8 @@ export const computeMonthMetrics = (world: RecapWorld): Map<number, MonthMetrics
   };
   for (const session of world.sessions) {
     if (!isMeasured(session)) continue;
-    const entry = at(monthIndex(session.startedAt));
+    // El mes de juego (de 06:00 a 06:00): la misma vara que los capítulos.
+    const entry = at(playMonthKeyOf(session.startedAt));
     entry.hours += (session.durationSec ?? 0) / 3600;
     entry.sessions += 1;
   }
@@ -258,7 +260,7 @@ const gameHoursUntil = (world: RecapWorld, gameId: string, end: Date): number =>
   let hours = 0;
   for (const session of world.sessions) {
     if (session.gameId !== gameId || !isMeasured(session)) continue;
-    if (session.startedAt < end) hours += (session.durationSec ?? 0) / 3600;
+    if (playDayOf(session.startedAt) < end) hours += (session.durationSec ?? 0) / 3600;
   }
   for (const block of world.manualBlocks) {
     if (block.gameId !== gameId || block.anchor === null) continue;
@@ -732,7 +734,9 @@ export const buildMonthFacts = (
         world.sessions
           .filter(
             (session) =>
-              session.gameId === gameId && session.startedAt >= start && session.startedAt < end,
+              session.gameId === gameId &&
+              playDayOf(session.startedAt) >= start &&
+              playDayOf(session.startedAt) < end,
           )
           .map((session) => session.startedAt)
           .sort((a, b) => a.getTime() - b.getTime())[0] ?? start;
@@ -890,7 +894,9 @@ export const computeYearAwards = (year: number, world: RecapWorld): RecapAwardCa
 
   const hoursByGame = new Map<string, number>();
   for (const session of world.sessions) {
-    if (!isMeasured(session) || session.startedAt < start || session.startedAt >= end) continue;
+    if (!isMeasured(session)) continue;
+    const playDay = playDayOf(session.startedAt);
+    if (playDay < start || playDay >= end) continue;
     hoursByGame.set(
       session.gameId,
       (hoursByGame.get(session.gameId) ?? 0) + (session.durationSec ?? 0) / 3600,
@@ -1253,7 +1259,8 @@ export const listQuietMonths = (
   const keys = new Set<number>();
   for (const unlock of world.unlocks) keys.add(monthIndex(unlock.unlockedAt));
   for (const purchase of world.purchases) keys.add(monthIndex(purchase.occurredAt));
-  const currentKey = monthIndex(now);
+  // Cerrado con la misma vara que los capítulos: el mes de juego de ahora.
+  const currentKey = playMonthKeyOf(now);
   return [...keys]
     .filter((key) => key < currentKey)
     .sort((a, b) => a - b)

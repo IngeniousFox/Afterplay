@@ -17,8 +17,11 @@
 // pertenece al periodo en que cabe entera (un mes cabe en su mes, en su año y
 // en «All time», no en una semana): `coarseFits`.
 
-/** La hora a la que empieza cada piso. */
-export const DAY_EDGE_HOUR = 6;
+import { DAY_EDGE_HOUR, playDayOf, playDayStartOf } from '../../../../../shared/playDay';
+
+// La regla de las 06:00 vive en `shared/playDay` (la usan también Stats, la
+// Home, la ficha y el main); aquí solo se le da el nombre del edificio.
+export { DAY_EDGE_HOUR };
 
 /** 'YYYY-MM-DD' de un piso (su fecha de calendario). */
 export type DayKey = string;
@@ -48,11 +51,7 @@ export const daysApart = (a: Date, b: Date): number =>
   );
 
 /** El piso (su medianoche) de un instante: antes de las 06:00 cuenta el día anterior. */
-export const floorDayOf = (ms: number): Date => {
-  const at = new Date(ms);
-  const day = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  return at.getHours() < DAY_EDGE_HOUR ? addDaysTo(day, -1) : day;
-};
+export const floorDayOf = (ms: number): Date => playDayOf(ms);
 
 export const floorKeyOf = (ms: number): DayKey => dayKeyOf(floorDayOf(ms));
 
@@ -87,8 +86,7 @@ export const SCALE_HOURS = [6, 9, 12, 15, 18, 21, 0, 3] as const;
 export const monthKeyOf = (key: DayKey): string => key.slice(0, 7);
 
 /** Las 06:00 (reloj de pared) del día de una fecha: donde empieza su piso. */
-export const floorStartOf = (date: Date): Date =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate(), DAY_EDGE_HOUR);
+export const floorStartOf = (date: Date): Date => playDayStartOf(date);
 
 /** El instante del próximo cambio de piso (las próximas 06:00). */
 export const nextFloorEdge = (now: number): number =>

@@ -6,6 +6,7 @@ import {
   finishPaceOf,
   focusSharesOf,
   genreDisplayName,
+  gameHistoryOf,
   genreRowsOf,
   genreSlug,
   libraryShapeOf,
@@ -174,7 +175,9 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
     facts.push({ id, label, value: unit === 'hours' ? round1(value) : value, unit });
   };
 
-  const shape = libraryShapeOf(input.games);
+  // Terminados y abandonados por su HISTORIA, no por el estado de hoy
+  // (STA-H12): un juego dejado y retomado sí fue abandonado.
+  const shape = libraryShapeOf(input.games, input.stateEvents);
   const { played, finished, dropped, totalHours } = shape;
 
   const fingerprint: PlayerDnaFingerprint = {
@@ -208,13 +211,23 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   add('library.games', 'games in your library', input.games.length, 'count');
   add('library.played', 'games with play time', played.length, 'count');
   add('library.hours', 'played in total', totalHours, 'hours');
-  add('library.finished', 'games finished', finished.length, 'count');
+  add('library.finished', 'games finished at least once', finished.length, 'count');
   if (shape.finishRate !== null && shape.dropRate !== null) {
     metrics.finishRate = shape.finishRate;
     details.libraryFinishRate = shape.finishRate;
     details.libraryDropRate = shape.dropRate;
-    add('library.finish_rate', 'of the games you played are finished', shape.finishRate, 'percent');
-    add('library.drop_rate', 'of the games you played were dropped', shape.dropRate, 'percent');
+    add(
+      'library.finish_rate',
+      'of the games you played have been finished at least once',
+      shape.finishRate,
+      'percent',
+    );
+    add(
+      'library.drop_rate',
+      'of the games you played were dropped at some point',
+      shape.dropRate,
+      'percent',
+    );
   }
   const replayed = replayedCountOf(input.stateEvents);
   metrics.replayed = replayed;
@@ -240,7 +253,7 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   }
 
   // ── Géneros (el principal de IGDB, genres[0], como el radar) ───────────
-  const genres = genreRowsOf(played);
+  const genres = genreRowsOf(played, gameHistoryOf(input.games, input.stateEvents));
   const topGenres = topGenresOf(genres, TOP_GENRES);
   metrics.genreHours = [...genres.values()].map((row) => row.hours);
   if (played.length >= MIN_RATE_GAMES && genres.size > 0) {
@@ -274,13 +287,13 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
     if (row.games >= MIN_GENRE_GAMES) {
       add(
         `genre.${slug}.finish_rate`,
-        `of your ${name} games are finished`,
+        `of your ${name} games have been finished at least once`,
         percent(row.finished, row.games),
         'percent',
       );
       add(
         `genre.${slug}.drop_rate`,
-        `of your ${name} games were dropped`,
+        `of your ${name} games were dropped at some point`,
         percent(row.dropped, row.games),
         'percent',
       );
@@ -297,7 +310,7 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   }
 
   // ── Abandono: cuándo sueltas ───────────────────────────────────────────
-  add('drop.count', 'games dropped', dropped.length, 'count');
+  add('drop.count', 'games dropped at some point', dropped.length, 'count');
   const drop = dropFactsOf(dropped, input.sessions, input.stateEvents);
   if (drop.medianHours !== null) {
     add(

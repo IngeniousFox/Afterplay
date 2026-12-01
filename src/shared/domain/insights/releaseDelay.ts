@@ -10,6 +10,7 @@
 // Tramos: «mes de salida» (mismo mes o antes, p. ej. acceso anticipado),
 // menos de un año, de 1 a 5 años, más de 5 años.
 
+import { playYearOf } from '../../playDay';
 import {
   calendarDays,
   DURATION_PRECISIONS,
@@ -100,7 +101,9 @@ export const releaseDelay = (
   const medianYears = medianDays === null ? null : medianDays / YEAR_DAYS;
   const perYear = new Map<number, number[]>();
   for (const i of items) {
-    const y = yearOf(i.firstPlay.at);
+    // Una primera sesión medida es del año de juego (de 06:00 a 06:00).
+    const y =
+      i.firstPlay.source === 'measured' ? playYearOf(i.firstPlay.at) : yearOf(i.firstPlay.at);
     if (!perYear.has(y)) perYear.set(y, []);
     perYear.get(y)!.push(Math.max(0, i.days) / YEAR_DAYS);
   }

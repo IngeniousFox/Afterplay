@@ -1,3 +1,4 @@
+import { playDayMsOf } from '../../../../../shared/playDay';
 import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
@@ -153,7 +154,7 @@ export const H2RecordLine = ({ data }: { data: YourHistoryData }): React.JSX.Ele
           gameId: data.sessionGame.get(step.sessionIds[0]) ?? '',
           value: fmtDuration(step.seconds),
           detail: `Record set on ${fmtDayKey(step.dayKey)}`,
-          sessions: { day: step.at.getTime() },
+          sessions: { day: playDayMsOf(step.at) },
         })),
       ),
     });

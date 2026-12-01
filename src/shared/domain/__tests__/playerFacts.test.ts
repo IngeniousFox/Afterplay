@@ -7,6 +7,7 @@ import {
   focusSharesOf,
   byHoursDesc,
   genreDisplayName,
+  gameHistoryOf,
   genreRowsOf,
   libraryShapeOf,
   mostDroppedGenreOf,
@@ -56,6 +57,36 @@ describe('playerFacts', () => {
     assert.equal(shape.played.length, 3);
     assert.equal(Math.round(shape.finishRate ?? 0), 33);
     assert.equal(Math.round(shape.dropRate ?? 0), 33);
+  });
+
+  it('terminados y abandonados por su HISTORIA, no por el estado de hoy (STA-H12)', () => {
+    // b: terminado tres veces y vuelto a empezar; c y d: soltados y retomados.
+    const games = [
+      game('a', { genres: ['Indie'] }),
+      game('b', { genres: ['Indie'], currentState: 'started' }),
+      game('c', { genres: ['Indie'], currentState: 'started' }),
+      game('d', { currentState: 'on_hold' }),
+    ];
+    const events = [
+      { gameId: 'b', type: 'completed' },
+      { gameId: 'b', type: 'completed' },
+      { gameId: 'b', type: 'completed' },
+      { gameId: 'c', type: 'dropped' },
+      { gameId: 'd', type: 'dropped' },
+    ];
+    const shape = libraryShapeOf(games, events);
+    assert.deepEqual(
+      shape.finished.map((item) => item.id),
+      ['b'],
+    );
+    assert.deepEqual(
+      shape.dropped.map((item) => item.id),
+      ['c', 'd'],
+    );
+    assert.equal(Math.round(shape.finishRate ?? 0), 25);
+    assert.equal(Math.round(shape.dropRate ?? 0), 50);
+    const indie = genreRowsOf(games, gameHistoryOf(games, events)).get('Indie')!;
+    assert.deepEqual([indie.games, indie.finished, indie.dropped], [3, 1, 1]);
   });
 
   it('foco, géneros y el género que más abandonas', () => {

@@ -12,7 +12,7 @@ import {
   notEnoughLine,
   pct,
   sample,
-  splitByLocalDay,
+  splitByPlayDay,
   startOfLocalWeek,
   yearOf,
   type Sample,
@@ -47,7 +47,7 @@ export interface Focus {
 export const focus = (sessions: readonly InsightSession[], year: number | null = null): Focus => {
   const weeks = new Map<Ms, { perGame: Map<string, number>; ids: Set<string> }>();
   for (const s of measuredSessions(sessions)) {
-    for (const chunk of splitByLocalDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
+    for (const chunk of splitByPlayDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
       const week = startOfLocalWeek(chunk.day);
       let w = weeks.get(week);
       if (!w) {

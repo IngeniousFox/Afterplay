@@ -22,7 +22,7 @@ import {
   MONTHS,
   notEnoughLine,
   sample,
-  splitByLocalDay,
+  splitByPlayDay,
   type Sample,
 } from './common';
 import type { InsightSession } from './types';
@@ -55,7 +55,7 @@ const measuredSeries = (sessions: readonly InsightSession[]): MonthSeries => {
   const values = new Map<number, number>();
   const ids = new Map<number, Set<string>>();
   for (const s of measuredSessions(sessions)) {
-    for (const chunk of splitByLocalDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
+    for (const chunk of splitByPlayDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
       const key = monthKeyOf(chunk.day);
       values.set(key, (values.get(key) ?? 0) + chunk.ms / 3_600_000);
       if (!ids.has(key)) ids.set(key, new Set());

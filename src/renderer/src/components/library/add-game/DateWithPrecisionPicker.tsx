@@ -23,6 +23,12 @@ type DateWithPrecisionPickerProps = {
   // ya tiene fecha: se abre en ese mismo mes, sin seleccionar nada.
   // `value`, si existe, siempre manda sobre esto.
   defaultMonth?: Date;
+  /**
+   * La fecha no vale (un fin antes del inicio): el campo se marca igual que
+   * un número que no vale (borde rojo, `aria-invalid`) y apunta al mensaje.
+   */
+  invalid?: boolean;
+  describedBy?: string;
 };
 
 const PRECISION_OPTIONS: { value: DatePrecision; label: string }[] = [
@@ -45,6 +51,8 @@ export const DateWithPrecisionPicker = ({
   value,
   onChange,
   defaultMonth,
+  invalid = false,
+  describedBy,
 }: DateWithPrecisionPickerProps): React.JSX.Element => {
   // Solo importa mientras value es null: qué picker enseñar hasta que el
   // usuario elija algo. En cuanto hay value, manda su propia precisión.
@@ -94,7 +102,12 @@ export const DateWithPrecisionPicker = ({
 
       <div className="flex gap-1.5">
         <Popover open={open} onOpenChange={handleOpenChange}>
-          <PopoverTrigger className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-line-strong bg-raised px-3.25 py-2.5 text-left text-[13px] text-foreground">
+          <PopoverTrigger
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? describedBy : undefined}
+            data-date-field={label}
+            className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-line-strong bg-raised px-3.25 py-2.5 text-left text-[13px] text-foreground aria-invalid:border-destructive"
+          >
             <CalendarIcon size={14} className="flex-none text-muted-foreground" />
             <span className={`truncate ${value ? '' : 'text-muted-foreground'}`}>
               {value ? formatDisplay(value) : 'Not set'}

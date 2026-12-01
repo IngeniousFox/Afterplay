@@ -1,6 +1,6 @@
 import { hoursByGameFromTrackedSeconds } from '../../../shared/domain/hours';
 import { trackedSecondsByGameInYear, type SessionStats } from '../../../shared/domain/sessionStats';
-import type { GameListItem, SpendEventSummary } from '../../../shared/types';
+import type { GameListItem, SpendEventSummary, StateEventSummary } from '../../../shared/types';
 import type { Year } from '../components/stats/YearPicker';
 import type { GameId } from '../../../shared/entityIds';
 
@@ -113,3 +113,23 @@ export const measuredHoursIn = (sessions: Pick<SessionStats, 'days'>, year: Year
   sessions.days
     .filter((day) => year === 'all' || new Date(day.dayMs).getFullYear() === year)
     .reduce((sum, day) => sum + day.seconds, 0) / 3600;
+
+/**
+ * «Games finished» del periodo (STA-H6): cuántos JUEGOS tienen un final
+ * fechado en él, no cuántos finales. Un juego terminado tres veces es uno. La
+ * fecha del final es de calendario: la eligió el usuario.
+ */
+export const finishedGamesIn = (
+  events: readonly Pick<StateEventSummary, 'type' | 'datePrecision' | 'occurredAt' | 'gameId'>[],
+  year: Year,
+): number =>
+  new Set(
+    events
+      .filter(
+        (event) =>
+          event.type === 'completed' &&
+          event.datePrecision !== 'unknown' &&
+          (year === 'all' || event.occurredAt.getFullYear() === year),
+      )
+      .map((event) => String(event.gameId)),
+  ).size;

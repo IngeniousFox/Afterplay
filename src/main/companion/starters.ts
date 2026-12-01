@@ -6,6 +6,7 @@ import { getAllStateEvents } from '../db/v2/queries/playthroughs';
 import type { QueryContext } from '../db/v2/queries/common/context';
 import { readStatsSessionRows } from '../db/v2/queries/stats';
 import { statusOf } from './tools/shape';
+import { playDayOf } from '../../shared/playDay';
 
 // De qué hablar en una conversación vacía: todo lo que se le puede pedir al
 // compañero, cada cosa con un hecho tuyo detrás, sin modelo y sin red. Las
@@ -130,17 +131,20 @@ export function talkStarters(ctx: QueryContext): TalkStarter[] {
   }
 
   // 5. El mes: el pasado en sus primeros días (si se jugó), si no este (si se jugó).
-  const thisMonth = monthStart(nowDate.getFullYear(), nowDate.getMonth());
-  const lastMonth = monthStart(nowDate.getFullYear(), nowDate.getMonth() - 1);
+  // Meses de juego (`shared/playDay`): una sesión cae en el mes de su día de
+  // juego, y el mes en curso cambia a las 06:00 del día 1.
+  const today = playDayOf(nowDate);
+  const thisMonth = monthStart(today.getFullYear(), today.getMonth());
+  const lastMonth = monthStart(today.getFullYear(), today.getMonth() - 1);
   const playedIn = (from: Date, to: Date): number =>
-    sessions.filter(
-      (session) =>
-        session.startedAt.getTime() >= from.getTime() && session.startedAt.getTime() < to.getTime(),
-    ).length;
-  const inThis = playedIn(thisMonth, new Date(now + 1));
+    sessions.filter((session) => {
+      const day = playDayOf(session.startedAt).getTime();
+      return day >= from.getTime() && day < to.getTime() && session.startedAt.getTime() <= now;
+    }).length;
+  const inThis = playedIn(thisMonth, monthStart(today.getFullYear(), today.getMonth() + 1));
   const inLast = playedIn(lastMonth, thisMonth);
   const month =
-    nowDate.getDate() <= STARTER_MONTH_EARLY_DAYS && inLast > 0
+    today.getDate() <= STARTER_MONTH_EARLY_DAYS && inLast > 0
       ? { month: lastMonth, sessions: inLast }
       : inThis > 0
         ? { month: thisMonth, sessions: inThis }

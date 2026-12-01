@@ -1,9 +1,10 @@
-import { latestRealStateEvent } from '../../../../../shared/playthroughState';
+import { closesOpenSession, latestRealStateEvent } from '../../../../../shared/playthroughState';
+import { STATE_TO_STATUS_KEY, STATUS_TO_STATE_TYPE } from '../../../../../shared/gameStatus';
 import type { GameDetail } from '../../../../../shared/types';
 import type { IterationId } from '../../../../../shared/entityIds';
 import { finishedBeforeStarted, parseIsoDate, toPickerValue } from '../add-game/precisionDate';
 import type { PrecisionDateValue } from '../add-game/precisionDate';
-import { statusLeavesEndDate } from './types';
+import { statusLeavesEndDate, statusToWrite } from './types';
 import type { EditGameFormValues } from './types';
 
 // LO QUE EDIT GAME NO DEJA GUARDAR, dicho junto a su campo. Puros: quien los
@@ -75,4 +76,37 @@ export const finishedInstant = (
   if (!previous || previous.datePrecision === 'unknown') return chosen;
   if (previous.occurredAt.getTime() <= chosen.getTime()) return chosen;
   return new Date(previous.occurredAt.getTime());
+};
+
+/**
+ * Lo que dice Edit antes de guardar un estado que cierra sesión (Beaten,
+ * Dropped, On hold, Resting) en un playthrough que está EN MARCHA: un juego no
+ * puede quedar terminado y «jugando ahora» a la vez. La sesión de este PC se
+ * cierra al guardar, con su tiempo real (como Stop); la de otro PC no se toca
+ * (la cierra su dueño), y se dice. Null si el guardado no escribe un estado
+ * así o no hay sesión en marcha.
+ */
+export type RunningSessionNotice =
+  { readonly where: 'here' } | { readonly where: 'elsewhere'; readonly deviceId: string } | null;
+
+export const runningSessionNotice = (
+  iteration: Pick<GameDetail['iterations'][number], 'sessions' | 'currentState'> | null,
+  formStatus: EditGameFormValues['status'],
+  thisDeviceId: string | null,
+): RunningSessionNotice => {
+  if (!iteration) return null;
+  const previous = iteration.currentState ? STATE_TO_STATUS_KEY[iteration.currentState] : null;
+  const write = statusToWrite(formStatus, previous ?? null);
+  if (write === null || !closesOpenSession(STATUS_TO_STATE_TYPE[write])) return null;
+  // Desde un estado que ya cerraba sesión (Beaten → Dropped…) el guardado
+  // corrige el tipo de ese evento y no cierra nada: no hay qué avisar.
+  if (iteration.currentState && closesOpenSession(iteration.currentState)) return null;
+  const open = iteration.sessions.filter((session) => session.endedAt === null);
+  if (open.length === 0) return null;
+  const own = open.find((session) => thisDeviceId !== null && session.deviceId === thisDeviceId);
+  if (own) return { where: 'here' };
+  // Sin saber aún cuál es este PC (la lista de dispositivos no ha llegado),
+  // no se afirma que sea de otro.
+  if (thisDeviceId === null) return null;
+  return { where: 'elsewhere', deviceId: String(open[0]?.deviceId) };
 };

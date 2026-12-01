@@ -1,6 +1,6 @@
 import type { EntityIdLike, GameId } from '../entityIds';
 import type { GameListItem } from '../types';
-import { yearOf } from '../yearOf';
+import { playYearIn } from '../playDay';
 import { hoursByGameInYear, type YearSession } from './hours';
 
 // El resumen de la portada del móvil, escrito UNA vez (AFTERPLAY-2.0.md §15.2,
@@ -61,7 +61,8 @@ export function deriveStatsSummary<Id extends EntityIdLike>(input: {
   timeZone?: string | null;
 }): StatsSummary<Id> {
   const { games, sessions, now, timeZone } = input;
-  const year = yearOf(now, timeZone);
+  // El año en curso es el de juego: a las 02:00 del 1 de enero sigue el viejo.
+  const year = playYearIn(now, timeZone);
 
   const manualByGame = new Map(
     games.map((game) => [

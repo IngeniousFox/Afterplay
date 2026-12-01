@@ -3,12 +3,13 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, DAY_MS, startOfDay, startOfDayMs } from '../../lib/dateMath';
 import {
   formatDayMonth,
-  formatElapsed,
+  formatDuration,
   formatHours,
   formatTime,
   pluralize,
 } from '../../lib/format';
 import { isMeasuredSession } from '../../../../shared/domain/sessionMeasure';
+import { playDayOf, sessionDayMsOf } from '../../../../shared/playDay';
 import { useTimeFormat } from '../../hooks/settings';
 import { chartGroup, chartPaused, useInView } from '../fx/chart';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
@@ -131,7 +132,9 @@ export const ActivityHeatmap = ({
   }, []);
 
   const { cells, monthLabels, weeks, sessionsByDay, secondsByDay } = useMemo(() => {
-    const today = startOfDay(new Date());
+    // «Hoy» y el día de cada sesión van por el día de juego (de 06:00 a 06:00,
+    // `shared/playDay`), la misma regla que Sessions.
+    const today = playDayOf(new Date());
 
     let rangeStart: Date;
     let rangeEnd: Date;
@@ -175,7 +178,7 @@ export const ActivityHeatmap = ({
     const sessionsByDay = new Map<number, HeatmapSession[]>();
     for (const session of sessions) {
       if (!isMeasuredSession(session)) continue;
-      const dayMs = startOfDayMs(session.startedAt);
+      const dayMs = sessionDayMsOf(session);
       if (!isPainted(dayMs)) continue;
       const daySessions = sessionsByDay.get(dayMs) ?? [];
       daySessions.push(session);
@@ -350,7 +353,9 @@ export const ActivityHeatmap = ({
     <StatCard>
       <ChartHeading
         className="mb-4"
-        title={title}
+        // STA-H9: con «All time» el mapa pinta las últimas 52 semanas, no toda
+        // la historia: el título lo dice, como «Hours per month, last 12 months».
+        title={year === 'all' ? `${title}, last 52 weeks` : title}
         coverage={coverage}
         right={
           <div className="flex items-center gap-3">
@@ -471,7 +476,7 @@ export const ActivityHeatmap = ({
                               {session.endedAt === null ? (
                                 <span className="text-phosphor">live</span>
                               ) : (
-                                formatElapsed(session.durationSec ?? 0)
+                                formatDuration(session.durationSec ?? 0)
                               )}
                             </span>
                             {session.gameTitle && (

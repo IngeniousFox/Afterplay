@@ -227,9 +227,11 @@ test.describe('Backlog debt and game age readability', () => {
       await expect(age.locator('[data-age-slice]')).toHaveCount(4);
       expectSeparateSectors(await readArcs(age));
 
-      const newEra = age.getByRole('button', { name: /New releases/ });
+      // Las filas de la leyenda no son botones (STA-H10): con el foco señalan su era.
+      await expect(age.getByRole('button', { name: /New releases/ })).toHaveCount(0);
+      const newEra = age.locator('[data-age-era="new"]');
       await newEra.focus();
-      await expect(newEra).toHaveAttribute('aria-pressed', 'true');
+      await expect(newEra).toHaveAttribute('data-active', 'true');
       // El foco señala como el ratón: la era va en la ficha flotante y el
       // centro sigue diciendo la era más grande.
       await expect(age.locator('[data-chart-tip]')).toContainText('2%');

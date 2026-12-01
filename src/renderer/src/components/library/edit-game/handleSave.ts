@@ -310,9 +310,12 @@ export const saveExistingIteration = async (
         // vuelve editable en cuanto eliges uno de esos estados, y su fecha
         // (si la fijas) fecha el evento — sin fecha, ahora, como un cambio en
         // vivo (`'now'`: el main cierra la sesión viva como el Stop). Una
-        // fecha elegida se respeta y no cierra una sesión posterior a ella;
-        // el mismo día que el `started` cae justo después de él, no a las
-        // 00:00 de antes (BIB-H3: el Beaten no se aplicaba).
+        // fecha elegida se respeta en el evento, y la sesión que esté en
+        // marcha en este PC se cierra igualmente como el Stop, con su tiempo
+        // real (el juego no queda terminado y «jugando» a la vez; lo avisa
+        // `runningSessionNotice` antes de guardar); el mismo día que el
+        // `started` cae justo después de él, no a las 00:00 de antes (BIB-H3:
+        // el Beaten no se aplicaba).
         occurredAt:
           leavesEndDate && values.finished
             ? finishedInstant(game, iterationId, values.finished)

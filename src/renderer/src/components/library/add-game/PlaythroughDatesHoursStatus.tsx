@@ -66,6 +66,7 @@ export const PlaythroughDatesHoursStatus = ({
   // (ALT-21; el bloqueo lo pone AddGameModal).
   const hoursError = hoursProblem(hoursPlayed);
   const hoursErrorId = useId();
+  const datesErrorId = useId();
 
   return (
     <>
@@ -78,12 +79,14 @@ export const PlaythroughDatesHoursStatus = ({
               value={finished}
               onChange={onFinishedChange}
               defaultMonth={started ? parseIsoDate(started.isoDate) : undefined}
+              invalid={datesOutOfOrder}
+              describedBy={datesErrorId}
             />
           )}
         </div>
       )}
       {datesOutOfOrder && (
-        <p role="alert" className="-mt-1 text-[12px] text-destructive">
+        <p id={datesErrorId} role="alert" className="-mt-1 text-[12px] text-destructive">
           “Finished / left” can’t be before “Started”.
         </p>
       )}

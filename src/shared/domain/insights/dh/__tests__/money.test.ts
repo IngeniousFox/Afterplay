@@ -159,6 +159,14 @@ describe('D3 · compras frente a gasto dentro del juego', () => {
     assert.equal(result.inGameShare, 0);
   });
 
+  it('con una sola compra, singular (STA-H7)', () => {
+    const result = purchasesVsInGame([buy('a', 10, '2020-01-01')], UTC);
+    assert.equal(
+      result.sentence.text,
+      'No in-game spending logged yet: the 1 entry is a purchase.',
+    );
+  });
+
   it('sin gasto de ningún tipo', () => {
     const result = purchasesVsInGame([], UTC);
     assert.equal(result.sentence.text, 'No spending logged yet.');

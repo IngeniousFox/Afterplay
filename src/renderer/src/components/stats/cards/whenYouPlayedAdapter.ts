@@ -7,7 +7,7 @@ import type { H5Result } from '../../../../../shared/domain/insights/dh/records'
 import {
   monthKeyOf,
   sample as sampleOf,
-  splitByLocalDay,
+  splitByPlayDay,
   yearOf,
   type Sample,
 } from '../../../../../shared/domain/insights/common';
@@ -130,7 +130,7 @@ export const unlocksByGame = (
     .filter((entry) => entry.count > 0)
     .sort((a, b) => b.count - a.count || a.gameId.localeCompare(b.gameId));
 
-/** Segundos medidos por juego en el periodo, cortando las sesiones por día local. */
+/** Segundos medidos por juego en el periodo, cortando las sesiones por día de juego (06:00). */
 export const secondsByGame = (
   sessions: readonly ChapterSessionRow[],
   year: number | null,
@@ -141,7 +141,7 @@ export const secondsByGame = (
     const seconds =
       year === null
         ? (session.durationSec ?? 0)
-        : splitByLocalDay(start, start + (session.durationSec ?? 0) * 1000)
+        : splitByPlayDay(start, start + (session.durationSec ?? 0) * 1000)
             .filter((chunk) => yearOf(chunk.day) === year)
             .reduce((sum, chunk) => sum + chunk.ms / 1000, 0);
     if (seconds > 0) out.set(session.gameId, (out.get(session.gameId) ?? 0) + seconds);

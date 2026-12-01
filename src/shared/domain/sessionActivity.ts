@@ -1,9 +1,11 @@
-import { monthKey, startOfDayMs } from '../dateMath';
+import { sessionDayOf } from '../playDay';
 
 type ActivitySession = {
   startedAt: Date;
   endedAt: Date | null;
   durationSec: number | null;
+  isManual?: boolean;
+  datePrecision?: string | null;
 };
 
 // Agrupa las sesiones cerradas una sola vez. Cada pantalla decide antes si
@@ -23,8 +25,10 @@ export const sessionActivity = <T extends ActivitySession>(
     if (session.endedAt === null) continue;
     const seconds = session.durationSec ?? 0;
     if (!longest || seconds > (longest.durationSec ?? 0)) longest = session;
-    const day = startOfDayMs(session.startedAt);
-    const month = monthKey(session.startedAt);
+    // El día y el mes de juego (de 06:00 a 06:00, `shared/playDay`).
+    const playDay = sessionDayOf(session);
+    const day = playDay.getTime();
+    const month = playDay.getFullYear() * 12 + playDay.getMonth();
     secondsByDay.set(day, (secondsByDay.get(day) ?? 0) + seconds);
     secondsByMonth.set(month, (secondsByMonth.get(month) ?? 0) + seconds);
   }

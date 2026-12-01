@@ -1,4 +1,4 @@
-import { yearOf } from '../yearOf';
+import { sessionYearIn } from '../playDay';
 import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 
 // LAS HORAS, escritas UNA vez (AFTERPLAY-2.0.md §15.2, F-26).
@@ -46,7 +46,7 @@ export const trackedSecondsOf = (sessions: readonly { durationSec: number | null
 // segunda mitad es fácil de olvidar al reimplementar: un playthrough de 200 h
 // terminado en 2019 aporta 0 h a 2019 si solo se miran sesiones. El año de
 // cada bloque manual ya viene resuelto (manualHoursAnchor + yearOf, ver
-// library.ts); el de cada sesión se decide aquí con yearOf y la zona del que
+// library.ts); el de cada sesión se decide aquí con su año de juego (`playDay`) y la zona del que
 // mira, porque un Worker no tiene zona y su getFullYear() es UTC.
 //
 // Devuelve un mapa SOLO con los juegos de `gameIds` (la población la decide
@@ -57,6 +57,9 @@ export type YearSession<Id extends EntityIdLike = EntityId> = {
   gameId: GameId<Id>;
   startedAt: Date;
   durationSec: number | null;
+  /** Con hora ('datetime'), la sesión va por su año de juego (`shared/playDay`). */
+  datePrecision?: string | null;
+  isManual?: boolean;
 };
 export type YearManualHours = { hours: number; year: number | null };
 
@@ -69,7 +72,8 @@ export const hoursByGameInYear = <Id extends EntityIdLike>(
 ): Map<GameId<Id>, number> => {
   const trackedSecondsByGame = new Map<GameId<Id>, number>();
   for (const session of sessions) {
-    if (yearOf(session.startedAt, timeZone) !== year) continue;
+    // El año de juego: una noche de Nochevieja que pasa de medianoche es del año viejo.
+    if (sessionYearIn(session, timeZone) !== year) continue;
     trackedSecondsByGame.set(
       session.gameId,
       (trackedSecondsByGame.get(session.gameId) ?? 0) + (session.durationSec ?? 0),

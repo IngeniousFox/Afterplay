@@ -212,6 +212,23 @@ const BackLink = ({
   );
 };
 
+// El tamaño del título baja a escalones con su largo y con su palabra más
+// larga, como el de la caja de delante en Home (HandsBay): un título de 150
+// caracteres cabe entero en tres o cuatro líneas sin empujar la fila de
+// acciones fuera de la pantalla.
+const headerTitleSize = (title: string): 'normal' | 'long' | 'veryLong' => {
+  const longestWord = Math.max(0, ...title.split(/\s+/).map((word) => word.length));
+  if (title.length > 90 || longestWord > 22) return 'veryLong';
+  if (title.length > 45 || longestWord > 16) return 'long';
+  return 'normal';
+};
+
+const HEADER_TITLE_SIZE = {
+  normal: 'text-[clamp(28px,2.3vw,38px)]',
+  long: 'text-[clamp(24px,1.9vw,32px)]',
+  veryLong: 'text-[clamp(20px,1.5vw,26px)]',
+} as const;
+
 const LineBand = ({
   game,
   section,
@@ -248,7 +265,15 @@ const LineBand = ({
           className="w-[42px] -rotate-[3deg]"
         />
         <div className="min-w-0">
-          <h1 className="m-0 font-display text-[clamp(28px,2.3vw,38px)] leading-[1.02] font-extrabold tracking-[0.3px] text-bone [overflow-wrap:anywhere]">
+          <h1
+            data-title-size={headerTitleSize(game.title)}
+            className={cn(
+              // El título entero, siempre: parte en los espacios (una palabra
+              // solo se corta si no cabe sola en una línea), sin recortar.
+              'm-0 font-display leading-[1.02] font-extrabold tracking-[0.3px] text-pretty wrap-break-word text-bone',
+              HEADER_TITLE_SIZE[headerTitleSize(game.title)],
+            )}
+          >
             {game.title}
           </h1>
           <div

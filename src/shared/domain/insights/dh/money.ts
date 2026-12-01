@@ -371,9 +371,12 @@ export const purchasesVsInGame = (
 
   let text: DhSentence;
   if (reason === 'none') {
+    // STA-H7: con una sola entrada, «the 1 entry is a purchase», no «all 1 entry are».
     text = sentence(
       purchaseTotal > 0
-        ? 'No in-game spending logged yet: all {count} are purchases.'
+        ? purchases.length === 1
+          ? 'No in-game spending logged yet: the {count} is a purchase.'
+          : 'No in-game spending logged yet: all {count} are purchases.'
         : 'No spending logged yet.',
       { count: pluralize(purchases.length, 'entry', 'entries') },
     );

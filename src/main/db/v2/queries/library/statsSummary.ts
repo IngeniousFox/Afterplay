@@ -1,6 +1,6 @@
 import { and, eq, gte, lt } from 'drizzle-orm';
 import { deriveStatsSummary, type StatsSummary } from '../../../../../shared/domain/statsSummary';
-import { yearOf } from '../../../../../shared/yearOf';
+import { playYearIn } from '../../../../../shared/playDay';
 import { games, playthroughs, sessions } from '../../schema';
 import { liveSession, type QueryContext } from '../common';
 import { getGames } from './getGames';
@@ -24,7 +24,7 @@ export function getStatsSummary(
   options: StatsSummaryOptions = {},
 ): StatsSummary<string> {
   const now = ctx.now();
-  const year = yearOf(now, options.timeZone);
+  const year = playYearIn(now, options.timeZone);
   const library = getGames(ctx);
 
   const from = new Date(Date.UTC(year, 0, 1) - 2 * DAY_MS);
@@ -34,6 +34,7 @@ export function getStatsSummary(
       gameId: playthroughs.gameId,
       startedAt: sessions.startedAt,
       durationSec: sessions.durationSec,
+      datePrecision: sessions.datePrecision,
     })
     .from(sessions)
     .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))

@@ -1,4 +1,4 @@
-import { formatMoney } from './format';
+import { formatHours, formatMoney } from './format';
 
 // «TU ADN DE JUGADOR»: un perfil escrito por la IA a partir de un resumen
 // AGREGADO del historial (src/main/playerDna). Aquí viven los tipos que cruzan
@@ -238,8 +238,9 @@ const COUNT_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }
  */
 export const formatPlayerDnaValue = (unit: PlayerDnaUnit, value: number): string => {
   switch (unit) {
+    // STA-H4: la duración de la casa («7h 10m», «26h», «under 1m»), la de Overview.
     case 'hours':
-      return value < 10 ? `${Math.round(value * 10) / 10}h` : `${COUNT_FORMAT.format(value)}h`;
+      return formatHours(value);
     case 'minutes':
       return `${Math.round(value)} min`;
     case 'percent':

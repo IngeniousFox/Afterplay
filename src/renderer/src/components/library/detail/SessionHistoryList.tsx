@@ -1,4 +1,5 @@
 import { ArrowRight, Monitor, NotebookPen, Smartphone } from 'lucide-react';
+import { playDayOf } from '../../../../../shared/playDay';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -260,10 +261,8 @@ export const SessionsTab = ({
 
   const live = sessions.some((session) => session.endedAt === null);
   const now = useNow(live, 30_000);
-  const today = useMemo(() => {
-    const at = new Date(now);
-    return new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  }, [now]);
+  // «Hoy» es el piso de ahora (de 06:00 a 06:00, `shared/playDay`), como las luces.
+  const today = useMemo(() => playDayOf(now), [now]);
 
   const lights = useMemo<TowerLight[]>(
     () =>

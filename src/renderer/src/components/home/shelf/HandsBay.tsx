@@ -134,7 +134,10 @@ const NoteForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
           setText(event.target.value);
           setSaved(false);
         }}
-        placeholder={saved ? 'Written. Anything else?' : 'Where did you leave it?'}
+        // Cortos para que quepan enteros en la tira más estrecha (186 px, con
+        // «Save» al lado): «Where did you leave it?» salía cortado. La
+        // pregunta entera va en su nombre accesible.
+        placeholder={saved ? 'Written. More?' : 'Left off at…'}
         aria-label={`Where did you leave ${hand.title}?`}
         className="h-[22px] min-w-0 flex-1 border-0 border-b border-dashed border-ink/50 bg-transparent p-0 text-[14px] text-ink italic outline-hidden select-text placeholder:text-ink/58 focus-visible:border-b-2 focus-visible:border-solid focus-visible:border-ink"
       />
@@ -252,6 +255,8 @@ const Now = ({
             onClick={() => void play.play(hand.id)}
             className={cn(
               'h-9 rounded-sm border-0 bg-phosphor px-5.5 text-[15px] font-semibold text-ink shadow-[0_0_24px_rgb(255_179_71/0.22)] hover:bg-[#ffc266] disabled:opacity-60',
+              // Con foco, un filo oscuro por dentro además del aro ámbar de fuera.
+              'focus-visible:shadow-[inset_0_0_0_2px_var(--color-ink),0_0_24px_rgb(255_179_71/0.22)]',
               focusRing,
             )}
           >

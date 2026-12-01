@@ -2,6 +2,7 @@ import { ChevronRight, Radio } from 'lucide-react';
 import { useState } from 'react';
 import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEntries';
 import type { JourneyMonth } from '../../../../../shared/memory/journeyMonths';
+import { playDayOf } from '../../../../../shared/playDay';
 import { isQuietRecap, isRecapV6 } from '../../../../../shared/memory/payload';
 import type { GeneratedMemorySummary } from '../../../../../shared/types';
 import { formatHours } from '../../../lib/format';
@@ -190,7 +191,8 @@ export const LiveMonth = ({
   onOpenGame: (gameId: string) => void;
 }): React.JSX.Element | null => {
   const [hover, setHover] = useState<{ entry: JourneyEntrySummary; anchor: DOMRect } | null>(null);
-  const now = new Date();
+  // El mes de juego de ahora (de 06:00 a 06:00, `shared/playDay`).
+  const now = playDayOf(new Date());
   const year = facts?.year ?? now.getFullYear();
   const month = facts?.month ?? now.getMonth();
   if (!facts && entries.length === 0) return null;

@@ -1,6 +1,7 @@
 import type { DatePrecision, StateEventDatePrecision } from '../../../src/shared/dateTypes';
 import { DAY_MS, startOfDayMs } from '../../../src/shared/dateMath';
 import { pluralize } from '../../../src/shared/format';
+import { playDaysBetween } from '../../../src/shared/playDay';
 import {
   formatTime as formatDateTime,
   formatDateOnly as formatDateOnlyValue,
@@ -50,6 +51,15 @@ const humanizeShort = (days: number): string => {
 // cualquiera. Medir horas transcurridas hacía decir "today" a lo de anoche.
 export const relativeDay = (ms: number): string => {
   const days = Math.round((startOfDayMs(new Date()) - startOfDayMs(new Date(ms))) / DAY_MS);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return `${humanizeShort(days)} ago`;
+};
+
+// Lo mismo para una SESIÓN: días de juego (de 06:00 a 06:00, `shared/playDay`),
+// la regla del escritorio. Lo de anoche a la 01:00 sigue siendo «Today».
+export const relativePlayDay = (ms: number): string => {
+  const days = playDaysBetween(ms, Date.now());
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   return `${humanizeShort(days)} ago`;

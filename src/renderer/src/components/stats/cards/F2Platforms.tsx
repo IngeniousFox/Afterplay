@@ -256,12 +256,25 @@ export const F2Platforms = ({
       id="what-you-played.platforms"
       title="Where you play"
       aside="All time"
-      sample={{
-        n: result.n,
-        unit: 'playthrough with a start date',
-        unitPlural: 'playthroughs with a start date',
-        min: result.min,
-      }}
+      // STA-H8: con muestra, la n es la base de las filas y de la frase (todas
+      // las partidas), no solo las que tienen fecha de inicio: las sin fecha
+      // salen en las filas y quedan fuera de los años (lo dice «How it's
+      // calculated»). Sin muestra, lo que falta son partidas con fecha.
+      sample={
+        result.enough
+          ? {
+              n: playthroughs.length,
+              unit: 'playthrough',
+              unitPlural: 'playthroughs',
+              min: result.min,
+            }
+          : {
+              n: result.n,
+              unit: 'playthrough with a start date',
+              unitPlural: 'playthroughs with a start date',
+              min: result.min,
+            }
+      }
       conclusion={
         top && (
           <>

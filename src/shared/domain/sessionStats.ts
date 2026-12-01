@@ -1,6 +1,6 @@
-import { DAY_MS, monthKey, startOfDayMs } from '../dateMath';
+import { DAY_MS, monthKey } from '../dateMath';
 import type { EntityId, EntityIdLike, GameId, IterationId, SessionId } from '../entityIds';
-import { yearOf } from '../yearOf';
+import { sessionDayOf } from '../playDay';
 import { hasMeasuredDuration, isMeasuredSession } from './sessionMeasure';
 
 // LAS CIFRAS DE SESIONES QUE ENSEÑAN LAS ESTADÍSTICAS, escritas UNA vez
@@ -27,10 +27,15 @@ export type StatsSessionRow<Id extends EntityIdLike = EntityId> = {
   endedAt: Date | null;
   durationSec: number | null;
   isManual: boolean;
+  /** 'datetime' | 'day' | 'month' | 'year'. Sin ella, la de una sesión medida o manual. */
+  datePrecision?: string | null;
 };
 
+// EL DÍA DE UNA SESIÓN es el de juego (`shared/playDay`: de 06:00 a 06:00):
+// los días, los meses, los años y los días de la semana de abajo salen de él.
+
 /**
- * Un día local con sesiones MEDIDAS (no manuales). `opened` cuenta también las
+ * Un día de juego con sesiones MEDIDAS (no manuales). `opened` cuenta también las
  * aún abiertas (abrir una sesión ya pinta el día en rachas); `closed` y
  * `seconds` solo las cerradas, que son las que tienen duración final.
  */
@@ -129,9 +134,10 @@ export const buildSessionStats = <Id extends EntityIdLike>(
   for (const row of rows) {
     const startedMs = row.startedAt.getTime();
     const seconds = row.durationSec ?? 0;
-    years.add(row.startedAt.getFullYear());
+    const playDay = sessionDayOf(row);
+    const year = playDay.getFullYear();
+    years.add(year);
 
-    const year = yearOf(row.startedAt);
     const gameYearKey = `${String(row.gameId)}\u0000${year}`;
     const entry = gameYear.get(gameYearKey);
     if (entry) entry.seconds += seconds;
@@ -146,7 +152,7 @@ export const buildSessionStats = <Id extends EntityIdLike>(
     if (startedMs >= windowStart) recentSeconds += seconds;
 
     if (!isMeasuredSession(row)) continue;
-    const dayMs = startOfDayMs(row.startedAt);
+    const dayMs = playDay.getTime();
     const day = days.get(dayMs) ?? { dayMs, opened: 0, closed: 0, seconds: 0 };
     day.opened += 1;
     if (row.endedAt !== null) {
@@ -157,16 +163,16 @@ export const buildSessionStats = <Id extends EntityIdLike>(
 
     if (!hasMeasuredDuration(row)) continue;
     allDurations.push(seconds);
-    const yearList = durationsByYear.get(row.startedAt.getFullYear()) ?? [];
+    const yearList = durationsByYear.get(year) ?? [];
     yearList.push(seconds);
-    durationsByYear.set(row.startedAt.getFullYear(), yearList);
+    durationsByYear.set(year, yearList);
     // Estricto: ante un empate se queda la que aparece antes (la más reciente).
     if (!longestAll || seconds > longestAll.durationSec) {
       longestAll = { durationSec: seconds, gameTitle: row.gameTitle };
     }
-    const longestOfYear = longestByYear.get(row.startedAt.getFullYear());
+    const longestOfYear = longestByYear.get(year);
     if (!longestOfYear || seconds > longestOfYear.durationSec) {
-      longestByYear.set(row.startedAt.getFullYear(), {
+      longestByYear.set(year, {
         durationSec: seconds,
         gameTitle: row.gameTitle,
       });
@@ -233,7 +239,7 @@ export const trackedSecondsByGameInYear = <Id extends EntityIdLike>(
   return byGame;
 };
 
-/** Los días jugados (medianoche local) — base de las rachas. Cuentan las abiertas. */
+/** Los días jugados (medianoche del día de juego) — base de las rachas. Cuentan las abiertas. */
 export const playedDayKeysOf = (stats: Pick<SessionStats, 'days'>): Set<number> =>
   new Set(stats.days.filter((day) => day.opened > 0).map((day) => day.dayMs));
 

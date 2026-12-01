@@ -6,7 +6,12 @@ import { useHeatmapSessions } from '../../../hooks/sessions';
 import { useSpendEvents } from '../../../hooks/spend';
 import { useSessionStatsFor } from '../../../hooks/stats';
 import { useStateEvents } from '../../../hooks/stateEvents';
-import { deviceYearTotals, measuredHoursIn, yearTotals } from '../../../lib/statsTotals';
+import {
+  deviceYearTotals,
+  finishedGamesIn,
+  measuredHoursIn,
+  yearTotals,
+} from '../../../lib/statsTotals';
 import { revealClass, revealStyle } from '../../../lib/styles';
 import { OverviewHero, type HeadlineGame } from '../chapters/OverviewHero';
 import { WhatYouPlayedChapter } from '../chapters/WhatYouPlayedChapter';
@@ -84,16 +89,10 @@ export const OverviewTab = ({
       ? { year: previousYear, metrics: previousTotals }
       : undefined;
 
-  const finishedCount = useMemo(
-    () =>
-      stateEvents.filter(
-        (event) =>
-          event.type === 'completed' &&
-          event.datePrecision !== 'unknown' &&
-          (year === 'all' || event.occurredAt.getFullYear() === year),
-      ).length,
-    [stateEvents, year],
-  );
+  // STA-H6: «Games finished» cuenta JUEGOS, no finales: un juego terminado
+  // tres veces en el año es un juego (la galería «Finished» sí enseña cada
+  // final). La fecha del final es de calendario (la eligió el usuario).
+  const finishedCount = useMemo(() => finishedGamesIn(stateEvents, year), [stateEvents, year]);
 
   // El líder del periodo: el arte y el titular salen del juego que de verdad
   // lo lidera; hasta el tono de «deep dive» depende de su cuota.

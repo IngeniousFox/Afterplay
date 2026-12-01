@@ -83,6 +83,19 @@ test.describe('Plan > Upcoming', () => {
       await expect(xbox).toHaveAttribute('aria-disabled', 'true');
       // PLN-H5: why, on screen (not hover-only).
       await expect(filters.getByText('At least one platform stays on')).toBeVisible();
+      // Una apagada bajo el ratón no se parece a la encendida: sin relleno y
+      // sin la marca ✓ (20-plan-plataformas).
+      const off = filters.getByRole('button', { name: 'PC', exact: true });
+      await off.hover();
+      const look = (chip: Locator): Promise<{ fill: string; marks: number }> =>
+        chip.evaluate((el) => ({
+          fill: getComputedStyle(el).backgroundColor,
+          marks: el.querySelectorAll('svg').length,
+        }));
+      const [hovered, chosen] = await Promise.all([look(off), look(xbox)]);
+      expect(hovered.fill).not.toBe(chosen.fill);
+      expect([hovered.marks, chosen.marks]).toEqual([0, 1]);
+      await filters.screenshot({ path: test.info().outputPath('plan-chips-hover.png') });
       await xbox.click({ force: true });
       await expect(xbox).toHaveAttribute('aria-pressed', 'true');
       for (const name of ['PC', 'Switch', 'Switch 2', 'PS5'])

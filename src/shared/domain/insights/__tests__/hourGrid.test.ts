@@ -16,13 +16,14 @@ import {
 } from '../hourGrid';
 
 describe('A1 sessionHourGrid', () => {
-  it('una sesión de domingo 23:30 a lunes 02:00 pinta tres celdas', () => {
+  it('una sesión de domingo 23:30 a lunes 02:00 pinta tres celdas, todas del domingo (día de juego)', () => {
     const g = sessionHourGrid([session('s1', 'g', at(2026, 8, 9, 23, 30), 150)]);
     assert.equal(g.values[6]![23], 1800);
-    assert.equal(g.values[0]![0], 3600);
-    assert.equal(g.values[0]![1], 3600);
+    assert.equal(g.values[6]![0], 3600);
+    assert.equal(g.values[6]![1], 3600);
+    assert.equal(g.values[0]![0], 0);
     assert.equal(g.totalSeconds, 9000);
-    assert.deepEqual(g.ids[0]![1], ['s1']);
+    assert.deepEqual(g.ids[6]![1], ['s1']);
   });
 
   it('descarta las sesiones manuales y las de duración cero (regla 1)', () => {
@@ -35,8 +36,14 @@ describe('A1 sessionHourGrid', () => {
     assert.equal(g.peak, null);
   });
 
-  it('con año, una sesión de Nochevieja se parte entre los dos años', () => {
+  it('con año, una noche de Nochevieja es entera del año en que empezó (día de juego)', () => {
     const s = session('s', 'g', at(2025, 12, 31, 23), 120);
+    assert.equal(sessionHourGrid([s], 2025).totalSeconds, 7200);
+    assert.equal(sessionHourGrid([s], 2026).totalSeconds, 0);
+  });
+
+  it('con año, lo que pasa de las 06:00 del 1 de enero ya es del año nuevo', () => {
+    const s = session('s', 'g', at(2026, 1, 1, 5), 120);
     assert.equal(sessionHourGrid([s], 2025).totalSeconds, 3600);
     assert.equal(sessionHourGrid([s], 2026).totalSeconds, 3600);
   });

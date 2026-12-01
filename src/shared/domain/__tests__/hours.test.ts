@@ -47,9 +47,27 @@ describe('las horas de un año (hoursByGameInYear)', () => {
   });
 
   it('el año de cada sesión se lee en la zona del que mira, no en UTC', () => {
-    // Las 23:30Z del 31 de diciembre ya son 1 de enero en Madrid.
-    const late = [{ gameId: 1, startedAt: new Date('2025-12-31T23:30:00Z'), durationSec: 3600 }];
+    // Las 05:30Z del 1 de enero ya son las 06:30 en Madrid (año nuevo), pero
+    // en UTC son aún la madrugada de Nochevieja (día de juego de 2025).
+    const late = [{ gameId: 1, startedAt: new Date('2026-01-01T05:30:00Z'), durationSec: 3600 }];
     assert.equal(hoursByGameInYear([1], late, new Map(), 2026, 'Europe/Madrid').get(1), 1);
     assert.equal(hoursByGameInYear([1], late, new Map(), 2026, 'UTC').get(1), 0);
+  });
+
+  it('una sesión a las 02:00 del 1 de enero es del año que acaba (día de juego)', () => {
+    const night = [{ gameId: 1, startedAt: new Date('2026-01-01T01:00:00Z'), durationSec: 3600 }];
+    // 02:00 en Madrid.
+    assert.equal(hoursByGameInYear([1], night, new Map(), 2025, 'Europe/Madrid').get(1), 1);
+    assert.equal(hoursByGameInYear([1], night, new Map(), 2026, 'Europe/Madrid').get(1), 0);
+    // Una sesión de solo día (a medianoche) va por su fecha.
+    const dated = [
+      {
+        gameId: 1,
+        startedAt: new Date('2025-12-31T23:00:00Z'),
+        durationSec: 3600,
+        datePrecision: 'day',
+      },
+    ];
+    assert.equal(hoursByGameInYear([1], dated, new Map(), 2026, 'Europe/Madrid').get(1), 1);
   });
 });

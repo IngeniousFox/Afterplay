@@ -301,8 +301,11 @@ describe('GET /sessions', () => {
 
 describe('GET /stats/summary', () => {
   it('resume la biblioteca y la sesión abierta', async () => {
-    const { service } = makeService();
+    const { service, time } = makeService();
     const { hades } = seedWorld(service);
+    // A mediodía: el año en curso es el de juego (de 06:00 a 06:00), y la
+    // madrugada del 1 de enero aún es del año anterior.
+    time.now = T0 + 12 * HOUR;
     const stats = await value<StatsSummary>(service, '/stats/summary');
     assert.equal(stats.totalGames, 2);
     assert.equal(stats.totalSessions, 3);
@@ -324,7 +327,10 @@ describe('GET /stats/summary', () => {
         .from(playthroughs)
         .where(eq(playthroughs.gameId, celeste))
         .all();
-      return seedSession(ctx, { playthroughId: playthrough.id, startedAt: new Date(T0 + HOUR) });
+      return seedSession(ctx, {
+        playthroughId: playthrough.id,
+        startedAt: new Date(T0 + 12 * HOUR),
+      });
     });
     const stats = await value<StatsSummary>(service, '/stats/summary');
     assert.equal(stats.hoursThisYear, 1);
@@ -334,8 +340,9 @@ describe('GET /stats/summary', () => {
   it('el año se lee en la zona que pide quien mira; una zona inventada es invalid_request', async () => {
     const { service, time } = makeService();
     seedWorld(service);
-    // 31 de diciembre de 2026, 23:30 UTC: en Madrid ya es 2027.
-    time.now = Date.UTC(2026, 11, 31, 23, 30);
+    // 1 de enero de 2027, 05:30 UTC: en UTC aún es la noche de 2026 (el día de
+    // juego empieza a las 06:00); en Madrid son las 06:30 y ya es 2027.
+    time.now = Date.UTC(2027, 0, 1, 5, 30);
     assert.equal((await value<StatsSummary>(service, '/stats/summary', { tz: 'UTC' })).year, 2026);
     assert.equal(
       (await value<StatsSummary>(service, '/stats/summary', { tz: 'Europe/Madrid' })).year,
@@ -477,6 +484,7 @@ describe('la caché de las lecturas', () => {
   it('el año de las estadísticas cambia aunque la secuencia no lo haga', async () => {
     const { service, time } = makeService();
     seedWorld(service);
+    time.now = T0 + 12 * HOUR;
     assert.equal((await value<StatsSummary>(service, '/stats/summary')).year, 2026);
     time.now = Date.UTC(2027, 0, 5);
     assert.equal((await value<StatsSummary>(service, '/stats/summary')).year, 2027);

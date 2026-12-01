@@ -1,5 +1,6 @@
 import {
-  dayKeyOf,
+  playDayKeyOf,
+  sessionYearOf,
   dayNumberOfKey,
   fmtHours,
   fmtMoney,
@@ -143,13 +144,15 @@ export const yearMetrics = (
   const tz = options.timeZone;
   const now = options.now ?? new Date();
   const inYear = (date: Date): boolean => localParts(date, tz).year === year;
+  // Las sesiones van por su año de juego (de 06:00 a 06:00, `shared/playDay`).
+  const sessionInYear = (session: { startedAt: Date; measured: boolean }): boolean =>
+    sessionYearOf(session, tz) === year;
 
   // Sesiones: las medidas para lo horario; todas (también legacy_manual) para
   // el total de horas, que es «registrado».
-  const timed = timedSessions(input.sessions).filter((session) => inYear(session.startedAt));
+  const timed = timedSessions(input.sessions).filter(sessionInYear);
   const allSessions = input.sessions.filter(
-    (session) =>
-      session.durationSec !== null && session.durationSec > 0 && inYear(session.startedAt),
+    (session) => session.durationSec !== null && session.durationSec > 0 && sessionInYear(session),
   );
 
   // Horas por juego en el año: sesiones del año + horas manuales ancladas a él.
@@ -243,11 +246,12 @@ export const yearMetrics = (
       .filter((session) => isNightHour(localParts(session.startedAt, tz).hour))
       .map((session) => session.durationSec ?? 0),
   );
-  const activeDays = new Set(timed.map((session) => dayKeyOf(session.startedAt, tz))).size;
-  const nowParts = localParts(now, tz);
+  const activeDays = new Set(timed.map((session) => playDayKeyOf(session.startedAt, tz))).size;
+  // Los días transcurridos del año, hasta el día de juego de ahora.
+  const todayKey = playDayKeyOf(now, tz);
   const elapsedDays =
-    nowParts.year === year
-      ? dayNumberOfKey(dayKeyOf(now, tz)) - dayNumberOfKey(`${year}-01-01`) + 1
+    Number(todayKey.slice(0, 4)) === year
+      ? dayNumberOfKey(todayKey) - dayNumberOfKey(`${year}-01-01`) + 1
       : daysInYear(year);
   const medianSession = median(timed.map((session) => session.durationSec ?? 0));
 
@@ -295,7 +299,7 @@ export const yearsWithData = (input: DhYearInput, options: DhOptions = {}): numb
   const add = (date: Date): void => {
     years.add(localParts(date, options.timeZone).year);
   };
-  for (const session of input.sessions) add(session.startedAt);
+  for (const session of input.sessions) years.add(sessionYearOf(session, options.timeZone));
   for (const playthrough of input.playthroughs) {
     if (playthrough.manualYear && playthrough.manualHours > 0) years.add(playthrough.manualYear);
     for (const event of realEvents(playthrough.events))

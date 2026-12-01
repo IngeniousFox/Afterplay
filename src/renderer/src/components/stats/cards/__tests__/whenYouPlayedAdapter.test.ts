@@ -73,10 +73,11 @@ describe('whenYouPlayedAdapter', () => {
     assert.equal(dh!.gameTitle, 'Game g1');
   });
 
-  it('el rango de sesiones acaba al día siguiente y no depende de la hora', () => {
-    const a = allSessionsRange(new Date(2026, 10, 23, 9, 15));
-    const b = allSessionsRange(new Date(2026, 10, 23, 22, 40));
-    assert.equal(a.to.getTime(), new Date(2026, 10, 24).getTime());
+  it('el rango de sesiones no recorta por hoy (STA-H5) y no depende de la hora', () => {
+    const a = allSessionsRange();
+    const b = allSessionsRange();
+    // Una sesión de mañana (un reloj adelantado) entra, como en el resumen del main.
+    assert.ok(a.to.getTime() > new Date(2026, 10, 25).getTime());
     assert.equal(a.to.getTime(), b.to.getTime());
     assert.equal(a.from.getFullYear(), 1990);
     assert.equal(yearOrNull('all'), null);
@@ -117,11 +118,17 @@ describe('whenYouPlayedAdapter', () => {
     assert.deepEqual(unlocksByGame(achievements, null)[0], { gameId: 'g1', count: 2 });
   });
 
-  it('suma por juego cortando en Nochevieja', () => {
+  it('suma por juego por años de juego: la noche de Nochevieja es del año viejo', () => {
     const rows = [row('nye', 'g1', new Date(2025, 11, 31, 23), 2)];
+    assert.equal(secondsByGame(rows, 2025).get('g1'), 7200);
+    assert.equal(secondsByGame(rows, 2026).get('g1'), undefined);
+    assert.equal(secondsByGame(rows, null).get('g1'), 7200);
+  });
+
+  it('una sesión que cruza las 06:00 del 1 de enero se reparte entre los dos años', () => {
+    const rows = [row('dawn', 'g1', new Date(2026, 0, 1, 5), 2)];
     assert.equal(secondsByGame(rows, 2025).get('g1'), 3600);
     assert.equal(secondsByGame(rows, 2026).get('g1'), 3600);
-    assert.equal(secondsByGame(rows, null).get('g1'), 7200);
   });
 
   it('la tira de A3: últimas semanas, etiquetas de mes sin amontonarse', () => {

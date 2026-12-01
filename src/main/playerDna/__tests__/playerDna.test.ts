@@ -602,7 +602,10 @@ describe('ficha de personaje: resumen y validación', () => {
       ],
     );
     const prompt = renderPlanForPrompt(summary.planCandidates);
-    assert.match(prompt, /^\[plan\.2\] Persona 5 Royal \| RPG \| HowLongToBeat main story 104h$/m);
+    assert.match(
+      prompt,
+      /^\[plan\.2\] Persona 5 Royal \| RPG \| HowLongToBeat main story 103h 30m$/m,
+    );
     // Con un Plan enorme, el modelo ve una lista corta.
     const huge = Array.from({ length: 300 }, (_, index) => planned(`x${index}`, `Game ${index}`));
     assert.equal(
@@ -660,7 +663,10 @@ describe('ficha de personaje: resumen y validación', () => {
       ],
       nemesis: { title: 'The one that got away', text: 'Halo keeps calling you back.' },
       soulmate: { title: 'Party for life', text: 'RPGs hold most of your hours.' },
-      nextQuest: { planId: 'plan.2', text: 'A long RPG at 104h is exactly your kind of night.' },
+      nextQuest: {
+        planId: 'plan.2',
+        text: 'A long RPG at 103h 30m is exactly your kind of night.',
+      },
       ...overrides,
     });
 
@@ -692,7 +698,7 @@ describe('ficha de personaje: resumen y validación', () => {
     assert.equal(sheet.nemesis?.title, 'The one that got away');
     assert.equal(sheet.soulmate?.secondary?.id, 'genre.role_playing_rpg.finish_rate');
 
-    // La misión: plan.2 está en la lista; 104h es su HLTB (lo vio el modelo).
+    // La misión: plan.2 está en la lista; 103h 30m es su HLTB (lo vio el modelo).
     assert.equal(sheet.nextQuest?.title, 'Persona 5 Royal');
     assert.equal(sheet.nextQuest?.gameId, 'p2');
     assert.equal(sheet.nextQuest?.hltbMain, 103.5);

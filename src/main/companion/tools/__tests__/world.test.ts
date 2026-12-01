@@ -268,7 +268,9 @@ describe('mis cifras', () => {
   it('horas, sesiones, días, juegos, terminados, dejados, gasto y coste por hora del periodo', async () => {
     const kiln = seedGame(fx.ctx, { title: 'Invented Kiln' });
     const pt = seedPlaythrough(fx.ctx, { gameId: kiln });
-    for (const days of [3, 3.5, 10]) {
+    // Dos de las sesiones caen en el mismo día de juego (de 06:00 a 06:00) en
+    // cualquier zona: a 2 h 24 m una de otra, a media mañana de UTC.
+    for (const days of [3, 3.1, 10]) {
       seedSession(fx.ctx, {
         playthroughId: pt,
         startedAt: ago(days),

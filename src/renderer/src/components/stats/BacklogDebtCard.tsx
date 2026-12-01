@@ -218,7 +218,10 @@ const MovementCard = ({
                 {grew ? '+' : '−'}
                 {Math.abs(Math.round(stats.netHours))}
               </span>
-              <span className="text-body text-dust">hours</span>
+              {/* STA-H7: «+1 hour», no «+1 hours». */}
+              <span className="text-body text-dust">
+                {Math.abs(Math.round(stats.netHours)) === 1 ? 'hour' : 'hours'}
+              </span>
             </div>
             {/* «Backlog» aquí NO es el Plan: es el Plan más lo que tienes en
                 la biblioteca sin empezar. Se dice una vez, donde está la

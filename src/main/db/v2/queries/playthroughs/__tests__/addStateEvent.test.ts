@@ -334,28 +334,34 @@ describe('addStateEvent — el hito terminal y la sesión que sigue viva', () =>
     assert.equal(detalle.totalHours, 2.5);
   });
 
-  it('un hito fechado ANTES del arranque de la sesión viva no la toca', () => {
+  // Comportamiento viejo (hasta el 2026-12-01): un hito de fecha elegida
+  // anterior al arranque dejaba la sesión viva y el juego salía terminado y
+  // «jugando» a la vez. Decisión del dueño: la sesión en marcha se cierra
+  // como con el Stop (ahora, con su tiempo real) y el hito guarda su fecha.
+  // Con hora (`datetime`, lo que escribe una máquina) la regla del corte sigue.
+  it('un hito de fecha elegida ANTES del arranque cierra la sesión viva ahora, no en esa fecha', () => {
     const { gameId, pt } = juegoConUno('Elden Ring');
     evento(pt, 'started', '2026-07-01T18:00:00Z');
     const sessionId = abierta(pt, '2026-08-13T10:00:00Z');
 
-    add({
+    const creado = add({
       iterationId: pt,
       type: 'completed',
       occurredAt: new Date('2026-08-06T00:00:00Z'),
       datePrecision: 'day',
     });
 
-    const viva = sesion(sessionId);
-    assert.equal(viva.endedAt, null);
-    assert.equal(viva.durationSec, null);
+    const fila = sesion(sessionId);
+    assert.notEqual(fila.endedAt, null);
+    assert.ok((fila.endedAt as Date).getTime() >= new Date('2026-08-13T10:00:00Z').getTime());
+    assert.equal(iso(creado.occurredAt), '2026-08-06T00:00:00.000Z');
 
     const detalle = derivedDetail(fx.ctx, gameId);
     assert.equal(detalle.currentState, 'completed');
-    assert.equal(detalle.isLive, true);
+    assert.equal(detalle.isLive, false);
   });
 
-  it('marcar Beaten "hoy" con precisión de día cae a medianoche y por eso no cierra la sesión de esta tarde', () => {
+  it('un hito con hora ANTES del arranque de la sesión viva no la toca (regla del corte)', () => {
     const { pt } = juegoConUno('Outer Wilds');
     const sessionId = abierta(pt, '2026-08-13T16:00:00Z');
 
@@ -363,7 +369,7 @@ describe('addStateEvent — el hito terminal y la sesión que sigue viva', () =>
       iterationId: pt,
       type: 'completed',
       occurredAt: new Date('2026-08-13T00:00:00Z'),
-      datePrecision: 'day',
+      datePrecision: 'datetime',
     });
 
     const viva = sesion(sessionId);
@@ -971,7 +977,7 @@ describe('addStateEvent — un estado marcado ahora nunca deja la sesión colgad
     assert.equal(sesion(sessionId).durationSec, 3600);
   });
 
-  it('una fecha elegida en el pasado sigue sin cerrar la sesión que empezó después, aunque el watcher la siga', () => {
+  it('una fecha elegida en el pasado cierra la sesión que empezó después en el ahora del watcher', () => {
     const { gameId, pt } = juegoConUno('Elden Ring');
     evento(pt, 'started', '2026-07-01T18:00:00Z');
     const sessionId = abierta(pt, '2026-08-13T10:00:00Z');
@@ -988,10 +994,11 @@ describe('addStateEvent — un estado marcado ahora nunca deja la sesión colgad
       { sessionNow: () => new Date('2026-08-13T12:00:00Z') },
     );
 
-    assert.equal(sesion(sessionId).endedAt, null);
+    assert.equal(iso(sesion(sessionId).endedAt), '2026-08-13T12:00:00.000Z');
+    assert.equal(sesion(sessionId).durationSec, 7200);
     const detalle = derivedDetail(fx.ctx, gameId);
     assert.equal(detalle.currentState, 'completed');
-    assert.equal(detalle.isLive, true);
+    assert.equal(detalle.isLive, false);
   });
 });
 
@@ -1067,9 +1074,14 @@ describe('addStateEvent — un desenlace fechado HOY mientras se juega cierra la
     assert.equal(derivedDetail(fx.ctx, gameId).currentState, 'completed');
   });
 
-  it('una fecha anterior a hoy es un dato del pasado: no cierra la sesión de hoy', () => {
+  // Antes (comportamiento viejo, decisión del dueño del 2026-12-01): una fecha
+  // anterior a hoy era «un dato del pasado» y dejaba abierta la sesión de hoy,
+  // y el juego quedaba terminado y «jugando ahora» a la vez. Ahora la sesión
+  // en marcha se cierra como con el Stop, con su tiempo real hasta el
+  // momento de guardar, y el estado guarda la fecha elegida.
+  it('una fecha anterior a hoy guarda esa fecha y cierra la sesión en marcha con su tiempo real', () => {
     fx.wall.set(hoy(22).getTime());
-    const { pt } = juegoConUno('Celeste');
+    const { gameId, pt } = juegoConUno('Celeste');
     evento(pt, 'started', hoy(20).toISOString());
     const sessionId = abierta(pt, hoy(20).toISOString());
 
@@ -1080,8 +1092,53 @@ describe('addStateEvent — un desenlace fechado HOY mientras se juega cierra la
       datePrecision: 'day',
     });
 
-    assert.equal(sesion(sessionId).endedAt, null);
+    const fila = sesion(sessionId);
+    assert.equal(fila.endedAt?.getTime(), hoy(22).getTime(), 'se cierra ahora, no el día 12');
+    assert.equal(fila.durationSec, 2 * 3600);
+    assert.equal(fila.closedBy, 'user');
     assert.equal(creado.occurredAt.getTime(), new Date(2026, 7, 12).getTime());
+    assert.equal(creado.datePrecision, 'day');
+    assert.equal(derivedDetail(fx.ctx, gameId).isLive, false);
+  });
+
+  it('con el reloj del watcher, la sesión se cierra en SU ahora', () => {
+    fx.wall.set(hoy(22).getTime());
+    const { pt } = juegoConUno('Celeste');
+    const sessionId = abierta(pt, hoy(20).toISOString());
+
+    addStateEvent(
+      fx.ctx,
+      {
+        iterationId: pt,
+        type: 'dropped',
+        occurredAt: new Date(2026, 7, 1),
+        datePrecision: 'day',
+        note: null,
+      },
+      { sessionNow: (id) => (id === sessionId ? hoy(21, 30) : null) },
+    );
+
+    assert.equal(sesion(sessionId).durationSec, 90 * 60);
+  });
+
+  it('una fecha elegida no cierra la sesión en marcha en OTRO PC', () => {
+    fx.wall.set(hoy(22).getTime());
+    const { gameId, pt } = juegoConUno('Celeste');
+    const ajena = asOtherDevice(fx.ctx).seedSession({
+      playthroughId: pt,
+      startedAt: hoy(20),
+      endedAt: null,
+    });
+
+    add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: new Date(2026, 7, 12),
+      datePrecision: 'day',
+    });
+
+    assert.equal(sesion(ajena).endedAt, null);
+    assert.equal(derivedDetail(fx.ctx, gameId).isLive, true);
   });
 
   it('sin sesión abierta, la fecha de hoy se guarda tal cual', () => {

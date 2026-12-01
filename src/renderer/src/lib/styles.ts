@@ -17,7 +17,9 @@ const controlFocusPressClass =
 // Botones de Fósforo (hoja 4) para los sitios que no usan components/ui/button:
 // primario ámbar (uno por vista), secundario Raised + Line strong y peligro
 // Live sólido con tinta oscura.
-export const primaryButtonClass = `flex items-center justify-center gap-2 rounded-sm bg-phosphor px-5 py-2.5 text-[13.5px] font-semibold text-ink transition-[background-color,transform,scale] duration-150 enabled:hover:bg-phosphor-hi enabled:active:bg-phosphor-lo ${controlFocusPressClass}`;
+// El primario lleva, con foco, un filo oscuro por dentro además del aro ámbar
+// de fuera: ámbar sobre ámbar no se distinguía del propio botón.
+export const primaryButtonClass = `flex items-center justify-center gap-2 rounded-sm bg-phosphor px-5 py-2.5 text-[13.5px] font-semibold text-ink transition-[background-color,transform,scale] duration-150 enabled:hover:bg-phosphor-hi enabled:active:bg-phosphor-lo focus-visible:shadow-[inset_0_0_0_2px_var(--color-ink)] ${controlFocusPressClass}`;
 export const secondaryButtonClass = `flex items-center justify-center gap-2 rounded-sm border border-line-strong bg-raised px-4.5 py-2.5 text-[13.5px] font-semibold text-bone transition-[background-color,border-color,transform,scale] duration-150 enabled:hover:border-line-hover enabled:hover:bg-raised-hover enabled:active:bg-raised-active ${controlFocusPressClass}`;
 export const dangerButtonClass = `flex items-center justify-center gap-2 rounded-sm bg-live px-5 py-2.5 text-[13.5px] font-semibold text-ink-live transition-[background-color,transform,scale] duration-150 enabled:hover:bg-live-hi enabled:active:bg-live-lo ${controlFocusPressClass}`;
 

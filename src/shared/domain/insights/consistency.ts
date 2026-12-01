@@ -15,8 +15,8 @@ import {
   notEnoughLine,
   pct,
   sample,
-  splitByLocalDay,
-  startOfLocalDay,
+  splitByPlayDay,
+  playDayStart,
   startOfLocalWeek,
   yearOf,
   type Sample,
@@ -57,7 +57,7 @@ export const consistency = (
   const seconds = new Map<Ms, number>();
   const ids = new Map<Ms, Set<string>>();
   for (const s of measuredSessions(sessions)) {
-    for (const chunk of splitByLocalDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
+    for (const chunk of splitByPlayDay(s.startedAt, s.startedAt + s.durationSec * 1000)) {
       seconds.set(chunk.day, (seconds.get(chunk.day) ?? 0) + chunk.ms / 1000);
       if (!ids.has(chunk.day)) ids.set(chunk.day, new Set());
       ids.get(chunk.day)!.add(s.sessionId);
@@ -67,7 +67,8 @@ export const consistency = (
     [...seconds].filter(([, sec]) => sec >= A5_MIN_DAY_SECONDS).map(([d]) => d),
   );
   const firstDay = Math.min(...[...seconds.keys()]);
-  const today = startOfLocalDay(now);
+  // «Hoy» es el día de juego de ahora: a las 02:00 sigue siendo ayer.
+  const today = playDayStart(now);
   let from = Number.isFinite(firstDay) ? firstDay : today;
   let to = today;
   if (year !== null) {

@@ -1,6 +1,6 @@
+import { playYearOf } from '../../../../../shared/playDay';
 import { consistency } from '../../../../../shared/domain/insights/consistency';
 import { focus } from '../../../../../shared/domain/insights/focus';
-import { yearOf } from '../../../../../shared/domain/insights/common';
 import { biggestDays } from '../../../../../shared/domain/insights/dh/records';
 import type { DhSession } from '../../../../../shared/domain/insights/dh/types';
 import type { InsightSession, Ms } from '../../../../../shared/domain/insights/types';
@@ -16,8 +16,9 @@ import { dayKeyToMs, type PeriodYear } from './whenYouPlayedAdapter';
 
 const SOURCE = 'when-you-played';
 
+// Años de juego (de 06:00 a 06:00): una noche de Nochevieja es del año viejo.
 const yearsOf = (startedAt: readonly number[]): number[] =>
-  [...new Set(startedAt.map((at) => yearOf(at)))].sort((a, b) => a - b);
+  [...new Set(startedAt.map((at) => playYearOf(at)))].sort((a, b) => a - b);
 
 /** A5: la parte de tus días que jugaste ese año frente a tus otros años. */
 export const consistencyHeadline = (

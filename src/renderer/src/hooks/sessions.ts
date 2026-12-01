@@ -67,9 +67,14 @@ export const heatmapRange = (
   year: 'all' | number,
   today: Date = new Date(),
 ): SessionsRangeRequest => {
-  if (year !== 'all') return { from: new Date(year, 0, 1), to: new Date(year + 1, 0, 1) };
+  // Hasta las 06:00 del día siguiente: la madrugada del 1 de enero (o de
+  // mañana) es aún del día de juego anterior (`shared/playDay`).
+  if (year !== 'all') return { from: new Date(year, 0, 1), to: new Date(year + 1, 0, 1, 6) };
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 52 * 7);
-  return { from: start, to: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1) };
+  return {
+    from: start,
+    to: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 6),
+  };
 };
 
 export const useHeatmapSessions = (year: 'all' | number): SessionWithGame[] =>

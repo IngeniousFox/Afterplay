@@ -30,6 +30,7 @@ export function readStatsSessionRows(
       endedAt: sessions.endedAt,
       durationSec: sessions.durationSec,
       source: sessions.source,
+      datePrecision: sessions.datePrecision,
     })
     .from(sessions)
     .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))

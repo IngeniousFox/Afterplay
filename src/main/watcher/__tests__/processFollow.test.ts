@@ -160,3 +160,24 @@ describe('nombres cortos 8.3 (H-012)', () => {
     assert.deepEqual(queries, [[51]]);
   });
 });
+
+describe('visto en la lista y desaparecido sin leer su ruta (V9-1, V10-1)', () => {
+  const EXE = 'C:\\Juegos\\Cinder\\CinderOak.exe';
+
+  it('apunta la última lista que lo traía y la primera que ya no', async () => {
+    const tracker = makeTracker(new Map());
+    const target = gameTarget(EXE);
+    // Listado, pero la consulta ya no lo encuentra (sin ruta legible).
+    processes.push({ pid: 31, name: 'CinderOak.exe', ppid: 0, path: null, createdAtMs: null });
+    await tracker.scan([target], listed(), 1_000);
+    assert.deepEqual(tracker.takeVanished(), []);
+    // Sigue en la lista de los 1,5 s.
+    await tracker.scan([target], listed(), 1_500);
+    // Sale a los 2,05 s; el vistazo siguiente se aplazó hasta los 3,2 s.
+    processes = [];
+    await tracker.scan([target], listed(), 3_200);
+    assert.deepEqual(tracker.takeVanished(), [
+      { key: 'game:1', lastListedAtMs: 1_500, goneAtMs: 3_200 },
+    ]);
+  });
+});

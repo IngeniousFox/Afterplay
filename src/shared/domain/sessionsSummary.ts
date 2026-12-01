@@ -1,5 +1,5 @@
 import type { EntityId, EntityIdLike, GameId, SessionId } from '../entityIds';
-import { startOfDayMs } from '../dateMath';
+import { sessionDayMsOf } from '../playDay';
 import {
   buildSessionStats,
   playedDayKeysOf,
@@ -111,7 +111,7 @@ export const buildSessionsSummary = <Id extends EntityIdLike>(
     games.set(row.gameId, game);
 
     if (!isMeasuredSession(row)) continue;
-    const dayMs = startOfDayMs(row.startedAt);
+    const dayMs = sessionDayMsOf(row);
     sessionsByDay.set(dayMs, (sessionsByDay.get(dayMs) ?? 0) + 1);
     const perGame = dayGames.get(dayMs) ?? new Map();
     const entry = perGame.get(row.gameId) ?? {
@@ -167,7 +167,7 @@ export const buildSessionsSummary = <Id extends EntityIdLike>(
     avgSec: length.total > 0 ? measuredSeconds / length.total : 0,
     medianSec: length.medianSec,
     lengthCounts: length.counts,
-    streak: { longest: longestStreak(dayKeys), current: currentStreak(dayKeys) },
+    streak: { longest: longestStreak(dayKeys), current: currentStreak(dayKeys, now) },
     topGames: [...games.values()]
       .filter((game) => game.seconds > 0)
       .sort((a, b) => b.seconds - a.seconds || b.sessions - a.sessions)

@@ -1,3 +1,4 @@
+import { playDayMsOf, playYearOf } from '../../../shared/playDay';
 import {
   consistency,
   dropRates,
@@ -7,7 +8,6 @@ import {
   outcomeOf,
   returns,
   sagas,
-  startOfLocalDay,
   yearOf,
   type DropRates,
   type FinishByLength,
@@ -19,7 +19,7 @@ import {
   type Ms,
   type Sagas,
 } from '../../../shared/domain/insights';
-import { dayKeyOf, fmtMoney, timedSessions } from '../../../shared/domain/insights/dh/core';
+import { fmtMoney, playDayKeyOf, timedSessions } from '../../../shared/domain/insights/dh/core';
 import { purchaseValue, type D1Result } from '../../../shared/domain/insights/dh/money';
 import { H2_MIN_SESSIONS, recordLine } from '../../../shared/domain/insights/dh/records';
 import type { DhSession } from '../../../shared/domain/insights/dh/types';
@@ -406,7 +406,8 @@ export const notableSession = (
   if (isLastStepOf(records.longestSession, sessionId))
     return { kind: 'longest-ever', text: 'Your longest session ever.' };
 
-  const dayKey = dayKeyOf(me.startedAt);
+  // El día de juego (de 06:00 a 06:00), como `recordLine`.
+  const dayKey = playDayKeyOf(me.startedAt);
   const lastDay = records.biggestDay[records.biggestDay.length - 1];
   if (
     records.biggestDay.length >= 2 &&
@@ -416,8 +417,8 @@ export const notableSession = (
   )
     return { kind: 'biggest-day', text: 'Your biggest day of playing yet.' };
 
-  const year = me.startedAt.getFullYear();
-  const inYear = timed.filter((session) => session.startedAt.getFullYear() === year);
+  const year = playYearOf(me.startedAt);
+  const inYear = timed.filter((session) => playYearOf(session.startedAt) === year);
   if (
     inYear.length >= H2_MIN_SESSIONS &&
     isLastStepOf(recordLine(inYear).longestSession, sessionId)
@@ -434,10 +435,7 @@ export const notableSession = (
     }));
   const withMe = consistency(toInsight(timed), now);
   if (withMe.sample.enough) {
-    const run = runEndingOn(
-      new Set(withMe.sessionIdsByDay.keys()),
-      startOfLocalDay(me.startedAt.getTime()),
-    );
+    const run = runEndingOn(new Set(withMe.sessionIdsByDay.keys()), playDayMsOf(me.startedAt));
     const before = consistency(
       toInsight(timed.filter((session) => session.id !== sessionId)),
       now,

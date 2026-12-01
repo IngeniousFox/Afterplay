@@ -16,7 +16,7 @@ import {
   plural,
   quantile,
   sample,
-  splitByLocalDay,
+  splitByPlayDay,
   splitByLocalHour,
   startOfLocalWeek,
   weekdayMon,
@@ -69,10 +69,17 @@ describe('splitByLocalHour', () => {
   });
 });
 
-describe('splitByLocalDay y semanas', () => {
-  it('parte en la medianoche local', () => {
+describe('splitByPlayDay y semanas', () => {
+  it('no parte a medianoche: la noche es del día en que empezó', () => {
     const start = at(2026, 1, 31, 23, 0);
-    const chunks = splitByLocalDay(start, start + 2 * HOUR);
+    const chunks = splitByPlayDay(start, start + 2 * HOUR);
+    assert.equal(chunks.length, 1);
+    assert.equal(chunks[0]!.day, at(2026, 1, 31));
+  });
+
+  it('parte a las 06:00 locales', () => {
+    const start = at(2026, 2, 1, 5, 0);
+    const chunks = splitByPlayDay(start, start + 2 * HOUR);
     assert.equal(chunks.length, 2);
     assert.equal(chunks[0]!.day, at(2026, 1, 31));
     assert.equal(chunks[1]!.day, at(2026, 2, 1));

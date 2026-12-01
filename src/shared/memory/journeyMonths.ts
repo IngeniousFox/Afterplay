@@ -10,6 +10,7 @@
 import type { DatePrecision, EventDatePrecision, StateEventDatePrecision } from '../dateTypes';
 import { isMeaningfulStateEvent, listClosedPeriodsWithActivity } from './chapters';
 import { computeMonthMetrics, groupAchievements, monthIndex, type RecapWorld } from './recapFacts';
+import { playDayOf, playMonthKeyOf } from '../playDay';
 
 export type JourneyEventKind =
   'bought' | 'started' | 'finished' | 'dropped' | 'resting' | 'on_hold';
@@ -94,7 +95,11 @@ const ERA_MIN_DAYS = 30;
 export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimeline => {
   const titleOf = (gameId: string): string =>
     world.games.get(gameId)?.title ?? world.titlesByGame.get(gameId) ?? 'Untitled game';
-  const currentIndex = monthIndex(now);
+  // El mes en curso y el de cada sesión van por el día de juego (de 06:00 a
+  // 06:00, `shared/playDay`); las fechas de calendario (estados, compras,
+  // logros), por su medianoche.
+  const today = playDayOf(now);
+  const currentIndex = playMonthKeyOf(now);
   const metrics = computeMonthMetrics(world);
 
   // Qué meses tienen capítulo: la misma regla que el Loop, incluido el mes en
@@ -103,7 +108,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     listClosedPeriodsWithActivity(
       world.sessions,
       world.events,
-      new Date(now.getFullYear(), now.getMonth() + 1, 1),
+      new Date(today.getFullYear(), today.getMonth() + 1, 1, 12),
       world.manualBlocks,
     ).months.map((scope) => (scope.type === 'month' ? scope.year * 12 + scope.month : -1)),
   );
@@ -148,7 +153,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
   };
   for (const session of world.sessions) {
     if (session.isManual || session.endedAt === null || (session.durationSec ?? 0) <= 0) continue;
-    addHours(monthIndex(session.startedAt), session.gameId, (session.durationSec ?? 0) / 3600);
+    addHours(playMonthKeyOf(session.startedAt), session.gameId, (session.durationSec ?? 0) / 3600);
   }
   for (const block of world.manualBlocks) {
     if (block.anchor === null || block.hours <= 0) continue;
@@ -184,7 +189,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
           !session.isManual &&
           session.endedAt !== null &&
           (session.durationSec ?? 0) > 0 &&
-          monthIndex(session.startedAt) === index,
+          playMonthKeyOf(session.startedAt) === index,
       )
       .reduce((sum, session) => sum + (session.durationSec ?? 0) / 3600, 0);
 

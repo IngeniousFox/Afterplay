@@ -1,3 +1,4 @@
+import { playWeekdayMonOf } from '../../../../shared/playDay';
 import { cn } from '../../lib/utils';
 import {
   CalendarDays,
@@ -89,8 +90,10 @@ export const GameBadges = ({
     totalSec += seconds;
     const hour = session.startedAt.getHours();
     if (hour >= 22 || hour < 6) nightSec += seconds;
-    const day = session.startedAt.getDay();
-    if (day === 0 || day === 6) weekendSec += seconds;
+    // Fin de semana de juego (de 06:00 a 06:00): el viernes a las 02:00 del
+    // sábado sigue siendo viernes por la noche.
+    const day = playWeekdayMonOf(session.startedAt);
+    if (day === 5 || day === 6) weekendSec += seconds;
   }
 
   // `criteria` y `earned` son el mismo trato contado dos veces: uno para el

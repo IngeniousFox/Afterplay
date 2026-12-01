@@ -17,7 +17,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-phosphor text-ink hover:bg-phosphor-hi active:bg-phosphor-lo',
+        // Con foco, además del aro de fuera, un filo oscuro por dentro: sobre
+        // el ámbar el aro ámbar se leía como parte del botón.
+        default:
+          'bg-phosphor text-ink hover:bg-phosphor-hi active:bg-phosphor-lo focus-visible:shadow-[inset_0_0_0_2px_var(--color-ink)]',
         secondary:
           'border-line-strong bg-raised text-bone hover:border-line-hover hover:bg-raised-hover active:bg-raised-active aria-expanded:bg-raised-hover',
         // Alias de secondary: Fósforo no tiene variante outline propia.

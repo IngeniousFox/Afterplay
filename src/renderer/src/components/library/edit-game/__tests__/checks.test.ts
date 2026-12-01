@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GameDetail } from '../../../../../../shared/types';
-import { finishedInstant, finishedProblem, titleProblem } from '../checks';
+import { finishedInstant, finishedProblem, runningSessionNotice, titleProblem } from '../checks';
 import type { PrecisionDateValue } from '../../add-game/precisionDate';
 
 // Lo que Edit game no deja guardar (BIB-H2, BIB-H3) y el instante con el que
@@ -160,5 +160,39 @@ describe('finishedInstant (BIB-H3)', () => {
     // Moverlo al día del inicio: justo detrás del started, nunca antes.
     const at = finishedInstant(beaten, 'pt1' as never, day('2026-01-05'));
     assert.equal(at.getTime(), new Date(2026, 0, 5, 20).getTime());
+  });
+});
+
+describe('runningSessionNotice: un estado que cierra sesión sobre un juego en marcha', () => {
+  type OpenLike = { endedAt: Date | null; deviceId: string };
+  type Target = Parameters<typeof runningSessionNotice>[0];
+  const open = (deviceId: string): OpenLike => ({ endedAt: null, deviceId });
+  const closed = { endedAt: new Date(2026, 11, 1, 20), deviceId: 'pc-a' };
+  const playingWith = (sessions: OpenLike[]): Target =>
+    ({ currentState: 'started', sessions }) as unknown as Target;
+
+  it('en este PC: avisa de que guardar cierra la sesión', () => {
+    assert.deepEqual(runningSessionNotice(playingWith([open('pc-a')]), 'beaten', 'pc-a'), {
+      where: 'here',
+    });
+    for (const status of ['dropped', 'on_hold', 'resting'] as const)
+      assert.notEqual(runningSessionNotice(playingWith([open('pc-a')]), status, 'pc-a'), null);
+  });
+
+  it('en otro PC: avisa de que esa sesión no se cierra desde aquí', () => {
+    assert.deepEqual(runningSessionNotice(playingWith([open('pc-b')]), 'dropped', 'pc-a'), {
+      where: 'elsewhere',
+      deviceId: 'pc-b',
+    });
+  });
+
+  it('sin sesión en marcha, con Playing o sin cambio de estado, nada', () => {
+    assert.equal(runningSessionNotice(playingWith([closed]), 'beaten', 'pc-a'), null);
+    assert.equal(runningSessionNotice(playingWith([open('pc-a')]), 'playing', 'pc-a'), null);
+    assert.equal(runningSessionNotice(null, 'beaten', 'pc-a'), null);
+    const beaten = { currentState: 'completed', sessions: [open('pc-a')] } as unknown as Parameters<
+      typeof runningSessionNotice
+    >[0];
+    assert.equal(runningSessionNotice(beaten, 'beaten', 'pc-a'), null);
   });
 });

@@ -183,10 +183,14 @@ export const StatusCard = ({
           aria-label="Status note"
           className="h-9 w-full rounded-sm border border-edge bg-inset px-3 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
         />
+        {/* La pista va en su propia línea, encima de los botones: al lado
+            quedaba en una columna estrecha y se partía en tres líneas. */}
+        {nothingPicked && (
+          <p data-status-hint className="-mb-1 text-small text-dust">
+            Pick the new status to save it.
+          </p>
+        )}
         <div className="flex items-center justify-end gap-2">
-          {nothingPicked && (
-            <span className="mr-auto text-micro text-dust">Pick the new status to save it.</span>
-          )}
           <button
             type="button"
             onClick={() => {

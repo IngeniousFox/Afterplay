@@ -1,3 +1,4 @@
+import { playDayMsOf } from './playDay';
 import { formatDuration } from './format';
 // LOS PRONÓSTICOS, CONTRASTADOS CON LO JUGADO (AFTERPLAY-2.0.md §15.10.4).
 //
@@ -77,8 +78,9 @@ export function playedTime(seconds: number): string {
   return seconds < 60 ? 'under a minute' : formatDuration(seconds);
 }
 
-const dayKey = (date: Date): string =>
-  `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+// Una tarde es un día de juego (de 06:00 a 06:00): dos sesiones de la misma
+// noche, antes y después de medianoche, son una sola tarde.
+const dayKey = (date: Date): string => String(playDayMsOf(date));
 
 interface Candidate {
   readonly reason: CallCheckReason;

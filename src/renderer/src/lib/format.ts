@@ -1,6 +1,7 @@
 // Shared presentation rules; signatures and local-time behavior are unchanged.
 export {
   pluralize,
+  formatDuration,
   formatHours,
   formatMoney,
   formatCount,

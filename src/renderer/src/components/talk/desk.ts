@@ -3,6 +3,7 @@ import type {
   TalkConversationSummary,
   TalkStarter,
 } from '../../../../shared/companion';
+import { playDayOf } from '../../../../shared/playDay';
 import type { TextRange } from '../../../../shared/talkSearch';
 
 // LAS PALABRAS Y LAS CUENTAS DE TALK (fase 4; siguen en la orilla): cómo se agrupan
@@ -146,7 +147,8 @@ export function starterBox(starter: TalkStarter, now: Date = new Date()): Openin
         gameId: starter.gameId,
         gameTitle: starter.gameTitle,
         question: `Stuck in ${starter.gameTitle}? Tell me where.`,
-        fact: `Played ${dayPhrase(starter.fact.lastPlayedAt, now)}`,
+        // Días de juego (de 06:00 a 06:00): lo de anoche a la 01:00 es «today».
+        fact: `Played ${dayPhrase(playDayOf(starter.fact.lastPlayedAt), playDayOf(now))}`,
         tag: STARTER_TAGS.playing,
       };
     case 'finished':

@@ -94,7 +94,9 @@ export const SelectedGameSummary = ({
             onClick={onChangeSelection}
             className="flex-none rounded-lg border border-line-strong bg-inset/30 px-3 py-1.75 text-[12.5px] font-semibold text-foreground transition-colors duration-150 hover:bg-inset/50"
           >
-            Change
+            {/* Dice QUÉ cambia: en la misma pantalla están «Change cover» y
+                «Change hero», que cambian la imagen y no el juego. */}
+            Change game
           </button>
         )}
       </div>

@@ -30,8 +30,12 @@ describe('A3 focus', () => {
     assert.equal(f.singleGameShare, 0.5);
   });
 
-  it('una sesión del domingo que cruza la medianoche cuenta en las dos semanas', () => {
-    const f = focus([session('a', 'g1', at(2026, 8, 9, 23), 120)]);
+  it('una noche del domingo que pasa de medianoche es del domingo; la que cruza las 06:00 del lunes cuenta en las dos semanas', () => {
+    assert.deepEqual(
+      focus([session('n', 'g1', at(2026, 8, 9, 23), 120)]).weeks.map((w) => w.weekStart),
+      [at(2026, 8, 3)],
+    );
+    const f = focus([session('a', 'g1', at(2026, 8, 10, 5), 120)]);
     assert.deepEqual(
       f.weeks.map((w) => w.weekStart),
       [at(2026, 8, 3), at(2026, 8, 10)],
@@ -138,7 +142,7 @@ describe('A5 consistency', () => {
 
   it('con año, el tramo va del 1 de enero (o la primera sesión) al 31 de diciembre (o hoy)', () => {
     const sessions = times(12, (i) => session(`s${i}`, 'g', at(2026, 7, 1 + i * 2, 20), 60));
-    const c = consistency(sessions, at(2026, 7, 31), 2026);
+    const c = consistency(sessions, at(2026, 7, 31, 12), 2026);
     assert.equal(c.spanDays, 31);
     assert.equal(c.activeDays, 12);
     assert.ok(c.sample.enough);

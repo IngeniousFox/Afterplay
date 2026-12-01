@@ -1,4 +1,5 @@
 import type { StateEventType } from '../../db/v2/schema';
+import { playDayOf } from '../../../shared/playDay';
 
 // Ayudas para que las salidas sean compactas y estables: fechas como día
 // local, textos recortados, estados con palabras y sesiones resumidas por
@@ -11,6 +12,12 @@ export function dayKey(date: Date): string {
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+/**
+ * La tarde de una sesión: su día de juego `YYYY-MM-DD` (de 06:00 a 06:00,
+ * `shared/playDay`), así una noche que pasa de medianoche es una sola tarde.
+ */
+export const eveningKey = (date: Date): string => dayKey(playDayOf(date));
 
 export const dayOrNull = (date: Date | null | undefined): string | null =>
   date ? dayKey(date) : null;
@@ -79,7 +86,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function summariseEvenings(sessions: readonly SessionLike[], recent = 8): EveningsSummary {
   const byDay = new Map<string, number>();
   for (const session of sessions) {
-    const key = dayKey(session.startedAt);
+    const key = eveningKey(session.startedAt);
     byDay.set(key, (byDay.get(key) ?? 0) + (session.durationSec ?? 0));
   }
   const days = [...byDay.keys()].sort();

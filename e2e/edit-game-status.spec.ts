@@ -294,6 +294,12 @@ test('a finish before the start blocks the save, and one in the start month appl
   await popovers.getByRole('button', { name: '2025', exact: true }).click();
   await expect(warning).toBeVisible();
   await expect(save).toBeDisabled();
+  // El campo que no vale se marca (borde y aria-invalid), como un número que no vale.
+  await expect(dialog.locator('[data-date-field="Finished / left"]')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  await page.screenshot({ path: test.info().outputPath('edit-game-invalid-date.png') });
 
   // El mismo mes que el inicio (marzo de 2026) sí vale, y el estado se aplica.
   await dialog.getByRole('button', { name: 'Clear finished / left' }).click();

@@ -43,14 +43,13 @@ import {
   secondaryButtonClass,
 } from '../../lib/styles';
 import { IGDB_KEYS_NEEDED, selectedFromIgdb, type AddDestination } from '../../lib/addGame';
-import { ModalShell } from '../ui/modal-shell';
+import { ModalShell, StartOverButton } from '../ui/modal-shell';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
 import { confirmFlash } from '../fx/sparks';
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
 import { createDraftStore, differsFrom } from '../../lib/formDrafts';
-import { ghostButtonClass } from '../shell/controls';
 import { AddGameImagesField } from './add-game/AddGameImagesField';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import type { CoverPickerTarget } from './add-game/CoverPicker';
@@ -875,14 +874,7 @@ const AddGameModalBody = ({
           {/* Lo escrito sobrevive a cerrar (borrador); esto es lo que lo
               tira. A la vista siempre que haya algo que tirar. */}
           {hasContent && (
-            <button
-              type="button"
-              onClick={startOver}
-              disabled={isSaving}
-              className={cn(ghostButtonClass, pressClass, 'mr-auto')}
-            >
-              Start over
-            </button>
+            <StartOverButton onClick={startOver} disabled={isSaving} className={pressClass} />
           )}
           <button
             type="button"

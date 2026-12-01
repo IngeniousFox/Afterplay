@@ -22,6 +22,7 @@ import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 import type { StateEventDatePrecision } from '../dateTypes';
 import { compareRowsByCreation } from '../domain/creationOrder';
 import { isInitialPaperwork } from '../playthroughState';
+import { playDayOf, playMonthKeyOf, playYearOf } from '../playDay';
 import type { MemorySession, Moment } from './moments';
 
 export type ChapterScope =
@@ -261,7 +262,8 @@ export const buildChapter = <Id extends EntityIdLike>(
   let manualHours = 0;
 
   for (const session of sessions) {
-    if (!isMeasured(session) || !inRange(session.startedAt, start, end)) continue;
+    // Una sesión cae en el periodo por su día de juego (de 06:00 a 06:00).
+    if (!isMeasured(session) || !inRange(playDayOf(session.startedAt), start, end)) continue;
     const sessionHours = (session.durationSec ?? 0) / 3600;
     hours += sessionHours;
     sessionCount++;
@@ -411,7 +413,7 @@ export const listClosedPeriodsWithActivity = <Id extends EntityIdLike>(
   const activityKeys = new Set<number>();
   for (const session of sessions) {
     if (!isMeasured(session)) continue;
-    activityKeys.add(session.startedAt.getFullYear() * 12 + session.startedAt.getMonth());
+    activityKeys.add(playMonthKeyOf(session.startedAt));
   }
   // CUALQUIER cambio de estado REAL abre mes, no solo los completados:
   // empezar, aparcar o soltar un juego es historia igual (ver
@@ -432,7 +434,8 @@ export const listClosedPeriodsWithActivity = <Id extends EntityIdLike>(
     activityKeys.add(block.anchor.getFullYear() * 12 + block.anchor.getMonth());
   }
 
-  const currentKey = now.getFullYear() * 12 + now.getMonth();
+  // El mes en curso es el de juego: el 1 a las 02:00 aún no se ha cerrado el anterior.
+  const currentKey = playMonthKeyOf(now);
   const closedKeys = [...activityKeys].filter((key) => key < currentKey).sort((a, b) => a - b);
 
   const months: ChapterScope[] = closedKeys.map((key) => ({
@@ -444,7 +447,7 @@ export const listClosedPeriodsWithActivity = <Id extends EntityIdLike>(
   const yearSet = new Set<number>();
   for (const key of closedKeys) {
     const year = Math.floor(key / 12);
-    if (year < now.getFullYear()) yearSet.add(year);
+    if (year < playYearOf(now)) yearSet.add(year);
   }
   const years: ChapterScope[] = [...yearSet]
     .sort((a, b) => a - b)

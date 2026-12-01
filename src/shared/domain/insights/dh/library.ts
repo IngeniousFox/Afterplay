@@ -9,6 +9,7 @@ import {
   isMonthPrecision,
   isYearPrecision,
   localParts,
+  playYearOfKey,
   monthKeyOf,
   nextMonthKey,
   notEnoughSentence,
@@ -566,14 +567,20 @@ export const endlessGames = (
   const endlessHours = sum(endless.map((game) => game.totalHours));
 
   const active = new Map<number, Set<string>>();
-  const mark = (gameId: string, date: Date): void => {
+  const mark = (
+    gameId: string,
+    date: Date,
+    year = localParts(date, options.timeZone).year,
+  ): void => {
     if (!endlessIds.has(gameId)) return;
-    const year = localParts(date, options.timeZone).year;
     const set = active.get(year) ?? new Set<string>();
     set.add(gameId);
     active.set(year, set);
   };
-  for (const session of sessions) if (session.measured) mark(session.gameId, session.startedAt);
+  // Una sesión medida va por su año de juego (de 06:00 a 06:00).
+  for (const session of sessions)
+    if (session.measured)
+      mark(session.gameId, session.startedAt, playYearOfKey(session.startedAt, options.timeZone));
   for (const playthrough of playthroughs)
     for (const event of realEvents(playthrough.events))
       if (isYearPrecision(event.precision)) mark(playthrough.gameId, event.occurredAt);

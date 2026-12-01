@@ -4,10 +4,12 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import type { JourneyEntrySummary } from '../../../../shared/domain/journeyEntries';
 import { groupEntriesByYearMonth } from '../../../../shared/domain/journeyEntries';
+import { playDayOf } from '../../../../shared/playDay';
 import type { JourneyMonth, JourneyTimeline } from '../../../../shared/memory/journeyMonths';
 import { isRecapV6 } from '../../../../shared/memory/payload';
 import type { GeneratedMemorySummary } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
+import { useGames } from '../../hooks/games';
 import { useMemories } from '../../hooks/memories';
 import { useJourneyEntries, useJourneyTimeline } from '../../hooks/stats';
 import { formatHours } from '../../lib/format';
@@ -178,8 +180,12 @@ const JourneyLoaded = ({
   const [searchParams, setSearchParams] = useSearchParams();
   const focusGameId = searchParams.get('follow');
 
-  const now = useMemo(() => new Date(), []);
+  // El mes en curso es el del día de juego (de 06:00 a 06:00, `shared/playDay`):
+  // la madrugada del día 1 sigue siendo del mes que acaba.
+  const now = useMemo(() => playDayOf(new Date()), []);
   const currentKey = monthNodeKey(now.getFullYear(), now.getMonth());
+  // STA-H2: la página viva del mes en curso también es un destino de ?month=.
+  const liveRef = useRef<HTMLDivElement | null>(null);
 
   // El recorrido entero: carátulas por mes (con el recorte de futuro de
   // groupEntriesByYearMonth, compartido con TV) unidas a los hechos de cada
@@ -247,7 +253,9 @@ const JourneyLoaded = ({
   const navigateTo = useCallback(
     (year: number, month?: string): void => {
       const monthElement = month
-        ? (monthRefs.current.get(month) ?? quietRefs.current.get(month))
+        ? month === currentKey
+          ? (liveRef.current ?? undefined)
+          : (monthRefs.current.get(month) ?? quietRefs.current.get(month))
         : undefined;
       const target = monthElement ?? yearRefs.current.get(year);
       if (!target) return;
@@ -293,7 +301,7 @@ const JourneyLoaded = ({
         },
       );
     },
-    [years],
+    [years, currentKey],
   );
 
   // Scroll-spy del año: banda estrecha arriba (ver el porqué en la historia
@@ -383,6 +391,19 @@ const JourneyLoaded = ({
     setSearchParams(next, { replace: true });
   };
 
+  // STA-H13: las horas a mano sin fecha (la misma regla que Overview) no son de
+  // ningún mes; el Journey no las pinta y lo dice, en vez de dar otro total.
+  const { data: games = [] } = useGames();
+  const undatedHours = games.reduce(
+    (sum, game) =>
+      sum +
+      game.manualIterations.reduce(
+        (hours, manual) => hours + (manual.year === null ? manual.hours : 0),
+        0,
+      ),
+    0,
+  );
+
   // La tira de resumen: sobre lo que de verdad se PINTA.
   const visibleEntries = [
     ...years.flatMap(({ months }) => months.flatMap((block) => block.entries)),
@@ -460,23 +481,41 @@ const JourneyLoaded = ({
 
       <div className="grid grid-cols-[minmax(0,1fr)_12.5rem] items-start gap-8 min-[1300px]:gap-10">
         <div className="flex min-w-0 flex-col gap-4">
+          {undatedHours >= 1 && !focusGameId && (
+            <p className="-mt-1 text-small text-dust" data-undated-hours={Math.round(undatedHours)}>
+              <strong className="font-semibold text-bone tabular-nums">
+                {formatHours(Math.round(undatedHours))}
+              </strong>{' '}
+              of hand-logged time have no date, so no month holds them and the journey leaves them
+              out. Overview&apos;s All time counts them.
+            </p>
+          )}
           {live && (
-            <LiveMonth
-              facts={live.facts}
-              entries={live.entries}
-              art={art}
-              onOpenGame={onOpenGame}
-            />
+            <div ref={liveRef} data-live-key={live.nodeKey} className="scroll-mt-4">
+              <LiveMonth
+                facts={live.facts}
+                entries={live.entries}
+                art={art}
+                onOpenGame={onOpenGame}
+              />
+            </div>
           )}
           {years.map(({ year, months }, yearIndex) => {
-            const yearEntries = months.flatMap((block) => block.entries);
-            const yearFacts = months
+            // STA-H3: el año cuenta también su mes en curso (la página viva de
+            // arriba), así sus cifras son las de Overview para ese año.
+            const yearMonths = live && live.year === year ? [live, ...months] : months;
+            const yearEntries = yearMonths.flatMap((block) => block.entries);
+            const yearFacts = yearMonths
               .map((block) => block.facts)
               .filter((facts): facts is JourneyMonth => facts !== null);
-            const yearHours =
-              yearFacts.length > 0
-                ? yearFacts.reduce((sum, facts) => sum + facts.hours, 0)
-                : yearEntries.reduce((sum, entry) => sum + entry.hours, 0);
+            // Mes a mes: los hechos del mes si los hay; si no, sus carátulas.
+            const yearHours = yearMonths.reduce(
+              (sum, block) =>
+                sum +
+                (block.facts?.hours ??
+                  block.entries.reduce((total, entry) => total + entry.hours, 0)),
+              0,
+            );
             const yearGames = new Set([
               ...yearEntries.map((entry) => entry.gameId),
               ...yearFacts.flatMap((facts) =>

@@ -1,3 +1,4 @@
+import { playDayOf, sessionDayOf } from '../../../shared/playDay';
 import { useMemo } from 'react';
 import type { Year } from '../components/stats/YearPicker';
 import { useHeatmapSessions } from '../hooks/sessions';
@@ -43,7 +44,8 @@ export const TvActivityHeatmap = ({ year }: { year: Year }): React.JSX.Element =
   // Solo las sesiones de la ventana que pinta (F-41), no toda la historia.
   const sessions = useHeatmapSessions(year);
   const { cells, monthLabels, weeks, activeDays, bestHours } = useMemo(() => {
-    const today = startOfDay(new Date());
+    // El día de juego (de 06:00 a 06:00, `shared/playDay`), como el escritorio.
+    const today = playDayOf(new Date());
     let rangeStart: Date;
     let rangeEnd: Date;
     if (year === 'all') {
@@ -80,7 +82,7 @@ export const TvActivityHeatmap = ({ year }: { year: Year }): React.JSX.Element =
     const secondsByDay = new Map<number, number>();
     for (const session of sessions) {
       if (!isMeasuredSession(session) || session.endedAt === null) continue;
-      const day = startOfDay(session.startedAt);
+      const day = sessionDayOf(session);
       if (!isPainted(day)) continue;
       secondsByDay.set(
         day.getTime(),
