@@ -17,7 +17,11 @@ import {
   playthroughCreationOrder,
   playthroughPositions,
 } from '../common/labels';
-import { closeOpenOwnSessions } from '../common/sessionsClose';
+import {
+  closeOpenOwnSessions,
+  closeOpenOwnSessionsNow,
+  type TrackedSessionNow,
+} from '../common/sessionsClose';
 import {
   gameFacts,
   playthroughState,
@@ -89,10 +93,17 @@ function assertWritableType(type: string): asserts type is StateEventType {
  * juego, F-11) → `StoreError('deleted')`. En los dos casos no se escribe nada.
  * Un cierre de sesión que la puerta rechace no tumba el evento (lo captura
  * `closeOpenOwnSessions`, ver su contrato).
+ *
+ * `occurredAt: 'now'` (un cambio de estado que pasa ahora: menú Status, TV,
+ * aviso de sesión cerrada) frente a una `Date` (una fecha ELEGIDA en el
+ * picker): ver `addStateEventNow`. Una `Date` sigue exactamente la regla de
+ * arriba, y omitir `occurredAt` también (el hub y los tests la usan así).
+ * `options.sessionNow` solo se usa con `'now'`.
  */
 export function addStateEvent(
   ctx: QueryContext,
   input: AddStateEventInput<string>,
+  options: AddStateEventOptions = {},
 ): StateEvent<string> {
   assertWritableType(input.type);
   const id = ctx.store.transaction(() => {
@@ -102,29 +113,28 @@ export function addStateEvent(
     }
     if (target.gameId === null) throw new Error('playthroughs: fila viva sin juego');
     const game = gameFacts(ctx, target.gameId);
+    const facts = { gameId: target.gameId, endless: game.endless };
+    if (input.occurredAt === 'now') return addStateEventNow(ctx, input, facts, options);
+
     const occurredAt =
       input.occurredAt ??
       (input.datePrecision === 'unknown' ? (game.promotedAt ?? game.addedAt) : null) ??
       ctx.now();
 
     if (input.type === 'started') {
-      pauseActiveSiblings(ctx, {
-        gameId: target.gameId,
-        playthroughId: input.iterationId,
-        endless: game.endless,
-        occurredAt,
-        datePrecision: input.datePrecision,
-      });
+      for (const sibling of activeSiblings(ctx, target.gameId, input.iterationId)) {
+        // Un `started` del PASADO (apuntar una partida de 2019) no pausa nada
+        // del presente. El corte es `<=`: a igual instante, sí pausa.
+        if (sibling.startedAt.getTime() > occurredAt.getTime()) continue;
+        writeAutoPause(ctx, sibling.id, game.endless, occurredAt, input.datePrecision);
+        // Y se le cierran sus sesiones abiertas propias, como si la pausa la
+        // hubieras escrito tú: si no, quedaba un On Hold con una sesión viva y
+        // el juego "en vivo".
+        closeOpenOwnSessions(ctx, sibling.id, { endedAt: occurredAt, closedBy: 'user' });
+      }
     }
 
-    const { id: eventId } = ctx.store.create('state_events', {
-      playthroughId: input.iterationId,
-      type: input.type,
-      occurredAt,
-      datePrecision: input.datePrecision,
-      deviceId: ctx.deviceId,
-      ...(input.note !== undefined ? { note: input.note } : {}),
-    });
+    const eventId = writeEvent(ctx, input, occurredAt);
 
     if (closesOpenSession(input.type)) {
       closeOpenOwnSessions(ctx, input.iterationId, { endedAt: occurredAt, closedBy: 'user' });
@@ -136,38 +146,114 @@ export function addStateEvent(
   return event;
 }
 
-interface PauseSiblingsInput {
-  readonly gameId: string;
-  readonly playthroughId: string;
-  readonly endless: boolean;
-  readonly occurredAt: Date;
-  readonly datePrecision: StateEventDatePrecision;
+export interface AddStateEventOptions {
+  /**
+   * El "ahora" de cada sesión que sigue el watcher (`trackedSessionNow`). Lo
+   * pasa el IPC; sin él (hub, tests), cada sesión se cierra con la pared y el
+   * suelo de `closeOwnSessionNow`.
+   */
+  readonly sessionNow?: TrackedSessionNow;
 }
 
 /**
- * Tramo 1 de `addStateEvent`. Recorre TODOS los hermanos (un historial que ya
- * venía con dos activos se arregla entero, no a medias).
+ * `addStateEvent` con `occurredAt: 'now'`. La pared (`ctx.now()`) puede ir
+ * por detrás de lo que ya está escrito si la hora del sistema se atrasó desde
+ * que empezó la sesión (H-010), y con ella la sesión se quedaba abierta ("empezó
+ * después del hito") y el hito quedaba antes de su propio `started`. Regla:
+ *
+ *   1. Se cierran primero las sesiones abiertas PROPIAS que el cambio cierra
+ *      (las del playthrough si el tipo cierra sesión; las de los hermanos que
+ *      se pausan si es un `started`), cada una en SU ahora con la regla del
+ *      Stop (`closeOpenOwnSessionsNow`): el reloj del watcher si la sigue; si
+ *      no, la pared, y si la pared queda antes del inicio, su última señal de
+ *      vida o su inicio. Ninguna se queda abierta; ninguna dura en negativo.
+ *   2. El instante del evento es el MÁS TARDÍO de: la pared, el fin de cada
+ *      sesión que ha cerrado, el último estado real del playthrough y el
+ *      `started` de cada hermano que se pausa. Así el evento nunca queda antes
+ *      de lo que cierra ni de lo que ya había, y sigue siendo el estado que se
+ *      lee (`latestRealStateEvent`). Con la hora bien eso es la pared: lo de
+ *      siempre.
+ *   3. Las pausas de los hermanos se escriben con ESE instante y la misma
+ *      precisión, antes que el evento (el invariante de siempre: a igual
+ *      instante, el evento es el más reciente por creación).
+ *
+ * "Ahora" pausa a TODOS los hermanos activos, sin el corte por fecha de una
+ * `Date` elegida: ese corte existe para apuntar una partida del pasado, y un
+ * `started` de un hermano "posterior a ahora" solo puede venir de un reloj que
+ * ha ido hacia atrás; dejarlo activo rompería "como mucho uno activo".
  */
-function pauseActiveSiblings(ctx: QueryContext, input: PauseSiblingsInput): void {
-  // `alive()` a secas: el juego ya se ha comprobado vivo dentro de esta misma
-  // transacción, así que es lo mismo que `livePlaythrough()` sin el EXISTS.
-  const siblings = ctx.db
-    .select({ id: playthroughs.id })
-    .from(playthroughs)
-    .where(
-      and(
-        eq(playthroughs.gameId, input.gameId),
-        ne(playthroughs.id, input.playthroughId),
-        alive(playthroughs),
-      ),
-    )
-    // En orden de creación: las pausas se escriben en un orden estable, que es
-    // el que verá el sync.
-    .orderBy(...playthroughCreationOrder)
-    .all();
-  if (siblings.length === 0) return;
+function addStateEventNow(
+  ctx: QueryContext,
+  input: AddStateEventInput<string>,
+  game: { readonly gameId: string; readonly endless: boolean },
+  options: AddStateEventOptions,
+): string {
+  const wall = ctx.now();
+  const clocks = { wall, sessionNow: options.sessionNow };
+  const marks: number[] = [wall.getTime()];
+  const closeNow = (playthroughId: string): void => {
+    for (const row of closeOpenOwnSessionsNow(ctx, playthroughId, clocks).closed) {
+      if (row.endedAt !== null) marks.push(row.endedAt.getTime());
+    }
+  };
 
-  const events = ctx.db
+  const siblings =
+    input.type === 'started' ? activeSiblings(ctx, game.gameId, input.iterationId) : [];
+  for (const sibling of siblings) {
+    marks.push(sibling.startedAt.getTime());
+    closeNow(sibling.id);
+  }
+  if (closesOpenSession(input.type)) closeNow(input.iterationId);
+  const latestOwn = latestRealStateEvent(liveEventsOf(ctx, [input.iterationId]));
+  if (latestOwn) marks.push(latestOwn.occurredAt.getTime());
+
+  const occurredAt = new Date(Math.max(...marks));
+  for (const sibling of siblings) {
+    writeAutoPause(ctx, sibling.id, game.endless, occurredAt, input.datePrecision);
+  }
+  return writeEvent(ctx, input, occurredAt);
+}
+
+function writeEvent(
+  ctx: QueryContext,
+  input: AddStateEventInput<string>,
+  occurredAt: Date,
+): string {
+  return ctx.store.create('state_events', {
+    playthroughId: input.iterationId,
+    type: input.type,
+    occurredAt,
+    datePrecision: input.datePrecision,
+    deviceId: ctx.deviceId,
+    ...(input.note !== undefined ? { note: input.note } : {}),
+  }).id;
+}
+
+/** La pausa automática habla el vocabulario del juego: un endless no tiene `on_hold` en su selector, su pausa es `resting`. */
+function writeAutoPause(
+  ctx: QueryContext,
+  playthroughId: string,
+  endless: boolean,
+  occurredAt: Date,
+  datePrecision: StateEventDatePrecision,
+): void {
+  ctx.store.create('state_events', {
+    playthroughId,
+    type: endless ? 'resting' : 'on_hold',
+    occurredAt,
+    datePrecision,
+    note: endless ? AUTO_REST_NOTE : AUTO_PAUSE_NOTE,
+    deviceId: ctx.deviceId,
+  });
+}
+
+type LiveEvent = Pick<
+  typeof stateEvents.$inferSelect,
+  'id' | 'syncCreated' | 'playthroughId' | 'type' | 'occurredAt'
+>;
+
+function liveEventsOf(ctx: QueryContext, playthroughIds: readonly string[]): LiveEvent[] {
+  return ctx.db
     .select({
       id: stateEvents.id,
       syncCreated: stateEvents.syncCreated,
@@ -176,46 +262,49 @@ function pauseActiveSiblings(ctx: QueryContext, input: PauseSiblingsInput): void
       occurredAt: stateEvents.occurredAt,
     })
     .from(stateEvents)
-    .where(
-      and(
-        inArray(
-          stateEvents.playthroughId,
-          siblings.map((sibling) => sibling.id),
-        ),
-        alive(stateEvents),
-      ),
-    )
+    .where(and(inArray(stateEvents.playthroughId, [...playthroughIds]), alive(stateEvents)))
     .all();
+}
 
-  const bySibling = new Map<string, typeof events>();
-  for (const event of events) {
+/**
+ * Tramo 1 de `addStateEvent`: los hermanos vivos cuyo último estado real es
+ * `started`, con la fecha de ese `started`, en orden de creación (las pausas
+ * se escriben en un orden estable, que es el que verá el sync). Recorre TODOS
+ * (un historial que ya venía con dos activos se arregla entero, no a medias).
+ */
+function activeSiblings(
+  ctx: QueryContext,
+  gameId: string,
+  playthroughId: string,
+): { readonly id: string; readonly startedAt: Date }[] {
+  // `alive()` a secas: el juego ya se ha comprobado vivo dentro de esta misma
+  // transacción, así que es lo mismo que `livePlaythrough()` sin el EXISTS.
+  const siblings = ctx.db
+    .select({ id: playthroughs.id })
+    .from(playthroughs)
+    .where(
+      and(eq(playthroughs.gameId, gameId), ne(playthroughs.id, playthroughId), alive(playthroughs)),
+    )
+    .orderBy(...playthroughCreationOrder)
+    .all();
+  if (siblings.length === 0) return [];
+
+  const bySibling = new Map<string, LiveEvent[]>();
+  for (const event of liveEventsOf(
+    ctx,
+    siblings.map((sibling) => sibling.id),
+  )) {
     const list = bySibling.get(event.playthroughId);
     if (list) list.push(event);
     else bySibling.set(event.playthroughId, [event]);
   }
 
+  const active: { id: string; startedAt: Date }[] = [];
   for (const sibling of siblings) {
     const latest = latestRealStateEvent(bySibling.get(sibling.id) ?? []);
-    if (!latest || latest.type !== 'started') continue;
-    // Un `started` del PASADO (apuntar una partida de 2019) no pausa nada del
-    // presente. El corte es `<=`: a igual instante, sí pausa.
-    if (latest.occurredAt.getTime() > input.occurredAt.getTime()) continue;
-
-    // La pausa habla el vocabulario del juego: un endless no tiene `on_hold`
-    // en su selector, su pausa es `resting`.
-    ctx.store.create('state_events', {
-      playthroughId: sibling.id,
-      type: input.endless ? 'resting' : 'on_hold',
-      occurredAt: input.occurredAt,
-      datePrecision: input.datePrecision,
-      note: input.endless ? AUTO_REST_NOTE : AUTO_PAUSE_NOTE,
-      deviceId: ctx.deviceId,
-    });
-    // Y se le cierran sus sesiones abiertas propias, como si la pausa la
-    // hubieras escrito tú: si no, quedaba un On Hold con una sesión viva y el
-    // juego "en vivo".
-    closeOpenOwnSessions(ctx, sibling.id, { endedAt: input.occurredAt, closedBy: 'user' });
+    if (latest?.type === 'started') active.push({ id: sibling.id, startedAt: latest.occurredAt });
   }
+  return active;
 }
 
 /**

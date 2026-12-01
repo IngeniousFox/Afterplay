@@ -299,10 +299,16 @@ export type UpdateIterationPatch = {
 // occurredAt y note opcionales, como en la tabla: sin fecha, "ahora".
 // Con ids de texto (2.0): sin 'plan_to_play' y con la precisión 'unknown'
 // (el alta o la promoción sin fecha, R-07).
+//
+// `occurredAt: 'now'` es un cambio de estado que pasa AHORA (el menú Status,
+// la TV, el aviso de sesión cerrada): el main pone el instante y cierra la
+// sesión viva con la regla del Stop aunque la hora del sistema haya ido hacia
+// atrás desde su inicio (H-010). Una `Date` es una fecha ELEGIDA (el picker):
+// se respeta tal cual y no cierra una sesión que empezó después de ella.
 export type AddStateEventInput<Id extends EntityIdLike = EntityId> = {
   iterationId: IterationId<Id>;
   type: WritableStateEventType<Id>;
-  occurredAt?: Date;
+  occurredAt?: Date | 'now';
   datePrecision: StateEventPrecision<Id>;
   note?: string | null;
 };

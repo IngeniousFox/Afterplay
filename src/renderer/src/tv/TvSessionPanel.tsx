@@ -48,7 +48,7 @@ export const TvSessionPanel = ({
       await addStateEvent.mutateAsync({
         iterationId: event.iterationId,
         type: STATUS_TO_STATE_TYPE[key],
-        occurredAt: new Date(),
+        occurredAt: 'now',
         datePrecision: 'datetime',
       });
     } catch {

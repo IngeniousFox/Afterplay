@@ -92,15 +92,10 @@ export function heartbeatSessions(
   return { beaten, signalled, skipped, failed };
 }
 
-/** El último latido local de una sesión, o null si nunca latió en este PC. */
-export function readSessionBeat(ctx: QueryContext, sessionId: string): Date | null {
-  const row = ctx.db
-    .select({ beatAt: localSessionBeats.beatAt })
-    .from(localSessionBeats)
-    .where(eq(localSessionBeats.sessionId, sessionId))
-    .get();
-  return row?.beatAt ?? null;
-}
+// El último latido local de una sesión vive en `common/sessionsClose.ts`: lo
+// usa la regla del cierre "ahora" (Stop y estado marcado ahora), que comparten
+// sesiones y estados. Se reexporta aquí para quien ya lo leía de este módulo.
+export { readSessionBeat } from '../common/sessionsClose';
 
 /**
  * Borra los latidos locales que ya no sirven: los de sesiones que no son

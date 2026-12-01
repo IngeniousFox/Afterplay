@@ -98,7 +98,7 @@ export const saveEndlessIteration = async (
       await addStateEvent.mutateAsync({
         iterationId: container.id,
         type: STATUS_TO_STATE_TYPE[status],
-        occurredAt: new Date(),
+        occurredAt: 'now',
         datePrecision: 'datetime',
         note: null,
       });
@@ -117,7 +117,7 @@ export const saveEndlessIteration = async (
       await addStateEvent.mutateAsync({
         iterationId: iteration.id,
         type: STATUS_TO_STATE_TYPE[status],
-        occurredAt: new Date(),
+        occurredAt: 'now',
         datePrecision: 'datetime',
         note: null,
       });
@@ -229,7 +229,7 @@ export const saveExistingIteration = async (
     const resumeNow = {
       iterationId,
       type: 'started' as const,
-      occurredAt: new Date(),
+      occurredAt: 'now' as const,
       datePrecision: 'datetime' as const,
       note: null,
     };
@@ -289,10 +289,11 @@ export const saveExistingIteration = async (
         type: newType,
         // Playing → Beaten/Dropped/Hold: el picker "Finished / left" se
         // vuelve editable en cuanto eliges uno de esos estados, y su fecha
-        // (si la fijas) fecha el evento — sin fecha, hoy, como un cambio en
-        // vivo.
+        // (si la fijas) fecha el evento — sin fecha, ahora, como un cambio en
+        // vivo (`'now'`: el main cierra la sesión viva como el Stop). Una
+        // fecha elegida se respeta y no cierra una sesión posterior a ella.
         occurredAt:
-          leavesEndDate && values.finished ? parseIsoDate(values.finished.isoDate) : new Date(),
+          leavesEndDate && values.finished ? parseIsoDate(values.finished.isoDate) : 'now',
         datePrecision: leavesEndDate && values.finished ? values.finished.precision : 'datetime',
         note: null,
       });

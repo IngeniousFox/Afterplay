@@ -11,6 +11,7 @@ import {
   asOtherDevice,
   at,
   day,
+  hours,
   insertSynced,
   openQueryDb,
   seedGame,
@@ -852,5 +853,142 @@ describe('addStateEvent [2.0] — dispositivo, filas vivas y errores', () => {
     assert.throws(intento(pt), (e: unknown) => isStoreError(e, 'deleted'));
 
     assert.equal(count(fx.local, 'state_events'), antes);
+  });
+});
+
+// ══ Un estado marcado AHORA con la hora del sistema por detrás (H-010) ══════
+//
+// El menú Status, la ficha, la TV y el aviso de sesión cerrada marcan el
+// estado "ahora" (`occurredAt: 'now'`). Con la hora del sistema por detrás del
+// inicio de la sesión viva (la hora se atrasó o la corrigió la hora de red
+// después de arrancar), la pared quedaba antes del inicio, la sesión contaba
+// como "empezada después del hito" y se quedaba abierta sin que nada lo
+// dijera: el mismo fallo que tenía el Stop. Ahora se cierra con la regla del
+// Stop y el evento no queda antes de lo que cierra.
+
+describe('addStateEvent — un estado marcado ahora nunca deja la sesión colgada', () => {
+  // La sesión arranca a T0 + 2 h con la hora bien; después la pared vuelve a
+  // T0 + 1 h: una hora por detrás del inicio.
+  const INICIO = at(hours(2));
+  const atrasarUnaHora = (): void => fx.wall.set(INICIO.getTime() - hours(1));
+
+  const ahora = (
+    iterationId: string,
+    type: AddStateEventInput<string>['type'],
+    sessionNow: (sessionId: string) => Date | null = () => null,
+  ): StateEvent<string> =>
+    addStateEvent(
+      fx.ctx,
+      { iterationId, type, occurredAt: 'now', datePrecision: 'datetime', note: null },
+      { sessionNow },
+    );
+
+  const medida =
+    (sessionId: string, segundos: number) =>
+    (id: string): Date | null =>
+      id === sessionId ? new Date(INICIO.getTime() + segundos * 1000) : null;
+
+  it('Beaten ahora con el reloj atrasado 1 h cierra la sesión que sigue el watcher con lo jugado', () => {
+    const { gameId, pt } = juegoConUno('Celeste');
+    evento(pt, 'started', INICIO.toISOString());
+    const sessionId = abierta(pt, INICIO.toISOString());
+    atrasarUnaHora();
+
+    const creado = ahora(pt, 'completed', medida(sessionId, 117));
+
+    const fila = sesion(sessionId);
+    assert.equal(fila.endedAt?.getTime(), INICIO.getTime() + 117_000);
+    assert.equal(fila.durationSec, 117);
+    assert.equal(fila.closedBy, 'user');
+    // El hito no queda antes de la sesión que cierra (ni de su started): es el
+    // estado que se lee.
+    assert.equal(creado.occurredAt.getTime(), fila.endedAt?.getTime());
+    const detalle = derivedDetail(fx.ctx, gameId);
+    assert.equal(detalle.isLive, false);
+    assert.equal(detalle.currentState, 'completed');
+  });
+
+  it('una sesión que el watcher no sigue se cierra en su última señal de vida, o en su inicio', () => {
+    const { gameId, pt } = juegoConUno('Hades');
+    evento(pt, 'started', INICIO.toISOString());
+    const conSenal = seedSession(fx.ctx, {
+      playthroughId: pt,
+      startedAt: INICIO,
+      endedAt: null,
+      lastSeenAt: new Date(INICIO.getTime() + 300_000),
+    });
+    atrasarUnaHora();
+
+    const creado = ahora(pt, 'dropped');
+
+    const fila = sesion(conSenal);
+    assert.equal(fila.durationSec, 300);
+    assert.equal(fila.endedAt?.getTime(), INICIO.getTime() + 300_000);
+    assert.equal(creado.occurredAt.getTime(), INICIO.getTime() + 300_000);
+    assert.equal(derivedDetail(fx.ctx, gameId).currentState, 'dropped');
+
+    // Sin ninguna señal posterior al inicio: 0 s, nunca negativa ni abierta.
+    const otro = juegoConUno('Celeste');
+    const sinSenal = abierta(otro.pt, INICIO.toISOString());
+    ahora(otro.pt, 'on_hold');
+    assert.equal(sesion(sinSenal).endedAt?.getTime(), INICIO.getTime());
+    assert.equal(sesion(sinSenal).durationSec, 0);
+  });
+
+  it('empezar otro playthrough ahora pausa al hermano y le cierra la sesión medida; la pausa y el evento comparten instante', () => {
+    const { gameId, primero, segundo } = juegoConDosPlaythroughs();
+    evento(primero, 'started', INICIO.toISOString());
+    const sessionId = abierta(primero, INICIO.toISOString());
+    atrasarUnaHora();
+
+    const creado = ahora(segundo, 'started', medida(sessionId, 600));
+
+    const fila = sesion(sessionId);
+    assert.equal(fila.durationSec, 600);
+    const pausa = eventosDe(primero)[1];
+    assert.equal(pausa.type, 'on_hold');
+    assert.equal(pausa.occurredAt.getTime(), creado.occurredAt.getTime());
+    assert.equal(creado.occurredAt.getTime(), fila.endedAt?.getTime());
+    const detalle = derivedDetail(fx.ctx, gameId);
+    assert.equal(detalle.iterations[0].currentState, 'on_hold');
+    assert.equal(detalle.iterations[1].currentState, 'started');
+    assert.equal(detalle.isLive, false);
+  });
+
+  it('con la hora bien, ahora es la pared: el evento, la pausa y el cierre caen en ctx.now()', () => {
+    const { primero, segundo } = juegoConDosPlaythroughs();
+    evento(primero, 'started', at(0).toISOString());
+    const sessionId = abierta(primero, at(0).toISOString());
+    fx.wall.set(T0 + hours(1));
+
+    // El watcher la sigue y está de acuerdo con la pared.
+    const creado = ahora(segundo, 'started', (id) => (id === sessionId ? at(hours(1)) : null));
+
+    assert.equal(creado.occurredAt.getTime(), T0 + hours(1));
+    assert.equal(eventosDe(primero)[1].occurredAt.getTime(), T0 + hours(1));
+    assert.equal(sesion(sessionId).durationSec, 3600);
+  });
+
+  it('una fecha elegida en el pasado sigue sin cerrar la sesión que empezó después, aunque el watcher la siga', () => {
+    const { gameId, pt } = juegoConUno('Elden Ring');
+    evento(pt, 'started', '2026-07-01T18:00:00Z');
+    const sessionId = abierta(pt, '2026-08-13T10:00:00Z');
+
+    addStateEvent(
+      fx.ctx,
+      {
+        iterationId: pt,
+        type: 'completed',
+        occurredAt: new Date('2026-08-06T00:00:00Z'),
+        datePrecision: 'day',
+        note: null,
+      },
+      { sessionNow: () => new Date('2026-08-13T12:00:00Z') },
+    );
+
+    assert.equal(sesion(sessionId).endedAt, null);
+    const detalle = derivedDetail(fx.ctx, gameId);
+    assert.equal(detalle.currentState, 'completed');
+    assert.equal(detalle.isLive, true);
   });
 });

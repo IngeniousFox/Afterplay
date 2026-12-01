@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { sessions, type SessionClosedBy, type SessionRow } from '../../schema';
+import { localSessionBeats, sessions, type SessionClosedBy, type SessionRow } from '../../schema';
 import { alive, isStoreError, type StoreError } from '../../store';
 import type { QueryContext } from './context';
 
@@ -25,9 +25,10 @@ import type { QueryContext } from './context';
 //   del proceso, horas después de un Stop, inflaría la duración (la cicatriz
 //   de closeSession.ts en la 1.x).
 // - Un fin anterior al inicio no se guarda: la sesión se queda abierta, que es
-//   reversible (el watcher la cerrará bien). Igual que la 1.x. El Stop no se
-//   conforma con eso: `stopSession` (sessions/close.ts) reintenta en lo último
-//   que se sabe de ella, porque un Stop que no cierra no lo ve nadie.
+//   reversible (el watcher la cerrará bien). Igual que la 1.x. Lo que pide una
+//   persona AHORA no se conforma con eso (`closeOwnSessionNow`: el Stop y un
+//   estado marcado ahora): reintenta en lo último que se sabe de ella, porque
+//   un cierre "ahora" que no cierra no lo ve nadie (H-010).
 // - `closedBy` es obligatorio para quien llama (R-12): `'user'` si lo pide una
 //   persona (Stop, marcar un estado), `'owner'` si es un cierre automático del
 //   watcher. No hay valor por defecto a propósito.
@@ -159,6 +160,93 @@ export function closeOpenOwnSessions(
   playthroughId: string,
   input: CloseSessionInput,
 ): CloseOpenSessionsResult {
+  return forEachOpenOwnSession(ctx, playthroughId, (row) => closeOwnSession(ctx, row.id, input));
+}
+
+/** El último latido local de una sesión, o null si nunca latió en este PC. */
+export function readSessionBeat(ctx: QueryContext, sessionId: string): Date | null {
+  const row = ctx.db
+    .select({ beatAt: localSessionBeats.beatAt })
+    .from(localSessionBeats)
+    .where(eq(localSessionBeats.sessionId, sessionId))
+    .get();
+  return row?.beatAt ?? null;
+}
+
+/** Lo último que se sabe de una sesión abierta, nunca antes de su inicio. */
+function lastKnownAliveAt(ctx: QueryContext, row: SessionRow): Date {
+  let end = row.startedAt.getTime();
+  for (const mark of [readSessionBeat(ctx, row.id), row.lastSeenAt]) {
+    if (mark !== null && mark.getTime() > end) end = mark.getTime();
+  }
+  return new Date(end);
+}
+
+/**
+ * El cierre que pide una persona AHORA (`closedBy: 'user'`): el Stop
+ * (`stopSession`) y un estado marcado ahora (`addStateEvent` con
+ * `occurredAt: 'now'`). `endedAt` es el "ahora" de esa sesión: el reloj del
+ * watcher si la sigue, la pared si no.
+ *
+ * La diferencia con `closeOwnSession`: un `endedAt` anterior al inicio no la
+ * deja abierta. "Ahora" solo queda antes del inicio porque la hora del sistema
+ * ha ido hacia atrás desde que empezó (H-010; la hora de red corrigiendo un
+ * reloj adelantado), y dejarla abierta era un cierre que parecía funcionar
+ * mientras la sesión seguía "jugando ahora" sin que nada lo dijera. Se cierra
+ * en lo último que se sabe de ella —su latido local o su señal de vida— y, si
+ * no hay nada posterior al inicio, en el inicio: duración 0, sin inventar ni
+ * restar. El resto de resultados, como `closeOwnSession`.
+ */
+export function closeOwnSessionNow(
+  ctx: QueryContext,
+  sessionId: string,
+  endedAt: Date,
+): CloseSessionResult {
+  return ctx.store.transaction((): CloseSessionResult => {
+    const input = { endedAt, closedBy: 'user' } as const;
+    const result = closeOwnSession(ctx, sessionId, input);
+    if (result.status !== 'ends_before_start') return result;
+    const retried = closeOwnSession(ctx, sessionId, {
+      ...input,
+      endedAt: lastKnownAliveAt(ctx, result.session),
+    });
+    if (retried.status === 'ends_before_start') {
+      throw new Error(`sessions: el cierre de ${sessionId} no la cierra ni en su inicio`);
+    }
+    return retried;
+  });
+}
+
+/**
+ * El "ahora" de una sesión que el watcher sigue con su reloj monótono, o null
+ * si no la sigue. Lo inyecta quien llama (el IPC, vía `trackedSessionNow`): las
+ * consultas no conocen el watcher.
+ */
+export type TrackedSessionNow = (sessionId: string) => Date | null;
+
+/**
+ * `closeOpenOwnSessions` para un cambio de estado marcado AHORA: cada sesión
+ * abierta propia se cierra en SU ahora (`sessionNow` si el watcher la sigue,
+ * `wall` si no) con la regla de `closeOwnSessionNow`, así que ninguna queda
+ * abierta por haber "empezado después" (`startedLater` siempre vacío). Los
+ * fines pueden ser distintos entre sí: cada una el suyo, sin estirar ninguna.
+ * Mismo contrato de errores que `closeOpenOwnSessions`.
+ */
+export function closeOpenOwnSessionsNow(
+  ctx: QueryContext,
+  playthroughId: string,
+  now: { readonly wall: Date; readonly sessionNow?: TrackedSessionNow },
+): CloseOpenSessionsResult {
+  return forEachOpenOwnSession(ctx, playthroughId, (row) =>
+    closeOwnSessionNow(ctx, row.id, now.sessionNow?.(row.id) ?? now.wall),
+  );
+}
+
+function forEachOpenOwnSession(
+  ctx: QueryContext,
+  playthroughId: string,
+  close: (row: SessionRow) => CloseSessionResult,
+): CloseOpenSessionsResult {
   const open = ctx.db
     .select()
     .from(sessions)
@@ -178,7 +266,7 @@ export function closeOpenOwnSessions(
   const failed: { sessionId: string; error: StoreError }[] = [];
   for (const session of open) {
     try {
-      const result = closeOwnSession(ctx, session.id, input);
+      const result = close(session);
       if (result.status === 'closed') closed.push(result.session);
       else if (result.status === 'ends_before_start') startedLater.push(result.session);
     } catch (error) {

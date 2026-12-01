@@ -142,7 +142,7 @@ export const addManualPlaythrough = async (
   await addStateEvent.mutateAsync({
     iterationId: iteration.id,
     type: STATUS_TO_STATE_TYPE[entry.status],
-    occurredAt: anchorDate ? parseIsoDate(anchorDate.isoDate) : new Date(),
+    occurredAt: anchorDate ? parseIsoDate(anchorDate.isoDate) : 'now',
     datePrecision: anchorDate?.precision ?? 'day',
     note: null,
   });

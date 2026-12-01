@@ -76,7 +76,7 @@ export const applyStatusChange = async (
       const started = await addStateEvent.mutateAsync({
         iterationId,
         type: 'started',
-        occurredAt: new Date(),
+        occurredAt: 'now',
         datePrecision: 'datetime',
         note: null,
       });
@@ -87,7 +87,7 @@ export const applyStatusChange = async (
   const event = await addStateEvent.mutateAsync({
     iterationId,
     type: STATUS_TO_STATE_TYPE[pending],
-    occurredAt: new Date(),
+    occurredAt: 'now',
     datePrecision: 'datetime',
     note,
   });

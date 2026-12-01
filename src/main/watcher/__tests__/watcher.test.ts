@@ -16,6 +16,7 @@ import {
   tombstoneOnly,
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
+import { addStateEvent } from '../../db/v2/queries/playthroughs';
 import { closeSession, stopSession } from '../../db/v2/queries/sessions';
 import type { SessionId } from '../../../shared/entityIds';
 import { assignSession } from '../../db/v2/queries/sessions/edit';
@@ -2248,6 +2249,46 @@ describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', ()
     const closed = (await sessions()).find((session) => session.id === second);
     assert.ok(closed);
     assertMeasured(closed, 50);
+  });
+
+  // Lo que hace `stateEvents:add` (ipc/stateEvents.ts) con un estado marcado
+  // ahora desde el menú Status: el ahora de cada sesión lo pone el watcher.
+  const markNowLikeTheMenu = (iterationId: string, type: 'completed' | 'dropped'): void => {
+    addStateEvent(
+      fx.ctx,
+      { iterationId, type, occurredAt: 'now', datePrecision: 'datetime', note: null },
+      { sessionNow: (sessionId) => watcher.sessionNowFor(sessionId as SessionId) },
+    );
+  };
+
+  it('Beaten ahora con el reloj atrasado 1 h cierra con lo jugado; el watcher no la reabre ni avisa al salir', async () => {
+    await makeGame({ title: 'Lantern Hollow', executablePath: EXE_CELESTE });
+    launch(7017, EXE_CELESTE);
+    await cycle();
+
+    play(40_000);
+    await cycle();
+    jumpWall(-3_600_000);
+    play(77_000);
+    const [live] = await sessions();
+    assert.ok(live.iterationId);
+    markNowLikeTheMenu(live.iterationId, 'completed');
+
+    assert.deepEqual(await openSessions(), [], 'el cambio de estado la deja cerrada');
+    assertMeasured(await onlySession(), 117);
+    // El hito no queda antes de su started: el juego se lee Beaten.
+    assert.deepEqual(await stateLog(live.iterationId), ['started', 'completed']);
+
+    // El juego sigue abierto: el watcher no abre otra él solo...
+    play(30_000);
+    await cycle();
+    assert.deepEqual(await openSessions(), []);
+
+    // ...y al salir no se recalcula ni se canta el aviso por segunda vez.
+    quit(7017);
+    await cycle();
+    assertMeasured(await onlySession(), 117);
+    assert.deepEqual(closedEvents, []);
   });
 
   it('Stop con el reloj adelantado 2 h no suma esas 2 h', async () => {

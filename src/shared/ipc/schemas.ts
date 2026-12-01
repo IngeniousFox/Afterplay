@@ -171,7 +171,7 @@ export const mergePlaythroughsRequest: z.ZodType<
 export const addStateEventInput: z.ZodType<AddStateEventInput, AddStateEventInput> = z.object({
   iterationId: entityId,
   type: writableStateEventType,
-  occurredAt: z.date().optional(),
+  occurredAt: z.union([z.date(), z.literal('now')]).optional(),
   datePrecision: stateEventDatePrecision,
   note: z.string().nullable().optional(),
 });

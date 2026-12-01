@@ -205,7 +205,7 @@ const StatusPicker = ({
           await addStateEvent.mutateAsync({
             iterationId,
             type: 'started',
-            occurredAt: new Date(),
+            occurredAt: 'now',
             datePrecision: 'datetime',
           });
         }
@@ -213,7 +213,7 @@ const StatusPicker = ({
       await addStateEvent.mutateAsync({
         iterationId,
         type: STATUS_TO_STATE_TYPE[key],
-        occurredAt: new Date(),
+        occurredAt: 'now',
         datePrecision: 'datetime',
       });
       if (key === 'beaten') celebrate('beaten');

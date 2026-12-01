@@ -65,10 +65,13 @@ export { canMoveToPlan, canMoveToPlanCondition, hasLivePlanEntry } from './canMo
 export { DEFAULT_CURRENCY } from './currency';
 export {
   closeOpenOwnSessions,
+  closeOpenOwnSessionsNow,
   closeOwnSession,
+  closeOwnSessionNow,
   computeDurationSec,
   type CloseOpenSessionsResult,
   type CloseSessionInput,
   type CloseSessionResult,
+  type TrackedSessionNow,
 } from './sessionsClose';
 export { updateGame } from './updateGame';
