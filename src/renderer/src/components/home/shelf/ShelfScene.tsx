@@ -339,7 +339,13 @@ export const ShelfScene = ({
           </div>
           <Board className="col-[2/3] row-[5/6]" />
           <div className={cn(bayClass, 'col-[2/3] row-[6/7]')}>
-            <FloorBay door={shelf.door} order={shelf.order} handlers={handlers} />
+            <FloorBay
+              door={shelf.door}
+              order={shelf.order}
+              handlers={handlers}
+              busy={moves.busy}
+              onPin={(piece) => act('pin', piece)}
+            />
           </div>
           <Board className="col-[2/3] row-[7/8]" />
 
