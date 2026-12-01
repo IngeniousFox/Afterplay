@@ -1151,6 +1151,188 @@ test.describe('Home › the shelf', () => {
     });
   });
 
+  test('a tall pile goes on in columns under the sill, and every game can be reached', async () => {
+    // Treinta fijados más: de 6 a 40 horas, uno sin cronometrar y uno de 300
+    // horas, más alto que el cuarto. Hoy medirían varios miles de px.
+    const tall = Array.from({ length: 30 }, (_, index): SeedGame => ({
+      title: index === 3 ? 'Endless Ledger' : `Tall Pile ${index + 1}`,
+      planned: true,
+      // Fijados después de los tres de siempre, una hora tras otra.
+      pinnedAt: new Date(daysAgo(20).getTime() + index * 3_600_000),
+      hltb: index === 3 ? { main: 300 } : index === 7 ? {} : { main: 6 + ((index * 13) % 35) },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+      ],
+    }));
+    const titles = ['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned', ...tall.map((g) => g.title)];
+    await withApp(async (launched) => {
+      const { window } = launched;
+      const turn = window.locator('[data-pile-turn]');
+      const turnText = async (): Promise<string> =>
+        (await turn.count()) > 0 ? ((await turn.textContent()) ?? '') : '';
+      const showPile = (): Promise<void> =>
+        window.locator('[data-pile]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+
+      /** Lo que se ve de la pila: losas y nombres dentro de su sitio, y alcanzables. */
+      const look = (): Promise<{
+        indices: number[];
+        titles: string[];
+        outside: string[];
+        hidden: string[];
+        columns: number;
+        cut: string;
+      }> =>
+        window.evaluate(() => {
+          const rect = (selector: string): DOMRect => {
+            const el = document.querySelector(selector);
+            if (!el) throw new Error(`no ${selector}`);
+            return el.getBoundingClientRect();
+          };
+          const scene = rect('[data-shelf]');
+          const sky = rect('[data-window]');
+          const wall = rect('[data-pile-wall]');
+          const floor = rect('[data-pile-foot]');
+          // En dos columnas de página, la pared de la pila empieza bajo el
+          // alféizar; en una, la pila tiene su tramo debajo de todo.
+          const ceiling = Math.max(sky.bottom, wall.top) - 0.5;
+          const slabs = [...document.querySelectorAll<HTMLElement>('[data-pile] [data-slab]')];
+          const names = [...document.querySelectorAll<HTMLElement>('[data-pile] [data-label-for]')];
+          const outside: string[] = [];
+          const hidden: string[] = [];
+          for (const el of [...slabs, ...names]) {
+            const box = el.getBoundingClientRect();
+            const what = el.getAttribute('aria-label') ?? el.textContent ?? '';
+            if (
+              box.top < ceiling ||
+              box.bottom > floor.top + 0.5 ||
+              box.left < scene.left - 0.5 ||
+              box.right > scene.right + 0.5
+            ) {
+              outside.push(what);
+            }
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!hit || !el.contains(hit)) hidden.push(what);
+          }
+          return {
+            indices: slabs.map((el) => Number(el.dataset.pileIndex)),
+            titles: slabs.map((el) =>
+              (el.getAttribute('aria-label') ?? '').replace(/, \w+ on the pile$/, ''),
+            ),
+            outside,
+            hidden,
+            columns: Number(
+              document.querySelector('[data-pile]')?.getAttribute('data-pile-columns'),
+            ),
+            cut:
+              [...document.querySelectorAll('[data-pile] [data-cut], [data-pile] [data-label-for]')]
+                .map((el) => el.textContent ?? '')
+                .find((text) => text.includes('taller than the room')) ?? '',
+          };
+        });
+
+      for (const [width, height] of [
+        [1600, 1000],
+        [1220, 700],
+        [1000, 700],
+      ] as const) {
+        const size = `${width} × ${height}`;
+        await setSize(launched, width, height);
+        await window.waitForTimeout(400);
+        // Desde el principio de la pila (la tanda se queda al cambiar de tamaño).
+        for (let guard = 0; guard < 40 && (await look()).indices[0] !== 0; guard++) {
+          await turn.click();
+        }
+        await window.screenshot({ path: test.info().outputPath(`pile-${width}x${height}.png`) });
+
+        const seen: number[] = [];
+        const names: string[] = [];
+        let cut = '';
+        for (let batch = 0; batch < 40; batch++) {
+          await showPile();
+          await expect
+            .poll(
+              async () => {
+                const now = await look();
+                return { outside: now.outside, hidden: now.hidden };
+              },
+              { message: `${size}, batch ${batch + 1}` },
+            )
+            .toEqual({ outside: [], hidden: [] });
+          const now = await look();
+          expect(now.columns, size).toBeGreaterThan(1);
+          seen.push(...now.indices);
+          names.push(...now.titles);
+          cut ||= now.cut;
+          const text = await turnText();
+          if (!text.startsWith('Behind')) break;
+          expect(text, size).toMatch(/^Behind: \d+ more, \d+ h$/);
+          await turn.click();
+        }
+        // Todos, una vez cada uno y en el orden de la pila, de tanda en tanda.
+        expect(seen, size).toEqual(titles.map((_, index) => index));
+        expect(names, size).toEqual(titles);
+        expect(cut, size).toMatch(/^Endless Ledger\s*\d+ h, taller than the room$/);
+      }
+
+      // Con teclado, y anunciado: la última tanda vuelve al principio.
+      await expect(turn).toHaveText(/^In front: \d+ more, \d+ h$/);
+      await turn.focus();
+      await window.keyboard.press('Enter');
+      await expect(window.locator('[data-pile-foot] [aria-live]')).toHaveText(
+        /^Showing games 1 to \d+ of 33 on the pile\.$/,
+      );
+      await expect(turn).toBeFocused();
+      await expect(turn).toHaveText(/^Behind: \d+ more, \d+ h$/);
+      expect((await look()).indices[0]).toBe(0);
+
+      // Reordenar entre columnas: la primera losa, soltada encima de la primera
+      // de la segunda columna, queda justo antes de ella; la marca sale en esa
+      // columna. «Undo» lo deshace.
+      await setSize(launched, 1600, 1000);
+      await window.waitForTimeout(400);
+      await showPile();
+      const second = window.locator('[data-pile] [data-pile-column]').nth(1);
+      const target = second.locator('[data-slab]').first();
+      const targetTitle = ((await target.getAttribute('aria-label')) ?? '').replace(
+        /, \w+ on the pile$/,
+        '',
+      );
+      const from = window.locator('[data-pile] [data-slab]').first();
+      const a = await from.boundingBox();
+      const b = await target.boundingBox();
+      const column = await second.boundingBox();
+      if (!a || !b || !column) throw new Error('no slabs');
+      await window.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await window.mouse.down();
+      await window.waitForTimeout(150);
+      const end = { x: b.x + b.width / 2, y: b.y + Math.min(4, b.height / 4) };
+      for (let step = 1; step <= 12; step++) {
+        await window.mouse.move(
+          a.x + a.width / 2 + ((end.x - (a.x + a.width / 2)) * step) / 12,
+          a.y + a.height / 2 + ((end.y - (a.y + a.height / 2)) * step) / 12,
+        );
+      }
+      const mark = await window.locator('[data-pile-mark]').boundingBox();
+      expect(mark).not.toBeNull();
+      if (mark) {
+        expect(mark.x).toBeGreaterThanOrEqual(column.x - 10);
+        expect(mark.x + mark.width).toBeLessThanOrEqual(column.x + column.width + 10);
+        expect(Math.abs(mark.y - b.y)).toBeLessThan(4);
+      }
+      await window.mouse.up();
+      // Lo que se ve de la pila: Alpha ya no es lo primero y va justo antes.
+      const adjacent = async (): Promise<boolean> => {
+        const order = await pileTitles(window);
+        const at = order.indexOf('Alpha Pinned');
+        return at > 0 && order[at + 1] === targetTitle;
+      };
+      await expect.poll(adjacent).toBe(true);
+      expect((await pileTitles(window)).slice(0, 2)).toEqual(['Beta Pinned', 'Gamma Pinned']);
+      await undo(window);
+      await expect.poll(async () => (await pileTitles(window))[0]).toBe('Alpha Pinned');
+    }, tall);
+  });
+
   test('Resting is only for endless games, On Hold only for games with an ending', async () => {
     await withApp(async ({ window }) => {
       // La guarda del main: ninguna puerta (tampoco una futura) escribe un
@@ -1488,8 +1670,7 @@ test.describe('Home › the shelf', () => {
         await setSize(launched, width, height);
         await window.waitForTimeout(300);
         const overflow = await window.evaluate(() => {
-          const shelf = document.querySelector('[data-shelf]');
-          const scroller = shelf?.parentElement;
+          const scroller = document.querySelector('[data-home-scroller]');
           const root = document.scrollingElement;
           return {
             home: scroller ? scroller.scrollWidth - scroller.clientWidth : -1,
@@ -1499,12 +1680,14 @@ test.describe('Home › the shelf', () => {
         expect(overflow, `${width} × ${height}`).toEqual({ home: 0, page: 0 });
       }
 
-      // «Step back» cambia la escena por el mueble (cargado aparte); Escape vuelve.
+      // La parada de las baldas del mando de «Step back» cambia la escena por el
+      // mueble (cargado aparte); Escape vuelve, con el foco en «Tonight».
       await window.locator('[data-step-back]').click();
       await expect(window.getByRole('heading', { name: 'The bookcase' })).toBeVisible();
+      await expect(window.locator('[data-step-back]')).toHaveAttribute('aria-pressed', 'true');
       await window.keyboard.press('Escape');
       await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
-      await expect(window.locator('[data-step-back]')).toBeFocused();
+      await expect(window.locator('[data-step-dial] [data-stop="tonight"]')).toBeFocused();
 
       // En la ventana algo se mueve (la grúa de lo jugado estos días); con
       // movimiento reducido, nada: ni subida, ni parpadeo, ni grúa, ni lo que
@@ -1536,6 +1719,354 @@ test.describe('Home › the shelf', () => {
           await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), session.id);
         }
       }
+    });
+  });
+});
+
+// ── El camino a casa (la balda de abajo) ────────────────────────────────────
+//
+// Ocho paquetes llegados (uno hoy, uno sin duración, uno de título muy largo)
+// y cuatro encargos, tres con fechas juntas: las etiquetas de papel llevan su
+// día y lo que falta, en una fila repartida y en el orden de la calle; cada
+// paquete dice cuánto lleva fuera y tus horas, y su «To the pile» lo sube a la
+// pila (con Undo), con ratón y con teclado; nada se pisa ni se corta a
+// 1600 × 1000, 1220 × 700, 1000 × 700 ni con la balda a 640 px.
+
+const dayAhead = (days: number): Date =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12, 0, 0);
+const shortDayOf = (at: Date): string =>
+  at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep');
+
+/** Los llegados (además de «Doorstep One», a 10 días): título, días fuera, HowLongToBeat. */
+const ROAD_ARRIVED: [string, number, number | null][] = [
+  ['Fresh Off The Press', 0, 12],
+  ['Lamplight Courier', 2, 30],
+  ['Untimed Parcel', 5, null],
+  ['The Extraordinarily Long Voyage of the Paper Lantern Society', 18, 45],
+  ['Kiln', 25, 3],
+  ['Saltmarsh Radio', 33, 9],
+  ['Hollow Signal', 47, 16],
+];
+/** Los encargos, del más cercano al más lejano: tres en días seguidos. */
+const ROAD_ORDERED: [string, number][] = [
+  ['Rails to Nowhere', 20],
+  ['Witchwood Fair Deluxe Edition', 21],
+  ['Salt Meridian', 22],
+  ['Paper Comet', 88],
+];
+
+const withRoad = async (run: (launched: LaunchedApp) => Promise<void>): Promise<void> => {
+  const planned = (title: string, hltb: number | null): SeedGame => ({
+    title,
+    planned: true,
+    hltb: { main: hltb },
+    playthroughs: [{ events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] }],
+  });
+  const launched = await launchAfterplay({
+    games: [
+      ...shelfLibrary(),
+      ...ROAD_ARRIVED.map(([title, , hltb]) => planned(title, hltb)),
+      ...ROAD_ORDERED.map(([title]) => planned(title, 10)),
+    ],
+    afterSeed: (ctx, ids) => {
+      const release = (title: string, at: Date): void => {
+        ctx.store.patch('game_metadata', ids.get(title) as string, {
+          releaseDate: at,
+          releaseDatePrecision: 'day',
+          releaseYear: at.getFullYear(),
+        });
+      };
+      release('Doorstep One', daysAgo(10, 12));
+      for (const [title, days] of ROAD_ARRIVED) release(title, daysAgo(days, 12));
+      for (const [title, days] of ROAD_ORDERED) release(title, dayAhead(days));
+    },
+  });
+  try {
+    await launched.window.getByRole('region', { name: 'The shelf' }).waitFor();
+    await run(launched);
+  } finally {
+    await launched.app.close().catch(() => {});
+    launched.sandbox.cleanup();
+  }
+};
+
+const doorParcel = (window: Page, title: string): Locator =>
+  window.locator(`[data-place="door"][aria-label^="${title},"]`);
+const toThePile = (window: Page, title: string): Locator =>
+  window
+    .locator('[data-parcel]')
+    .filter({ has: doorParcel(window, title) })
+    .getByRole('button', { name: 'To the pile' });
+
+type RoadLayout = {
+  width: number;
+  side: boolean;
+  overlaps: string[];
+  clipped: string[];
+  cut: string[];
+  covered: string[];
+};
+
+/** Lo que se pisa, se sale o se corta en la balda de abajo. */
+const roadLayout = (window: Page): Promise<RoadLayout> =>
+  window.evaluate(() => {
+    const bay = document.querySelector<HTMLElement>('[data-zone="door"]');
+    const road = document.querySelector<HTMLElement>('[data-road]');
+    const scene = document.querySelector<HTMLElement>('[data-shelf]');
+    if (!bay || !road || !scene) throw new Error('no bay');
+    const rect = (el: Element): DOMRect => el.getBoundingClientRect();
+    const name = (el: Element): string =>
+      el.getAttribute('aria-label')?.split(',')[0] ?? el.textContent?.trim().slice(0, 40) ?? '?';
+    const hit = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right - 0.5 &&
+      b.left < a.right - 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      b.top < a.bottom - 0.5;
+    const pairs = (els: Element[], label: string): string[] => {
+      const out: string[] = [];
+      els.forEach((a, i) =>
+        els.slice(i + 1).forEach((b) => {
+          if (hit(rect(a), rect(b))) out.push(`${label}: ${name(a)} × ${name(b)}`);
+        }),
+      );
+      return out;
+    };
+    const tags = [...bay.querySelectorAll('[data-order-tag]')];
+    const parcels = [...bay.querySelectorAll('[data-parcel]')];
+    const roadParcels = [...bay.querySelectorAll('[data-road-parcel]')];
+    const labels = [...bay.querySelectorAll(':scope > div:last-child > span')];
+    const lamps = [...bay.querySelectorAll('[data-lamp]')];
+    const overlaps = [
+      ...pairs(lamps, 'lamps'),
+      ...pairs(tags, 'tags'),
+      ...pairs(parcels, 'parcels'),
+      ...pairs(labels, 'place names'),
+      ...tags.flatMap((tag) =>
+        roadParcels
+          .filter((parcel) => hit(rect(tag), rect(parcel)))
+          .map(() => `tag over a parcel on the road: ${name(tag)}`),
+      ),
+    ];
+    // Dentro de su sitio: las etiquetas en la calle (que recorta), los
+    // paquetes y los nombres dentro de la escena.
+    const inside = (a: DOMRect, b: DOMRect): boolean =>
+      a.left >= b.left - 0.5 &&
+      a.right <= b.right + 0.5 &&
+      a.top >= b.top - 0.5 &&
+      a.bottom <= b.bottom + 0.5;
+    const clipped = [
+      ...tags.filter((tag) => !inside(rect(tag), rect(road))).map(name),
+      ...[...parcels, ...labels].filter((el) => !inside(rect(el), rect(scene))).map(name),
+    ];
+    // Ningún texto cortado: lo que hay dentro de cada botón cabe en él.
+    const cut = [...bay.querySelectorAll<HTMLElement>('button, button *, [data-place] *')]
+      .filter(
+        (el) =>
+          el.clientWidth > 0 &&
+          (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
+      )
+      .map(name);
+    // Cada «To the pile» y cada etiqueta se pueden pulsar: lo de encima es él.
+    const covered = [...bay.querySelectorAll<HTMLElement>('[data-parcel] button, [data-order-tag]')]
+      .filter((button) => {
+        const box = rect(button);
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top !== button && !button.contains(top);
+      })
+      .map(name);
+    const mat = document.querySelector('[data-mat]');
+    return {
+      width: Math.round(rect(bay).width),
+      // De lado: la calle y el felpudo acaban a la vez, en el canto.
+      side: mat ? Math.abs(rect(mat).bottom - rect(road).bottom) < 2 : false,
+      overlaps,
+      clipped,
+      cut,
+      covered,
+    };
+  });
+
+/** El Undo del aviso más nuevo (el anterior puede seguir saliendo un momento). */
+const undoLatest = (window: Page): Promise<void> =>
+  window.getByRole('button', { name: 'Undo' }).last().click();
+
+test.describe('Home › the road home', () => {
+  test('tags with date and days, parcels with days out and hours, To the pile with Undo', async () => {
+    await withRoad(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      const bay = window.locator('[data-zone="door"]');
+
+      // Los nombres de los dos sitios, con su recuento.
+      await expect(bay).toContainText('On order4 on their way, the next in 20 days');
+      await expect(bay).toContainText('At the door8 out, not on the pile yet');
+
+      // Las etiquetas: el más cercano primero (al tabular) y a la derecha (en la calle).
+      const tags = window.locator('[data-order-tag]');
+      await expect(tags).toHaveCount(4);
+      for (const [index, [title, days]] of ROAD_ORDERED.entries()) {
+        const tag = tags.nth(index);
+        await expect(tag).toHaveAttribute('aria-label', new RegExp(`^${title}, on order`));
+        await expect(tag).toContainText(shortDayOf(dayAhead(days)));
+        await expect(tag).toContainText(title);
+        await expect(tag).toContainText(`in ${days} days`);
+      }
+      const xs = await tags.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x));
+      expect([...xs].sort((a, b) => b - a)).toEqual(xs);
+      await expect(window.locator('[data-road] line')).toHaveCount(4);
+      await expect(window.locator('[data-road-parcel]')).toHaveCount(4);
+
+      // Los paquetes: cuánto llevan fuera y tus horas (a la escala sin ritmo, la habitual).
+      await expect(window.locator('[data-place="door"]')).toHaveCount(8);
+      await expect(doorParcel(window, 'Fresh Off The Press')).toContainText('out today');
+      await expect(doorParcel(window, 'Fresh Off The Press')).toContainText('about 12h');
+      await expect(doorParcel(window, 'Doorstep One')).toContainText('out 10 days');
+      await expect(doorParcel(window, 'Doorstep One')).toContainText('about 7h');
+      await expect(doorParcel(window, 'Untimed Parcel')).toContainText('not timed yet');
+      await expect(
+        window.locator('[data-parcel]').getByRole('button', { name: 'To the pile' }),
+      ).toHaveCount(8);
+
+      // «To the pile» con el ratón: sube al final de la pila, lo dice, y Undo lo devuelve.
+      const before = ['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned'];
+      await expect.poll(() => pileTitles(window)).toEqual(before);
+      await toThePile(window, 'Kiln').click();
+      await expect.poll(() => pileTitles(window)).toEqual([...before, 'Kiln']);
+      await expect(statusLine(window)).toContainText('Kiln is on the pile, fourth from the top.');
+      await expect(doorParcel(window, 'Kiln')).toHaveCount(0);
+      await expect(bay).toContainText('7 out, not on the pile yet');
+      expect(await plannedTitles(window)).toContain('Kiln');
+      await undoLatest(window);
+      await expect.poll(() => pileTitles(window)).toEqual(before);
+      await expect(doorParcel(window, 'Kiln')).toHaveCount(1);
+
+      // Con el teclado: de la caja a su botón, Enter, y el foco pasa al paquete
+      // que ocupa su sitio.
+      await doorParcel(window, 'Doorstep One').focus();
+      await window.keyboard.press('Tab');
+      await expect(toThePile(window, 'Doorstep One')).toBeFocused();
+      await window.keyboard.press('Enter');
+      await expect.poll(() => pileTitles(window)).toEqual([...before, 'Doorstep One']);
+      await expect(doorParcel(window, 'Doorstep One')).toHaveCount(0);
+      await expect(window.locator('[data-place="door"]:focus')).toHaveCount(1);
+      await undoLatest(window);
+      await expect.poll(() => pileTitles(window)).toEqual(before);
+
+      // La caja sigue abriendo con Enter, y la etiqueta de un encargo también.
+      await doorParcel(window, 'Doorstep One').focus();
+      await window.keyboard.press('Enter');
+      const box = window.getByRole('dialog');
+      await expect(box.getByRole('heading', { name: 'Doorstep One' })).toBeVisible();
+      await expect(box).toContainText('At the door');
+      await window.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+
+      // Las etiquetas se tabulan de la más cercana a la más lejana.
+      await tags.first().focus();
+      for (const [index] of ROAD_ORDERED.entries()) {
+        await expect(tags.nth(index)).toBeFocused();
+        if (index < ROAD_ORDERED.length - 1) await window.keyboard.press('Tab');
+      }
+      await window.keyboard.press('Enter');
+      await expect(box.getByRole('heading', { name: 'Paper Comet' })).toBeVisible();
+      await expect(box).toContainText('On order');
+      await window.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+
+      // El paquete se sigue arrastrando a la pila; y la etiqueta también.
+      // (En medio de la vista: abajo, la línea de estado tapa lo que queda debajo.)
+      await bay.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await dragTo(
+        window,
+        doorParcel(window, 'Saltmarsh Radio'),
+        window.locator('[data-pile] [data-slab]').last(),
+      );
+      await expect.poll(() => pileTitles(window)).toContain('Saltmarsh Radio');
+      await undoLatest(window);
+      await expect.poll(() => pileTitles(window)).toEqual(before);
+      await dragTo(window, tags.first(), window.locator('[data-pile] [data-slab]').last());
+      await expect.poll(() => pileTitles(window)).toContain('Rails to Nowhere');
+      await undoLatest(window);
+      await expect.poll(() => pileTitles(window)).toEqual(before);
+    });
+  });
+
+  test('nothing overlaps or is cut at three sizes and at 640 px, focus shows, stillness', async () => {
+    const testInfo = test.info();
+    await withRoad(async (launched) => {
+      const { window } = launched;
+      const bayFrame = window.locator('[data-zone="door"]').locator('xpath=..');
+      const centre = (): Promise<void> =>
+        bayFrame.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      for (const [width, height] of [
+        [1600, 1000],
+        [1220, 700],
+        [1000, 700],
+      ] as const) {
+        await setSize(launched, width, height);
+        await window.waitForTimeout(300);
+        await centre();
+        const layout = await roadLayout(window);
+        console.log(`road ${width}×${height}: bay ${layout.width}px, side by side: ${layout.side}`);
+        expect({ ...layout, width: 0, side: false }, `${width} × ${height}`).toEqual({
+          width: 0,
+          side: false,
+          overlaps: [],
+          clipped: [],
+          cut: [],
+          covered: [],
+        });
+        await window.screenshot({
+          path: testInfo.outputPath(`road-${width}x${height}-window.png`),
+        });
+        await bayFrame.screenshot({ path: testInfo.outputPath(`road-${width}x${height}-bay.png`) });
+      }
+
+      // La balda tan estrecha como puede quedar junto a una pila ancha.
+      await setSize(launched, 1600, 1000);
+      await bayFrame.evaluate((el) => {
+        el.style.width = '640px';
+      });
+      await window.waitForTimeout(200);
+      await centre();
+      const narrow = await roadLayout(window);
+      expect({ ...narrow, width: 0, side: false }, '640 px').toEqual({
+        width: 0,
+        side: false,
+        overlaps: [],
+        clipped: [],
+        cut: [],
+        covered: [],
+      });
+      await bayFrame.screenshot({ path: testInfo.outputPath('road-640-bay.png') });
+      await bayFrame.evaluate((el) => {
+        el.style.width = '';
+      });
+
+      // El foco de teclado se ve: en el botón y en la caja.
+      const outline = (locator: Locator): Promise<string> =>
+        locator.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return `${style.outlineStyle} ${style.outlineColor}`;
+        });
+      await doorParcel(window, 'Kiln').focus();
+      await window.keyboard.press('Tab');
+      await expect(toThePile(window, 'Kiln')).toBeFocused();
+      expect(await outline(toThePile(window, 'Kiln'))).toBe('solid rgb(255, 179, 71)');
+      await window.keyboard.press('Shift+Tab');
+      await expect(doorParcel(window, 'Kiln')).toBeFocused();
+      expect(await outline(doorParcel(window, 'Kiln'))).toBe('solid rgb(255, 179, 71)');
+      await window.keyboard.press('Shift+Tab');
+      await bayFrame.screenshot({ path: testInfo.outputPath('road-focus.png') });
+
+      // Con movimiento reducido, los paquetes no se mueven.
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      expect(
+        await window
+          .locator('[data-parcel]')
+          .first()
+          .evaluate((el) => getComputedStyle(el).transitionProperty),
+      ).toBe('none');
     });
   });
 });

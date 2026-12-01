@@ -1,11 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
-import type {
-  ShelfCartridge,
-  ShelfFinished,
-  ShelfYear,
-} from '../../../../../shared/domain/home/shelf';
+import type { ShelfCartridge, ShelfFinished } from '../../../../../shared/domain/home/shelf';
 import { EmptyLine, PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
 import { Spine } from './Spine';
@@ -14,41 +10,11 @@ import { dayMonth, hm } from './words';
 // LA BALDA DEL AÑO, bajo el alféizar: lo terminado este año, un lomo por
 // partida y en orden, el hueco de los días que quedan y, al final, lo
 // enchufado en su base (los infinitos, que no tienen créditos que alcanzar).
-// En el canto, «Finished in <año>» con «Step back», y «Plugged in».
+// En el canto, «Finished in <año>» y «Plugged in». El paso atrás al mueble
+// entero es el mando fijo de Home (StepDial).
 
 // Las alturas de los lomos varían un poco, como en una balda de verdad.
 const spineHeight = (index: number): number => 150 - ((index * 7) % 4) * 6;
-
-/** «Step back: all N»: cambia la escena por el mueble entero. */
-export const StepBack = ({
-  years,
-  onClick,
-  ref,
-}: {
-  years: ShelfYear[];
-  onClick: () => void;
-  ref?: React.Ref<HTMLButtonElement>;
-}): React.JSX.Element | null => {
-  const total = years.reduce((sum, year) => sum + year.finished, 0);
-  if (total === 0) return null;
-  const first = years[0]?.year;
-  return (
-    <button
-      ref={ref}
-      type="button"
-      data-step-back
-      onClick={onClick}
-      aria-label={`Step back to see the whole bookcase: all ${total} games finished since ${first}`}
-      className={cn(
-        'pointer-events-auto ml-3 rounded-[3px] border border-bone/30 bg-[rgb(10_13_15/0.6)] px-2.25 pt-[3px] pb-1 text-[12.5px] leading-none font-semibold text-bone',
-        'hover:border-phosphor hover:text-phosphor focus-visible:border-phosphor focus-visible:text-phosphor',
-        focusRing,
-      )}
-    >
-      Step back: all {total}
-    </button>
-  );
-};
 
 const Cartridge = ({
   cart,
@@ -165,17 +131,11 @@ const Room = ({ finished }: { finished: ShelfFinished }): React.JSX.Element => {
 export const YearRow = ({
   finished,
   plugged,
-  years,
   handlers,
-  onStepBack,
-  stepBackRef,
 }: {
   finished: ShelfFinished;
   plugged: ShelfCartridge[];
-  years: ShelfYear[];
   handlers: PieceHandlers;
-  onStepBack: () => void;
-  stepBackRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element => {
   const run = useRef<HTMLDivElement>(null);
   const count = finished.spines.length;
@@ -227,7 +187,6 @@ export const YearRow = ({
               {count} {count === 1 ? 'game' : 'games'}, {Math.round(finished.hours)} hours
             </span>
           }
-          after={<StepBack ref={stepBackRef} years={years} onClick={onStepBack} />}
         >
           Finished in {finished.year}
         </PlaceLabel>

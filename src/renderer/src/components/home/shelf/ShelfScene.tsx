@@ -17,7 +17,6 @@ import { HandsBay } from './HandsBay';
 import { Board } from './parts';
 import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
 import { keyOfPiece, type PieceHandlers } from './pieces';
-import { PileFoot, PileTower } from './PileTower';
 import { ShelfWindow } from './ShelfWindow';
 import type { ConfirmKind } from './StartConfirm';
 import { StatusLine } from './StatusLine';
@@ -47,6 +46,9 @@ let rememberedHero: string | null = null;
 const ShelfBox = lazy(() => import('./ShelfBox'));
 const CityBookBox = lazy(() => import('./CityBookBox'));
 const StartConfirm = lazy(() => import('./StartConfirm'));
+// La pila (columnas, regla, tandas) llega un instante después que el resto:
+// su pared y su sitio en la rejilla ya están, y así no cuenta en el arranque.
+const Pile = lazy(() => import('./PileTower').then((module) => ({ default: module.Pile })));
 
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
@@ -82,14 +84,10 @@ const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
 export const ShelfScene = ({
   shelf,
   pending = false,
-  onStepBack,
-  stepBackRef,
 }: {
   shelf: Shelf;
   /** Faltan datos: la escena se pinta, pero sin decir que nada está vacío (HOM-H7). */
   pending?: boolean;
-  onStepBack: () => void;
-  stepBackRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element => {
   const pieces = useMemo(() => piecesOf(shelf), [shelf]);
 
@@ -230,9 +228,13 @@ export const ShelfScene = ({
   // llenar (el del scroll, menos lo de encima y la línea de estado), no el
   // suyo, que depende de esto.
   const [bay, setBay] = useState(0);
+  // El ancho que pide la pila cuando va en varias columnas (PileTower).
+  const [pileNeed, setPileNeed] = useState(0);
   useLayoutEffect(() => {
     const section = scene.current;
-    const scroller = section?.parentElement;
+    // El scroll de Home (la escena va dentro de lo que se aleja con el mando).
+    const scroller =
+      section?.closest<HTMLElement>('[data-home-scroller]') ?? section?.parentElement;
     if (!section || !scroller) return;
     const measure = (): void => {
       const top =
@@ -317,14 +319,16 @@ export const ShelfScene = ({
         className="group/shelf @container relative isolate flex min-h-0 flex-[1_0_auto] flex-col select-none"
       >
         <div
-          style={{ '--bay': `${bay}px` } as React.CSSProperties}
+          style={{ '--bay': `${bay}px`, '--pile-need': `${pileNeed}px` } as React.CSSProperties}
           className={cn(
             'relative isolate grid flex-1 bg-wall-lo',
-            'grid-cols-[12px_minmax(0,1fr)_12px] grid-rows-[9px_minmax(392px,auto)_31px_auto_31px_auto_31px_auto_31px_12px]',
+            'grid-cols-[12px_minmax(0,1fr)_12px] grid-rows-[9px_minmax(392px,auto)_31px_auto_31px_auto_31px_auto_minmax(31px,auto)_12px]',
             // La ventana se lleva lo que sobra, pero cada balda mide al menos
             // `--bay` (ver `bay` arriba): así la ventana no pasa de ~56 % de
-            // la escena y el resto da aire a las baldas.
-            '@min-[1220px]:grid-cols-[12px_minmax(0,1fr)_12px_minmax(328px,29%)] @min-[1220px]:grid-rows-[9px_minmax(392px,1fr)_31px_minmax(var(--bay),auto)_31px_minmax(var(--bay),auto)_31px_12px]',
+            // la escena y el resto da aire a las baldas. La pila se ensancha
+            // a costa del aparador hasta el 40 % si va en varias columnas, y
+            // su suelo crece si su botón no cabe en la misma línea.
+            '@min-[1220px]:grid-cols-[12px_minmax(0,1fr)_12px_minmax(328px,clamp(29%,var(--pile-need),40%))] @min-[1220px]:grid-rows-[9px_minmax(392px,1fr)_31px_minmax(var(--bay),auto)_31px_minmax(var(--bay),auto)_minmax(31px,auto)_12px]',
           )}
         >
           {/* La tapa, la jamba y el lateral del aparador. */}
@@ -354,23 +358,22 @@ export const ShelfScene = ({
           <Board className="col-[1/-1] row-[3/4]" />
 
           <div className={cn(bayClass, 'col-[2/3] row-[4/5]')}>
-            <YearRow
-              finished={shelf.finished}
-              plugged={shelf.plugged}
-              years={shelf.years}
-              handlers={handlers}
-              onStepBack={onStepBack}
-              stepBackRef={stepBackRef}
-            />
+            <YearRow finished={shelf.finished} plugged={shelf.plugged} handlers={handlers} />
           </div>
           <Board className="col-[2/3] row-[5/6]" />
           <div className={cn(bayClass, 'col-[2/3] row-[6/7]')}>
-            <FloorBay door={shelf.door} order={shelf.order} handlers={handlers} />
+            <FloorBay
+              door={shelf.door}
+              order={shelf.order}
+              handlers={handlers}
+              busy={moves.busy}
+              onPin={(piece) => act('pin', piece)}
+            />
           </div>
           <Board className="col-[2/3] row-[7/8]" />
 
-          {/* La pila, de pie en el suelo delante de la vista, con la pared de
-              debajo del alféizar detrás de su base. */}
+          {/* La pila, de pie en el suelo bajo el alféizar, con la pared
+              detrás. */}
           <div
             aria-hidden
             data-zone="pile"
@@ -382,28 +385,16 @@ export const ShelfScene = ({
               'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[19px] after:bg-[linear-gradient(180deg,rgb(233_228_216/0.2)_0_1px,#222e33_1px_3px,#1a2529_3px,#141d20)] after:shadow-[0_-1px_0_rgb(0_0_0/0.45)]',
             )}
           />
-          <div
-            className={cn(
-              'pointer-events-none relative z-3 col-[1/-1] row-[8/9] min-w-0',
-              '@min-[1220px]:col-[4/5] @min-[1220px]:row-[2/7]',
-            )}
-          >
-            <PileTower
+          <Suspense fallback={null}>
+            <Pile
               pile={shelf.pile}
               order={shelf.order}
               pace={shelf.pace}
               handlers={handlers}
               mark={mark}
+              onNeed={setPileNeed}
             />
-          </div>
-          <div
-            className={cn(
-              'col-[1/-1] row-[9/10] grid',
-              '@min-[1220px]:col-[4/5] @min-[1220px]:row-[7/8]',
-            )}
-          >
-            <PileFoot pile={shelf.pile} pace={shelf.pace} />
-          </div>
+          </Suspense>
           <div
             aria-hidden
             className={cn(

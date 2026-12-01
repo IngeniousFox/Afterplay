@@ -48,7 +48,14 @@ const ORDINALS = [
 
 /** «three», «fourteen»; a partir de veinte, la cifra. */
 export const num = (n: number): string => WORDS[n] ?? String(n);
-export const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
+/** «first»… con palabra hasta donde llega la lista; después «21st», «22nd», «23rd», «24th». */
+export const ordinal = (n: number): string => {
+  const word = ORDINALS[n - 1];
+  if (word) return word;
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+};
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -87,6 +94,34 @@ export const daysWord = (days: number): string =>
 /** «today», «yesterday», «12 days ago». */
 export const daysAgo = (days: number): string =>
   days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+
+// ── El camino a casa (la balda de abajo) ────────────────────────────────────
+
+/** La etiqueta de un paquete llegado: «out today», «out 1 day», «out 11 days». */
+export const outWord = (days: number): string =>
+  days <= 0 ? 'out today' : `out ${daysWord(days)}`;
+/** La de un encargo: «tomorrow», «in 25 days». */
+export const inDays = (days: number): string => (days <= 1 ? 'tomorrow' : `in ${days} days`);
+/**
+ * Tus horas para un paquete, redondeadas a la hora y con la duración de la
+ * casa: «about 14h»; sin duración conocida, «not timed yet».
+ */
+export const aboutHours = (hours: number | null): string =>
+  hours === null ? 'not timed yet' : `about ${hm(Math.max(1, Math.round(hours)))}`;
+/**
+ * El canto de la calle: «4 on their way, the next in 25 days»; con uno solo,
+ * «1 on its way, in 25 days». Vacía, nada (la calle ya lo dice).
+ */
+export const onOrderSub = (daysLeft: readonly number[]): string | null => {
+  if (daysLeft.length === 0) return null;
+  const next = inDays(Math.min(...daysLeft));
+  return daysLeft.length === 1
+    ? `1 on its way, ${next}`
+    : `${daysLeft.length} on their way, the next ${next}`;
+};
+/** El canto del felpudo: «5 out, not on the pile yet». Vacío, nada. */
+export const atDoorSub = (count: number): string | null =>
+  count === 0 ? null : `${count} out, not on the pile yet`;
 
 const evenings = (hours: number, eveningMin: number): number =>
   Math.max(1, Math.ceil((hours * 60) / eveningMin));

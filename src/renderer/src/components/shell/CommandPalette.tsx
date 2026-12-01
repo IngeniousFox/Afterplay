@@ -20,6 +20,8 @@ import {
   Settings,
   Sparkles,
   Tv,
+  ZoomIn,
+  ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -502,6 +504,9 @@ const PaletteBody = ({
   const runCommand = (command: PaletteCommand): void => {
     const { target } = command;
     if (target.kind === 'go') navigate(target.to);
+    // Home a esa distancia: el estado viaja con la navegación (Home lo lee
+    // también si ya estaba abierto).
+    else if (target.kind === 'home') navigate('/home', { state: { distance: target.distance } });
     else if (target.kind === 'add') shell.openAddGame({ mode: target.mode });
     else if (target.kind === 'new-talk') navigate('/talk');
     else requestEnterBigPicture();
@@ -845,6 +850,9 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   'plan-game': Bookmark,
   'new-talk': MessageCirclePlus,
   home: House,
+  'home-shelves': ZoomOut,
+  'home-towers': ZoomOut,
+  'home-tonight': ZoomIn,
   library: Library,
   plan: Bookmark,
   upcoming: CalendarClock,
@@ -882,6 +890,8 @@ const CommandRow = ({
 }): React.JSX.Element => {
   const Icon = COMMAND_ICONS[command.id] ?? Settings;
   const action = command.group === 'action';
+  // Las paradas de Home comparten camino: su nombre lleva el rótulo también.
+  const named = action || command.target.kind === 'home';
   return (
     <div
       id={id}
@@ -889,7 +899,7 @@ const CommandRow = ({
       data-command={command.id}
       role="option"
       aria-selected={active}
-      aria-label={action ? `${command.label}, ${command.path}` : `Go to ${command.path}`}
+      aria-label={named ? `${command.label}, ${command.path}` : `Go to ${command.path}`}
       onMouseMove={active ? undefined : onHover}
       onClick={onChoose}
       className={cn(

@@ -2764,13 +2764,13 @@ const shelfShots = async (kind: 'normal' | 'tall' | 'crowd'): Promise<void> => {
       if (size === '1000') {
         // La mínima tiene scroll vertical: el resto del mueble, más abajo.
         await window.evaluate(() => {
-          const scroller = document.querySelector('[data-shelf]')?.parentElement;
+          const scroller = document.querySelector<HTMLElement>('[data-home-scroller]');
           if (scroller) scroller.scrollTop = scroller.scrollHeight;
         });
         await window.waitForTimeout(400);
         await window.screenshot({ path: join(OUT, `home-shelf-${size}-lower.png`) });
         await window.evaluate(() => {
-          const scroller = document.querySelector('[data-shelf]')?.parentElement;
+          const scroller = document.querySelector<HTMLElement>('[data-home-scroller]');
           if (scroller) scroller.scrollTop = 0;
         });
       }
@@ -3084,7 +3084,7 @@ test('capturas de Home: el mueble entero', async () => {
     ];
     const scrollTo = (where: 'top' | 'bottom'): Promise<void> =>
       window.evaluate((edge) => {
-        const scroller = document.querySelector('[data-bookcase]')?.parentElement;
+        const scroller = document.querySelector<HTMLElement>('[data-home-scroller]');
         if (scroller) scroller.scrollTop = edge === 'top' ? 0 : scroller.scrollHeight;
       }, where);
     for (const [size, width, height] of sizes) {
@@ -3121,11 +3121,11 @@ test('capturas de Home: el mueble entero', async () => {
       await window.keyboard.press('Escape');
       await window.waitForTimeout(400);
 
-      await window.getByRole('radio', { name: 'In towers' }).click();
+      await window.locator('[data-step-dial] [data-stop="towers"]').click();
       await scrollTo('top');
       await window.waitForTimeout(2200);
       await window.screenshot({ path: join(OUT, `home-bookcase-${size}-towers.png`) });
-      await window.getByRole('radio', { name: 'On the shelves' }).click();
+      await window.locator('[data-step-dial] [data-stop="shelves"]').click();
     }
   } finally {
     await app.close().catch(() => {});

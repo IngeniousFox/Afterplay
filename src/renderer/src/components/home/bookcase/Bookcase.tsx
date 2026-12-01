@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils';
 import { SHELF_PX_PER_HOUR } from '../../../../../shared/domain/home/shelf';
 import { TOWER_PX_PER_HOUR, type BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import { buttonSize, ghostButtonClass } from '../../shell/controls';
-import { SegmentedControl } from '../../ui/segmented-control';
 import { BoxDialog } from '../shelf/BoxDialog';
 import { EmptyLine } from '../shelf/parts';
 import { useBookcase } from '../shelf/useBookcase';
@@ -32,12 +31,9 @@ import { useRoving } from './useRoving';
 // hechos de Stats, `useBookcase`) cuentan en el arranque. Cambiar de
 // disposición no vuelve a pedir nada.
 
+// La disposición la manda Home (el mando de «Step back», Escape y Ctrl K): el
+// mueble solo la pide al buscar un año desde las torres.
 type Arrangement = 'shelves' | 'towers';
-
-const ARRANGEMENTS = [
-  { value: 'shelves', label: 'On the shelves' },
-  { value: 'towers', label: 'In towers' },
-] as const;
 
 const HINT: Record<Arrangement, string> = {
   shelves: 'Everything you finished, in order. Point at a box, or click one to turn it over.',
@@ -51,20 +47,33 @@ const TOWER_SCALE_PX = Math.round(20 * TOWER_PX_PER_HOUR);
 const ghostClass = cn(ghostButtonClass, buttonSize.md, 'border border-dashed border-line-strong');
 
 export const Bookcase = ({
-  onBack,
-  backRef,
+  arrangement,
+  onArrangement,
 }: {
-  onBack: () => void;
-  backRef?: React.Ref<HTMLButtonElement>;
+  arrangement: Arrangement;
+  onArrangement: (next: Arrangement) => void;
 }): React.JSX.Element => {
   const { bookcase, isLoading } = useBookcase(true);
   const [now] = useState(() => Date.now());
-  const [arrangement, setArrangement] = useState<Arrangement>('shelves');
   // Cada vez que se abre una vista (o se pide otra vez), las cajas se encienden
   // o se apilan en orden: `run` remonta la vista y vuelve a lanzar la animación.
   const [run, setRun] = useState(0);
   const [animate, setAnimate] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  // Al cambiar de disposición desde fuera, la vista nueva se monta y se anima;
+  // si el cambio lo pidió un año de las torres (`picked`), llega quieta y con
+  // su frase.
+  const [seen, setSeen] = useState(arrangement);
+  const [picked, setPicked] = useState(false);
+  if (seen !== arrangement) {
+    setSeen(arrangement);
+    setRun((n) => n + 1);
+    if (picked) setPicked(false);
+    else {
+      setAnimate(true);
+      setMessage(null);
+    }
+  }
   const [out, setOut] = useState<number | null>(null);
   const [box, setBox] = useState<{ book: BookcaseBook; open: boolean } | null>(null);
   const handle = useMemo(() => TooltipPrimitive.createHandle<BookcaseBook>(), []);
@@ -77,21 +86,15 @@ export const Bookcase = ({
   const shelvesRoving = useRoving('flow', firstKey);
   const towersRoving = useRoving('towers', firstKey);
 
-  const show = (next: Arrangement): void => {
-    setArrangement(next);
-    setAnimate(true);
-    setRun((n) => n + 1);
-    setMessage(null);
-  };
-
   // Buscar un año (desde su pestaña o desde la tabla de las torres): se enseña
   // en las baldas, centrado, y sus lomos dan un paso al frente un momento.
+  // Desde las torres, la parada del mando cambia con él.
   const pickYear = (year: number): void => {
     if (!bookcase) return;
     if (arrangement !== 'shelves') {
-      setArrangement('shelves');
+      setPicked(true);
       setAnimate(false);
-      setRun((n) => n + 1);
+      onArrangement('shelves');
     }
     pendingYear.current = year;
     setOut(year);
@@ -137,7 +140,9 @@ export const Bookcase = ({
         className="@container relative isolate flex min-h-0 flex-[1_0_auto] flex-col bg-[linear-gradient(180deg,#1a2529,var(--color-wall)_30%,#0f1619)] select-none"
       >
         {/* La cabecera va sobre la pared del cuarto, por encima del mueble. */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6.5 gap-y-3 px-6.5 pt-5 pb-4.5">
+        {/* El mando de «Step back» va encima, arriba a la derecha (Home): a la
+            altura del título, que es corto; la frase empieza por debajo. */}
+        <div className="px-6.5 pt-5 pb-4.5">
           <div>
             <h2 className="font-display text-[34px] leading-none font-bold text-bone">
               The bookcase
@@ -159,21 +164,6 @@ export const Bookcase = ({
                   : `${bookcase.undated} finished games have no date, so they have no place here.`}
               </p>
             )}
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-            {!empty && (
-              <SegmentedControl
-                aria-label="How the boxes are arranged"
-                value={arrangement}
-                options={ARRANGEMENTS}
-                onChange={(next) => {
-                  if (next !== arrangement) show(next);
-                }}
-              />
-            )}
-            <button ref={backRef} type="button" onClick={onBack} className={ghostClass}>
-              Back to tonight
-            </button>
           </div>
         </div>
 

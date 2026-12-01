@@ -352,6 +352,36 @@
   }
 }
 
+/* Home, las tres distancias: alejarse encoge lo que había y lo de lejos llega
+   desde un poco más grande; acercarse, al revés (screens/Home.tsx). */
+@keyframes afterplay-step-leave-back {
+  to {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+@keyframes afterplay-step-arrive-back {
+  from {
+    opacity: 0;
+    scale: 1.1;
+  }
+}
+
+@keyframes afterplay-step-leave-in {
+  to {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
+
+@keyframes afterplay-step-arrive-in {
+  from {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+
 @keyframes afterplay-age-orbit-in {
   from {
     opacity: 0;
