@@ -48,6 +48,13 @@ Compilación `2.0.0-playtest.9` · 2026-12-01 · Resultados en `25-settings.md` 
 - Evidencia: `m2-aju-09-portadas/01-library.png`
 - Estado: abierto
 
+## AJU-H5 · Tras «Clean up» de Images, las imágenes que faltan no se vuelven a bajar
+
+- Tipo y gravedad: Fallo · G2
+- Caso: `AJU-54` / `AJU-55` (la segunda se dio por buena mirando solo Home y Library).
+- Ocurre: Plan › Upcoming (casi todas las carátulas), el visor de capturas de una ficha (5 de 5) y la carátula del escaneo de carpetas salen como imagen rota; el fichero de `covers` al que apunta cada una no existe. «Refresh» no lo arregla. Detalle y evidencia: V9-3 en `v9-confirmaciones-m2.md`.
+- Estado: abierto
+
 ## Casos mal especificados
 
 Ninguno detectado en lo ejecutado. `AJU-48` dice «los juegos de P1»: en esta máquina el total de cada barra cuenta biblioteca más Plan (45).
