@@ -84,6 +84,34 @@ export const daysWord = (days: number): string =>
 export const daysAgo = (days: number): string =>
   days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 
+// ── El camino a casa (la balda de abajo) ────────────────────────────────────
+
+/** La etiqueta de un paquete llegado: «out today», «out 1 day», «out 11 days». */
+export const outWord = (days: number): string =>
+  days <= 0 ? 'out today' : `out ${daysWord(days)}`;
+/** La de un encargo: «tomorrow», «in 25 days». */
+export const inDays = (days: number): string => (days <= 1 ? 'tomorrow' : `in ${days} days`);
+/**
+ * Tus horas para un paquete, redondeadas a la hora y con la duración de la
+ * casa: «about 14h»; sin duración conocida, «not timed yet».
+ */
+export const aboutHours = (hours: number | null): string =>
+  hours === null ? 'not timed yet' : `about ${hm(Math.max(1, Math.round(hours)))}`;
+/**
+ * El canto de la calle: «4 on their way, the next in 25 days»; con uno solo,
+ * «1 on its way, in 25 days». Vacía, nada (la calle ya lo dice).
+ */
+export const onOrderSub = (daysLeft: readonly number[]): string | null => {
+  if (daysLeft.length === 0) return null;
+  const next = inDays(Math.min(...daysLeft));
+  return daysLeft.length === 1
+    ? `1 on its way, ${next}`
+    : `${daysLeft.length} on their way, the next ${next}`;
+};
+/** El canto del felpudo: «5 out, not on the pile yet». Vacío, nada. */
+export const atDoorSub = (count: number): string | null =>
+  count === 0 ? null : `${count} out, not on the pile yet`;
+
 const evenings = (hours: number, eveningMin: number): number =>
   Math.max(1, Math.ceil((hours * 60) / eveningMin));
 
