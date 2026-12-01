@@ -9,7 +9,7 @@ import { useOffscreenAnimation } from '../../hooks/useOffscreenAnimation';
 import { formatElapsed, formatHours } from '../../lib/format';
 import { focusRing } from '../shell/controls';
 import { TiltCover, TiltGlare } from '../fx/TiltCover';
-import { statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
+import { isUntouched, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
 import { STATUS_META } from '../../lib/gameStatus';
 import { StatusLed } from './statusLed';
 
@@ -55,7 +55,8 @@ export const GameCard = ({
     ? remote && game.liveDeviceId
       ? `On ${nameOf(game.liveDeviceId)}`
       : formatElapsed(elapsedSeconds)
-    : game.totalHours > 0
+    : // La misma regla que el filtro «Untouched» (BIB-H20).
+      !isUntouched(game.totalHours)
       ? formatHours(game.totalHours)
       : 'Not played';
 

@@ -10,6 +10,7 @@ import {
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import type { GameInstallInfo } from '../../../shared/devices';
 import type { LaunchExecutableResult } from '../../../shared/types';
+import { setRunningGamesProbe } from '../../watcher/runningGames';
 
 // LANZAR Y COMPROBAR POR gameId (§11.3, §11.4).
 //
@@ -126,6 +127,32 @@ describe('games:launchExecutable / games:openInstallDirectory', () => {
   it('un id que no existe tampoco abre nada', async () => {
     assert.deepEqual(await launch('no-existe'), { ok: false, reason: 'not_installed' });
     assert.deepEqual(opened, []);
+  });
+
+  // BIB-H12: tras un Stop el juego sigue abierto; Play no lanza otra instancia.
+  it('con el juego ya en marcha no se lanza otra instancia', async () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    seedInstall(fx.ctx, { gameId, executablePath: 'C:\\Games\\Celeste\\Celeste.exe' });
+    setRunningGamesProbe((id) => id === gameId);
+    try {
+      assert.deepEqual(await launch(gameId), { ok: true, alreadyRunning: true });
+      assert.deepEqual(opened, []);
+    } finally {
+      setRunningGamesProbe(() => false);
+    }
+    // Ya cerrado, sí.
+    assert.deepEqual(await launch(gameId), { ok: true });
+    assert.deepEqual(opened, ['C:\\Games\\Celeste\\Celeste.exe']);
+  });
+
+  it('en marcha pero sin instalación aquí: sigue siendo not_installed', async () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    setRunningGamesProbe(() => true);
+    try {
+      assert.deepEqual(await launch(gameId), { ok: false, reason: 'not_installed' });
+    } finally {
+      setRunningGamesProbe(() => false);
+    }
   });
 });
 

@@ -356,6 +356,27 @@ export const SessionsTab = ({
       )
     : -1;
   if (flashSpell >= 0 && flashSpell !== near) setNearPick(flashSpell);
+  // Con otro playthrough elegido arriba, la sesión del aviso no está en la
+  // lista: se vuelve a «All playthroughs» para que se vea y destelle.
+  const flashIsOurs =
+    flashSessionId !== null && allSessions.some((session) => session.id === flashSessionId);
+  if (flashIsOurs && iterationId !== null && !sessionsById.has(flashSessionId)) {
+    setIterationId(null);
+  }
+  // Y si es nuestra pero no tiene luz (una sesión de 0 s, BIB-H13), no hay
+  // fila que la consuma: se da por vista. Si no, la petición seguía pendiente y
+  // la ficha se abría en Sessions cada vez que volvías a ella (BIB-H15).
+  const flashHasNoRow =
+    flashIsOurs &&
+    iterationId === null &&
+    flashKey === null &&
+    !lights.some(
+      (light) =>
+        light.id === flashSessionId && (light.precision === 'month' || light.precision === 'year'),
+    );
+  useEffect(() => {
+    if (flashHasNoRow) consumeSessionFlash();
+  }, [flashHasNoRow]);
 
   // El día que espera a ponerse a la vista en el panel: al llegar desde el
   // Overview la pestaña acaba de montarse y el panel aún no tiene su alto
@@ -389,6 +410,14 @@ export const SessionsTab = ({
     setScrollTo((previous) => ({ key, at: (previous?.at ?? 0) + 1 }));
   };
 
+  // Los arranques cortos de cada día van plegados («And two starts of under two
+  // minutes»); los días de esta lista están desplegados.
+  const [openBlips, setOpenBlips] = useState<ReadonlySet<string>>(new Set());
+  const unfoldBlips = (key: DayKey): void => {
+    if (!days.some((day) => day.key === key && day.lights.some(isBlip))) return;
+    setOpenBlips((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+  };
+
   const [seenLanding, setSeenLanding] = useState<number | null>(null);
   if (landOn && landOn.at !== seenLanding && days.length > 0) {
     setSeenLanding(landOn.at);
@@ -396,6 +425,10 @@ export const SessionsTab = ({
     if (index >= 0) setNearPick(index);
     setPicked(landOn.key);
     setScrollTo({ key: landOn.key, at: landOn.at });
+    // Llegar a un día desde el Overview (la cifra «Last», un piso, el
+    // calendario) es pedir verlo: si lo que tiene son arranques cortos, se
+    // despliegan (BIB-H15; antes el día elegido salía plegado y vacío).
+    unfoldBlips(landOn.key);
   }
 
   const tipOf = (light: TowerLight): LightTipPayload => {
@@ -595,7 +628,6 @@ export const SessionsTab = ({
       ),
     [allSessions, gameId],
   );
-  const [openBlips, setOpenBlips] = useState<ReadonlySet<string>>(new Set());
   // La sesión del aviso de cierre puede ser un arranque corto, plegado en
   // «And ten starts of under two minutes»: sin desplegarlo no hay fila que
   // destelle ni que se vea (ARM-H18). Se despliega su día, y se queda abierto.

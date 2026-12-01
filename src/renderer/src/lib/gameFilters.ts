@@ -1,4 +1,5 @@
 import type { GameListItem } from '../../../shared/types';
+import { formatHours } from './format';
 import { STATE_TO_STATUS_KEY, type StatusKey } from './gameStatus';
 
 // Filtros de las columnas de navegación (MiddleColumn). SOLO de esas
@@ -82,8 +83,14 @@ export const SORT_LABELS: Record<SortKey, string> = {
 export const statusKeyOf = (game: GameListItem): StatusKey =>
   game.currentState === null ? 'unplayed' : STATE_TO_STATUS_KEY[game.currentState];
 
+// «Untouched» es lo que la tarjeta dice «Not played»: lo que la duración de la
+// casa escribe como «0m» (nada, o menos de un segundo). Con una regla propia
+// (`hours <= 0`) la tarjeta decía «0h» de un juego que «Under 5h» contaba como
+// jugado (BIB-H20); ahora las dos miran lo mismo, y 14 s son «under 1m».
+export const isUntouched = (hours: number): boolean => formatHours(hours) === '0m';
+
 const playtimeOf = (hours: number): PlaytimeBucket => {
-  if (hours <= 0) return 'none';
+  if (isUntouched(hours)) return 'none';
   if (hours < 5) return 'short';
   if (hours < 20) return 'medium';
   return 'long';

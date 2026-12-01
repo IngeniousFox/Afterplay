@@ -260,7 +260,9 @@ export type ExecutableCheck =
 // que se guardó); 'error' para cualquier otro fallo al abrirlo (shell.openPath
 // devuelve un mensaje descriptivo, ej. permisos).
 export type LaunchExecutableResult =
-  | { ok: true }
+  // `alreadyRunning`: el juego ya estaba en marcha en este PC y no se lanzó
+  // otra instancia (BIB-H12); la sesión se abre igual y se sigue ese proceso.
+  | { ok: true; alreadyRunning?: true }
   | { ok: false; reason: 'missing' }
   // El juego no tiene instalación en ESTE PC (§11.4): el main resuelve la ruta
   // por `gameId` y no hay ninguna que abrir.

@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
+import { finishedProblem } from './checks';
 import { HoursPlayedProblem } from './HoursPlayedProblem';
 import { StatusCorrectsNote } from './StatusCorrectsNote';
 import {
@@ -200,6 +201,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
             <FormDatePicker name="finished" label="Finished / left" />
           </div>
         )}
+        <FinishedProblem game={game} />
 
         <FormCheckboxExtraContent />
 
@@ -354,6 +356,22 @@ const FormInput = ({
   const { register } = useFormContext<EditGameFormValues>();
   return (
     <input {...register(name)} {...props} className={`${textInputClass} ${textInputFocusClass}`} />
+  );
+};
+
+// Un fin anterior al inicio (o al último cambio de estado) se dice aquí, junto
+// a las fechas, y EditGameModal no deja guardar (BIB-H3).
+const FinishedProblem = ({ game }: { game: GameDetail }): React.JSX.Element | null => {
+  const { control } = useFormContext<EditGameFormValues>();
+  const [status, started, finished, selectedIterationId] = useWatch({
+    control,
+    name: ['status', 'started', 'finished', 'selectedIterationId'],
+  });
+  const problem = finishedProblem(game, { status, started, finished, selectedIterationId });
+  return problem === null ? null : (
+    <p role="alert" className="-mt-1 text-[12px] text-destructive">
+      {problem}
+    </p>
   );
 };
 

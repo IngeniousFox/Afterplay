@@ -1,7 +1,9 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import type { ScanReport } from '../../../shared/types';
+import { driveRootWarning, linkedNotice, unreadableRootsProblem } from '../lib/scanNotices';
 import { queryKeys } from './queryKeys';
 import { useInvalidatingMutation } from './useInvalidatingMutation';
 
@@ -16,9 +18,18 @@ export const useScanFolders = (): UseQueryResult<string[], Error> =>
     staleTime: Infinity,
   });
 
-export const useSetScanFolders = (): UseMutationResult<string[], Error, string[], unknown> =>
-  useInvalidatingMutation(
-    (folders: string[]) => window.api.scan.setFolders(folders),
+export const useSetScanFolders = (): UseMutationResult<string[], Error, string[], unknown> => {
+  const queryClient = useQueryClient();
+  return useInvalidatingMutation(
+    async (folders: string[]) => {
+      const before = queryClient.getQueryData<string[]>(queryKeys.scan.folders) ?? [];
+      const saved = await window.api.scan.setFolders(folders);
+      // La raíz de un disco recién añadida: se avisa de qué se salta y de
+      // cuál es la carpeta que conviene señalar (ESC-H5).
+      const warning = driveRootWarning(saved.filter((folder) => !before.includes(folder)));
+      if (warning) toast.warning(warning);
+      return saved;
+    },
     [
       queryKeys.scan.folders,
       // Cambiar las carpetas cambia el resultado: el main ya está reenganchando
@@ -26,6 +37,7 @@ export const useSetScanFolders = (): UseMutationResult<string[], Error, string[]
       queryKeys.scan.results,
     ],
   );
+};
 
 // El resultado del escaneo ya NO es algo que haya que pedir: el main lo
 // mantiene en una caché en disco (scan/cache.ts) que un vigilante refresca
@@ -42,10 +54,13 @@ export const useScanResults = (): UseQueryResult<ScanReport, Error> & {
 
   // Si el escaneo acaba de vincular juegos a este PC (§11.2) el main ha
   // escrito instalaciones: la biblioteca y las fichas (Play, "Installed on")
-  // tienen que releerse. Es el único caso en que un escaneo cambia datos.
+  // tienen que releerse. Es el único caso en que un escaneo cambia datos, y
+  // por eso se DICE qué juegos (ESC-H3): antes la fila se escribía en silencio.
   const refreshIfLinked = (report: ScanReport): ScanReport => {
     if (report.linkedGameIds.length > 0) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.games.all });
+      const notice = linkedNotice(report.linkedTitles);
+      if (notice) toast.success(notice);
     }
     return report;
   };
@@ -93,5 +108,15 @@ export const useScanResults = (): UseQueryResult<ScanReport, Error> & {
       .finally(() => setIsRescanning(false));
   };
 
-  return { ...query, rescan, isRescanning, rescanError };
+  // Una raíz que no se pudo leer (disco fuera) se dice en el mismo sitio que
+  // un fallo del reescaneo (ESC-H6): antes «Rescan» acababa con «Updated just
+  // now» como si se hubiera mirado. Lo que se sabía de ella sigue en la lista.
+  const unreadable = query.data?.unreadableRoots ?? [];
+  const unreadableKey = unreadable.join('\n');
+  const unreadableError = useMemo(() => {
+    const problem = unreadableRootsProblem(unreadableKey === '' ? [] : unreadableKey.split('\n'));
+    return problem === null ? null : new Error(problem);
+  }, [unreadableKey]);
+
+  return { ...query, rescan, isRescanning, rescanError: rescanError ?? unreadableError };
 };

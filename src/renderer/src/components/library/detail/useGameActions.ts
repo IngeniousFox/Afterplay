@@ -111,6 +111,11 @@ export const useGameActions = (
     // Un Play que lanza el .exe de verdad es tan automático como lo que
     // detecta el watcher, y debe contar igual.
     await startGameSession.mutateAsync(game.id);
+    // Ya estaba abierto (tras un Stop): el main no lanzó otra instancia
+    // (BIB-H12) y la sesión nueva sigue al proceso que ya corre.
+    if (result.alreadyRunning) {
+      toast(`${game.title} is already running. Afterplay is counting it again.`);
+    }
   };
 
   // "Link installation" (§11.4): el mismo gesto que elegir el ejecutable en

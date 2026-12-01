@@ -193,7 +193,9 @@ const BackLink = ({
           : void navigate(target.to, { viewTransition: true })
       }
       className={cn(
-        'group/back -ml-2 flex h-9 max-w-[22ch] flex-none items-center gap-1 rounded-sm pr-2.5 pl-1 text-body font-semibold text-dust',
+        // min-h y no h: el título de otro juego puede ocupar varias líneas y
+        // el botón crece con él en vez de desbordar su banda (BIB-H19).
+        'group/back -ml-2 flex min-h-9 max-w-[22ch] flex-none items-center gap-1 rounded-sm py-1 pr-2.5 pl-1 text-body font-semibold text-dust',
         'transition-colors duration-150 hover:bg-bone/6 hover:text-bone motion-reduce:transition-none',
         focusRing,
       )}

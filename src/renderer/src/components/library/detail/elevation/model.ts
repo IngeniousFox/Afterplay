@@ -9,7 +9,7 @@ import {
   type PlacedMark,
   type Scale,
 } from './scale';
-import { plural, roundH, type Precision } from './words';
+import { hrs, plural, type Precision } from './words';
 
 // EL EDIFICIO DE UN JUEGO QUE TIENES (B2), visto de frente. Tan alto como sus
 // horas; cada franja es una sentada, las horas escritas a mano son la base
@@ -260,7 +260,9 @@ export const buildElevation = (input: ElevationInput): Elevation => {
     `One floor is ${unitWords} of play`,
     showBands ? 'a band is a sitting' : null,
     lights.length ? 'a light is an achievement, at the hour it fell' : null,
-    handHours > 0 ? `the hatched base is ${roundH(handHours)} written down by hand` : null,
+    // Con la duración de la casa, la misma que la placa (BIB-H11: «17h» en la
+    // leyenda junto a «16h 30m» en la placa). roundH es para HowLongToBeat.
+    handHours > 0 ? `the hatched base is ${hrs(handHours)} written down by hand` : null,
     joints.length ? `the joints divide ${plural(segments.length, 'playthrough')}` : null,
   ]
     .filter(Boolean)

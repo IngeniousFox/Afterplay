@@ -173,12 +173,20 @@ export const RecentRows = ({
   after?: React.ReactNode;
 }): React.JSX.Element | null => {
   const [pendingDelete, setPendingDelete] = useState<RecentRow | null>(null);
-  if (rows.length === 0) return null;
+  // Un playthrough nuevo sin sesiones todavía, con las de los anteriores
+  // debajo (BIB-H7): la tabla dice que este va vacío y la línea de debajo
+  // cuenta dónde están las otras. Antes desaparecía todo y «Sessions: 3»
+  // quedaba junto a «No hours in it yet.» sin explicación.
+  if (rows.length === 0 && !after) return null;
   return (
     <section aria-labelledby="recent-sessions" data-recent-sessions className="min-w-0">
       <div className="-mt-1.5 mb-0.5 flex items-center justify-between gap-3">
         <h3 id="recent-sessions" className="text-[13.5px] font-semibold text-bone">
-          {rows.length === 1 ? 'Its session' : 'Its last sessions'}
+          {rows.length === 0
+            ? 'This playthrough'
+            : rows.length === 1
+              ? 'Its session'
+              : 'Its last sessions'}
         </h3>
         <button
           type="button"
@@ -188,40 +196,46 @@ export const RecentRows = ({
           {total > 1 ? `See all ${total}` : 'See it in Sessions'}
         </button>
       </div>
-      <table className="w-full border-collapse text-left">
-        <thead>
-          <tr className="text-micro text-dust">
-            <th scope="col" className="pb-1 pl-2.5 font-medium">
-              Day
-            </th>
-            <th scope="col" className="pr-3 pb-1 font-medium">
-              Length
-            </th>
-            <th scope="col" className="pr-3 pb-1 font-medium">
-              Reached
-            </th>
-            <th scope="col" className="pr-3 pb-1 font-medium">
-              What happened
-            </th>
-            <th scope="col" className="pb-1 font-medium">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <Row
-              key={row.id}
-              row={row}
-              timeFormat={timeFormat}
-              now={now}
-              hot={hot === row.id}
-              onHot={onHot}
-              onDelete={setPendingDelete}
-            />
-          ))}
-        </tbody>
-      </table>
+      {rows.length === 0 ? (
+        <p data-recent-empty className="text-body text-dust">
+          No sessions in this playthrough yet.
+        </p>
+      ) : (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-micro text-dust">
+              <th scope="col" className="pb-1 pl-2.5 font-medium">
+                Day
+              </th>
+              <th scope="col" className="pr-3 pb-1 font-medium">
+                Length
+              </th>
+              <th scope="col" className="pr-3 pb-1 font-medium">
+                Reached
+              </th>
+              <th scope="col" className="pr-3 pb-1 font-medium">
+                What happened
+              </th>
+              <th scope="col" className="pb-1 font-medium">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <Row
+                key={row.id}
+                row={row}
+                timeFormat={timeFormat}
+                now={now}
+                hot={hot === row.id}
+                onHot={onHot}
+                onDelete={setPendingDelete}
+              />
+            ))}
+          </tbody>
+        </table>
+      )}
       {after}
       <DeleteSessionDialog
         session={
