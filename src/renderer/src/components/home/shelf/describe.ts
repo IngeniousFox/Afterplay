@@ -1,4 +1,4 @@
-import { finishOdds, type Shelf } from '../../../../../shared/domain/home/shelf';
+import { finishOdds, weeksAtPace, type Shelf } from '../../../../../shared/domain/home/shelf';
 import {
   howLong,
   idOfPiece,
@@ -8,6 +8,7 @@ import {
   type ShelfPiece,
 } from './piece';
 import {
+  aboutSpan,
   cap,
   dayMaybeYear,
   dayMonth,
@@ -22,6 +23,7 @@ import {
   span,
   usualWord,
   weekdayDayMonth,
+  weekRateWord,
 } from './words';
 
 /**
@@ -103,7 +105,7 @@ export const describe = (
       if (hand.hltb !== null && hand.progress !== null && hand.hours > 0) {
         out.blurb.push(
           hand.progress < 1
-            ? `You are ${Math.round(hand.progress * 100)}% of the way through the usual ${usualWord(hand.hltb)}, about ${span(hand.toCredits ?? 0, pace)} from the credits.`
+            ? `You are ${Math.round(hand.progress * 100)}% of the way through the usual ${usualWord(hand.hltb)}, ${aboutSpan(hand.toCredits ?? 0, pace)} from the credits.`
             : `The usual credits come at ${usualWord(hand.hltb)} and you are ${hm(hand.hours - hand.hltb)} past them.`,
         );
       }
@@ -167,20 +169,30 @@ export const describe = (
       } else {
         const y = slab.yours;
         const time = span(y, pace);
-        if (/evenings?$/.test(time) || pace.weekHours === null) {
+        // Sin un ritmo que valga (`weeksAtPace`: null por debajo de una hora a
+        // la semana), solo las horas; pasado el año, sin fecha de créditos.
+        const weeks = weeksAtPace(y, pace.weekHours);
+        if (/evenings?$/.test(time) || weeks === null || pace.weekHours === null) {
           out.blurb.push(`${cap(howLong(y, shelf))}.`);
         } else {
           const lead = cap(forYou(y, pace.ratioKnown));
-          const days = (y / pace.weekHours) * 7;
-          const credits = new Date(shelf.now);
-          credits.setDate(credits.getDate() + Math.round(days));
-          out.blurb.push(
-            `${lead}: ${time}, at the ${Math.round(pace.weekHours)} hours a week you give the game you are on.`,
-            `Started tonight, the credits would come around ${dayMonth(credits.getTime())}.`,
-          );
-          const before = shelf.order.filter((order) => order.daysLeft <= days).map((o) => o.title);
-          if (before.length) {
-            out.blurb.push(`${listWords(before)} would land before that.`);
+          const rate = `at the ${weekRateWord(pace.weekHours)} a week you give the game you are on`;
+          if (weeks === 'over-a-year') {
+            out.blurb.push(`${lead}: ${time}, ${rate}.`);
+          } else {
+            const days = (y / pace.weekHours) * 7;
+            const credits = new Date(shelf.now);
+            credits.setDate(credits.getDate() + Math.round(days));
+            out.blurb.push(
+              `${lead}: ${time}, ${rate}.`,
+              `Started tonight, the credits would come around ${dayMonth(credits.getTime())}.`,
+            );
+            const before = shelf.order
+              .filter((order) => order.daysLeft <= days)
+              .map((o) => o.title);
+            if (before.length) {
+              out.blurb.push(`${listWords(before)} would land before that.`);
+            }
           }
         }
       }

@@ -1,4 +1,8 @@
-import type { FinishOdds, ShelfPace } from '../../../../../shared/domain/home/shelf';
+import {
+  weeksAtPace,
+  type FinishOdds,
+  type ShelfPace,
+} from '../../../../../shared/domain/home/shelf';
 import { formatHours } from '../../../lib/format';
 
 // LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
@@ -87,17 +91,42 @@ export const daysAgo = (days: number): string =>
 const evenings = (hours: number, eveningMin: number): number =>
   Math.max(1, Math.ceil((hours * 60) / eveningMin));
 
+/** Lo que se dice cuando el ritmo da más de un año (`weeksAtPace`). */
+export const OVER_A_YEAR = 'more than a year';
+
 /**
  * Cuánto tarda algo en tus unidades: tardes si son cuatro o menos (con tu
- * tarde habitual), semanas a tu ritmo si no. Sin ninguno de los dos, horas.
+ * tarde habitual), semanas a tu ritmo si no (y «more than a year» si pasa del
+ * año). Sin un ritmo que valga (`weeksAtPace`, shared/domain/home/shelf.ts),
+ * horas.
  */
 export const span = (hours: number, pace: Pick<ShelfPace, 'eveningMin' | 'weekHours'>): string => {
   if (pace.eveningMin !== null) {
     const count = evenings(hours, pace.eveningMin);
     if (count <= 4) return `${num(count)} evening${count > 1 ? 's' : ''}`;
   }
-  if (pace.weekHours !== null && pace.weekHours > 0) return weeksWord(hours / pace.weekHours);
+  const weeks = weeksAtPace(hours, pace.weekHours);
+  if (weeks === 'over-a-year') return OVER_A_YEAR;
+  if (weeks !== null) return weeksWord(weeks);
   return `about ${hoursWord(hours)}`;
+};
+
+/**
+ * `span` con su «about» delante cuando hace falta: «about six weeks», «about
+ * two evenings», «about 68 hours», «more than a year» (que ya es un tope).
+ */
+export const aboutSpan = (
+  hours: number,
+  pace: Pick<ShelfPace, 'eveningMin' | 'weekHours'>,
+): string => {
+  const time = span(hours, pace);
+  return time === OVER_A_YEAR || time.startsWith('about ') ? time : `about ${time}`;
+};
+
+/** «1 hour», «11 hours»: el ritmo de la semana. */
+export const weekRateWord = (weekHours: number): string => {
+  const rounded = Math.max(1, Math.round(weekHours));
+  return rounded === 1 ? '1 hour' : `${rounded} hours`;
 };
 
 /** «a week», «six weeks», «six and a half weeks». */

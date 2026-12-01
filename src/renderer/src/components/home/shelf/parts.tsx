@@ -65,6 +65,13 @@ export const PlaceLabel = ({
   </span>
 );
 
+/**
+ * Lo que solo se dice de un sitio vacío: mientras la estantería espera sus
+ * datos (`data-loading` en la escena, ShelfScene) no se ve, para no decir
+ * «The pile is empty» un instante antes de que llegue la pila (HOM-H7).
+ */
+export const whenLoadedClass = 'group-data-[loading]/shelf:invisible';
+
 /** Un sitio vacío: qué es y cómo se llena, en una línea. */
 export const EmptyLine = ({
   children,
@@ -73,5 +80,7 @@ export const EmptyLine = ({
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element => (
-  <p className={cn('max-w-[34ch] self-center text-body text-dust', className)}>{children}</p>
+  <p className={cn('max-w-[34ch] self-center text-body text-dust', whenLoadedClass, className)}>
+    {children}
+  </p>
 );

@@ -33,7 +33,7 @@ import {
   getPlannedGameExtras,
   getPlannedGames,
 } from '../db/v2/queries/library';
-import { openPathResult } from '../lib/openPath';
+import { launchProgram, openPathResult } from '../lib/openPath';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { warmImageCache, warmSteamData } from '../external/warmNewGame';
@@ -262,7 +262,9 @@ export const registerGamesHandlers = (): void => {
     async (_event, gameId: GameId): Promise<LaunchExecutableResult> => {
       const path = getLocalInstall(appCtx(), gameId)?.executablePath ?? null;
       if (path !== null && isGameRunning(gameId)) return { ok: true, alreadyRunning: true };
-      return openLocalPath(path);
+      // Un fichero que no es un programa, o Windows que no responde, no deja
+      // el botón en «Launching…» para siempre (HOM-H6, lib/openPath.ts).
+      return path === null ? { ok: false, reason: 'not_installed' } : launchProgram(path);
     },
   );
 

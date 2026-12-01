@@ -6,10 +6,10 @@ import type {
   ShelfFinished,
   ShelfYear,
 } from '../../../../../shared/domain/home/shelf';
-import { EmptyLine, PieceTip, PlaceLabel } from './parts';
+import { EmptyLine, PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
 import { Spine } from './Spine';
-import { dayMonth } from './words';
+import { dayMonth, hm } from './words';
 
 // LA BALDA DEL AÑO, bajo el alféizar: lo terminado este año, un lomo por
 // partida y en orden, el hueco de los días que quedan y, al final, lo
@@ -99,10 +99,13 @@ const Dock = ({
         ))}
       </div>
       <div className="relative -mt-2.5 flex gap-1.5 rounded-t-[4px] bg-[linear-gradient(#2c363b,#1b2125)] px-2 py-1.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.1),6px_2px_8px_rgb(0_0_0/0.5)]">
+        {/* Cada placa mide lo que su cartucho (el mismo `clamp`), y la
+            duración de la casa («under 1m», «2h 30m») parte en dos renglones
+            si no cabe, en vez de empujar los cartuchos. */}
         {plugged.map((cart) => (
           <span
             key={cart.id}
-            className="flex-1 text-center text-[12.5px] leading-none font-semibold whitespace-nowrap text-[#b4bbbd] tabular-nums"
+            className="w-[clamp(50px,6cqw,78px)] flex-none text-center text-[12.5px] leading-[1.15] font-semibold text-balance text-[#b4bbbd] tabular-nums"
           >
             <span
               aria-hidden
@@ -115,7 +118,7 @@ const Dock = ({
                     : 'bg-[#39444a]',
               )}
             />
-            {Math.round(cart.hours)}h
+            {hm(cart.hours)}
           </span>
         ))}
       </div>
@@ -219,7 +222,11 @@ export const YearRow = ({
         )}
         {count > 0 && <Room finished={finished} />}
         <PlaceLabel
-          sub={`${count} ${count === 1 ? 'game' : 'games'}, ${Math.round(finished.hours)} hours`}
+          sub={
+            <span className={count === 0 ? whenLoadedClass : undefined}>
+              {count} {count === 1 ? 'game' : 'games'}, {Math.round(finished.hours)} hours
+            </span>
+          }
           after={<StepBack ref={stepBackRef} years={years} onClick={onStepBack} />}
         >
           Finished in {finished.year}

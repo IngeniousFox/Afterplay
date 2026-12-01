@@ -2695,7 +2695,7 @@ describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', ()
 });
 
 // ══ BIB-H13: el Play pide que se mire pronto ══════════════════════════════
-describe('el Play pide dos vistazos pronto (BIB-H13)', () => {
+describe('el Play pide vistazos pronto (BIB-H13, V9-1)', () => {
   // Los vistazos son temporizadores: se adelantan con el reloj falso de
   // node:test (solo setTimeout), y se espera al ciclo con setImmediate, que
   // ese reloj no toca.
@@ -2770,6 +2770,78 @@ describe('el Play pide dos vistazos pronto (BIB-H13)', () => {
     quit(4701);
     await cycle();
     assert.deepEqual(await openSessions(), []);
+  });
+
+  // V9-1: en una máquina virtual la consulta de datos tarda hasta 2 s. El
+  // juego sale en la lista y, cuando llegan sus datos, ya no está: sin ruta
+  // nada lo probaba y la sesión del Play esperaba la gracia de 120 s.
+  const playStartedAgo = async (ms: number): Promise<{ gameId: string; sessionId: string }> => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await cycle();
+    const sessionId = await makeOpenSession(iterationId, new Date(Date.now() - ms).toISOString(), {
+      startedBy: 'play',
+    });
+    return { gameId, sessionId };
+  };
+
+  it('listado y desaparecido antes de leer su ruta: se cierra en el vistazo siguiente con lo que vivio (V9-1)', async () => {
+    // La sesión del Play empezó hace 2 s; el juego sale en la lista de este
+    // vistazo y se va mientras se consultan sus datos.
+    const { gameId } = await playStartedAgo(2_000);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    launch(4710, EXE_CELESTE);
+    betweenListAndQuery = (): void => quit(4710);
+    watcher.nudgeAfterPlay();
+
+    mock.timers.tick(500);
+    await settle();
+    assert.equal(watcher.isGameRunning(gameId), false, 'sin ruta no se adopta');
+    assert.equal((await openSessions()).length, 1);
+
+    // El vistazo siguiente ya no lo ve en la lista: cerrada, con unos 2 s.
+    mock.timers.tick(1_000);
+    await settle();
+    assert.deepEqual(await openSessions(), [], 'cerrada en el vistazo siguiente');
+    const [row] = await sessions();
+    assert.ok(
+      row.durationSec !== null && row.durationSec >= 1 && row.durationSec <= 3,
+      `duracion ${row.durationSec}`,
+    );
+    assert.equal(closedEvents.length, 1, 'con su aviso de sesion cerrada');
+  });
+
+  it('un proceso del mismo nombre con su ruta legible en otra carpeta no cuenta (V9-1)', async () => {
+    const { sessionId } = await playStartedAgo(2_000);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    launch(4711, 'D:\\Other\\Celeste.exe');
+    watcher.nudgeAfterPlay();
+    mock.timers.tick(500);
+    await settle();
+    quit(4711);
+    mock.timers.tick(1_000);
+    await settle();
+    mock.timers.tick(1_500);
+    await settle();
+    const open = await openSessions();
+    assert.equal(open.length, 1, 'sigue abierta: aquel no era el juego');
+    assert.equal(open[0]?.id, sessionId);
+  });
+
+  it('un proceso visto antes de que empezara la sesion no la cierra (V9-1)', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await cycle();
+    // Listado sin ruta legible y vivo (la consulta no lo encuentra)...
+    launch(4712, EXE_CELESTE);
+    betweenListAndQuery = (): void => quit(4712);
+    await cycle();
+    // ...y la sesión se abre después.
+    await makeOpenSession(iterationId, new Date(Date.now() + 1_000).toISOString(), {
+      startedBy: 'play',
+    });
+    await cycle();
+    assert.equal((await openSessions()).length, 1);
   });
 
   it('un vistazo que cae en mitad de un ciclo se repite al acabar, sin solaparse', async () => {

@@ -8,7 +8,7 @@ import {
   type ShelfPile,
   type ShelfSlab,
 } from '../../../../../shared/domain/home/shelf';
-import { EmptyLine, PieceTip } from './parts';
+import { EmptyLine, PieceTip, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import { hm, ordinal, shortDay } from './words';
 
@@ -138,7 +138,12 @@ export const PileFoot = ({
   >
     <span className="min-w-0">
       The pile{' '}
-      <small className="ml-1.25 text-[13.5px] font-normal text-[#c0b39d]">
+      <small
+        className={cn(
+          'ml-1.25 text-[13.5px] font-normal text-[#c0b39d]',
+          pile.slabs.length === 0 && whenLoadedClass,
+        )}
+      >
         {capLine(pile, pace)}
       </small>
     </span>
@@ -423,18 +428,21 @@ export const PileTower = ({
           {labelled.map((slab) => {
             const index = slabs.indexOf(slab);
             const piece = { place: 'pile', item: slab, index } as const;
+            // El nombre aparte se pulsa con el ratón, pero no es otra parada
+            // del teclado ni otro elemento para un lector (HOM-H12): la losa
+            // ya es el control, con el título en su nombre accesible.
             return (
               <button
                 key={slab.id}
                 type="button"
+                tabIndex={-1}
+                aria-hidden
                 data-label-for={slab.id}
                 onClick={(event) => handlers.onPiece(piece, event.currentTarget)}
-                className="group pointer-events-auto absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.2] font-medium text-bone outline-hidden [text-shadow:0_1px_6px_rgb(0_0_0/0.8)] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
+                className="group pointer-events-auto absolute right-0 left-4 border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.2] font-medium text-bone outline-hidden [text-shadow:0_1px_6px_rgb(0_0_0/0.8)]"
                 style={{ top: layout.labels[slab.id] ?? 0 }}
               >
-                <b className="font-medium group-hover:text-phosphor group-focus-visible:text-phosphor">
-                  {slab.title}
-                </b>{' '}
+                <b className="font-medium group-hover:text-phosphor">{slab.title}</b>{' '}
                 <em className="text-[12.5px] font-normal whitespace-nowrap text-dust not-italic">
                   {slab.kind === 'unreleased'
                     ? 'not out yet'

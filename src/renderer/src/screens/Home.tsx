@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { HomeNotices } from '../components/home/HomeNotices';
 import { ShelfScene } from '../components/home/shelf/ShelfScene';
 import { useShelf } from '../components/home/shelf/useShelf';
 import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
+import { useCloseOnEscape } from '../hooks/useCloseOnEscape';
 import { useNow } from '../hooks/useNow';
 
 // HOME 2.0: LA ESTANTERÍA (Fósforo). Home es un cuarto visto de frente: una
@@ -28,7 +29,8 @@ import { useNow } from '../hooks/useNow';
 const Bookcase = lazy(() => import('../components/home/bookcase/Bookcase'));
 
 // Sin Escape para volver con un diálogo (la paleta de Ctrl K incluida), un
-// menú o un desplegable abierto: ahí la tecla es suya.
+// menú o un desplegable abierto: ahí la tecla es suya. Un tooltip no cuenta:
+// no es algo que se haya abierto.
 const dialogOpen = (): boolean =>
   document.querySelector(
     '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
@@ -36,7 +38,7 @@ const dialogOpen = (): boolean =>
 
 export const Home = (): React.JSX.Element => {
   const now = useNow(true, 15_000);
-  const { shelf, games, isLoading } = useShelf(now);
+  const { shelf, games, isLoading, pending } = useShelf(now);
   const [view, setView] = useState<'shelf' | 'bookcase'>('shelf');
   const stepBack = useRef<HTMLButtonElement>(null);
   const moved = useRef(false);
@@ -65,17 +67,20 @@ export const Home = (): React.JSX.Element => {
     setView(next);
   };
 
-  useEffect(() => {
-    if (view !== 'bookcase') return;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented || dialogOpen()) return;
-      event.preventDefault();
+  // Escape en el mueble vuelve a la estantería, con el orden de siempre: lo
+  // más interior primero (useCloseOnEscape, en la captura de `window`). Si hay
+  // un diálogo abierto, la tecla es suya. Antes se escuchaba al final del
+  // recorrido y se cedía a cualquiera que la hubiera usado: tras cerrar una
+  // caja, el foco volvía al lomo, su tooltip se abría y el Escape siguiente
+  // solo cerraba el tooltip (HOM-H14, 3 de 4 veces).
+  useCloseOnEscape(
+    view === 'bookcase',
+    () => {
       moved.current = true;
       setView('shelf');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [view]);
+    },
+    dialogOpen,
+  );
 
   const emptyLibrary = !isLoading && games.length === 0;
 
@@ -95,7 +100,12 @@ export const Home = (): React.JSX.Element => {
               <Bookcase onBack={() => show('shelf')} backRef={back} />
             </Suspense>
           ) : (
-            <ShelfScene shelf={shelf} onStepBack={() => show('bookcase')} stepBackRef={stepBack} />
+            <ShelfScene
+              shelf={shelf}
+              pending={pending}
+              onStepBack={() => show('bookcase')}
+              stepBackRef={stepBack}
+            />
           )}
         </>
       )}

@@ -58,11 +58,14 @@ export type MoveContext = {
 export const useShelfMoves = ({
   shelf,
   say,
+  hush,
   bringToFront,
   onMoved,
 }: {
   shelf: Shelf;
   say: (text: string) => void;
+  /** Nada que decir: el movimiento no cambió nada (y la línea vuelve a su pie). */
+  hush?: () => void;
   bringToFront: (gameId: string | null) => void;
   /** Tras un movimiento hecho (no al deshacerlo): la ciudad celebra un tejado. */
   onMoved?: (request: MoveRequest) => void;
@@ -97,7 +100,10 @@ export const useShelfMoves = ({
     try {
       const { perform } = await import('./shelfMoves');
       const move = await perform(request, context);
-      if (!move) return;
+      if (!move) {
+        hush?.();
+        return;
+      }
       say(move.say);
       onMoved?.(request);
       let undone = false;

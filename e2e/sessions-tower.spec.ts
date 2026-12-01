@@ -225,6 +225,32 @@ test("a game's Sessions tab shows its spells, near and far", async () => {
   }
 });
 
+// La cabecera de la pestaña decía «Sessions 2» y su lista «4 sessions»: las
+// dos salen de la misma cuenta, pero la cifra grande llega contando por
+// fotogramas, y una ventana tapada no pinta ninguno (nota del capítulo 11,
+// v8). Sin fotogramas, la cifra que se VE acaba en la de la lista.
+test("a game's Sessions count lands on the list's count even without animation frames", async () => {
+  test.setTimeout(180_000);
+  const { sandbox } = await seedTowerLibrary();
+  const { app, window } = await launchTower(sandbox);
+  try {
+    await goTo(window, `/games/${gameIdOf(sandbox, TWICE_GAME)}` as Route);
+    // Ningún fotograma más a partir de aquí: como una ventana tapada.
+    await window.evaluate(() => {
+      globalThis.requestAnimationFrame = (): number => 0;
+    });
+    await window.getByRole('tab', { name: /Sessions/ }).click();
+    const list = window.locator('[data-game-lights] [data-game-side]');
+    await expect(list.locator('[data-session]')).toHaveCount(11);
+    const shown = window.locator('[data-figure="Sessions"] dd [aria-hidden]');
+    await expect(shown).toHaveText('11', { timeout: 5_000 });
+    await expect(list.getByRole('heading', { name: /Its sessions/ })).toContainText('11 sessions');
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
 test("a game's Sessions tab lists every session of a playthrough, with delete in sight", async () => {
   test.setTimeout(180_000);
   const { sandbox } = await seedTowerLibrary();

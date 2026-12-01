@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { SeedGame, SeedPlaythrough } from './sandbox';
 import { giveCovers } from './covers';
@@ -1247,6 +1249,208 @@ test.describe('Home › the shelf', () => {
         expect(layout, `${width} × ${height}`).toEqual({ covered: [], overlap: 0 });
       }
     }, playing);
+  });
+
+  // HOM-H5, HOM-H6: un Play que no arranca lo dice en la caja (que sigue
+  // abierta) igual que junto a la caja de delante, con la misma frase; un .exe
+  // de 0 bytes no deja «Launching…» colgado (ni se llega a abrir: Windows
+  // sacaría su propio cuadro). Nunca se lanza nada de verdad.
+  test('a launch that fails says why, in every box, and never hangs on Launching', async () => {
+    await withApp(async (launched) => {
+      const { window, sandbox } = launched;
+      await setSize(launched, 1600, 1000);
+      const empty = join(sandbox.userDataDir, 'Empty Game.exe');
+      writeFileSync(empty, '');
+      const missing = join(sandbox.userDataDir, 'Moved Away', 'Gone.exe');
+      const setExe = (title: string, path: string): Promise<unknown> =>
+        window.evaluate(
+          ({ id, exe }) => globalThis.api.games.update(id as never, { executablePath: exe }),
+          { id: gameIdOf(sandbox, title), exe: path },
+        );
+      await setExe('Lantern Bay', empty);
+      await setExe('Orbit Orchard', missing);
+      await window.reload();
+      await window.getByRole('region', { name: 'The shelf' }).waitFor();
+
+      // Junto a la caja de delante: el motivo, y el botón vuelve.
+      const front = hero(window).getByRole('button', { name: 'Continue', exact: true });
+      await front.click();
+      await expect(hero(window).getByRole('alert')).toHaveText(
+        'Couldn’t launch the game: Windows can’t run this file. It isn’t a working program; check the path in Edit.',
+      );
+      await expect(front).toBeEnabled();
+      await expect(hero(window).getByRole('button', { name: 'Launching…' })).toHaveCount(0);
+
+      // Dentro de la caja de un enchufado: la caja sigue abierta con el motivo.
+      await window.locator('[data-place="plugged"]').first().click();
+      const box = window.getByRole('dialog');
+      await box.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect(box.getByRole('alert')).toHaveText(
+        'Couldn’t find the executable. It may have been moved or uninstalled. Check the path in Edit.',
+      );
+      await expect(box).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+
+      // Ninguno de los dos abrió una sesión.
+      const live = await window.evaluate(() =>
+        globalThis.api.games.getAll().then((games) => games.filter((game) => game.isLive).length),
+      );
+      expect(live).toBe(0);
+    });
+  });
+
+  // HOM-H10: arrastrar a la balda un juego que se está jugando pregunta antes;
+  // «Undo» devuelve el estado y dice que la sesión sigue cerrada.
+  test('dragging a game being played onto the shelf asks first, and Undo says what it restores', async () => {
+    await withApp(async (launched) => {
+      const { window, sandbox } = launched;
+      await setSize(launched, 1600, 1000);
+      const session = await window.evaluate(
+        (id) => globalThis.api.sessions.startForGame(id as never),
+        gameIdOf(sandbox, 'Lantern Bay'),
+      );
+      expect(session).not.toBeNull();
+      await expect(slip(window)).toContainText('Playing now');
+      const shelfZone = window.locator('[data-zone="shelf"]');
+      const confirm = window.getByRole('alertdialog');
+
+      await dragTo(window, window.locator('[data-hero-case]'), shelfZone);
+      await expect(confirm.getByRole('heading', { name: 'Finish Lantern Bay?' })).toBeVisible();
+      await expect(confirm).toContainText('It is being played right now.');
+      await confirm.getByRole('button', { name: 'Not now' }).click();
+      await expect(confirm).toHaveCount(0);
+      expect(await stateOf(window, 'Lantern Bay')).toBe('started');
+      await expect(slip(window)).toContainText('Playing now');
+
+      await dragTo(window, window.locator('[data-hero-case]'), shelfZone);
+      await confirm.getByRole('button', { name: 'Finished it' }).click();
+      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('completed');
+
+      await undo(window);
+      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('started');
+      await expect(statusLine(window)).toContainText(
+        'Lantern Bay is back in your hands. Its session stays ended',
+      );
+    });
+  });
+
+  // HOM-H9: soltar una losa en su mismo hueco no deja la pista en la línea.
+  // HOM-H12: una sola parada de teclado por losa, también las finas.
+  test('a slab dropped back in its slot leaves no hint, and each slab is one Tab stop', async () => {
+    await withApp(async (launched) => {
+      const { window, sandbox } = launched;
+      await setSize(launched, 1600, 1000);
+      const beta = window.locator(`[data-piece="pile:${gameIdOf(sandbox, 'Beta Pinned')}"]`);
+      const b = await beta.boundingBox();
+      if (!b) throw new Error('no slab');
+      await dragTo(window, beta, { x: b.x + b.width / 2 + 44, y: b.y + b.height / 2 });
+      await expect
+        .poll(() => pileTitles(window))
+        .toEqual(['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned']);
+      await expect(statusLine(window)).not.toContainText('Let go where it should sit', {
+        timeout: 2_000,
+      });
+      await expect(window.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+
+      // Los nombres aparte de las losas finas se pulsan, pero no son paradas.
+      const labels = window.locator('[data-pile] [data-label-for]');
+      expect(await labels.count()).toBeGreaterThan(0);
+      for (const label of await labels.all()) {
+        await expect(label).toHaveAttribute('tabindex', '-1');
+      }
+      const stops = await window
+        .locator('[data-pile]')
+        .evaluate(
+          (pile) =>
+            [...pile.querySelectorAll<HTMLElement>('button, a, [tabindex]')].filter(
+              (el) => el.tabIndex >= 0,
+            ).length,
+        );
+      expect(stops).toBe(3);
+      // Y el nombre sigue abriendo su caja con el ratón.
+      await labels.first().click();
+      await expect(window.getByRole('dialog')).toContainText('On the pile');
+      await window.keyboard.press('Escape');
+    });
+  });
+
+  // HOM-H13: un título de una palabra no se parte por la mitad.
+  test('the front title wraps at words, never inside one', async () => {
+    const tidewatch: SeedGame = {
+      title: 'Tidewatch',
+      hltb: { main: 9 },
+      playthroughs: [
+        {
+          events: [{ type: 'started', at: daysAgo(3), precision: 'datetime' }],
+          sessions: [{ at: daysAgo(0, Math.max(0, now.getHours() - 1)), hours: 0.5 }],
+        },
+      ],
+    };
+    await withApp(
+      async (launched) => {
+        const { window } = launched;
+        const lines = (): Promise<number> =>
+          hero(window)
+            .getByRole('heading', { name: 'Tidewatch' })
+            .evaluate((heading) => {
+              const range = document.createRange();
+              range.selectNodeContents(heading);
+              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            });
+        for (const [width, height] of [
+          [1647, 1000],
+          [1280, 800],
+          [1000, 700],
+        ] as const) {
+          await setSize(launched, width, height);
+          await window.waitForTimeout(300);
+          expect(await lines(), `${width} × ${height}`).toBe(1);
+        }
+      },
+      [tidewatch],
+    );
+  });
+
+  // HOM-H7: mientras llegan los datos, ningún sitio dice que está vacío.
+  test('while the data loads, no place says it is empty', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await window.addInitScript(() => {
+        const w = globalThis as unknown as { __emptySeen: string[] };
+        w.__emptySeen = [];
+        const phrases = [
+          'The pile is empty.',
+          'nothing on the go',
+          'Nothing finished yet',
+          'nothing pinned yet',
+        ];
+        const look = (): void => {
+          const shelf = document.querySelector('[data-shelf]');
+          if (shelf) {
+            for (const el of shelf.querySelectorAll<HTMLElement>('p, span, small')) {
+              if (el.children.length > 0) continue;
+              const text = el.textContent ?? '';
+              const phrase = phrases.find((item) => text.startsWith(item));
+              if (phrase && el.checkVisibility({ visibilityProperty: true })) {
+                if (!w.__emptySeen.includes(phrase)) w.__emptySeen.push(phrase);
+              }
+            }
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      await window.reload();
+      await window.getByRole('region', { name: 'The shelf' }).waitFor();
+      await expect.poll(() => pileTitles(window)).toHaveLength(3);
+      await window.waitForTimeout(500);
+      expect(
+        await window.evaluate(
+          () => (globalThis as unknown as { __emptySeen: string[] }).__emptySeen,
+        ),
+      ).toEqual([]);
+    });
   });
 
   test('a note persists, no pixel type, no horizontal scroll, and stillness under reduced motion', async () => {

@@ -7,7 +7,7 @@ import type { SessionId } from '../../../../../shared/entityIds';
 import { useSetSessionNote } from '../../../hooks/sessions';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { lastEveningLine, progressLine } from './piece';
-import { PieceTip, PlaceLabel } from './parts';
+import { PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import type { PlayState } from './usePlay';
 import { num, shortDay } from './words';
@@ -187,6 +187,20 @@ const Slip = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
   );
 };
 
+/**
+ * El tamaño del título de delante, por su palabra más larga y no solo por su
+ * largo: la columna mide al menos 204 px, y a 58 px de letra «Tidewatch» (9
+ * letras) no cabía y se partía en «Tidewatc / h» (HOM-H13). A 40 px caben
+ * unas 12 letras; una palabra más larga baja a 32 px y, si ni así cabe, se
+ * parte con guion (`hyphens-auto`), nunca sin él.
+ */
+const titleSize = (title: string): 'big' | 'long' | 'word' => {
+  const longest = Math.max(0, ...title.split(/\s+/).map((word) => word.length));
+  if (longest > 12) return 'word';
+  if (title.length > 10 || longest > 7) return 'long';
+  return 'big';
+};
+
 /** El juego de delante en palabras llanas, junto a su caja. */
 const Now = ({
   hand,
@@ -201,15 +215,17 @@ const Now = ({
 }): React.JSX.Element => {
   const progress = progressLine(hand, handlers.shelf);
   const error = play.error?.gameId === hand.id ? play.error.message : null;
-  const long = hand.title.length > 10;
+  const size = titleSize(hand.title);
   return (
     <div className="pointer-events-auto flex min-w-[204px] flex-[0_1_292px] flex-col gap-2.25 pb-3.5">
       <h2
+        lang="en"
         className={cn(
-          'font-display font-extrabold text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_20px_rgb(0_0_0/0.8)]',
-          long
-            ? 'text-[clamp(30px,3.6cqw,40px)] leading-[.98]'
-            : 'text-[clamp(40px,5.2cqw,58px)] leading-[.92] tracking-[.005em]',
+          'font-display font-extrabold text-bone [overflow-wrap:break-word] [text-shadow:0_2px_20px_rgb(0_0_0/0.8)]',
+          size === 'big' && 'text-[clamp(40px,5.2cqw,58px)] leading-[.92] tracking-[.005em]',
+          size === 'long' && 'text-[clamp(30px,3.6cqw,40px)] leading-[.98]',
+          // Una sola palabra que no cabe ni así: guion, y solo entonces.
+          size === 'word' && 'text-[clamp(26px,3cqw,32px)] leading-[.98] hyphens-auto',
         )}
       >
         {hand.title}
@@ -332,7 +348,15 @@ export const HandsBay = ({
           ))}
         </div>
       )}
-      <PlaceLabel sub={hands.length > 0 ? `${num(hands.length)} on the go` : 'nothing on the go'}>
+      <PlaceLabel
+        sub={
+          hands.length > 0 ? (
+            `${num(hands.length)} on the go`
+          ) : (
+            <span className={whenLoadedClass}>nothing on the go</span>
+          )
+        }
+      >
         In your hands
       </PlaceLabel>
     </div>

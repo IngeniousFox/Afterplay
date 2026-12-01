@@ -11,16 +11,28 @@ import { useLayoutEffect, useRef } from 'react';
 // recorrido del evento: llega antes que el `document` (el diálogo, un popover)
 // y antes que React. Ahí se cierra el panel y el evento no sigue: nadie más
 // lo ve. Solo escucha mientras el panel está abierto.
-export const useCloseOnEscape = (open: boolean, close: () => void): void => {
+//
+// `yieldTo` (opcional): algo más interior que este panel no conoce (un
+// diálogo, un menú abierto encima). Si lo hay, este Esc no es suyo y el
+// evento sigue su camino hasta quien lo tenga que cerrar. Se mira en el
+// momento de la tecla, no antes.
+export const useCloseOnEscape = (
+  open: boolean,
+  close: () => void,
+  yieldTo?: () => boolean,
+): void => {
   const latestClose = useRef(close);
+  const latestYield = useRef(yieldTo);
   useLayoutEffect(() => {
     latestClose.current = close;
+    latestYield.current = yieldTo;
   });
 
   useLayoutEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.isComposing) return;
+      if (latestYield.current?.()) return;
       event.preventDefault();
       event.stopPropagation();
       latestClose.current();

@@ -70,6 +70,22 @@ const pathsOf = (details: ProcessDetailsMap): ExecutablePaths =>
 // el barrido con ella, una sola vez por pid: con la lista nueva el padre ya no
 // está y el hijo se juzga con las reglas de siempre.
 
+// LO QUE SE VIO EN LA LISTA Y SE FUE (V9-1). La lista (Fase 1) es barata; la
+// consulta de datos (Fase 2) es un PowerShell que en una máquina virtual tarda
+// de medio segundo a dos. Un juego que vive dos segundos tras Play sale en la
+// lista del vistazo de 1,5 s y, cuando llegan sus datos, ya no existe: sin ruta
+// no se puede probar que sea el juego, el fichero ya no está ocupado, y la
+// sesión del Play se quedaba abierta hasta la gracia de 120 s. Lo que sí se
+// sabe es que un proceso con el nombre del .exe vinculado estaba en la lista y
+// que su ruta no se pudo leer. Eso se apunta (`sightings`), y si en una lista
+// posterior ese pid ya no está, se avisa (`takeVanished`) con la hora de la
+// última lista que lo traía: el watcher cierra con ella la sesión abierta del
+// juego que no esté siguiendo. Un proceso del mismo nombre cuya ruta SÍ se lee
+// y es de otra carpeta no se apunta: no es el juego.
+
+/** Un proceso con el nombre del .exe vinculado, sin ruta legible, que estaba en la lista y ya no. */
+export type VanishedSighting = { readonly key: string; readonly lastListedAtMs: number };
+
 /** Un proceso tal y como lo da la lista del sistema (ps-list). */
 export type ListedProcess = { readonly pid: number; readonly name: string; readonly ppid: number };
 
@@ -123,6 +139,13 @@ export class ProcessTracker {
   // pid), y si el último barrido la pide.
   private readonly relisted = new Set<number>();
   private relistWanted = false;
+  // V9-1 (ver la cabecera): pids con el nombre del .exe vinculado, sin ruta
+  // legible y sin contar como el juego, con la última lista que los trajo.
+  private readonly sightings = new Map<
+    number,
+    { key: string; name: string; lastListedAtMs: number }
+  >();
+  private vanished: VanishedSighting[] = [];
 
   constructor(private readonly deps: TrackerDeps) {}
 
@@ -138,13 +161,32 @@ export class ProcessTracker {
     return wanted;
   }
 
+  /**
+   * Los procesos apuntados (ver la cabecera, V9-1) que una lista posterior ya
+   * no trae: se fueron sin que se pudiera leer su ruta. Se consume al leerlo.
+   */
+  takeVanished(): VanishedSighting[] {
+    const vanished = this.vanished;
+    this.vanished = [];
+    return vanished;
+  }
+
   async scan(
     targets: readonly WatchTarget[],
     processes: readonly ListedProcess[],
+    listedAtMs: number = Date.now(),
   ): Promise<Map<string, RunningTarget>> {
     this.relistWanted = false;
     const listed = new Map(processes.map((proc) => [proc.pid, proc]));
     this.forgetGone(listed);
+    for (const [pid, sighting] of this.sightings) {
+      if (listed.get(pid)?.name === sighting.name) {
+        sighting.lastListedAtMs = listedAtMs;
+        continue;
+      }
+      this.sightings.delete(pid);
+      this.vanished.push({ key: sighting.key, lastListedAtMs: sighting.lastListedAtMs });
+    }
     if (targets.length === 0) {
       this.linkedRunning.clear();
       return new Map();
@@ -272,6 +314,18 @@ export class ProcessTracker {
         target: scope.target,
         startedAtMs,
       });
+    }
+
+    // V9-1: lo que se llama como el .exe vinculado, no cuenta como el juego y
+    // no tiene ruta que lo descarte, se apunta con esta lista.
+    for (const { pid, target } of linkedCandidates) {
+      const path = linkedDetails.get(pid)?.path ?? null;
+      const name = listed.get(pid)?.name;
+      if (withStart.has(target.key) || path !== null || name === undefined) {
+        this.sightings.delete(pid);
+        continue;
+      }
+      this.sightings.set(pid, { key: target.key, name, lastListedAtMs: listedAtMs });
     }
 
     // El relevo a medio ciclo (H-013, ver la cabecera): un .exe vinculado que

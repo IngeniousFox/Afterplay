@@ -3,8 +3,27 @@
 // los lomos solo llevan el nombre cuando cabe entero. Puro, sin React.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import {
+  buildShelf,
+  type Shelf,
+  type ShelfGame,
+  type ShelfHand,
+  type ShelfInput,
+  type ShelfSession,
+} from '../../../../../../shared/domain/home/shelf';
+import { describe as describeBox } from '../describe';
+import { lastEveningLine, progressLine, subOf } from '../piece';
 import { spineKind, spineWidth } from '../spineSize';
-import { hm, longWord, oddsSentence, setDownSay, span, weeksWord } from '../words';
+import {
+  aboutSpan,
+  hm,
+  longWord,
+  oddsSentence,
+  setDownSay,
+  span,
+  weekRateWord,
+  weeksWord,
+} from '../words';
 
 describe('estantería: las palabras', () => {
   it('horas en «1h 33m»', () => {
@@ -59,5 +78,155 @@ describe('estantería: «Set it down» dice qué estado le quedó', () => {
   it('On Hold para un juego con final, Resting para un endless', () => {
     assert.match(setDownSay('Lantern Bay', 'on_hold'), /^Lantern Bay is On Hold\./);
     assert.match(setDownSay('Orbit Orchard', 'resting'), /^Orbit Orchard is Resting\./);
+  });
+});
+
+// HOM-H1: sin un ritmo que valga no hay semanas; pasado el año, no se cuentan.
+describe('estantería: el ritmo dice algo creíble o nada', () => {
+  it('pasado el año, «more than a year»; sin ritmo, horas', () => {
+    assert.equal(span(60, { eveningMin: null, weekHours: 1 }), 'more than a year');
+    assert.equal(span(16, { eveningMin: null, weekHours: 0.008 }), 'about 16 hours');
+    assert.equal(aboutSpan(68, { eveningMin: 100, weekHours: 10.8 }), 'about six and a half weeks');
+    assert.equal(aboutSpan(1.5, { eveningMin: 100, weekHours: 10.8 }), 'about one evening');
+    assert.equal(aboutSpan(68, { eveningMin: null, weekHours: null }), 'about 68 hours');
+    assert.equal(aboutSpan(600, { eveningMin: null, weekHours: 2 }), 'more than a year');
+  });
+
+  it('nunca «0 hours a week» ni «1 hours»', () => {
+    assert.equal(weekRateWord(1.2), '1 hour');
+    assert.equal(weekRateWord(0.2), '1 hour');
+    assert.equal(weekRateWord(10.6), '11 hours');
+  });
+});
+
+const NOW = new Date(2026, 11, 1, 21, 0).getTime();
+const playing = (patch: Partial<ShelfGame>): ShelfGame => ({
+  id: 'g',
+  title: 'Saltmarsh Tales',
+  coverUrl: null,
+  heroUrl: null,
+  status: 'playing',
+  endless: false,
+  hltbMain: 16,
+  totalHours: 0,
+  lastPlayedAt: null,
+  sessionCount: 0,
+  canLaunch: true,
+  live: null,
+  manualHours: [],
+  ...patch,
+});
+const shelfOf = (patch: Partial<ShelfInput>): Shelf =>
+  buildShelf({
+    now: NOW,
+    games: [],
+    planned: [],
+    sessions: [],
+    events: [],
+    unlocks: [],
+    thisDeviceId: 'pc',
+    ...patch,
+  });
+const minutesToday = (minutes: number, hour: number, id: string): ShelfSession => {
+  const startedAt = new Date(2026, 11, 1, hour).getTime();
+  return {
+    id,
+    playthroughId: 'g:1',
+    gameId: 'g',
+    deviceId: 'pc',
+    startedAt,
+    endedAt: startedAt + minutes * 60_000,
+    durationSec: minutes * 60,
+    manual: false,
+    note: null,
+  };
+};
+
+describe('estantería: la caja de un juego en tus manos', () => {
+  it('cuatro minutos medidos hoy: sin semanas absurdas', () => {
+    const shelf = shelfOf({
+      games: [playing({ totalHours: 4 / 60, lastPlayedAt: NOW - 3_600_000, sessionCount: 1 })],
+      sessions: [minutesToday(4, 19, 's1')],
+      events: [
+        {
+          gameId: 'g',
+          playthroughId: 'g:1',
+          type: 'started',
+          at: NOW - 7_200_000,
+          precision: 'datetime',
+        },
+      ],
+    });
+    const hand = shelf.hands[0] as ShelfHand;
+    const told = describeBox({ place: 'hands', item: hand }, shelf, hand.id).blurb.join(' ');
+    assert.doesNotMatch(told, /weeks/);
+    assert.match(told, /about 16 hours from the credits/);
+    assert.equal(
+      progressLine(hand, shelf),
+      '0% of the usual 16 hours. About 16 hours to the credits.',
+    );
+  });
+
+  // HOM-H2: con horas a mano y sin sesiones, empezado hoy.
+  it('horas a mano y nada medido: lo dice, aunque empezara hoy', () => {
+    const shelf = shelfOf({
+      games: [playing({ hltbMain: 8, totalHours: 5.5 })],
+      events: [
+        {
+          gameId: 'g',
+          playthroughId: 'g:1',
+          type: 'started',
+          at: NOW - 60_000,
+          precision: 'datetime',
+        },
+      ],
+    });
+    const hand = shelf.hands[0] as ShelfHand;
+    assert.equal(lastEveningLine(hand), '5h 30m in it, none of it timed by Afterplay.');
+    assert.equal(
+      lastEveningLine({ ...hand, hours: 0, heldDays: 0 }),
+      'Just off the pile. No evenings yet.',
+    );
+    assert.equal(
+      lastEveningLine({ ...hand, hours: 0, heldDays: 12 }),
+      'Nothing measured here. 12 days in your hands.',
+    );
+  });
+
+  // HOM-H4: la duración de la casa en el cartucho, nunca «0h».
+  it('un enchufado de unos segundos no dice «0h»', () => {
+    const shelf = shelfOf({
+      games: [playing({ endless: true, status: 'resting', totalHours: 20 / 3600, hltbMain: null })],
+      sessions: [minutesToday(1 / 3, 20, 's1')],
+    });
+    const cart = shelf.plugged[0];
+    assert.ok(cart);
+    assert.equal(subOf({ place: 'plugged', item: cart }, shelf), 'under 1m, last on 1 December');
+  });
+});
+
+describe('estantería: la caja de una losa de la pila', () => {
+  it('sin ritmo, solo las horas: ni semanas ni fecha de créditos', () => {
+    const shelf = shelfOf({
+      planned: [
+        {
+          id: 'p',
+          title: 'Cocoon',
+          coverUrl: null,
+          heroUrl: null,
+          endless: false,
+          hltbMain: 10,
+          pinnedAt: NOW - 86_400_000,
+          release: { releaseDate: null, releaseDatePrecision: null, releaseYear: 2023 },
+          plannedAt: NOW - 86_400_000,
+        },
+      ],
+      games: [playing({})],
+      sessions: [minutesToday(4, 19, 's1')],
+    });
+    const slab = shelf.pile.slabs[0];
+    assert.ok(slab);
+    const told = describeBox({ place: 'pile', item: slab, index: 0 }, shelf, null).blurb.join(' ');
+    assert.equal(told, 'About 10 hours at the usual length.');
   });
 });

@@ -108,15 +108,22 @@ const FooterLinks = ({ footer }: { footer: HomeFooter }): React.JSX.Element => {
 export const StatusLine = ({
   message,
   footer,
+  pending = false,
 }: {
   message: string | null;
   footer: HomeFooter;
+  /** Sin los datos aún: el pie no dice nada (ni «Drag a game…» ni una racha a medias). */
+  pending?: boolean;
 }): React.JSX.Element => (
   <div
     data-status-line
     aria-live="polite"
     className="min-h-[39px] flex-none border-t border-line bg-cabinet px-5 pt-2.5 pb-2.25 text-[14.5px] leading-[1.3] font-medium text-dust"
   >
-    {message ? <p className="text-phosphor">{message}</p> : <FooterLinks footer={footer} />}
+    {message ? (
+      <p className="text-phosphor">{message}</p>
+    ) : pending ? null : (
+      <FooterLinks footer={footer} />
+    )}
   </div>
 );

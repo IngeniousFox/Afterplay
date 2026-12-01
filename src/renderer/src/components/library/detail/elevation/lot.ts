@@ -1,3 +1,4 @@
+import { weeksAtPace } from '../../../../../../shared/domain/home/shelf';
 import type { HltbTimes } from './scale';
 import { formatMonthYear } from '../../../../lib/format';
 import { cap, fullDate, hrs, num, roundH } from './words';
@@ -112,24 +113,21 @@ export const planHeadline = (input: {
   return ['On your Plan.', ''];
 };
 
-// El ritmo semanal solo dice algo desde una hora a la semana (PLN-H11): con un
-// par de sesiones de segundos en las últimas semanas el ritmo salía de 0,004 h
-// y un juego de 53 h eran «About 7303 and a half weeks, at the 1h a week» (la
-// cifra se calculaba con el ritmo real y se pintaba redondeada a 1 h).
-const MIN_WEEK_HOURS = 1;
-// Más de un año a ese ritmo no se cuenta en semanas: se dice que pasa del año.
-const MAX_WEEKS = 52;
-
-/** «About six and a half weeks, at the 11h a week you give the game you are on». */
+/**
+ * «About six and a half weeks, at the 11h a week you give the game you are on».
+ * Las semanas salen de `weeksAtPace` (shared/domain/home/shelf.ts), la misma
+ * cuenta que la estantería de Home: sin ritmo por debajo de una hora a la
+ * semana (PLN-H11, HOM-H1) y «More than a year» pasado el año.
+ */
 export const atYourPace = (hours: number, pace: PlanPace): string => {
   if (pace.eveningMin !== null && pace.eveningMin > 0) {
     const evenings = Math.max(1, Math.ceil((hours * 60) / pace.eveningMin));
     if (evenings <= 4) return `About ${num(evenings)} evening${evenings > 1 ? 's' : ''}`;
   }
-  if (pace.weekHours !== null && pace.weekHours >= MIN_WEEK_HOURS) {
+  const halves = weeksAtPace(hours, pace.weekHours);
+  if (halves !== null && pace.weekHours !== null) {
     const tail = `at the ${Math.round(pace.weekHours)}h a week you give the game you are on`;
-    const halves = Math.round((hours / pace.weekHours) * 2) / 2;
-    if (halves > MAX_WEEKS) return `More than a year, ${tail}`;
+    if (halves === 'over-a-year') return `More than a year, ${tail}`;
     const weeks =
       halves <= 1
         ? 'a week'

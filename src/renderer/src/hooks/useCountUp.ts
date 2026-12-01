@@ -44,7 +44,19 @@ export const useCountUp = (
       if (t < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // Sin fotogramas (una ventana tapada o en segundo plano no pinta) el
+    // conteo se quedaba a medias: la ficha decía «Sessions 2» y su lista «4
+    // sessions» (nota del capítulo 11, v8). Pasado el tiempo del conteo, la
+    // cifra llega a su valor aunque no haya habido fotogramas.
+    const settle = setTimeout(() => {
+      cancelAnimationFrame(raf);
+      shown.current = target;
+      setValue(target);
+    }, durationMs + 100);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(settle);
+    };
   }, [target, durationMs, reduced, fromPrevious]);
 
   if (reduced) return target;

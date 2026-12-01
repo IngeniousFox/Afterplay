@@ -64,7 +64,10 @@ mock.module('../../steam/notify', {
   namedExports: { notifyAchievementsActivity: (): void => {} },
 });
 mock.module('../../lib/openPath', {
-  namedExports: { openPathResult: async (): Promise<{ ok: true }> => ({ ok: true }) },
+  namedExports: {
+    openPathResult: async (): Promise<{ ok: true }> => ({ ok: true }),
+    launchProgram: async (): Promise<{ ok: true }> => ({ ok: true }),
+  },
 });
 
 let update: (id: string, patch: Record<string, unknown>) => Promise<GameRow | null>;

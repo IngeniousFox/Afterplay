@@ -58,6 +58,12 @@ mock.module('../../lib/openPath', {
       opened.push(path);
       return { ok: true };
     },
+    // Play pasa por launchProgram (comprueba que es un programa y no espera
+    // a Windows para siempre: lib/__tests__/openPath.test.ts).
+    launchProgram: async (path: string): Promise<{ ok: true }> => {
+      opened.push(path);
+      return { ok: true };
+    },
   },
 });
 
