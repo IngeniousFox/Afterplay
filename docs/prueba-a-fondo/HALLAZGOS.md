@@ -45,7 +45,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
   1. Arrancar la app instalada con red y sin ninguna versión publicada que le corresponda.
 - Esperado: el fallo de la comprobación se anota una vez (`[updater] fallo comprobando actualizaciones`) y nada más.
 - Ocurre: además de esa línea, la consola saca `UnhandledPromiseRejectionWarning: Error: No published versions on GitHub`. La app sigue funcionando.
-- Evidencia: `montajeprimer-arranque-app.log`
+- Evidencia: `montaje/primer-arranque-app.log`
 - Se repite: una vez visto; debería repetirse en cada arranque con esta compilación
 - Sospecha de causa: `src/main/updater.ts` llama a `autoUpdater.checkForUpdates()` con `void` y solo escucha el evento `error`; la promesa que devuelve también se rechaza y nadie la recoge. Con una versión pública normal el caso equivalente sería un arranque sin red.
 - Estado: abierto
