@@ -174,3 +174,50 @@ function Invoke-PlaytestScript {
   if ($Elevated) { Invoke-PlaytestHelper -Path '/elevado' -Method POST -Body @{ script = "& '$remote'"; timeoutMs = $TimeoutSec * 1000 } -TimeoutSec ($TimeoutSec + 10) }
   else { Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'powershell'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $remote); timeoutMs = $TimeoutSec * 1000 } -TimeoutSec ($TimeoutSec + 10) }
 }
+
+# --- El conductor: manejar la ventana de Afterplay (canal B) --------------------
+
+$script:AfterplayExe = 'C:\Users\jugador\AppData\Local\Programs\Afterplay\Afterplay.exe'
+
+function Install-PlaytestConductor {
+  # Lleva a la máquina el conductor y playwright-core (del node_modules del repo).
+  $repo = (Resolve-Path "$script:PlaytestHere\..\..\..").Path
+  $zip = Join-Path $script:PlaytestRoot 'kit\playwright-core.tar'
+  & tar.exe -c -f $zip -C (Join-Path $repo 'node_modules') playwright-core
+  Send-PlaytestFile -Local $zip -Remote 'C:\Playtest\playwright-core.tar' | Out-Null
+  Send-PlaytestFile -Local "$script:PlaytestHere\..\helper\conductor.mjs" -Remote 'C:\Playtest\conductor.mjs' | Out-Null
+  Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'cmd'; args = @('/c', 'mkdir C:\Playtest\node_modules 2>nul & tar.exe -x -f C:\Playtest\playwright-core.tar -C C:\Playtest\node_modules & dir /b C:\Playtest\node_modules'); timeoutMs = 180000 } -TimeoutSec 200
+}
+
+function Start-PlaytestApp {
+  # Arranca la Afterplay instalada, sin elevar, con su consola a un fichero y el
+  # puerto al que se engancha el conductor. -Plain la arranca sin ese puerto.
+  param([string]$LogName = 'app', [switch]$Plain)
+  $log = "C:\Playtest\salida\consola\$LogName-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
+  [string[]]$appArgs = if ($Plain) { @() } else { @('--remote-debugging-port=9222') }
+  $result = Invoke-PlaytestHelper -Path '/lanza' -Method POST -Body @{ file = $script:AfterplayExe; args = $appArgs; stdoutFile = $log }
+  [pscustomobject]@{ pid = $result.pid; log = $log; launchedAt = $result.launchedAt; error = $result.error }
+}
+
+function Stop-PlaytestApp {
+  # Mata Afterplay de golpe (para salir por las buenas hay que usar su bandeja).
+  Invoke-PlaytestHelper -Path '/mata' -Method POST -Body @{ name = 'Afterplay.exe' } | Out-Null
+}
+
+function Invoke-PlaytestSteps {
+  # Ejecuta una lista de pasos con el conductor y trae su carpeta de salida.
+  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][object[]]$Steps, [string]$Run = (Get-Date -Format 'yyyy-MM-dd'))
+  $local = Join-Path $script:PlaytestRoot "salida\$Run\$Name"
+  New-Item -ItemType Directory -Force -Path $local | Out-Null
+  $stepsFile = Join-Path $local 'pasos.json'
+  [IO.File]::WriteAllText($stepsFile, (ConvertTo-Json -InputObject @($Steps) -Depth 6), (New-Object Text.UTF8Encoding($false)))
+  $remoteDir = "C:\Playtest\salida\casos\$Name"
+  Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'cmd'; args = @('/c', "rmdir /s /q `"$remoteDir`" 2>nul & mkdir `"$remoteDir`"") } | Out-Null
+  Send-PlaytestFile -Local $stepsFile -Remote "$remoteDir\pasos.json" | Out-Null
+  $outcome = Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'C:\Playtest\node\node.exe'; args = @('C:\Playtest\conductor.mjs', "$remoteDir\pasos.json", $remoteDir); cwd = 'C:\Playtest'; timeoutMs = 300000 } -TimeoutSec 320
+  Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'tar.exe'; args = @('-c', '-f', "$remoteDir.tar", '-C', $remoteDir, '.') } | Out-Null
+  Get-PlaytestFile -Remote "$remoteDir.tar" -Local "$local\salida.tar" | Out-Null
+  & tar.exe -x -f "$local\salida.tar" -C $local
+  Remove-Item "$local\salida.tar"
+  [pscustomobject]@{ code = $outcome.code; summary = ("$($outcome.stdout)".Trim()); stderr = ("$($outcome.stderr)".Trim()); folder = $local }
+}
