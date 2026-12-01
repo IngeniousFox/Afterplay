@@ -4,7 +4,7 @@
 
 Ids provisionales `ALT-n`; la bitácora les dará su `H-nnn`. Todos: compilación 2.0.0-playtest.5, punto de partida `40-identidad-propia-v5` (biblioteca vacía al empezar, claves reales puestas), máquina `afterplay-playtest-2`, fecha 2026-12-01. Evidencias en `D:\AfterplayPlaytest\salida\2026-12-01\<carpeta>`. Los juegos del catálogo se describen por tipo.
 
-Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 4 de G3 (ALT-8, ALT-10, ALT-15, ALT-17) y 12 roces G4.
+Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 10 de G3 (ALT-8, ALT-10, ALT-15, ALT-17 y, de la segunda tanda, ALT-20 a ALT-25) y 18 de G4: 16 roces y 2 fallos (ALT-26, ALT-27). En total 31 fichas; ALT-20 a ALT-31 son de la segunda tanda.
 
 ### ALT-11 · «Change» tras elegir desde el escaneo deja la carpeta y el exe del juego anterior, y las sesiones van al juego equivocado
 
@@ -136,7 +136,7 @@ Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 4 de G3 (ALT-8, ALT-
 - Esperado: nunca en blanco.
 - Ocurre: de 0 a ~290 ms no hay ni el vacío inicial ni esqueletos; después, esqueletos hasta ~1,1 s y resultados.
 - Evidencia: m2-alt-19 (`resultado.json`, valor `muestras`).
-- Se repite: una vez (muestreo completo).
+- Se repite: 4 de 4 (m2-alt-19, m2-alt-15, m2-alt-39, m2-alt-38: de 0 a ~300 ms en blanco cada vez que se escribe tras un vacío o tras otra consulta).
 - Sospecha de causa: leído en `add-game/SearchStep.tsx`: el vacío inicial solo se pinta con texto vacío y los esqueletos solo con la consulta en carga; entre el primer carácter y el fin del debounce no hay rama que pinte algo (los resultados llegan sin definir). Verificado leyendo, no probado con un cambio.
 - Estado: abierto
 
@@ -183,8 +183,8 @@ Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 4 de G3 (ALT-8, ALT-
 - Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
 - Pasos: formulario, abrir el selector de fecha en precisión Day.
 - Esperado: textos en el idioma de la interfaz.
-- Ocurre: la cabecera del calendario dice «dic» (abreviatura española); el botón dice «December 1, 2026» y las celdas «Tuesday, December 1st, 2026».
-- Evidencia: m2-alt-95 (captura).
+- Ocurre: la cabecera del calendario dice «dic» (abreviatura española); el botón dice «December 1, 2026» y las celdas «Tuesday, December 1st, 2026». El desplegable de mes lista «ene, feb, mar…» (m2-alt-96-97-100). El Windows de la máquina está en español; la app no sigue ese idioma en el resto de la interfaz.
+- Evidencia: m2-alt-95 (captura), m2-alt-96-97-100.
 - Se repite: siempre.
 - Estado: abierto
 
@@ -260,6 +260,168 @@ Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 4 de G3 (ALT-8, ALT-
 - Se repite: siempre.
 - Estado: abierto
 
+### ALT-20 · SteamGridDB ID: «-3» se guarda y «2.5» falla con un error técnico en español
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-61
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. Destino «I want to play it», elegir un juego, desplegar «SteamGridDB ID».
+  2. Escribir «-3» y «Add to Plan». Repetir con otro juego y «2.5».
+- Esperado: rechazar lo que no sea un entero positivo, con un aviso claro.
+- Ocurre: el campo es un `type=number` con mínimo 0 y la propia página lo marca inválido, pero «Add to Plan» no se deshabilita. Con «-3» se crea la entrada y `games.sgdbId` = -3 con fuente `manual`. Con «2.5» el diálogo queda abierto y sale «Couldn't add the game — Error invoking remote method 'games:createPlanned': StoreError: games.sgdbId: se esperaba un entero y llegó 2.5» (texto del main, en español, con el nombre del canal interno); además la consola de la ventana recoge un error de página sin texto (rechazo sin capturar).
+- Evidencia: m2-alt-61-60 (consulta a la base), m2-alt-61c (texto del error y consola).
+- Se repite: 2 de 2.
+- Sospecha de causa: `ImagesField.tsx` sin validación (la del plan); no verificada.
+- Estado: abierto
+
+### ALT-21 · Gasto y horas negativos se guardan sin aviso
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-74 y ALT-88
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. Elegir un juego, «Money spent» = -5, marcar «I played this before» y «Hours played · outside the app» = -10.
+  2. «Add to library».
+- Esperado: rechazarlo.
+- Ocurre: ambos campos tienen mínimo 0 y quedan inválidos para el navegador, pero el botón sigue activo. Se guarda un `purchase` de -5 y `manualHours` = -10. La ficha del juego, en estado Beaten, dice «Not started yet».
+- Evidencia: m2-alt-74-88 (consulta a la base y captura de la ficha).
+- Se repite: 2 de 2.
+- Sospecha de causa: la del plan (`add-game/types.ts`); no verificada.
+- Estado: abierto
+
+### ALT-22 · El texto de «Add notes» se guarda aunque se desmarque
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-123
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. Marcar «Add notes», escribir un texto en el editor, desmarcar «Add notes».
+  2. «Add to library».
+- Esperado: no se guarda lo que ya no se ve.
+- Ocurre: el editor desaparece (0 editores en la pantalla) pero `games.notes` guarda el texto.
+- Evidencia: m2-alt-75-123-124 (consulta a la base).
+- Se repite: una vez.
+- Sospecha de causa: la del plan (`handleSave.ts`); no verificada.
+- Estado: abierto
+
+### ALT-23 · Con la tienda de Steam caída, el respaldo dice «Nothing found»
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-38
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. Ventana recién cargada (sin caché de consultas). Con el cortafuegos de la máquina, bloquear la dirección de `store.steampowered.com` (una regla de salida, quitada al acabar).
+  2. «Add game», buscar un título que IGDB no tiene y Steam sí.
+- Esperado: un aviso de que Steam no contesta.
+- Ocurre: de control, sin el bloqueo, el mismo título sale «Not in IGDB yet — found on Steam». Con el bloqueo, a los 0,57 s sale «Nothing found in IGDB or on Steam — try another title.», como si el juego no existiera.
+- Evidencia: m2-alt-38d (control), m2-alt-38e (con bloqueo).
+- Se repite: una vez (con una sola dirección bloqueada).
+- Sospecha de causa: la del plan (`steam/store.ts` convierte cualquier error en lista vacía); no verificada.
+- Estado: abierto
+
+### ALT-24 · Un acceso directo `.lnk` se acepta como ejecutable y nunca se detecta
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-112
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. En «Executable path» escribir la ruta de un acceso directo (`.lnk`) que apunta a un juego de la biblioteca (el campo se rellenó directamente, sin el selector nativo). Guardar.
+  2. Abrir el acceso directo desde fuera.
+- Esperado: avisar o resolver el destino del acceso directo.
+- Ocurre: el alta se guarda sin aviso con la ruta del `.lnk`. Al abrir el acceso directo, el juego arranca, pero la sesión (medida) la abre el otro juego, el que tiene vinculado el `.exe`; el juego del `.lnk` no tiene ninguna sesión.
+- Evidencia: m2-alt-112 y la consulta a la base de la sesión.
+- Se repite: una vez.
+- Estado: abierto
+
+### ALT-25 · Con el diálogo abierto al pasar la medianoche, el día nuevo sale deshabilitado
+
+- Tipo y gravedad: Fallo · G3
+- Caso: ALT-102
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. Reloj de la máquina a las 23:57 (servicio de hora desactivado). Abrir «Add game», elegir un juego, abrir el selector de «Purchased on»: hoy (1 de diciembre) habilitado.
+  2. Con el diálogo abierto, esperar a las 00:00. Cerrar el selector y volver a abrirlo.
+- Esperado: el nuevo día de hoy está habilitado (la cicatriz «el día de HOY salía deshabilitado»).
+- Ocurre: el calendario sigue en diciembre; la celda «Today, Wednesday, December 2nd, 2026» está deshabilitada. Cerrando el diálogo y abriéndolo de nuevo después de las 00:00, hoy sí sale habilitado.
+- Evidencia: m2-alt-102 (`resultado.json` y capturas), m2-alt-102b.
+- Se repite: una vez.
+- Estado: abierto
+
+### ALT-26 · El tamaño de la carpeta no se recalcula al escribir otra ruta
+
+- Tipo y gravedad: Fallo · G4
+- Caso: ALT-115
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos:
+  1. «Install directory» → «Browse» → una carpeta (9245 bytes).
+  2. Cambiar el texto del campo a otra carpeta (9232 bytes) y «Add to library».
+- Esperado: recalcular o vaciar el tamaño.
+- Ocurre: el formulario sigue diciendo «9 KB on disk» y se guarda `installSizeBytes` = 9245 con la ruta de la otra carpeta.
+- Evidencia: m2-alt-113-115b (consulta a la base).
+- Se repite: una vez. Las dos carpetas pesan casi lo mismo; el dato guardado es el de la primera.
+- Estado: abierto
+
+### ALT-27 · «Cancel» no se bloquea mientras el botón dice «Adding…»
+
+- Tipo y gravedad: Fallo · G4
+- Caso: ALT-134
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos: elegir un juego, pulsar «Add to library» y muestrear los botones cada 20 ms.
+- Esperado: «Cancel» deshabilitado mientras guarda.
+- Ocurre: entre los 22 ms y los 1121 ms el botón principal dice «Adding…» y está deshabilitado, pero «Cancel» sigue activo. No se llegó a pulsar «Cancel» a mitad de un alta real (en una promoción el diálogo se cierra en menos de 200 ms).
+- Evidencia: m2-alt-134-128.
+- Se repite: una vez.
+- Estado: abierto
+
+### ALT-28 · Los selectores de mes y de año bajan de 1970 sin límite
+
+- Tipo y gravedad: Roce · G4
+- Caso: ALT-98
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos: en «I played this before», precisión «Month» (y luego «Year») en «Started»; pulsar la flecha izquierda del selector muchas veces.
+- Esperado: el mismo límite que el día (enero de 1970).
+- Ocurre: en «Month» tras 60 pulsaciones se llega a 1966; en «Year» tras 25 pulsaciones, a 1716–1727. La flecha izquierda no se deshabilita. El selector de día sí empieza en 1970 (57 años en el desplegable). El año 2027 está deshabilitado en «Year» y la flecha derecha de «Month» se bloquea en el año actual.
+- Evidencia: m2-alt-96-98, m2-alt-98-99, m2-alt-99b, m2-alt-99c.
+- Se repite: 2 de 2.
+- Estado: abierto
+
+### ALT-29 · La misma fecha se escribe de dos maneras: «April 17, 2024» y «17 Apr 2024»
+
+- Tipo y gravedad: Roce · G4
+- Caso: ALT-141
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos: guardar un juego con fin el 17 de abril de 2024 y comparar el selector con la cabecera de su ficha.
+- Esperado: un solo formato (§2.5, una palabra por cosa).
+- Ocurre: el selector y el botón dicen «April 17, 2024»; la ficha dice «on 17 Apr 2024» y el contador «1 Dec» / «In your library since today».
+- Evidencia: m2-alt-96-98, m2-alt-09-141 (texto de la ficha).
+- Se repite: siempre.
+- Estado: abierto
+
+### ALT-30 · Las candidatas de «Choose cover» y «Choose hero image» no tienen nombre accesible
+
+- Tipo y gravedad: Roce · G4
+- Caso: visto de paso durante ALT-56 y ALT-67
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos: elegir un juego y abrir «Change» de la carátula; leer el árbol de accesibilidad.
+- Esperado: cada candidata con un nombre (§7.7, lo que no se alcanza o no se nombra).
+- Ocurre: unos 50 botones `button` sin nombre; solo «Back» y los de abajo lo tienen. La rejilla de héroes tiene 2 columnas y 19 imágenes distintas (sin repetidas), pero no se vio «Loading more from SteamGridDB…» (ya estaban cargadas a los 2 s).
+- Evidencia: m2-alt-60-67 (árbol), m2-alt-56-67b, m2-alt-56-67.
+- Se repite: siempre.
+- Estado: abierto
+
+### ALT-31 · «1e3» en el gasto se guarda como 1000
+
+- Tipo y gravedad: Roce · G4
+- Caso: ALT-75
+- Compilación: 2.0.0-playtest.5 · Punto de control: `40-identidad-propia-v5` · Persona: P0
+- Pasos: «Money spent» con teclado «1e3»; guardar.
+- Esperado: rechazarlo o mostrar 1000 antes de guardar.
+- Ocurre: el campo sigue mostrando «1e3» y se guarda un gasto de 1000.
+- Evidencia: m2-alt-75-123-124 (consulta a la base).
+- Se repite: una vez.
+- Estado: abierto
+
 ## Casos que están mal planteados
 
 - **ALT-31:** el camino descrito (Ctrl K con el juego ya añadido) no existe: la paleta no ofrece como «Not in Afterplay yet» un juego que ya está en la biblioteca. El duplicado solo se provoca con el doble clic de ALT-125; conviene reescribirlo así.
@@ -269,4 +431,9 @@ Resumen: 1 de gravedad G1 (ALT-11), 2 de G2 (ALT-7, ALT-9), 4 de G3 (ALT-8, ALT-
 - **ALT-42:** «Change» tras elegir desde el escaneo no abre el catálogo, vuelve a la lista del escaneo; hay que pasar a «Search the catalog» a mano. Además la carpeta A no puede ser Lantern Hollow (sin emparejamiento): se usó otra.
 - **ALT-46:** el aviso del plan está en la fila del escaneo, no en el formulario (ALT-18).
 - **ALT-126 y ALT-127:** con un corte de red solo para Afterplay, «Add to library» y «Add to Plan» se guardan sin error (escriben en la base local), así que no hay forma de provocar el fallo. Si se quiere probar el camino de error hay que forzarlo de otra manera (por ejemplo bloquear la base).
+- **ALT-110:** la carpeta del banco no lleva exe y mide 221 caracteres (menos que los 260 que se quieren pasar); el ayudante tampoco puede lanzar un exe con una ruta tan larga (`ENOENT`), así que solo se comprueba que se guarda, no que se detecta.
+- **ALT-65:** el placeholder del campo vacío es siempre «Detect automatically»; el caso dice que puede enseñar el appid detectado.
+- **ALT-119:** con `scan-cache.json` corrompido la app lo ignora y encuentra igualmente la carpeta; para llegar al aviso hay que provocar el error de otra forma.
+- **ALT-89:** el campo de horas es numérico y no admite «Infinity» (ni escrito ni pegado): no hay valor que guardar.
+- **ALT-102 y ALT-103:** hay que distinguir si el diálogo estaba abierto antes de la medianoche (el día nuevo sale deshabilitado, ALT-25) o se abre después (sale habilitado).
 - **ALT-35:** el caso supone un «juego recién anunciado»; en el banco solo se ha encontrado un producto de Steam que no es un juego (una banda sonora). Sirve para el camino, no para el texto «recién anunciado».
