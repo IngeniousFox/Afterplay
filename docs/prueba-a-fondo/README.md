@@ -1364,6 +1364,9 @@ Con fecha y con sus palabras. Un permiso vale para lo que dice y para esta prueb
 | `DP-05` | 2026-11-30 | La cuenta local de la máquina, sin contraseña y con inicio automático. | «…y la cuenta sin contraseña.» |
 | `DP-06` | 2026-11-30 | Este documento, antes de montar nada. | «Monta un documento real y súper ultra detallado analizando la app entera, de lo que se va a probar, cómo y todo eso. Para que puedas seguirlo pase lo que pase.» «Pero primero haz el documento.» |
 | `DP-07` | 2026-11-30 | Compilar un instalador local, solo para la máquina, sin publicarlo. Resuelve PA-01. | «Puedes compilar.» |
+| `DP-08` | 2026-12-01 | Dentro de la máquina virtual se puede hacer cualquier cosa, también romperla. | «Dentro de esa máquina tienes permiso para hacer lo que quieras. Como si la revientas entera.» |
+
+Alcance de DP-08: vale para lo que pase **dentro** de la máquina. No cambia las reglas de §2: las claves reales las sigue tecleando el dueño, la app no se empareja con su hub real y nada se publica.
 
 Aclaración sobre DP-01: las claves **no se le pasan** a quien ejecuta la prueba. Las teclea el dueño dentro de la máquina (§2.2, §4.9).
 

@@ -8,11 +8,11 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 | | |
 | --- | --- |
-| Ronda | **R0 · Montaje**, empezada: compilación hecha e imagen de Windows descargada y comprobada |
-| Siguiente paso | **Al volver el dueño a entrar en Windows:** 1) comprobar que `Get-VM` funciona sin elevar; 2) acabar de probar el ayudante (ver diario) y pasarle el lint; 3) plan §4.3: fichero de respuestas, kit y máquina. |
-| Bloquea el montaje | Que el dueño cierre sesión de Windows y vuelva a entrar: hasta entonces esta sesión no puede usar Hyper-V. |
-| Máquina virtual | No existe |
-| Puntos de control | Ninguno |
+| Ronda | **R0 · Montaje**: máquina creada, Windows instalado, ayudante y canal C funcionando |
+| Siguiente paso | Plan §5.3: carpetas de juegos del banco dentro de la máquina y el conductor; punto `10-banco`. Después INS-01 (instalar la compilación en silencio) y `20-app-instalada`. Medir la tolerancia del seguimiento (§5.1). |
+| Bloquea el montaje | Nada. La visita del dueño para las claves (§4.9) toca tras `20-app-instalada`. |
+| Máquina virtual | `afterplay-playtest`, en marcha. Windows 11 Pro 26H2 en español, equipo `AP-PLAYTEST`, cuenta `jugador` |
+| Puntos de control | `00-windows-limpio` (2026-12-01 09:07) |
 | Compilación instalada | Ninguna |
 | Claves en la máquina | No |
 | Reloj de la máquina | — |
@@ -29,17 +29,19 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Guion de valores esperados de P3 | §6.4 | **Hecho y ejecutado** (2026-11-30) | `scripts/playtest/p3-oracle/p3oracle.py`. Con `python -X utf8` reproduce las cifras de la tabla C. |
 | Carpeta `D:\AfterplayPlaytest\` | §0.4 | Sin crear | |
 | Imagen de Windows 11 | §4.3 | **Descargada y comprobada** (2026-11-30) | `D:\AfterplayPlaytest\vm\iso\Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes. SHA-256 igual al que publica Microsoft. Varias ediciones, en español, versión 26H2. |
-| Máquina virtual | §4.2 | Sin crear | |
-| Instalación desatendida | §4.3 | Sin probar | Es la pieza con más riesgo del montaje. |
-| Kit | §5.6 | Sin hacer | |
-| Ayudante | §5.5 | **Escrito, a medio probar, sin guardar en git** (2026-11-30) | `scripts/playtest/helper/ayudante.mjs`, en el árbol de trabajo. Probado en el anfitrión, solo en `127.0.0.1`: rechaza sin testigo (401), `/hola` y `/ejecuta` contestan bien. `/lanza`, `/fichero` y `/mata` **no están probados**: la orden de prueba tenía mal las comillas, no es un fallo visto del ayudante. `/elevado` no se puede probar sin la tarea elevada. Falta pasarle el lint (da errores) antes de guardarlo. |
-| Tarea elevada | §4.5 | Sin hacer | |
+| Máquina virtual | §4.2 | **Creada** (2026-12-01) | 4 núcleos, 8 GB fijos, TPM virtual activado, disco de sistema y segundo disco `G:` («Juegos») ya formateado. Se crea con `New-PlaytestVm` de `scripts/playtest/vm/Playtest.ps1`. |
+| Instalación desatendida | §4.3 | **Funciona** (2026-12-01) | `scripts/playtest/vm/autounattend.xml`. Unos 12 minutos del arranque al escritorio, sin ninguna pregunta. La máquina queda sin activar. Ojo: para arrancar del DVD basta UNA pulsación; las de más caen sobre el instalador. |
+| Kit | §5.6 | **Hecho** (2026-12-01) | `New-PlaytestKit`: 84 MB, en `D:AfterplayPlaytestmkit.iso`. El testigo del ayudante está en `D:AfterplayPlaytest	estigo.txt`, fuera de git. |
+| Ayudante | §5.5 | **Funciona dentro de la máquina** (2026-12-01) | `scripts/playtest/helper/ayudante.mjs`. Catorce comprobaciones pasadas en el anfitrión (solo `127.0.0.1`) y, dentro, `/hola`, `/ejecuta`, `/lanza` y `/elevado`. Corre con integridad media (sin elevar). Se le habla con `Invoke-PlaytestHelper`. |
+| Tarea elevada | §4.5 | **Funciona** (2026-12-01) | Integridad alta comprobada. Con ella se formateó `G:`. |
 | Conductor | §5.7 | Sin hacer | |
 | Carpetas de juegos del banco | §5.3, §6.3 | Sin hacer | 23 patrones. |
 | Emulador falso | §5.4 | Sin hacer | |
 | Generador de P2 y P3 | §6.5, §6.6 | Sin hacer | La receta y los 18 invariantes están escritos. Toca código de la app: lo escribe un agente. |
 | Compilación de pruebas | §10 | **Hecha** (2026-11-30): `2.0.0-playtest.1`, commit `6ba59bf` | En `D:\AfterplayPlaytest\builds\2.0.0-playtest.1\`. Sin instalar ni ejecutar todavía. |
 | Tolerancia del seguimiento | §5.1 | Sin medir | Provisional: 5 s por extremo. Se mide en R0 con veinte lanzamientos. |
+| Canal C: ver y tocar desde Hyper-V | §4.4 | **Funciona** (2026-12-01) | `Get-PlaytestScreen` (captura a PNG) y `Send-PlaytestKey`. El ratón no está probado. |
+| Reinicio de Windows | §4.12 | **Probado** (2026-12-01) | Ordenado por el ayudante: la cuenta entra sola y el ayudante vuelve a contestar a los 31 s. |
 | Captura de la consola de la app | §5.8 | Sin probar | La app no escribe registro en fichero. |
 
 ## Resultados por capítulo
@@ -78,3 +80,13 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Lanzada la descarga de la imagen de Windows 11 en español desde microsoft.com: `Windows11_Client_x64_es-es_26300_9457.iso`, 9 057 716 224 bytes (8,4 GiB, más de los 6 GB que se le dijeron al dueño), a `D:\AfterplayPlaytest\vm\iso\`. SHA-256 que publica Microsoft para «Español 64-bit»: `9828703784880421E6602504DFD99064E4CB739CC9B20ABA22E3934372A14F9A`. **Resultado: descargada entera y comprobada.** El tamaño coincide y el SHA-256 calculado es idéntico al publicado.
 - Empezado el ayudante (estado en la tabla «Qué está montado»).
 - El dueño pide que se le cierre la sesión de Windows para que entre en vigor su pertenencia a Administradores de Hyper-V. Se programa el cierre (sin forzar: si una aplicación tiene algo sin guardar, Windows pregunta). **Con el cierre se acaba esta sesión de trabajo**; lo siguiente está en «Siguiente paso».
+
+### 2026-12-01 · La máquina existe
+
+- El dueño cierra sesión de Windows y vuelve: Hyper-V ya responde sin elevar.
+- Ayudante terminado y probado; kit montado; máquina creada; Windows instalado solo con el fichero de respuestas. Capturas del montaje en `D:AfterplayPlaytestsalidamontaje`.
+- Comprobado dentro: Windows 11 Pro, `es-ES`, zona de Madrid, cuenta `jugador` con inicio automático, las dos tareas programadas en marcha (ayudante con integridad media, tarea elevada con integridad alta).
+- Reinicio ordenado por el ayudante: vuelve solo en 31 s.
+- Punto de control `00-windows-limpio`.
+- El dueño da permiso para hacer cualquier cosa dentro de la máquina (DP-08).
+- **Sin hacer todavía:** carpetas de juegos del banco, emulador falso, conductor, generador de datos, instalar Afterplay. Ningún caso ejecutado.
