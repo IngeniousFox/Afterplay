@@ -3,7 +3,10 @@
 # No necesitan elevar: basta con pertenecer a «Administradores de Hyper-V».
 
 $script:PlaytestRoot = 'D:\AfterplayPlaytest'
-$script:PlaytestVm = 'afterplay-playtest'
+# Qué máquina maneja el banco. Hay dos de pruebas; la variable de entorno
+# PLAYTEST_VM elige la otra para todo lo que cargue este fichero en esa sesión
+# de PowerShell (los guiones de casos lo cargan ellos mismos).
+$script:PlaytestVm = if ($env:PLAYTEST_VM) { $env:PLAYTEST_VM } else { 'afterplay-playtest' }
 $script:PlaytestHere = $PSScriptRoot
 
 # --- El kit: una ISO pequeña con el fichero de respuestas y el banco -------------
