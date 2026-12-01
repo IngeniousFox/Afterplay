@@ -8,8 +8,8 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 | | |
 | --- | --- |
-| Ronda | **R0 · Montaje**, acabada salvo el conductor y el generador. Lista para empezar R1 |
-| Siguiente paso | El conductor (plan §5.7) y medir la tolerancia del seguimiento (§5.1). Después R1: casos de §10 sobre `20-app-instalada` y el primer mes sobre `30-con-claves`. |
+| Ronda | **R1 · El primer mes**, empezada. R0 acabada salvo el generador de datos |
+| Siguiente paso | Seguir R1 sobre el estado actual (un juego del catálogo real vinculado a Lantern Hollow y 8 sesiones de 29 s): casos de §12 y §16 uno a uno, apuntando cada resultado. Antes de casos formales de §10, volver a `20-app-instalada`. |
 | Bloquea el montaje | Nada. |
 | Máquina virtual | `afterplay-playtest`, en marcha, en `30-con-claves` |
 | Puntos de control | `00-windows-limpio`, `10-banco`, `20-app-instalada`, `30-con-claves` (2026-12-01 09:31) |
@@ -19,7 +19,7 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Persona cargada | — |
 | Gasto de API de Claude | 6,39 $ de 100 $ (todo anterior a esta prueba) |
 | Hallazgos abiertos | 1 (H-001, G4) |
-| Casos ejecutados | 0 de 2487 |
+| Casos ejecutados | 0 de 2487 formales; ver diario para lo visto de paso |
 
 ## Qué está montado
 
@@ -34,12 +34,12 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Kit | §5.6 | **Hecho** (2026-12-01) | `New-PlaytestKit`: 84 MB, en `D:AfterplayPlaytestmkit.iso`. El testigo del ayudante está en `D:AfterplayPlaytest	estigo.txt`, fuera de git. |
 | Ayudante | §5.5 | **Funciona dentro de la máquina** (2026-12-01) | `scripts/playtest/helper/ayudante.mjs`. Catorce comprobaciones pasadas en el anfitrión (solo `127.0.0.1`) y, dentro, `/hola`, `/ejecuta`, `/lanza` y `/elevado`. Corre con integridad media (sin elevar). Se le habla con `Invoke-PlaytestHelper`. |
 | Tarea elevada | §4.5 | **Funciona** (2026-12-01) | Integridad alta comprobada. Con ella se formateó `G:`. |
-| Conductor | §5.7 | Sin hacer | |
+| Conductor | §5.7 | **Funciona** (2026-12-01) | `scripts/playtest/helper/conductor.mjs`, con `playwright-core` dentro de la máquina. Se engancha a la app arrancada con `Start-PlaytestApp` y se le mandan pasos con `Invoke-PlaytestSteps`. La base se lee con `consulta.mjs` (una copia, nunca la viva). |
 | Carpetas de juegos del banco | §5.3, §6.3 | **Hechas** (2026-12-01) | `scripts/playtest/vm/monta-banco.ps1`: 45 ejecutables en `C:Juegos`, `G:Biblioteca` y `C:Emuladores`. Falta el patrón 14 (ruta de más de 260 caracteres): PowerShell no pudo crearla; hay que hacerlo con el prefijo de ruta larga. Comprobado: un juego con eñes y acentos arranca con su ruta completa en la línea de órdenes. |
 | Emulador falso | §5.4 | **Hecho** (2026-12-01) | `C:EmuladoresEmuFalsoEmuFalso.exe` y tres ROM vacías en `C:Roms`. Sin probar con la app. |
 | Generador de P2 y P3 | §6.5, §6.6 | Sin hacer | La receta y los 18 invariantes están escritos. Toca código de la app: lo escribe un agente. |
 | Compilación de pruebas | §10 | **Hecha** (2026-11-30): `2.0.0-playtest.1`, commit `6ba59bf` | En `D:\AfterplayPlaytest\builds\2.0.0-playtest.1\`. Sin instalar ni ejecutar todavía. |
-| Tolerancia del seguimiento | §5.1 | Sin medir | Provisional: 5 s por extremo. Se mide en R0 con veinte lanzamientos. |
+| Tolerancia del seguimiento | §5.1 | **Medida** (2026-12-01) | Ocho partidas de 30 s: las ocho detectadas. Inicio entre 1,1 y 4,9 s tarde; fin entre 0,1 y 3,8 s tarde; duración apuntada 29 s frente a 30,1 s reales. La tolerancia de 5 s por extremo y 10 s de duración vale. Datos en `salida6-12-01	olerancia`. |
 | Canal C: ver y tocar desde Hyper-V | §4.4 | **Funciona** (2026-12-01) | `Get-PlaytestScreen` (captura a PNG) y `Send-PlaytestKey`. El ratón no está probado. |
 | Reinicio de Windows | §4.12 | **Probado** (2026-12-01) | Ordenado por el ayudante: la cuenta entra sola y el ayudante vuelve a contestar a los 31 s. |
 | Captura de la consola de la app | §5.8 | **Funciona** (2026-12-01) | Lanzando el ejecutable instalado con `/lanza` y `stdoutFile`: salen las marcas `[startup]`, `[watcher]`, `[backup]` y los errores. |
@@ -106,3 +106,10 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - El dueño entra en la máquina y teclea sus claves: IGDB, SteamGridDB, el S3 desechable, Claude, Steam y RetroAchievements. Eso resuelve PA-02 y PA-05 con un sí.
 - Punto de control `30-con-claves`, con la app cerrada.
 - **A tener presente desde ahora:** con la clave de Claude puesta la app gasta sola al arrancar y al añadir juegos a la biblioteca (plan §2.2); con Steam y RetroAchievements, las capturas pueden enseñar la biblioteca y los logros reales del dueño y no salen de `D:AfterplayPlaytestsalida`.
+
+### 2026-12-01 · Conductor, primera alta y medida del seguimiento
+
+- Conductor y lector de la base montados dentro de la máquina.
+- Primera alta hecha como una persona, con el conductor: «Add game» › buscar en el catálogo real (25 resultados) › elegir con flecha e Intro › escribir la ruta de Lantern Hollow en «Executable path» › «Add to library». La app lleva a la página del juego, estado «Unplayed». En la base, `game_installs.executablePath` tiene la ruta. Sin errores de consola. (Dispara las curiosidades con Claude: gasto pequeño sin contabilizar todavía.)
+- Medida del seguimiento: 8 de 8 partidas detectadas, `startedBy=watcher`, `closedBy=owner`, todas dentro de tolerancia (tabla de arriba). Es, en la práctica, SEG-01 pasado ocho veces; se apuntará como caso al ejecutar §16 en orden.
+- Roces vistos de paso, pendientes de ficha: los textos de ejemplo del alta nombran juegos reales (la caja de búsqueda y la casilla de juego sin final); «Purchased on» viene con la fecha de hoy; la navegación no enseña Talk (apagado de serie).
