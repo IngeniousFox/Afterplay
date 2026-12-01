@@ -617,3 +617,15 @@ describe('reorderUpNext', () => {
     assert.deepEqual([pinnedAtOf(beta), pinnedAtOf(alpha)], [T1.getTime(), T2.getTime()]);
   });
 });
+
+describe('promotePlannedGame: horas y gasto nunca negativos (ALT-21)', () => {
+  it('rechaza un gasto negativo y el juego sigue en el Plan', () => {
+    const { id: gameId } = createPlannedGame(fx.ctx, planInput(), enrichment());
+    assert.throws(
+      () => promotePlannedGame(fx.ctx, promoteInput(gameId, { moneySpent: -5 }), EUR),
+      (error) => isGameWriteError(error, 'invalid_input'),
+    );
+    assert.equal(readGameRow(fx.ctx, gameId)?.planned, true);
+    assert.equal(count(fx.local, 'spend_events'), 0);
+  });
+});

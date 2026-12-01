@@ -1,6 +1,7 @@
-import { BrowserWindow, dialog } from 'electron';
+import { BrowserWindow, dialog, shell } from 'electron';
 import { handle } from './contractHandlers';
 import { getDirectorySize } from '../lib/directorySize';
+import { checkExecutablePath } from '../lib/executableShortcut';
 
 // Los tres handlers de abajo abren un diálogo nativo de "elegir archivo/
 // carpeta" con el mismo patrón (resolver la ventana dueña del evento,
@@ -58,4 +59,13 @@ export const registerDialogHandlers = (): void => {
   // (.ps2, .mcd, .mcr, .srm, .sav…) y una lista cerrada solo serviría para
   // dejar fuera el emulador que no se me haya ocurrido.
   handle('dialog:pickFile', (event) => showPicker(event, { properties: ['openFile'] }));
+
+  // Campo de ejecutable (Add/Edit game, emuladores), escrito o elegido: un
+  // acceso directo de Windows se cambia por su destino o no se acepta (ALT-24).
+  handle('dialog:checkExecutable', (_event, path: string) =>
+    checkExecutablePath(path, {
+      platform: process.platform,
+      readShortcutLink: (link) => shell.readShortcutLink(link),
+    }),
+  );
 };

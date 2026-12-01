@@ -26,7 +26,7 @@ export const HoursPlayedField = (props: React.ComponentProps<'input'>): React.JS
         {...props}
         min={0}
         placeholder="e.g. 42"
-        className="w-full py-2 pr-7 pl-8.5 text-[15px] font-extrabold text-phosphor placeholder:font-medium placeholder:text-dust/60"
+        className="w-full py-2 pr-7 pl-8.5 text-[15px] font-extrabold text-phosphor placeholder:font-medium placeholder:text-dust/60 aria-invalid:border-destructive"
       />
       <span
         aria-hidden

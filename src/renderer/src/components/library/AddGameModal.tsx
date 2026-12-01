@@ -10,7 +10,7 @@ import {
   Rocket,
   ToggleLeft,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import type {
   GameDetail,
@@ -28,6 +28,7 @@ import {
   usePlannedGames,
   usePromotePlannedGame,
 } from '../../hooks/games';
+import { useExecutablePathCheck } from '../../hooks/executableCheck';
 import { useCatalogSearch } from '../../hooks/igdb';
 import { useCreateIteration } from '../../hooks/iterations';
 import { useAssignSession } from '../../hooks/sessions';
@@ -46,6 +47,7 @@ import { ModalShell } from '../ui/modal-shell';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
 import { confirmFlash } from '../fx/sparks';
+import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
 import { AddGameImagesField } from './add-game/AddGameImagesField';
 import { CheckboxRow } from './add-game/CheckboxRow';
@@ -55,10 +57,13 @@ import { DestinationPicker } from './add-game/DestinationPicker';
 import { DateWithPrecisionPicker } from './add-game/DateWithPrecisionPicker';
 import { Dropdown } from './add-game/Dropdown';
 import { ExecutablePathField } from './add-game/ExecutablePathField';
+import { FieldProblem } from './add-game/FieldProblem';
+import { moneyProblem, steamGridDbIdText, steamGridDbIdValue } from './add-game/fieldChecks';
 import { FolderScanStep } from './add-game/FolderScanStep';
 import { FormSection } from './add-game/FormSection';
 import { GameNotesPanel } from './add-game/GameNotesPanel';
 import {
+  addFormNumbersInvalid,
   addManualPlaythrough,
   buildGameDetails,
   createSaveGuard,
@@ -279,7 +284,7 @@ const AddGameModalBody = ({
           gameNotes: promoteGame.notes ?? '',
           coverUrl: promoteGame.coverUrl,
           heroUrl: promoteGame.heroUrl,
-          steamGridDbId: promoteGame.steamGridDbId,
+          steamGridDbId: steamGridDbIdText(promoteGame.steamGridDbId),
           moneySpentDate: todayValue(),
         }
       : {
@@ -323,6 +328,9 @@ const AddGameModalBody = ({
       extraPlaythroughs,
     });
   const origin = useWatch({ control, name: 'origin' });
+  const moneySpent = useWatch({ control, name: 'moneySpent' });
+  const hoursPlayed = useWatch({ control, name: 'hoursPlayed' });
+  const executablePath = useWatch({ control, name: 'executablePath' });
   // Leído aquí (no solo dentro de AddGameImagesField) porque el CoverPicker
   // se pinta como hermano del FormProvider, no dentro de él.
   const steamGridDbId = useWatch({ control, name: 'steamGridDbId' });
@@ -330,6 +338,28 @@ const AddGameModalBody = ({
   // auto-rellena con la primera candidata de IGDB, así que en cuanto llega
   // el detalle la ficha "se enciende" sola.
   const heroUrl = useWatch({ control, name: 'heroUrl' });
+  // ALT-20, ALT-21, ALT-31: un número que no vale se dice junto a su campo y
+  // el alta no se guarda (antes el navegador lo marcaba y se guardaba igual).
+  const moneySpentProblem = moneyProblem(moneySpent);
+  const moneySpentProblemId = useId();
+  const numbersInvalid = addFormNumbersInvalid(
+    {
+      playedBefore,
+      endless,
+      origin,
+      moneySpent,
+      hoursPlayed,
+      extraPlaythroughs,
+      steamGridDbId,
+    },
+    isPlan,
+  );
+  // ALT-24: un acceso directo en el ejecutable se cambia por su destino o se
+  // dice por qué no vale (ExecutablePathField); mientras tanto, no se guarda.
+  // Solo cuenta donde el campo se ve y viaja (no en el Plan, no emulado).
+  const executableBlocks = useExecutablePathCheck(
+    isPlan || isEmulated ? '' : executablePath,
+  ).blocks;
 
   // Sin claves no se pregunta nada: el aviso de arriba ya dice por qué (y el
   // texto que trae de Ctrl K no tiene que salir a la red para nada).
@@ -538,7 +568,9 @@ const AddGameModalBody = ({
 
   // Devuelve true si el guardado salió bien y cerró el diálogo (createSaveGuard).
   const save = async (): Promise<boolean> => {
-    if (!selected) return false;
+    // Lo mismo que apaga el botón: un clic que llegue antes del repintado no
+    // guarda un número que no vale ni un acceso directo.
+    if (!selected || numbersInvalid || executableBlocks) return false;
     const values = getValues();
     setFormError(null);
 
@@ -547,7 +579,7 @@ const AddGameModalBody = ({
       // esto revienta, activeMutation.isError ya lo refleja tal cual, y
       // reintentar no puede duplicar nada porque no llegó a crearse nada.
       try {
-        const planned = await savePlannedGame(selected, values, createPlanned);
+        const planned = await savePlannedGame(selected, values, createPlanned, { notesOpen });
         confirmAdded();
         resetAll();
         onOpenChange(false);
@@ -576,7 +608,7 @@ const AddGameModalBody = ({
       return false;
     }
 
-    const details = buildGameDetails(values);
+    const details = buildGameDetails(values, { notesOpen });
 
     // Playthroughs de más allá del primero — solo tienen sentido si se
     // marcó "jugado antes" y el juego no es endless (mismo hueco que
@@ -682,6 +714,11 @@ const AddGameModalBody = ({
       color={isPlan ? BLUE : GREEN}
       widthClass="w-160"
       maxHClass="max-h-[80vh]"
+      // ALT-27: guardar son varios pasos (el juego, la sesión que se le
+      // asigna, los playthroughs de más) y no se pueden parar a medias; cerrar
+      // a mitad dejaba creer que no se había añadido nada. Mientras dice
+      // «Adding…», ni la X ni Cancel (handleClose tampoco cierra con Esc).
+      closeDisabled={isSaving}
       headerExtra={
         <div className="mt-0.5 text-[12.5px] text-muted-foreground">
           {isPromote
@@ -711,6 +748,7 @@ const AddGameModalBody = ({
           <button
             type="button"
             onClick={handleClose}
+            disabled={isSaving}
             className={cn(secondaryButtonClass, pressClass)}
           >
             Cancel
@@ -721,7 +759,16 @@ const AddGameModalBody = ({
             ref={addButtonRef}
             burst="phosphor"
             onClick={handleSave}
-            disabled={!selected || isSaving || steamAppIdBlocks || datesOutOfOrder || noteLost}
+            disabled={
+              !selected ||
+              isSaving ||
+              steamAppIdBlocks ||
+              datesOutOfOrder ||
+              noteLost ||
+              numbersInvalid ||
+              executableBlocks
+            }
+            aria-busy={isSaving || undefined}
             // Sin juego elegido el botón se queda gris (no un ámbar apagado):
             // todavía no hay nada que añadir.
             className={
@@ -835,7 +882,7 @@ const AddGameModalBody = ({
             igdbId={selectedIgdbId(selected)}
             title={selected.title}
             releaseYear={selected.releaseYear}
-            steamGridDbId={steamGridDbId}
+            steamGridDbId={steamGridDbIdValue(steamGridDbId)}
             onSelect={(url) => {
               setValue(pickerTarget === 'cover' ? 'coverUrl' : 'heroUrl', url);
               setStepDirection(-1);
@@ -983,6 +1030,10 @@ const AddGameModalBody = ({
                               {...field}
                               label="Money spent (€)"
                               hint="· saved as a purchase"
+                              aria-invalid={moneySpentProblem !== null || undefined}
+                              aria-describedby={
+                                moneySpentProblem !== null ? moneySpentProblemId : undefined
+                              }
                             />
                           )}
                         />
@@ -1005,6 +1056,11 @@ const AddGameModalBody = ({
                           )}
                         />
                       </div>
+                    )}
+                    {/* Debajo de la fila, no dentro: la fila se alinea por
+                        abajo y el aviso subiría el campo respecto a la fecha. */}
+                    {origin === 'Purchased' && (
+                      <FieldProblem id={moneySpentProblemId} problem={moneySpentProblem} />
                     )}
                   </FormSection>
 
@@ -1176,7 +1232,7 @@ const AddGameModalBody = ({
               {(formError ?? saveError) && (
                 <div className="rounded-sm border border-destructive/40 bg-destructive/10 px-3.25 py-2.5 text-[12.5px] text-destructive">
                   Couldn&apos;t {isPromote ? 'move' : 'add'} the game —{' '}
-                  {formError ?? saveError?.message}
+                  {formError ?? saveErrorMessage(saveError)}
                 </div>
               )}
             </div>

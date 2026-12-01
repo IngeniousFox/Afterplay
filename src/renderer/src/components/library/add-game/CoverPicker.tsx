@@ -64,6 +64,14 @@ export const CoverPicker = ({
         : (sgdb.data?.heroes.map((candidate) => candidate.url) ?? []);
     return Array.from(new Set([...fromIgdb, ...fromSgdb]));
   }, [target, detail.data, sgdb.data]);
+  // De dónde sale cada candidata, para su nombre: las de IGDB van primero y una
+  // que esté en los dos catálogos cuenta como de IGDB.
+  const fromSteamGridDb = useMemo(() => {
+    const fromIgdb = new Set(
+      target === 'cover' ? (detail.data?.covers ?? []) : (detail.data?.heroes ?? []),
+    );
+    return new Set(candidates.filter((url) => !fromIgdb.has(url)));
+  }, [target, detail.data, candidates]);
 
   const cacheType = CACHE_TYPE[target];
   const isInitialLoading = detail.isLoading;
@@ -105,6 +113,11 @@ export const CoverPicker = ({
             <button
               key={url}
               type="button"
+              // Sin texto dentro (solo la imagen), el botón no tenía nombre: un
+              // lector de pantalla oía «button» cincuenta veces (ALT-30).
+              aria-label={`Use ${TARGET_LABEL[target]} ${index + 1} of ${candidates.length}${
+                fromSteamGridDb.has(url) ? ', from SteamGridDB' : ''
+              }`}
               onClick={() => onSelect(url)}
               // Stagger acotado (máx. una fila y pico) — con 20 candidatas de
               // SteamGridDB, un delay por índice libre dejaría la última

@@ -245,6 +245,16 @@ export type PromotePlannedGameInput<Id extends EntityIdLike = EntityId> = Omit<
 // tamaño ya viene calculado desde el main, no hace falta un segundo viaje.
 export type DirectoryPickResult = { path: string; sizeBytes: number };
 
+// Lo que el main dice de una ruta de ejecutable escrita o elegida
+// (main/lib/executableShortcut.ts, ALT-24). 'shortcut': era un acceso directo
+// de Windows a un .exe y vale su destino; los otros dos 'shortcut-…' no se
+// aceptan. Fuera de Windows, siempre 'ok'.
+export type ExecutableCheck =
+  | { kind: 'ok' }
+  | { kind: 'shortcut'; target: string }
+  | { kind: 'shortcut-unreadable' }
+  | { kind: 'shortcut-not-executable'; target: string };
+
 // Botón Play — lanzar el .exe de este PC (games:launchExecutable, por gameId). 'missing'
 // cuando la ruta guardada ya no existe (se movió/desinstaló el juego desde
 // que se guardó); 'error' para cualquier otro fallo al abrirlo (shell.openPath

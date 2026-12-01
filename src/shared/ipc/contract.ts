@@ -54,6 +54,7 @@ import type {
   CuriosityActivityEvent,
   CuriositySummary,
   DirectoryPickResult,
+  ExecutableCheck,
   Emulator,
   ExternalDataStatus,
   ExternalRefreshEvent,
@@ -195,6 +196,7 @@ export const contract = {
   'dialog:pickDirectory': invoke(none, type<DirectoryPickResult | null>()),
   'dialog:pickFolder': invoke(none, type<string | null>()),
   'dialog:pickFile': invoke(none, type<string | null>()),
+  'dialog:checkExecutable': invoke(z.tuple([text]), type<ExecutableCheck>()),
 
   // ── devices / sync ───────────────────────────────────────────────────────
   'devices:getAll': invoke(none, type<DeviceInfo[]>()),

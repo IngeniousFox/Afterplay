@@ -12,6 +12,7 @@ import {
 } from '../common';
 import { GameWriteError } from './errors';
 import {
+  assertInitialAmounts,
   assertInitialStatus,
   initialPlaythroughValues,
   writeInitialPapers,
@@ -56,6 +57,7 @@ export function promotePlannedGame(
   options: PromotePlannedGameOptions = {},
 ): GameRow<string> {
   assertInitialStatus(input.initialStatus);
+  assertInitialAmounts(input);
   const { gameId } = input;
   ctx.store.transaction(() => {
     const game = ctx.db

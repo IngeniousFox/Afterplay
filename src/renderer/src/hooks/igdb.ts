@@ -52,6 +52,9 @@ export const useSteamSearch = (query: string): UseQueryResult<SteamSearchResult[
     enabled: trimmed.length > 0,
     // La tienda no cambia de una tecla a otra: sin refetch al reenfocar.
     staleTime: 5 * 60 * 1000,
+    // Si la tienda no contesta, un reintento y se dice (SteamFallback): con
+    // los tres de serie, «asking Steam…» se quedaba siete segundos.
+    retry: 1,
   });
 };
 

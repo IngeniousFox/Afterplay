@@ -87,6 +87,23 @@ export const finishedBeforeStarted = (
 export const today = (): Date => new Date();
 export const currentYear = (): number => new Date().getFullYear();
 
+// OJO con el React Compiler (electron.vite.config.ts): una llamada sin
+// argumentos que cambien, como `today()` en el cuerpo de un componente, la
+// guarda en su caché la PRIMERA vez que se pinta y la reutiliza en cada pintado
+// siguiente. «Calcular en cada render» no basta: el calendario de un diálogo
+// abierto al cruzar la medianoche seguía con el día de antes y el de hoy salía
+// deshabilitado (ALT-25). El «hoy» de los selectores se lee al ABRIR el
+// selector, en el manejador del evento (DateWithPrecisionPicker), y baja como
+// dato a las rejillas.
+
+// El primer año que se puede elegir en los tres selectores (día, mes y año) y
+// en el desplegable de año (ALT-28: el de mes y el de año bajaban sin límite).
+// 1970: el que ya tenían el calendario de días y el desplegable, y el origen
+// del tiempo Unix con el que la base guarda estas fechas (milisegundos desde
+// 1970 en eventos de estado y gastos). Lo que se registra aquí es cuándo se
+// jugó o se compró un juego: nada de eso es anterior.
+export const EARLIEST_YEAR = 1970;
+
 // El valor de picker (fecha+precisión) de una fecha con precisión real de la
 // DB ('datetime' incluido) — 'datetime' (eventos creados en vivo, con hora)
 // cae a 'day' porque el picker no maneja horas. Compartido por los sitios

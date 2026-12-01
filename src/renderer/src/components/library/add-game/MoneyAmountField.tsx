@@ -37,7 +37,7 @@ export const MoneyAmountField = ({
         min={0}
         step="0.01"
         placeholder="0.00"
-        className="w-full py-2 pr-3 pl-7.5 text-[15px] font-extrabold text-phosphor placeholder:font-medium placeholder:text-dust/60"
+        className="w-full py-2 pr-3 pl-7.5 text-[15px] font-extrabold text-phosphor placeholder:font-medium placeholder:text-dust/60 aria-invalid:border-destructive"
       />
     </div>
   </div>

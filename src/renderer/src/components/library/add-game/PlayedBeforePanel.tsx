@@ -45,7 +45,11 @@ export const PlayedBeforePanel = (): React.JSX.Element => {
         hoursPlayed={hoursPlayed}
         onHoursPlayedChange={(event) => setValue('hoursPlayed', event.target.value)}
         status={pastStatus}
-        onStatusChange={(value) => setValue('pastStatus', value)}
+        onStatusChange={(value) => {
+          setValue('pastStatus', value);
+          // Sigues jugándolo: no hay fecha de fin que anotar.
+          if (value === 'playing') setValue('finished', null);
+        }}
         statusOptions={statusOptions}
         statusOpenDirection="up"
       />

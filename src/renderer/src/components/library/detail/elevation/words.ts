@@ -3,6 +3,8 @@
 // 15 October», fechas según su precisión, y el día de juego que empieza a las
 // 06:00 (una noche que cruza la medianoche sigue siendo la misma tarde).
 
+import { shortMonthName } from '../../../../lib/format';
+
 export type Precision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
 
 const HOUR_MS = 3_600_000;
@@ -46,11 +48,13 @@ export const shortDay = (at: number, now: number): string => {
   return `${weekday} ${date.getDate()} ${month}${yearTail(at, now)}`;
 };
 
-/** «11 Nov» (con el año si no es este). */
+/**
+ * «11 Nov» (con el año si no es este: «17 Apr 2024», formatDayMonthYear, la
+ * misma forma que enseña el selector de fechas del alta).
+ */
 export const dayMonthShort = (at: number, now: number): string => {
   const date = new Date(at);
-  const month = date.toLocaleDateString('en-GB', { month: 'short' }).replace('Sept', 'Sep');
-  return `${date.getDate()} ${month}${yearTail(at, now)}`;
+  return `${date.getDate()} ${shortMonthName(date)}${yearTail(at, now)}`;
 };
 
 /** «28 January 2027». */

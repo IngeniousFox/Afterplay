@@ -1,7 +1,10 @@
+import { useId } from 'react';
 import { STATUS_META } from '../../../lib/gameStatus';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { DateWithPrecisionPicker } from './DateWithPrecisionPicker';
 import { Dropdown } from './Dropdown';
+import { FieldProblem } from './FieldProblem';
+import { hoursProblem } from './fieldChecks';
 import { HoursPlayedField } from './HoursPlayedField';
 import { finishedBeforeStarted, parseIsoDate } from './precisionDate';
 import type { PrecisionDateValue } from './precisionDate';
@@ -15,6 +18,8 @@ type PlaythroughDatesHoursStatusProps = {
   hoursPlayed: string;
   onHoursPlayedChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   status: PastStatusKey;
+  // Con «Playing», quien lo recibe borra también la fecha de fin, en el mismo
+  // cambio (ver arriba).
   onStatusChange: (value: PastStatusKey) => void;
   statusOptions: PastStatusKey[];
   statusOpenDirection?: 'up' | 'down';
@@ -28,10 +33,11 @@ type PlaythroughDatesHoursStatusProps = {
 // (el primer playthrough de Add Game) y ManualPlaythroughsField (sus
 // playthroughs extra) — mismo layout, mismos componentes, misma regla de
 // "sigues jugándolo -> sin fecha de fin que anotar". Elegir "Playing" limpia
-// `finished` SIEMPRE aquí (antes solo lo hacía PlayedBeforePanel; el guardado
-// ya descartaba un `finished` viejo con isOngoing, pero dejaba un valor
-// fantasma en el form si volvías a cambiar de estado — se unifica al fundir
-// los dos sitios en uno).
+// `finished`, pero eso lo hace QUIEN guarda el estado, en el mismo cambio
+// (withStatusChoice en handleSave.ts): antes este bloque llamaba a
+// onStatusChange y luego a onFinishedChange(null), y en una tarjeta de
+// playthrough extra los dos partían de la misma copia vieja de la tarjeta —
+// el segundo pisaba al primero y «Playing» volvía al estado de antes.
 // EditGameModal (IterationSection) NO usa este bloque: su modo "+ Add
 // manual" enseña Finished siempre sin ocultarlo por estado y pinta el
 // dropdown de estado con su propio renderOption — comportamiento propio,
@@ -56,6 +62,10 @@ export const PlaythroughDatesHoursStatus = ({
   // Un fin antes del inicio se dice aquí mismo, junto a las fechas, y el alta
   // no se guarda hasta corregirlo (ALT-15; el bloqueo lo pone AddGameModal).
   const datesOutOfOrder = showDates && !isOngoing && finishedBeforeStarted(started, finished);
+  // Unas horas que no son una cifra se dicen aquí, y el alta no se guarda
+  // (ALT-21; el bloqueo lo pone AddGameModal).
+  const hoursError = hoursProblem(hoursPlayed);
+  const hoursErrorId = useId();
 
   return (
     <>
@@ -79,16 +89,18 @@ export const PlaythroughDatesHoursStatus = ({
       )}
 
       <div className="flex items-end gap-2.5">
-        <HoursPlayedField value={hoursPlayed} onChange={onHoursPlayedChange} />
+        <HoursPlayedField
+          value={hoursPlayed}
+          onChange={onHoursPlayedChange}
+          aria-invalid={hoursError !== null || undefined}
+          aria-describedby={hoursError !== null ? hoursErrorId : undefined}
+        />
         <div className="flex-1">
           <div className={fieldLabelClass}>Status</div>
           <Dropdown<PastStatusKey>
             value={status}
             options={statusOptions}
-            onChange={(option) => {
-              onStatusChange(option);
-              if (option === 'playing') onFinishedChange(null);
-            }}
+            onChange={onStatusChange}
             openDirection={statusOpenDirection}
             renderOption={(option) => {
               const meta = STATUS_META[option];
@@ -102,6 +114,7 @@ export const PlaythroughDatesHoursStatus = ({
           />
         </div>
       </div>
+      <FieldProblem id={hoursErrorId} problem={hoursError} />
     </>
   );
 };

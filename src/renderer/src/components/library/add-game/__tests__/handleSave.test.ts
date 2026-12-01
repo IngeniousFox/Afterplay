@@ -41,13 +41,13 @@ describe('selectionDerivedValues (ALT-11)', () => {
       installSizeBytes: 9_216,
       coverUrl: 'cover-a',
       heroUrl: 'hero-a',
-      steamGridDbId: 42,
+      steamGridDbId: '42',
       steamAppIdOverride: '123',
       note: 'kept',
       platform: 'GOG',
     });
     const afterChange = { ...fromGameA, ...selectionDerivedValues() };
-    const details = buildGameDetails(afterChange);
+    const details = buildGameDetails(afterChange, { notesOpen: false });
     assert.equal(details.executablePath, null);
     assert.equal(details.installDirectory, null);
     assert.equal(details.installSizeBytes, null);

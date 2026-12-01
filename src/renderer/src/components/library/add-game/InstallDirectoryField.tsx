@@ -59,6 +59,14 @@ export const InstallDirectoryField = ({
           render={({ field }) => (
             <input
               {...field}
+              // El tamaño es el de la carpeta que se ELIGIÓ con Browse (o que
+              // trajo el escaneo). Escribir otra ruta lo deja sin dueño, así que
+              // se vacía (ALT-26): antes se guardaba el tamaño de la primera
+              // carpeta con la ruta de la segunda. Browse lo vuelve a medir.
+              onChange={(event) => {
+                field.onChange(event);
+                if (sizeBytes !== null) setValue('installSizeBytes', null);
+              }}
               placeholder="C:\Games\…"
               aria-label="Install folder"
               className={`${textInputClass} min-w-0 flex-1 font-mono text-[12.5px]`}

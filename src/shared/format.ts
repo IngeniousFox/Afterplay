@@ -79,6 +79,23 @@ export const formatDateOnly = (date: Date, precision: DatePrecision | 'unknown')
   return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
+// «Apr», «Sep»: el mes corto de la página de un juego. en-GB escribe «Sept»
+// para septiembre; la app dice «Sep», como los otros once.
+export const shortMonthName = (date: Date): string =>
+  date.toLocaleDateString('en-GB', { month: 'short' }).replace('Sept', 'Sep');
+
+// «17 Apr 2024»: una fecha completa como la dice la página de un juego (su
+// estado, «on 17 Apr 2024»; el historial).
+export const formatDayMonthYear = (date: Date): string =>
+  `${date.getDate()} ${shortMonthName(date)} ${date.getFullYear()}`;
+
+// Lo que enseña el selector de fechas de Add game y Edit game: la fecha que
+// luego dice la página del juego, con la misma forma (ALT-29: el selector decía
+// «April 17, 2024» y la página «17 Apr 2024»). Mes y año, como en la página:
+// «April 2024», «2024».
+export const formatPickedDate = (date: Date, precision: DatePrecision): string =>
+  precision === 'day' ? formatDayMonthYear(date) : formatDateOnly(date, precision);
+
 // Fechas de eventos/sesiones (Date real, no el isoDate del picker) según su
 // datePrecision — 'en-US' fijo, mismo motivo que formatDateOnly: el resto de
 // la UI está en inglés sin i18n. timeFormat es obligatorio (no opcional con

@@ -5,8 +5,10 @@ import { Dropdown } from '../add-game/Dropdown';
 import { HoursPlayedField } from '../add-game/HoursPlayedField';
 import { fieldLabelClass } from '../add-game/styles';
 import { BLUE } from '../../../lib/colors';
+import { HoursPlayedProblem } from './HoursPlayedProblem';
 import { StatusCorrectsNote } from './StatusCorrectsNote';
-import { editStatusOptions } from './types';
+import { hoursProblem } from '../add-game/fieldChecks';
+import { editStatusOptions, HOURS_PROBLEM_ID } from './types';
 import type { EditGameFormValues, EditStatusKey } from './types';
 
 // Contrapartida de IterationSection para juegos ENDLESS: sin playthroughs
@@ -36,7 +38,13 @@ export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX
         <Controller
           control={control}
           name="hoursPlayed"
-          render={({ field }) => <HoursPlayedField {...field} />}
+          render={({ field }) => (
+            <HoursPlayedField
+              {...field}
+              aria-invalid={hoursProblem(field.value) !== null || undefined}
+              aria-describedby={hoursProblem(field.value) !== null ? HOURS_PROBLEM_ID : undefined}
+            />
+          )}
         />
         <div className="flex-1">
           <div className={fieldLabelClass}>Status</div>
@@ -62,6 +70,7 @@ export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX
           />
         </div>
       </div>
+      <HoursPlayedProblem />
       <StatusCorrectsNote />
     </div>
   );

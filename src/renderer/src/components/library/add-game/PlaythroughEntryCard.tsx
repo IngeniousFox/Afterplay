@@ -1,6 +1,7 @@
 import { Trash2 } from 'lucide-react';
 import { NORMAL_STATUS_OPTIONS } from '../../../lib/gameStatus';
 import { expandClass } from '../../../lib/styles';
+import { withStatusChoice } from './handleSave';
 import { PlaythroughDatesHoursStatus } from './PlaythroughDatesHoursStatus';
 import { PlaythroughLabel } from './PlaythroughLabel';
 import { PlaythroughPlatformFormatOrigin } from './PlaythroughPlatformFormatOrigin';
@@ -63,7 +64,7 @@ export const PlaythroughEntryCard = ({
       hoursPlayed={entry.hoursPlayed}
       onHoursPlayedChange={(event) => onChange({ ...entry, hoursPlayed: event.target.value })}
       status={entry.pastStatus}
-      onStatusChange={(value) => onChange({ ...entry, pastStatus: value })}
+      onStatusChange={(value) => onChange(withStatusChoice(entry, value))}
       statusOptions={NORMAL_STATUS_OPTIONS}
     />
 

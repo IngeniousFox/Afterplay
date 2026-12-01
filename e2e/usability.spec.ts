@@ -11,7 +11,9 @@ import {
 } from './fixtures';
 import {
   answerCatalog,
+  answerCatalogImages,
   answerPaletteCatalog,
+  answerPickDirectory,
   answerRadar,
   answerScan,
   CATALOG_TITLE,
@@ -19,11 +21,13 @@ import {
   giveSaga,
   libraryAsked,
   planAsked,
+  planInputs,
   RADAR_TITLE,
   SAGA_NEXT_TITLE,
   SCANNED_EXE,
   SCANNED_FOLDER,
   SCANNED_MATCH_TITLE,
+  steamStoreDown,
   stubLibraryCreation,
   stubPlanCreation,
   USABILITY_SEED as SEED,
@@ -569,11 +573,19 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       // Longer than the catalog's wait: still nothing asked.
       await window.waitForTimeout(800);
       expect(await catalogCalls(app)).toEqual([]);
-      // Add game says the same.
+      // Add game says the same. Asked of ITS dialog, not of any dialog: the
+      // palette says that sentence too, and Add game is still loading while the
+      // palette goes. Asking any dialog passed on the closing palette, so the
+      // Escape reached nothing, «no dialog» held for the instant before Add game
+      // arrived, and Ctrl K then found Add game open and did nothing.
       await palette.getByRole('button', { name: 'Add game' }).click();
-      await expect(window.getByRole('dialog')).toContainText('Game search needs your IGDB keys.');
+      await expect(palette).toHaveCount(0);
+      const addGame = window
+        .getByRole('dialog')
+        .filter({ has: window.getByRole('radiogroup', { name: 'Where does it go?' }) });
+      await expect(addGame).toContainText('Game search needs your IGDB keys.');
       await window.keyboard.press('Escape');
-      await expect(window.getByRole('dialog')).toHaveCount(0);
+      await expect(addGame).toHaveCount(0);
 
       palette = await openPalette(window);
       await palette.getByRole('combobox').fill('quillmoor');
@@ -795,6 +807,277 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
         .getByRole('radio', { name: /^I want to play it/ })
         .click();
       await expect(dialog.getByRole('button', { name: 'Add to Plan' })).toBeEnabled();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
+// Las dos carpetas de ALT-26: la elegida con Browse (con su tamaño) y otra escrita a mano.
+const PICKED_FOLDER = 'C:\\Usability Games\\Picked';
+const TYPED_FOLDER = 'C:\\Usability Games\\Typed';
+
+// LO QUE BLINDA (F, la segunda tanda del capítulo 12): un número que no vale
+// se dice junto a su campo, en inglés, y no se guarda nada (ALT-20, ALT-21,
+// ALT-31); lo que se oculta no viaja (ALT-22); un día nuevo cruzado con el
+// diálogo abierto se puede elegir (ALT-25); el tamaño de una carpeta escrita a
+// mano no es el de la elegida (ALT-26); Cancel y la X se apagan mientras guarda
+// (ALT-27); las candidatas de imagen tienen nombre (ALT-30); Steam caído no es
+// «Nothing found» (ALT-23); un acceso directo se cambia por su .exe (ALT-24);
+// un playthrough extra en «Playing» se queda en «Playing».
+test.describe('F. Add game says what is wrong, and saves only what it shows', () => {
+  test('numbers that are not plain amounts are said in English and nothing is saved', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    const pageErrors: string[] = [];
+    window.on('pageerror', (error) => pageErrors.push(String(error)));
+    try {
+      await answerCatalog(app);
+      await stubLibraryCreation(app, 'Usability Lantern');
+      await stubPlanCreation(app, 'Usability Orchard');
+      const dialog = await pickCatalogGame(window);
+      const add = dialog.getByRole('button', { name: 'Add to library' });
+
+      // ALT-21 and ALT-31: the spend.
+      const money = dialog.getByRole('spinbutton', { name: 'Money spent (€)' });
+      await money.fill('-5');
+      await expect(dialog.getByText('The amount can’t be negative.')).toBeVisible();
+      await expect(money).toHaveAttribute('aria-invalid', 'true');
+      await expect(add).toBeDisabled();
+      await money.fill('1e3');
+      await expect(
+        dialog.getByText('Enter the amount as a plain number, like 19.99.'),
+      ).toBeVisible();
+      await expect(add).toBeDisabled();
+      await money.fill('19.99');
+      await expect(add).toBeEnabled();
+
+      // ALT-21: the hours played before.
+      await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
+      const hours = dialog.getByRole('spinbutton', { name: 'Hours played outside the app' });
+      await hours.fill('-10');
+      await expect(dialog.getByText('Hours can’t be negative.')).toBeVisible();
+      await expect(add).toBeDisabled();
+      await hours.fill('12.5');
+      await expect(add).toBeEnabled();
+
+      // ALT-20: the SteamGridDB id, also on the Plan.
+      await dialog.getByRole('button', { name: 'SteamGridDB ID' }).click();
+      const sgdb = dialog.getByRole('textbox', { name: 'SteamGridDB game ID' });
+      const sgdbProblem = dialog.getByText('Enter the ID as a whole number above 0, like 5219.');
+      await sgdb.fill('2.5');
+      await expect(sgdbProblem).toBeVisible();
+      await expect(add).toBeDisabled();
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      const addToPlan = dialog.getByRole('button', { name: 'Add to Plan' });
+      await expect(addToPlan).toBeDisabled();
+      await sgdb.fill('-3');
+      await expect(sgdbProblem).toBeVisible();
+      await expect(addToPlan).toBeDisabled();
+      // Folded, the warning stays in sight.
+      await dialog.getByRole('button', { name: /^SteamGridDB ID/ }).click();
+      await expect(sgdbProblem).toBeVisible();
+      await addToPlan.click({ force: true });
+      expect(await planAsked(app)).toEqual([]);
+
+      // Fixed, it goes as a number, with the rest as written.
+      await destination(window)
+        .getByRole('radio', { name: /^I have it/ })
+        .click();
+      await dialog.getByRole('button', { name: /^SteamGridDB ID/ }).click();
+      await sgdb.fill('5219');
+      await add.click();
+      await expect(dialog).toHaveCount(0);
+      const asked = await libraryAsked(app);
+      expect(asked).toHaveLength(1);
+      expect(asked[0].steamGridDbId).toBe(5219);
+      expect(asked[0].moneySpent).toBe(19.99);
+      expect(asked[0].hoursPlayed).toBe(12.5);
+      // No raw IPC error and no uncaught exception on the way.
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('notes hidden by unticking «Add notes» are not saved', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await stubLibraryCreation(app, 'Usability Lantern');
+      await stubPlanCreation(app, 'Usability Orchard');
+      let dialog = await pickCatalogGame(window);
+      const addNotes = dialog.getByRole('checkbox', { name: /^Add notes/ });
+      await addNotes.click();
+      await dialog.getByRole('textbox', { name: 'Game notes' }).fill('A note I took back.');
+      await addNotes.click();
+      await expect(dialog.getByRole('textbox', { name: 'Game notes' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Add to library' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect((await libraryAsked(app))[0].gameNotes).toBeNull();
+
+      // The same dialog on the Plan: a note in sight still travels.
+      await goTo(window, '/home');
+      dialog = await pickCatalogGame(window);
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      await dialog.getByRole('checkbox', { name: /^Add notes/ }).click();
+      await dialog.getByRole('textbox', { name: 'Game notes' }).fill('Kept, it is in sight.');
+      await dialog.getByRole('button', { name: 'Add to Plan' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect((await planInputs(app)).map((input) => input.gameNotes)).toEqual([
+        'Kept, it is in sight.',
+      ]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a day that begins with the dialog open can be picked', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      // Fixed Date with ordinary timers: half a minute before midnight.
+      await window.clock.setFixedTime(new Date(2026, 2, 10, 23, 59, 30));
+      const dialog = await pickCatalogGame(window);
+      const popover = window.locator('[data-slot="popover-content"]');
+      const purchasedOn = dialog.getByRole('button', { name: '10 Mar 2026' });
+      await purchasedOn.click();
+      await expect(popover.locator('[data-day="2026-03-10"]')).not.toHaveAttribute('data-disabled');
+      await expect(popover.locator('[data-day="2026-03-11"]')).toHaveAttribute(
+        'data-disabled',
+        'true',
+      );
+      await purchasedOn.click();
+      await expect(popover).toHaveCount(0);
+
+      // Midnight passes with the dialog open; the picker opens again.
+      await window.clock.setFixedTime(new Date(2026, 2, 11, 0, 0, 30));
+      await purchasedOn.click();
+      const newDay = popover.locator('[data-day="2026-03-11"]');
+      await expect(newDay).not.toHaveAttribute('data-disabled');
+      await expect(newDay.getByRole('button')).toHaveAccessibleName(/^Today, /);
+      await newDay.getByRole('button').click();
+      await expect(dialog.getByRole('button', { name: '11 Mar 2026' })).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('an extra playthrough set to Playing stays on Playing', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
+      await dialog.getByRole('button', { name: 'Add another playthrough' }).click();
+      await expect(dialog.getByText('Finished / left', { exact: true })).toHaveCount(2);
+      // Playthrough 2's status: the second «Beaten».
+      await dialog.getByRole('button', { name: 'Beaten', exact: true }).nth(1).click();
+      await dialog.getByRole('button', { name: 'Playing', exact: true }).click();
+      await expect(dialog.getByRole('button', { name: 'Playing', exact: true })).toHaveCount(1);
+      await expect(dialog.getByRole('button', { name: 'Beaten', exact: true })).toHaveCount(1);
+      // Still playing: no end to note.
+      await expect(dialog.getByText('Finished / left', { exact: true })).toHaveCount(1);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a typed folder has no size; Cancel and Close wait while it adds', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await answerPickDirectory(app, { path: PICKED_FOLDER, sizeBytes: 9_245 });
+      await stubLibraryCreation(app, 'Usability Lantern', { delayMs: 800 });
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('button', { name: 'Browse' }).last().click();
+      const folder = dialog.getByRole('textbox', { name: 'Install folder' });
+      await expect(folder).toHaveValue(PICKED_FOLDER);
+      await expect(dialog.getByText('9 KB on disk')).toBeVisible();
+      await folder.fill(TYPED_FOLDER);
+      await expect(dialog.getByText(/on disk$/)).toHaveCount(0);
+
+      await dialog.getByRole('button', { name: 'Add to library' }).click();
+      await expect(dialog.getByRole('button', { name: 'Adding…' })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled();
+      await expect(dialog).toHaveCount(0);
+      const asked = await libraryAsked(app);
+      expect(asked[0].installDirectory).toBe(TYPED_FOLDER);
+      expect(asked[0].installSizeBytes).toBeNull();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('image candidates have names, and Steam down is not «Nothing found»', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await answerCatalogImages(app);
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('button', { name: 'Change cover' }).click();
+      await expect(dialog.getByRole('button', { name: 'Use cover 1 of 3' })).toBeVisible();
+      await expect(
+        dialog.getByRole('button', { name: 'Use cover 3 of 3, from SteamGridDB' }),
+      ).toBeVisible();
+      await dialog.getByRole('button', { name: 'Back' }).click();
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+
+      await steamStoreDown(app);
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Steam only title');
+      await expect(dialog.getByText(/Steam couldn't be reached to look there/)).toBeVisible();
+      await expect(dialog.getByText(/Nothing found in IGDB or on Steam/)).toHaveCount(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a Windows shortcut is swapped for the game it opens, or refused', async () => {
+    test.skip(process.platform !== 'win32', 'Windows shortcuts only exist on Windows.');
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await stubLibraryCreation(app, 'Usability Lantern');
+      // Two real shortcuts: one to an .exe (Electron's own), one to a folder.
+      const links = await app.evaluate(({ shell }, dir) => {
+        const toExe = `${dir}\\Usability Game.lnk`;
+        const toFolder = `${dir}\\Usability Folder.lnk`;
+        shell.writeShortcutLink(toExe, { target: process.execPath });
+        shell.writeShortcutLink(toFolder, { target: dir });
+        return { toExe, toFolder, exe: process.execPath, dir };
+      }, sandbox.userDataDir);
+      const dialog = await pickCatalogGame(window);
+      const executable = dialog.getByRole('textbox', { name: 'Executable path' });
+      const add = dialog.getByRole('button', { name: 'Add to library' });
+
+      await executable.fill(links.toFolder);
+      await expect(
+        dialog.getByText(/^This shortcut opens .+, which isn’t an \.exe\./),
+      ).toBeVisible();
+      await expect(add).toBeDisabled();
+
+      await executable.fill(links.toExe);
+      await expect(executable).toHaveValue(links.exe);
+      await expect(
+        dialog.getByText('Usability Game.lnk is a shortcut, so the game it opens is used instead'),
+      ).toBeVisible();
+      await expect(add).toBeEnabled();
+      await add.click();
+      await expect(dialog).toHaveCount(0);
+      expect((await libraryAsked(app))[0].executablePath).toBe(links.exe);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

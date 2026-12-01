@@ -42,6 +42,27 @@ export function assertInitialStatus(
   return status;
 }
 
+/**
+ * Horas jugadas fuera de la app y gasto inicial: lo que una persona apunta a
+ * mano, nunca negativo (ALT-21: «-5» € y «-10» h se guardaban; la ficha de un
+ * Beaten decía entonces «Not started yet»). El esquema del IPC ya lo rechaza;
+ * esto lo mantiene cierto para quien llame a la consulta por otro camino
+ * (Talk, los tests). Se comprueba ANTES de escribir nada.
+ */
+export function assertInitialAmounts(
+  input: Pick<InitialPlaythroughInput, 'hoursPlayed' | 'moneySpent'>,
+): void {
+  if (
+    input.hoursPlayed !== null &&
+    !(Number.isFinite(input.hoursPlayed) && input.hoursPlayed >= 0)
+  ) {
+    throw new GameWriteError('invalid_input', 'Hours played can’t be negative.');
+  }
+  if (input.moneySpent !== null && !(Number.isFinite(input.moneySpent) && input.moneySpent >= 0)) {
+    throw new GameWriteError('invalid_input', 'Money spent can’t be negative.');
+  }
+}
+
 /** Los valores de un playthrough nuevo a partir del input (sin etiqueta: es automática, §7.4). */
 export function initialPlaythroughValues(input: InitialPlaythroughInput): {
   playedPlatform: string;

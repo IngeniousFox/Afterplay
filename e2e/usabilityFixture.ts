@@ -117,10 +117,13 @@ export const stubPlanCreation = async (
     const getPlanned = handlers.get('games:getPlanned');
     if (!getPlanned) throw new Error('Missing games:getPlanned handler.');
     const asked: unknown[] = [];
+    const inputs: unknown[] = [];
     (globalThis as { usabilityPlanAsked?: unknown[] }).usabilityPlanAsked = asked;
+    (globalThis as { usabilityPlanInputs?: unknown[] }).usabilityPlanInputs = inputs;
     ipcMain.removeHandler('games:createPlanned');
     ipcMain.handle('games:createPlanned', async (event, input: { source: unknown }) => {
       asked.push(input.source);
+      inputs.push(input);
       const planned = (await getPlanned(event)) as { id: string; title: string }[];
       return planned.find((game) => game.title === title);
     });
@@ -130,6 +133,18 @@ export const stubPlanCreation = async (
 /** Las fuentes que el alta pidió apuntar en el Plan (ver stubPlanCreation). */
 export const planAsked = (app: ElectronApplication): Promise<unknown[]> =>
   app.evaluate(() => (globalThis as { usabilityPlanAsked?: unknown[] }).usabilityPlanAsked ?? []);
+
+/** Lo que el alta pidió apuntar en el Plan, entero (ver stubPlanCreation). */
+export const planInputs = (
+  app: ElectronApplication,
+): Promise<{ gameNotes: string | null; steamGridDbId: number | null }[]> =>
+  app.evaluate(
+    () =>
+      ((globalThis as { usabilityPlanInputs?: unknown[] }).usabilityPlanInputs ?? []) as {
+        gameNotes: string | null;
+        steamGridDbId: number | null;
+      }[],
+  );
 
 /** El capítulo de la saga que no tienes. */
 export const SAGA_NEXT_TITLE = 'Usability Lantern II';
@@ -354,22 +369,63 @@ export const stubLibraryCreation = async (
 };
 
 /** Lo que el alta pidió guardar en la biblioteca (ver stubLibraryCreation). */
-export const libraryAsked = (
-  app: ElectronApplication,
-): Promise<
-  {
-    source: unknown;
-    executablePath: string | null;
-    installDirectory: string | null;
-    installSizeBytes: number | null;
-  }[]
-> =>
+export type LibraryAsk = {
+  source: unknown;
+  executablePath: string | null;
+  installDirectory: string | null;
+  installSizeBytes: number | null;
+  gameNotes: string | null;
+  moneySpent: number | null;
+  hoursPlayed: number | null;
+  steamGridDbId: number | null;
+};
+
+export const libraryAsked = (app: ElectronApplication): Promise<LibraryAsk[]> =>
   app.evaluate(
     () =>
-      ((globalThis as { usabilityLibraryAsked?: unknown[] }).usabilityLibraryAsked ?? []) as {
-        source: unknown;
-        executablePath: string | null;
-        installDirectory: string | null;
-        installSizeBytes: number | null;
-      }[],
+      ((globalThis as { usabilityLibraryAsked?: unknown[] }).usabilityLibraryAsked ??
+        []) as LibraryAsk[],
   );
+
+/**
+ * El buscador del catálogo vacío y la tienda de Steam caída (ALT-23): el alta
+ * pregunta a Steam cuando IGDB no tiene nada, y aquí Steam no contesta.
+ */
+export const steamStoreDown = async (app: ElectronApplication): Promise<void> => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('igdb:search');
+    ipcMain.handle('igdb:search', () => []);
+    ipcMain.removeHandler('igdb:searchSteam');
+    ipcMain.handle('igdb:searchSteam', () => {
+      throw new Error('The made-up Steam store is down.');
+    });
+  });
+};
+
+/** El picker de carpeta, sin diálogo nativo: contesta con esta carpeta y su tamaño. */
+export const answerPickDirectory = async (
+  app: ElectronApplication,
+  picked: { path: string; sizeBytes: number },
+): Promise<void> => {
+  await app.evaluate(({ ipcMain }, result) => {
+    ipcMain.removeHandler('dialog:pickDirectory');
+    ipcMain.handle('dialog:pickDirectory', () => result);
+  }, picked);
+};
+
+/** Las candidatas de carátula y fondo del juego del catálogo, sin red (ALT-30). */
+export const answerCatalogImages = async (app: ElectronApplication): Promise<void> => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('igdb:getById');
+    ipcMain.handle('igdb:getById', () => ({
+      covers: ['https://images.invalid/cover-1.jpg', 'https://images.invalid/cover-2.jpg'],
+      heroes: ['https://images.invalid/hero-1.jpg'],
+      screenshots: [],
+    }));
+    ipcMain.removeHandler('sgdb:getImages');
+    ipcMain.handle('sgdb:getImages', () => ({
+      grids: [{ url: 'https://images.invalid/grid-1.jpg' }],
+      heroes: [],
+    }));
+  });
+};

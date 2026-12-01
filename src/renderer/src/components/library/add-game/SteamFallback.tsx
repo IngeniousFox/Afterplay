@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { Search, TriangleAlert } from 'lucide-react';
 import type { SteamSearchResult } from '../../../../../shared/types';
 import { useSteamSearch } from '../../../hooks/igdb';
 import { useImageSrc } from '../../../hooks/useImageSrc';
@@ -102,7 +102,7 @@ export const SteamFallback = ({
   onSelect,
   ownedBySteamAppId,
 }: SteamFallbackProps): React.JSX.Element => {
-  const { data: results, isLoading } = useSteamSearch(query);
+  const { data: results, isLoading, isError } = useSteamSearch(query);
 
   // Un juego que ya tienes no se da de alta otra vez: o lleva a donde ya vive,
   // o no se puede elegir. Centralizado igual que el `pick` de SearchStep, para
@@ -120,6 +120,22 @@ export const SteamFallback = ({
     return (
       <div className="px-4 py-8 text-center text-[12.5px] text-muted-foreground">
         IGDB doesn&apos;t have it — asking Steam…
+      </div>
+    );
+  }
+
+  // Steam no contestó: NO es «no existe» (ALT-23). Mismo aviso que el del
+  // catálogo caído en SearchStep, diciendo a quién no se pudo preguntar.
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center gap-2.5 px-4 py-8 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10">
+          <TriangleAlert size={18} strokeWidth={1.5} className="text-destructive/70" />
+        </div>
+        <p className="text-[13px] text-muted-foreground">
+          IGDB doesn&apos;t have it, and Steam couldn&apos;t be reached to look there — check your
+          connection and try again.
+        </p>
       </div>
     );
   }

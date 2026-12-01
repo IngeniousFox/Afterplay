@@ -29,6 +29,7 @@ import {
   revealStyle,
   secondaryButtonClass,
 } from '../../lib/styles';
+import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
@@ -37,6 +38,7 @@ import { Cell } from './detail/DetailsCard';
 import { NotesEditor } from './detail/NotesEditor';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import { ExecutablePathField } from './add-game/ExecutablePathField';
+import { hoursProblem } from './add-game/fieldChecks';
 import { FormSection } from './add-game/FormSection';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
@@ -101,6 +103,13 @@ export const EditGameModal = ({
   // desaparecen de la vista con IterationSection — sin decirlo, "Save
   // changes" cerraba el modal como si se hubieran guardado.
   const newPlaythroughs = useWatch({ control, name: 'newPlaythroughs' });
+  // Unas horas que no son una cifra (ALT-21, ALT-31) se dicen junto a su campo
+  // y no se guarda: las del playthrough que se edita y las de los pendientes
+  // (estas solo cuentan si se van a crear, o sea si el juego no es endless).
+  const hoursPlayed = useWatch({ control, name: 'hoursPlayed' });
+  const hoursInvalid =
+    hoursProblem(hoursPlayed) !== null ||
+    (!endless && newPlaythroughs.some((entry) => hoursProblem(entry.hoursPlayed) !== null));
   // Si los playthroughs en los que escribiría el estado ya tienen uno en la
   // DB: el contenedor (lo que edita EndlessSection) y el seleccionado (lo que
   // edita IterationSection). Sin estado, el dropdown dice "Unplayed".
@@ -175,6 +184,7 @@ export const EditGameModal = ({
   };
 
   const handleSave = async (): Promise<void> => {
+    if (hoursInvalid) return;
     const values = getValues();
     // Cuántos de los pendientes han entrado YA en la base — lo lee el catch.
     let created = 0;
@@ -259,7 +269,7 @@ export const EditGameModal = ({
           <PressButton
             burst="phosphor"
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || hoursInvalid}
             aria-busy={isSaving || undefined}
             className={primaryButtonClass}
           >
@@ -454,7 +464,7 @@ export const EditGameModal = ({
               mismo banner que Add Game, con el detalle del error. */}
             {saveError && !isSaving && (
               <div className="rounded-sm border border-destructive/40 bg-destructive/10 px-3.25 py-2.5 text-[12.5px] text-destructive">
-                Couldn&apos;t save your changes — {saveError.message}
+                Couldn&apos;t save your changes — {saveErrorMessage(saveError)}
               </div>
             )}
           </div>

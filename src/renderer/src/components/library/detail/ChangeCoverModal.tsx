@@ -7,6 +7,8 @@ import type { CoverPickerTarget } from '../add-game/CoverPicker';
 import { CoverPicker } from '../add-game/CoverPicker';
 import { ModalFooter, ModalShell } from '../../ui/modal-shell';
 import { ImagesField } from '../add-game/ImagesField';
+import { parseSteamGridDbId, steamGridDbIdText, steamGridDbIdValue } from '../add-game/fieldChecks';
+import { saveErrorMessage } from '../../../lib/saveError';
 import { VIOLET } from '../../../lib/colors';
 
 type ChangeCoverModalProps = {
@@ -28,13 +30,15 @@ export const ChangeCoverModal = ({
   const updateGame = useUpdateGame();
   const [coverUrl, setCoverUrl] = useState(game.coverUrl);
   const [heroUrl, setHeroUrl] = useState(game.heroUrl);
-  const [steamGridDbId, setSteamGridDbId] = useState(game.steamGridDbId);
+  // Tal cual se escribe: «2.5» o «-3» se dicen junto al campo y no se guardan.
+  const [steamGridDbId, setSteamGridDbId] = useState(() => steamGridDbIdText(game.steamGridDbId));
+  const steamGridDbIdOk = parseSteamGridDbId(steamGridDbId).ok;
   const [pickerTarget, setPickerTarget] = useState<CoverPickerTarget | null>(null);
 
   useResetOnOpen(open, () => {
     setCoverUrl(game.coverUrl);
     setHeroUrl(game.heroUrl);
-    setSteamGridDbId(game.steamGridDbId);
+    setSteamGridDbId(steamGridDbIdText(game.steamGridDbId));
     setPickerTarget(null);
   });
 
@@ -55,8 +59,12 @@ export const ChangeCoverModal = ({
     // modal seguía abierto con la carátula nueva a la vista, y al cerrar la
     // ficha seguía con la de antes. Ahora el rechazo se recoge y el banner de
     // abajo lo cuenta, como en Edit Game / Add Game.
+    if (!steamGridDbIdOk) return;
     try {
-      await updateGame.mutateAsync({ id: game.id, patch: { coverUrl, heroUrl, steamGridDbId } });
+      await updateGame.mutateAsync({
+        id: game.id,
+        patch: { coverUrl, heroUrl, steamGridDbId: steamGridDbIdValue(steamGridDbId) },
+      });
     } catch (error) {
       console.error('[change-cover] fallo guardando la caratula:', error);
       return;
@@ -81,6 +89,7 @@ export const ChangeCoverModal = ({
           submitLabel="Save changes"
           submittingLabel="Saving…"
           icon={<Save size={16} />}
+          submitDisabled={!steamGridDbIdOk}
         />
       }
     >
@@ -90,7 +99,7 @@ export const ChangeCoverModal = ({
           igdbId={game.igdbId}
           title={game.title}
           releaseYear={game.releaseYear}
-          steamGridDbId={steamGridDbId}
+          steamGridDbId={steamGridDbIdValue(steamGridDbId)}
           onSelect={(url) => {
             if (pickerTarget === 'cover') setCoverUrl(url);
             else setHeroUrl(url);
@@ -110,7 +119,7 @@ export const ChangeCoverModal = ({
 
           {updateGame.error && !updateGame.isPending && (
             <div className="mt-5 rounded-sm border border-destructive/40 bg-destructive/10 px-3.25 py-2.5 text-[12.5px] text-destructive">
-              Couldn&apos;t save the images — {updateGame.error.message}
+              Couldn&apos;t save the images — {saveErrorMessage(updateGame.error)}
             </div>
           )}
         </>

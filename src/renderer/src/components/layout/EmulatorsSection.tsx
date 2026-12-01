@@ -1,9 +1,11 @@
-import { FolderOpen, Gamepad2, Plus, X } from 'lucide-react';
+import { FolderOpen, Gamepad2, Info, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useCreateEmulator, useDeleteEmulator, useEmulators } from '../../hooks/emulators';
+import { useExecutablePathCheck, useResolveShortcut } from '../../hooks/executableCheck';
 import { usePendingSessions } from '../../hooks/sessions';
+import { shortcutReplacedNote } from '../../lib/executableCheck';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import {
   buttonSize,
@@ -25,7 +27,23 @@ export const EmulatorsSection = (): React.JSX.Element => {
   const [name, setName] = useState('');
   const [executablePath, setExecutablePath] = useState('');
 
-  const canAdd = name.trim() !== '' && executablePath.trim() !== '' && !createEmulator.isPending;
+  // Un acceso directo (.lnk) no es el programa que el vigilante ve arrancar:
+  // se cambia por su destino o no se acepta (ALT-24), como en Add/Edit game.
+  const executableCheck = useExecutablePathCheck(executablePath);
+  const [replacedShortcut, setReplacedShortcut] = useState<{
+    shortcut: string;
+    target: string;
+  } | null>(null);
+  useResolveShortcut(executablePath, (shortcut, target) => {
+    setReplacedShortcut({ shortcut, target });
+    setExecutablePath(target);
+  });
+
+  const canAdd =
+    name.trim() !== '' &&
+    executablePath.trim() !== '' &&
+    !executableCheck.blocks &&
+    !createEmulator.isPending;
 
   const handleBrowse = async (): Promise<void> => {
     const path = await window.api.dialog.pickExecutable();
@@ -125,7 +143,14 @@ export const EmulatorsSection = (): React.JSX.Element => {
                   value={executablePath}
                   onChange={(event) => setExecutablePath(event.target.value)}
                   placeholder="Path to the emulator's .exe"
-                  className={cn(textInputClass, 'min-w-0 flex-1 font-mono')}
+                  aria-invalid={executableCheck.problem !== null || undefined}
+                  aria-describedby={
+                    executableCheck.problem !== null ? 'settings-emulator-path-problem' : undefined
+                  }
+                  className={cn(
+                    textInputClass,
+                    'min-w-0 flex-1 font-mono aria-invalid:border-destructive',
+                  )}
                 />
                 <button
                   type="button"
@@ -136,6 +161,26 @@ export const EmulatorsSection = (): React.JSX.Element => {
                   Browse
                 </button>
               </div>
+              {executableCheck.problem !== null ? (
+                <p
+                  id="settings-emulator-path-problem"
+                  role="alert"
+                  className="mt-1.5 text-[12px] text-destructive"
+                >
+                  {executableCheck.problem}
+                </p>
+              ) : (
+                replacedShortcut !== null &&
+                replacedShortcut.target === executablePath.trim() && (
+                  <p
+                    role="status"
+                    className="mt-1.5 flex items-start gap-1.5 text-[12px] text-muted-foreground"
+                  >
+                    <Info aria-hidden size={13} className="mt-0.5 flex-none" />
+                    {shortcutReplacedNote(replacedShortcut.shortcut)}
+                  </p>
+                )
+              )}
             </div>
             <button
               type="submit"

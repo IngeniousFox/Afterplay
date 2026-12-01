@@ -1,5 +1,9 @@
-import { Folder } from 'lucide-react';
-import { Controller, useFormContext } from 'react-hook-form';
+import { Folder, Info } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Controller, useFormContext, useWatch } from 'react-hook-form';
+import { useExecutablePathCheck, useResolveShortcut } from '../../../hooks/executableCheck';
+import { shortcutReplacedNote } from '../../../lib/executableCheck';
+import { FieldProblem } from './FieldProblem';
 import { fieldLabelClass } from './styles';
 
 // La ruta es la de la instalación de ESTE PC (§11.4): cada dispositivo tiene la
@@ -13,12 +17,27 @@ import { fieldLabelClass } from './styles';
 // hace el autorrelleno de arriba (ScanAutofillRow), que ya trae carpeta,
 // tamaño y ejecutable con su picker de candidatos — un segundo escáner en
 // este campo enseñaba el mismo resultado dos veces, uno encima del otro.
+//
+// Un acceso directo (.lnk), venga del picker o escrito/pegado, se cambia aquí
+// por el .exe al que apunta, diciéndolo; si no se puede, se dice por qué y el
+// diálogo no guarda (ALT-24, useExecutablePathCheck).
 export const ExecutablePathField = (): React.JSX.Element => {
   const { control, setValue } = useFormContext<{ executablePath: string }>();
+  const path = useWatch({ control, name: 'executablePath' });
+  const { problem } = useExecutablePathCheck(path);
+  const problemId = useId();
+  // El acceso directo que se acaba de cambiar por su destino, y ese destino:
+  // la nota se ve mientras el campo siga diciendo ese destino.
+  const [replaced, setReplaced] = useState<{ shortcut: string; target: string } | null>(null);
+
+  useResolveShortcut(path, (shortcut, target) => {
+    setReplaced({ shortcut, target });
+    setValue('executablePath', target, { shouldDirty: true });
+  });
 
   const handleBrowse = async (): Promise<void> => {
-    const path = await window.api.dialog.pickExecutable();
-    if (path) setValue('executablePath', path);
+    const picked = await window.api.dialog.pickExecutable();
+    if (picked) setValue('executablePath', picked, { shouldDirty: true });
   };
 
   return (
@@ -36,7 +55,9 @@ export const ExecutablePathField = (): React.JSX.Element => {
               {...field}
               placeholder="C:\Games\…\game.exe"
               aria-label="Executable path"
-              className="min-w-0 flex-1 rounded-sm border border-edge bg-inset px-3.25 py-2.5 font-mono text-[12.5px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-dust focus:border-phosphor focus:shadow-focus-field"
+              aria-invalid={problem !== null || undefined}
+              aria-describedby={problem !== null ? problemId : undefined}
+              className="min-w-0 flex-1 rounded-sm border border-edge bg-inset px-3.25 py-2.5 font-mono text-[12.5px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-dust focus:border-phosphor focus:shadow-focus-field aria-invalid:border-destructive"
             />
           )}
         />
@@ -48,6 +69,15 @@ export const ExecutablePathField = (): React.JSX.Element => {
           <Folder size={15} />
           <span>Browse</span>
         </button>
+      </div>
+      <div className="mt-2 flex flex-col gap-1 empty:hidden">
+        <FieldProblem id={problemId} problem={problem} />
+        {problem === null && replaced !== null && replaced.target === path.trim() && (
+          <p role="status" className="flex items-start gap-1.5 text-[12px] text-muted-foreground">
+            <Info size={13} className="mt-0.5 flex-none" />
+            {shortcutReplacedNote(replaced.shortcut)}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -1,18 +1,18 @@
 import { CalendarIcon, X } from 'lucide-react';
 import { useState } from 'react';
-import { formatDateOnly } from '../../../lib/format';
+import { formatPickedDate } from '../../../lib/format';
 import { floatingPanelClass } from '../../../lib/styles';
 import { Calendar } from '../../ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { CalendarDropdown, CalendarDropdownGroup } from './CalendarDropdown';
 import { MonthGrid } from './MonthGrid';
-import { currentYear, parseIsoDate, today, toIsoDate } from './precisionDate';
+import { EARLIEST_YEAR, parseIsoDate, today, toIsoDate } from './precisionDate';
 import type { DatePrecision, PrecisionDateValue } from './precisionDate';
 import { YearGrid } from './YearGrid';
 
 export type { DatePrecision, PrecisionDateValue } from './precisionDate';
 
-const CALENDAR_START_MONTH = new Date(1970, 0);
+const CALENDAR_START_MONTH = new Date(EARLIEST_YEAR, 0);
 
 type DateWithPrecisionPickerProps = {
   label: string;
@@ -31,8 +31,10 @@ const PRECISION_OPTIONS: { value: DatePrecision; label: string }[] = [
   { value: 'year', label: 'Year' },
 ];
 
+// «17 Apr 2024», «April 2024», «2024»: la misma forma que la página del juego
+// (ALT-29; ver formatPickedDate).
 const formatDisplay = (value: PrecisionDateValue): string =>
-  formatDateOnly(parseIsoDate(value.isoDate), value.precision);
+  formatPickedDate(parseIsoDate(value.isoDate), value.precision);
 
 // Selector de precisión (Day/Month/Year) + un picker de verdad para cada una
 // — calendario para día (shadcn/react-day-picker), rejilla de meses o de
@@ -49,11 +51,17 @@ export const DateWithPrecisionPicker = ({
   const [pendingPrecision, setPendingPrecision] = useState<DatePrecision>('day');
   const [open, setOpen] = useState(false);
   const precision = value?.precision ?? pendingPrecision;
-  // El tope se calcula en cada render y no una vez al importar el módulo: con
-  // la app abierta de un día para otro, un calendario topado al arranque
-  // dejaba HOY deshabilitado (y en enero, el año nuevo fuera del rango).
-  const maxDate = today();
-  const calendarEndMonth = new Date(currentYear(), 11);
+  // «Hoy» se lee al ABRIR el selector (en el manejador, no al pintar): con la
+  // app abierta de un día para otro, un calendario topado antes dejaba HOY
+  // deshabilitado (y en enero, el año nuevo fuera del rango). Leerlo al pintar
+  // tampoco basta: el React Compiler guarda esa llamada del primer pintado
+  // (ver precisionDate.ts, ALT-25). Es estado, así que cada apertura lo renueva.
+  const [now, setNow] = useState(today);
+  const handleOpenChange = (next: boolean): void => {
+    if (next) setNow(today());
+    setOpen(next);
+  };
+  const calendarEndMonth = new Date(now.getFullYear(), 11);
 
   return (
     <div className="flex-1">
@@ -85,7 +93,7 @@ export const DateWithPrecisionPicker = ({
       </div>
 
       <div className="flex gap-1.5">
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={handleOpenChange}>
           <PopoverTrigger className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-line-strong bg-raised px-3.25 py-2.5 text-left text-[13px] text-foreground">
             <CalendarIcon size={14} className="flex-none text-muted-foreground" />
             <span className={`truncate ${value ? '' : 'text-muted-foreground'}`}>
@@ -116,7 +124,9 @@ export const DateWithPrecisionPicker = ({
                   fixedWeeks
                   startMonth={CALENDAR_START_MONTH}
                   endMonth={calendarEndMonth}
-                  disabled={{ after: maxDate }}
+                  disabled={{ after: now }}
+                  // El «Today» del calendario, el mismo que el tope.
+                  today={now}
                   components={{ Dropdown: CalendarDropdown }}
                   selected={value ? parseIsoDate(value.isoDate) : undefined}
                   // Sin esto, aunque `selected` ya tenga una fecha, react-day-
@@ -137,6 +147,7 @@ export const DateWithPrecisionPicker = ({
             )}
             {precision === 'month' && (
               <MonthGrid
+                now={now}
                 value={value ? parseIsoDate(value.isoDate) : null}
                 initialMonth={defaultMonth}
                 onSelect={(date) => {
@@ -147,6 +158,7 @@ export const DateWithPrecisionPicker = ({
             )}
             {precision === 'year' && (
               <YearGrid
+                thisYear={now.getFullYear()}
                 value={value ? parseIsoDate(value.isoDate).getFullYear() : null}
                 initialYear={defaultMonth?.getFullYear()}
                 onSelect={(year) => {

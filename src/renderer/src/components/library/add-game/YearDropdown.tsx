@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 import { floatingPanelClass } from '../../../lib/styles';
 import { cn } from '../../../lib/utils';
-import { currentYear } from './precisionDate';
+import { EARLIEST_YEAR } from './precisionDate';
 
 type YearDropdownProps = {
   year: number;
+  // El último año de la lista: el de «ahora», leído al abrir el selector.
+  lastYear: number;
   onSelectYear: (year: number) => void;
 };
 
@@ -14,17 +16,21 @@ type YearDropdownProps = {
 // para ir de 2026 a 1970 son 56 clics. Mismo look que CalendarDropdown (el
 // del calendario de día) pero sin su contrato de eventos de react-day-picker,
 // que aquí no hace falta — esto solo llama a onSelectYear con un número.
-export const YearDropdown = ({ year, onSelectYear }: YearDropdownProps): React.JSX.Element => {
+export const YearDropdown = ({
+  year,
+  lastYear,
+  onSelectYear,
+}: YearDropdownProps): React.JSX.Element => {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   // Esc cierra la lista de años, no la rejilla ni el diálogo.
   useCloseOnEscape(open, () => setOpen(false));
 
-  // El tope se calcula al pintar y no al importar el módulo: con la app
-  // abierta al cruzar el 1 de enero, el año nuevo no llegaba a existir en la
-  // lista (ver precisionDate).
+  // El tope llega de quien abre el selector (no se lee aquí al pintar): con la
+  // app abierta al cruzar el 1 de enero, el año nuevo no llegaba a existir en
+  // la lista (ver precisionDate, ALT-25).
   const years: number[] = [];
-  for (let y = 1970, last = currentYear(); y <= last; y++) years.push(y);
+  for (let y = EARLIEST_YEAR; y <= lastYear; y++) years.push(y);
 
   // Al abrir, salta directo al año actual en vez de dejar la lista
   // arrancando por el primero — mismo motivo y mismo patrón que

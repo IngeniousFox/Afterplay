@@ -69,6 +69,14 @@ const writableStateEventType = z.enum(['started', 'completed', 'dropped', 'on_ho
 
 // ── Juegos ──────────────────────────────────────────────────────────────────
 
+// Lo que una persona apunta a mano: horas jugadas fuera de la app y dinero
+// gastado. Nunca negativo (ALT-21: «-5» € y «-10» h llegaban a la base; el
+// formulario ya lo para, y esto es la red del main para cualquier otro camino).
+const nonNegativeAmount = z.number().nonnegative();
+// El id de un juego en SteamGridDB: un entero positivo. Antes un 2.5 llegaba a
+// la puerta del almacén y reventaba allí con su texto interno (ALT-20).
+const steamGridDbId = z.number().int().positive();
+
 export const gameSource: z.ZodType<GameSource, GameSource> = z.union([
   z.object({ igdbId: z.number() }),
   z.object({ steamAppId: z.number() }),
@@ -82,18 +90,18 @@ const gameDetailsFields = {
     origin: z.string(),
     format: z.enum(['digital', 'physical']),
   }),
-  hoursPlayed: z.number().nullable(),
+  hoursPlayed: nonNegativeAmount.nullable(),
   started: dateWithPrecision.nullable(),
   finished: dateWithPrecision.nullable(),
   initialStatus: stateEventType.nullable(),
   note: z.string().nullable(),
   gameNotes: z.string().nullable(),
-  moneySpent: z.number().nullable(),
+  moneySpent: nonNegativeAmount.nullable(),
   moneySpentDate: dateWithPrecision.nullable(),
   executablePath: z.string().nullable(),
   coverUrl: z.string().nullable(),
   heroUrl: z.string().nullable(),
-  steamGridDbId: z.number().nullable(),
+  steamGridDbId: steamGridDbId.nullable(),
   steamAppIdOverride: z.number().nullable().optional(),
   installDirectory: z.string().nullable(),
   installSizeBytes: z.number().nullable(),
@@ -111,7 +119,7 @@ export const createPlannedGameInput: z.ZodType<CreatePlannedGameInput, CreatePla
     gameNotes: z.string().nullable(),
     coverUrl: z.string().nullable(),
     heroUrl: z.string().nullable(),
-    steamGridDbId: z.number().nullable(),
+    steamGridDbId: steamGridDbId.nullable(),
   });
 
 export const promotePlannedGameInput: z.ZodType<PromotePlannedGameInput, PromotePlannedGameInput> =
@@ -124,7 +132,7 @@ export const updateGamePatch: z.ZodType<UpdateGamePatch, UpdateGamePatch> = z.st
   title: z.string().optional(),
   coverUrl: z.string().nullable().optional(),
   heroUrl: z.string().nullable().optional(),
-  steamGridDbId: z.number().nullable().optional(),
+  steamGridDbId: steamGridDbId.nullable().optional(),
   notes: z.string().nullable().optional(),
   executablePath: z.string().nullable().optional(),
   installDirectory: z.string().nullable().optional(),
@@ -144,7 +152,7 @@ export const createIterationInput: z.ZodType<CreateIterationInput, CreateIterati
     playedPlatform: z.string(),
     origin: z.string(),
     format: iterationFormat.nullable().optional(),
-    manualTotalPlayed: z.number().nullable().optional(),
+    manualTotalPlayed: nonNegativeAmount.nullable().optional(),
   },
 );
 
@@ -154,7 +162,7 @@ export const updateIterationPatch: z.ZodType<UpdateIterationPatch, UpdateIterati
     playedPlatform: z.string().optional(),
     origin: z.string().optional(),
     format: iterationFormat.nullable().optional(),
-    manualTotalPlayed: z.number().nullable().optional(),
+    manualTotalPlayed: nonNegativeAmount.nullable().optional(),
     extraContent: z.boolean().optional(),
     rating: z
       .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)])

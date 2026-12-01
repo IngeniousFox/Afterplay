@@ -200,22 +200,43 @@ const searchSchema = z.object({
 
 export type SteamSearchResult = { appId: number; title: string; thumbnailUrl: string | null };
 
+// Una tienda que no contesta (sin red, caída, bloqueada) NO es una lista vacía
+// (ALT-23): antes cualquier fallo volvía como `[]`, y el alta decía «Nothing
+// found in IGDB or on Steam», como si el juego no existiera. Ahora el fallo se
+// lanza y quien pregunta dice que Steam no contestó; `[]` es solo «Steam
+// contestó y no tiene nada con ese nombre».
+export class SteamStoreUnreachableError extends Error {
+  constructor() {
+    super('Steam store unreachable');
+    this.name = 'SteamStoreUnreachableError';
+  }
+}
+
 export const searchSteamStore = async (query: string): Promise<SteamSearchResult[]> => {
   const term = query.trim();
   if (term.length === 0) return [];
 
+  let data: unknown;
   try {
     const response = await axios.get<unknown>('https://store.steampowered.com/api/storesearch/', {
       params: { term, l: 'english', cc: 'US' },
       timeout: 10_000,
     });
-    return (searchSchema.parse(response.data).items ?? []).map((item) => ({
-      appId: item.id,
-      title: item.name,
-      thumbnailUrl: item.tiny_image ?? null,
-    }));
+    data = response.data;
   } catch (error) {
-    console.warn('[steam] fallo buscando en la tienda:', error);
-    return [];
+    console.warn('[steam] la tienda no contesta a la busqueda:', error);
+    throw new SteamStoreUnreachableError();
   }
+  const parsed = searchSchema.safeParse(data);
+  if (!parsed.success) {
+    // Contestó algo que no es una búsqueda (una página de error, un cambio de
+    // formato): para quien busca es lo mismo que no contestar.
+    console.warn('[steam] respuesta ilegible de la busqueda:', parsed.error);
+    throw new SteamStoreUnreachableError();
+  }
+  return (parsed.data.items ?? []).map((item) => ({
+    appId: item.id,
+    title: item.name,
+    thumbnailUrl: item.tiny_image ?? null,
+  }));
 };

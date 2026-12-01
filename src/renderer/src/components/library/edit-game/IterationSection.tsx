@@ -10,6 +10,7 @@ import { StatusIcon } from '../../StatusIcon';
 import { CheckboxRow } from '../add-game/CheckboxRow';
 import { DateWithPrecisionPicker } from '../add-game/DateWithPrecisionPicker';
 import { Dropdown } from '../add-game/Dropdown';
+import { hoursProblem } from '../add-game/fieldChecks';
 import { HoursPlayedField } from '../add-game/HoursPlayedField';
 import { parseIsoDate } from '../add-game/precisionDate';
 import { ManualPlaythroughsList } from '../add-game/ManualPlaythroughsField';
@@ -23,8 +24,14 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
+import { HoursPlayedProblem } from './HoursPlayedProblem';
 import { StatusCorrectsNote } from './StatusCorrectsNote';
-import { editStatusOptions, iterationFormValues, statusLeavesEndDate } from './types';
+import {
+  editStatusOptions,
+  HOURS_PROBLEM_ID,
+  iterationFormValues,
+  statusLeavesEndDate,
+} from './types';
 import type { EditGameFormValues } from './types';
 
 type IterationSectionProps = {
@@ -203,6 +210,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
           </div>
           <FormHoursPlayed />
         </div>
+        <HoursPlayedProblem />
         <StatusCorrectsNote />
 
         <PlaythroughPlatformFormatOrigin
@@ -350,8 +358,15 @@ const FormInput = ({
 };
 
 const FormHoursPlayed = (): React.JSX.Element => {
-  const { register } = useFormContext<EditGameFormValues>();
-  return <HoursPlayedField {...register('hoursPlayed')} />;
+  const { control, register } = useFormContext<EditGameFormValues>();
+  const invalid = hoursProblem(useWatch({ control, name: 'hoursPlayed' })) !== null;
+  return (
+    <HoursPlayedField
+      {...register('hoursPlayed')}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? HOURS_PROBLEM_ID : undefined}
+    />
+  );
 };
 
 // `hasStatus`: si el playthrough YA tiene estado en la DB. Sin él, el

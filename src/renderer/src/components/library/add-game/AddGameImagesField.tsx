@@ -42,7 +42,7 @@ export const AddGameImagesField = ({
       heroUrl={heroUrl}
       onPick={onPick}
       steamGridDbId={steamGridDbId}
-      onSteamGridDbIdChange={(id) => setValue('steamGridDbId', id)}
+      onSteamGridDbIdChange={(text) => setValue('steamGridDbId', text)}
     />
   );
 };

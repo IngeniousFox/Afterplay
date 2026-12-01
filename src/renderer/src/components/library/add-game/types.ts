@@ -122,10 +122,12 @@ export type AddGameFormValues = {
   // propia, el backend usa su propio default (primera candidata de IGDB).
   coverUrl: string | null;
   heroUrl: string | null;
-  // Id de SteamGridDB editable a mano — null = el backend lo busca solo por
-  // nombre+año (comportamiento de siempre); puesto, se usa tal cual y el
-  // CoverPicker busca fotos de ESE juego concreto.
-  steamGridDbId: number | null;
+  // Id de SteamGridDB editable a mano, TAL CUAL se escribió (ALT-20): vacío =
+  // el backend lo busca solo por nombre+año (comportamiento de siempre);
+  // puesto, se usa tal cual y el CoverPicker busca fotos de ESE juego concreto.
+  // Texto y no número para poder decir qué está mal de «2.5» o «-3» junto al
+  // campo (fieldChecks.ts) en vez de mandarlo a la base.
+  steamGridDbId: string;
   steamAppIdOverride: string;
 };
 
@@ -150,6 +152,6 @@ export const DEFAULT_FORM_VALUES: AddGameFormValues = {
   gameNotes: '',
   coverUrl: null,
   heroUrl: null,
-  steamGridDbId: null,
+  steamGridDbId: '',
   steamAppIdOverride: '',
 };

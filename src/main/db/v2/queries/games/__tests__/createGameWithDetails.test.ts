@@ -210,6 +210,34 @@ describe('createGameWithDetails: appid de Steam (referencia steamAppId.test.ts)'
   });
 });
 
+describe('createGameWithDetails: horas y gasto nunca negativos (ALT-21)', () => {
+  it('rechaza unas horas o un gasto negativos sin escribir nada', () => {
+    for (const overrides of [
+      { hoursPlayed: -10 },
+      { moneySpent: -5 },
+      { hoursPlayed: Number.NaN },
+    ]) {
+      assert.throws(
+        () => createGameWithDetails(fx.ctx, createInput(overrides), enrichment(), EUR),
+        (error) => isGameWriteError(error, 'invalid_input'),
+      );
+    }
+    assert.equal(count(fx.local, 'games'), 0);
+    assert.equal(count(fx.local, 'spend_events'), 0);
+  });
+
+  it('cero horas y cero gasto valen (el gasto a 0 no escribe compra)', () => {
+    createGameWithDetails(
+      fx.ctx,
+      createInput({ hoursPlayed: 0, moneySpent: 0 }),
+      enrichment(),
+      EUR,
+    );
+    assert.equal(count(fx.local, 'games'), 1);
+    assert.equal(count(fx.local, 'spend_events'), 0);
+  });
+});
+
 describe('createGameWithDetails: primer playthrough y papeleo', () => {
   it('crea el playthrough sin etiqueta guardada, con plataforma, origen, formato y horas', () => {
     const row = createGameWithDetails(

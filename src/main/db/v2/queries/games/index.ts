@@ -19,6 +19,7 @@ export {
   type NewGameChoices,
 } from './newGame';
 export {
+  assertInitialAmounts,
   assertInitialStatus,
   writeInitialPapers,
   type InitialPlaythroughInput,

@@ -2,6 +2,7 @@ import type { GameRow } from '../../../../../shared/dto';
 import type { CreateGameWithDetailsInput } from '../../../../../shared/types';
 import { DEFAULT_CURRENCY, readGameRow, updateGame, type QueryContext } from '../common';
 import {
+  assertInitialAmounts,
   assertInitialStatus,
   initialPlaythroughValues,
   writeInitialPapers,
@@ -48,6 +49,7 @@ export function createGameWithDetails(
   options: CreateGameOptions = {},
 ): GameRow<string> {
   assertInitialStatus(input.initialStatus);
+  assertInitialAmounts(input);
   const gameId = ctx.store.transaction(() => {
     const { gameId, addedAt } = writeNewGame(ctx, {
       enrichment,

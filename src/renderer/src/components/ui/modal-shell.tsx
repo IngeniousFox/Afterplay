@@ -33,6 +33,9 @@ type ModalShellProps = {
   // Assign Session con su propio padding) pasan la suya exacta.
   bodyClassName?: string;
   footer?: React.ReactNode;
+  // Mientras se guarda algo que no se puede deshacer a medias: la X se apaga
+  // (Esc y pulsar fuera siguen llegando a onClose, que decide).
+  closeDisabled?: boolean;
   children: React.ReactNode;
 };
 
@@ -55,6 +58,7 @@ export const ModalShell = ({
   headerBelow,
   bodyClassName,
   footer,
+  closeDisabled = false,
   children,
 }: ModalShellProps): React.JSX.Element => {
   const containerClass = [
@@ -109,8 +113,9 @@ export const ModalShell = ({
             <button
               type="button"
               onClick={onClose}
+              disabled={closeDisabled}
               aria-label="Close"
-              className="flex h-8.5 w-8.5 flex-none items-center justify-center rounded-sm text-dust outline-hidden transition-[background-color,color,transform,scale] duration-150 hover:bg-bone/6 hover:text-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor active:scale-[.97] active:bg-bone/11"
+              className="flex h-8.5 w-8.5 flex-none items-center justify-center rounded-sm text-dust outline-hidden transition-[background-color,color,transform,scale] duration-150 hover:bg-bone/6 hover:text-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-phosphor active:scale-[.97] active:bg-bone/11 disabled:pointer-events-none disabled:opacity-40"
             >
               <X size={18} />
             </button>
@@ -137,6 +142,8 @@ type ModalFooterProps = {
   submitLabel: string;
   submittingLabel: string;
   icon?: React.ReactNode;
+  // Algo del formulario no vale (y lo dice junto al campo): no se puede guardar.
+  submitDisabled?: boolean;
 };
 
 // Par Cancel + botón primario que hoy repiten los footers de los modales de
@@ -150,6 +157,7 @@ export const ModalFooter = ({
   submitLabel,
   submittingLabel,
   icon,
+  submitDisabled = false,
 }: ModalFooterProps): React.JSX.Element => (
   <>
     <button type="button" onClick={onCancel} disabled={submitting} className={secondaryButtonClass}>
@@ -158,7 +166,7 @@ export const ModalFooter = ({
     <button
       type="button"
       onClick={onSubmit}
-      disabled={submitting}
+      disabled={submitting || submitDisabled}
       className={primaryButtonClass}
       aria-busy={submitting || undefined}
     >

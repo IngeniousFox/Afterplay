@@ -11,10 +11,11 @@ import { useCreateIteration } from '../../../hooks/iterations';
 import { useAddStateEvent } from '../../../hooks/stateEvents';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { STATUS_TO_STATE_TYPE } from '../../../lib/gameStatus';
+import { hoursProblem, moneyProblem, parseSteamGridDbId, steamGridDbIdValue } from './fieldChecks';
 import { finishedBeforeStarted, parseIsoDate, todayValue } from './precisionDate';
 import type { PrecisionDateValue } from './precisionDate';
 import { DEFAULT_FORM_VALUES, parseOptionalNumber } from './types';
-import type { AddGameFormValues } from './types';
+import type { AddGameFormValues, ManualPlaythroughEntry } from './types';
 import type { GameId } from '../../../../../shared/entityIds';
 
 // Los pasos de handleSave (AddGameModal), extraídos como funciones con
@@ -33,11 +34,23 @@ const toBackendDate = (
 ): { date: Date; precision: 'year' | 'month' | 'day' } | null =>
   value ? { date: parseIsoDate(value.isoDate), precision: value.precision } : null;
 
+// Lo que se ve del formulario y no está en sus valores: si el editor de notas
+// está abierto. Las notas escritas y luego ocultas al desmarcar «Add notes» NO
+// se guardan (ALT-22): lo que ya no se ve no viaja. Al promocionar, null deja
+// las notas que el juego ya tenía en el Plan como estaban.
+export type SaveView = { notesOpen: boolean };
+
+const notesToSave = (
+  values: Pick<AddGameFormValues, 'gameNotes'>,
+  view: SaveView,
+): string | null => (view.notesOpen ? values.gameNotes.trim() || null : null);
+
 // Constructor puro (sin mutations) del payload que tanto promote.mutateAsync
 // como createGame.mutateAsync esperan — solo tiene sentido fuera del modo
 // Plan to Play (que no lleva playthrough todavía).
 export const buildGameDetails = (
   values: AddGameFormValues,
+  view: SaveView,
 ): Omit<CreateGameWithDetailsInput, 'source'> => {
   const initialStatus = values.playedBefore
     ? STATUS_TO_STATE_TYPE[values.pastStatus]
@@ -63,7 +76,7 @@ export const buildGameDetails = (
     finished: values.playedBefore && !values.endless ? toBackendDate(values.finished) : null,
     initialStatus,
     note: values.note.trim() || null,
-    gameNotes: values.gameNotes.trim() || null,
+    gameNotes: notesToSave(values, view),
     moneySpent: values.origin === 'Purchased' ? parseOptionalNumber(values.moneySpent) : null,
     moneySpentDate: values.origin === 'Purchased' ? toBackendDate(values.moneySpentDate) : null,
     // Un juego emulado no tiene .exe propio (el campo ni se muestra) — si
@@ -73,7 +86,7 @@ export const buildGameDetails = (
     installSizeBytes: values.installDirectory.trim() ? values.installSizeBytes : null,
     coverUrl: values.coverUrl,
     heroUrl: values.heroUrl,
-    steamGridDbId: values.steamGridDbId,
+    steamGridDbId: steamGridDbIdValue(values.steamGridDbId),
     steamAppIdOverride: values.steamAppIdOverride.trim()
       ? Number(values.steamAppIdOverride.trim())
       : null,
@@ -157,14 +170,15 @@ export const savePlannedGame = async (
   selected: SelectedGame,
   values: AddGameFormValues,
   createPlanned: ReturnType<typeof useCreatePlannedGame>,
+  view: SaveView,
 ): Promise<GameRow> =>
   createPlanned.mutateAsync({
     source: selected.source,
     note: values.note.trim() || null,
-    gameNotes: values.gameNotes.trim() || null,
+    gameNotes: notesToSave(values, view),
     coverUrl: values.coverUrl,
     heroUrl: values.heroUrl,
-    steamGridDbId: values.steamGridDbId,
+    steamGridDbId: steamGridDbIdValue(values.steamGridDbId),
   });
 
 // El formulario tal como se abre, sin tocar nada: los valores de serie con la
@@ -183,7 +197,8 @@ export const untouchedFormValues = (): AddGameFormValues => ({
 export const savePlannedGameAsIs = (
   selected: SelectedGame,
   createPlanned: ReturnType<typeof useCreatePlannedGame>,
-): Promise<GameRow> => savePlannedGame(selected, untouchedFormValues(), createPlanned);
+): Promise<GameRow> =>
+  savePlannedGame(selected, untouchedFormValues(), createPlanned, { notesOpen: false });
 
 // savePromotedGame y saveNewLibraryGame (promote/createGame + assignSession +
 // playthroughs extra) vivían aquí como funciones aparte, pero AddGameModal
@@ -317,4 +332,46 @@ export const createSaveGuard = (): SaveGuard => {
       busy = false;
     },
   };
+};
+
+// Elegir un estado en un playthrough: «Playing» no tiene fecha de fin, así que
+// la borra. Un solo cambio con las dos cosas: antes el estado y el fin se
+// escribían por separado, cada uno sobre la MISMA copia vieja de la tarjeta, y
+// el segundo pisaba al primero — en un playthrough extra, elegir «Playing»
+// volvía al estado de antes.
+export const withStatusChoice = (
+  entry: ManualPlaythroughEntry,
+  status: PastStatusKey,
+): ManualPlaythroughEntry => ({
+  ...entry,
+  pastStatus: status,
+  finished: status === 'playing' ? null : entry.finished,
+});
+
+// Los números del alta que no valen (ALT-20, ALT-21, ALT-31): los que están A
+// LA VISTA. Lo oculto no cuenta, porque tampoco se guarda (sin «I played this
+// before» no hay horas; sin «Purchased», no hay gasto; en el Plan, solo el id
+// de SteamGridDB).
+export const addFormNumbersInvalid = (
+  values: Pick<
+    AddGameFormValues,
+    | 'playedBefore'
+    | 'endless'
+    | 'origin'
+    | 'moneySpent'
+    | 'hoursPlayed'
+    | 'extraPlaythroughs'
+    | 'steamGridDbId'
+  >,
+  isPlan: boolean,
+): boolean => {
+  if (!parseSteamGridDbId(values.steamGridDbId).ok) return true;
+  if (isPlan) return false;
+  if (values.origin === 'Purchased' && moneyProblem(values.moneySpent) !== null) return true;
+  if (!values.playedBefore) return false;
+  if (hoursProblem(values.hoursPlayed) !== null) return true;
+  return (
+    !values.endless &&
+    values.extraPlaythroughs.some((entry) => hoursProblem(entry.hoursPlayed) !== null)
+  );
 };

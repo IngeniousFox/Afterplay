@@ -1,8 +1,8 @@
 import { ChevronDown, ImageUp } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { expandClass } from '../../../lib/styles';
-import { NumberInput } from '../../ui/number-input';
 import { CoverThumb } from './CoverThumb';
+import { parseSteamGridDbId } from './fieldChecks';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './styles';
 import type { CoverPickerTarget } from './CoverPicker';
 
@@ -10,10 +10,11 @@ type ImagesFieldProps = {
   coverUrl: string | null;
   heroUrl: string | null;
   onPick: (target: CoverPickerTarget) => void;
-  // Editable a mano — null = el backend/CoverPicker lo resuelven por
-  // nombre+año, como siempre. onChange recibe null si se borra el campo.
-  steamGridDbId: number | null;
-  onSteamGridDbIdChange: (id: number | null) => void;
+  // Editable a mano, TAL CUAL se escribe — vacío = el backend/CoverPicker lo
+  // resuelven por nombre+año, como siempre. Quien lo usa lo comprueba con
+  // parseSteamGridDbId antes de guardar; aquí se dice qué está mal (ALT-20).
+  steamGridDbId: string;
+  onSteamGridDbIdChange: (text: string) => void;
 };
 
 // Lo que hace pulsar la imagen, dicho SIEMPRE (ALT-16): una franja al pie de
@@ -44,6 +45,9 @@ export const ImagesField = ({
   // significaba en la práctica no plegarlo nunca en "Change cover". Y no se
   // esconde nada: con el grupo cerrado, la propia cabecera enseña el id.
   const [idOpen, setIdOpen] = useState(false);
+  const parsedId = parseSteamGridDbId(steamGridDbId);
+  const idProblem = parsedId.ok ? null : parsedId.problem;
+  const idProblemId = useId();
 
   return (
     <div>
@@ -52,6 +56,9 @@ export const ImagesField = ({
         <button
           type="button"
           onClick={() => onPick('cover')}
+          // El nombre dice QUÉ cambia: «Change» a secas se confundía con el
+          // «Change» del juego elegido, justo encima.
+          aria-label="Change cover"
           className="group relative h-24 w-17.5 flex-none overflow-hidden rounded-lg border border-input bg-muted transition-colors duration-150 hover:border-primary/45"
         >
           <CoverThumb
@@ -66,6 +73,7 @@ export const ImagesField = ({
         <button
           type="button"
           onClick={() => onPick('hero')}
+          aria-label={heroUrl ? 'Change hero image' : 'Choose hero image'}
           className="group relative h-24 flex-1 overflow-hidden rounded-lg border border-input bg-muted transition-colors duration-150 hover:border-primary/45"
         >
           {heroUrl ? (
@@ -101,8 +109,10 @@ export const ImagesField = ({
           <span>SteamGridDB ID</span>
           {/* Con el grupo cerrado y un id puesto, el valor se ve igualmente —
               si no, parecería que no hay nada configurado ahí debajo. */}
-          {!idOpen && steamGridDbId !== null && (
-            <span className="font-medium tracking-normal text-foreground">{steamGridDbId}</span>
+          {!idOpen && steamGridDbId.trim() !== '' && (
+            <span className="font-medium tracking-normal text-foreground">
+              {steamGridDbId.trim()}
+            </span>
           )}
         </button>
 
@@ -113,19 +123,27 @@ export const ImagesField = ({
                 Optional — overrides the automatic match by name and year.
               </span>
             </div>
-            <NumberInput
-              value={steamGridDbId ?? ''}
-              min={0}
-              step="1"
+            {/* Texto y no type="number": el navegador dejaba escribir «2.5»,
+                «-3» o «1e3» sin decir nada; aquí se ve lo escrito y por qué no
+                vale, como en el campo de Steam App ID. */}
+            <input
+              value={steamGridDbId}
+              inputMode="numeric"
               placeholder="e.g. 5219 — from steamgriddb.com/game/5219"
               aria-label="SteamGridDB game ID"
-              onChange={(event) => {
-                const raw = event.target.value.trim();
-                onSteamGridDbIdChange(raw === '' ? null : Number(raw));
-              }}
-              className={`${textInputClass} ${textInputFocusClass}`}
+              aria-invalid={idProblem !== null || undefined}
+              aria-describedby={idProblem !== null ? idProblemId : undefined}
+              onChange={(event) => onSteamGridDbIdChange(event.target.value)}
+              className={`${textInputClass} ${textInputFocusClass} tabular-nums aria-invalid:border-destructive`}
             />
           </div>
+        )}
+        {/* Fuera del grupo plegable: con el grupo cerrado, el aviso sigue a la
+            vista (y el guardado sigue apagado por él). */}
+        {idProblem !== null && (
+          <p id={idProblemId} role="alert" className="mt-1.5 text-[12px] text-destructive">
+            {idProblem}
+          </p>
         )}
       </div>
     </div>

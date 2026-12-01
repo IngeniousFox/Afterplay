@@ -158,3 +158,7 @@ export const iterationFormValues = (iteration: IterationDetail | null): Iteratio
 // vaciar el formulario para preparar un playthrough nuevo, porque los nuevos
 // viven en su propia lista (`newPlaythroughs`) y arrancan de
 // EMPTY_MANUAL_PLAYTHROUGH, el mismo molde que usa Add Game.
+
+// El aviso de unas horas que no valen (HoursPlayedProblem). Un solo campo de
+// horas a la vez en Edit game (IterationSection o EndlessSection): un id fijo.
+export const HOURS_PROBLEM_ID = 'edit-game-hours-problem';
