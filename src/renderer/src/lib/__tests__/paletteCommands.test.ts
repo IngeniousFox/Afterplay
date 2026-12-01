@@ -56,6 +56,22 @@ describe('paletteCommands', () => {
     assert.equal(byId('settings-integrations').path, 'Settings › Integrations');
     assert.deepEqual(byId('plan-game').target, { kind: 'add', mode: 'plan' });
   });
+
+  it('the three stops of Step back take Home to that distance, with the words of the dial', () => {
+    assert.deepEqual(byId('home-shelves').target, { kind: 'home', distance: 'shelves' });
+    assert.deepEqual(byId('home-towers').target, { kind: 'home', distance: 'towers' });
+    assert.deepEqual(byId('home-tonight').target, { kind: 'home', distance: 'tonight' });
+    assert.equal(byId('home-shelves').label, 'Step back: on the shelves');
+    assert.equal(byId('home-towers').label, 'Step back: in towers');
+    assert.equal(byId('home-tonight').label, 'Back to tonight');
+    // Sin Talk también: Home está siempre.
+    for (const id of ['home-shelves', 'home-towers', 'home-tonight']) {
+      assert.ok(
+        noTalk.some((command) => command.id === id),
+        id,
+      );
+    }
+  });
 });
 
 describe('matchCommand', () => {
@@ -92,6 +108,16 @@ describe('searchCommands', () => {
     for (const word of ['keys', 'igdb', 'steam']) {
       assert.ok(labels(word).includes('Integrations'), word);
     }
+  });
+
+  it('finds the stops of Step back by their words and by the bookcase', () => {
+    assert.deepEqual(labels('step back'), ['Step back: on the shelves', 'Step back: in towers']);
+    assert.deepEqual(labels('towers'), ['Step back: in towers']);
+    for (const word of ['bookcase', 'finished']) {
+      assert.deepEqual(labels(word), ['Step back: on the shelves', 'Step back: in towers'], word);
+    }
+    assert.ok(labels('tonight').includes('Back to tonight'));
+    assert.ok(labels('back').includes('Back to tonight'));
   });
 
   it('typing "plan" puts Plan a game first', () => {

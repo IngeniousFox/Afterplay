@@ -78,15 +78,7 @@ const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
   return new Map(all.map((piece) => [keyOfPiece(piece), piece]));
 };
 
-export const ShelfScene = ({
-  shelf,
-  onStepBack,
-  stepBackRef,
-}: {
-  shelf: Shelf;
-  onStepBack: () => void;
-  stepBackRef?: React.Ref<HTMLButtonElement>;
-}): React.JSX.Element => {
+export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
   const pieces = useMemo(() => piecesOf(shelf), [shelf]);
 
   // El juego de delante: el que se trajo delante (si sigue en tus manos), y si
@@ -218,7 +210,9 @@ export const ShelfScene = ({
   const [bay, setBay] = useState(0);
   useLayoutEffect(() => {
     const section = scene.current;
-    const scroller = section?.parentElement;
+    // El scroll de Home (la escena va dentro de lo que se aleja con el mando).
+    const scroller =
+      section?.closest<HTMLElement>('[data-home-scroller]') ?? section?.parentElement;
     if (!section || !scroller) return;
     const measure = (): void => {
       const top =
@@ -328,14 +322,7 @@ export const ShelfScene = ({
           <Board className="col-[1/-1] row-[3/4]" />
 
           <div className={cn(bayClass, 'col-[2/3] row-[4/5]')}>
-            <YearRow
-              finished={shelf.finished}
-              plugged={shelf.plugged}
-              years={shelf.years}
-              handlers={handlers}
-              onStepBack={onStepBack}
-              stepBackRef={stepBackRef}
-            />
+            <YearRow finished={shelf.finished} plugged={shelf.plugged} handlers={handlers} />
           </div>
           <Board className="col-[2/3] row-[5/6]" />
           <div className={cn(bayClass, 'col-[2/3] row-[6/7]')}>

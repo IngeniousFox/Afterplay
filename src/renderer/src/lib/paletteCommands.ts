@@ -1,3 +1,4 @@
+import type { HomeDistance } from './homeDistance';
 import { normalizeForSearch } from './search';
 
 // LO QUE LA PALETA DE CTRL K ENCUENTRA ADEMÁS DE JUEGOS: los sitios de la app
@@ -13,6 +14,8 @@ import { normalizeForSearch } from './search';
 
 export type CommandTarget =
   | { kind: 'go'; to: string }
+  // Home a una de sus tres distancias (lib/homeDistance.ts).
+  | { kind: 'home'; distance: HomeDistance }
   | { kind: 'add'; mode: 'library' | 'plan' }
   | { kind: 'new-talk' }
   | { kind: 'big-picture' };
@@ -85,6 +88,21 @@ export const paletteCommands = ({
 
   const places: PaletteCommand[] = [
     place('home', 'Home', 'Home', '/home', ['tonight', 'start', 'shelf'], true),
+    // Las paradas del mando de «Step back», con las mismas palabras que el mando.
+    distance('home-shelves', 'Step back: on the shelves', 'Home › The bookcase', 'shelves', [
+      'bookcase',
+      'finished',
+      'all games',
+      'years',
+      'spines',
+    ]),
+    distance('home-towers', 'Step back: in towers', 'Home › The bookcase', 'towers', [
+      'bookcase',
+      'finished',
+      'towers',
+      'years',
+    ]),
+    distance('home-tonight', 'Back to tonight', 'Home', 'tonight', ['shelf', 'room', 'window']),
     place('library', 'Library', 'Library', '/games', ['games', 'collection', 'owned'], true),
     place('plan', 'Plan', 'Plan', '/plan', ['queue', 'up next', 'wishlist'], true),
     place('upcoming', 'Upcoming', 'Plan › Upcoming', '/plan?tab=upcoming', [
@@ -175,6 +193,21 @@ const place = (
   keywords,
   target: { kind: 'go', to },
   inTopBar,
+});
+
+const distance = (
+  id: string,
+  label: string,
+  path: string,
+  to: HomeDistance,
+  keywords: readonly string[],
+): PaletteCommand => ({
+  id,
+  group: 'place',
+  label,
+  path,
+  keywords,
+  target: { kind: 'home', distance: to },
 });
 
 const wordsOf = (text: string): string[] => normalizeForSearch(text).split(' ').filter(Boolean);
