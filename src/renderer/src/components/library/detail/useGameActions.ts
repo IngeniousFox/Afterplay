@@ -148,12 +148,16 @@ export const useGameActions = (
   };
 };
 
-// ¿Este PC no tiene el juego pero otro sí? Es la variante "sin instalación"
-// de la ficha (§11.4): aviso en la cabecera y "Link installation" junto a Play.
+// ¿Este PC no tiene el juego? Es la variante "sin instalación" de la ficha
+// (§11.4): aviso en la cabecera y "Link installation" junto a Play. Antes solo
+// salía si OTRO PC lo tenía instalado, y un juego recién añadido sin .exe se
+// quedaba con Play apagado, el porqué solo en el tooltip y la forma de
+// arreglarlo escondida en Edit (BIB-H25). Un emulado no: se lanza desde su
+// emulador.
 export const useNotInstalledHere = (game: GameDetail): boolean => {
   const { data: info } = useGameInstallInfo(game.id);
   if (!info || game.isEmulated || game.executablePath !== null) return false;
-  return info.installedOn.length > 0 && !info.installedOn.some((install) => install.isThisDevice);
+  return !info.installedOn.some((install) => install.isThisDevice);
 };
 
 // Hook pequeño para el Stop de un cronómetro remoto (solo un cronómetro se

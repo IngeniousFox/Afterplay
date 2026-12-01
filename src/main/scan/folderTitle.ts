@@ -160,6 +160,90 @@ export const findInLibrary = (
   return null;
 };
 
+// ── ¿Se propone el primer resultado del catálogo? (ESC-H4) ──
+//
+// El escaneo proponía el primer resultado de IGDB sin mirar si se parecía a la
+// carpeta: una carpeta «Tools» salía como un juego cualquiera llamado parecido,
+// lista para añadir de un clic. Ahora se puntúa cada resultado contra el
+// nombre LIMPIO de la carpeta (mismo limpiado que findInLibrary) y solo se
+// propone el mejor si llega a PROPOSAL_THRESHOLD (Dice). Si ninguno llega, la
+// carpeta va a «No match found» y los resultados se ofrecen como «Did you mean…».
+//
+// Dos reglas más, porque Dice solo no basta:
+//   · Un nombre de carpeta corto que es el principio del título, palabra a
+//     palabra («Sekiro» → «Sekiro: Shadows Die Twice»), es el juego: con Dice
+//     solo quedaba en 0,36 y se habría dejado de proponer lo más corriente.
+//   · Los números de la saga tienen que coincidir («Dark Souls III» no es «Dark
+//     Souls II», aunque Dice les dé 0,96; «Portal 2» no es «Portal»). Los romanos
+//     cuentan como su cifra: «Hitman 3» es «Hitman III».
+export const PROPOSAL_THRESHOLD = 0.6;
+
+const ROMAN: Record<string, string> = {
+  ii: '2',
+  iii: '3',
+  iv: '4',
+  v: '5',
+  vi: '6',
+  vii: '7',
+  viii: '8',
+  ix: '9',
+  x: '10',
+};
+
+const sequelMarks = (clean: string): string =>
+  clean
+    .split(' ')
+    .map((word) => ROMAN[word] ?? word)
+    .filter((word) => /^\d+$/.test(word))
+    .map((word) => String(Number(word)))
+    .sort()
+    .join(' ');
+
+const cleanFolderName = (folderName: string): string =>
+  stripEdition(humanizeFolderName(stripNoise(folderName)));
+
+const startsWithWords = (long: string, short: string): boolean =>
+  short.length >= 3 && (long === short || long.startsWith(`${short} `));
+
+/** Lo que se parece un título del catálogo al nombre de una carpeta, de 0 a 1. */
+export const proposalScore = (folderName: string, title: string): number => {
+  const folder = cleanFolderName(folderName);
+  const game = stripEdition(normalizeTitle(title));
+  if (!folder || !game) return 0;
+  if (sequelMarks(folder) !== sequelMarks(game)) return 0;
+  if (startsWithWords(game, folder) || startsWithWords(folder, game)) return 1;
+  return diceCoefficient(folder, game);
+};
+
+/**
+ * Lo que la pantalla enseña de una carpeta: `matches` con el propuesto primero
+ * (vacío si no se propone nada) y, si no, `suggestions` para «Did you mean…».
+ * Una carpeta sin .exe y que no ocupa nada (lo que queda al desinstalar) no se
+ * propone nunca: no hay juego que añadir ahí.
+ */
+export const splitProposal = <T extends { title: string }>(
+  folder: { folderName: string; sizeBytes: number; executablePath: string | null },
+  results: readonly T[],
+): { matches: T[]; suggestions: T[] } => {
+  if (results.length === 0) return { matches: [], suggestions: [] };
+  if (folder.executablePath === null && folder.sizeBytes === 0)
+    return { matches: [], suggestions: [] };
+  let best = -1;
+  let bestScore = 0;
+  results.forEach((result, index) => {
+    const score = proposalScore(folder.folderName, result.title);
+    if (score > bestScore) {
+      best = index;
+      bestScore = score;
+    }
+  });
+  if (best < 0 || bestScore < PROPOSAL_THRESHOLD) return { matches: [], suggestions: [...results] };
+  return {
+    matches: [results[best], ...results.filter((_, index) => index !== best)],
+    suggestions: [],
+  };
+};
+
 // ¿Alguno de los candidatos ES este título, y no solo se le parece? Igualdad
 // exacta tras limpiar edición y ruido, sin la tolerancia de Dice de arriba.
 //

@@ -243,7 +243,8 @@ test("a game's Sessions tab lists every session of a playthrough, with delete in
       '11',
     );
     // Un playthrough: solo las suyas.
-    await window.getByRole('radio', { name: /Playthrough 2/ }).click();
+    // Numbered like the Overview panel (BIB-H30): «#2», not «Playthrough 2».
+    await window.getByRole('radio', { name: /^#2/ }).click();
     await expect(list.locator('[data-session]')).toHaveCount(5);
     // Borrar una desde su fila.
     await list.getByRole('button', { name: 'Delete session' }).first().click();

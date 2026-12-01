@@ -35,6 +35,22 @@ export const setTrackedSessionClock = (next: (sessionId: SessionId) => Date | nu
   sessionClock = next;
 };
 
+// La tercera (BIB-H13): el Play acaba de abrir su sesión y el watcher debe
+// mirar pronto, no esperar a su tick de 5 s. Sin watcher no hace nada.
+let playNudge: () => void = () => {};
+
+export const setPlayNudge = (next: () => void): void => {
+  playNudge = next;
+};
+
+export const nudgeWatcherAfterPlay = (): void => {
+  try {
+    playNudge();
+  } catch {
+    // Un fallo aquí no puede tumbar el Play: el tick de 5 s sigue ahí.
+  }
+};
+
 export const trackedSessionNow = (sessionId: SessionId): Date | null => {
   try {
     return sessionClock(sessionId);

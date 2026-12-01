@@ -31,9 +31,13 @@ import { assertSteamAppId } from './errors';
 export function setSteamAppId(
   ctx: QueryContext,
   gameId: string,
-  appId: number,
+  // null: quitarlo y volver a «Not set» (BIB-H32: no había forma). Queda como
+  // un juego sin appid cualquiera (`steamAppIdSource` null, como dice el mapa
+  // de columnas) y su comprobación se olvida, así que las pasadas de fondo
+  // pueden volver a buscarlo.
+  appId: number | null,
 ): GameRow<string> | null {
-  assertSteamAppId(appId);
+  if (appId !== null) assertSteamAppId(appId);
   const updated = ctx.store.transaction(() => {
     const game = ctx.db
       .select({ deleted: games.syncDeleted, steamAppId: games.steamAppId })
@@ -43,6 +47,11 @@ export function setSteamAppId(
     if (!game || game.deleted !== null) return false;
 
     if (game.steamAppId !== appId) forgetSteamData(ctx, gameId);
+    if (appId === null) {
+      ctx.store.patch('games', gameId, { steamAppId: null, steamAppIdSource: null });
+      clearCheck(ctx, gameId, 'steam_appid');
+      return true;
+    }
     ctx.store.patch('games', gameId, { steamAppId: appId, steamAppIdSource: 'manual' });
     writeCheck(ctx, gameId, 'steam_appid', 'ok');
     return true;

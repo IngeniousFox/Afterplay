@@ -15,8 +15,20 @@ export const executableCheckProblem = (check: ExecutableCheck | undefined): stri
   if (check.kind === 'shortcut-not-executable') {
     return `This shortcut opens ${check.target}, which isn’t an .exe. Choose the game’s .exe instead.`;
   }
+  if (check.kind === 'shortcut-target-missing') {
+    return `This shortcut opens ${check.target}, which isn’t on this PC any more. Choose the game’s .exe instead.`;
+  }
   return null;
 };
+
+/**
+ * Lo que se dice (sin bloquear) de una ruta que ahora mismo no existe: el juego
+ * puede estar en un disco desenchufado y se tiene que poder guardar igual.
+ */
+export const executableCheckWarning = (check: ExecutableCheck | undefined): string | null =>
+  check?.kind === 'missing'
+    ? 'Afterplay can’t find this file right now. If the game is on a drive that isn’t connected, you can still save it — Play works once the drive is back.'
+    : null;
 
 /** Lo que se dice tras cambiar un acceso directo por su destino. */
 export const shortcutReplacedNote = (shortcut: string): string => {

@@ -272,6 +272,8 @@ test('a game you have not played yet: its plot outlined to the chosen length', a
   const page = await open(UNPLAYED);
   await expect(page.locator('[data-elevation]')).toHaveCount(0);
   await expect(page.locator('[data-plot="outline"]')).toBeVisible();
+  // BIB-H26: the label is there whatever the height of the plot.
+  await expect(page.locator('[data-plot-label]')).toContainText('Its plot');
   await expect(page.locator('[data-elevation-headline]')).toHaveText('Not started yet.');
   await expect(page.locator('[data-overview-empty]')).toContainText('No sessions yet');
   // Solo las cifras que dicen algo: sin gasto, ni «€0.00 Spent»; queda desde
@@ -355,6 +357,43 @@ test('a Plan game not out yet, and one nobody timed: just the plot and a sign', 
   await expect(page.locator('[data-plot-sign]')).toHaveText('Not timed yet');
   await expect(page.locator('[data-elevation-headline]')).toHaveText('On your Plan.');
   await expect(page.getByRole('button', { name: 'Fetch times from HowLongToBeat' })).toBeVisible();
+});
+
+// BIB-H31: la ruta de la otra casa pintaba la página equivocada (el Plan
+// ofrecía «Add to library» a un juego que ya lo estaba).
+test('a game opened by the other kind of link goes to its own page', async () => {
+  const { window, sandbox } = launched;
+  const planned = sandbox.gameIds.get(PLANNED) as string;
+  const owned = sandbox.gameIds.get(PLAYING) as string;
+  await window.evaluate((hash) => {
+    globalThis.location.hash = hash;
+  }, `#/games/${planned}`);
+  await expect
+    .poll(() => window.evaluate(() => globalThis.location.hash))
+    .toBe(`#/plan/${planned}`);
+  await expect(window.getByRole('heading', { level: 1, name: PLANNED })).toBeVisible();
+  await window.evaluate((hash) => {
+    globalThis.location.hash = hash;
+  }, `#/plan/${owned}`);
+  await expect.poll(() => window.evaluate(() => globalThis.location.hash)).toBe(`#/games/${owned}`);
+  await expect(window.getByRole('heading', { level: 1, name: PLAYING })).toBeVisible();
+  await expect(window.getByRole('button', { name: 'Add to library' })).toHaveCount(0);
+});
+
+// BIB-H24: un juego sin jugar abría el control con «Mark as Beaten» elegido, y
+// «Save status» sin tocar nada lo daba por terminado.
+test('an unplayed game opens the status control with nothing picked', async () => {
+  const page = await open(UNPLAYED);
+  await headerStatus(page).click();
+  const form = page.locator('[data-status-form]');
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Save status' })).toBeDisabled();
+  await expect(form.getByText('Pick the new status to save it.')).toBeVisible();
+  await form.getByRole('radio', { name: /Mark as Playing/ }).click();
+  await expect(form.getByRole('button', { name: 'Save status' })).toBeEnabled();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
 });
 
 test('every action of the header still works', async () => {
@@ -766,13 +805,20 @@ test('Add spend says what is missing and refuses amounts under a cent', async ()
   const submit = popover.getByRole('button', { name: 'Add spend', exact: true });
   await submit.click();
   await expect(popover.getByRole('alert')).toHaveText('Enter the amount, like 19.99.');
-  const amount = popover.getByRole('spinbutton', { name: 'Amount (€)' });
+  // A text field with a decimal keypad since decision K (it was a spinbutton).
+  const amount = popover.getByRole('textbox', { name: 'Amount (€)' });
   await amount.fill('0.001');
   await expect(popover.getByRole('alert')).toHaveText('Use at most two decimals, like 19.99.');
   await expect(amount).toHaveAttribute('aria-invalid', 'true');
   await submit.click();
   await expect(popover).toBeVisible();
-  await amount.fill('12.5');
+  // ALT-33: a half-typed number is said, not read as empty.
+  await amount.fill('1e');
+  await expect(popover.getByRole('alert')).toHaveText(
+    'Enter the amount as a plain number, like 19.99.',
+  );
+  // A comma is a decimal separator (it used to be read as NaN by Add spend).
+  await amount.fill('12,5');
   await expect(popover.getByRole('alert')).toHaveCount(0);
   await submit.click();
   await expect(popover).toHaveCount(0);
@@ -781,6 +827,31 @@ test('Add spend says what is missing and refuses amounts under a cent', async ()
     launched.sandbox.gameIds.get(NO_LENGTHS) as string,
   );
   expect(spend.map((entry) => entry.amount)).toEqual([12.5]);
+
+  // Editing it in the History with a comma saves it (it silently kept the old
+  // amount); a half-typed amount is said and not saved.
+  await page
+    .locator('[data-history-entry="spend"]')
+    .getByRole('button', { name: 'Edit entry' })
+    .click();
+  const edit = page.getByRole('textbox', { name: 'Amount (€)' });
+  await edit.fill('-');
+  await edit.press('Enter');
+  await expect(page.getByText('Enter the amount as a plain number, like 19.99.')).toBeVisible();
+  await edit.fill('14,75');
+  await edit.press('Enter');
+  await expect(edit).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) =>
+          globalThis.api.games
+            .getById(id as never)
+            .then((game) => (game?.spendHistory ?? []).map((entry) => entry.amount)),
+        launched.sandbox.gameIds.get(NO_LENGTHS) as string,
+      ),
+    )
+    .toEqual([14.75]);
 });
 
 test('status changes with a note from the panel, and the stars rate the playthrough', async () => {

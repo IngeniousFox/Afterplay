@@ -650,6 +650,23 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       sandbox.cleanup();
     }
   });
+
+  // BIB-H29: sin red, la búsqueda de «Add game» no puede quedarse en blanco.
+  test('with the catalog down, Add game says it cannot reach it', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerPaletteCatalog(app, { down: true });
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      const dialog = window.getByRole('dialog');
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Lantern');
+      await expect(
+        dialog.getByText("Couldn't reach the catalog — check your connection and try again."),
+      ).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
 });
 
 // LO QUE BLINDA (E, la prueba a fondo del alta, capítulo 12): «Change» no deja
@@ -929,6 +946,14 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
         dialog.getByText('Enter the amount as a plain number, like 19.99.'),
       ).toBeVisible();
       await expect(add).toBeDisabled();
+      // ALT-33: a half-typed number is said too, not read as empty.
+      for (const half of ['1e', '-', '.']) {
+        await money.fill(half);
+        await expect(
+          dialog.getByText('Enter the amount as a plain number, like 19.99.'),
+        ).toBeVisible();
+        await expect(add).toBeDisabled();
+      }
       await money.fill('19.99');
       await expect(add).toBeEnabled();
 
@@ -937,6 +962,11 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
       const hours = dialog.getByRole('textbox', { name: 'Hours played outside the app' });
       await hours.fill('-10');
       await expect(dialog.getByText('Hours can’t be negative.')).toBeVisible();
+      await expect(add).toBeDisabled();
+      await hours.fill('1e');
+      await expect(
+        dialog.getByText('Enter hours as a plain number, like 42 or 12.5.'),
+      ).toBeVisible();
       await expect(add).toBeDisabled();
       // A comma is a decimal separator too (decision K): «12,5» is 12.5 hours.
       await hours.fill('12,5');
@@ -1426,11 +1456,14 @@ test.describe('Folder scan findings', () => {
       const dialog = await openScan(window);
       await dialog.getByRole('button', { name: 'Choose a games folder' }).click();
       await dialog.getByRole('button', { name: 'Scan', exact: true }).click();
+      // On the screen itself, as its own notice (not as a failed rescan).
       await expect(
         dialog.getByText(
-          `Couldn't scan your folders — ${root} couldn’t be read (is the drive connected?). What was found there before is kept.`,
+          `${root} couldn’t be read (is the drive connected?). What was found there before is kept.`,
+          { exact: true },
         ),
       ).toBeVisible();
+      await expect(dialog.getByText(/Couldn't scan your folders/)).toHaveCount(0);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();
@@ -1477,12 +1510,56 @@ test.describe('Folder scan findings', () => {
           unreadableRoots: [],
         }));
       });
-      await openScan(window);
+      const dialog = await openScan(window);
+      // On the scan screen itself (the toast goes away on its own).
       await expect(
-        window.getByText(
+        dialog.getByText(
           'Linked Usability Harbour to its folder on this PC. Play now launches it from there.',
         ),
       ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // ESC-H2: las carpetas que aún no se han mirado no van al montón «sin match».
+  test('folders not looked at yet are said as pending, with how many', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerScan(app);
+      await app.evaluate(({ ipcMain }) => {
+        const pendingFolder = (name: string): Record<string, unknown> => ({
+          folderName: name,
+          path: `C:\\Usability Games\\${name}`,
+          root: 'C:\\Usability Games',
+          sizeBytes: 0,
+          executablePath: null,
+          executableCandidates: [],
+          matches: [],
+          alreadyInLibrary: false,
+          linkedOnThisPc: false,
+          plannedGameId: null,
+          pending: true,
+        });
+        ipcMain.removeHandler('scan:cached');
+        ipcMain.handle('scan:cached', () => ({
+          candidates: [pendingFolder('Quiet Lagoon'), pendingFolder('Ember Steps')],
+          linkedGameIds: [],
+          linkedTitles: [],
+          scannedAt: new Date().toISOString(),
+          unreadableRoots: [],
+        }));
+      });
+      const dialog = await openScan(window);
+      await expect(
+        dialog.getByText(
+          'Still looking at 2 folders. They show up above once they’ve been checked.',
+        ),
+      ).toBeVisible();
+      await expect(dialog.getByText('Still looking at this folder…')).toHaveCount(2);
+      await expect(dialog.getByText('2 still to look at')).toBeVisible();
+      await expect(dialog.getByText(/No match found/)).toHaveCount(0);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

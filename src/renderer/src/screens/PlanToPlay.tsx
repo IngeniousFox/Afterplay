@@ -21,6 +21,7 @@ import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../compone
 import { useShell } from '../components/shell/shellContext';
 import {
   externalRefreshBar,
+  externalRefreshLabel,
   useExternalRefreshProgress,
   useIsExternalRefreshRunning,
   useRefreshPlanData,
@@ -88,6 +89,13 @@ const INITIAL_QUEUE_ROWS = 14;
 const QUEUE_ROWS_PER_BATCH = 24;
 const QUEUE_BATCH_TIMEOUT_MS = 120;
 const PLAN_SCROLL_KEY = 'plan';
+
+// La última lente elegida, para toda la sesión de la app (PLN-H2): en memoria,
+// como la posición del scroll; al reiniciar la app vuelve a «Longest waiting».
+let rememberedLens: PlanLens = 'oldest';
+const rememberLens = (lens: PlanLens): void => {
+  rememberedLens = lens;
+};
 
 // Alto de fila para la cuenta del scroll restaurado. A propósito por DEBAJO
 // del mínimo real (una fila pelada mide ~130px: carátula de 96 + padding y el
@@ -176,7 +184,14 @@ export const PlanToPlay = (): React.JSX.Element => {
     setSearchParams(params, { replace: true });
   };
   const requestedLens = lensFromNavigationState(location.state);
-  const [lens, setLens] = useState<PlanLens>(requestedLens ?? 'oldest');
+  // La lente elegida sobrevive a abrir una ficha y volver (PLN-H2): se recuerda
+  // durante la sesión de la app, fuera del componente (el Plan se desmonta al
+  // abrir una ficha).
+  const [lens, setLensState] = useState<PlanLens>(() => requestedLens ?? rememberedLens);
+  const setLens = (next: PlanLens): void => {
+    rememberLens(next);
+    setLensState(next);
+  };
   const [lensEntry, setLensEntry] = useState(location.key);
   if (lensEntry !== location.key) {
     setLensEntry(location.key);
@@ -313,13 +328,9 @@ export const PlanToPlay = (): React.JSX.Element => {
   // regla escrita a mano en los dos sitios se desincroniza a la primera fase
   // nueva (ver externalRefreshBar). Con un Plan grande la de Steam son minutos.
   const { measurable, percent: refreshPercent } = externalRefreshBar(progress, refreshing);
-  const refreshLabel = !refreshing
-    ? 'Refresh data'
-    : measurable && progress
-      ? `${progress.done}/${progress.total}`
-      : progress?.phase === 'saving'
-        ? 'Saving…'
-        : 'Refreshing…';
+  // La cuenta dice de qué es (PLN-H12): «Steam 3/11» son los que tienen App
+  // ID, no el Plan entero.
+  const refreshLabel = externalRefreshLabel(progress, refreshing);
 
   // "Move down" de la tarjeta Next up: el primero cede su puesto al segundo,
   // con la misma mutation (optimista) que reordena la lista.
@@ -711,8 +722,8 @@ export const PlanToPlay = (): React.JSX.Element => {
                               Everything on your Plan is still to come.
                             </p>
                             <p className="max-w-80 text-small text-dust">
-                              Nothing here is playable tonight — open Not out yet above to see
-                              what&apos;s on the way.
+                              Nothing here is out yet — open Not out yet above to see what&apos;s on
+                              the way.
                             </p>
                           </div>
                         ),

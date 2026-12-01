@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { BrowserWindow, dialog, shell } from 'electron';
 import { handle } from './contractHandlers';
 import { getDirectorySize } from '../lib/directorySize';
@@ -66,6 +67,7 @@ export const registerDialogHandlers = (): void => {
     checkExecutablePath(path, {
       platform: process.platform,
       readShortcutLink: (link) => shell.readShortcutLink(link),
+      exists: (target) => existsSync(target),
     }),
   );
 };

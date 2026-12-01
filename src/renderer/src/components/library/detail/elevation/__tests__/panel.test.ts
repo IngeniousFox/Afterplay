@@ -127,7 +127,7 @@ describe('ficha: las cifras del panel', () => {
         { at: new Date(2027, 0, 28).getTime(), precision: 'day', year: 2027, unreleased: true },
         NOW,
       ),
-      'Out on 28 January 2027, in 69 days',
+      'Out on 28 Jan 2027, in 69 days',
     );
     assert.equal(
       releaseLine({ at: null, precision: null, year: 2027, unreleased: true }, NOW),

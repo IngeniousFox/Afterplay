@@ -23,7 +23,11 @@ import { ScanWatcher, setScanWatcher } from '../scan/watcher';
 import { createSplashWindow } from '../splash/splash';
 import { createAppSyncRuntime } from '../sync/appRuntime';
 import { createAppTray, setTrayActiveGames } from '../tray/tray';
-import { setRunningGamesProbe, setTrackedSessionClock } from '../watcher/runningGames';
+import {
+  setPlayNudge,
+  setRunningGamesProbe,
+  setTrackedSessionClock,
+} from '../watcher/runningGames';
 import { ProcessWatcher } from '../watcher/watcher';
 import { isBigPictureMode } from '../windows/bigPicture';
 import { announceStoreChanges, announceSyncChange } from '../windows/dataChanged';
@@ -297,6 +301,9 @@ function startWatchers(): void {
   // Y el Stop pregunta por aquí el reloj de la sesión que el watcher sigue, para
   // cerrar con lo jugado aunque la hora del sistema se haya movido (H-010).
   setTrackedSessionClock((sessionId) => appState.watcher?.sessionNowFor(sessionId) ?? null);
+  // Y el Play le pide que mire pronto (BIB-H13): un juego que se cierra en dos
+  // segundos ya no se queda «Playing now» hasta la gracia de 120 s.
+  setPlayNudge(() => appState.watcher?.nudgeAfterPlay());
   wireDomainNotifiers();
   wireSessionClosedNotice();
 

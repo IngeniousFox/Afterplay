@@ -1,7 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import type { ExecutableCheck } from '../../../shared/types';
-import { executableCheckProblem, looksLikeShortcut } from '../lib/executableCheck';
+import {
+  executableCheckProblem,
+  executableCheckWarning,
+  looksLikeShortcut,
+} from '../lib/executableCheck';
 
 // LA RUTA DEL EJECUTABLE, COMPROBADA (ALT-24). Un acceso directo de Windows
 // (.lnk) no se puede vigilar: el main lo cambia por su destino o dice por qué
@@ -17,6 +21,9 @@ export type ExecutablePathCheck = {
   check: ExecutableCheck | undefined;
   // Qué decir junto al campo; null si nada.
   problem: string | null;
+  // Un aviso que NO bloquea: la ruta no existe ahora mismo en este PC (puede
+  // ser un disco desenchufado). null si nada.
+  warning: string | null;
   // Si guardar ahora llevaría un acceso directo.
   blocks: boolean;
 };
@@ -24,19 +31,23 @@ export type ExecutablePathCheck = {
 export const useExecutablePathCheck = (path: string): ExecutablePathCheck => {
   const trimmed = path.trim();
   const shortcut = looksLikeShortcut(trimmed);
+  // Toda ruta escrita se pregunta (no solo los .lnk): también se dice si no
+  // existe. Es un existsSync en el main, barato.
   const { data } = useQuery({
     queryKey: ['executable-check', trimmed],
     queryFn: () => window.api.dialog.checkExecutable(trimmed),
-    enabled: shortcut,
-    // El destino de un acceso directo puede cambiar si lo editas fuera: se
-    // vuelve a leer cada vez que la ruta vuelve a escribirse.
+    enabled: trimmed !== '',
+    // El destino de un acceso directo puede cambiar si lo editas fuera, y un
+    // disco puede volver: se vuelve a leer cada vez que la ruta vuelve a
+    // escribirse.
     staleTime: 0,
     gcTime: 0,
   });
-  const check = shortcut ? data : undefined;
+  const check = trimmed === '' ? undefined : data;
   return {
     check,
     problem: executableCheckProblem(check),
+    warning: executableCheckWarning(check),
     blocks: shortcut && (check === undefined || check.kind !== 'ok'),
   };
 };

@@ -73,6 +73,13 @@ export const formatCount = (value: number): string => {
   return value.toLocaleString('en-US');
 };
 
+// UNA CIFRA ENTERA CON SUS MILES, la de toda la app: «1,055,210», «1,849».
+// 'en-US' fijo por lo mismo que formatCount: un toLocaleString() sin locale
+// escribía «1.055.210» con Windows en español y «1849» sin separador en otro
+// sitio (PLN-H10). Para cuentas exactas; formatCount es para las que se
+// redondean a «416K» en un hueco pequeño.
+export const formatInteger = (value: number): string => Math.round(value).toLocaleString('en-US');
+
 // 'en-US' fijo (mismo motivo que abajo) — hour12 es lo único que cambia
 // según el ajuste de Settings (slider 12h/24h, 24h por defecto).
 //

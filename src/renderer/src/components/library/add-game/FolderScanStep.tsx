@@ -16,6 +16,7 @@ import { useIgdbSearch } from '../../../hooks/igdb';
 import { useScanFolders, useScanResults, useSetScanFolders } from '../../../hooks/scan';
 import { AMBER, BLUE, GREEN } from '../../../lib/colors';
 import { formatBytes } from '../../../lib/format';
+import { linkedNotice, pendingNotice, unreadableRootsProblem } from '../../../lib/scanNotices';
 import { accentGradientStyle, expandClass, revealClass, revealStyle } from '../../../lib/styles';
 import { AddModeSwitch } from './AddModeSwitch';
 import { CoverThumb } from './CoverThumb';
@@ -172,6 +173,29 @@ export const FolderScanStep = ({
         </div>
       )}
 
+      {/* Lo que el último vistazo no pudo mirar (ESC-H6) y los juegos que
+          acaba de vincular a su carpeta (ESC-H3), dichos en la propia pantalla:
+          el aviso emergente se va solo y el de error era para otra cosa. */}
+      {report && !isRescanning && unreadableRootsProblem(report.unreadableRoots) && (
+        <p
+          role="status"
+          className="mt-2 rounded-sm border px-3 py-2 text-[12px] leading-relaxed text-bone"
+          style={{ borderColor: `${AMBER}40`, background: `${AMBER}0f` }}
+        >
+          {unreadableRootsProblem(report.unreadableRoots)}
+        </p>
+      )}
+      {report && !isRescanning && linkedNotice(report.linkedTitles) && (
+        <p
+          role="status"
+          className="mt-2 flex items-start gap-1.5 rounded-sm border px-3 py-2 text-[12px] leading-relaxed text-bone"
+          style={{ borderColor: `${GREEN}40`, background: `${GREEN}0f` }}
+        >
+          <Check size={12} className="mt-0.75 flex-none" style={{ color: GREEN }} />
+          {linkedNotice(report.linkedTitles)}
+        </p>
+      )}
+
       {/* Con un escaneo hecho, Results se pinta AUNQUE esté vacío: dentro
           vive el aviso de "señala la carpeta que contiene tus juegos, no un
           juego" — volver a la pantalla de bienvenida tras escanear cero
@@ -234,15 +258,17 @@ const Results = ({
   // ficha propuesta (carátula, año…), así que sin ninguna no habría qué
   // enseñar. Los planeados que el main reconoció solo por parecido de nombre
   // caen a "unmatched", y ahí su buscador los vuelve a marcar por igdbId.
-  const planned = results.filter(
+  // Las pendientes (ESC-H2) aún no se han mirado: no son «sin match», van
+  // aparte, al final, con cuántas quedan.
+  const pending = results.filter((entry) => entry.pending && !entry.alreadyInLibrary);
+  const looked = results.filter((entry) => !entry.pending);
+  const planned = looked.filter(
     (entry) => !entry.alreadyInLibrary && entry.plannedGameId !== null && entry.matches.length > 0,
   );
-  const addable = results.filter(
+  const addable = looked.filter(
     (entry) => !entry.alreadyInLibrary && entry.plannedGameId === null && entry.matches.length > 0,
   );
-  const unmatched = results.filter(
-    (entry) => !entry.alreadyInLibrary && entry.matches.length === 0,
-  );
+  const unmatched = looked.filter((entry) => !entry.alreadyInLibrary && entry.matches.length === 0);
   const known = results.filter((entry) => entry.alreadyInLibrary);
 
   if (results.length === 0) {
@@ -268,6 +294,11 @@ const Results = ({
           {unmatched.length > 0 && (
             <span className="text-micro" style={{ color: AMBER }}>
               {unmatched.length} to match by hand
+            </span>
+          )}
+          {pending.length > 0 && (
+            <span className="text-micro text-muted-foreground">
+              {pending.length} still to look at
             </span>
           )}
         </span>
@@ -310,6 +341,8 @@ const Results = ({
           />
         ))}
       </div>
+
+      {pending.length > 0 && <PendingList entries={pending} />}
 
       {known.length > 0 && <InLibraryList entries={known} />}
     </div>
@@ -552,9 +585,14 @@ const FixMatchRow = ({
   const [query, setQuery] = useState('');
   const [executablePath, setExecutablePath] = useChosenExecutable(entry);
   const search = useIgdbSearch(query);
+  // Lo que el catálogo devolvió y no se parecía lo bastante para proponerlo
+  // (ESC-H4): se ofrece como «Did you mean…», sin elegir por ti.
+  const suggestions = entry.suggestions ?? [];
 
   const handleToggle = (): void => {
-    if (!open && query === '') setQuery(entry.folderName);
+    // Con sugerencias ya a la vista, la búsqueda del nombre de la carpeta
+    // daría lo mismo otra vez: el buscador abre vacío, para otra cosa.
+    if (!open && query === '' && suggestions.length === 0) setQuery(entry.folderName);
     setOpen((current) => !current);
   };
 
@@ -574,7 +612,11 @@ const FixMatchRow = ({
             {entry.folderName}
           </span>
           <span className="block text-micro text-muted-foreground">
-            No match found — search the catalog yourself
+            {suggestions.length > 0
+              ? 'No match found — did you mean one of these? Open to see them'
+              : entry.executablePath === null && entry.sizeBytes === 0
+                ? 'No match found — this folder is empty'
+                : 'No match found — search the catalog yourself'}
           </span>
         </span>
         <span className="flex-none text-micro text-muted-foreground tabular-nums">
@@ -601,6 +643,23 @@ const FixMatchRow = ({
 
       {open && (
         <div className={`border-t border-border px-3 pt-2.5 pb-2 ${expandClass}`}>
+          {suggestions.length > 0 && (
+            <div className="mb-3" role="group" aria-label="Did you mean…">
+              <div className="mb-2 px-0.5 text-micro font-semibold text-muted-foreground">
+                Did you mean…
+              </div>
+              <MatchCardGrid
+                matches={suggestions.slice(0, 8)}
+                onPick={(match) => onSelect(match, { ...entry, executablePath })}
+                onPickPlanned={
+                  onPromotePlanned
+                    ? (gameId) => onPromotePlanned(gameId, { ...entry, executablePath })
+                    : undefined
+                }
+                ownedByIgdbId={ownedByIgdbId}
+              />
+            </div>
+          )}
           <div className="group/fix relative">
             <Search
               size={13}
@@ -754,6 +813,36 @@ const MatchCardGrid = ({
         </Tip>
       );
     })}
+  </div>
+);
+
+// Las carpetas que el vigilante aún no ha mirado (ESC-H2): se sabe su nombre y
+// su ruta, nada más. Cuántas quedan, y cada una con «Still looking at this
+// folder…» en vez de un buscador vacío: no es que no casen, es que todavía no
+// se sabe. Llegan a su montón solas cuando el vigilante las mira.
+const PendingList = ({ entries }: { entries: ScanCandidate[] }): React.JSX.Element => (
+  <div className="mt-3" role="group" aria-label="Folders still being looked at">
+    <p className="flex items-center gap-2 px-1 py-1.5 text-micro font-semibold text-muted-foreground">
+      <Loader2 size={12} className="flex-none animate-spin motion-reduce:animate-none" />
+      {pendingNotice(entries.length)}
+    </p>
+    <ul className="flex flex-col gap-1">
+      {entries.map((entry) => (
+        <li
+          key={entry.path}
+          className="flex items-center gap-2.5 rounded-sm border border-dashed border-border px-3 py-1.75"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12px] font-semibold [overflow-wrap:anywhere] text-foreground">
+              {entry.folderName}
+            </span>
+            <span className="block text-micro text-muted-foreground">
+              Still looking at this folder…
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   </div>
 );
 

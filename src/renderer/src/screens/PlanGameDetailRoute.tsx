@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { parseEntityId } from '../../../shared/entityIds';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { PlanGameDetail } from './PlanGameDetail';
@@ -28,6 +28,8 @@ export const PlanGameDetailRoute = (): React.JSX.Element => {
       // motivo (ver el comentario allí).
       onBack={() => navigate('/plan', { viewTransition: true })}
       onPromoted={() => navigate(`/games/${id}`)}
+      // Un juego de la biblioteca abierto por /plan/:id va a la suya (BIB-H31).
+      inLibrary={<Navigate to={`/games/${id}`} replace />}
     />
   );
 };

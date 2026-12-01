@@ -25,6 +25,7 @@ import { findSteamAppIdFixes } from './steamAppIdFix';
 import { mergeSteamPatch, type SteamGamePatch } from './steamData';
 import type { GameId } from '../../shared/entityIds';
 import { describeError, safeErrorMessage } from '../lib/safeLog';
+import { isNetworkFailure, noConnectionMessage } from '../lib/networkError';
 
 // Datos externos de la biblioteca (PLAN-TO-PLAY.md §5): UN solo mecanismo con
 // DOS puertas — el botón de la cabecera del Plan (solo los planeados, la
@@ -417,7 +418,11 @@ const runPass = async (scope: RefreshScope, initialGames: TargetGame[]): Promise
       hltbFound,
     };
   } catch (caught) {
-    error = safeErrorMessage(caught);
+    // Sin red, una frase llana (PLN-H7): el mensaje del error era la lista de
+    // intentos de conexión con sus IPs, y salía tal cual en el aviso.
+    error = isNetworkFailure(caught)
+      ? noConnectionMessage('IGDB or Steam')
+      : safeErrorMessage(caught);
     console.error('[external] la pasada de datos externos fallo:', describeError(caught));
   } finally {
     running = false;

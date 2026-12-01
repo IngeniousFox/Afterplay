@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cn } from '@/lib/utils';
 import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../../../../shared/upcoming';
 import { Tip } from '../../ui/tip';
@@ -36,6 +37,7 @@ export const UpcomingFilters = ({
   hidePorts: boolean;
   onHidePorts: (next: boolean) => void;
 }): React.JSX.Element => {
+  const lastPlatformId = useId();
   const toggle = (platform: UpcomingPlatform): void => {
     const on = platforms.includes(platform);
     if (on && platforms.length === 1) return;
@@ -51,19 +53,26 @@ export const UpcomingFilters = ({
         const on = platforms.includes(platform);
         const last = on && platforms.length === 1;
         return (
-          <Tip key={platform} label={last ? 'At least one platform stays on' : undefined}>
-            <button
-              type="button"
-              aria-pressed={on}
-              aria-disabled={last || undefined}
-              onClick={() => toggle(platform)}
-              className={chipClass(on, false)}
-            >
-              {platformLabel(platform)}
-            </button>
-          </Tip>
+          <button
+            key={platform}
+            type="button"
+            aria-pressed={on}
+            aria-disabled={last || undefined}
+            aria-describedby={last ? lastPlatformId : undefined}
+            onClick={() => toggle(platform)}
+            className={chipClass(on, false)}
+          >
+            {platformLabel(platform)}
+          </button>
         );
       })}
+      {/* El porqué de que la última no se apague, a la vista y no solo al
+          pasar el ratón (PLN-H5: el tooltip no llegaba a salir nunca). */}
+      {platforms.length === 1 && (
+        <span id={lastPlatformId} className="text-micro text-dust">
+          At least one platform stays on
+        </span>
+      )}
       <span aria-hidden className="w-3" />
       {showForYou && (
         <Tip label="Fade what shares none of the tags that weigh most in your hours">

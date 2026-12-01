@@ -155,9 +155,11 @@ const SagaSlide = ({
           Con items-start arriba y las dos líneas reservadas aquí, portada,
           título y año arrancan a la misma Y en todas.
           leading en px (y no leading-tight) porque el hueco reservado tiene
-          que ser exactamente 2 líneas: 2 × 14 = min-h-7. */}
+          que ser exactamente 2 líneas: 2 × 14 = min-h-7. Es un MÍNIMO: un
+          título más largo sigue en una tercera línea en vez de cortarse con
+          «…» (BIB-H34; el texto que informa no se recorta). */}
       <div
-        className={`mt-1.5 line-clamp-2 min-h-7 text-micro leading-[14px] font-semibold ${
+        className={`mt-1.5 min-h-7 text-micro leading-[14px] font-semibold [overflow-wrap:anywhere] ${
           isCurrent ? 'text-foreground' : 'text-muted-foreground group-hover/saga:text-foreground'
         }`}
       >
@@ -332,7 +334,7 @@ export const SagaSection = ({ game, heading }: SagaSectionProps): React.JSX.Elem
           {/* El nombre de la colección de IGDB: es lo que da sentido a que
               estos juegos estén juntos, y en un Mario o un Pokémon distingue
               "Super Mario" de "Mario Kart" sin tener que deducirlo. */}
-          <span className="truncate text-micro font-semibold text-muted-foreground">
+          <span className="text-micro font-semibold [overflow-wrap:anywhere] text-muted-foreground">
             {game.igdbCollections?.map((collection) => collection.name).join(' · ')}
           </span>
         </div>

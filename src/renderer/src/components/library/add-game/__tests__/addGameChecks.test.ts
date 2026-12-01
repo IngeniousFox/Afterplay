@@ -17,6 +17,7 @@ import {
   hoursProblem,
   moneyProblem,
   parseDecimal,
+  parseSteamAppId,
   parseSteamGridDbId,
   steamGridDbIdText,
   steamGridDbIdValue,
@@ -60,6 +61,25 @@ describe('parseSteamGridDbId (ALT-20)', () => {
     assert.equal(steamGridDbIdValue('2.5'), null);
     assert.equal(steamGridDbIdValue('7'), 7);
   });
+
+  // BIB-H32: «012» no es un App ID; vacío sí vale (quitarlo).
+  it('parses a typed Steam App ID', () => {
+    assert.deepEqual(parseSteamAppId(''), { ok: true, value: null });
+    assert.deepEqual(parseSteamAppId(' 480 '), { ok: true, value: 480 });
+    for (const bad of ['012', '0', '-5', '4.5', 'abc', '4294967296']) {
+      assert.equal(parseSteamAppId(bad).ok, false, bad);
+    }
+  });
+
+  // PLN-H13: un -3 guardado por una compilación anterior bloqueaba el guardado
+  // del diálogo de carátula; al cargar se trata como vacío.
+  it('loads an invalid stored id as empty', () => {
+    assert.equal(steamGridDbIdText(-3), '');
+    assert.equal(steamGridDbIdText(0), '');
+    assert.equal(steamGridDbIdText(2.5), '');
+    assert.equal(steamGridDbIdText(null), '');
+    assert.equal(steamGridDbIdText(5219), '5219');
+  });
 });
 
 describe('hoursProblem and moneyProblem (ALT-21, ALT-31)', () => {
@@ -88,6 +108,15 @@ describe('hoursProblem and moneyProblem (ALT-21, ALT-31)', () => {
   it('keeps money to two decimals', () => {
     assert.equal(moneyProblem('19.999'), 'Use at most two decimals, like 19.99.');
   });
+
+  // ALT-33: con type="number" un «1e» llegaba como valor vacío y no avisaba.
+  // El campo es de texto: lo a medio teclear llega tal cual y se dice.
+  it('says a half-typed number is not a number (ALT-33)', () => {
+    for (const raw of ['1e', '-', '.', ',', '1,5e', '-.', 'e']) {
+      assert.notEqual(hoursProblem(raw), null, raw);
+      assert.notEqual(moneyProblem(raw), null, raw);
+    }
+  });
 });
 
 describe('addFormNumbersInvalid (ALT-20, ALT-21, ALT-31)', () => {
@@ -95,6 +124,12 @@ describe('addFormNumbersInvalid (ALT-20, ALT-21, ALT-31)', () => {
     assert.equal(addFormNumbersInvalid(form({ moneySpent: '1e3' }), false), true);
     assert.equal(addFormNumbersInvalid(form({ moneySpent: '-5' }), false), true);
     assert.equal(addFormNumbersInvalid(form({ moneySpent: '-5', origin: 'Gift' }), false), false);
+    // ALT-33: a medio teclear también bloquea (y el campo lo dice).
+    assert.equal(addFormNumbersInvalid(form({ moneySpent: '1e' }), false), true);
+    assert.equal(
+      addFormNumbersInvalid(form({ hoursPlayed: '-', playedBefore: true }), false),
+      true,
+    );
   });
 
   it('blocks bad hours only with «I played this before» ticked', () => {

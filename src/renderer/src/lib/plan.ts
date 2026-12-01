@@ -20,7 +20,9 @@ export const PLAN_LENSES: {
   Icon: LucideIcon;
 }[] = [
   { id: 'oldest', label: 'Longest waiting', question: 'why is this still here?', Icon: History },
-  { id: 'shortest', label: 'Shortest', question: "I've got tonight", Icon: Clock3 },
+  // Un orden por duración y nada más (regla del dueño): la app nunca invita a
+  // elegir juego por el tiempo que tienes esa noche (PLN-H1).
+  { id: 'shortest', label: 'Shortest', question: 'how long is each one?', Icon: Clock3 },
   { id: 'best', label: 'Best rated', question: "which one's most worth it?", Icon: Star },
   { id: 'newest', label: 'Just added', question: 'what did I just note down?', Icon: Sparkles },
 ];

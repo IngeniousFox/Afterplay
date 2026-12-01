@@ -9,6 +9,7 @@ import {
 } from '../../hooks/achievements';
 import { ACHIEVEMENT_SOURCE_LABEL } from '../../lib/achievementSources';
 import { missingKeyHint } from '../../lib/settingsTabs';
+import { formatInteger } from '../../lib/format';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
@@ -88,7 +89,7 @@ export const AchievementsSettingsSection = (): React.JSX.Element => {
       ? [
           {
             value: status.syncedGames,
-            label: `games synced of ${status.eligibleGames.toLocaleString()}`,
+            label: `games synced of ${formatInteger(status.eligibleGames)}`,
             accent: true,
           },
           { value: status.unlockedAchievements, label: 'achievements unlocked', accent: false },
@@ -164,7 +165,7 @@ export const AchievementsSettingsSection = (): React.JSX.Element => {
                       figure.accent ? 'text-phosphor' : 'text-bone',
                     )}
                   >
-                    {figure.value.toLocaleString()}
+                    {formatInteger(figure.value)}
                   </dd>
                 </div>
               ))}

@@ -81,6 +81,8 @@ test.describe('Plan > Upcoming', () => {
         await filters.getByRole('button', { name, exact: true }).click();
       const xbox = filters.getByRole('button', { name: 'Xbox', exact: true });
       await expect(xbox).toHaveAttribute('aria-disabled', 'true');
+      // PLN-H5: why, on screen (not hover-only).
+      await expect(filters.getByText('At least one platform stays on')).toBeVisible();
       await xbox.click({ force: true });
       await expect(xbox).toHaveAttribute('aria-pressed', 'true');
       for (const name of ['PC', 'Switch', 'Switch 2', 'PS5'])
@@ -91,6 +93,16 @@ test.describe('Plan > Upcoming', () => {
       await expect(detail.getByRole('heading', { name: 'Rayman Legends Retold' })).toBeVisible();
       await expect(detail.getByText('In your Plan')).toBeVisible();
       await expect(detail.getByRole('button', { name: 'Watch trailer' })).toBeVisible();
+      await expect(filters.getByText('At least one platform stays on')).toHaveCount(0);
+      // PLN-H6 / BIB-H33: the viewer takes the focus, and Esc closes it and
+      // gives the focus back.
+      await detail.getByRole('button', { name: 'Watch trailer' }).click();
+      const viewer = window.getByRole('dialog', { name: 'Screenshots' });
+      await expect(viewer).toBeVisible();
+      await expect(viewer.getByRole('button', { name: 'Close' })).toBeFocused();
+      await window.keyboard.press('Escape');
+      await expect(viewer).toHaveCount(0);
+      await expect(detail.getByRole('button', { name: 'Watch trailer' })).toBeFocused();
       await expect(cover(window, 'Rayman Legends Retold').first()).toContainText('In your Plan');
 
       await cover(window, 'Warhammer 40,000: Dawn of War IV').first().click();

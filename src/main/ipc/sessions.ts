@@ -11,7 +11,7 @@ import {
   stopSession,
   updateSessionNote,
 } from '../db/v2/queries/sessions';
-import { trackedSessionNow } from '../watcher/runningGames';
+import { nudgeWatcherAfterPlay, trackedSessionNow } from '../watcher/runningGames';
 import {
   getSessionLights,
   getSessionsJournal,
@@ -76,6 +76,11 @@ export const registerSessionsHandlers = (): void => {
     // ella, no. El juego emulado tampoco pierde nada a cambio: el HUD aún no
     // sabe pintar sesiones de emulador (pendiente conocido de OVERLAY.md).
     if (session && !isEmulatedGame(gameId)) notifyOverlaySessionStarted();
+    // Que el watcher mire ya (BIB-H13): adopta la sesión si el proceso está, y
+    // si el juego se cierra en un par de segundos lo ve y la cierra, en vez de
+    // dejarla «Playing now» hasta su gracia de 120 s. También con un null: la
+    // sesión viva que había puede ser de un proceso que ya se fue.
+    nudgeWatcherAfterPlay();
     return session;
   });
 

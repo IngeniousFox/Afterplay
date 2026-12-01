@@ -11,6 +11,7 @@ import { describe, it } from 'node:test';
 import { dayMonthShort } from '../../components/library/detail/elevation/words';
 import {
   executableCheckProblem,
+  executableCheckWarning,
   looksLikeShortcut,
   shortcutReplacedNote,
 } from '../executableCheck';
@@ -79,6 +80,18 @@ describe('executableCheck words (ALT-24)', () => {
       executableCheckProblem({ kind: 'shortcut-not-executable', target: 'C:\\Games\\Tide' }),
       'This shortcut opens C:\\Games\\Tide, which isn’t an .exe. Choose the game’s .exe instead.',
     );
+    assert.equal(
+      executableCheckProblem({ kind: 'shortcut-target-missing', target: 'D:\\Gone\\Gone.exe' }),
+      'This shortcut opens D:\\Gone\\Gone.exe, which isn’t on this PC any more. Choose the game’s .exe instead.',
+    );
+    // Una ruta que no existe ahora mismo no es un problema que bloquee.
+    assert.equal(executableCheckProblem({ kind: 'missing' }), null);
+  });
+
+  it('warns, without blocking, about a path that is not there right now', () => {
+    assert.match(executableCheckWarning({ kind: 'missing' }) ?? '', /can still save it/);
+    assert.equal(executableCheckWarning({ kind: 'ok' }), null);
+    assert.equal(executableCheckWarning(undefined), null);
   });
 
   it('names the shortcut that was replaced', () => {

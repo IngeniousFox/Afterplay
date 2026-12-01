@@ -253,7 +253,12 @@ export type ExecutableCheck =
   | { kind: 'ok' }
   | { kind: 'shortcut'; target: string }
   | { kind: 'shortcut-unreadable' }
-  | { kind: 'shortcut-not-executable'; target: string };
+  | { kind: 'shortcut-not-executable'; target: string }
+  // Un acceso directo a un .exe que ya no existe (un juego desinstalado): no vale.
+  | { kind: 'shortcut-target-missing'; target: string }
+  // Una ruta que ahora mismo no existe en este PC. NO bloquea: el juego puede
+  // estar en un disco desenchufado. El formulario lo dice y deja guardar.
+  | { kind: 'missing' };
 
 // Botón Play — lanzar el .exe de este PC (games:launchExecutable, por gameId). 'missing'
 // cuando la ruta guardada ya no existe (se movió/desinstaló el juego desde

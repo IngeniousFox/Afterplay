@@ -62,6 +62,21 @@ export const moneyProblem = (raw: string): string | null => {
   return decimals.length > 2 ? 'Use at most two decimals, like 19.99.' : null;
 };
 
+// El Steam App ID escrito a mano (BIB-H32): vacío vale (quitarlo / detectarlo
+// solo), y si no, un entero de 1 a 2^32-1 sin ceros delante: «012» no es el
+// 12, es una errata, y antes se decía pero el botón guardaba igual (nada).
+export type SteamAppIdInput = { ok: true; value: number | null } | { ok: false; problem: string };
+
+export const parseSteamAppId = (raw: string): SteamAppIdInput => {
+  const text = raw.trim();
+  if (text === '') return { ok: true, value: null };
+  const value = Number(text);
+  if (!/^[1-9]\d*$/.test(text) || !Number.isSafeInteger(value) || value > 0xffffffff) {
+    return { ok: false, problem: 'Enter a valid numeric App ID.' };
+  }
+  return { ok: true, value };
+};
+
 // El id de un juego en SteamGridDB es un entero positivo (steamgriddb.com/game/5219).
 // Se guarda en una columna entera: un 2.5 llegaba hasta la base y reventaba allí
 // con un error interno, y un -3 se guardaba (ALT-20).
@@ -84,5 +99,11 @@ export const steamGridDbIdValue = (raw: string): number | null => {
   return parsed.ok ? parsed.value : null;
 };
 
-/** Cómo se enseña en el campo un id ya guardado. */
-export const steamGridDbIdText = (id: number | null): string => (id === null ? '' : String(id));
+/**
+ * Cómo se enseña en el campo un id ya guardado. Uno que no vale (un -3 que
+ * dejó guardado una compilación anterior, ALT-20) se trata como vacío: si no,
+ * bloqueaba «Save changes» del diálogo de carátula sin salida a la vista
+ * (PLN-H13). Guardar con el campo vacío lo borra de la base.
+ */
+export const steamGridDbIdText = (id: number | null): string =>
+  id === null || !Number.isSafeInteger(id) || id < 1 ? '' : String(id);

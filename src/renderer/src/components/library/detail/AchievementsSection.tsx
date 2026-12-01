@@ -31,7 +31,7 @@ import {
 } from '../../../lib/achievements';
 import { ACHIEVEMENT_SOURCE_LABEL } from '../../../lib/achievementSources';
 import { AMBER, GREEN } from '../../../lib/colors';
-import { formatByPrecision } from '../../../lib/format';
+import { formatByPrecision, formatDayMonthYear } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { revealClass, revealStyle } from '../../../lib/styles';
 import { chartGroup, growX, useInView } from '../../fx/chart';
@@ -493,8 +493,8 @@ const SourceCompletionRow = ({
         label={
           source.complete && source.completedAt ? (
             <TipBody
-              title={`100% since ${source.completedAt.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`}
-              detail={source.completedAt.toLocaleDateString('en-US', { weekday: 'long' })}
+              title={`100% since ${formatDayMonthYear(source.completedAt)}`}
+              detail={source.completedAt.toLocaleDateString('en-GB', { weekday: 'long' })}
               tone="phosphor"
             />
           ) : undefined

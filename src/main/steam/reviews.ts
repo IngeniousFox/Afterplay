@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { z } from 'zod';
 import { describeError } from '../lib/safeLog';
+import { isNetworkFailure } from '../lib/networkError';
 
 // El % de reseñas de Steam, pedido a la PROPIA Steam.
 //
@@ -99,7 +100,10 @@ export const parseSteamReviewCounts = (payload: unknown): SteamReviewCounts | nu
 // null = Steam no supo decir nada de este appid (o no contestó). Como el
 // resto de fuentes externas de la casa, quien llama conserva lo que hubiera:
 // que hoy no conteste no invalida el dato de ayer.
-export const getSteamReviewCounts = async (appId: number): Promise<SteamReviewCounts | null> => {
+export const getSteamReviewCounts = async (
+  appId: number,
+  options: { throwOnNetwork?: boolean } = {},
+): Promise<SteamReviewCounts | null> => {
   if (!Number.isInteger(appId) || appId <= 0) return null;
 
   try {
@@ -127,6 +131,9 @@ export const getSteamReviewCounts = async (appId: number): Promise<SteamReviewCo
     }
     return counts;
   } catch (error) {
+    // Un botón de refrescar no puede leer «sin red» como «sin reseñas»
+    // (BIB-H29): con `throwOnNetwork` el corte llega a quien lo pidió.
+    if (options.throwOnNetwork && isNetworkFailure(error)) throw error;
     // Solo ASCII, misma convención que el resto de logs del main: la consola
     // de Windows no siempre usa UTF-8.
     const status = axios.isAxiosError(error) ? error.response?.status : undefined;

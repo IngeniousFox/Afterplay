@@ -112,6 +112,20 @@ describe('setSteamAppId', () => {
     assert.equal(count(fx.local, 'achievement_catalogs', 'syncDirty = 1'), 0);
   });
 
+  // BIB-H32: no había forma de volver a «Not set».
+  it('null lo quita: sin appid, sin origen, sin lo de Steam y con su comprobación olvidada', () => {
+    const gameId = steamGame();
+    seedCheck(fx.ctx, { gameId, source: 'steam_appid' });
+    const updated = setSteamAppId(fx.ctx, gameId, null);
+    assert.equal(updated?.steamAppId, null);
+    assert.equal(updated?.steamAppIdManual, false);
+    assert.equal(rawRow(fx.local, 'games', gameId)?.steamAppIdSource, null);
+    assert.equal(updated?.steamPositive, null);
+    assert.equal(alive('achievement_catalogs', achievementCatalogId(gameId, 'steam')), false);
+    assert.equal(alive('achievement_catalogs', achievementCatalogId(gameId, 'ra')), true);
+    assert.equal(alive('external_checks', externalCheckId(gameId, 'steam_appid')), false);
+  });
+
   it('sin caché ni catálogo no revienta', () => {
     const gameId = seedGame(fx.ctx, { title: 'Pelado' });
     assert.equal(setSteamAppId(fx.ctx, gameId, 300)?.steamAppId, 300);

@@ -1,5 +1,5 @@
 import { Check, DollarSign, Pencil, Trash2, X } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing, textLinkClass } from '../../shell/controls';
 import { Tip } from '../../ui/tip';
@@ -26,6 +26,8 @@ import { DateWithPrecisionPicker } from '../add-game/DateWithPrecisionPicker';
 import type { PrecisionDateValue } from '../add-game/precisionDate';
 import { parseIsoDate, toPickerValue } from '../add-game/precisionDate';
 import { fieldLabelClass, textInputClass } from '../add-game/styles';
+import { FieldProblem } from '../add-game/FieldProblem';
+import { spendAmountProblem, spendAmountValue } from './spendChecks';
 import {
   compareEntityIds,
   type SpendEventId,
@@ -189,6 +191,9 @@ export const HistoryList = ({
   const [draftNote, setDraftNote] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [draftDate, setDraftDate] = useState<PrecisionDateValue | null>(null);
+  // Se intentó guardar el gasto: desde entonces un importe vacío también se dice.
+  const [amountTried, setAmountTried] = useState(false);
+  const amountProblemId = useId();
   // Antes save() disparaba .mutate() (sin esperar) y cerraba el editor en la
   // línea siguiente SIN mirar si había ido bien — un fallo (la DB en pleno
   // swap de conexión, por ejemplo) volvía la fila a sus valores viejos con
@@ -246,6 +251,7 @@ export const HistoryList = ({
     setDraftNote(entry.note ?? '');
     setDraftAmount(entry.kind === 'spend' ? String(entry.event.amount) : '');
     setDraftDate(entryPickerValue(entry));
+    setAmountTried(false);
     setSaveError(null);
   };
 
@@ -276,15 +282,18 @@ export const HistoryList = ({
         const patch: UpdateStateEventPatch = { note, ...datePatch };
         await updateStateEvent.mutateAsync({ id: entry.id, patch });
       } else if (entry.kind === 'spend') {
-        const parsedAmount = Number(draftAmount);
-        const amountValid =
-          draftAmount.trim() !== '' && !Number.isNaN(parsedAmount) && parsedAmount > 0;
+        // Con punto o coma decimal (decisión K). Antes un Number(«12,5») daba
+        // NaN y el gasto se guardaba con el importe viejo sin decir nada; ahora
+        // un importe que no vale se dice junto al campo y no se guarda.
+        const parsedAmount = spendAmountValue(draftAmount);
+        if (parsedAmount === null) {
+          setAmountTried(true);
+          return;
+        }
         const patch: UpdateSpendEventPatch = {
           note,
           ...datePatch,
-          // Cantidad inválida (vacía/0/no numérica): se conserva la guardada
-          // en vez de romper el gasto.
-          ...(amountValid && parsedAmount !== entry.event.amount ? { amount: parsedAmount } : {}),
+          ...(parsedAmount !== entry.event.amount ? { amount: parsedAmount } : {}),
         };
         await updateSpendEvent.mutateAsync({ id: entry.id, patch });
       }
@@ -507,9 +516,15 @@ export const HistoryList = ({
                             if (event.key === 'Enter') void save(entry);
                             if (event.key === 'Escape') setEditingKey(null);
                           }}
-                          min={0}
-                          step="0.01"
                           aria-label="Amount (€)"
+                          aria-invalid={
+                            spendAmountProblem(draftAmount, amountTried) !== null || undefined
+                          }
+                          aria-describedby={
+                            spendAmountProblem(draftAmount, amountTried) !== null
+                              ? amountProblemId
+                              : undefined
+                          }
                           className={textInputClass}
                         />
                       </div>
@@ -525,6 +540,12 @@ export const HistoryList = ({
                       }}
                     />
                   </div>
+                  {entry.kind === 'spend' && (
+                    <FieldProblem
+                      id={amountProblemId}
+                      problem={spendAmountProblem(draftAmount, amountTried)}
+                    />
+                  )}
 
                   <div className="flex items-center gap-1.5">
                     <input

@@ -9,7 +9,7 @@ import {
   useImageRedownloadActivity,
   useRedownloadImages,
 } from '../../hooks/images';
-import { formatBytes } from '../../lib/format';
+import { formatBytes, formatInteger } from '../../lib/format';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard } from './SettingsCard';
 import { UsageBreakdownBar } from './UsageBreakdownBar';
@@ -189,7 +189,7 @@ export const ImagesSection = (): React.JSX.Element => {
               {usage ? formatBytes(usage.totalBytes) : '—'}
             </span>
             <span className="text-small text-dust">
-              {usage ? `across ${usage.totalFiles.toLocaleString()} files` : 'measuring…'}
+              {usage ? `across ${formatInteger(usage.totalFiles)} files` : 'measuring…'}
             </span>
           </div>
           {badge && (

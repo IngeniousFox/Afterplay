@@ -36,8 +36,8 @@ describe('ficha: las palabras', () => {
   });
 
   it('una fecha dice solo lo que se sabe', () => {
-    assert.equal(dateByPrecision(at(2026, 10, 15), 'day', NOW), '15 October');
-    assert.equal(dateByPrecision(at(2021, 10, 1), 'month', NOW), 'October 2021');
+    assert.equal(dateByPrecision(at(2026, 10, 15), 'day', NOW), '15 Oct');
+    assert.equal(dateByPrecision(at(2021, 10, 1), 'month', NOW), 'Oct 2021');
     assert.equal(dateByPrecision(at(2021, 1, 1), 'year', NOW), '2021');
     assert.equal(dateByPrecision(at(2021, 1, 1), 'unknown', NOW), null);
   });

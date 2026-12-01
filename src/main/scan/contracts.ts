@@ -27,8 +27,13 @@ export type ScannedFolder = {
 // Una carpeta ya cruzada con IGDB, lista para que el usuario elija.
 export type ScanCandidate = ScannedFolder & {
   // Los mejores resultados de IGDB para ese nombre, el primero es el
-  // propuesto. Vacío = no se encontró nada (o falló la búsqueda).
+  // propuesto. Vacío = no se encontró nada (o falló la búsqueda) o nada se
+  // parece lo bastante a la carpeta para proponerlo (ESC-H4, ver `suggestions`).
   matches: IgdbSearchResult[];
+  // Lo que devolvió el catálogo cuando ningún resultado se parecía lo bastante
+  // a la carpeta para proponerlo (ESC-H4): la pantalla dice «No match found» y
+  // los ofrece como «Did you mean…». Ausente o vacío si no hay nada que ofrecer.
+  suggestions?: IgdbSearchResult[];
   // El juego ya está en la biblioteca: se marca y no se puede volver a
   // añadir, pero se sigue enseñando para que no parezca que el escaneo se lo
   // ha dejado.

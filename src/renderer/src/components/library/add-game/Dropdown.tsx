@@ -4,7 +4,9 @@ import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 import { floatingPanelClass } from '../../../lib/styles';
 
 type DropdownProps<T extends string> = {
-  value: T;
+  // null: nada elegido todavía; el botón enseña placeholder.
+  value: T | null;
+  placeholder?: string;
   options: T[];
   onChange: (value: T) => void;
   renderOption: (option: T) => React.ReactNode;
@@ -21,6 +23,7 @@ type DropdownProps<T extends string> = {
 // componente solo gestiona abrir/cerrar y la posición del panel.
 export const Dropdown = <T extends string>({
   value,
+  placeholder = 'Choose…',
   options,
   onChange,
   renderOption,
@@ -99,7 +102,9 @@ export const Dropdown = <T extends string>({
             : { borderColor: 'var(--input)', background: 'rgba(233,228,216,.03)' }
         }
       >
-        <span>{renderOption(value)}</span>
+        <span className={value === null ? 'text-muted-foreground' : undefined}>
+          {value === null ? placeholder : renderOption(value)}
+        </span>
         <ChevronDown
           size={16}
           className={`text-muted-foreground transition-transform duration-150 ${open ? 'rotate-180' : ''}`}

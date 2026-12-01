@@ -111,6 +111,32 @@ const UP_NEXT_SEED: SeedGame[] = [
   },
 ];
 
+// PLN-H2: la lente elegida se quedaba en «Longest waiting» al volver al Plan.
+test.describe('Plan to play — lens', () => {
+  test('the chosen lens stays after leaving the Plan and coming back', async () => {
+    const { app, window: page, sandbox } = await launchAfterplay({ games: UP_NEXT_SEED });
+    try {
+      await goTo(page, '/plan');
+      const lenses = page.getByRole('group', { name: 'Sort the queue' });
+      await lenses.getByRole('button', { name: 'Best rated' }).click();
+      await expect(lenses.getByRole('button', { name: 'Best rated' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await goTo(page, '/games');
+      await goTo(page, '/plan');
+      await expect(
+        page
+          .getByRole('group', { name: 'Sort the queue' })
+          .getByRole('button', { name: 'Best rated' }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
 test.describe('Plan to play — Up next', () => {
   test('los fijados salen arriba y ordenados por cuándo se fijaron; el que no está fijado se queda en la cola', async () => {
     const { app, window: page, sandbox } = await launchAfterplay({ games: UP_NEXT_SEED });

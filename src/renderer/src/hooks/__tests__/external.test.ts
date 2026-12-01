@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExternalRefreshEvent } from '../../../../shared/types';
-import { externalRefreshBar } from '../external';
+import { externalRefreshBar, externalRefreshLabel } from '../external';
 
 // La regla de "qué fase del refresco tiene porcentaje medible" la pintan DOS
 // barras distintas (Ajustes → External data y la cabecera del Plan) desde el
@@ -62,5 +62,24 @@ describe('externalRefreshBar', () => {
     const bar = externalRefreshBar(null, true);
     assert.equal(bar.measurable, false);
     assert.equal(bar.percent, 0);
+  });
+});
+
+describe('externalRefreshLabel (PLN-H12)', () => {
+  it('dice de qué es la cuenta: los que tienen Steam App ID, no el Plan entero', () => {
+    assert.equal(
+      externalRefreshLabel(evento({ phase: 'steam', done: 0, total: 11 }), true),
+      'Steam 0/11',
+    );
+    assert.equal(
+      externalRefreshLabel(evento({ phase: 'hltb', done: 2, total: 3 }), true),
+      'HLTB 2/3',
+    );
+  });
+
+  it('las fases sin cuenta, con palabras; parado, el botón', () => {
+    assert.equal(externalRefreshLabel(evento({ phase: 'igdb' }), true), 'Refreshing…');
+    assert.equal(externalRefreshLabel(evento({ phase: 'saving' }), true), 'Saving…');
+    assert.equal(externalRefreshLabel(null, false), 'Refresh data');
   });
 });

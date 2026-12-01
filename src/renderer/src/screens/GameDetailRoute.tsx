@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { parseEntityId } from '../../../shared/entityIds';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { GameDetail } from './GameDetail';
@@ -33,6 +33,8 @@ export const GameDetailRoute = (): React.JSX.Element => {
       // falta aislar nada con view-transition-name a mano.
       onBack={() => navigate('/games', { viewTransition: true })}
       onMovedToPlan={() => navigate(`/plan/${id}`, { viewTransition: true })}
+      // Un juego del Plan abierto por /games/:id va a su página (BIB-H31).
+      inPlan={<Navigate to={`/plan/${id}`} replace />}
     />
   );
 };

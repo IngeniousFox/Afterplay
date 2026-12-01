@@ -2693,3 +2693,95 @@ describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', ()
     });
   });
 });
+
+// ══ BIB-H13: el Play pide que se mire pronto ══════════════════════════════
+describe('el Play pide dos vistazos pronto (BIB-H13)', () => {
+  // Los vistazos son temporizadores: se adelantan con el reloj falso de
+  // node:test (solo setTimeout), y se espera al ciclo con setImmediate, que
+  // ese reloj no toca.
+  const settle = async (): Promise<void> => {
+    const deadline = performance.now() + 5000;
+    await new Promise((resolve) => setImmediate(resolve));
+    while (internals().polling) {
+      if (performance.now() > deadline) throw new Error('el vistazo no termino');
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  const playSession = async (): Promise<{ gameId: string; sessionId: string }> => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    // El primer ciclo es el de la reconciliación del arranque.
+    await cycle();
+    const sessionId = await makeOpenSession(iterationId, new Date().toISOString(), {
+      startedBy: 'play',
+    });
+    return { gameId, sessionId };
+  };
+
+  afterEach(() => {
+    mock.timers.reset();
+    watcher.stop();
+  });
+
+  it('un juego que vive 2 s tras Play se cierra en el vistazo siguiente, sin esperar la gracia', async () => {
+    const { gameId } = await playSession();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    launch(4700, EXE_CELESTE);
+    watcher.nudgeAfterPlay();
+
+    // A los 1,5 s: el proceso está y la sesión del Play se adopta.
+    mock.timers.tick(1_500);
+    await settle();
+    assert.equal(watcher.isGameRunning(gameId), true, 'adoptada en el primer vistazo');
+    assert.equal((await openSessions()).length, 1);
+
+    // Se cierra limpio a los 2 s; el vistazo de los 4 s lo ve y la cierra.
+    quit(4700);
+    mock.timers.tick(2_500);
+    await settle();
+    assert.deepEqual(await openSessions(), [], 'cerrada en el vistazo siguiente');
+    assert.equal(watcher.isGameRunning(gameId), false);
+    const [row] = await sessions();
+    assert.equal(row.startedBy, 'play');
+    assert.notEqual(row.durationSec, null);
+    // Cerrada por el seguimiento (con su aviso de sesión cerrada), no por el
+    // barrido de las nunca vistas, que no avisa.
+    assert.equal(closedEvents.length, 1);
+  });
+
+  it('un lanzador lento (el juego aparece a los 40 s) sigue igual: los vistazos no la cierran', async () => {
+    const { gameId, sessionId } = await playSession();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    watcher.nudgeAfterPlay();
+    mock.timers.tick(1_500);
+    await settle();
+    mock.timers.tick(2_500);
+    await settle();
+    mock.timers.reset();
+    assert.equal((await openSessions()).length, 1, 'sin proceso todavía, sigue abierta');
+
+    // A los 40 s aparece el juego de verdad: la sesión del Play se adopta.
+    launch(4701, EXE_CELESTE);
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+    assert.equal((await openSessions())[0].id, sessionId);
+    quit(4701);
+    await cycle();
+    assert.deepEqual(await openSessions(), []);
+  });
+
+  it('un vistazo que cae en mitad de un ciclo se repite al acabar, sin solaparse', async () => {
+    await playSession();
+    launch(4702, EXE_CELESTE);
+    const before = pathQueries.length;
+    const inflight = internals().poll();
+    assert.equal(internals().polling, true);
+    (watcher as unknown as { pollSoon: () => void }).pollSoon();
+    await inflight;
+    await settle();
+    // Dos ciclos (el que corría y el repetido), uno detrás de otro.
+    assert.equal(pathQueries.length - before, 2);
+  });
+});

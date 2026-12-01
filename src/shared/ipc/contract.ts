@@ -233,7 +233,7 @@ export const contract = {
   'games:getById': invoke(z.tuple([id]), type<GameDetail | null>()),
   'games:createWithDetails': invoke(z.tuple([createGameWithDetailsInput]), type<GameRow>()),
   'games:update': invoke(z.tuple([id, updateGamePatch]), type<GameRow | null>()),
-  'games:setSteamAppId': invoke(z.tuple([id, z.number()]), type<GameRow | null>()),
+  'games:setSteamAppId': invoke(z.tuple([id, z.number().nullable()]), type<GameRow | null>()),
   'games:delete': invoke(z.tuple([id]), type<boolean>()),
   'games:resetEndlessState': invoke(z.tuple([id]), type<boolean>()),
   'games:launchExecutable': invoke(z.tuple([id]), type<LaunchExecutableResult>()),

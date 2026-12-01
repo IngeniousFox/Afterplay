@@ -465,6 +465,47 @@ export class ProcessWatcher {
     }
   }
 
+  // LOS VISTAZOS DE DESPUÉS DEL PLAY (BIB-H13). El tick es de 5 s y la sesión
+  // del Play no la adopta nadie hasta que un tick ve el proceso: un juego que
+  // se cerraba limpio en 2-4 s (antes del tick siguiente) no se llegaba a ver
+  // nunca, y su sesión se quedaba «Playing now» hasta la gracia de 120 s del
+  // barrido de las no vistas, y se cerraba con 0 s. Un cierre por fallo sí se
+  // veía porque Windows retiene unos segundos el proceso que revienta (el
+  // informe de errores) y el tick lo pillaba vivo: esa era toda la diferencia.
+  //
+  // Ahora el Play pide dos vistazos extra, a los 1,5 s y a los 4 s: si el
+  // proceso está, se adopta; si se fue después de verlo, se cierra en el
+  // siguiente con lo que duró. Un lanzador lento no se ve en ninguno de los
+  // dos y sigue igual que antes: la gracia de 120 s es la red.
+  //
+  // Respetan el cerrojo del ciclo (`polling`): si cae en mitad de uno, se
+  // repite en cuanto termine en vez de perderse; y cada ciclo toma su
+  // generación como siempre, así que una pausa por medio los invalida igual.
+  static readonly PLAY_NUDGES_MS = [1_500, 4_000];
+  private pollAgain = false;
+  private readonly nudges = new Set<ReturnType<typeof setTimeout>>();
+
+  nudgeAfterPlay(): void {
+    if (this.stopped) return;
+    for (const delay of ProcessWatcher.PLAY_NUDGES_MS) {
+      const timer = setTimeout(() => {
+        this.nudges.delete(timer);
+        this.pollSoon();
+      }, delay);
+      this.nudges.add(timer);
+    }
+  }
+
+  // Un ciclo ya, o en cuanto acabe el que está corriendo.
+  private pollSoon(): void {
+    if (this.stopped) return;
+    if (this.polling) {
+      this.pollAgain = true;
+      return;
+    }
+    void this.poll();
+  }
+
   start(): void {
     if (this.timer) return;
     this.stopped = false;
@@ -485,6 +526,9 @@ export class ProcessWatcher {
       clearInterval(this.timer);
       this.timer = null;
     }
+    for (const nudge of this.nudges) clearTimeout(nudge);
+    this.nudges.clear();
+    this.pollAgain = false;
   }
 
   // ¿Ha CADUCADO este ciclo? Pregunta obligatoria antes de cada escritura de
@@ -994,6 +1038,11 @@ export class ProcessWatcher {
       console.error('[watcher] Error en el ciclo de sondeo:', describeError(error));
     } finally {
       this.polling = false;
+      // Un vistazo de después del Play que cayó en mitad de este ciclo.
+      if (this.pollAgain) {
+        this.pollAgain = false;
+        if (!this.stopped) void this.poll();
+      }
     }
   }
 

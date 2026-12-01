@@ -31,6 +31,17 @@ export const unreadableRootsProblem = (roots: readonly string[]): string | null 
     : `${them} couldn’t be read (are the drives connected?). What was found there before is kept.`;
 };
 
+/**
+ * ESC-H2: carpetas que están en disco pero que el vigilante aún no ha mirado
+ * por dentro ni buscado en el catálogo. No son «sin match»: todavía no se sabe.
+ */
+export const pendingNotice = (count: number): string | null =>
+  count === 0
+    ? null
+    : count === 1
+      ? 'Still looking at 1 folder. It shows up above once it’s been checked.'
+      : `Still looking at ${count} folders. They show up above once they’ve been checked.`;
+
 /** ESC-H5: se acaba de añadir la raíz de un disco. */
 export const driveRootWarning = (added: readonly string[]): string | null => {
   const roots = added.filter(isDriveRoot);

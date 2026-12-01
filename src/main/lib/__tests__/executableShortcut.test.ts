@@ -60,6 +60,24 @@ describe('checkExecutablePath', () => {
     });
   });
 
+  it('refuses a shortcut to an .exe that is no longer there (an uninstalled game)', () => {
+    const deps = {
+      ...windows({ 'C:\\Desktop\\Gone.lnk': 'D:\\Games\\Gone\\Gone.exe' }),
+      exists: (path: string) => path !== 'D:\\Games\\Gone\\Gone.exe',
+    };
+    assert.deepEqual(checkExecutablePath('C:\\Desktop\\Gone.lnk', deps), {
+      kind: 'shortcut-target-missing',
+      target: 'D:\\Games\\Gone\\Gone.exe',
+    });
+  });
+
+  it('says a typed path that does not exist, without refusing it (a drive may be unplugged)', () => {
+    const deps = { ...windows(), exists: (path: string) => path === 'C:\\Games\\Tide\\Tide.exe' };
+    assert.deepEqual(checkExecutablePath('E:\\Games\\Tide\\Tide.exe', deps), { kind: 'missing' });
+    assert.deepEqual(checkExecutablePath('C:\\Games\\Tide\\Tide.exe', deps), { kind: 'ok' });
+    assert.deepEqual(checkExecutablePath('  ', deps), { kind: 'ok' });
+  });
+
   it('outside Windows a .lnk is just a file and passes as it is', () => {
     const neverRead: ShortcutReader = () => {
       throw new Error('should not be read');

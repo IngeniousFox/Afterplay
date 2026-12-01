@@ -179,6 +179,23 @@ export const useIsExternalRefreshRunning = (): boolean => {
 // estaba copiada a mano en las dos: añadir una tercera fase medible —o
 // rebautizar 'hltb'— dejaba una de las dos barras latiendo para siempre, y de
 // eso no se entera nadie hasta verlo en pantalla.
+// Lo que dice el botón del Plan mientras corre. La cuenta de la fase de Steam
+// es de los juegos que TIENEN Steam App ID (y la de HLTB, de los que no tienen
+// tiempos), no del Plan entero: un «0/11» con 12 juegos en el Plan parecía
+// que se dejaba uno (PLN-H12). Se dice de qué es la cuenta.
+export const externalRefreshLabel = (
+  progress: ExternalRefreshEvent | null,
+  running: boolean,
+): string => {
+  if (!running) return 'Refresh data';
+  const { measurable } = externalRefreshBar(progress, running);
+  if (measurable && progress) {
+    const source = progress.phase === 'hltb' ? 'HLTB' : 'Steam';
+    return `${source} ${progress.done}/${progress.total}`;
+  }
+  return progress?.phase === 'saving' ? 'Saving…' : 'Refreshing…';
+};
+
 export const externalRefreshBar = (
   progress: ExternalRefreshEvent | null,
   running: boolean,

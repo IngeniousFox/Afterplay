@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { PlannedGameItem } from '../../../../shared/types';
 import { useImageSrc } from '../../hooks/useImageSrc';
 import { daysBetween, humanizeSpan } from '../../lib/dateMath';
-import { formatHours } from '../../lib/format';
+import { formatHours, formatInteger } from '../../lib/format';
 import { CRITICS_COLOR, PLAYERS_COLOR, resolveRatings, STEAM_BLUE } from '../../lib/ratings';
 import { isUnreleased } from '../../lib/releaseDate';
 import { GlowText, pressClass, PressButton, ScanBeam, TiltCover, TiltGlare } from '../fx';
@@ -161,7 +161,7 @@ export const NextUpCard = ({
                   color={CRITICS_COLOR}
                   value={ratings.critics}
                   source="Critics · IGDB"
-                  detail={`From ${ratings.criticsCount.toLocaleString()} reviews`}
+                  detail={`From ${formatInteger(ratings.criticsCount)} reviews`}
                 />
               )}
               {ratings.players !== null && (
@@ -170,7 +170,7 @@ export const NextUpCard = ({
                   color={PLAYERS_COLOR}
                   value={ratings.players}
                   source="Players · IGDB"
-                  detail={`From ${ratings.playersCount.toLocaleString()} ratings`}
+                  detail={`From ${formatInteger(ratings.playersCount)} ratings`}
                 />
               )}
               {ratings.steam !== null && (
@@ -180,7 +180,7 @@ export const NextUpCard = ({
                   value={ratings.steam}
                   suffix="%"
                   source="Steam reviews"
-                  detail={`Positive, out of ${ratings.steamCount.toLocaleString()} reviews`}
+                  detail={`Positive, out of ${formatInteger(ratings.steamCount)} reviews`}
                 />
               )}
             </div>

@@ -9,7 +9,7 @@ import { pendingFolders, reportScannedAt } from '../scan/report';
 import type { ScannedFolder, ScanReport } from '../scan/contracts';
 import type { GameId } from '../../shared/entityIds';
 import { byFolderName } from '../scan/folders';
-import { findInLibrary } from '../scan/folderTitle';
+import { findInLibrary, splitProposal } from '../scan/folderTitle';
 import { decideLink, linkInstall } from '../scan/linkInstalls';
 import { getScanWatcher } from '../scan/watcher';
 
@@ -50,7 +50,13 @@ const buildReport = async (): Promise<ScanReport> => {
   const linkedGameIds: GameId[] = [];
   const linkedTitles: string[] = [];
   const candidates = entries
-    .map((entry) => {
+    .map((cached) => {
+      // Solo se propone un resultado que se parezca de verdad a la carpeta
+      // (ESC-H4); si no, la carpeta va a «No match found» con los resultados
+      // como sugerencias. Se decide al leer, no en la caché: la caché guarda
+      // lo que dijo el catálogo, que es un hecho; proponerlo es criterio.
+      const { matches, suggestions } = splitProposal(cached.folder, cached.matches);
+      const entry = { ...cached, matches };
       // "Ya lo tienes" se comprueba con el juego propuesto Y con el nombre
       // de la carpeta, y por SIMILITUD (ver findInLibrary). La comparación
       // exacta fallaba justo donde más molesta: teniendo "Horizon Forbidden
@@ -101,6 +107,7 @@ const buildReport = async (): Promise<ScanReport> => {
       return {
         ...entry.folder,
         matches: entry.matches,
+        suggestions,
         alreadyInLibrary: inLibrary !== null,
         linkedOnThisPc,
         plannedGameId: plannedGame?.id ?? null,

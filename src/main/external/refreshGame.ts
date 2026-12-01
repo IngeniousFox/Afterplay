@@ -79,7 +79,7 @@ export const refreshGameEverything = async (
   const detail =
     game.igdbId === null
       ? null
-      : await getGameDetails(game.igdbId).catch((error) => {
+      : await getGameDetails(game.igdbId, { fresh: true }).catch((error) => {
           console.warn(
             '[refresh] IGDB no contesto para este juego (sigo con el resto):',
             describeError(error),

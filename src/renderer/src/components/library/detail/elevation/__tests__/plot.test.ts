@@ -54,14 +54,14 @@ describe('ficha del Plan: el solar', () => {
       { main: null, extras: null, full: null },
       { at: new Date(2027, 0, 28).getTime(), precision: 'day', year: 2027, unreleased: true },
     );
-    assert.equal(out?.sign, 'Out on 28 January 2027');
+    assert.equal(out?.sign, 'Out on 28 Jan 2027');
     assert.match(out?.caption ?? '', /not out yet/);
     assert.equal(
       plotSign(
         { main: 30, extras: null, full: null },
         { at: new Date(2027, 2, 1).getTime(), precision: 'month', year: 2027, unreleased: true },
       )?.sign,
-      'Out in March 2027',
+      'Out in Mar 2027',
     );
     assert.equal(
       plotSign(
@@ -98,7 +98,7 @@ describe('ficha del Plan: lo que dice', () => {
           unreleased: true,
         },
       }),
-      ['Out on 28 January 2027.', '69 days to go.'],
+      ['Out on 28 Jan 2027.', '69 days to go.'],
     );
   });
 
@@ -109,6 +109,22 @@ describe('ficha del Plan: lo que dice', () => {
       'About six and a half weeks, at the 11h a week you give the game you are on',
     );
     assert.equal(atYourPace(68, { eveningMin: null, weekHours: null }), 'About 68h');
+  });
+
+  it('a tu ritmo: nada absurdo (PLN-H11)', () => {
+    // Un par de sesiones de segundos: el ritmo no llega a una hora a la semana
+    // y antes daba «About 7303 and a half weeks, at the 1h a week».
+    assert.equal(atYourPace(53, { eveningMin: null, weekHours: 0.0036 }), 'About 53h');
+    assert.equal(atYourPace(53, { eveningMin: null, weekHours: 0.6 }), 'About 53h');
+    // Más de un año a ese ritmo se dice así, sin contar semanas.
+    assert.equal(
+      atYourPace(200, { eveningMin: null, weekHours: 1.2 }),
+      'More than a year, at the 1h a week you give the game you are on',
+    );
+    assert.equal(
+      atYourPace(40, { eveningMin: null, weekHours: 1 }),
+      'About 40 weeks, at the 1h a week you give the game you are on',
+    );
   });
 
   it('junto a los tuyos y en tu Plan', () => {

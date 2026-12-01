@@ -39,7 +39,7 @@ export const gamesApi = {
     invoke('games:createWithDetails', input),
   update: (id: GameId, patch: UpdateGamePatch): Promise<GameRow | null> =>
     invoke('games:update', id, patch),
-  setSteamAppId: (id: GameId, appId: number): Promise<GameRow | null> =>
+  setSteamAppId: (id: GameId, appId: number | null): Promise<GameRow | null> =>
     invoke('games:setSteamAppId', id, appId),
   delete: (id: GameId): Promise<boolean> => invoke('games:delete', id),
   resetEndlessState: (id: GameId): Promise<boolean> => invoke('games:resetEndlessState', id),

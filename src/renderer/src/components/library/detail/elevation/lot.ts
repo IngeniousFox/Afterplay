@@ -1,4 +1,5 @@
 import type { HltbTimes } from './scale';
+import { formatMonthYear } from '../../../../lib/format';
 import { cap, fullDate, hrs, num, roundH } from './words';
 
 // EL SOLAR DE UN JUEGO DEL PLAN. Todavía no tiene edificio: un contorno a rayas
@@ -48,11 +49,11 @@ export type PlotRelease = {
   unreleased: boolean;
 };
 
-/** «28 January 2027», «January 2027», «2027». */
+/** «28 Jan 2027», «Jan 2027», «2027»: la fecha de la casa (shared/format). */
 export const releaseWords = (release: PlotRelease): string | null => {
   if (release.at !== null && release.precision === 'day') return fullDate(release.at);
   if (release.at !== null && release.precision === 'month')
-    return new Date(release.at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    return formatMonthYear(new Date(release.at));
   if (release.at !== null) return String(new Date(release.at).getFullYear());
   return release.year ? String(release.year) : null;
 };
@@ -111,21 +112,31 @@ export const planHeadline = (input: {
   return ['On your Plan.', ''];
 };
 
-/** «About six and a half weeks, at the 11 h a week you give the game you are on». */
+// El ritmo semanal solo dice algo desde una hora a la semana (PLN-H11): con un
+// par de sesiones de segundos en las últimas semanas el ritmo salía de 0,004 h
+// y un juego de 53 h eran «About 7303 and a half weeks, at the 1h a week» (la
+// cifra se calculaba con el ritmo real y se pintaba redondeada a 1 h).
+const MIN_WEEK_HOURS = 1;
+// Más de un año a ese ritmo no se cuenta en semanas: se dice que pasa del año.
+const MAX_WEEKS = 52;
+
+/** «About six and a half weeks, at the 11h a week you give the game you are on». */
 export const atYourPace = (hours: number, pace: PlanPace): string => {
   if (pace.eveningMin !== null && pace.eveningMin > 0) {
     const evenings = Math.max(1, Math.ceil((hours * 60) / pace.eveningMin));
     if (evenings <= 4) return `About ${num(evenings)} evening${evenings > 1 ? 's' : ''}`;
   }
-  if (pace.weekHours !== null && pace.weekHours > 0) {
+  if (pace.weekHours !== null && pace.weekHours >= MIN_WEEK_HOURS) {
+    const tail = `at the ${Math.round(pace.weekHours)}h a week you give the game you are on`;
     const halves = Math.round((hours / pace.weekHours) * 2) / 2;
+    if (halves > MAX_WEEKS) return `More than a year, ${tail}`;
     const weeks =
       halves <= 1
         ? 'a week'
         : Number.isInteger(halves)
           ? `${num(halves)} weeks`
           : `${num(Math.floor(halves))} and a half weeks`;
-    return `About ${weeks}, at the ${Math.max(1, Math.round(pace.weekHours))}h a week you give the game you are on`;
+    return `About ${weeks}, ${tail}`;
   }
   return `About ${roundH(hours)}`;
 };

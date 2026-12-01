@@ -11,7 +11,7 @@ type PlanLensChipsProps = {
 
 // Las LENTES (PLAN-TO-PLAY.md §2.4) — chips a la vista, no un desplegable de
 // "ordenar por" enterrado en una esquina. Estos cuatro chips SON las preguntas
-// ("tengo esta noche", "¿por qué sigue aquí?"), y verlas todas a la vez
+// ("¿cuánto dura cada uno?", "¿por qué sigue aquí?"), y verlas todas a la vez
 // recuerda que se pueden hacer. La pregunta entera va en el tooltip: en el chip
 // los cuatro no cabrían en una línea.
 export const PlanLensChips = ({ value, onChange }: PlanLensChipsProps): React.JSX.Element => (

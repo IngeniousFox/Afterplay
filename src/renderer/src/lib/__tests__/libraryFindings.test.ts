@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { IterationDetail } from '../../../../shared/types';
-import { spendAmountProblem } from '../../components/library/detail/spendChecks';
+import { spendAmountProblem, spendAmountValue } from '../../components/library/detail/spendChecks';
 import { alreadyStatusTip, isStatusTarget } from '../../components/library/detail/statusScope';
 import { isUntouched } from '../gameFilters';
-import { driveRootWarning, linkedNotice, unreadableRootsProblem } from '../scanNotices';
+import {
+  driveRootWarning,
+  linkedNotice,
+  pendingNotice,
+  unreadableRootsProblem,
+} from '../scanNotices';
 
 // Los arreglos de la Library y del escaneo que son lógica pura: lo que dice
 // cada aviso y a qué playthrough va un cambio de estado.
@@ -56,6 +61,34 @@ describe('spendAmountProblem (BIB-H17, BIB-H18)', () => {
   it('un importe normal vale', () => {
     assert.equal(spendAmountProblem('12.5', true), null);
     assert.equal(spendAmountProblem('0.01', true), null);
+  });
+
+  it('con coma decimal, también (decisión K; Add spend y el editor del historial)', () => {
+    assert.equal(spendAmountProblem('12,5', true), null);
+    assert.equal(spendAmountProblem('0,5', true), null);
+    assert.equal(spendAmountProblem('0,00', true), 'The amount has to be more than 0.');
+    assert.equal(spendAmountValue('12,5'), 12.5);
+    assert.equal(spendAmountValue('19.99'), 19.99);
+  });
+
+  it('lo que no vale no da importe (antes el historial guardaba el viejo sin decir nada)', () => {
+    for (const raw of ['', '1e', '-', '.', '0', '0.001']) {
+      assert.equal(spendAmountValue(raw), null, raw);
+    }
+  });
+});
+
+describe('pendingNotice (ESC-H2)', () => {
+  it('dice cuántas carpetas faltan por mirar, o nada', () => {
+    assert.equal(pendingNotice(0), null);
+    assert.equal(
+      pendingNotice(1),
+      'Still looking at 1 folder. It shows up above once it’s been checked.',
+    );
+    assert.equal(
+      pendingNotice(340),
+      'Still looking at 340 folders. They show up above once they’ve been checked.',
+    );
   });
 });
 

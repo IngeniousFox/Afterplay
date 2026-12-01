@@ -1,9 +1,9 @@
 // LAS PALABRAS DE LA FICHA (el edificio de un juego). Puras, sin React: horas
-// en «17 h 16», duraciones en «1 h 33 min», días en «Thu 12 Nov» o «Thursday
+// en «17h 16m», duraciones en «1h 33m», días en «Thu 12 Nov» o «Thursday
 // 15 October», fechas según su precisión, y el día de juego que empieza a las
 // 06:00 (una noche que cruza la medianoche sigue siendo la misma tarde).
 
-import { formatHours, shortMonthName } from '../../../../lib/format';
+import { formatDayMonthYear, formatHours, shortMonthName } from '../../../../lib/format';
 
 export type Precision = 'datetime' | 'day' | 'month' | 'year' | 'unknown';
 
@@ -27,13 +27,24 @@ const sameYear = (at: number, now: number): boolean =>
 const yearTail = (at: number, now: number): string =>
   sameYear(at, now) ? '' : ` ${new Date(at).getFullYear()}`;
 
-/** «15 October», o «15 October 2025» si no es de este año. */
-export const dayMonth = (at: number, now: number): string =>
-  `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${yearTail(at, now)}`;
+// Las fechas, con la fecha de la casa (decisión F, shared/format): «15 Oct»,
+// «15 Oct 2025», «Oct 2021». La única con el mes largo es la cabecera con día
+// de la semana («Thursday 15 October»): las cabeceras con día de la semana son
+// una de las excepciones a propósito de esa regla.
 
-/** «Thursday 15 October» (con el año si no es este). */
-export const longDay = (at: number, now: number): string =>
-  `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })} ${dayMonth(at, now)}`;
+/** «15 Oct», o «15 Oct 2025» si no es de este año. */
+export const dayMonth = (at: number, now: number): string => {
+  const date = new Date(at);
+  return `${date.getDate()} ${shortMonthName(date)}${yearTail(at, now)}`;
+};
+
+/** «Thursday 15 October» (con el año si no es este): una cabecera con día de la semana. */
+export const longDay = (at: number, now: number): string => {
+  const date = new Date(at);
+  const weekday = date.toLocaleDateString('en-GB', { weekday: 'long' });
+  const month = date.toLocaleDateString('en-GB', { month: 'long' });
+  return `${weekday} ${date.getDate()} ${month}${yearTail(at, now)}`;
+};
 
 /** «Thu 12 Nov» (con el año si no es este). */
 export const shortDay = (at: number, now: number): string => {
@@ -52,17 +63,16 @@ export const dayMonthShort = (at: number, now: number): string => {
   return `${date.getDate()} ${shortMonthName(date)}${yearTail(at, now)}`;
 };
 
-/** «28 January 2027». */
-export const fullDate = (at: number): string =>
-  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+/** «28 Jan 2027». */
+export const fullDate = (at: number): string => formatDayMonthYear(new Date(at));
 
-/** «October», «October 2021». */
+/** «Oct», «Oct 2021». */
 const monthOf = (at: number, now: number): string =>
-  `${new Date(at).toLocaleDateString('en-GB', { month: 'long' })}${yearTail(at, now)}`;
+  `${shortMonthName(new Date(at))}${yearTail(at, now)}`;
 
 /**
- * Una fecha con la precisión que de verdad se sabe: «15 October», «October
- * 2021», «2021». Null cuando no se sabe (no hay nada que decir).
+ * Una fecha con la precisión que de verdad se sabe: «15 Oct», «Oct 2021»,
+ * «2021». Null cuando no se sabe (no hay nada que decir).
  */
 export const dateByPrecision = (at: number, precision: Precision, now: number): string | null => {
   if (precision === 'unknown') return null;
@@ -71,7 +81,7 @@ export const dateByPrecision = (at: number, precision: Precision, now: number): 
   return dayMonth(at, now);
 };
 
-/** «on 15 October», «in October 2021», «in 2021», o nada. */
+/** «on 15 Oct», «in Oct 2021», «in 2021», o nada. */
 export const whenByPrecision = (at: number, precision: Precision, now: number): string => {
   const said = dateByPrecision(at, precision, now);
   if (said === null) return '';

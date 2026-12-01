@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useCleanLocalBackups, useLocalBackupsUsage } from '../../hooks/saves';
-import { formatBytes } from '../../lib/format';
+import { formatBytes, formatInteger } from '../../lib/format';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard } from './SettingsCard';
 import { UsageBreakdownBar } from './UsageBreakdownBar';
@@ -112,9 +112,7 @@ export const LocalSaveBackupsSection = (): React.JSX.Element => {
               {usage ? formatBytes(usage.totalBytes) : '—'}
             </span>
             <span className="text-small text-dust">
-              {usage
-                ? `on this PC, across ${usage.totalFiles.toLocaleString()} files`
-                : 'measuring…'}
+              {usage ? `on this PC, across ${formatInteger(usage.totalFiles)} files` : 'measuring…'}
             </span>
           </div>
           {badge && (

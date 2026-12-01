@@ -38,6 +38,14 @@ export const describeRefresh = (result: GameFullRefreshResult): string => {
   return `Updated ${list}.`;
 };
 
+/**
+ * ¿No contestó nadie? IGDB y HowLongToBeat fallaron a la vez: es que no hay
+ * red (o no se llega a internet). Eso no es un refresco «a medias» que se
+ * cuente con lo que llegó, ni un éxito (BIB-H29: sin red decía «… refreshed»).
+ */
+export const refreshReachedNobody = (result: GameFullRefreshResult): boolean =>
+  result.igdb === 'failed' && result.hltb === 'failed';
+
 export const useRefreshGame = (
   gameId: GameId,
   title: string,
@@ -49,6 +57,12 @@ export const useRefreshGame = (
       onSuccess: (result) => {
         if (!result) {
           toast.error("This game isn't in the library anymore.");
+          return;
+        }
+        if (refreshReachedNobody(result)) {
+          toast.error("Couldn't reach IGDB or HowLongToBeat — data kept as it was.", {
+            description: 'Check your connection and try again.',
+          });
           return;
         }
         // El appid recién encontrado es LA noticia, y se dice como tal: es lo

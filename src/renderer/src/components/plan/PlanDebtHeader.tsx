@@ -1,7 +1,7 @@
 import { CalendarClock, Pin, Play } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { pluralize } from '../../lib/format';
+import { formatInteger, pluralize } from '../../lib/format';
 import { GlowText, Ticker } from '../fx';
 import type { PlanDebt } from '../../../../shared/planShelves';
 
@@ -21,7 +21,7 @@ type PlanDebtHeaderProps = {
 // la deuda en numerales grandes y, a la derecha, el reparto en tres cifras.
 // Las cifras entran contando como un marcador (Ticker) y, al fijar o soltar un
 // juego, cuentan desde lo que se veía; la deuda lleva el bloom del fósforo.
-const thousands = (value: number): string => Math.round(value).toLocaleString('en-US');
+// Las cifras con miles, con la cifra de la casa (shared/format formatInteger).
 
 export const PlanDebtHeader = ({
   debt,
@@ -39,7 +39,7 @@ export const PlanDebtHeader = ({
           tone="bone"
           className="font-display text-[56px] leading-[52px] font-bold text-bone tabular-nums"
         >
-          <Ticker value={debt.totalHours} format={thousands} duration={900} from="previous" />
+          <Ticker value={debt.totalHours} format={formatInteger} duration={900} from="previous" />
         </GlowText>
         <span className="text-lead font-semibold text-bone">hours ahead</span>
       </div>

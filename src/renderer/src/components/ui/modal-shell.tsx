@@ -1,6 +1,8 @@
 import type { LucideIcon } from 'lucide-react';
 import { X } from 'lucide-react';
 import { primaryButtonClass, secondaryButtonClass } from '../../lib/styles';
+import { cn } from '../../lib/utils';
+import { ghostButtonClass } from '../shell/controls';
 import { Dialog, DialogContent } from './dialog';
 
 type ModalShellProps = {
@@ -144,6 +146,9 @@ type ModalFooterProps = {
   icon?: React.ReactNode;
   // Algo del formulario no vale (y lo dice junto al campo): no se puede guardar.
   submitDisabled?: boolean;
+  // Hay un borrador o cambios sin guardar que tirar: «Start over», a la
+  // izquierda del pie (como en Edit game).
+  onStartOver?: () => void;
 };
 
 // Par Cancel + botón primario que hoy repiten los footers de los modales de
@@ -158,8 +163,19 @@ export const ModalFooter = ({
   submittingLabel,
   icon,
   submitDisabled = false,
+  onStartOver,
 }: ModalFooterProps): React.JSX.Element => (
   <>
+    {onStartOver && (
+      <button
+        type="button"
+        onClick={onStartOver}
+        disabled={submitting}
+        className={cn(ghostButtonClass, 'mr-auto')}
+      >
+        Start over
+      </button>
+    )}
     <button type="button" onClick={onCancel} disabled={submitting} className={secondaryButtonClass}>
       Cancel
     </button>

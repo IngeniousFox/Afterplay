@@ -1,8 +1,9 @@
-import { AlertTriangle, Pencil, Trophy } from 'lucide-react';
+import { AlertTriangle, Pencil } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AchievementsSection } from '../components/library/detail/AchievementsSection';
+import { NoAchievements } from '../components/library/detail/NoAchievements';
 import {
   GameActionErrors,
   GameHeaderActions,
@@ -49,6 +50,9 @@ type GameDetailProps = {
   gameId: GameId;
   onBack: () => void;
   onMovedToPlan: () => void;
+  // Lo que se pinta si el juego resulta estar en el Plan (la ruta pasa una
+  // redirección a su página del Plan).
+  inPlan: React.ReactNode;
 };
 
 type DetailTab = 'overview' | 'sessions' | 'achievements' | 'saves' | 'notes';
@@ -81,6 +85,7 @@ export const GameDetail = ({
   gameId,
   onBack,
   onMovedToPlan,
+  inPlan,
 }: GameDetailProps): React.JSX.Element => {
   const { data: game, isLoading, isError } = useGame(gameId);
   if (isLoading || isError || !game) {
@@ -93,6 +98,9 @@ export const GameDetail = ({
       />
     );
   }
+  // Un juego del Plan no tiene página de biblioteca (BIB-H31): la ruta lo manda
+  // a la suya en vez de pintarlo como si fuera tuyo (Play, Edit, Unplayed…).
+  if (game.planned) return <>{inPlan}</>;
   return <GameDetailView key={game.id} game={game} onBack={onBack} onMovedToPlan={onMovedToPlan} />;
 };
 
@@ -355,12 +363,7 @@ const GameDetailView = ({
 
       {tab === 'achievements' &&
         (achievements && achievements.entries.length === 0 ? (
-          <div className="flex items-center gap-3 rounded-md border border-dashed border-line-strong px-5 py-6 text-body text-dust">
-            <Trophy size={16} className="flex-none" />
-            {game.steamAppId === null
-              ? 'No achievements yet. Afterplay finds them through the game’s Steam App ID (see What it is, in Overview).'
-              : 'No achievements found for this game.'}
-          </div>
+          <NoAchievements steamAppId={game.steamAppId} />
         ) : (
           <AchievementsSection gameId={gameId} />
         ))}

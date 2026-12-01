@@ -49,10 +49,13 @@ export const ImagesField = ({
   // ya añadido casi siempre trae id resuelto, así que abrirlo por tener valor
   // significaba en la práctica no plegarlo nunca en "Change cover". Y no se
   // esconde nada: con el grupo cerrado, la propia cabecera enseña el id.
-  const [idOpen, setIdOpen] = useState(false);
+  const [idOpenChosen, setIdOpen] = useState(false);
   const parsedId = parseSteamGridDbId(steamGridDbId);
   const idProblem = parsedId.ok ? null : parsedId.problem;
   const idProblemId = useId();
+  // Con un id que no vale, el campo se abre solo: el aviso apaga el guardado y
+  // hay que poder corregirlo o vaciarlo sin buscar dónde (PLN-H13).
+  const idOpen = idOpenChosen || idProblem !== null;
 
   return (
     <div>
@@ -135,16 +138,28 @@ export const ImagesField = ({
             {/* Texto y no type="number": el navegador dejaba escribir «2.5»,
                 «-3» o «1e3» sin decir nada; aquí se ve lo escrito y por qué no
                 vale, como en el campo de Steam App ID. */}
-            <input
-              value={steamGridDbId}
-              inputMode="numeric"
-              placeholder="e.g. 5219 — from steamgriddb.com/game/5219"
-              aria-label="SteamGridDB game ID"
-              aria-invalid={idProblem !== null || undefined}
-              aria-describedby={idProblem !== null ? idProblemId : undefined}
-              onChange={(event) => onSteamGridDbIdChange(event.target.value)}
-              className={`${textInputClass} ${textInputFocusClass} tabular-nums aria-invalid:border-destructive`}
-            />
+            <div className="flex items-center gap-2">
+              <input
+                value={steamGridDbId}
+                inputMode="numeric"
+                placeholder="e.g. 5219 — from steamgriddb.com/game/5219"
+                aria-label="SteamGridDB game ID"
+                aria-invalid={idProblem !== null || undefined}
+                aria-describedby={idProblem !== null ? idProblemId : undefined}
+                onChange={(event) => onSteamGridDbIdChange(event.target.value)}
+                className={`${textInputClass} ${textInputFocusClass} min-w-0 flex-1 tabular-nums aria-invalid:border-destructive`}
+              />
+              {/* Quitarlo vuelve al emparejado automático por nombre y año. */}
+              {steamGridDbId.trim() !== '' && (
+                <button
+                  type="button"
+                  onClick={() => onSteamGridDbIdChange('')}
+                  className="flex-none rounded-sm px-2 py-1.5 text-micro font-semibold text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
         )}
         {/* Fuera del grupo plegable: con el grupo cerrado, el aviso sigue a la

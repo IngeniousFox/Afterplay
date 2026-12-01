@@ -1,9 +1,9 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { ScanReport } from '../../../shared/types';
-import { driveRootWarning, linkedNotice, unreadableRootsProblem } from '../lib/scanNotices';
+import { driveRootWarning, linkedNotice } from '../lib/scanNotices';
 import { queryKeys } from './queryKeys';
 import { useInvalidatingMutation } from './useInvalidatingMutation';
 
@@ -108,15 +108,8 @@ export const useScanResults = (): UseQueryResult<ScanReport, Error> & {
       .finally(() => setIsRescanning(false));
   };
 
-  // Una raíz que no se pudo leer (disco fuera) se dice en el mismo sitio que
-  // un fallo del reescaneo (ESC-H6): antes «Rescan» acababa con «Updated just
-  // now» como si se hubiera mirado. Lo que se sabía de ella sigue en la lista.
-  const unreadable = query.data?.unreadableRoots ?? [];
-  const unreadableKey = unreadable.join('\n');
-  const unreadableError = useMemo(() => {
-    const problem = unreadableRootsProblem(unreadableKey === '' ? [] : unreadableKey.split('\n'));
-    return problem === null ? null : new Error(problem);
-  }, [unreadableKey]);
-
-  return { ...query, rescan, isRescanning, rescanError: rescanError ?? unreadableError };
+  // Una raíz que no se pudo leer (disco fuera, ESC-H6) NO es un fallo del
+  // reescaneo: la pantalla la dice aparte, con su propio aviso
+  // (FolderScanStep), a partir de report.unreadableRoots.
+  return { ...query, rescan, isRescanning, rescanError };
 };

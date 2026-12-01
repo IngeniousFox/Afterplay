@@ -147,6 +147,11 @@ test.describe('biblioteca', () => {
     await expect(page.locator('[data-slot=tooltip-content]')).toHaveText(
       'Not installed on this PC',
     );
+    // BIB-H25: the reason and the way to fix it are on the page, not only in
+    // the tooltip.
+    await page.mouse.move(2, 2);
+    await expect(page.getByText('Not installed on this PC', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Link installation' })).toBeVisible();
   });
 
   test('borrar exige teclear el nombre exacto (sin distinguir mayúsculas) y el juego desaparece', async ({

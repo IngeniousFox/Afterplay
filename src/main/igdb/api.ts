@@ -392,7 +392,13 @@ const sweepExpired = <K, V extends { expiresAt: number }>(cache: Map<K, V>): voi
   }
 };
 
-export const getGameDetails = async (igdbId: number): Promise<IgdbGameDetail | null> => {
+export const getGameDetails = async (
+  igdbId: number,
+  // `fresh`: los botones de REFRESCAR no pueden contestar con la caché (BIB-H29:
+  // sin red, «Refresh everything» decía «Updated ratings…» con el detalle de
+  // hace dos minutos). Lo que traen se guarda igual en la caché.
+  { fresh = false }: { fresh?: boolean } = {},
+): Promise<IgdbGameDetail | null> => {
   // El id va interpolado en el body: entero obligatorio, que por ahí no se
   // cuele texto arbitrario hacia la query.
   if (!Number.isInteger(igdbId)) {
@@ -402,7 +408,7 @@ export const getGameDetails = async (igdbId: number): Promise<IgdbGameDetail | n
   // El barrido va ANTES del get: si esta entrada caducó, aquí es donde se
   // borra de verdad en vez de quedarse ocupando sitio hasta nunca.
   sweepExpired(detailCache);
-  const cached = detailCache.get(igdbId);
+  const cached = fresh ? undefined : detailCache.get(igdbId);
   if (cached && cached.expiresAt > Date.now()) return cached.detail;
 
   // collections.id/name pisa al `collections` pelado de SEARCH_FIELDS (la

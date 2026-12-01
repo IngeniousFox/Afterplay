@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useStagger, type StaggerOptions } from '../fx';
+import { prefersReducedMotion } from '../fx/motion';
 
 const DURATION = 380;
 const EASE = 'cubic-bezier(.22,1,.36,1)';
@@ -193,7 +194,9 @@ export const FlipList = <T,>({
       keys.some((key, index) => key !== previousKeys.current[index]);
     previousKeys.current = keys;
 
-    if (enabled && reordered && !(consumeMute?.() ?? false)) {
+    // Con movimiento reducido las filas se recolocan sin viajar (PLN-H8): la
+    // regla de components/fx es «sin movimiento; se quedan los fundidos».
+    if (enabled && reordered && !(consumeMute?.() ?? false) && !prefersReducedMotion()) {
       for (const [key, element] of elements.current) {
         const before = previous.current.get(key);
         const now = next.get(key);

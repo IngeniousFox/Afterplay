@@ -219,11 +219,12 @@ export const registerGamesHandlers = (): void => {
     return game;
   });
 
-  handle('games:setSteamAppId', async (_event, id: GameId, appId: number) => {
+  handle('games:setSteamAppId', async (_event, id: GameId, appId: number | null) => {
     const game = setSteamAppId(appCtx(), id, appId);
     if (!game) return null;
     notifyAchievementsActivity({ kind: 'synced', gameId: id, catalogCount: 0, unlockedCount: 0 });
-    warmSteamData(game);
+    // Quitado (null): no hay tienda que calentar.
+    if (appId !== null) warmSteamData(game);
     void queueAchievementsRefreshForGame(id, { notify: false });
     return game;
   });

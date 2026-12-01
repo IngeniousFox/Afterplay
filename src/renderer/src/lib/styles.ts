@@ -83,7 +83,10 @@ export const notesProseClass =
 // sutil, con ~70ms entre cada una según su `order`. fill-mode backwards para
 // que el delay no enseñe la card "ya llegada" antes de arrancar su
 // animación. Remontar el contenedor (key por juego/año) la vuelve a lanzar.
-export const revealClass = 'animate-in fade-in-0 slide-in-from-bottom-3 duration-500';
+// Con movimiento reducido se queda el fundido y se anula el desplazamiento,
+// como screen-in (fosforo.css) y components/fx (PLN-H8).
+export const revealClass =
+  'animate-in fade-in-0 slide-in-from-bottom-3 motion-reduce:slide-in-from-bottom-0 duration-500';
 export const revealStyle = (order: number): CSSProperties => ({
   animationDelay: `${order * 70}ms`,
   animationFillMode: 'backwards',
@@ -94,4 +97,5 @@ export const revealStyle = (order: number): CSSProperties => ({
 // y con menos desplazamiento que revealClass (pensada para secciones
 // enteras entrando de golpe al abrir); esta es para que un bloque que ya
 // vivía ahí deje de aparecer de golpe.
-export const expandClass = 'animate-in fade-in-0 slide-in-from-top-2 duration-250';
+export const expandClass =
+  'animate-in fade-in-0 slide-in-from-top-2 motion-reduce:slide-in-from-top-0 duration-250';

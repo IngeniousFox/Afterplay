@@ -580,14 +580,22 @@ export const Scene = ({
                 {plot.sign}
               </p>
             ) : (
-              plotHeight >= 64 && (
-                <span className="absolute inset-x-2 top-1/2 -translate-y-1/2 text-center">
-                  <b className="block font-display text-[20px] leading-none font-bold text-bone">
-                    Its plot
-                  </b>
-                  <span className="mt-1 block text-micro text-dust">Nothing built yet</span>
-                </span>
-              )
+              // El rótulo va dentro del solar si cabe; en uno bajo (un juego de
+              // una hora) va encima, en vez de no salir (BIB-H26).
+              <span
+                data-plot-label={plotHeight >= 64 ? 'inside' : 'above'}
+                className={cn(
+                  'absolute text-center',
+                  plotHeight >= 64
+                    ? 'inset-x-2 top-1/2 -translate-y-1/2'
+                    : 'bottom-full left-1/2 mb-2 w-max -translate-x-1/2',
+                )}
+              >
+                <b className="block font-display text-[20px] leading-none font-bold text-bone">
+                  Its plot
+                </b>
+                <span className="mt-1 block text-micro text-dust">Nothing built yet</span>
+              </span>
             )}
           </div>
         )}

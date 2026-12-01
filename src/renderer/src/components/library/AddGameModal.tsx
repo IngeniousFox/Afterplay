@@ -60,7 +60,12 @@ import { DateWithPrecisionPicker } from './add-game/DateWithPrecisionPicker';
 import { Dropdown } from './add-game/Dropdown';
 import { ExecutablePathField } from './add-game/ExecutablePathField';
 import { FieldProblem } from './add-game/FieldProblem';
-import { moneyProblem, steamGridDbIdText, steamGridDbIdValue } from './add-game/fieldChecks';
+import {
+  moneyProblem,
+  parseSteamAppId,
+  steamGridDbIdText,
+  steamGridDbIdValue,
+} from './add-game/fieldChecks';
 import { FolderScanStep } from './add-game/FolderScanStep';
 import { FormSection } from './add-game/FormSection';
 import { GameNotesPanel } from './add-game/GameNotesPanel';
@@ -360,11 +365,7 @@ const AddGameModalBody = ({
   const playedBefore = useWatch({ control, name: 'playedBefore' });
   const steamAppIdOverride = useWatch({ control, name: 'steamAppIdOverride' });
   const typedAppId = steamAppIdOverride.trim();
-  const steamAppIdValid =
-    typedAppId === '' ||
-    (/^[1-9]\d*$/.test(typedAppId) &&
-      Number.isSafeInteger(Number(typedAppId)) &&
-      Number(typedAppId) <= 0xffffffff);
+  const steamAppIdValid = parseSteamAppId(typedAppId).ok;
   // Solo bloquea a la vista (ALT-17): el campo no sale en el Plan ni al
   // promocionar, y ahí lo escrito no viaja. Antes un «abc» tecleado antes de
   // pasar al Plan dejaba «Add to Plan» apagado sin ningún motivo visible.

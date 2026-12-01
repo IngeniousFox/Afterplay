@@ -4,6 +4,7 @@ export {
   formatHours,
   formatMoney,
   formatCount,
+  formatInteger,
   formatTime,
   formatDateOnly,
   formatDayMonth,

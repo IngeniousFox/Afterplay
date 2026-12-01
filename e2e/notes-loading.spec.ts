@@ -110,7 +110,7 @@ test.describe('notes and deferred renderer content', () => {
     await expect(settings.getByRole('button', { name: /^Anthropic\b/ })).toBeVisible();
   });
 
-  test('dedicated notes preserve Markdown, cancel drafts, survive navigation and can be cleared', async ({
+  test('dedicated notes preserve Markdown, keep a cancelled draft, survive navigation and can be cleared', async ({
     afterplay,
   }) => {
     const { window: page } = afterplay;
@@ -151,7 +151,13 @@ test.describe('notes and deferred renderer content', () => {
     await goTo(page, `/games/${id}`);
     await expect(page.getByText('Next: reach the lighthouse.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Edit notes', exact: true }).click();
+    // BIB-H4: what was typed comes back as a draft (still not saved), and
+    // «Start over» goes back to the saved notes.
+    await expect(editor).toContainText('cancelled draft');
+    expect(await savedNotes(page, id)).toBe(saved);
+    await page.getByRole('button', { name: 'Start over', exact: true }).click();
     await expect(editor).not.toContainText('cancelled draft');
+    await expect(editor).toContainText('Next: reach the lighthouse.');
     // Vaciar a mano: fill('') a veces deja el primer bloque como título vacío
     // ("##"). Tras borrarlo todo, Mod+Alt+0 lo devuelve a párrafo.
     await editor.click();

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AchievementsSection } from '../components/library/detail/AchievementsSection';
+import { NoAchievements } from '../components/library/detail/NoAchievements';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
 import {
@@ -35,6 +36,9 @@ type PlanGameDetailProps = {
   onBack: () => void;
   // Tras pasar el juego a la biblioteca: su ficha ya no vive en /plan.
   onPromoted: () => void;
+  // Lo que se pinta si el juego resulta estar en la biblioteca (la ruta pasa
+  // una redirección a su página de la biblioteca).
+  inLibrary: React.ReactNode;
 };
 
 type PlanTab = 'overview' | 'achievements' | 'notes';
@@ -48,6 +52,7 @@ export const PlanGameDetail = ({
   gameId,
   onBack,
   onPromoted,
+  inLibrary,
 }: PlanGameDetailProps): React.JSX.Element => {
   const { data: game, isLoading, isError } = useGame(gameId);
   if (isLoading || isError || !game) {
@@ -60,6 +65,9 @@ export const PlanGameDetail = ({
       />
     );
   }
+  // Un juego de la biblioteca no tiene página del Plan (BIB-H31): pintarla
+  // ofrecía «Add to library» a un juego que ya lo está.
+  if (!game.planned) return <>{inLibrary}</>;
   return <PlanGameDetailView key={game.id} game={game} onBack={onBack} onPromoted={onPromoted} />;
 };
 
@@ -230,9 +238,7 @@ const PlanGameDetailView = ({
           juego o no. */}
       {tab === 'achievements' &&
         (achievements && achievements.entries.length === 0 ? (
-          <p className="rounded-md border border-dashed border-line-strong px-5 py-6 text-body text-dust">
-            No achievements found for this game.
-          </p>
+          <NoAchievements steamAppId={game.steamAppId} />
         ) : (
           <AchievementsSection gameId={game.id} />
         ))}

@@ -24,7 +24,7 @@ import { fieldLabelClass } from './styles';
 export const ExecutablePathField = (): React.JSX.Element => {
   const { control, setValue } = useFormContext<{ executablePath: string }>();
   const path = useWatch({ control, name: 'executablePath' });
-  const { problem } = useExecutablePathCheck(path);
+  const { problem, warning } = useExecutablePathCheck(path);
   const problemId = useId();
   // El acceso directo que se acaba de cambiar por su destino, y ese destino:
   // la nota se ve mientras el campo siga diciendo ese destino.
@@ -72,6 +72,14 @@ export const ExecutablePathField = (): React.JSX.Element => {
       </div>
       <div className="mt-2 flex flex-col gap-1 empty:hidden">
         <FieldProblem id={problemId} problem={problem} />
+        {/* Una ruta que no existe ahora mismo se dice, pero se puede guardar:
+            el juego puede estar en un disco desenchufado. */}
+        {problem === null && warning !== null && (
+          <p role="status" className="flex items-start gap-1.5 text-[12px] text-phosphor">
+            <Info size={13} className="mt-0.5 flex-none" />
+            {warning}
+          </p>
+        )}
         {problem === null && replaced !== null && replaced.target === path.trim() && (
           <p role="status" className="flex items-start gap-1.5 text-[12px] text-muted-foreground">
             <Info size={13} className="mt-0.5 flex-none" />

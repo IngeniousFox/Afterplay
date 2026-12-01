@@ -55,11 +55,13 @@ export const StatusCard = ({
 }: StatusCardProps): React.JSX.Element => {
   const options = game.endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
-  const initial: PastStatusKey =
-    currentKey && (options as string[]).includes(currentKey)
-      ? (currentKey as PastStatusKey)
-      : options[0];
-  const [pending, setPending] = useState<PastStatusKey>(initial);
+  // Nada destructivo elegido de antemano (BIB-H24): un juego sin estado (o con
+  // uno que este control no ofrece) abre SIN elección, y guardar espera a que
+  // se elija una. Antes se elegía la primera opción, «Mark as Beaten», y un
+  // «Save status» sin tocar nada daba por terminado un juego sin jugar.
+  const initial: PastStatusKey | null =
+    currentKey && (options as string[]).includes(currentKey) ? (currentKey as PastStatusKey) : null;
+  const [pending, setPending] = useState<PastStatusKey | null>(initial);
   const [note, setNote] = useState('');
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const addIteration = useCreateIteration();
@@ -91,9 +93,11 @@ export const StatusCard = ({
   // volver a pulsar Save (el bug reportado: "Playing" varias veces
   // seguidas). Con una nota SÍ tiene sentido (progreso: "Playing — cap. 5").
   const isNoOp = pending === currentKey && !note.trim();
+  // Sin elección todavía: no hay nada que guardar.
+  const nothingPicked = pending === null;
 
   const handleSave = async (): Promise<void> => {
-    if (isNoOp) return;
+    if (isNoOp || pending === null) return;
 
     try {
       // El flujo entero (qué playthrough, el `started` de uno nuevo) vive en
@@ -180,6 +184,9 @@ export const StatusCard = ({
           className="h-9 w-full rounded-sm border border-edge bg-inset px-3 text-[13px] text-foreground outline-hidden transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor focus:shadow-focus-field"
         />
         <div className="flex items-center justify-end gap-2">
+          {nothingPicked && (
+            <span className="mr-auto text-micro text-dust">Pick the new status to save it.</span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -190,13 +197,13 @@ export const StatusCard = ({
           >
             Cancel
           </button>
-          <Tip label={isNoOp ? alreadyStatusTip(pending) : undefined}>
+          <Tip label={isNoOp && pending !== null ? alreadyStatusTip(pending) : undefined}>
             <span className={cn('inline-flex', isNoOp && 'cursor-not-allowed')}>
               <button
                 ref={saveButtonRef}
                 type="button"
                 onClick={handleSave}
-                disabled={isSaving || isNoOp}
+                disabled={isSaving || isNoOp || nothingPicked}
                 className={cn(
                   primaryButtonClass,
                   'h-9 px-4 text-body disabled:pointer-events-none disabled:opacity-60',
@@ -258,6 +265,7 @@ export const StatusCard = ({
           <div className="mb-2 text-micro font-semibold text-muted-foreground">Change status</div>
           <Dropdown
             value={pending}
+            placeholder="Choose the new status"
             options={options}
             onChange={setPending}
             renderOption={(option) => {
@@ -281,13 +289,13 @@ export const StatusCard = ({
 
           {/* Deshabilitado, el botón no recibe el ratón: el porqué va en el
               tooltip de un span que lo envuelve y sí lo recibe. */}
-          <Tip label={isNoOp ? alreadyStatusTip(pending) : undefined}>
+          <Tip label={isNoOp && pending !== null ? alreadyStatusTip(pending) : undefined}>
             <span className={cn('mt-2.5 block', isNoOp && 'cursor-not-allowed')}>
               <button
                 ref={saveButtonRef}
                 type="button"
                 onClick={handleSave}
-                disabled={isSaving || isNoOp}
+                disabled={isSaving || isNoOp || nothingPicked}
                 className={cn(
                   'flex w-full items-center justify-center gap-2 rounded-sm py-2.75 text-[13.5px] font-bold disabled:pointer-events-none disabled:opacity-60',
                   pressClass,

@@ -5,6 +5,7 @@ import { GREEN } from '../../../lib/colors';
 import type { CarouselSlide } from './carouselSlides';
 import { slideKey } from './carouselSlides';
 import { useCrtReveal } from '../../fx/crt';
+import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 
 // En ms — el mismo número gobierna la clase Tailwind (duration-200) de abajo
 // y el setTimeout que espera a que la animación de salida termine antes de
@@ -139,11 +140,64 @@ export const ScreenshotLightbox = ({
     setTimeout(onClose, CLOSE_DURATION_MS);
   };
 
+  // EL TECLADO (BIB-H33, PLN-H6). El foco se quedaba detrás del visor: Esc y
+  // las flechas no hacían nada y Tab recorría la página de debajo. Ahora el
+  // foco entra al abrir (en la X), no sale con Tab mientras está abierto y
+  // vuelve a donde estaba al cerrar. Esc cierra (useCloseOnEscape: escucha en
+  // `window`, así que también vale con el foco en el cuerpo de la página tras
+  // pulsar sobre el vídeo); las flechas cambian de captura.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+  useCloseOnEscape(!closing, startClose);
+  const latestStep = useRef<(delta: number) => void>(() => {});
+  useEffect(() => {
+    latestStep.current = (delta: number): void => {
+      const next = Math.min(slides.length - 1, Math.max(0, index + delta));
+      if (next !== index) onIndexChange(next);
+    };
+  });
+  useEffect(() => {
+    if (closing) return;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowLeft') latestStep.current(-1);
+      else if (event.key === 'ArrowRight') latestStep.current(1);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [closing]);
+  const trapTab = (event: React.KeyboardEvent): void => {
+    if (event.key !== 'Tab' || !dialogRef.current) return;
+    const focusable = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), iframe'),
+    );
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Screenshots"
+      onKeyDown={trapTab}
       onClick={startClose}
       className={`fixed inset-0 z-220 flex flex-col items-center justify-center px-17.5 py-10 backdrop-blur-md duration-200 ${
         closing ? `${CLOSING_ANIM} fade-out-0` : 'animate-in fade-in-0'
@@ -151,6 +205,7 @@ export const ScreenshotLightbox = ({
       style={{ background: 'rgba(4,6,5,.9)' }}
     >
       <button
+        ref={closeRef}
         type="button"
         onClick={startClose}
         aria-label="Close"

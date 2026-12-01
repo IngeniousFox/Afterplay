@@ -11,7 +11,7 @@ import { parseIsoDate, todayValue } from '../add-game/precisionDate';
 import { SegmentedButtonGroup } from '../add-game/SegmentedButtonGroup';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from '../add-game/styles';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
-import { spendAmountProblem } from './spendChecks';
+import { spendAmountProblem, spendAmountValue } from './spendChecks';
 import type { GameId } from '../../../../../shared/entityIds';
 
 type AddSpendPopoverProps = {
@@ -62,8 +62,10 @@ export const AddSpendPopover = ({
 
   const handleSubmit = async (): Promise<void> => {
     setAttempted(true);
-    if (!date || spendAmountProblem(amount, true) !== null) return;
-    const parsedAmount = Number(amount);
+    // Con punto o coma decimal (decisión K): el campo es de texto y un
+    // Number(«12,50») daba NaN.
+    const parsedAmount = spendAmountValue(amount);
+    if (!date || parsedAmount === null) return;
 
     await addSpend.mutateAsync({
       gameId,
@@ -84,6 +86,11 @@ export const AddSpendPopover = ({
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) reset();
+        // El «hoy» se lee al ABRIR, en el manejador (como los selectores de
+        // fecha, precisionDate.ts): el popover vive montado mientras la ficha
+        // está abierta y el día de su primer pintado se quedaba viejo al
+        // cruzar la medianoche.
+        else setDate(todayValue());
       }}
     >
       <PopoverTrigger className={triggerClassName}>

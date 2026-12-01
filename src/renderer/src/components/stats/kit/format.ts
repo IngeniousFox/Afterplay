@@ -1,5 +1,6 @@
 import {
   formatDayMonthYear,
+  formatInteger,
   formatMonthYear as houseMonthYear,
 } from '../../../../../shared/format';
 import { formatHours, formatMoney } from '../../../lib/format';
@@ -12,7 +13,7 @@ import { formatHours, formatMoney } from '../../../lib/format';
 export { formatHours, formatMoney };
 
 /** Un recuento con separador de miles: 1,013. */
-export const formatNumber = (value: number): string => Math.round(value).toLocaleString('en-US');
+export const formatNumber = (value: number): string => formatInteger(value);
 
 /** Un porcentaje (0-100) redondeado: «42%». Con `decimals`, «41.7%». */
 export const formatPercent = (percent: number, decimals = 0): string =>

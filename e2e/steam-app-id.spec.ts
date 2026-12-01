@@ -45,6 +45,20 @@ test('the Steam App ID editor works in Library and Plan to Play', async () => {
     const planAfter = await page.evaluate((id) => globalThis.api.games.getById(id), planned.id);
     expect(planAfter?.steamAppId).toBe(4000);
     expect(planAfter?.steamAppIdManual).toBe(true);
+
+    // BIB-H32: «012» is said and cannot be saved; an empty field removes it.
+    await goTo(page, `/games/${library.id}`);
+    await page.getByRole('button', { name: 'Edit Steam App ID' }).click();
+    const field = page.getByRole('textbox', { name: 'STEAM APP ID' });
+    await field.fill('012');
+    await expect(page.getByRole('dialog').getByText('Enter a valid numeric App ID.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save App ID' })).toBeDisabled();
+    await field.fill('');
+    await page.getByRole('button', { name: 'Remove App ID' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const cleared = await page.evaluate((id) => globalThis.api.games.getById(id), library.id);
+    expect(cleared?.steamAppId).toBeNull();
+    expect(cleared?.steamAppIdManual).toBe(false);
   } finally {
     await app.close();
     sandbox.cleanup();

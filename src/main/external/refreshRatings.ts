@@ -45,7 +45,9 @@ export const refreshGameRatings = async (gameId: GameId): Promise<RatingsRefresh
   if (!game) return null;
   const manualAppId = game.steamAppIdSource === 'manual';
 
-  const detail = game.igdbId === null ? null : await getGameDetails(game.igdbId);
+  // Del catálogo y no de la caché de cinco minutos (BIB-H29): sin red, esto
+  // falla y la card lo dice, en vez de «Ratings updated.» con lo de antes.
+  const detail = game.igdbId === null ? null : await getGameDetails(game.igdbId, { fresh: true });
   let ratings: GameRatings | null = null;
   if (detail) {
     ratings = {
@@ -84,7 +86,7 @@ export const refreshGameRatings = async (gameId: GameId): Promise<RatingsRefresh
   let steam: RatingsRefreshResult['steam'] = 'skipped';
   let reviews: Awaited<ReturnType<typeof getSteamReviewCounts>> | undefined;
   if (appId !== null) {
-    reviews = await getSteamReviewCounts(appId);
+    reviews = await getSteamReviewCounts(appId, { throwOnNetwork: true });
     steam = reviews ? 'updated' : 'no-data';
   }
 

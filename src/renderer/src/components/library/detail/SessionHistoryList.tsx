@@ -18,7 +18,8 @@ import {
 } from '../../../hooks/useSessionClosedToast';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
 import { deriveMoments, momentsBySession } from '../../../../../shared/memory/moments';
-import { formatByPrecision, pluralize } from '../../../lib/format';
+import { formatByPrecision, formatMonthYear, pluralize } from '../../../lib/format';
+import { playthroughName } from '../../../lib/playthroughName';
 import { DeleteSessionDialog } from '../../sessions/DeleteSessionDialog';
 import type { SessionAchievementEntry } from '../../sessions/SessionAchievements';
 import { DiaryRow } from '../../sessions/tower/DiaryRow';
@@ -713,9 +714,10 @@ export const SessionsTab = ({
                 label: 'All playthroughs',
                 hours: iterations.reduce((sum, entry) => sum + entry.hours, 0),
               },
-              ...iterations.map((entry) => ({
+              // El mismo número que el panel del Overview (BIB-H30).
+              ...iterations.map((entry, index) => ({
                 id: entry.id,
-                label: entry.label,
+                label: playthroughName(entry.label, index),
                 hours: entry.hours,
               })),
             ].map((option) => (
@@ -908,10 +910,9 @@ export const SessionsTab = ({
                   {coarseLights.map((light) =>
                     rowOf(
                       light,
-                      new Date(light.start).toLocaleDateString('en-GB', {
-                        month: light.precision === 'month' ? 'short' : undefined,
-                        year: 'numeric',
-                      }),
+                      light.precision === 'month'
+                        ? formatMonthYear(new Date(light.start))
+                        : String(new Date(light.start).getFullYear()),
                       false,
                     ),
                   )}
