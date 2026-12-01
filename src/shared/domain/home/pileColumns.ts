@@ -1,4 +1,4 @@
-import { SHELF_PX_PER_HOUR, type ShelfSlab } from './shelf';
+import { MAX_PACE_WEEKS, SHELF_PX_PER_HOUR, type ShelfSlab } from './shelf';
 
 // LA PILA EN COLUMNAS: la pila nunca pasa del alféizar. Cuando la siguiente
 // losa ya no cabe en el hueco (del suelo al alféizar), o cuando su nombre ya no
@@ -126,3 +126,30 @@ export const pileBatch = (
 /** Cuántas columnas de `column` px, separadas por `gap`, caben en `width`. */
 export const columnsThatFit = (width: number, column: number, gap: number): number =>
   Math.max(1, Math.floor((width + gap) / (column + gap)));
+
+// LA REGLA DE LA PILA dice semanas de tus tardes solo hasta donde una previsión
+// es honesta: un año (`MAX_PACE_WEEKS`, el mismo tope que `weeksAtPace`). La
+// última marca es «a year»; más allá no hay marcas ni semanas de tres cifras, y
+// la columna que empieza pasado el año lo dice: «more than a year».
+
+export type PileRulerMark = { hours: number; text: string };
+
+/** Las marcas de semanas (cada cuatro) entre `from` y `to` horas de pila. */
+export const pileWeekMarks = (from: number, to: number, weekHours: number): PileRulerMark[] => {
+  if (!(weekHours > 0)) return [];
+  const marks: PileRulerMark[] = [];
+  const first = Math.max(4, Math.ceil(from / weekHours / 4) * 4);
+  for (let week = first; week <= MAX_PACE_WEEKS; week += 4) {
+    const hours = week * weekHours;
+    if (hours > to) break;
+    marks.push({ hours, text: week === MAX_PACE_WEEKS ? 'a year' : `${week} wk` });
+  }
+  return marks;
+};
+
+/** Lo que dice encima una columna que continúa la anterior, a `at` horas de pila. */
+export const pileColumnCaption = (at: number, weekHours: number | null): string => {
+  if (weekHours === null || !(weekHours > 0)) return `from ${Math.round(at)} h`;
+  const weeks = Math.round(at / weekHours);
+  return weeks > MAX_PACE_WEEKS ? 'more than a year' : `from ${weeks} wk`;
+};

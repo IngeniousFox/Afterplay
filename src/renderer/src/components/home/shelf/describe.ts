@@ -191,7 +191,8 @@ export const describe = (
               .filter((order) => order.daysLeft <= days)
               .map((o) => o.title);
             if (before.length) {
-              out.blurb.push(`${listWords(before)} would land before that.`);
+              // Con las palabras de la franja: lo encargado llega a la puerta.
+              out.blurb.push(`${listWords(before)} would be at the door before that.`);
             }
           }
         }

@@ -10,6 +10,8 @@ import {
   columnsThatFit,
   PILE_FLAT_PX,
   pileBatch,
+  pileColumnCaption,
+  pileWeekMarks,
   pileColumns,
   slabPx,
   type PileColumn,
@@ -164,5 +166,47 @@ describe('the batches of columns', () => {
     assert.equal(columnsThatFit(610, 276, 14), 2);
     assert.equal(columnsThatFit(950, 276, 14), 3);
     assert.equal(columnsThatFit(100, 276, 14), 1);
+  });
+});
+
+describe('la regla de la pila no promete más allá de un año', () => {
+  it('marca cada cuatro semanas y acaba en «a year»', () => {
+    // A 10 h por semana, 600 h de pila son 60 semanas: la regla para en 52.
+    const marks = pileWeekMarks(0, 600, 10);
+    assert.deepEqual(
+      marks.map((mark) => mark.text),
+      [
+        '4 wk',
+        '8 wk',
+        '12 wk',
+        '16 wk',
+        '20 wk',
+        '24 wk',
+        '28 wk',
+        '32 wk',
+        '36 wk',
+        '40 wk',
+        '44 wk',
+        '48 wk',
+        'a year',
+      ],
+    );
+    assert.equal(marks.at(-1)?.hours, 520);
+  });
+
+  it('una columna que continúa empieza en su semana, y pasado el año no marca nada', () => {
+    assert.deepEqual(
+      pileWeekMarks(400, 480, 10).map((mark) => mark.text),
+      ['40 wk', '44 wk', '48 wk'],
+    );
+    assert.deepEqual(pileWeekMarks(530, 2000, 10), []);
+    assert.deepEqual(pileWeekMarks(0, 100, 0), []);
+  });
+
+  it('el rótulo de una columna: semanas hasta el año, después «more than a year»; sin ritmo, horas', () => {
+    assert.equal(pileColumnCaption(400, 10), 'from 40 wk');
+    assert.equal(pileColumnCaption(520, 10), 'from 52 wk');
+    assert.equal(pileColumnCaption(1560, 10), 'more than a year');
+    assert.equal(pileColumnCaption(140, null), 'from 140 h');
   });
 });

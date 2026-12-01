@@ -48,7 +48,14 @@ const ORDINALS = [
 
 /** «three», «fourteen»; a partir de veinte, la cifra. */
 export const num = (n: number): string => WORDS[n] ?? String(n);
-export const ordinal = (n: number): string => ORDINALS[n - 1] ?? `${n}th`;
+/** «first»… con palabra hasta donde llega la lista; después «21st», «22nd», «23rd», «24th». */
+export const ordinal = (n: number): string => {
+  const word = ORDINALS[n - 1];
+  if (word) return word;
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+};
 export const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 

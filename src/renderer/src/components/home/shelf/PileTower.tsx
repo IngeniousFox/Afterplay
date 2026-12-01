@@ -4,7 +4,9 @@ import { focusRing } from '../../shell/controls';
 import {
   columnsThatFit,
   pileBatch,
+  pileColumnCaption,
   pileColumns,
+  pileWeekMarks,
   slabPx,
   type PileColumn,
 } from '../../../../../shared/domain/home/pileColumns';
@@ -363,13 +365,11 @@ const PileStack = ({
       }
     }
     if (pace.weekHours !== null && pace.weekHours > 0) {
-      // La regla sigue en cada columna, por larga que sea la pila.
-      const firstWeek = Math.max(4, Math.ceil(from / pace.weekHours / 4) * 4);
-      for (let week = firstWeek; week <= firstWeek + 4000; week += 4) {
-        const hours = week * pace.weekHours;
-        if (hours > to) break;
-        const y = yAt(hours);
-        if (y !== null && !near(y)) ticks.push({ y, text: `${week} wk`, flag: false });
+      // La regla sigue en cada columna, hasta el año: más allá una previsión
+      // en semanas ya no dice nada honesto (pileWeekMarks).
+      for (const mark of pileWeekMarks(from, to, pace.weekHours)) {
+        const y = yAt(mark.hours);
+        if (y !== null && !near(y)) ticks.push({ y, text: mark.text, flag: false });
       }
     } else {
       const firstHours = Math.max(20, Math.ceil(from / 20) * 20);
@@ -759,10 +759,7 @@ export const Pile = ({
     const first = column.slabs[0];
     const slab = first ? slabs[first.index] : undefined;
     if (!first || first.index === 0 || !slab) return null;
-    const at = slab.fromHours;
-    return pace.weekHours !== null && pace.weekHours > 0
-      ? `from ${Math.round(at / pace.weekHours)} wk`
-      : `from ${Math.round(at)} h`;
+    return pileColumnCaption(slab.fromHours, pace.weekHours);
   };
   const lastIndex = slabs.length - 1;
 

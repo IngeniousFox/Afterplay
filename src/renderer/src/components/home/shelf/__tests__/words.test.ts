@@ -19,6 +19,7 @@ import {
   hm,
   longWord,
   oddsSentence,
+  ordinal,
   setDownSay,
   span,
   weekRateWord,
@@ -228,5 +229,21 @@ describe('estantería: la caja de una losa de la pila', () => {
     assert.ok(slab);
     const told = describeBox({ place: 'pile', item: slab, index: 0 }, shelf, null).blurb.join(' ');
     assert.equal(told, 'About 10 hours at the usual length.');
+  });
+});
+
+describe('ordinal', () => {
+  it('pasada la lista de palabras, el sufijo que toca', () => {
+    assert.equal(ordinal(1), 'first');
+    assert.deepEqual([21, 22, 23, 24, 111, 112, 113, 101].map(ordinal), [
+      '21st',
+      '22nd',
+      '23rd',
+      '24th',
+      '111th',
+      '112th',
+      '113th',
+      '101st',
+    ]);
   });
 });
