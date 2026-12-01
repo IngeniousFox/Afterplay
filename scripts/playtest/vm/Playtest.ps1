@@ -1,0 +1,146 @@
+# Funciones del anfitrión para la máquina de la prueba a fondo
+# (docs/prueba-a-fondo/README.md §4 y §5). Se cargan con:  . .\Playtest.ps1
+# No necesitan elevar: basta con pertenecer a «Administradores de Hyper-V».
+
+$script:PlaytestRoot = 'D:\AfterplayPlaytest'
+$script:PlaytestVm = 'afterplay-playtest'
+$script:PlaytestHere = $PSScriptRoot
+
+# --- El kit: una ISO pequeña con el fichero de respuestas y el banco -------------
+
+function New-PlaytestIso {
+  param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$IsoPath, [string]$Label = 'PLAYTESTKIT')
+  if (-not ('PlaytestIsoWriter' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public static class PlaytestIsoWriter {
+  public static void Write(object stream, string path, int blockSize, int totalBlocks) {
+    IStream source = (IStream)stream;
+    byte[] buffer = new byte[blockSize];
+    IntPtr read = Marshal.AllocHGlobal(sizeof(int));
+    try {
+      using (FileStream file = File.Create(path)) {
+        for (int i = 0; i < totalBlocks; i++) {
+          source.Read(buffer, blockSize, read);
+          file.Write(buffer, 0, Marshal.ReadInt32(read));
+        }
+      }
+    } finally { Marshal.FreeHGlobal(read); }
+  }
+}
+'@
+  }
+  $image = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
+  $image.FileSystemsToCreate = 4   # UDF: nombres largos y ficheros grandes
+  $image.VolumeName = $Label
+  $image.FreeMediaBlocks = 0       # sin tope de tamaño de disco
+  $image.Root.AddTree($Folder, $false)
+  $result = $image.CreateResultImage()
+  [PlaytestIsoWriter]::Write($result.ImageStream, $IsoPath, $result.BlockSize, $result.TotalBlocks)
+  Get-Item $IsoPath
+}
+
+function New-PlaytestKit {
+  # Junta en una carpeta todo lo que la máquina necesita y hace la ISO.
+  param([string]$FakeGameExe, [string]$NodeExe = (Get-Command node).Source)
+  $kit = Join-Path $script:PlaytestRoot 'kit'
+  $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+  Remove-Item $kit -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $kit, "$kit\node", "$kit\juego-falso" | Out-Null
+  Copy-Item "$script:PlaytestHere\autounattend.xml", "$script:PlaytestHere\primer-inicio.ps1", "$script:PlaytestHere\elevado.ps1" $kit
+  Copy-Item "$script:PlaytestHere\..\helper\ayudante.mjs" $kit
+  Copy-Item $NodeExe "$kit\node\node.exe"
+  & $csc /nologo /target:winexe "/out:$kit\Oculto.exe" "$script:PlaytestHere\Oculto.cs" | Out-Null
+  & $csc /nologo /target:winexe "/out:$kit\juego-falso\FakeGame.exe" "$script:PlaytestHere\..\fake-game\FakeGame.cs" | Out-Null
+  & $csc /nologo /target:winexe /platform:x86 "/out:$kit\juego-falso\FakeGame32.exe" "$script:PlaytestHere\..\fake-game\FakeGame.cs" | Out-Null
+  Set-Content "$kit\kit.marca" (Get-Date).ToString('o')
+  # El testigo del ayudante: se genera aquí, viaja en el kit y se guarda fuera de git.
+  $tokenFile = Join-Path $script:PlaytestRoot 'testigo.txt'
+  if (-not (Test-Path $tokenFile)) {
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    [IO.File]::WriteAllText($tokenFile, (($bytes | ForEach-Object { $_.ToString('x2') }) -join ''))
+  }
+  Copy-Item $tokenFile "$kit\testigo.txt"
+  New-PlaytestIso -Folder $kit -IsoPath (Join-Path $script:PlaytestRoot 'vm\kit.iso')
+}
+
+# --- La máquina -----------------------------------------------------------------
+
+function New-PlaytestVm {
+  param([Parameter(Mandatory)][string]$WindowsIso)
+  $vmDir = Join-Path $script:PlaytestRoot 'vm'
+  $name = $script:PlaytestVm
+  New-VM -Name $name -Generation 2 -MemoryStartupBytes 8GB -Path $vmDir -NewVHDPath "$vmDir\sistema.vhdx" -NewVHDSizeBytes 80GB -SwitchName 'Default Switch' | Out-Null
+  Set-VM -Name $name -ProcessorCount 4 -StaticMemory -AutomaticCheckpointsEnabled $false -CheckpointType Standard -AutomaticStartAction Nothing -AutomaticStopAction Save
+  New-VHD -Path "$vmDir\juegos.vhdx" -SizeBytes 20GB -Dynamic | Out-Null
+  Add-VMHardDiskDrive -VMName $name -Path "$vmDir\juegos.vhdx"
+  $windows = Add-VMDvdDrive -VMName $name -Path $WindowsIso -Passthru
+  Add-VMDvdDrive -VMName $name -Path "$vmDir\kit.iso"
+  Set-VMFirmware -VMName $name -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows -FirstBootDevice $windows
+  try {
+    Set-VMKeyProtector -VMName $name -NewLocalKeyProtector -ErrorAction Stop
+    Enable-VMTPM -VMName $name -ErrorAction Stop
+    'TPM virtual: activado'
+  } catch { "TPM virtual: no se pudo ($($_.Exception.Message.Split([char]10)[0])); el fichero de respuestas salta la comprobación" }
+  try { Set-VMVideo -VMName $name -HorizontalResolution 1920 -VerticalResolution 1080 -ResolutionType Single -ErrorAction Stop } catch { "resolución: $($_.Exception.Message.Split([char]10)[0])" }
+  Get-VM -Name $name | Select-Object Name, State, Generation, ProcessorCount, @{n = 'MemGB'; e = { $_.MemoryStartup / 1GB } }
+}
+
+# --- Ver y tocar la máquina desde fuera (canal C) -------------------------------
+
+function Get-PlaytestCim {
+  Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='$script:PlaytestVm'"
+}
+
+function Get-PlaytestScreen {
+  # Captura la pantalla de la máquina a un PNG, esté como esté por dentro.
+  param([Parameter(Mandatory)][string]$Path, [int]$Width = 1280, [int]$Height = 720)
+  Add-Type -AssemblyName System.Drawing
+  $vm = Get-PlaytestCim
+  $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+  $service = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+  $out = Invoke-CimMethod -InputObject $service -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $settings; WidthPixels = [uint16]$Width; HeightPixels = [uint16]$Height }
+  if ($out.ReturnValue -ne 0 -or -not $out.ImageData) { throw "sin imagen (código $($out.ReturnValue))" }
+  $bitmap = New-Object System.Drawing.Bitmap($Width, $Height, [System.Drawing.Imaging.PixelFormat]::Format16bppRgb565)
+  $rect = New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)
+  $data = $bitmap.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::WriteOnly, $bitmap.PixelFormat)
+  [System.Runtime.InteropServices.Marshal]::Copy([byte[]]$out.ImageData, 0, $data.Scan0, [Math]::Min($out.ImageData.Length, $data.Stride * $Height))
+  $bitmap.UnlockBits($data)
+  $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bitmap.Dispose()
+  $Path
+}
+
+function Send-PlaytestKey {
+  # Pulsa teclas en la máquina por su código virtual (13 = Intro, 32 = espacio, 27 = Esc, 9 = Tab).
+  param([Parameter(Mandatory)][int[]]$KeyCode)
+  $keyboard = Get-CimAssociatedInstance -InputObject (Get-PlaytestCim) -ResultClassName Msvm_Keyboard
+  foreach ($code in $KeyCode) {
+    Invoke-CimMethod -InputObject $keyboard -MethodName TypeKey -Arguments @{ keyCode = [uint32]$code } | Out-Null
+  }
+}
+
+function Send-PlaytestText {
+  param([Parameter(Mandatory)][string]$Text)
+  $keyboard = Get-CimAssociatedInstance -InputObject (Get-PlaytestCim) -ResultClassName Msvm_Keyboard
+  Invoke-CimMethod -InputObject $keyboard -MethodName TypeText -Arguments @{ asciiText = $Text } | Out-Null
+}
+
+function Get-PlaytestIp {
+  (Get-VMNetworkAdapter -VMName $script:PlaytestVm).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
+}
+
+function Invoke-PlaytestHelper {
+  # Habla con el ayudante de dentro. -Body es un objeto que se manda como JSON.
+  param([Parameter(Mandatory)][string]$Path, [string]$Method = 'GET', $Body, [int]$TimeoutSec = 120)
+  $ip = Get-PlaytestIp
+  if (-not $ip) { throw 'la máquina no tiene dirección todavía' }
+  $token = (Get-Content (Join-Path $script:PlaytestRoot 'testigo.txt') -Raw).Trim()
+  $params = @{ Uri = "http://${ip}:8765$Path"; Method = $Method; Headers = @{ 'x-playtest-token' = $token }; TimeoutSec = $TimeoutSec; UseBasicParsing = $true }
+  if ($null -ne $Body) { $params.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 6 -Compress)); $params.ContentType = 'application/json' }
+  Invoke-RestMethod @params
+}
