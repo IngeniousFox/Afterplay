@@ -1377,10 +1377,10 @@ Las reglas de §2 vienen de decisiones anteriores a esta prueba y siguen en vigo
 | | Pregunta | Qué bloquea | Propuesta |
 | --- | --- | --- | --- |
 | `PA-01` | **Resuelta (DP-07): sí.** ¿Se puede compilar un instalador local, solo para la máquina, sin publicarlo? | — | Sí. Con número de versión propio (`2.0.0-playtest.N`) para que el actualizador de la app no lo sustituya por la versión pública. |
-| `PA-02` | ¿Se conecta Steam? | Los casos de logros y de biblioteca de Steam (§23). | Es la única integración que trae datos del dueño (su biblioteca real saldría en las capturas, que no entrarían en git). Decide él. |
+| `PA-02` | **Resuelta el 2026-12-01: sí** (tecleó sus claves de Steam en la máquina). ¿Se conecta Steam? | Los casos de logros y de biblioteca de Steam (§23). | Es la única integración que trae datos del dueño (su biblioteca real saldría en las capturas, que no entrarían en git). Decide él. |
 | `PA-03` | ¿Se levanta un hub de pruebas en local para probar el sync y la web móvil? | La ronda R7 (§27). | Sí, al final, y nunca el hub real. |
 | `PA-04` | **Resuelta: se descarga de microsoft.com** (permiso DP-04). ¿Hay una imagen de Windows 11 en algún disco, o se descarga? | — | Hecho: ver §4.3 y la bitácora. |
-| `PA-05` | ¿Se prueba RetroAchievements con su cuenta? | Los casos de logros retro (§23). | Igual que Steam: decide él. |
+| `PA-05` | **Resuelta el 2026-12-01: sí.** ¿Se prueba RetroAchievements con su cuenta? | Los casos de logros retro (§23). | Igual que Steam: decide él. |
 | `PA-06` | Talk tiene dos motores. El de Claude Code local exige instalar Claude Code en la máquina y que el dueño inicie sesión en él. ¿Se prueba? | Parte de §22. | Probar primero el motor de API; el otro, solo si el dueño quiere iniciar sesión dentro de la máquina. |
 | `PA-07` | ¿Se instala un mando virtual en la máquina para el modo TV? | Parte de §26. | Empezar con teclado y decidir después. |
 | `PA-11` | ¿Puede crear una clave de Claude solo para esta prueba, con un límite de gasto propio? | Nada. Sin ella, la cuenta del gasto depende de que lea el consumo antes y después de cada tanda. | Sí: es la única forma de que el techo de 100 $ lo haga cumplir el servicio y no una suma a mano. |

@@ -8,13 +8,13 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 | | |
 | --- | --- |
-| Ronda | **R0 · Montaje**, casi acabada: banco dentro, app instalada, primer arranque visto |
-| Siguiente paso | **Visita del dueño** (plan §4.9): teclear las claves dentro de la máquina; después, punto `30-con-claves`. Mientras: el conductor (§5.7), medir la tolerancia (§5.1), la ruta larga del banco, y ejecutar en serio los casos de §10 sobre `20-app-instalada`. |
-| Bloquea el montaje | Nada. Para R1 en adelante hacen falta las claves. |
-| Máquina virtual | `afterplay-playtest`, en marcha, devuelta a `20-app-instalada` |
-| Puntos de control | `00-windows-limpio`, `10-banco`, `20-app-instalada` (2026-12-01) |
+| Ronda | **R0 · Montaje**, acabada salvo el conductor y el generador. Lista para empezar R1 |
+| Siguiente paso | El conductor (plan §5.7) y medir la tolerancia del seguimiento (§5.1). Después R1: casos de §10 sobre `20-app-instalada` y el primer mes sobre `30-con-claves`. |
+| Bloquea el montaje | Nada. |
+| Máquina virtual | `afterplay-playtest`, en marcha, en `30-con-claves` |
+| Puntos de control | `00-windows-limpio`, `10-banco`, `20-app-instalada`, `30-con-claves` (2026-12-01 09:31) |
 | Compilación instalada | `2.0.0-playtest.1`, instalada en silencio, **sin abrir** en el punto vigente |
-| Claves en la máquina | No |
+| Claves en la máquina | **Sí**, tecleadas por el dueño el 2026-12-01: IGDB, SteamGridDB, S3 genérico, Claude, Steam y RetroAchievements. Comprobado solo por los nombres de los sellos de `config.json`; los valores no se han leído |
 | Reloj de la máquina | — |
 | Persona cargada | — |
 | Gasto de API de Claude | 6,39 $ de 100 $ (todo anterior a esta prueba) |
@@ -100,3 +100,9 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Observación para §11: la navegación dice «Library» y la ruta es `/games`. Hay que mirar si el resto de la app la llama «Games» (regla de una palabra por cosa).
 - Tras volver a un punto de control, el reloj de dentro marca la hora del punto hasta que se resincroniza: comprobarlo antes de cada caso que dependa de la hora.
 - Capturas y registro en `D:AfterplayPlaytestsalidamontaje`.
+
+### 2026-12-01 · Las claves
+
+- El dueño entra en la máquina y teclea sus claves: IGDB, SteamGridDB, el S3 desechable, Claude, Steam y RetroAchievements. Eso resuelve PA-02 y PA-05 con un sí.
+- Punto de control `30-con-claves`, con la app cerrada.
+- **A tener presente desde ahora:** con la clave de Claude puesta la app gasta sola al arrancar y al añadir juegos a la biblioteca (plan §2.2); con Steam y RetroAchievements, las capturas pueden enseñar la biblioteca y los logros reales del dueño y no salen de `D:AfterplayPlaytestsalida`.
