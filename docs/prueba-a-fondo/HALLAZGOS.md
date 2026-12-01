@@ -13,19 +13,26 @@ Reglas de este fichero:
 
 |       | Abiertos | En arreglo | Cerrados |
 | ----- | -------- | ---------- | -------- |
-| G1    | 1        | 0          | 0        |
+| G1    | 4        | 0          | 0        |
 | G2    | 0        | 0          | 0        |
-| G3    | 1        | 0          | 0        |
-| G4    | 1        | 0          | 0        |
+| G3    | 4        | 0          | 0        |
+| G4    | 2        | 0          | 0        |
 | Ideas | 0        | —          | 0        |
 
 ## Índice
 
-| Hallazgo | Tipo  | G   | Zona              | Título                                                                                         | Estado  |
-| -------- | ----- | --- | ----------------- | ---------------------------------------------------------------------------------------------- | ------- |
-| H-002    | Fallo | G1  | Seguimiento       | Un juego lanzado con ruta relativa o con barras normales no se detecta: su tiempo no se apunta | Abierto |
-| H-003    | Roce  | G3  | Seguimiento, alta | Vincular el lanzador en vez del juego deja el juego sin medir, y la app no avisa               | Abierto |
-| H-001    | Fallo | G4  | Actualizador      | Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger                      | Abierto |
+| Hallazgo | Tipo   | G   | Zona              | Título                                                                                              | Estado  |
+| -------- | ------ | --- | ----------------- | --------------------------------------------------------------------------------------------------- | ------- |
+| H-002    | Fallo  | G1  | Seguimiento       | Un juego lanzado con ruta relativa o con barras normales no se detecta: su tiempo no se apunta      | Abierto |
+| H-003    | Roce   | G3  | Seguimiento, alta | Vincular el lanzador en vez del juego deja el juego sin medir, y la app no avisa                    | Abierto |
+| H-009    | Fallo  | G1  | Seguimiento       | Un salto del reloj hacia delante entra entero en la sesión en curso: 2 h inventadas                 | Abierto |
+| H-010    | Fallo  | G1  | Seguimiento       | Con el reloj hacia atrás la sesión no se cierra, el registro dice que sí, y el barrido no la recoge | Abierto |
+| H-006    | Fallo  | G1  | Seguimiento       | Stop y Play otra vez con el juego abierto: la sesión nueva se cierra con 0 s y no se mide nada      | Abierto |
+| H-004    | Fallo  | G3  | Seguimiento       | Otro programa con el mismo nombre y la ruta del juego entre sus argumentos cuenta como el juego     | Abierto |
+| H-005    | Fallo  | G3  | Seguimiento       | Con muchos procesos del mismo nombre, el inicio de la sesión llega tarde                            | Abierto |
+| H-008    | Mejora | G3  | Seguimiento       | Lo jugado antes de abrir Afterplay no cuenta                                                        | Abierto |
+| H-007    | Roce   | G4  | Seguimiento       | Dos clics seguidos en Play arrancan y paran la sesión                                               | Abierto |
+| H-001    | Fallo  | G4  | Actualizador      | Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger                           | Abierto |
 
 ## Sospechas de lectura
 
@@ -55,16 +62,17 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 ### H-002 · Un juego lanzado con ruta relativa o con barras normales no se detecta
 
 - Tipo y gravedad: Fallo · G1 (tiempo jugado que no se cuenta)
-- Caso: SEG-38, SEG-39 y SEG-40 (unidad `subst`)
+- Caso: SEG-38, SEG-39 y SEG-40 (unidad `subst` y nombre corto 8.3)
 - Compilación: 2.0.0-playtest.1 (commit 6ba59bf) · Punto de control: 30-con-claves más 16 juegos · Persona: P0
 - Pasos:
   1. Un juego de la biblioteca vinculado a `C:\Juegos\Lantern Hollow\LanternHollow.exe`, con Afterplay abierta.
   2. En `cmd.exe`, desde esa carpeta: `.\LanternHollow.exe`. Dejarlo 25 s y cerrarlo.
   3. Lo mismo lanzándolo como `"C:/Juegos/Lantern Hollow/LanternHollow.exe"`.
   4. Lo mismo por otra letra de unidad: `subst Z: C:\Juegos` y `Z:\Lantern Hollow\LanternHollow.exe`.
+  5. Lo mismo por el nombre corto 8.3: `C:\Juegos\LANTER~1\LANTER~1.EXE` (el 8.3 está activo en `C:`).
 - Esperado: una sesión de unos 25 s en cada caso.
 - Ocurre: ninguna sesión. El mismo ejecutable lanzado con su ruta completa y barras invertidas se detecta siempre (SEG-01, SEG-37).
-- Evidencia: `2026-12-01/seg-patrones/` (`diario-3.json`, `sesiones.json`, `juegos.log`)
+- Evidencia: `2026-12-01/seg-patrones/` (`diario-3.json`, `sesiones.json`, `juegos.log`) y `2026-12-01/seg-extra/seg-40/` (nombre corto)
 - Se repite: una vez cada variante; el mecanismo es determinista
 - Sospecha de causa: `src/main/watcher/watcher.ts`, en `scan`, compara la ruta vigilada con la **línea de órdenes** del proceso, no con la ruta de su ejecutable. Si la línea no contiene esa ruta tal cual, el proceso se descarta y ni se mira si el fichero está en uso. `find-process` ya devuelve también la ruta del ejecutable.
 - A quién le pasa: a cualquier juego cuyo lanzador lo arranque con una ruta relativa a su carpeta, que es habitual. Los juegos del banco no lo imitan todavía a través de un lanzador; conviene añadir ese patrón para ver el caso real.
@@ -160,4 +168,38 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Nota: le pasa a quien no tenga Afterplay arrancando con Windows (la instalación no la deja puesta, ver bitácora) o a quien la cierre del todo. La hora de creación del proceso está disponible en Windows.
 - Evidencia: `2026-12-01/seg-reinicios/`
 - Se repite: 1 de 1; determinista
+- Estado: abierto
+
+### H-009 · Un salto del reloj hacia delante entra entero en la sesión en curso
+
+- Tipo y gravedad: Fallo · G1 (tiempo jugado inventado)
+- Caso: SEG-78
+- Compilación: 2.0.0-playtest.1 (commit 6ba59bf) · Punto de control: 30-con-claves más 16 juegos · Persona: P0
+- Pasos:
+  1. Con el reloj de la máquina estable, lanzar el juego vinculado (Lantern Hollow) y dejarlo 40 s.
+  2. Adelantar el reloj 2 h (`Set-Date`, elevado).
+  3. Esperar 75 s (la app tarda hasta un minuto en ver el reloj nuevo) y matar el juego.
+- Esperado: una sesión de unos 2 min (117 s reales).
+- Ocurre: una sesión `watcher`/`owner` de 7314 s, 2 h 1 min 54 s: las dos horas del salto cuentan como jugadas.
+- Evidencia: `2026-12-01/seg-reloj/seg-78.txt`
+- Se repite: 1 de 1 (el primer intento de SEG-74, sin querer, mostró el mismo mecanismo: una sesión de 9 h 59 min)
+- Sospecha de causa: `src/main/watcher/watcher.ts`, en `poll` (sección de cierres), cierra con `new Date()`, y `computeDurationSec` (`src/main/db/v2/queries/common/sessionsClose.ts`) resta las horas de pared de inicio y fin. Verificado leyendo el código; no hay ningún reloj monótono por medio.
+- A quién le pasa: a quien cambia la hora a mano o a quien se despierta de una suspensión con la hora corregida por red; menos común que otros, pero el efecto es de horas, no de segundos.
+- Estado: abierto
+
+### H-010 · Con el reloj hacia atrás la sesión no se cierra, el registro dice que sí, y el barrido no la recoge
+
+- Tipo y gravedad: Fallo · G1 (tiempo jugado que no se cuenta; la sesión queda en vivo)
+- Caso: SEG-79 y SEG-80
+- Compilación: 2.0.0-playtest.1 (commit 6ba59bf) · Punto de control: 30-con-claves más 16 juegos · Persona: P0
+- Pasos:
+  1. Lanzar el juego vinculado y dejarlo 40 s.
+  2. Atrasar el reloj 1 h. Esperar 75 s y matar el juego.
+  3. Mirar la sesión durante más de 8 min y la página del juego.
+  4. Devolver el reloj a la hora (+1 h, ya 7 min por delante del inicio de la sesión) y esperar 3 min.
+- Esperado: la sesión se cierra al matar el juego, con su duración real; o, como mínimo, la cierra el barrido de 120 s cuando el reloj vuelve.
+- Ocurre: la sesión no se cierra (`endedAt` y `durationSec` nulos), la página enseña «Playing now for 00:00:00» con el botón Stop, y la consola dice `[stop] … cerrado -> sesion … cerrada`. Tampoco se cierra 3 min 20 s después de devolver el reloj (en otra ocasión, con el reloj 22 h atrás por una sincronización y después adelantado, siguió abierta más de 6 min). Solo la cierra Stop (`closedBy = user`).
+- Evidencia: `2026-12-01/seg-reloj/` (`seg-79.txt`, `seg-limpieza.txt`, `seg-79-pantalla`, `abierta-futura`)
+- Se repite: 2 de 2
+- Sospecha de causa: `closeOwnSession` (`src/main/db/v2/queries/common/sessionsClose.ts`) devuelve `ends_before_start` y deja la fila abierta; `ownerClose` en `src/main/watcher/watcher.ts` devuelve null, pero el camino de cierres de `poll` no mira el resultado: quita el juego de `active` y escribe `[stop] … cerrada` igualmente. Por qué el barrido `sweepUnseenWatchedSessions` no la recoge después **no se ha averiguado**.
 - Estado: abierto
