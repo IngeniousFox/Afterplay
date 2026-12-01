@@ -39,7 +39,9 @@ export {
   createEmulatorSession,
   isEmulatorAlive,
   isGameAlive,
+  latestOwnSessionEndForGame,
   startGameSession,
   type SessionOpener,
+  type StartGameSessionOptions,
 } from './start';
 export { getWatchTargets, type WatchTarget } from './watchTargets';

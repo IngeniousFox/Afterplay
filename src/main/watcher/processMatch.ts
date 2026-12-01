@@ -10,7 +10,10 @@ import type { ExecutablePaths } from './processPaths';
 
 // Un objetivo vigilado (juego o emulador) que está corriendo AHORA, con el pid
 // que lo demuestra. Es la "foto actual" que el watcher compara con `active`.
-export type RunningTarget = { pid: number; target: WatchTarget };
+// `startedAtMs` es cuándo nació el proceso más antiguo de los que lo
+// demuestran (el .exe vinculado o lo que lanzó, processFollow.ts), o null si no
+// se sabe: con ella se fecha el inicio de una sesión nueva (H-008).
+export type RunningTarget = { pid: number; target: WatchTarget; startedAtMs?: number | null };
 
 export type Candidate = { pid: number; target: WatchTarget };
 

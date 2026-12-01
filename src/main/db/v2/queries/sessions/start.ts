@@ -1,6 +1,6 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lte, max } from 'drizzle-orm';
 import { isTimerStale } from '../../../../../shared/timerFreshness';
-import { emulators, games, playthroughs, sessions } from '../../schema';
+import { emulators, games, playthroughs, sessions, stateEvents } from '../../schema';
 import { alive } from '../../store';
 import { liveEmulator, liveGame, liveSession, type QueryContext } from '../common';
 import type { Session } from '../../../../../shared/dto';
@@ -92,10 +92,74 @@ function freshTimerForGame(ctx: QueryContext, gameId: string, now: Date): boolea
 }
 
 /**
+ * El final más reciente de una sesión PROPIA y viva de este juego (de
+ * cualquier playthrough vivo, medida o manual), sin contar finales en el
+ * futuro; null si no hay ninguna. Es el suelo de una sesión fechada hacia
+ * atrás: lo que cerró un Quit, un Stop o un bloqueo no se vuelve a pisar
+ * (H-008). El watcher la lee además para saber si el proceso que ve es el
+ * mismo que ya se midió.
+ */
+export function latestOwnSessionEndForGame(
+  ctx: QueryContext,
+  gameId: string,
+  now: Date = ctx.now(),
+): Date | null {
+  const row = ctx.db
+    .select({ endedAt: max(sessions.endedAt) })
+    .from(sessions)
+    .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
+    .where(
+      and(
+        eq(playthroughs.gameId, gameId),
+        eq(sessions.deviceId, ctx.deviceId),
+        lte(sessions.endedAt, now),
+        alive(sessions),
+        alive(playthroughs),
+      ),
+    )
+    .get();
+  return row?.endedAt ?? null;
+}
+
+/** El evento de estado vivo más reciente del juego que no esté en el futuro. */
+function latestStateEventForGame(ctx: QueryContext, gameId: string, now: Date): Date | null {
+  const row = ctx.db
+    .select({ occurredAt: max(stateEvents.occurredAt) })
+    .from(stateEvents)
+    .innerJoin(playthroughs, eq(playthroughs.id, stateEvents.playthroughId))
+    .where(
+      and(
+        eq(playthroughs.gameId, gameId),
+        lte(stateEvents.occurredAt, now),
+        alive(stateEvents),
+        alive(playthroughs),
+      ),
+    )
+    .get();
+  return row?.occurredAt ?? null;
+}
+
+export interface StartGameSessionOptions {
+  /**
+   * Cuándo empezó de verdad (H-008: el proceso nació antes de que el watcher
+   * lo viera). Sin ella, ahora. Nunca se queda en el futuro ni antes del
+   * último final de una sesión propia del juego ni de su último evento de
+   * estado: se sube hasta ahí sin avisar. Las demás cotas (bloqueo, despertar,
+   * el tope de horas) son del watcher, que es quien sabe de ellas.
+   */
+  readonly startedAt?: Date;
+}
+
+/**
  * Empezar a jugar un juego: garantiza un playthrough activo
  * (`resolvePlaythroughForSession`, creando uno si toca) y le cuelga una
  * sesión medida abierta, todo en una transacción. El evento `started` y la
- * sesión comparten el mismo instante (`ctx.now()` una sola vez).
+ * sesión comparten el mismo instante: el inicio de la sesión, que es
+ * `ctx.now()` (leído una sola vez) salvo que se pida otro con
+ * `options.startedAt`. `lastSeenAt` es siempre ese `ctx.now()`: la última vez
+ * que se supo vivo es al abrirla, así que si la app muere antes del primer
+ * latido se cierra ahí y lo fechado hacia atrás no se pierde. Sin
+ * `startedAt`, las dos coinciden.
  *
  * Devuelve `null` sin escribir nada si: el juego no existe o está borrado; ya
  * hay una sesión propia abierta del juego; o un cronómetro vivo lleva su
@@ -105,6 +169,7 @@ export function startGameSession(
   ctx: QueryContext,
   gameId: string,
   startedBy: SessionOpener,
+  options: StartGameSessionOptions = {},
 ): Session<string> | null {
   const sessionId = ctx.store.transaction((): string | null => {
     if (!isGameAlive(ctx, gameId)) return null;
@@ -112,18 +177,38 @@ export function startGameSession(
     const now = ctx.now();
     if (freshTimerForGame(ctx, gameId, now)) return null;
 
-    const { playthroughId } = resolvePlaythroughForSession(ctx, gameId, now);
+    const startedAt = clampStart(ctx, gameId, options.startedAt, now);
+    const { playthroughId } = resolvePlaythroughForSession(ctx, gameId, startedAt);
     return ctx.store.create('sessions', {
       playthroughId,
       deviceId: ctx.deviceId,
       startedBy,
       source: 'measured',
-      startedAt: now,
+      startedAt,
       datePrecision: 'datetime',
       lastSeenAt: now,
     }).id;
   });
   return sessionId === null ? null : rereadSession(ctx, sessionId);
+}
+
+// El inicio pedido, entre sus cotas: no después de ahora, no antes del último
+// final de una sesión propia del juego (no se solapan) ni de su último evento
+// de estado (el `started` del playthrough no puede quedar antes de lo que ya
+// pasó: un Beaten, un On hold). Sin inicio pedido, ahora.
+function clampStart(
+  ctx: QueryContext,
+  gameId: string,
+  requested: Date | undefined,
+  now: Date,
+): Date {
+  if (requested === undefined || Number.isNaN(requested.getTime())) return now;
+  let start = Math.min(requested.getTime(), now.getTime());
+  const lastEnd = latestOwnSessionEndForGame(ctx, gameId, now);
+  if (lastEnd) start = Math.max(start, lastEnd.getTime());
+  const lastEvent = latestStateEventForGame(ctx, gameId, now);
+  if (lastEvent) start = Math.max(start, lastEvent.getTime());
+  return start === now.getTime() ? now : new Date(start);
 }
 
 /** ¿Existe el juego y está vivo? */

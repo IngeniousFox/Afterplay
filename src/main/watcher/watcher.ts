@@ -9,6 +9,7 @@ import {
   getSessionClosedInfo,
   getWatchTargets,
   heartbeatSessions,
+  latestOwnSessionEndForGame,
   pruneSessionBeats,
   readSessionRow,
   startGameSession,
@@ -19,14 +20,10 @@ import type { Session } from '../../shared/dto';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { withChangeOrigin } from '../lib/changeOrigin';
 import { notifySessionClosed } from './notifySession';
-import {
-  isExecutableBusy,
-  makeFileIdentity,
-  matchCandidates,
-  type Candidate,
-  type RunningTarget,
-} from './processMatch';
-import { readExecutablePaths } from './processPaths';
+import { isExecutableBusy, makeFileIdentity, type RunningTarget } from './processMatch';
+import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
+import { ProcessTracker } from './processFollow';
+import { BackgroundFolderIndex, type FolderIndex } from './gameFolders';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // La regla de frescura del cronómetro (REMOTO.md §7.4) es la MISMA aquí y en
 // el Worker, así que se importa en vez de reescribirse: ver timerFreshness.ts.
@@ -34,6 +31,14 @@ import { TIMER_STALE_MS, isTimerStale, timerLastBeat } from '../../shared/timerF
 import { parseEntityId, type GameId, type SessionId } from '../../shared/entityIds';
 
 const POLL_INTERVAL_MS = 5000;
+
+// Hasta dónde se puede fechar hacia atrás el inicio de una sesión nueva cuando
+// el proceso nació antes de que el watcher lo viera (H-008). Es la red para lo
+// que el PC no deja saber: si Afterplay no estaba abierta, un bloqueo de
+// pantalla no queda en ningún sitio legible, y un juego abierto desde ayer
+// sumaría la noche entera. Doce horas cubren una tarde larga con Afterplay
+// cerrada sin dejar que un olvido así cuente un día. Ajustable por el dueño.
+const MAX_BACKDATE_MS = 12 * 3_600_000;
 
 // ¿Sigue la sesión de Windows detrás de la pantalla de bloqueo AHORA MISMO?
 //
@@ -131,12 +136,13 @@ const gameIdToBackUp = (key: string, session: ActiveSession): GameId | null => {
 };
 
 // Abrir la sesión de un objetivo recién visto: la ÚNICA bifurcación
-// juego/emulador del watcher (ver el bucle de arranques).
-const openSessionFor = (target: WatchTarget): Session<string> | null => {
+// juego/emulador del watcher (ver el bucle de arranques). `startedAt` solo
+// llega para un juego (sessionStartFor): un emulador empieza al verlo.
+const openSessionFor = (target: WatchTarget, startedAt?: Date): Session<string> | null => {
   const result = captureStoreError(() =>
     withChangeOrigin('watcher', () =>
       target.kind === 'game'
-        ? startGameSession(appCtx(), target.refId, 'watcher')
+        ? startGameSession(appCtx(), target.refId, 'watcher', { startedAt })
         : createEmulatorSession(appCtx(), target.refId),
     ),
   );
@@ -209,13 +215,45 @@ export class ProcessWatcher {
   // la apertura es asíncrona y esto garantiza que, pase lo que pase con los
   // ciclos, una misma clave no entra dos veces a la vez.
   private readonly opening = new Set<string>();
+  // El barrido de procesos con su memoria entre ciclos (processFollow.ts): lo
+  // que se sabe de cada proceso de la carpeta de un juego y qué lanzó el .exe
+  // vinculado (H-003).
+  private readonly tracker: ProcessTracker;
+  // Cuándo volvió el sistema por última vez (processPaths.ts). Inyectable para
+  // los tests: en la app es una consulta a Windows.
+  private readonly resumeTimes: () => Promise<SystemResumeTimes>;
+  // Cotas del inicio fechado hacia atrás (H-008, sessionStartFor): cuándo
+  // empezó la última pausa por bloqueo o suspensión y cuándo se reanudó, y
+  // cuándo soltó `active` por última vez cada clave. Un proceso nacido antes
+  // de cualquiera de ellas ya se midió (o se dejó de medir a propósito) y su
+  // sesión nueva empieza al verlo, como siempre.
+  private pausedAt: number | null = null;
+  private resumedAt: number | null = null;
+  private readonly releasedAt = new Map<string, number>();
 
   constructor(
     onActiveGamesChange?: (titles: string[]) => void,
-    deps: { syncBeforeCreate?: (limitMs: number) => Promise<void> } = {},
+    deps: {
+      syncBeforeCreate?: (limitMs: number) => Promise<void>;
+      folderIndex?: FolderIndex;
+      resumeTimes?: () => Promise<SystemResumeTimes>;
+    } = {},
   ) {
     this.onActiveGamesChange = onActiveGamesChange;
     this.syncBeforeCreate = deps.syncBeforeCreate;
+    this.resumeTimes = deps.resumeTimes ?? readSystemResumeTimes;
+    this.tracker = new ProcessTracker({
+      readDetails: readProcessDetails,
+      folderIndex: deps.folderIndex ?? new BackgroundFolderIndex(),
+      fileIdentity: () => makeFileIdentity(),
+      isExecutableBusy,
+    });
+  }
+
+  // Sacar una clave de `active`, apuntando cuándo (ver `releasedAt`).
+  private release(key: string): void {
+    this.active.delete(key);
+    this.releasedAt.set(key, Date.now());
   }
 
   start(): void {
@@ -266,6 +304,7 @@ export class ProcessWatcher {
   pause(): void {
     if (this.stopped || this.paused) return;
     this.paused = true;
+    this.pausedAt = Date.now();
     this.resumeRequested = false;
     // Lo que haya en vuelo deja de valer AQUÍ, antes de cerrar nada: si el
     // ciclo que corre ahora mismo llega tarde a enterarse, lo que escriba
@@ -359,7 +398,7 @@ export class ProcessWatcher {
           }
         }
       } finally {
-        this.active.clear();
+        for (const key of Array.from(this.active.keys())) this.release(key);
       }
     }
 
@@ -384,6 +423,7 @@ export class ProcessWatcher {
       if (!this.resumeRequested || isScreenLocked()) return;
       this.paused = false;
       this.resumeRequested = false;
+      this.resumedAt = Date.now();
       console.log('[watcher] reanudado - el PC ya no esta bloqueado');
     }
     // Un ciclo puede tardar más que el intervalo si la consulta de rutas va
@@ -577,7 +617,12 @@ export class ProcessWatcher {
                 // de la app: lo que sigue ESCRIBE, y ya no vale.
                 if (this.isStale(generation)) break;
               }
-              session = openSessionFor(info.target);
+              // Desde cuándo se está jugando de verdad (H-008). Puede
+              // preguntarle a Windows, y esa espera es otro hueco: lo que
+              // sigue escribe.
+              const startedAt = await this.sessionStartFor(key, info);
+              if (this.isStale(generation)) break;
+              session = openSessionFor(info.target, startedAt);
             } finally {
               this.opening.delete(key);
             }
@@ -594,6 +639,12 @@ export class ProcessWatcher {
               console.log(
                 `[watcher] [start] "${info.target.title}" (pid ${info.pid}) -> sesion ${session.id}`,
               );
+              const backdatedMs = Date.now() - new Date(session.startedAt).getTime();
+              if (backdatedMs >= 1000) {
+                console.log(
+                  `[watcher] [start] sesion ${session.id} fechada ${Math.round(backdatedMs / 1000)}s antes: el proceso ya estaba en marcha`,
+                );
+              }
               changed = true;
             }
           }
@@ -607,7 +658,7 @@ export class ProcessWatcher {
           if (running.has(key)) continue;
 
           const closed = ownerClose(activeSession.sessionId, new Date(), 'if-open');
-          this.active.delete(key);
+          this.release(key);
           console.log(
             `[watcher] [stop] ${key} cerrado -> sesion ${activeSession.sessionId} cerrada`,
           );
@@ -849,7 +900,7 @@ export class ProcessWatcher {
         continue;
       }
       if (row !== undefined && row.endedAt !== null) continue;
-      this.active.delete(key);
+      this.release(key);
       released = true;
       console.log(
         `[watcher] [info] sesion ${activeSession.sessionId} (${key}) borrada por fuera - la suelto, si el proceso sigue se abrira otra`,
@@ -979,41 +1030,70 @@ export class ProcessWatcher {
   // Fase 1 (barrido barato por nombre) + Fase 2 (verificación por ruta),
   // SPEC sección 7. Devuelve qué objetivos vigilados están corriendo ahora,
   // por clave ("game:12" / "emu:3").
+  //
+  // Fase 1: candidatos por el nombre del .exe vinculado y, para los juegos,
+  // por el de los .exe de su carpeta (lo que un lanzador vinculado deja
+  // corriendo, H-003). Barato porque ps-list solo da nombre, pid y padre de
+  // todo el sistema. Fase 2: lo que hace falta saber de los candidatos (ruta
+  // del EJECUTABLE, padre, nacimiento) en UNA consulta (processPaths.ts,
+  // H-002/H-004/H-005) y la decisión en processMatch.ts y processFollow.ts.
+  // Sin candidatos que consultar no se lanza nada: lo normal es que no haya
+  // ningún juego abierto, y la Fase 2 cuesta un proceso de PowerShell.
   private async scan(targets: WatchTarget[]): Promise<Map<string, RunningTarget>> {
     if (targets.length === 0) return new Map();
 
     // ps-list es ESM puro y el main se empaqueta como CJS: import dinámico.
     const { default: psList } = await import('ps-list');
     const processes = await psList();
+    return this.tracker.scan(targets, processes);
+  }
 
-    const targetsByExeName = new Map<string, WatchTarget[]>();
-    for (const target of targets) {
-      const list = targetsByExeName.get(target.exeName) ?? [];
-      list.push(target);
-      targetsByExeName.set(target.exeName, list);
+  // DESDE CUÁNDO se está jugando, para una sesión que el watcher va a abrir
+  // (H-008). Hasta ahora era "cuando el watcher lo vio": entre 1 y 5 s tarde
+  // en cada arranque normal, y todo lo jugado antes de abrir Afterplay se
+  // perdía. Ahora es la hora de nacimiento del proceso (el más antiguo de los
+  // que cuentan como el juego, processFollow.ts), pero sin inventar nada:
+  //
+  // - Si el proceso nació antes de algo que ya cortó la medida —la última
+  //   sesión propia del juego en este PC (Quit, Stop, bloqueo, cierre), la
+  //   última pausa o su vuelta, o la última vez que el watcher soltó esta
+  //   clave— es el MISMO proceso que ya se midió o que se dejó de medir a
+  //   propósito: se empieza al verlo, como siempre. Así, tras desbloquear la
+  //   sesión nueva empieza al desbloquear, y tras un Stop lo que siga no
+  //   cuenta aunque se reinicie Afterplay.
+  // - Nunca más de MAX_BACKDATE_MS atrás.
+  // - Si se va a fechar más de un ciclo atrás, ni antes del último arranque
+  //   ni del último despertar de Windows (lo que el PC estuvo dormido con el
+  //   juego abierto no se jugó). Si no se puede saber, queda el tope.
+  //
+  // El suelo de la última sesión y el del último evento de estado los vuelve
+  // a aplicar startGameSession dentro de su transacción. undefined = ahora.
+  // Solo para juegos: un emulador empieza cuando se ve, como siempre.
+  private async sessionStartFor(key: string, info: RunningTarget): Promise<Date | undefined> {
+    const created = info.startedAtMs ?? null;
+    if (info.target.kind !== 'game' || created === null) return undefined;
+    const nowMs = Date.now();
+    if (created >= nowMs) return undefined;
+
+    let lastEnd: number | null;
+    try {
+      lastEnd = latestOwnSessionEndForGame(appCtx(), info.target.refId)?.getTime() ?? null;
+    } catch (error) {
+      console.error(`[watcher] no se pudo leer la ultima sesion de ${key}:`, error);
+      return undefined;
     }
+    const alreadyMeasured = [lastEnd, this.pausedAt, this.resumedAt, this.releasedAt.get(key)];
+    if (alreadyMeasured.some((floor) => floor != null && created < floor)) return undefined;
 
-    // Fase 1: candidatos por coincidencia de nombre de exe (lowercase). Barato
-    // porque ps-list solo da nombre + pid de todo el sistema.
-    const candidates: Candidate[] = [];
-    for (const proc of processes) {
-      const matches = targetsByExeName.get(proc.name.toLowerCase());
-      if (!matches) continue;
-      for (const target of matches) candidates.push({ pid: proc.pid, target });
+    let start = Math.max(created, nowMs - MAX_BACKDATE_MS);
+    if (nowMs - start > POLL_INTERVAL_MS) {
+      const { bootMs, wakeMs } = await this.resumeTimes().catch((): SystemResumeTimes => ({
+        bootMs: null,
+        wakeMs: null,
+      }));
+      start = Math.max(start, bootMs ?? 0, wakeMs ?? 0);
     }
-    // Sin candidatos no se lanza nada: lo normal es que no haya ningún juego
-    // abierto, y la Fase 2 cuesta un proceso de PowerShell.
-    if (candidates.length === 0) return new Map();
-
-    // Fase 2: la ruta del EJECUTABLE de todos los candidatos en UNA consulta
-    // (processPaths.ts, H-002/H-004/H-005), y la decisión en processMatch.ts:
-    // ruta normalizada igual o, si no, el mismo fichero en disco; con la ruta
-    // ilegible, la Fase 2b del fichero bloqueado.
-    const paths = await readExecutablePaths(candidates.map((candidate) => candidate.pid));
-    return matchCandidates(candidates, paths, {
-      fileIdentity: makeFileIdentity(),
-      isExecutableBusy,
-    });
+    return start < nowMs ? new Date(start) : undefined;
   }
 
   // ¿Está corriendo AHORA este juego? Sale del mapa en memoria, sin escanear

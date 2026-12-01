@@ -8,7 +8,7 @@ import {
   normalizeExePath,
   type FileIdentity,
 } from '../processMatch';
-import { parseCimOutput } from '../processPaths';
+import { parseCimOutput, parseResumeTimes } from '../processPaths';
 
 // La Fase 2 del barrido (processMatch.ts) sin procesos ni disco: la identidad
 // de fichero y el candado de la Fase 2b son de mentira, así que aquí se prueba
@@ -178,27 +178,43 @@ describe('matchCandidates', () => {
 });
 
 describe('parseCimOutput (la salida de Get-CimInstance)', () => {
-  it('lee el array, con BOM y salto de linea, y da null a lo que no vino', () => {
-    const paths = parseCimOutput(
-      '\uFEFF[{"pid":1,"path":"C:\\\\Juegos\\\\Ñandú ゲーム\\\\a.exe"},{"pid":2,"path":null}]\r\n',
+  it('lee ruta, padre y nacimiento, con BOM y salto de linea, y da null a lo que no vino', () => {
+    const details = parseCimOutput(
+      '\uFEFF[{"pid":1,"ppid":40,"created":1796131619322,"path":"C:\\\\Juegos\\\\Ñandú ゲーム\\\\a.exe"},{"pid":2,"ppid":0,"created":null,"path":null}]\r\n',
       [1, 2, 3],
     );
     assert.deepEqual(
-      [...paths],
+      [...details],
       [
-        [1, 'C:\\Juegos\\Ñandú ゲーム\\a.exe'],
-        [2, null],
+        [1, { path: 'C:\\Juegos\\Ñandú ゲーム\\a.exe', parentPid: 40, createdAtMs: 1796131619322 }],
+        // Vino, pero sin ruta legible (anti-cheat) ni padre: no es lo mismo
+        // que no venir.
+        [2, { path: null, parentPid: null, createdAtMs: null }],
         [3, null],
       ],
     );
   });
 
-  it('acepta un objeto suelto y la salida vacia', () => {
-    assert.equal(parseCimOutput('{"pid":5,"path":"C:\\\\x.exe"}', [5]).get(5), 'C:\\x.exe');
+  it('acepta un objeto suelto, filas sin padre ni nacimiento y la salida vacia', () => {
+    assert.deepEqual(parseCimOutput('{"pid":5,"path":"C:\\\\x.exe"}', [5]).get(5), {
+      path: 'C:\\x.exe',
+      parentPid: null,
+      createdAtMs: null,
+    });
     assert.deepEqual([...parseCimOutput('', [5])], [[5, null]]);
   });
 
   it('ignora pids que no se pidieron', () => {
     assert.deepEqual([...parseCimOutput('[{"pid":9,"path":"C:\\\\x.exe"}]', [5])], [[5, null]]);
+  });
+});
+
+describe('parseResumeTimes (ultimo arranque y despertar de Windows)', () => {
+  it('lee los dos, o null si no vinieron', () => {
+    assert.deepEqual(parseResumeTimes('\uFEFF{"boot":1796023606795,"wake":null}\r\n'), {
+      bootMs: 1796023606795,
+      wakeMs: null,
+    });
+    assert.deepEqual(parseResumeTimes(''), { bootMs: null, wakeMs: null });
   });
 });

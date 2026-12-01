@@ -313,6 +313,65 @@ describe('startGameSession: como mucho una sesión abierta por juego en este PC'
   });
 });
 
+describe('startGameSession con un inicio explícito (H-008: el proceso ya estaba en marcha)', () => {
+  it('la sesión y el `started` empiezan en ese instante; la última señal de vida es ahora', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+
+    const session = startGameSession(fx.ctx, gameId, 'watcher', { startedAt: at(-42_000) });
+
+    assert.equal(session?.startedAt.getTime(), at(-42_000).getTime());
+    assert.equal(session?.lastHeartbeatAt?.getTime(), at(0).getTime());
+    const events = eventsOfGame(fx.ctx, gameId);
+    assert.deepEqual(
+      events.map((e) => [e.type, e.occurredAt.getTime()]),
+      [['started', at(-42_000).getTime()]],
+    );
+  });
+
+  it('nunca en el futuro', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    const session = startGameSession(fx.ctx, gameId, 'watcher', { startedAt: at(hours(1)) });
+    assert.equal(session?.startedAt.getTime(), at(0).getTime());
+  });
+
+  it('nunca antes del final de la última sesión propia del juego: no se solapan', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId });
+    seedStateEvent(fx.ctx, { playthroughId, type: 'started', occurredAt: at(-hours(3)) });
+    seedSession(fx.ctx, { playthroughId, startedAt: at(-hours(2)), endedAt: at(-30_000) });
+    // La de otro PC no es suelo: no se solapa con nada de este.
+    asOtherDevice(fx.ctx).seedSession({
+      playthroughId,
+      startedAt: at(-hours(1)),
+      endedAt: at(-10_000),
+    });
+
+    const session = startGameSession(fx.ctx, gameId, 'watcher', { startedAt: at(-hours(1)) });
+
+    assert.equal(session?.startedAt.getTime(), at(-30_000).getTime());
+  });
+
+  it('ni antes del último evento de estado del juego', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId });
+    seedStateEvent(fx.ctx, { playthroughId, type: 'started', occurredAt: at(-hours(3)) });
+    seedStateEvent(fx.ctx, { playthroughId, type: 'on_hold', occurredAt: at(-20_000) });
+
+    const session = startGameSession(fx.ctx, gameId, 'watcher', { startedAt: at(-hours(1)) });
+
+    assert.equal(session?.startedAt.getTime(), at(-20_000).getTime());
+    // Se reanuda el mismo playthrough, con su `started` después del On hold.
+    assert.equal(session?.iterationId, playthroughId);
+    assert.deepEqual(typesOf(fx.ctx, playthroughId), ['started', 'on_hold', 'started']);
+  });
+
+  it('las mismas guardas: con una sesión propia abierta devuelve null', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    assert.ok(startGameSession(fx.ctx, gameId, 'play'));
+    assert.equal(startGameSession(fx.ctx, gameId, 'watcher', { startedAt: at(-60_000) }), null);
+  });
+});
+
 describe('captureStoreError: un fallo de una sesión no tumba el ciclo', () => {
   it('dentro de la transacción del ciclo deshace solo esa operación', () => {
     const gameId = seedGame(fx.ctx, { title: 'X', isEmulated: true });

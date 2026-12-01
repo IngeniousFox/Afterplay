@@ -88,6 +88,21 @@ describe('getWatchTargets: quién entra en el barrido del watcher', () => {
     assert.equal(target.title, 'Hollow Knight');
     assert.equal(target.exeName, 'hollowknight.exe');
     assert.equal(target.exePath, 'c:\\games\\hollowknight\\hollowknight.exe');
+    assert.equal(target.installDirectory, null);
+  });
+
+  it('lleva la carpeta de instalación de este PC, tal cual (H-003)', () => {
+    seedGame(fx.ctx, {
+      title: 'Brassline',
+      install: {
+        executablePath: 'C:\\Juegos\\Brassline\\Launcher.exe',
+        installDirectory: 'C:\\Juegos\\Brassline',
+      },
+    });
+
+    const [target] = getWatchTargets(fx.ctx);
+
+    assert.equal(target.installDirectory, 'C:\\Juegos\\Brassline');
   });
 
   it('un juego PLANEADO queda fuera; promocionado (plan con lápida) vuelve a entrar', () => {

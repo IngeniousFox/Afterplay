@@ -60,6 +60,10 @@ type FakeProcess = {
   // se pudo: juegos con anti-cheat que bloquean la introspección, un proceso
   // elevado, o un pid que murió entre la Fase 1 y la 2.
   path: string | null;
+  // Quién lo lanzó (0 = nadie a la vista) y cuándo nació (null = no se sabe:
+  // la sesión empieza al verlo, como antes de H-008).
+  ppid?: number;
+  createdAtMs?: number | null;
 };
 
 let systemProcesses: FakeProcess[] = [];
@@ -70,19 +74,46 @@ const pathQueries: number[][] = [];
 
 mock.module('ps-list', {
   defaultExport: async (): Promise<{ pid: number; name: string; ppid: number }[]> =>
-    systemProcesses.map((proc) => ({ pid: proc.pid, name: proc.name, ppid: 0 })),
+    systemProcesses.map((proc) => ({ pid: proc.pid, name: proc.name, ppid: proc.ppid ?? 0 })),
 });
+
+// Cuándo volvió Windows por última vez (H-008): lo que diga cada test.
+let systemResume: { bootMs: number | null; wakeMs: number | null } = {
+  bootMs: null,
+  wakeMs: null,
+};
+let resumeQueries = 0;
 
 mock.module('../processPaths', {
   namedExports: {
-    readExecutablePaths: async (pids: readonly number[]): Promise<Map<number, string | null>> => {
+    readProcessDetails: async (
+      pids: readonly number[],
+    ): Promise<
+      Map<
+        number,
+        { path: string | null; parentPid: number | null; createdAtMs: number | null } | null
+      >
+    > => {
       pathQueries.push([...pids]);
       return new Map(
-        pids.map((pid) => [
-          pid,
-          systemProcesses.find((candidate) => candidate.pid === pid)?.path ?? null,
-        ]),
+        pids.map((pid) => {
+          const proc = systemProcesses.find((candidate) => candidate.pid === pid);
+          return [
+            pid,
+            proc
+              ? {
+                  path: proc.path,
+                  parentPid: proc.ppid ? proc.ppid : null,
+                  createdAtMs: proc.createdAtMs ?? null,
+                }
+              : null,
+          ];
+        }),
       );
+    },
+    readSystemResumeTimes: async (): Promise<{ bootMs: number | null; wakeMs: number | null }> => {
+      resumeQueries += 1;
+      return systemResume;
     },
   },
 });
@@ -145,11 +176,17 @@ const EXE_RETROARCH = 'C:\\Emu\\RetroArch\\retroarch.exe';
 
 // "Arranca el juego": mete su proceso en la lista del sistema, con la ruta de
 // ejecutable que la Fase 2 sabrá reconocer.
-const launch = (pid: number, exePath: string, options: { readablePath?: boolean } = {}): void => {
+const launch = (
+  pid: number,
+  exePath: string,
+  options: { readablePath?: boolean; ppid?: number; createdAtMs?: number | null } = {},
+): void => {
   systemProcesses.push({
     pid,
     name: basename(exePath),
     path: options.readablePath === false ? null : exePath,
+    ppid: options.ppid ?? 0,
+    createdAtMs: options.createdAtMs ?? null,
   });
 };
 
@@ -166,6 +203,19 @@ const quit = (pid: number): void => {
 // las duraciones siguen saliendo exactas porque las dos fechas salen de aquí.
 const ANCHOR_MS = Date.now();
 const hoursAgo = (hours: number): Date => new Date(ANCHOR_MS - hours * 3_600_000);
+
+// Los .exe de la carpeta de cada juego (gameFolders.ts), por carpeta
+// normalizada: el índice de verdad lee el disco en segundo plano, y aquí cada
+// test dice qué hay sin tocar el disco.
+const folderExes = new Map<string, Map<string, string[]>>();
+// Las carpetas que el watcher pidió releer (el .exe vinculado apareció).
+const folderTouches: string[] = [];
+const folderIndex = {
+  get: (folder: string): Map<string, string[]> | null => folderExes.get(folder) ?? null,
+  touch: (folder: string): void => {
+    folderTouches.push(folder);
+  },
+};
 
 // ── Estado por test ───────────────────────────────────────────────────────
 
@@ -193,7 +243,11 @@ beforeEach(async () => {
   trayUpdates.length = 0;
   closedEvents.length = 0;
   backupsScheduled.length = 0;
-  watcher = new ProcessWatcher((titles) => trayUpdates.push(titles));
+  folderExes.clear();
+  folderTouches.length = 0;
+  systemResume = { bootMs: null, wakeMs: null };
+  resumeQueries = 0;
+  watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), { folderIndex });
 });
 
 // ── Utilidades ────────────────────────────────────────────────────────────
@@ -1472,7 +1526,10 @@ describe('cerrar por bloqueo o suspension', () => {
 
 describe('el sync rapido antes de abrir la sesion de un juego', () => {
   const withSync = (syncBeforeCreate: (limitMs: number) => Promise<void>): void => {
-    watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), { syncBeforeCreate });
+    watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), {
+      syncBeforeCreate,
+      folderIndex,
+    });
   };
 
   it('se pide con tope de 3 s ANTES de abrir, y la sesion se abre al volver', async () => {
@@ -1666,5 +1723,353 @@ describe('closeAllForQuit', () => {
 
     assert.equal(watcher.closeAllForQuit(new Date()), 0);
     assert.deepEqual(backupsScheduled, []);
+  });
+});
+
+// ══ Un lanzador vinculado: se sigue lo que arranca (H-003) ═════════════════
+
+describe('un lanzador vinculado: cuenta lo que arranca desde la carpeta del juego', () => {
+  // El banco de pruebas: Launcher.exe abre bin\Brassline-Win64.exe y se
+  // cierra a los ~3 s. En la carpeta hay además un editor y un ayudante.
+  const BRASS_DIR = 'C:\\Juegos\\Brassline';
+  const LAUNCHER = `${BRASS_DIR}\\Launcher.exe`;
+  const GAME = `${BRASS_DIR}\\bin\\Brassline-Win64.exe`;
+  const WORKER = `${BRASS_DIR}\\bin\\Worker.exe`;
+  const EDITOR = `${BRASS_DIR}\\Brassline-Editor.exe`;
+  // Un proceso de fuera que vive todo el rato: el Explorador, una consola.
+  const SHELL_PID = 100;
+
+  beforeEach(() => {
+    folderExes.set(
+      'c:\\juegos\\brassline',
+      new Map(
+        [LAUNCHER, GAME, WORKER, EDITOR].map((path) => [
+          basename(path).toLowerCase(),
+          [path.toLowerCase()],
+        ]),
+      ),
+    );
+    launch(SHELL_PID, 'C:\\Windows\\explorer.exe', { createdAtMs: Date.now() - 3_600_000 });
+  });
+
+  const makeBrassline = (): Promise<string> =>
+    makeGame({ title: 'Brassline', executablePath: LAUNCHER });
+
+  it('lanzador visto vivo y el juego sigue tras cerrarse: UNA sesion, sin hueco', async () => {
+    const gameId = await makeBrassline();
+    launch(5000, LAUNCHER, { ppid: SHELL_PID });
+    await cycle();
+    const [first] = await openSessions();
+    assert.ok(first);
+
+    launch(5001, GAME, { ppid: 5000 });
+    await cycle();
+    quit(5000);
+    await cycle();
+    await cycle();
+
+    const rows = await sessions();
+    assert.equal(rows.length, 1, 'el relevo del lanzador al juego no cierra ni abre nada');
+    assert.equal(rows[0].id, first.id);
+    assert.equal(rows[0].endedAt, null);
+    assert.equal(watcher.isGameRunning(gameId), true);
+
+    // Se cierra cuando se cierra el ultimo proceso que cuenta.
+    quit(5001);
+    await cycle();
+    const [closed] = await sessions();
+    assert.notEqual(closed.endedAt, null);
+    assert.equal(watcher.isGameRunning(gameId), false);
+  });
+
+  it('lanzador que nunca se llega a ver: el huerfano de la carpeta abre la sesion', async () => {
+    const gameId = await makeBrassline();
+    // Su padre (el lanzador, pid 5010) ya no esta en la lista.
+    launch(5011, GAME, { ppid: 5010 });
+
+    await cycle();
+
+    assert.equal((await openSessions()).length, 1);
+    assert.equal(watcher.isGameRunning(gameId), true);
+    quit(5011);
+    await cycle();
+    assert.equal((await openSessions()).length, 0);
+  });
+
+  it('solo el editor, abierto desde un proceso vivo: ninguna sesion, ni cuando ese proceso se cierra', async () => {
+    await makeBrassline();
+    launch(5021, EDITOR, { ppid: SHELL_PID, createdAtMs: Date.now() - 1000 });
+
+    await cycle();
+    await cycle();
+    assert.equal((await sessions()).length, 0);
+
+    // La consola se cierra: el editor se queda huerfano, pero ya se juzgo.
+    quit(SHELL_PID);
+    await cycle();
+    assert.equal((await sessions()).length, 0);
+  });
+
+  it('pid reutilizado: si el que tiene el pid del padre nacio despues que el hijo, el padre ya no esta', async () => {
+    const gameId = await makeBrassline();
+    const childBorn = Date.now() - 10_000;
+    launch(5030, 'C:\\Windows\\notepad.exe', { createdAtMs: childBorn + 5_000 });
+    launch(5031, GAME, { ppid: 5030, createdAtMs: childBorn });
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), true);
+  });
+
+  it('pero si ese proceso nacio ANTES que el hijo, es su padre de verdad y es ajeno', async () => {
+    const gameId = await makeBrassline();
+    const childBorn = Date.now() - 10_000;
+    launch(5035, 'C:\\Windows\\notepad.exe', { createdAtMs: childBorn - 5_000 });
+    launch(5036, GAME, { ppid: 5035, createdAtMs: childBorn });
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), false);
+    assert.equal((await sessions()).length, 0);
+  });
+
+  it('un .exe con el mismo nombre fuera de la carpeta no cuenta', async () => {
+    const gameId = await makeBrassline();
+    launch(5041, 'C:\\Otros\\Brassline-Win64.exe', { ppid: 5040 });
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), false);
+    assert.equal((await sessions()).length, 0);
+  });
+
+  it('los nietos cuentan mientras sigan en la carpeta, en el mismo ciclo', async () => {
+    const gameId = await makeBrassline();
+    launch(5050, LAUNCHER, { ppid: SHELL_PID });
+    // El nieto aparece en la lista ANTES que su padre: el orden no importa.
+    launch(5052, WORKER, { ppid: 5051 });
+    launch(5051, GAME, { ppid: 5050 });
+    await cycle();
+    quit(5050);
+    quit(5051);
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), true);
+    assert.equal((await sessions()).length, 1);
+  });
+
+  it('lo que lanza el editor no cuenta aunque este en la carpeta', async () => {
+    const gameId = await makeBrassline();
+    launch(5060, EDITOR, { ppid: SHELL_PID });
+    launch(5061, WORKER, { ppid: 5060 });
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), false);
+  });
+
+  it('la carpeta se pide releer cuando aparece el lanzador, no en cada vuelta', async () => {
+    await makeBrassline();
+    launch(5090, LAUNCHER, { ppid: SHELL_PID });
+    await cycle();
+    await cycle();
+    await cycle();
+    assert.deepEqual(folderTouches, ['c:\\juegos\\brassline']);
+
+    quit(5090);
+    await cycle();
+    launch(5091, LAUNCHER, { ppid: SHELL_PID });
+    await cycle();
+    assert.equal(folderTouches.length, 2);
+  });
+
+  it('un emulador no sigue a nadie', async () => {
+    await makeEmulator({ executablePath: 'C:\\Emu\\RetroArch\\retroarch.exe' });
+    folderExes.set('c:\\emu\\retroarch', new Map([['core.exe', ['c:\\emu\\retroarch\\core.exe']]]));
+    launch(5070, 'C:\\Emu\\RetroArch\\core.exe', { ppid: 5069 });
+
+    await cycle();
+
+    assert.equal(watcher.hasActiveEmulator(), false);
+  });
+
+  it('coste: sin el juego abierto no se consulta nada, y un proceso de la carpeta se consulta una sola vez', async () => {
+    await makeBrassline();
+    await cycle();
+    assert.deepEqual(pathQueries, [], 'nada que mirar: ningun powershell');
+
+    // Un proceso que se llama como uno de la carpeta pero corre desde otra.
+    launch(5081, 'C:\\Otros\\Worker.exe', { ppid: SHELL_PID });
+    await cycle();
+    await cycle();
+    await cycle();
+    assert.equal(pathQueries.length, 1, 'juzgado una vez, no se vuelve a consultar');
+
+    // Con el juego en marcha solo por lo que lanzo el lanzador, tampoco.
+    launch(5082, GAME, { ppid: 5080 });
+    await cycle();
+    const afterStart = pathQueries.length;
+    await cycle();
+    await cycle();
+    assert.equal(pathQueries.length, afterStart);
+    assert.equal((await openSessions()).length, 1);
+  });
+});
+
+// ══ Lo jugado antes de que el watcher lo viera (H-008) ═════════════════════
+
+describe('la sesion empieza cuando nacio el proceso, sin inventar tiempo', () => {
+  // La hora de inicio que guardó la sesión abierta.
+  const openStart = async (): Promise<number> => {
+    const [open] = await openSessions();
+    assert.ok(open, 'hay una sesion abierta');
+    return open.startedAt.getTime();
+  };
+
+  it('un arranque normal visto 3 s tarde empieza cuando nacio el proceso', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const born = Date.now() - 3_000;
+    launch(6000, EXE_CELESTE, { createdAtMs: born });
+
+    await cycle();
+
+    assert.equal(await openStart(), born);
+    // Dentro de un ciclo no hace falta preguntarle nada a Windows.
+    assert.equal(resumeQueries, 0);
+    // El 'started' del playthrough comparte el instante con la sesion.
+    const [open] = await openSessions();
+    assert.ok(open.iterationId);
+    const events = fx.ctx.db
+      .select({ occurredAt: stateEvents.occurredAt })
+      .from(stateEvents)
+      .where(eq(stateEvents.playthroughId, open.iterationId))
+      .all();
+    assert.deepEqual(
+      events.map((event) => event.occurredAt.getTime()),
+      [born],
+    );
+  });
+
+  it('un juego abierto 42 s antes que Afterplay cuenta esos 42 s', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const born = Date.now() - 42_000;
+    systemResume = { bootMs: Date.now() - 3_600_000, wakeMs: null };
+    launch(6010, EXE_CELESTE, { createdAtMs: born });
+
+    await cycle();
+
+    assert.equal(await openStart(), born);
+    assert.equal(resumeQueries, 1);
+  });
+
+  it('ni antes del ultimo despertar de Windows', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const wake = Date.now() - 20_000;
+    systemResume = { bootMs: Date.now() - 3_600_000, wakeMs: wake };
+    launch(6020, EXE_CELESTE, { createdAtMs: Date.now() - 600_000 });
+
+    await cycle();
+
+    assert.equal(await openStart(), wake);
+  });
+
+  it('sin saber cuando volvio Windows, el tope son 12 horas', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(6030, EXE_CELESTE, { createdAtMs: Date.now() - 20 * 3_600_000 });
+
+    const before = Date.now();
+    await cycle();
+    const after = Date.now();
+
+    const start = await openStart();
+    assert.ok(start >= before - 12 * 3_600_000 && start <= after - 12 * 3_600_000);
+  });
+
+  it('sin hora de nacimiento, empieza al verlo, como antes', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(6040, EXE_CELESTE);
+
+    const before = Date.now();
+    await cycle();
+
+    assert.ok((await openStart()) >= before);
+    assert.equal(resumeQueries, 0);
+  });
+
+  it('no pisa la ultima sesion del juego: un proceso que nacio despues empieza al nacer', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const playthroughId = await makeIteration(gameId);
+    seedSession(fx.ctx, {
+      playthroughId,
+      startedAt: new Date(Date.now() - 600_000),
+      endedAt: new Date(Date.now() - 60_000),
+    });
+    const born = Date.now() - 30_000;
+    launch(6050, EXE_CELESTE, { createdAtMs: born });
+
+    await cycle();
+
+    assert.equal(await openStart(), born);
+  });
+
+  it('el mismo proceso que ya midio una sesion anterior (Quit, Stop) empieza al verlo', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const playthroughId = await makeIteration(gameId);
+    seedSession(fx.ctx, {
+      playthroughId,
+      startedAt: new Date(Date.now() - 600_000),
+      endedAt: new Date(Date.now() - 60_000),
+      closedBy: 'user',
+    });
+    launch(6060, EXE_CELESTE, { createdAtMs: Date.now() - 300_000 });
+
+    const before = Date.now();
+    await cycle();
+
+    assert.ok((await openStart()) >= before);
+  });
+
+  it('tras desbloquear, la sesion nueva empieza al desbloquear, no al nacer el proceso', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(6070, EXE_CELESTE, { createdAtMs: Date.now() - 30_000 });
+    await cycle();
+    screenLocked = true;
+    await pauseAndSettle();
+
+    const beforeUnlock = Date.now();
+    screenLocked = false;
+    await resumeAndSettle();
+
+    const rows = await sessions();
+    assert.equal(rows.length, 2);
+    assert.ok(rows[1].startedAt.getTime() >= beforeUnlock);
+    assert.ok(rows[0].endedAt);
+    assert.ok(rows[1].startedAt.getTime() >= rows[0].endedAt.getTime());
+  });
+
+  it('con un lanzador, cuenta desde el proceso mas antiguo que sigue vivo', async () => {
+    const dir = 'C:\\Juegos\\Brassline';
+    folderExes.set(
+      'c:\\juegos\\brassline',
+      new Map([['brassline-win64.exe', ['c:\\juegos\\brassline\\bin\\brassline-win64.exe']]]),
+    );
+    await makeGame({ title: 'Brassline', executablePath: `${dir}\\Launcher.exe` });
+    const born = Date.now() - 30_000;
+    launch(6081, `${dir}\\bin\\Brassline-Win64.exe`, { ppid: 6080, createdAtMs: born });
+
+    await cycle();
+
+    assert.equal(await openStart(), born);
+  });
+
+  it('un emulador empieza al verlo, como siempre', async () => {
+    await makeEmulator({ executablePath: EXE_RETROARCH });
+    launch(6090, EXE_RETROARCH, { createdAtMs: Date.now() - 60_000 });
+
+    const before = Date.now();
+    await cycle();
+
+    assert.ok((await openStart()) >= before);
   });
 });

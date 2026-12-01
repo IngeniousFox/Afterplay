@@ -1,0 +1,410 @@
+import type { WatchTarget } from '../db/v2/queries/sessions';
+import { gameFolderOf, isInsideFolder, type FolderExes, type FolderIndex } from './gameFolders';
+import {
+  isSameExecutable,
+  matchCandidates,
+  normalizeExePath,
+  type Candidate,
+  type FileIdentity,
+  type RunningTarget,
+} from './processMatch';
+import type { ExecutablePaths, ProcessDetails, ProcessDetailsMap } from './processPaths';
+
+// La forma que consume processMatch.ts: solo la ruta. Aquí y no en
+// processPaths.ts para que los tests del watcher puedan doblar ese módulo
+// entero sin arrastrar utilidades.
+const pathsOf = (details: ProcessDetailsMap): ExecutablePaths =>
+  new Map(Array.from(details, ([pid, info]) => [pid, info?.path ?? null]));
+
+// EL BARRIDO ENTERO de un ciclo (watcher.ts, scan): qué objetivos vigilados
+// están corriendo ahora. Dos maneras de que un JUEGO esté en marcha:
+//
+// 1. Su .exe vinculado está vivo (Fases 1, 2 y 2b de siempre, processMatch.ts).
+//
+// 2. Lo está algo que ese .exe lanzó desde la carpeta del juego (H-003): el
+//    .exe vinculado es un lanzador que abre "bin\Juego-Win64.exe" y se cierra
+//    a los pocos segundos, a veces antes de que el watcher llegue a verlo. La
+//    regla, decidida por el dueño ("opción A, limitada a la carpeta del
+//    juego"): cuenta un proceso que
+//    (a) corre desde la carpeta del juego (gameFolders.ts), y
+//    (b) lo lanzó el .exe vinculado. Como el lanzador suele haberse ido ya,
+//        (b) se decide con lo que se puede observar:
+//        - su padre es el .exe vinculado (vivo ahora, o un pid que el watcher
+//          vio como tal, con su misma hora de nacimiento), o un proceso ya
+//          aceptado por esta misma regla (los nietos: la cadena se sigue
+//          mientras no salga de la carpeta);
+//        - o su padre YA NO ESTÁ: ningún proceso vivo con ese pid, o el que
+//          lo tiene nació después que el hijo (el pid se reutilizó). Es el
+//          huérfano dentro de la carpeta: el caso del lanzador fugaz.
+//        Con el padre VIVO y ajeno no cuenta: un editor abierto desde el
+//        Explorador o desde una consola, un desinstalador o un gestor de
+//        fallos que lanza otro programa. Y esa decisión se toma UNA vez, la
+//        primera vez que se ve el proceso: si el Explorador o la consola se
+//        cierran después, el editor no pasa a ser el juego.
+//
+// Los emuladores no siguen a nadie: se vigila su .exe y nada más.
+//
+// Para que la Fase 1 siga siendo barata —sin un solo powershell.exe cuando no
+// hay nada que mirar— lo que sabe de cada proceso (ruta, padre, nacimiento) se
+// guarda mientras ese pid siga en la lista con el mismo nombre: un proceso de
+// la carpeta ya juzgado no se vuelve a consultar. Solo el .exe vinculado se
+// consulta en cada vuelta, como hasta ahora.
+
+/** Un proceso tal y como lo da la lista del sistema (ps-list). */
+export type ListedProcess = { readonly pid: number; readonly name: string; readonly ppid: number };
+
+export type TrackerDeps = {
+  readonly readDetails: (pids: readonly number[]) => Promise<ProcessDetailsMap>;
+  readonly folderIndex: FolderIndex;
+  /** Una identidad de fichero NUEVA por barrido (ver makeFileIdentity). */
+  readonly fileIdentity: () => FileIdentity;
+  readonly isExecutableBusy: (exePath: string) => boolean;
+};
+
+type Verdict = 'accepted' | 'rejected';
+
+// Lo que se sabe de un proceso: vale mientras su pid siga en la lista con el
+// mismo nombre (un pid que muere y renace en menos de un ciclo con el MISMO
+// nombre es lo único que lo engañaría, y aun así el nacimiento lo delata en la
+// siguiente consulta del .exe vinculado). Los veredictos son por objetivo y
+// carpeta, y no cambian en toda la vida del proceso.
+type Known = {
+  readonly name: string;
+  details: ProcessDetails;
+  readonly verdicts: Map<string, Verdict>;
+};
+
+type FollowScope = {
+  readonly target: WatchTarget;
+  readonly folder: string;
+  /** `clave|carpeta`: los veredictos dejan de valer si cambia la carpeta. */
+  readonly verdictKey: string;
+  readonly exes: FolderExes;
+  readonly candidates: ListedProcess[];
+};
+
+export class ProcessTracker {
+  private readonly known = new Map<number, Known>();
+  // Pids que se vieron como el .exe vinculado de cada objetivo, con su hora de
+  // nacimiento: el lanzador puede no contestar en la consulta de este ciclo
+  // (murió entre la lista y la consulta) y sus hijos siguen siendo suyos.
+  private readonly linkedSeen = new Map<string, Map<number, number | null>>();
+  private folderCache: { signature: string; folders: Map<string, string | null> } | null = null;
+  // Objetivos cuyo .exe vinculado estaba vivo en el ciclo anterior.
+  private linkedRunning = new Set<string>();
+
+  constructor(private readonly deps: TrackerDeps) {}
+
+  async scan(
+    targets: readonly WatchTarget[],
+    processes: readonly ListedProcess[],
+  ): Promise<Map<string, RunningTarget>> {
+    const listed = new Map(processes.map((proc) => [proc.pid, proc]));
+    this.forgetGone(listed);
+    if (targets.length === 0) {
+      this.linkedRunning.clear();
+      return new Map();
+    }
+
+    // Fase 1a: candidatos por el nombre del .exe vinculado (lowercase).
+    const targetsByExeName = new Map<string, WatchTarget[]>();
+    for (const target of targets) {
+      const list = targetsByExeName.get(target.exeName) ?? [];
+      list.push(target);
+      targetsByExeName.set(target.exeName, list);
+    }
+    const linkedCandidates: Candidate[] = [];
+    for (const proc of processes) {
+      const matches = targetsByExeName.get(proc.name.toLowerCase());
+      if (!matches) continue;
+      for (const target of matches) linkedCandidates.push({ pid: proc.pid, target });
+    }
+
+    // Fase 1b: candidatos por los .exe de la carpeta de cada juego, solo los
+    // que aún no tienen veredicto.
+    const scopes = this.followScopes(targets, processes);
+
+    const toQuery = new Set(linkedCandidates.map((candidate) => candidate.pid));
+    for (const scope of scopes) {
+      for (const proc of scope.candidates) {
+        if (this.known.get(proc.pid)?.verdicts.has(scope.verdictKey)) continue;
+        if (!this.known.has(proc.pid)) toQuery.add(proc.pid);
+        if (listed.has(proc.ppid) && !this.known.has(proc.ppid)) toQuery.add(proc.ppid);
+      }
+    }
+    // Sin nada que consultar no se lanza nada: lo normal es que no haya ningún
+    // juego abierto, y la Fase 2 cuesta un proceso de PowerShell.
+    if (toQuery.size === 0 && scopes.every((scope) => scope.candidates.length === 0)) {
+      this.linkedRunning.clear();
+      return new Map();
+    }
+
+    const details: ProcessDetailsMap =
+      toQuery.size > 0 ? await this.deps.readDetails(Array.from(toQuery)) : new Map();
+    for (const [pid, info] of details) {
+      const proc = listed.get(pid);
+      if (!info || !proc) continue;
+      this.remember(proc, info);
+    }
+
+    // Fase 2 del .exe vinculado: la de siempre.
+    const fileIdentity = this.deps.fileIdentity();
+    const running = matchCandidates(linkedCandidates, pathsOf(details), {
+      fileIdentity,
+      isExecutableBusy: this.deps.isExecutableBusy,
+    });
+    const linkedNow = this.linkedPids(linkedCandidates, details, running, fileIdentity);
+    for (const [key, pids] of linkedNow) {
+      const seen = this.linkedSeen.get(key) ?? new Map<number, number | null>();
+      for (const pid of pids) seen.set(pid, details.get(pid)?.createdAtMs ?? null);
+      this.linkedSeen.set(key, seen);
+    }
+
+    // La hora de nacimiento del .exe vinculado (H-008): el más antiguo vivo.
+    const withStart = new Map<string, RunningTarget>();
+    for (const [key, info] of running) {
+      withStart.set(key, { ...info, startedAtMs: earliest(linkedNow.get(key), this.known) });
+    }
+
+    // El .exe vinculado acaba de aparecer: es justo cuando un lanzador va a
+    // abrir otra cosa, así que su carpeta se relee si la lectura es vieja (un
+    // .exe nuevo tras una actualización). Solo al aparecer, no en cada vuelta
+    // mientras siga vivo: un juego que es su propio .exe no relee su carpeta
+    // cada minuto durante toda la partida.
+    for (const key of linkedNow.keys()) {
+      const folder = this.folderCache?.folders.get(key);
+      if (folder && !this.linkedRunning.has(key)) this.deps.folderIndex.touch(folder);
+    }
+    this.linkedRunning = new Set(linkedNow.keys());
+
+    const otherExePaths = new Set(targets.map((target) => target.exePath));
+    for (const scope of scopes) {
+      const accepted = this.judgeFollowers(scope, listed, linkedNow, otherExePaths, fileIdentity);
+      if (accepted.length === 0) continue;
+      const current = withStart.get(scope.target.key);
+      const startedAtMs = minDefined(current?.startedAtMs ?? null, earliest(accepted, this.known));
+      withStart.set(scope.target.key, {
+        pid: current?.pid ?? accepted[0],
+        target: scope.target,
+        startedAtMs,
+      });
+    }
+    return withStart;
+  }
+
+  // Suelta lo que se sabía de los pids que ya no están (o que ahora son otro
+  // programa con el mismo pid).
+  private forgetGone(listed: Map<number, ListedProcess>): void {
+    for (const [pid, known] of this.known) {
+      if (listed.get(pid)?.name !== known.name) this.known.delete(pid);
+    }
+    for (const seen of this.linkedSeen.values()) {
+      for (const pid of seen.keys()) if (!listed.has(pid)) seen.delete(pid);
+    }
+  }
+
+  private remember(proc: ListedProcess, info: ProcessDetails): void {
+    const known = this.known.get(proc.pid);
+    if (known && known.details.createdAtMs === info.createdAtMs) {
+      known.details = info;
+      return;
+    }
+    // Nuevo, o el mismo pid con otro nacimiento: otro proceso, de cero.
+    this.known.set(proc.pid, { name: proc.name, details: info, verdicts: new Map() });
+  }
+
+  // La carpeta de cada juego y los procesos que se llaman como uno de sus
+  // .exe. La carpeta se recalcula solo cuando cambia la lista de objetivos.
+  private followScopes(
+    targets: readonly WatchTarget[],
+    processes: readonly ListedProcess[],
+  ): FollowScope[] {
+    const signature = targets
+      .map((target) => `${target.key}|${target.exePath}|${target.installDirectory ?? ''}`)
+      .join('\n');
+    if (this.folderCache?.signature !== signature) {
+      const gameExePaths = targets
+        .filter((target) => target.kind === 'game')
+        .map((target) => target.exePath);
+      const folders = new Map<string, string | null>();
+      for (const target of targets) {
+        if (target.kind !== 'game') continue;
+        const others = gameExePaths.filter((path) => path !== target.exePath);
+        folders.set(target.key, gameFolderOf(target.exePath, target.installDirectory, others));
+      }
+      this.folderCache = { signature, folders };
+    }
+
+    const scopes: FollowScope[] = [];
+    for (const target of targets) {
+      const folder = this.folderCache.folders.get(target.key);
+      if (!folder) continue;
+      const exes = this.deps.folderIndex.get(folder);
+      if (!exes || exes.size === 0) continue;
+      const candidates = processes.filter((proc) => exes.has(proc.name.toLowerCase()));
+      scopes.push({
+        target,
+        folder,
+        verdictKey: `${target.key}|${folder}`,
+        exes,
+        candidates,
+      });
+    }
+    return scopes;
+  }
+
+  // Los pids que SON el .exe vinculado de cada objetivo en este ciclo: ruta
+  // legible y el mismo fichero, o el que dio por bueno la Fase 2b.
+  private linkedPids(
+    candidates: readonly Candidate[],
+    details: ProcessDetailsMap,
+    running: Map<string, RunningTarget>,
+    fileIdentity: FileIdentity,
+  ): Map<string, number[]> {
+    const linked = new Map<string, number[]>();
+    const add = (key: string, pid: number): void => {
+      const list = linked.get(key) ?? [];
+      if (!list.includes(pid)) list.push(pid);
+      linked.set(key, list);
+    };
+    for (const { pid, target } of candidates) {
+      const path = details.get(pid)?.path ?? null;
+      if (path !== null && isSameExecutable(path, target.exePath, fileIdentity)) {
+        add(target.key, pid);
+      }
+    }
+    for (const [key, info] of running) {
+      if ((details.get(info.pid)?.path ?? null) === null) add(key, info.pid);
+    }
+    return linked;
+  }
+
+  // Los procesos de la carpeta de un juego que cuentan como él ahora mismo.
+  // Se repite hasta que no cambia nada: el nieto se decide cuando su padre ya
+  // está aceptado, en la misma vuelta.
+  private judgeFollowers(
+    scope: FollowScope,
+    listed: Map<number, ListedProcess>,
+    linkedNow: Map<string, number[]>,
+    otherExePaths: ReadonlySet<string>,
+    fileIdentity: FileIdentity,
+  ): number[] {
+    const { target, verdictKey } = scope;
+    const linkedPids = new Set(linkedNow.get(target.key) ?? []);
+    const seen = this.linkedSeen.get(target.key);
+
+    const verdictOf = (pid: number): Verdict | undefined =>
+      this.known.get(pid)?.verdicts.get(verdictKey);
+
+    // ¿Es `parentPid` el .exe vinculado (vivo ahora, o visto antes con el
+    // mismo nacimiento) o algo ya aceptado? La reutilización del pid por un
+    // proceso MÁS NUEVO que el hijo ya la descartó judgeOne antes de preguntar.
+    const isAcceptedParent = (parentPid: number): boolean => {
+      if (linkedPids.has(parentPid)) return true;
+      if (verdictOf(parentPid) === 'accepted') return true;
+      if (seen?.has(parentPid)) {
+        const created = seen.get(parentPid) ?? null;
+        const current = this.known.get(parentPid)?.details.createdAtMs ?? null;
+        return created === null || current === null || created === current;
+      }
+      return false;
+    };
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const proc of scope.candidates) {
+        if (linkedPids.has(proc.pid) || verdictOf(proc.pid) !== undefined) continue;
+        const known = this.known.get(proc.pid);
+        if (!known) continue; // sin datos este ciclo: se decide en el siguiente
+        const verdict = this.judgeOne(
+          proc,
+          known,
+          scope,
+          listed,
+          otherExePaths,
+          fileIdentity,
+          isAcceptedParent,
+          verdictOf,
+        );
+        if (verdict === undefined) continue;
+        known.verdicts.set(verdictKey, verdict);
+        changed = true;
+      }
+    }
+
+    return scope.candidates
+      .filter((proc) => !linkedPids.has(proc.pid) && verdictOf(proc.pid) === 'accepted')
+      .map((proc) => proc.pid);
+  }
+
+  private judgeOne(
+    proc: ListedProcess,
+    known: Known,
+    scope: FollowScope,
+    listed: Map<number, ListedProcess>,
+    otherExePaths: ReadonlySet<string>,
+    fileIdentity: FileIdentity,
+    isAcceptedParent: (pid: number) => boolean,
+    verdictOf: (pid: number) => Verdict | undefined,
+  ): Verdict | undefined {
+    const { target, folder, exes } = scope;
+    const { path, createdAtMs } = known.details;
+
+    // (a) ¿Corre desde la carpeta del juego?
+    if (path !== null) {
+      const normalized = normalizeExePath(path);
+      // El .exe vinculado con la ruta escrita de otra forma: no es un
+      // seguidor, lo cuenta la Fase 2. El de OTRO juego tampoco: es suyo.
+      if (isSameExecutable(path, target.exePath, fileIdentity)) return undefined;
+      if (otherExePaths.has(normalized)) return 'rejected';
+      if (!isInsideFolder(normalized, folder)) return 'rejected';
+    } else {
+      // Ruta ilegible (anti-cheat, elevado): la misma prueba que la Fase 2b,
+      // con los ficheros de ese nombre que hay en la carpeta.
+      const files = exes.get(proc.name.toLowerCase()) ?? [];
+      if (!files.some((file) => this.deps.isExecutableBusy(file))) return 'rejected';
+    }
+
+    // (b) ¿Lo lanzó el .exe vinculado?
+    const parentPid = known.details.parentPid ?? (proc.ppid > 0 ? proc.ppid : null);
+    if (parentPid === null || parentPid === proc.pid) return 'accepted';
+    const parentListed = listed.get(parentPid);
+    // El padre ya no está: huérfano dentro de la carpeta.
+    if (!parentListed) return 'accepted';
+    const parent = this.known.get(parentPid);
+    const parentCreated = parent?.details.createdAtMs ?? null;
+    // El pid del padre lo tiene ahora otro proceso, más nuevo que el hijo.
+    if (parentCreated !== null && createdAtMs !== null && parentCreated > createdAtMs) {
+      return 'accepted';
+    }
+    if (isAcceptedParent(parentPid)) return 'accepted';
+    // El padre es otro proceso de la carpeta que aún no se ha decidido: se
+    // espera a él (en esta misma vuelta o en la siguiente).
+    if (
+      scope.candidates.some((candidate) => candidate.pid === parentPid) &&
+      verdictOf(parentPid) === undefined
+    ) {
+      return undefined;
+    }
+    // Del padre no se sabe nada este ciclo (la consulta no lo trajo): sin
+    // decidir, para no condenar al hijo de un lanzador que no contestó.
+    if (!parent) return undefined;
+    // Padre vivo y ajeno.
+    return 'rejected';
+  }
+}
+
+const minDefined = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.min(a, b);
+
+const earliest = (
+  pids: readonly number[] | undefined,
+  known: Map<number, Known>,
+): number | null => {
+  let result: number | null = null;
+  for (const pid of pids ?? []) {
+    result = minDefined(result, known.get(pid)?.details.createdAtMs ?? null);
+  }
+  return result;
+};

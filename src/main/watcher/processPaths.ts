@@ -1,29 +1,49 @@
 import { execFile } from 'node:child_process';
-import { readlink } from 'node:fs/promises';
+import { readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// LA RUTA DEL EJECUTABLE de cada proceso candidato (Fase 2 del barrido,
-// watcher.ts). Una sola consulta por ciclo para TODOS los candidatos, no una
-// por proceso: con diez procesos llamados igual que el juego, preguntar uno a
-// uno —un powershell.exe cada vez, en serie— alargaba el ciclo muy por encima
-// de sus 5 s y la sesión empezaba 12,5 s tarde (H-005).
+// LO QUE SE SABE DE CADA PROCESO CANDIDATO (Fase 2 del barrido, watcher.ts):
+// la ruta de su ejecutable, quién lo lanzó (pid del padre) y cuándo nació.
+// Una sola consulta por ciclo para TODOS los candidatos, no una por proceso:
+// con diez procesos llamados igual que el juego, preguntar uno a uno —un
+// powershell.exe cada vez, en serie— alargaba el ciclo muy por encima de sus
+// 5 s y la sesión empezaba 12,5 s tarde (H-005).
 //
 // Se pide la ruta del EJECUTABLE y no la línea de órdenes: la línea dice cómo
 // se lanzó el proceso (".\Juego.exe", barras normales, otra letra de unidad,
 // la ruta del juego como argumento de otro programa), no qué fichero corre
 // (H-002, H-004).
 //
+// El padre y la hora de nacimiento vienen en la MISMA consulta: con ellos se
+// sigue lo que arranca un lanzador vinculado (H-003, processFollow.ts) y se
+// fecha el inicio de la sesión cuando el proceso nació antes de que Afterplay
+// lo viera (H-008, watcher.ts).
+//
 // Sin dependencias: en Windows, un solo `Get-CimInstance Win32_Process`
 // filtrado por los pids, con la salida en UTF-8 para que una ruta con ñ o con
 // kanji llegue entera; en Linux (la puerta abierta de AFTERPLAY-2.0.md P-01),
-// el enlace /proc/<pid>/exe. En el resto de sistemas no se sabe leer y todo
-// sale null, que el watcher trata como "ruta ilegible" (su Fase 2b).
+// el enlace /proc/<pid>/exe y el padre de /proc/<pid>/stat (sin hora de
+// nacimiento: no hace falta todavía). En el resto de sistemas no se sabe leer y
+// todo sale null, que el watcher trata como "ruta ilegible" (su Fase 2b).
 //
-// El mapa trae SIEMPRE una entrada por pid pedido: la ruta, o null si no se
-// pudo leer — un juego con anti-cheat o elevado no deja leerla sin ser
-// administrador, el pid pudo morir entre la Fase 1 y esta, o la consulta
-// entera falló. Nunca lanza.
+// El mapa trae SIEMPRE una entrada por pid pedido: lo que se supo, o null si
+// la consulta no devolvió ese proceso — el pid pudo morir entre la Fase 1 y
+// esta, o la consulta entera falló. Dentro, `path` null = ruta ilegible (un
+// juego con anti-cheat o elevado no deja leerla sin ser administrador). Nunca
+// lanza.
 
+export type ProcessDetails = {
+  /** Ruta del ejecutable, o null si no se pudo leer. */
+  readonly path: string | null;
+  /** Pid del proceso que lo lanzó, o null si no se sabe. */
+  readonly parentPid: number | null;
+  /** Hora de nacimiento (ms desde 1970), o null si no se sabe. */
+  readonly createdAtMs: number | null;
+};
+
+export type ProcessDetailsMap = Map<number, ProcessDetails | null>;
+
+// La forma que consume processMatch.ts: solo la ruta.
 export type ExecutablePaths = Map<number, string | null>;
 
 // Holgado: arrancar PowerShell cuesta medio segundo en una máquina normal y
@@ -44,13 +64,15 @@ const powershellPath = (): string =>
 // las comillas de la línea de órdenes de Windows. Los pids son enteros
 // validados, así que el filtro WQL no puede traer nada inyectado. @(...) con
 // -InputObject para que salga SIEMPRE un array JSON, también con 0 o 1
-// resultados.
+// resultados. La hora de nacimiento sale ya en milisegundos UTC: CIM la da
+// como DateTime local, y la conversión a DateTimeOffset le aplica el huso de
+// esta máquina (comprobado contra Get-Process .StartTime).
 const windowsScript = (pids: readonly number[]): string => {
   const filter = pids.map((pid) => `ProcessId=${pid}`).join(' OR ');
   return [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     "$ErrorActionPreference = 'SilentlyContinue'",
-    `$found = @(Get-CimInstance -ClassName Win32_Process -Filter '${filter}' | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; path = $_.ExecutablePath } })`,
+    `$found = @(Get-CimInstance -ClassName Win32_Process -Filter '${filter}' | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; created = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { $null }); path = $_.ExecutablePath } })`,
     'ConvertTo-Json -Compress -InputObject $found',
   ].join('; ');
 };
@@ -77,10 +99,13 @@ const runPowershell = (script: string): Promise<string> =>
     );
   });
 
+const positiveInt = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+
 // Lo que devuelve el guion de arriba. Exportado para los tests: es la parte
 // que puede romperse con un cambio de PowerShell sin que nada más lo note.
-export const parseCimOutput = (stdout: string, pids: readonly number[]): ExecutablePaths => {
-  const result: ExecutablePaths = new Map(pids.map((pid) => [pid, null]));
+export const parseCimOutput = (stdout: string, pids: readonly number[]): ProcessDetailsMap => {
+  const result: ProcessDetailsMap = new Map(pids.map((pid) => [pid, null]));
   // Una BOM o un salto de línea al principio no deben tumbar el JSON.
   const text = stdout.replace(/^\uFEFF/, '').trim();
   if (text === '') return result;
@@ -88,25 +113,50 @@ export const parseCimOutput = (stdout: string, pids: readonly number[]): Executa
   const rows = Array.isArray(parsed) ? parsed : [parsed];
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue;
-    const { pid, path } = row as { pid?: unknown; path?: unknown };
+    const { pid, path, ppid, created } = row as {
+      pid?: unknown;
+      path?: unknown;
+      ppid?: unknown;
+      created?: unknown;
+    };
     if (typeof pid !== 'number' || !result.has(pid)) continue;
-    result.set(pid, typeof path === 'string' && path.trim() !== '' ? path : null);
+    result.set(pid, {
+      path: typeof path === 'string' && path.trim() !== '' ? path : null,
+      parentPid: positiveInt(ppid),
+      createdAtMs: positiveInt(created),
+    });
   }
   return result;
 };
 
-const readOnWindows = async (pids: readonly number[]): Promise<ExecutablePaths> =>
+const readOnWindows = async (pids: readonly number[]): Promise<ProcessDetailsMap> =>
   parseCimOutput(await runPowershell(windowsScript(pids)), pids);
 
-const readOnLinux = async (pids: readonly number[]): Promise<ExecutablePaths> =>
+// /proc/<pid>/stat: "pid (nombre) estado ppid ..."; el nombre puede llevar
+// espacios y paréntesis, así que se corta por el ÚLTIMO ")".
+const linuxParent = async (pid: number): Promise<number | null> => {
+  try {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return positiveInt(Number(fields[1]));
+  } catch {
+    return null;
+  }
+};
+
+const readOnLinux = async (pids: readonly number[]): Promise<ProcessDetailsMap> =>
   new Map(
     await Promise.all(
-      pids.map(async (pid): Promise<[number, string | null]> => {
+      pids.map(async (pid): Promise<[number, ProcessDetails | null]> => {
+        const parentPid = await linuxParent(pid);
+        let path: string | null = null;
         try {
-          return [pid, await readlink(`/proc/${pid}/exe`)];
+          path = await readlink(`/proc/${pid}/exe`);
         } catch {
-          return [pid, null];
+          // Ilegible (de otro usuario) o muerto: si tampoco hay padre, no está.
+          if (parentPid === null) return [pid, null];
         }
+        return [pid, { path, parentPid, createdAtMs: null }];
       }),
     ),
   );
@@ -115,16 +165,16 @@ const readOnLinux = async (pids: readonly number[]): Promise<ExecutablePaths> =>
 // PowerShell está roto en este PC, fallaría cada 5 s durante toda la partida.
 let failureLogged = false;
 
-export const readExecutablePaths = async (pids: readonly number[]): Promise<ExecutablePaths> => {
+export const readProcessDetails = async (pids: readonly number[]): Promise<ProcessDetailsMap> => {
   const unique = Array.from(new Set(pids)).filter((pid) => Number.isSafeInteger(pid) && pid > 0);
   if (unique.length === 0) return new Map();
   try {
-    let paths: ExecutablePaths | null = null;
-    if (process.platform === 'win32') paths = await readOnWindows(unique);
-    else if (process.platform === 'linux') paths = await readOnLinux(unique);
-    if (paths) {
+    let details: ProcessDetailsMap | null = null;
+    if (process.platform === 'win32') details = await readOnWindows(unique);
+    else if (process.platform === 'linux') details = await readOnLinux(unique);
+    if (details) {
       failureLogged = false;
-      return paths;
+      return details;
     }
   } catch (error) {
     // Solo ASCII en los logs del watcher (ver watcher.ts, start()).
@@ -134,4 +184,50 @@ export const readExecutablePaths = async (pids: readonly number[]): Promise<Exec
     }
   }
   return new Map(unique.map((pid) => [pid, null]));
+};
+
+// ── Cuándo volvió el sistema por última vez (H-008) ────────────────────────
+//
+// Fechar una sesión hacia atrás no puede contar el rato que el PC estuvo
+// dormido o hibernado con el juego abierto: si Afterplay estaba en marcha lo
+// sabe por la pausa ('suspend'/'resume'), pero si no lo estaba solo lo sabe
+// Windows. Se lee aparte y SOLO cuando hay algo que fechar hacia atrás (abrir
+// una sesión cuyo proceso nació más de un ciclo antes), no en cada vuelta.
+//
+// - `bootMs`: el último arranque (Win32_OperatingSystem.LastBootUpTime). Con
+//   el inicio rápido de Windows no se mueve al apagar, pero un proceso no
+//   sobrevive a ese apagado, así que no estorba.
+// - `wakeMs`: el último despertar, del registro de sucesos System: Power-
+//   Troubleshooter 1 (vuelta de suspensión o hibernación), Kernel-Power 107
+//   (vuelta de suspensión) y Kernel-Power 507 (salida de Modern Standby). Se
+//   toma la hora del SUCESO, que Windows escribe unos segundos después de
+//   despertar: más tarde que el despertar real, así que nunca cuenta de más.
+//
+// null = no se pudo saber; quien llama se queda entonces con el tope fijo.
+export type SystemResumeTimes = { bootMs: number | null; wakeMs: number | null };
+
+const RESUME_TIMES_SCRIPT = [
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  "$ErrorActionPreference = 'SilentlyContinue'",
+  '$boot = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime',
+  "$events = @(Get-WinEvent -MaxEvents 1 -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Power-Troubleshooter'; Id = 1 }) + @(Get-WinEvent -MaxEvents 1 -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 107, 507 })",
+  '$wake = $events | Where-Object { $_ } | ForEach-Object { $_.TimeCreated } | Sort-Object -Descending | Select-Object -First 1',
+  'ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ boot = $(if ($boot) { ([DateTimeOffset]$boot).ToUnixTimeMilliseconds() } else { $null }); wake = $(if ($wake) { ([DateTimeOffset]$wake).ToUnixTimeMilliseconds() } else { $null }) })',
+].join('; ');
+
+export const parseResumeTimes = (stdout: string): SystemResumeTimes => {
+  const text = stdout.replace(/^\uFEFF/, '').trim();
+  if (text === '') return { bootMs: null, wakeMs: null };
+  const parsed = JSON.parse(text) as { boot?: unknown; wake?: unknown } | null;
+  return { bootMs: positiveInt(parsed?.boot), wakeMs: positiveInt(parsed?.wake) };
+};
+
+export const readSystemResumeTimes = async (): Promise<SystemResumeTimes> => {
+  if (process.platform !== 'win32') return { bootMs: null, wakeMs: null };
+  try {
+    return parseResumeTimes(await runPowershell(RESUME_TIMES_SCRIPT));
+  } catch (error) {
+    console.error('[watcher] no se pudo leer el ultimo arranque o despertar:', error);
+    return { bootMs: null, wakeMs: null };
+  }
 };

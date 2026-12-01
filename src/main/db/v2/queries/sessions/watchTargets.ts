@@ -33,6 +33,12 @@ export interface WatchTarget {
   readonly exeName: string;
   /** Ruta completa en minúsculas (fase 2, contra la ruta del ejecutable del proceso). */
   readonly exePath: string;
+  /**
+   * Carpeta de instalación de este PC (`game_installs`), tal cual, o null. Solo
+   * de los juegos: con ella el watcher decide la carpeta cuyos procesos lanzados
+   * por el .exe vinculado cuentan como el juego (H-003, watcher/gameFolders.ts).
+   */
+  readonly installDirectory?: string | null;
 }
 
 export function getWatchTargets(ctx: QueryContext): WatchTarget[] {
@@ -41,6 +47,7 @@ export function getWatchTargets(ctx: QueryContext): WatchTarget[] {
       id: games.id,
       title: games.title,
       executablePath: gameInstalls.executablePath,
+      installDirectory: gameInstalls.installDirectory,
     })
     .from(gameInstalls)
     .innerJoin(games, eq(games.id, gameInstalls.gameId))
@@ -81,6 +88,7 @@ export function getWatchTargets(ctx: QueryContext): WatchTarget[] {
       title: game.title,
       exeName: basename(game.executablePath).toLowerCase(),
       exePath: game.executablePath.toLowerCase(),
+      installDirectory: game.installDirectory,
     });
   }
   for (const emulator of emulatorRows) {
