@@ -410,7 +410,7 @@ export const EditGameModal = ({
                   );
                 }}
                 title="Endless game"
-                description={`No ending (Minecraft, Factorio…). Hides "Mark as Beaten", never counts as backlog.`}
+                description={`No ending (sandbox builders, online games…). Hides "Mark as Beaten", never counts as backlog.`}
                 accent="green"
                 icon={InfinityIcon}
               />

@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 import { floatingPanelClass } from '../../../lib/styles';
 
 type DropdownProps<T extends string> = {
@@ -45,16 +46,11 @@ export const Dropdown = <T extends string>({
     const handlePointerDown = (event: PointerEvent): void => {
       if (!containerRef.current?.contains(event.target as Node)) close();
     };
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') close();
-    };
     document.addEventListener('pointerdown', handlePointerDown, true);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown, true);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
   }, [open]);
+  // Esc cierra el panel y nada más: el diálogo que lo contiene sigue abierto.
+  useCloseOnEscape(open, close);
 
   const normalizedQuery = query.trim().toLowerCase();
   const visibleOptions = normalizedQuery

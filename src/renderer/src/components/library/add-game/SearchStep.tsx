@@ -1,5 +1,5 @@
 import { ArrowRight, Gamepad2, Search, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { IgdbSearchResult, SteamSearchResult } from '../../../../../shared/types';
 import { AddModeSwitch } from './AddModeSwitch';
 import { SteamFallback } from './SteamFallback';
@@ -99,6 +99,7 @@ export const SearchStep = ({
   // scrollIntoView de abajo pelearía con el scroll del propio usuario.
   const [highlighted, setHighlighted] = useState(-1);
   const tiltRegion = useTiltRegion();
+  const inputRef = useRef<HTMLInputElement>(null);
   // Cambiar la búsqueda descarta el resaltado anterior (apuntaría a un juego
   // que ya no está en la lista) — ajuste durante el render, sin useEffect,
   // como el resto de la app.
@@ -148,18 +149,24 @@ export const SearchStep = ({
           className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within/search:text-primary"
         />
         <input
+          ref={inputRef}
           autoFocus
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Search a game… (e.g. Sekiro)"
+          placeholder="Search a game by its title…"
           aria-label="Search a game"
           className="w-full rounded-sm border border-edge bg-inset py-2.75 pr-9.5 pl-9.5 text-sm text-foreground outline-hidden transition-[border-color,background-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-phosphor  focus:shadow-[0_0_0_3px_rgba(255,179,71,.12)]"
         />
         {trimmed !== '' && (
           <button
             type="button"
-            onClick={() => onQueryChange('')}
+            // El botón desaparece al vaciar el campo y el foco se iba al
+            // diálogo: teclear ya no escribía (ALT-3). Vuelve al campo.
+            onClick={() => {
+              onQueryChange('');
+              inputRef.current?.focus();
+            }}
             aria-label="Clear search"
             className="absolute top-1/2 right-2.75 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-bone/8 hover:text-foreground"
           >

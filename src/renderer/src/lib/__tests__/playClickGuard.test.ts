@@ -30,6 +30,27 @@ describe('createPlayClickGuard', () => {
     assert.equal(guard.ignores(), false, 'Stop vuelve a funcionar');
   });
 
+  it('con el reloj de serie, una hora atras en el de pared no traba Stop', async (t) => {
+    // Reloj de pared que retrocede una hora tras el Play; el monotono avanza.
+    let wall = 1_800_000_000_000;
+    let monotonic = 5_000;
+    t.mock.method(Date, 'now', () => wall);
+    t.mock.method(performance, 'now', () => monotonic);
+    const guard = createPlayClickGuard();
+    await guard.run(async () => {});
+    wall -= 3_600_000;
+    monotonic += PLAY_SETTLE_MS;
+    assert.equal(guard.ignores(), false, 'Stop vuelve a funcionar');
+  });
+
+  it('un reloj inyectado que retrocede tampoco deja el guardia trabado', async () => {
+    let clock = 10_000;
+    const guard = createPlayClickGuard(() => clock);
+    await guard.run(async () => {});
+    clock -= 3_600_000;
+    assert.equal(guard.ignores(), false);
+  });
+
   it('un Play que falla tambien cuenta, y no deja el guardia trabado', async () => {
     let clock = 0;
     const guard = createPlayClickGuard(() => clock);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 import { floatingPanelClass } from '../../../lib/styles';
 import { cn } from '../../../lib/utils';
 import { currentYear } from './precisionDate';
@@ -16,6 +17,8 @@ type YearDropdownProps = {
 export const YearDropdown = ({ year, onSelectYear }: YearDropdownProps): React.JSX.Element => {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  // Esc cierra la lista de años, no la rejilla ni el diálogo.
+  useCloseOnEscape(open, () => setOpen(false));
 
   // El tope se calcula al pintar y no al importar el módulo: con la app
   // abierta al cruzar el 1 de enero, el año nuevo no llegaba a existir en la

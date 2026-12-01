@@ -13,12 +13,18 @@ import {
   answerCatalog,
   answerPaletteCatalog,
   answerRadar,
+  answerScan,
   CATALOG_TITLE,
   catalogCalls,
   giveSaga,
+  libraryAsked,
   planAsked,
   RADAR_TITLE,
   SAGA_NEXT_TITLE,
+  SCANNED_EXE,
+  SCANNED_FOLDER,
+  SCANNED_MATCH_TITLE,
+  stubLibraryCreation,
   stubPlanCreation,
   USABILITY_SEED as SEED,
 } from './usabilityFixture';
@@ -340,13 +346,15 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       const first = group.getByRole('option').first();
       await expect(first).toHaveAccessibleName('Quillmoor Odyssey');
       await expect(first).toHaveAccessibleDescription(
-        '2025 · Adventure · Puzzle. Not in Afterplay yet. Enter adds it; Control Enter adds it to your Plan.',
+        '2025 · Adventure · Puzzle. Not in Afterplay yet. Enter opens it in Add game; Control Enter adds it to your Plan.',
       );
       await expect(first).toHaveAttribute('aria-selected', 'true');
       await expect(
         group.getByRole('option', { name: 'See all results for “quillmoor”' }),
       ).toBeVisible();
-      await expect(palette.getByText('Enter to add it', { exact: true })).toBeVisible();
+      await expect(
+        palette.getByText('Enter to open it in Add game', { exact: true }),
+      ).toBeVisible();
 
       await input.press('Enter');
       await expect(palette).toHaveCount(0);
@@ -594,6 +602,199 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       await input.press('Enter');
       await expect(palette).toHaveCount(0);
       await expect.poll(() => hash(window)).toMatch(/^#\/(games|plan)\//);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
+// LO QUE BLINDA (E, la prueba a fondo del alta, capítulo 12): «Change» no deja
+// la carpeta ni el .exe del juego anterior (ALT-11) y el formulario dice qué
+// trajo el escaneo (ALT-18); Esc en un desplegable cierra solo el desplegable
+// (ALT-9); un doble clic guarda una vez (ALT-8); un fin antes del inicio se
+// dice y bloquea, según la precisión de cada fecha (ALT-15); un App ID oculto
+// no bloquea el Plan (ALT-17).
+const pickCatalogGame = async (page: Page): Promise<Locator> => {
+  await page.getByRole('button', { name: 'Add game' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
+  await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
+  await expect(dialog.getByRole('button', { name: 'Add to library' })).toBeVisible();
+  return dialog;
+};
+
+test.describe('E. Add game keeps what you chose, and nothing else', () => {
+  test('Change after a scanned folder leaves no folder or executable on the next game', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await answerScan(app);
+      await stubLibraryCreation(app, 'Usability Lantern');
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      const dialog = window.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+      await dialog.getByRole('button', { name: new RegExp(SCANNED_MATCH_TITLE) }).click();
+      // Game A, from its folder: the form says where it came from.
+      await expect(dialog.getByRole('textbox', { name: 'Executable path' })).toHaveValue(
+        SCANNED_EXE,
+      );
+      await expect(dialog.getByRole('textbox', { name: 'Install folder' })).toHaveValue(
+        SCANNED_FOLDER,
+      );
+      await expect(dialog.getByText('Saltmarsh Tales', { exact: true })).toBeVisible();
+
+      // Change, back to the scan list, then the catalog: game B.
+      await dialog.getByRole('button', { name: 'Change', exact: true }).first().click();
+      await dialog.getByRole('button', { name: 'Search the catalog' }).click();
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Candidate');
+      await dialog.getByRole('button', { name: new RegExp(CATALOG_TITLE) }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Executable path' })).toHaveValue('');
+      await expect(dialog.getByRole('textbox', { name: 'Install folder' })).toHaveValue('');
+      await expect(dialog.getByText(/on disk$/)).toHaveCount(0);
+
+      await dialog.getByRole('button', { name: 'Add to library' }).click();
+      await expect(dialog).toHaveCount(0);
+      const asked = await libraryAsked(app);
+      expect(asked).toHaveLength(1);
+      expect(asked[0].source).toEqual({ igdbId: 991_050 });
+      expect(asked[0].executablePath).toBeNull();
+      expect(asked[0].installDirectory).toBeNull();
+      expect(asked[0].installSizeBytes).toBeNull();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a scanned folder with no executable says so in the form', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerScan(app, { withExecutable: false });
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      const dialog = window.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+      await dialog.getByRole('button', { name: new RegExp(SCANNED_MATCH_TITLE) }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Install folder' })).toHaveValue(
+        SCANNED_FOLDER,
+      );
+      await expect(dialog.getByRole('textbox', { name: 'Executable path' })).toHaveValue('');
+      await expect(
+        dialog.getByText('No executable found — set it later if you want the watcher.'),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('Escape in a dropdown closes the dropdown, not the dialog', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
+
+      // Platform: the searchable one, its filter has the focus.
+      await dialog.getByRole('button', { name: 'Steam', exact: true }).first().click();
+      const filter = dialog.getByRole('textbox', { name: 'Filter options' });
+      await expect(filter).toBeFocused();
+      await window.keyboard.press('Escape');
+      await expect(filter).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+
+      // Status: a plain list, the focus on its button.
+      await dialog.getByRole('button', { name: 'Beaten', exact: true }).click();
+      await expect(dialog.getByRole('button', { name: 'Dropped', exact: true })).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(dialog.getByRole('button', { name: 'Dropped', exact: true })).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('checkbox', { name: /^I played this before/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+
+      // With nothing open, Escape still closes the dialog.
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a double click on Add to library saves once', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      await stubLibraryCreation(app, 'Usability Lantern', { delayMs: 400 });
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('button', { name: 'Add to library' }).dblclick();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => hash(window))
+        .toBe(`#/games/${gameIdOf(sandbox, 'Usability Lantern')}`);
+      expect(await libraryAsked(app)).toHaveLength(1);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a finish before the start is said and blocks the add, by precision', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
+      const add = dialog.getByRole('button', { name: 'Add to library' });
+      const warning = dialog.getByRole('alert').filter({ hasText: 'before “Started”' });
+
+      // Playthrough 1 only («Purchased on» has its own Day/Month/Year above).
+      const panel = dialog.locator('div.flex-col.gap-3', { hasText: 'Finished / left' }).last();
+      // The picker's own popover (the previous one may still be fading out).
+      const popovers = window.locator('[data-slot="popover-content"]');
+      // A picker set to Year: its field ("Not set"), then the year (today's page
+      // of twelve years holds both).
+      const chooseYear = async (nth: number, year: string): Promise<void> => {
+        await expect(popovers).toHaveCount(0);
+        await panel.getByRole('button', { name: 'Year', exact: true }).nth(nth).click();
+        await panel.getByRole('button', { name: 'Not set' }).first().click();
+        await popovers.getByRole('button', { name: year, exact: true }).click();
+      };
+
+      await chooseYear(0, '2023');
+      await chooseYear(1, '2020');
+      await expect(warning).toBeVisible();
+      await expect(add).toBeDisabled();
+
+      // "Started 2023" with "Finished March 2023" is fine.
+      await panel.getByRole('button', { name: 'Clear finished / left' }).click();
+      await panel.getByRole('button', { name: 'Month', exact: true }).nth(1).click();
+      await expect(popovers).toHaveCount(0);
+      await panel.getByRole('button', { name: 'Not set' }).click();
+      // The month grid opens on the start's year (2023).
+      await popovers.getByRole('button', { name: 'Mar', exact: true }).click();
+      await expect(warning).toHaveCount(0);
+      await expect(add).toBeEnabled();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('a Steam App ID typed before switching to the Plan does not block it', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      const dialog = await pickCatalogGame(window);
+      await dialog.getByRole('textbox', { name: 'OVERRIDE STEAM APP ID' }).fill('abc');
+      await expect(dialog.getByText('Enter a valid numeric App ID.')).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Add to library' })).toBeDisabled();
+      await destination(window)
+        .getByRole('radio', { name: /^I want to play it/ })
+        .click();
+      await expect(dialog.getByRole('button', { name: 'Add to Plan' })).toBeEnabled();
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

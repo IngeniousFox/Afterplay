@@ -10,11 +10,12 @@ import {
   Rocket,
   ToggleLeft,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import type {
   GameDetail,
   IgdbSearchResult,
+  ScannedFolder,
   SelectedGame,
   SteamSearchResult,
 } from '../../../../shared/types';
@@ -60,7 +61,13 @@ import { GameNotesPanel } from './add-game/GameNotesPanel';
 import {
   addManualPlaythrough,
   buildGameDetails,
+  createSaveGuard,
+  diskFromAnotherGame,
+  noteHasAHome,
+  noteWouldBeLost,
+  playthroughDatesOutOfOrder,
   savePlannedGame,
+  selectionDerivedValues,
   untouchedFormValues,
 } from './add-game/handleSave';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
@@ -239,6 +246,21 @@ const AddGameModalBody = ({
   // solo POR DÓNDE entra.
   const [stepDirection, setStepDirection] = useState<1 | -1>(1);
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  // La carpeta del escaneo con la que se eligió el juego, y CON QUÉ juego
+  // (el mismo objeto que `selected`): la enseña el formulario (ALT-18) y la
+  // comprueba el guardado (ALT-11, diskFromAnotherGame).
+  const [scanPick, setScanPick] = useState<{
+    selected: SelectedGame;
+    folder: ScannedFolder;
+  } | null>(null);
+  // Lo que para un guardado antes de llamar a nada (la red de ALT-11).
+  const [formError, setFormError] = useState<string | null>(null);
+  // Un solo guardado a la vez (ALT-8): ver createSaveGuard. Se suelta al
+  // volver a abrir el diálogo, que no se desmonta al cerrarse.
+  const [saveGuard] = useState(createSaveGuard);
+  useEffect(() => {
+    if (open) saveGuard.reopen();
+  }, [open, saveGuard]);
 
   const methods = useForm<AddGameFormValues>({
     defaultValues: promoteGame
@@ -276,6 +298,30 @@ const AddGameModalBody = ({
     (/^[1-9]\d*$/.test(typedAppId) &&
       Number.isSafeInteger(Number(typedAppId)) &&
       Number(typedAppId) <= 0xffffffff);
+  // Solo bloquea a la vista (ALT-17): el campo no sale en el Plan ni al
+  // promocionar, y ahí lo escrito no viaja. Antes un «abc» tecleado antes de
+  // pasar al Plan dejaba «Add to Plan» apagado sin ningún motivo visible.
+  const steamAppIdShown = !isPlan && !isPromote;
+  const steamAppIdBlocks = steamAppIdShown && !steamAppIdValid;
+  const note = useWatch({ control, name: 'note' });
+  const pastStatus = useWatch({ control, name: 'pastStatus' });
+  const started = useWatch({ control, name: 'started' });
+  const finished = useWatch({ control, name: 'finished' });
+  const extraPlaythroughs = useWatch({ control, name: 'extraPlaythroughs' });
+  // ALT-7: la nota va con el estado inicial; un alta Unplayed no tiene.
+  const noteSaved = noteHasAHome({ playedBefore, endless }, isPlan);
+  const noteLost = noteWouldBeLost({ playedBefore, endless, note }, isPlan);
+  // ALT-15: un fin antes del inicio, a la vista, para el alta.
+  const datesOutOfOrder =
+    !isPlan &&
+    playthroughDatesOutOfOrder({
+      playedBefore,
+      endless,
+      pastStatus,
+      started,
+      finished,
+      extraPlaythroughs,
+    });
   const origin = useWatch({ control, name: 'origin' });
   // Leído aquí (no solo dentro de AddGameImagesField) porque el CoverPicker
   // se pinta como hermano del FormProvider, no dentro de él.
@@ -339,6 +385,8 @@ const AddGameModalBody = ({
     setScanning(false);
     setNotesOpen(false);
     setPartialSave(null);
+    setScanPick(null);
+    setFormError(null);
     // El destino no se recuerda entre aperturas: vuelve al de serie.
     setDestination(canChooseDestination ? mode : 'library');
     resetForm(untouchedFormValues());
@@ -474,20 +522,58 @@ const AddGameModalBody = ({
   const confirmAdded = (): void =>
     confirmFlash(addButtonRef.current?.getBoundingClientRect() ?? null);
 
-  const handleSave = async (): Promise<void> => {
-    if (!selected) return;
+  // Volver a elegir juego. Todo lo que salió del juego anterior se va con él
+  // (ALT-11), venga de donde venga la próxima elección: otra fila del
+  // escaneo (que vuelve a escribir su carpeta), el buscador (que no trae
+  // ninguna) o el cambio entre los dos.
+  const clearSelection = (): void => {
+    setSelected(null);
+    setScanPick(null);
+    setFormError(null);
+    const derived = selectionDerivedValues();
+    for (const field of Object.keys(derived) as (keyof typeof derived)[]) {
+      setValue(field, derived[field]);
+    }
+  };
+
+  // Devuelve true si el guardado salió bien y cerró el diálogo (createSaveGuard).
+  const save = async (): Promise<boolean> => {
+    if (!selected) return false;
     const values = getValues();
+    setFormError(null);
 
     if (isPlan) {
       // Un único paso, sin nada detrás que pueda fallar por separado: si
       // esto revienta, activeMutation.isError ya lo refleja tal cual, y
       // reintentar no puede duplicar nada porque no llegó a crearse nada.
-      const planned = await savePlannedGame(selected, values, createPlanned);
-      confirmAdded();
-      resetAll();
-      onOpenChange(false);
-      onCreated?.(planned.id, 'plan');
-      return;
+      try {
+        const planned = await savePlannedGame(selected, values, createPlanned);
+        confirmAdded();
+        resetAll();
+        onOpenChange(false);
+        onCreated?.(planned.id, 'plan');
+        return true;
+      } catch (error) {
+        console.error('[add-game] fallo guardando en el Plan:', error);
+        return false;
+      }
+    }
+
+    // La red de ALT-11: la carpeta del escaneo con otro juego elegido no se
+    // guarda nunca. «Change» ya la vacía; esto para cualquier camino que un
+    // día se lo salte, antes de escribir nada.
+    if (
+      scanPick &&
+      diskFromAnotherGame(
+        { selected: scanPick.selected, folderPath: scanPick.folder.path },
+        selected,
+        values,
+      )
+    ) {
+      setFormError(
+        `the folder ${scanPick.folder.path} was matched to another game. Clear the executable and install directory under Launch & install, or choose the game again.`,
+      );
+      return false;
     }
 
     const details = buildGameDetails(values);
@@ -531,7 +617,7 @@ const AddGameModalBody = ({
         resetAll();
         onOpenChange(false);
         onPromoted?.();
-        return;
+        return true;
       }
 
       // Mismo guard para el alta normal: createGame.igdbId es UNIQUE (ver
@@ -564,6 +650,7 @@ const AddGameModalBody = ({
       resetAll();
       onOpenChange(false);
       onCreated?.(gameId, 'library');
+      return true;
     } catch (error) {
       // Los extra que SÍ entraron salen del formulario. La tanda no es
       // atómica y el guard de partialSave solo cubre el paso primario, así
@@ -576,8 +663,11 @@ const AddGameModalBody = ({
         setValue('extraPlaythroughs', values.extraPlaythroughs.slice(createdExtras));
       }
       console.error('[add-game] fallo guardando:', error);
+      return false;
     }
   };
+
+  const handleSave = (): Promise<void> => saveGuard.run(save);
 
   const stepTransitionClass = `duration-300 animate-in fade-in-0 ${
     stepDirection > 0 ? 'slide-in-from-right-4' : 'slide-in-from-left-4'
@@ -631,7 +721,7 @@ const AddGameModalBody = ({
             ref={addButtonRef}
             burst="phosphor"
             onClick={handleSave}
-            disabled={!selected || isSaving || !steamAppIdValid}
+            disabled={!selected || isSaving || steamAppIdBlocks || datesOutOfOrder || noteLost}
             // Sin juego elegido el botón se queda gris (no un ámbar apagado):
             // todavía no hay nada que añadir.
             className={
@@ -687,8 +777,10 @@ const AddGameModalBody = ({
               // A partir de ahí el watcher vigilaba el proceso del juego A y
               // le colgaba a B sus sesiones.
               methods.setValue('executablePath', folder.executablePath ?? '');
+              const picked = toSelected(match);
+              setScanPick({ selected: picked, folder });
               setStepDirection(1);
-              setSelected(toSelected(match));
+              setSelected(picked);
             }}
             // Un planeado que aparece en el escaneo es el mejor caso posible:
             // ya lo querías jugar y resulta que ya está instalado. En vez de
@@ -769,11 +861,7 @@ const AddGameModalBody = ({
                   ? undefined
                   : () => {
                       setStepDirection(-1);
-                      setSelected(null);
-                      setValue('coverUrl', null);
-                      setValue('heroUrl', null);
-                      setValue('steamGridDbId', null);
-                      setValue('steamAppIdOverride', '');
+                      clearSelection();
                     }
               }
             />
@@ -786,7 +874,7 @@ const AddGameModalBody = ({
                   setPickerTarget(target);
                 }}
               />
-              {!isPlan && !isPromote && (
+              {steamAppIdShown && (
                 <FormSection
                   icon={Hash}
                   title="Steam App ID"
@@ -931,7 +1019,7 @@ const AddGameModalBody = ({
                       checked={endless}
                       onToggle={() => handleEndlessToggle(!endless)}
                       title="Endless game"
-                      description={`No ending (Minecraft, Factorio…). Hides "Mark as Beaten", never counts as backlog.`}
+                      description={`No ending (sandbox builders, online games…). Hides "Mark as Beaten", never counts as backlog.`}
                       accent="green"
                       icon={InfinityIcon}
                     />
@@ -1008,6 +1096,7 @@ const AddGameModalBody = ({
                       title={selected.title}
                       igdbId={selectedIgdbId(selected)}
                       fillExecutable={!isEmulated}
+                      scannedFolder={scanPick?.selected === selected ? scanPick.folder : undefined}
                     />
 
                     {/* Un juego emulado no tiene .exe propio que vigilar —
@@ -1042,37 +1131,52 @@ const AddGameModalBody = ({
                   )}
                 </div>
 
-                <div>
-                  <div className={fieldLabelClass}>
-                    Note{' '}
-                    <span className="font-medium tracking-normal normal-case">
-                      · saved to status history
-                    </span>
-                  </div>
-                  <Controller
-                    control={control}
-                    name="note"
-                    render={({ field }) => (
-                      <input
-                        {...field}
-                        aria-label="Note"
-                        placeholder={
-                          isPlan
-                            ? 'e.g. Recommended by Marta · looks like Hades…'
-                            : 'e.g. Birthday gift · GOG winter sale…'
-                        }
-                        className={`${textInputClass} ${textInputFocusClass}`}
-                      />
+                {/* La nota corta va con el estado inicial (o, en el Plan, con su
+                    entrada). Un alta Unplayed no escribe estado, así que el
+                    campo no se ofrece (ALT-7); si ya se había escrito algo,
+                    sigue a la vista y dice por qué no se guardaría. */}
+                {(noteSaved || noteLost) && (
+                  <div>
+                    <div className={fieldLabelClass}>
+                      Note{' '}
+                      <span className="font-medium tracking-normal normal-case">
+                        {isPlan ? '· shown on your Plan' : '· saved to status history'}
+                      </span>
+                    </div>
+                    <Controller
+                      control={control}
+                      name="note"
+                      render={({ field }) => (
+                        <input
+                          {...field}
+                          aria-label="Note"
+                          aria-invalid={noteLost || undefined}
+                          aria-describedby={noteLost ? 'add-game-note-lost' : undefined}
+                          placeholder={
+                            isPlan
+                              ? 'e.g. Recommended by a friend · for a rainy weekend…'
+                              : 'e.g. Birthday gift · winter sale…'
+                          }
+                          className={`${textInputClass} ${textInputFocusClass}`}
+                        />
+                      )}
+                    />
+                    {noteLost && (
+                      <p id="add-game-note-lost" className="mt-1.5 text-[12px] text-destructive">
+                        An Unplayed game has no status history yet, so this note has nowhere to go.
+                        Tick “I played this before”, move it to Add notes, or clear it.
+                      </p>
                     )}
-                  />
-                </div>
+                  </div>
+                )}
               </FormSection>
 
               {!isPlan && <StatusSummaryLine />}
 
-              {saveError && (
+              {(formError ?? saveError) && (
                 <div className="rounded-sm border border-destructive/40 bg-destructive/10 px-3.25 py-2.5 text-[12.5px] text-destructive">
-                  Couldn&apos;t {isPromote ? 'move' : 'add'} the game — {saveError.message}
+                  Couldn&apos;t {isPromote ? 'move' : 'add'} the game —{' '}
+                  {formError ?? saveError?.message}
                 </div>
               )}
             </div>

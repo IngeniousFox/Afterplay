@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode, SelectHTMLAttributes } from 'react';
+import { useCloseOnEscape } from '../../../hooks/useCloseOnEscape';
 import { floatingPanelClass } from '../../../lib/styles';
 
 type CalendarDropdownOption = { value: number; label: string; disabled: boolean };
@@ -44,6 +45,8 @@ export const CalendarDropdown = ({
   const coordinator = useContext(CoordinatorContext);
   const open = coordinator?.openId === id;
   const setOpen = (next: boolean): void => coordinator?.setOpenId(next ? id : null);
+  // Esc cierra la lista de meses/años, no el calendario ni el diálogo.
+  useCloseOnEscape(open, () => setOpen(false));
 
   const panelRef = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => String(option.value) === String(value));

@@ -72,7 +72,7 @@ test('normal Add Game offers a Steam App ID override with numeric validation', a
     });
 
     await page.getByRole('button', { name: 'Add game' }).first().click();
-    await page.getByPlaceholder('Search a game… (e.g. Sekiro)').fill('Override Candidate');
+    await page.getByRole('textbox', { name: 'Search a game' }).fill('Override Candidate');
     await page.getByRole('button', { name: /E2E Override Candidate/ }).click();
     const field = page.getByRole('textbox', { name: 'OVERRIDE STEAM APP ID' });
     await expect(field).toBeVisible();

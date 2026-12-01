@@ -19,11 +19,23 @@ export type PlayClickGuard = {
   run: (play: () => Promise<void>) => Promise<void>;
 };
 
-export const createPlayClickGuard = (now: () => number = Date.now): PlayClickGuard => {
+// El reloj de serie es MONÓTONO (performance.now), no el de pared: si la hora
+// del sistema retrocedía tras un Play (ajuste de hora, sincronización NTP),
+// `now() - settledAt` salía negativo, ignores() se quedaba en true y todo clic
+// posterior en Stop o Play se tragaba hasta volver a montar la página. Y por
+// si un reloj inyectado retrocede igual, un tiempo transcurrido negativo
+// tampoco cuenta como "acaba de terminar".
+const monotonicNow = (): number => performance.now();
+
+export const createPlayClickGuard = (now: () => number = monotonicNow): PlayClickGuard => {
   let running = false;
   let settledAt = Number.NEGATIVE_INFINITY;
   return {
-    ignores: () => running || now() - settledAt < PLAY_SETTLE_MS,
+    ignores: () => {
+      if (running) return true;
+      const elapsed = now() - settledAt;
+      return elapsed >= 0 && elapsed < PLAY_SETTLE_MS;
+    },
     run: async (play) => {
       running = true;
       try {

@@ -16,8 +16,17 @@ type ImagesFieldProps = {
   onSteamGridDbIdChange: (id: number | null) => void;
 };
 
+// Lo que hace pulsar la imagen, dicho SIEMPRE (ALT-16): una franja al pie de
+// la miniatura, no un velo que solo salía al pasar el ratón — regla de la casa,
+// nada existe solo al pasar el ratón. El ratón encima la oscurece un poco más.
+const ImageActionLabel = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
+  <span className="absolute inset-x-0 bottom-0 bg-inset/70 px-1 py-1 text-center text-micro font-semibold text-bone transition-colors duration-150 group-hover:bg-inset/85">
+    {children}
+  </span>
+);
+
 // Preview + disparador del CoverPicker (SPEC 4.6) — carátula vertical y hero
-// horizontal, cada una con su propio "Change" al pasar el ratón, más el id
+// horizontal, cada una con su propio "Change" siempre a la vista, más el id
 // de SteamGridDB debajo (si el auto-match falla o se quiere forzar uno
 // concreto, cambiarlo aquí hace que "Change cover/hero" busque fotos de ESE
 // id). Puramente presentacional: quien lo usa (AddGameModal, ChangeCoverModal)
@@ -51,9 +60,7 @@ export const ImagesField = ({
             alt=""
             className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover:scale-105"
           />
-          <div className="absolute inset-0 flex items-center justify-center bg-inset/0 text-micro font-semibold text-bone opacity-0 transition-opacity duration-150 group-hover:bg-inset/55 group-hover:opacity-100">
-            Change
-          </div>
+          <ImageActionLabel>Change</ImageActionLabel>
         </button>
 
         <button
@@ -74,9 +81,7 @@ export const ImagesField = ({
               <span className="text-micro">No hero image</span>
             </div>
           )}
-          <div className="absolute inset-0 flex items-center justify-center bg-inset/0 text-micro font-semibold text-bone opacity-0 transition-opacity duration-150 group-hover:bg-inset/55 group-hover:opacity-100">
-            {heroUrl ? 'Change' : 'Choose hero'}
-          </div>
+          <ImageActionLabel>{heroUrl ? 'Change' : 'Choose hero'}</ImageActionLabel>
         </button>
       </div>
 

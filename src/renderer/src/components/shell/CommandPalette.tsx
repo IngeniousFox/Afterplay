@@ -720,7 +720,7 @@ const PaletteBody = ({
             {activeItem?.kind === 'ask'
               ? 'to ask'
               : activeItem?.kind === 'catalog'
-                ? 'to add it'
+                ? 'to open it in Add game'
                 : activeItem?.kind === 'more'
                   ? 'to see them all'
                   : activeItem?.kind === 'command'
@@ -946,7 +946,8 @@ const optionClass = (active: boolean): string =>
 
 // Un juego del catálogo que todavía no tienes: su carátula (como las filas de
 // tus juegos), el título entero, debajo y callados el año y hasta dos géneros,
-// y a la derecha, siempre a la vista, «Add to Plan».
+// y a la derecha lo que hace Enter («Add game», en la fila activa) y,
+// siempre a la vista, el botón «Add to Plan» (lo de Ctrl+Enter).
 //
 // Accesibilidad: la lista es un listbox y el foco se queda en la caja, como en
 // todo combobox; los hijos de una opción no son navegables, así que el botón es
@@ -994,7 +995,21 @@ const CatalogRow = ({
         {facts !== '' && <span className="mt-0.5 block text-micro text-dust">{facts}</span>}
       </span>
       <span id={`${id}-about`} className="sr-only">
-        {`${facts === '' ? '' : `${facts}. `}Not in Afterplay yet. Enter adds it; Control Enter adds it to your Plan.`}
+        {`${facts === '' ? '' : `${facts}. `}Not in Afterplay yet. Enter opens it in Add game; Control Enter adds it to your Plan.`}
+      </span>
+      {/* Lo que hace Enter, con su nombre y ANTES del botón (ALT-4): el
+          símbolo suelto, pegado a «Add to Plan», se leía como si Enter
+          apuntara en el Plan, cuando abre «Add game», la única puerta para
+          añadir un juego. El botón hace lo de Ctrl+Enter. */}
+      <span
+        aria-hidden
+        className={cn(
+          'flex flex-none items-center gap-1 text-micro text-dust',
+          !active && 'invisible',
+        )}
+      >
+        Add game
+        <CornerDownLeft size={14} />
       </span>
       <button
         type="button"
@@ -1010,11 +1025,6 @@ const CatalogRow = ({
         <Bookmark aria-hidden size={13} />
         Add to Plan
       </button>
-      <CornerDownLeft
-        aria-hidden
-        size={14}
-        className={cn('flex-none text-dust', !active && 'invisible')}
-      />
     </div>
   );
 };

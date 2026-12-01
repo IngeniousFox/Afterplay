@@ -257,3 +257,119 @@ export const answerPaletteCatalog = async (
 /** Lo que la paleta preguntó al catálogo (ver answerPaletteCatalog). */
 export const catalogCalls = (app: ElectronApplication): Promise<string[]> =>
   app.evaluate(() => (globalThis as { paletteCatalogCalls?: string[] }).paletteCatalogCalls ?? []);
+
+/** La carpeta inventada del escaneo (capítulo 12, ALT-11 y ALT-18). */
+export const SCANNED_FOLDER = 'C:\\Usability Games\\Saltmarsh Tales';
+export const SCANNED_EXE = 'C:\\Usability Games\\Saltmarsh Tales\\Saltmarsh.exe';
+/** El juego del catálogo con el que el escaneo empareja esa carpeta. */
+export const SCANNED_MATCH_TITLE = 'Usability Saltmarsh';
+
+/**
+ * El escaneo de carpetas, sin disco: una carpeta vigilada y una subcarpeta ya
+ * escaneada, emparejada con un juego inventado. `withExecutable: false` es la
+ * carpeta en la que no se encontró ningún .exe.
+ */
+export const answerScan = async (
+  app: ElectronApplication,
+  { withExecutable = true }: { withExecutable?: boolean } = {},
+): Promise<void> => {
+  await app.evaluate(
+    ({ ipcMain }, { folder, exe, title, hasExe }) => {
+      const report = {
+        candidates: [
+          {
+            folderName: 'Saltmarsh Tales',
+            path: folder,
+            root: 'Usability Games',
+            sizeBytes: 9_216,
+            executablePath: hasExe ? exe : null,
+            executableCandidates: hasExe ? [exe] : [],
+            matches: [
+              {
+                igdbId: 991_401,
+                title,
+                coverUrl: null,
+                releaseYear: 2024,
+                platforms: ['PC (Microsoft Windows)'],
+                genres: ['Adventure'],
+                summary: null,
+              },
+            ],
+            alreadyInLibrary: false,
+            linkedOnThisPc: false,
+            plannedGameId: null,
+          },
+        ],
+        linkedGameIds: [],
+        scannedAt: new Date().toISOString(),
+      };
+      ipcMain.removeHandler('scan:getFolders');
+      ipcMain.handle('scan:getFolders', () => ['C:\\Usability Games']);
+      ipcMain.removeHandler('scan:cached');
+      ipcMain.handle('scan:cached', () => report);
+      ipcMain.removeHandler('scan:run');
+      ipcMain.handle('scan:run', () => report);
+    },
+    {
+      folder: SCANNED_FOLDER,
+      exe: SCANNED_EXE,
+      title: SCANNED_MATCH_TITLE,
+      hasExe: withExecutable,
+    },
+  );
+};
+
+/**
+ * Dar de alta en la biblioteca, sin red: el alta de verdad pide los datos del
+ * juego a IGDB y a Steam antes de guardar. Aquí el main apunta lo que el
+ * diálogo pidió guardar, tarda `delayMs` (para que un segundo clic llegue con
+ * el primero en curso) y contesta con un juego ya sembrado, `standIn`.
+ */
+export const stubLibraryCreation = async (
+  app: ElectronApplication,
+  standIn: string,
+  { delayMs = 0 }: { delayMs?: number } = {},
+): Promise<void> => {
+  await app.evaluate(
+    ({ ipcMain }, { title, delay }) => {
+      const handlers = (
+        ipcMain as typeof ipcMain & {
+          _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
+        }
+      )._invokeHandlers;
+      const getAll = handlers.get('games:getAll');
+      if (!getAll) throw new Error('Missing games:getAll handler.');
+      const asked: unknown[] = [];
+      (globalThis as { usabilityLibraryAsked?: unknown[] }).usabilityLibraryAsked = asked;
+      ipcMain.removeHandler('games:createWithDetails');
+      ipcMain.handle('games:createWithDetails', async (event, input: unknown) => {
+        asked.push(input);
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        const games = (await getAll(event)) as { id: string; title: string }[];
+        return games.find((game) => game.title === title);
+      });
+    },
+    { title: standIn, delay: delayMs },
+  );
+};
+
+/** Lo que el alta pidió guardar en la biblioteca (ver stubLibraryCreation). */
+export const libraryAsked = (
+  app: ElectronApplication,
+): Promise<
+  {
+    source: unknown;
+    executablePath: string | null;
+    installDirectory: string | null;
+    installSizeBytes: number | null;
+  }[]
+> =>
+  app.evaluate(
+    () =>
+      ((globalThis as { usabilityLibraryAsked?: unknown[] }).usabilityLibraryAsked ?? []) as {
+        source: unknown;
+        executablePath: string | null;
+        installDirectory: string | null;
+        installSizeBytes: number | null;
+      }[],
+  );

@@ -20,12 +20,19 @@ export const ScanAutofillRow = ({
   title,
   igdbId,
   fillExecutable,
+  scannedFolder,
 }: {
   title: string;
   igdbId: number | null;
   // Un juego emulado no tiene .exe propio (lo vigilado es el emulador): se
   // rellena solo la carpeta.
   fillExecutable: boolean;
+  // La carpeta del escaneo con la que se eligió este juego, si se eligió
+  // así. El formulario ya viene relleno con ella, y aquí se enseña lo mismo
+  // que tras pulsar el botón: qué carpeta es, cuánto pesa y su .exe, o que no
+  // se encontró ninguno (ALT-18: el aviso salía en la fila del escaneo y el
+  // formulario dejaba el campo vacío sin decir por qué).
+  scannedFolder?: ScannedFolder;
 }): React.JSX.Element => {
   const { setValue, watch } = useFormContext<{
     installDirectory: string;
@@ -35,7 +42,7 @@ export const ScanAutofillRow = ({
   const executablePath = watch('executablePath');
   const [searching, setSearching] = useState(false);
   // undefined = aún no se ha pulsado; null = pulsado y sin suerte.
-  const [found, setFound] = useState<ScannedFolder | null | undefined>(undefined);
+  const [found, setFound] = useState<ScannedFolder | null | undefined>(scannedFolder);
   // Sin esto un fallo de la búsqueda (IPC caído, disco raro) dejaba `found`
   // en undefined — el mismo estado que "todavía no se ha pulsado" — así que
   // el spinner paraba y el botón parecía no haber hecho nada.

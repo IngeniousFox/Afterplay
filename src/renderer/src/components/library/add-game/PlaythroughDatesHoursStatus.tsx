@@ -3,7 +3,7 @@ import type { PastStatusKey } from '../../../lib/gameStatus';
 import { DateWithPrecisionPicker } from './DateWithPrecisionPicker';
 import { Dropdown } from './Dropdown';
 import { HoursPlayedField } from './HoursPlayedField';
-import { parseIsoDate } from './precisionDate';
+import { finishedBeforeStarted, parseIsoDate } from './precisionDate';
 import type { PrecisionDateValue } from './precisionDate';
 import { fieldLabelClass } from './styles';
 
@@ -53,6 +53,9 @@ export const PlaythroughDatesHoursStatus = ({
   // de fin que anotar (a diferencia de on_hold/dropped/beaten, que sí marcan
   // un punto donde se dejó de jugar).
   const isOngoing = status === 'playing';
+  // Un fin antes del inicio se dice aquí mismo, junto a las fechas, y el alta
+  // no se guarda hasta corregirlo (ALT-15; el bloqueo lo pone AddGameModal).
+  const datesOutOfOrder = showDates && !isOngoing && finishedBeforeStarted(started, finished);
 
   return (
     <>
@@ -68,6 +71,11 @@ export const PlaythroughDatesHoursStatus = ({
             />
           )}
         </div>
+      )}
+      {datesOutOfOrder && (
+        <p role="alert" className="-mt-1 text-[12px] text-destructive">
+          “Finished / left” can’t be before “Started”.
+        </p>
       )}
 
       <div className="flex items-end gap-2.5">

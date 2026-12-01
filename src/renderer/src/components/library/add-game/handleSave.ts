@@ -11,7 +11,7 @@ import { useCreateIteration } from '../../../hooks/iterations';
 import { useAddStateEvent } from '../../../hooks/stateEvents';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { STATUS_TO_STATE_TYPE } from '../../../lib/gameStatus';
-import { parseIsoDate, todayValue } from './precisionDate';
+import { finishedBeforeStarted, parseIsoDate, todayValue } from './precisionDate';
 import type { PrecisionDateValue } from './precisionDate';
 import { DEFAULT_FORM_VALUES, parseOptionalNumber } from './types';
 import type { AddGameFormValues } from './types';
@@ -143,7 +143,10 @@ export const addManualPlaythrough = async (
     iterationId: iteration.id,
     type: STATUS_TO_STATE_TYPE[entry.status],
     occurredAt: anchorDate ? parseIsoDate(anchorDate.isoDate) : 'now',
-    datePrecision: anchorDate?.precision ?? 'day',
+    // Sin fecha, se guarda que no se dijo (ALT-14): 'unknown', igual que el
+    // primer playthrough del alta (writeInitialPapers). Antes iba 'day' con la
+    // hora del guardado, una fecha que nadie había escrito.
+    datePrecision: anchorDate?.precision ?? 'unknown',
     note: null,
   });
 };
@@ -191,3 +194,127 @@ export const savePlannedGameAsIs = (
 // sentido donde vive el estado de "ya se creó" (el propio componente), así
 // que esos dos pasos se inlinearon en handleSave del modal; lo que queda
 // aquí es lo que SÍ se sigue compartiendo con EditGameModal.
+
+// Lo que sale del juego ELEGIDO y no de lo que tú escribes: imágenes, ids de
+// Steam/SteamGridDB y todo lo que trajo la carpeta del escaneo (ruta, tamaño,
+// ejecutable). «Change» lo vacía entero (ALT-11): antes solo vaciaba las
+// imágenes y el appid, así que la carpeta y el .exe del juego A se guardaban
+// en el juego B y el vigilante le asignaba a B las sesiones de A.
+export const selectionDerivedValues = (): Pick<
+  AddGameFormValues,
+  | 'coverUrl'
+  | 'heroUrl'
+  | 'steamGridDbId'
+  | 'steamAppIdOverride'
+  | 'executablePath'
+  | 'installDirectory'
+  | 'installSizeBytes'
+> => ({
+  coverUrl: DEFAULT_FORM_VALUES.coverUrl,
+  heroUrl: DEFAULT_FORM_VALUES.heroUrl,
+  steamGridDbId: DEFAULT_FORM_VALUES.steamGridDbId,
+  steamAppIdOverride: DEFAULT_FORM_VALUES.steamAppIdOverride,
+  executablePath: DEFAULT_FORM_VALUES.executablePath,
+  installDirectory: DEFAULT_FORM_VALUES.installDirectory,
+  installSizeBytes: DEFAULT_FORM_VALUES.installSizeBytes,
+});
+
+// La carpeta que el escaneo emparejó con un juego, y ese juego.
+export type ScanPick<Selection> = { selected: Selection; folderPath: string };
+
+// La red de seguridad del guardado (ALT-11): la carpeta que trajo el escaneo
+// solo vale para el juego con el que se emparejó. Si el formulario la sigue
+// llevando con OTRO juego elegido, algo se saltó el vaciado de «Change», y
+// guardar colgaría sus sesiones del juego equivocado: se para antes.
+// Cuenta la carpeta y también el .exe que cuelga de ella: el vigilante sigue
+// al ejecutable, así que dejarse solo ese ya bastaba para el daño.
+export const diskFromAnotherGame = <Selection>(
+  pick: ScanPick<Selection> | null,
+  selected: Selection,
+  values: Pick<AddGameFormValues, 'installDirectory' | 'executablePath'>,
+): boolean => {
+  if (pick === null || pick.selected === selected) return false;
+  const folder = pick.folderPath
+    .trim()
+    .toLowerCase()
+    .replace(/[\\/]+$/, '');
+  const directory = values.installDirectory
+    .trim()
+    .toLowerCase()
+    .replace(/[\\/]+$/, '');
+  const executable = values.executablePath.trim().toLowerCase();
+  return (
+    directory === folder ||
+    executable.startsWith(`${folder}\\`) ||
+    executable.startsWith(`${folder}/`)
+  );
+};
+
+// La nota de «Note · saved to status history» va en el evento del estado
+// inicial (writeInitialPapers). Un alta Unplayed no escribe ninguno (no hay
+// estado que registrar), así que su nota no tendría dónde ir (ALT-7). En el
+// Plan va a la entrada del Plan, siempre.
+export const noteHasAHome = (
+  values: Pick<AddGameFormValues, 'playedBefore' | 'endless'>,
+  isPlan: boolean,
+): boolean => isPlan || values.playedBefore || values.endless;
+
+// Una nota escrita que no se guardaría: bloquea el alta con su porqué a la
+// vista, en vez de perderla callando.
+export const noteWouldBeLost = (
+  values: Pick<AddGameFormValues, 'playedBefore' | 'endless' | 'note'>,
+  isPlan: boolean,
+): boolean => !noteHasAHome(values, isPlan) && values.note.trim() !== '';
+
+// Fechas al revés en un playthrough A LA VISTA (ALT-15). Lo oculto no cuenta:
+// sin «I played this before» no hay fechas, un endless no tiene fin, y con
+// Playing no se pide fin (y el guardado lo descarta).
+export const playthroughDatesOutOfOrder = (
+  values: Pick<
+    AddGameFormValues,
+    'playedBefore' | 'endless' | 'pastStatus' | 'started' | 'finished' | 'extraPlaythroughs'
+  >,
+): boolean => {
+  if (!values.playedBefore || values.endless) return false;
+  const outOfOrder = (
+    status: PastStatusKey,
+    started: PrecisionDateValue | null,
+    finished: PrecisionDateValue | null,
+  ): boolean => status !== 'playing' && finishedBeforeStarted(started, finished);
+  return (
+    outOfOrder(values.pastStatus, values.started, values.finished) ||
+    values.extraPlaythroughs.some((entry) =>
+      outOfOrder(entry.pastStatus, entry.started, entry.finished),
+    )
+  );
+};
+
+// Un solo guardado a la vez (ALT-8). El botón se apaga cuando la mutación
+// pasa a pendiente, pero eso llega un render después: el segundo clic de un
+// doble clic entraba antes y mandaba otro alta, que reventaba como duplicado.
+// Si el guardado acaba cerrando el diálogo, el cerrojo se queda puesto hasta
+// la próxima apertura (`reopen`): un clic que llegue con el diálogo ya
+// cerrándose tampoco repite nada. Si falla, se suelta para reintentar.
+export type SaveGuard = {
+  run: (save: () => Promise<boolean>) => Promise<void>;
+  reopen: () => void;
+};
+
+export const createSaveGuard = (): SaveGuard => {
+  let busy = false;
+  return {
+    run: async (save) => {
+      if (busy) return;
+      busy = true;
+      let closed = false;
+      try {
+        closed = await save();
+      } finally {
+        if (!closed) busy = false;
+      }
+    },
+    reopen: () => {
+      busy = false;
+    },
+  };
+};

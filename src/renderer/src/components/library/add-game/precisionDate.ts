@@ -56,6 +56,34 @@ export const todayValue = (): PrecisionDateValue => ({
 // septiembre gris en la rejilla de meses, sin más salida que reiniciar; y
 // cruzando el 1 de enero el año nuevo directamente no existía ni en la
 // rejilla de años ni en el desplegable. Cada llamada mira el reloj real.
+// El primer y el último día que puede querer decir una fecha con precisión,
+// como texto YYYY-MM-DD (se comparan como texto: mismo orden que las fechas).
+// "2023" va del 1 de enero al 31 de diciembre; "marzo de 2023", del 1 al 31
+// (un 31 que no exista da igual: solo sirve de tope para comparar). La parte
+// que la precisión no pinta se ignora, aunque el isoDate la lleve (cambiar de
+// Day a Year en el picker conserva el día de antes).
+const earliestDay = (value: PrecisionDateValue): string => {
+  const [year, month] = value.isoDate.split('-');
+  if (value.precision === 'year') return `${year}-01-01`;
+  if (value.precision === 'month') return `${year}-${month}-01`;
+  return value.isoDate;
+};
+const latestDay = (value: PrecisionDateValue): string => {
+  const [year, month] = value.isoDate.split('-');
+  if (value.precision === 'year') return `${year}-12-31`;
+  if (value.precision === 'month') return `${year}-${month}-31`;
+  return value.isoDate;
+};
+
+// «Finished» antes que «Started» (ALT-15) solo cuando NO PUEDE ser de otra
+// manera: el último día que puede querer decir el fin cae antes del primero
+// que puede querer decir el inicio. "Started 2023" con "Finished March 2023"
+// vale (marzo cae dentro de 2023); el mismo día, también.
+export const finishedBeforeStarted = (
+  started: PrecisionDateValue | null,
+  finished: PrecisionDateValue | null,
+): boolean => started !== null && finished !== null && latestDay(finished) < earliestDay(started);
+
 export const today = (): Date => new Date();
 export const currentYear = (): number => new Date().getFullYear();
 
