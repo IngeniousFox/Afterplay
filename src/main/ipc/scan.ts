@@ -4,7 +4,8 @@ import { appCtx } from '../db/v2/appDb';
 import { getOwnedGames } from '../db/v2/queries/library';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 
-import { getCachedEntries, getLastScanAt } from '../scan/cache';
+import { getCachedEntries, getCachedEntry, getLastScanAt } from '../scan/cache';
+import { pendingFolders, reportScannedAt } from '../scan/report';
 import type { ScannedFolder, ScanReport } from '../scan/contracts';
 import type { GameId } from '../../shared/entityIds';
 import { byFolderName } from '../scan/folders';
@@ -26,7 +27,16 @@ import { getScanWatcher } from '../scan/watcher';
 // cachearlo dejaría juegos ya añadidos apareciendo como nuevos.
 const buildReport = async (): Promise<ScanReport> => {
   const roots = getConfigValue('scanFolders');
-  const entries = getCachedEntries(roots);
+  // Lo que hay en disco según el último listado del vigilante (sin volver a
+  // tocar el disco aquí: con una unidad de red caída, abrir la pantalla
+  // esperaría a su timeout). Lo que aún no está en la caché sale pendiente.
+  const listing = getScanWatcher()?.lastListing(roots) ?? null;
+  const entries = [
+    ...getCachedEntries(roots),
+    ...pendingFolders(listing?.folders ?? [], (path) => getCachedEntry(path) !== null).map(
+      (folder) => ({ folder, matches: [], pending: true }),
+    ),
+  ];
 
   // Tu colección entera —biblioteca y plan— de la consulta PROPIA del
   // escaneo (getOwnedGames, ver su porqué allí). Los títulos van tal cual:
@@ -38,6 +48,7 @@ const buildReport = async (): Promise<ScanReport> => {
   const plannedTitles = planned.map((game) => game.title);
 
   const linkedGameIds: GameId[] = [];
+  const linkedTitles: string[] = [];
   const candidates = entries
     .map((entry) => {
       // "Ya lo tienes" se comprueba con el juego propuesto Y con el nombre
@@ -66,8 +77,13 @@ const buildReport = async (): Promise<ScanReport> => {
       // instalación en este PC se vincula a esta carpeta. Se decide aquí, en
       // el main, y no en el renderer: el renderer solo enseña el resultado.
       // Los que ya tienen instalación aquí no se tocan.
+      //
+      // El vínculo es a propósito (§11.2) y se queda; lo que cambia es que ya
+      // no es mudo (ESC-H3): sus títulos viajan en el informe y la pantalla
+      // dice qué se ha vinculado. Una carpeta pendiente no se vincula: sin
+      // mirarla por dentro no se sabe su .exe.
       let linkedOnThisPc = false;
-      if (inLibrary !== null) {
+      if (inLibrary !== null && !('pending' in entry)) {
         const decision = decideLink(entry.folder, titles, proposed?.igdbId ?? null, library);
         if (decision.action === 'linked') {
           linkedOnThisPc = true;
@@ -75,7 +91,10 @@ const buildReport = async (): Promise<ScanReport> => {
           // Una sola carpeta por juego y pasada: si dos carpetas casan con el
           // mismo juego, gana la primera y la segunda no la pisa.
           linkedOnThisPc = linkInstall(appCtx(), decision.game, entry.folder);
-          if (linkedOnThisPc) linkedGameIds.push(decision.game.id);
+          if (linkedOnThisPc) {
+            linkedGameIds.push(decision.game.id);
+            linkedTitles.push(decision.game.title);
+          }
         }
       }
 
@@ -85,6 +104,7 @@ const buildReport = async (): Promise<ScanReport> => {
         alreadyInLibrary: inLibrary !== null,
         linkedOnThisPc,
         plannedGameId: plannedGame?.id ?? null,
+        pending: 'pending' in entry,
       };
     })
     .sort(byFolderName);
@@ -93,7 +113,13 @@ const buildReport = async (): Promise<ScanReport> => {
   // (§11.4): como al editar la ruta, se piden de nuevo fuera del paso.
   for (const gameId of linkedGameIds) void queueAchievementsRefreshForGame(gameId);
 
-  return { candidates, scannedAt: getLastScanAt(roots), linkedGameIds };
+  return {
+    candidates,
+    scannedAt: reportScannedAt(getLastScanAt(roots), listing),
+    linkedGameIds,
+    linkedTitles,
+    unreadableRoots: listing?.unreadableRoots ?? [],
+  };
 };
 
 export const registerScanHandlers = (): void => {

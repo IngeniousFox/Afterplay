@@ -1,15 +1,17 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { SpendEvent } from '../../../../../shared/types';
 import { useAddSpend } from '../../../hooks/spend';
 import { accentGradientStyle, floatingPanelClass } from '../../../lib/styles';
 import { DateWithPrecisionPicker } from '../add-game/DateWithPrecisionPicker';
+import { FieldProblem } from '../add-game/FieldProblem';
 import { MoneyAmountField } from '../add-game/MoneyAmountField';
 import type { PrecisionDateValue } from '../add-game/precisionDate';
 import { parseIsoDate, todayValue } from '../add-game/precisionDate';
 import { SegmentedButtonGroup } from '../add-game/SegmentedButtonGroup';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from '../add-game/styles';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
+import { spendAmountProblem } from './spendChecks';
 import type { GameId } from '../../../../../shared/entityIds';
 
 type AddSpendPopoverProps = {
@@ -40,18 +42,28 @@ export const AddSpendPopover = ({
   const [date, setDate] = useState<PrecisionDateValue | null>(todayValue());
   const [note, setNote] = useState('');
   const addSpend = useAddSpend();
+  // Lo que falta o está mal se dice junto a su campo (BIB-H17, BIB-H18). Un
+  // formato que no vale se dice al escribirlo; un campo vacío, al pulsar «Add
+  // spend» (antes el botón no hacía nada y no decía nada).
+  const [attempted, setAttempted] = useState(false);
+  const amountProblemId = useId();
+  const dateProblemId = useId();
+  const amountProblem = spendAmountProblem(amount, attempted);
+  const dateProblem = attempted && !date ? 'Pick the date of the spend.' : null;
 
   const reset = (): void => {
     setType('purchase');
     setAmount('');
     setDate(todayValue());
     setNote('');
+    setAttempted(false);
     addSpend.reset();
   };
 
   const handleSubmit = async (): Promise<void> => {
+    setAttempted(true);
+    if (!date || spendAmountProblem(amount, true) !== null) return;
     const parsedAmount = Number(amount);
-    if (!date || !amount.trim() || Number.isNaN(parsedAmount) || parsedAmount <= 0) return;
 
     await addSpend.mutateAsync({
       gameId,
@@ -89,13 +101,21 @@ export const AddSpendPopover = ({
             <SegmentedButtonGroup value={type} options={TYPE_OPTIONS} onChange={setType} />
           </div>
 
-          <MoneyAmountField
-            label="Amount (€)"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-          />
+          <div className="flex flex-col gap-2">
+            <MoneyAmountField
+              label="Amount (€)"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              aria-invalid={amountProblem !== null || undefined}
+              aria-describedby={amountProblem !== null ? amountProblemId : undefined}
+            />
+            <FieldProblem id={amountProblemId} problem={amountProblem} />
+          </div>
 
-          <DateWithPrecisionPicker label="Date" value={date} onChange={setDate} />
+          <div className="flex flex-col gap-2">
+            <DateWithPrecisionPicker label="Date" value={date} onChange={setDate} />
+            <FieldProblem id={dateProblemId} problem={dateProblem} />
+          </div>
 
           <div>
             <div className={fieldLabelClass}>Note · optional</div>

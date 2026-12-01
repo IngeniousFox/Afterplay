@@ -19,6 +19,7 @@ import {
 import { activeOrLastIteration } from '../../../lib/iterations';
 import { parseIsoDate } from '../add-game/precisionDate';
 import { DEFAULT_FORM_VALUES, parseOptionalNumber } from '../add-game/types';
+import { finishedInstant } from './checks';
 import { edgeEventPickerValue, statusToWrite } from './types';
 import type { EditGameFormValues } from './types';
 import type { IterationId } from '../../../../../shared/entityIds';
@@ -167,7 +168,10 @@ export const saveExistingIteration = async (
       format: values.format,
       extraContent: values.extraContent,
       manualTotalPlayed: parseOptionalNumber(values.hoursPlayed),
-      ...(values.label.trim() ? { label: values.label.trim() } : {}),
+      // Vacía también se manda (BIB-H10): el main la guarda como «sin
+      // etiqueta propia» y el playthrough vuelve a llamarse «Playthrough N».
+      // Antes una etiqueta vaciada se ignoraba y «NG+» se quedaba.
+      label: values.label.trim(),
     },
   });
 
@@ -176,21 +180,33 @@ export const saveExistingIteration = async (
   // Fechas Started/Finished corregidas — modelo v2: la fecha ES el evento,
   // así que corregirla es parchear ese evento. Solo si la fecha era
   // editable (había evento dueño y no venía de una sesión medida — si no,
-  // ni siquiera está en el formulario) y el valor cambió de verdad. Un
-  // draft a null (borrado con la X del picker) se ignora: quitar una
-  // fecha del todo sería borrar el evento, no corregirlo — fuera de
-  // alcance aquí (para eso está el History).
+  // ni siquiera está en el formulario) y el valor cambió de verdad.
+  //
+  // Un draft a null (borrado con la X del picker) deja el evento SIN FECHA
+  // ('unknown', BIB-H9): antes se ignoraba y la fecha volvía al reabrir. El
+  // evento se queda (borrarlo cambiaría el estado, para eso está el History)
+  // y su instante sigue de ancla para el orden del log.
   if (originalIteration) {
     const edges = [
       {
         event: originalIteration.startedBySession ? null : originalIteration.startEvent,
         draft: values.started,
+        isEnd: false,
       },
-      { event: originalIteration.endEvent, draft: values.finished },
+      { event: originalIteration.endEvent, draft: values.finished, isEnd: true },
     ];
-    for (const { event, draft } of edges) {
-      if (!event || !draft) continue;
+    for (const { event, draft, isEnd } of edges) {
+      if (!event) continue;
       const original = edgeEventPickerValue(event);
+      if (!draft) {
+        if (original) {
+          await updateStateEvent.mutateAsync({
+            id: event.id,
+            patch: { datePrecision: 'unknown' },
+          });
+        }
+        continue;
+      }
       if (
         original &&
         original.isoDate === draft.isoDate &&
@@ -201,7 +217,10 @@ export const saveExistingIteration = async (
       await updateStateEvent.mutateAsync({
         id: event.id,
         patch: {
-          occurredAt: parseIsoDate(draft.isoDate),
+          // El fin, nunca antes del cambio de estado que cierra (BIB-H3).
+          occurredAt: isEnd
+            ? finishedInstant(game, iterationId, draft)
+            : parseIsoDate(draft.isoDate),
           datePrecision: draft.precision,
         },
       });
@@ -291,9 +310,13 @@ export const saveExistingIteration = async (
         // vuelve editable en cuanto eliges uno de esos estados, y su fecha
         // (si la fijas) fecha el evento — sin fecha, ahora, como un cambio en
         // vivo (`'now'`: el main cierra la sesión viva como el Stop). Una
-        // fecha elegida se respeta y no cierra una sesión posterior a ella.
+        // fecha elegida se respeta y no cierra una sesión posterior a ella;
+        // el mismo día que el `started` cae justo después de él, no a las
+        // 00:00 de antes (BIB-H3: el Beaten no se aplicaba).
         occurredAt:
-          leavesEndDate && values.finished ? parseIsoDate(values.finished.isoDate) : 'now',
+          leavesEndDate && values.finished
+            ? finishedInstant(game, iterationId, values.finished)
+            : 'now',
         datePrecision: leavesEndDate && values.finished ? values.finished.precision : 'datetime',
         note: null,
       });

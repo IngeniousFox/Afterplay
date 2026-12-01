@@ -18,8 +18,44 @@ const UNPLAYED = 'Sealed Lantern';
 const ENDLESS_UNPLAYED = 'Tidal Engine';
 const BEATEN = 'Copper Kite';
 const TO_ENDLESS = 'Velvet Signal';
+// Los hallazgos de la Library (BIB-H2, H3, H9, H10): juegos propios, para no
+// pisar el historial que comprueban los de arriba.
+const PLAYING_SINCE_MARCH = 'Amber Drift';
+const BEATEN_TO_CLEAR = 'Slate Harbor';
+const LABELLED = 'Quiet Comet';
+const STARTED_AT = new Date(2026, 2, 10, 19, 0);
 
 const library = (): SeedGame[] => [
+  {
+    title: PLAYING_SINCE_MARCH,
+    steamAppId: null,
+    releaseYear: 2025,
+    playthroughs: [{ events: [{ type: 'started', at: STARTED_AT, precision: 'datetime' }] }],
+  },
+  {
+    title: BEATEN_TO_CLEAR,
+    steamAppId: null,
+    releaseYear: 2021,
+    playthroughs: [
+      {
+        events: [
+          { type: 'started', at: new Date('2025-03-01T12:00:00Z'), precision: 'day' },
+          { type: 'completed', at: new Date('2025-04-02T12:00:00Z'), precision: 'day' },
+        ],
+      },
+    ],
+  },
+  {
+    title: LABELLED,
+    steamAppId: null,
+    releaseYear: 2020,
+    playthroughs: [
+      {
+        label: 'NG+',
+        events: [{ type: 'started', at: new Date('2025-05-01T12:00:00Z'), precision: 'day' }],
+      },
+    ],
+  },
   // Sin playthroughs declarados: el sembrado le da uno vacío, igual que el
   // alta de verdad de un juego sin jugar (initialStatus null).
   { title: UNPLAYED, steamAppId: null, releaseYear: 2024 },
@@ -208,4 +244,89 @@ test('a Beaten game saved without touching Status keeps its History as it was', 
   const after = await fetchGame(page, id);
   expect(after.stateHistory).toEqual(before.stateHistory);
   expect(after.currentState).toBe('completed');
+});
+
+// ── Los hallazgos de la Library en Edit game ──────────────────────────────
+
+// BIB-H2: un título vacío se guardaba y el modal se cerraba sin decir nada.
+test('an empty title is said next to the field and blocks the save', async () => {
+  const page = await openGame(LABELLED);
+  const dialog = await openEdit(page);
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  await title.fill('   ');
+  await expect(
+    dialog.getByRole('alert').filter({ hasText: 'Give the game a title.' }),
+  ).toBeVisible();
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+  await title.fill(LABELLED);
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+// BIB-H10: vaciar la etiqueta «NG+» no la quitaba.
+test('clearing a playthrough label brings back its plain name', async () => {
+  const page = await openGame(LABELLED);
+  const id = idOf(LABELLED);
+  expect((await fetchGame(page, id)).iterations[0].label).toBe('NG+');
+  const dialog = await openEdit(page);
+  await dialog.getByPlaceholder('Playthrough 1').fill('');
+  await saveEdit(page, dialog);
+  expect((await fetchGame(page, id)).iterations[0].label).toBe('Playthrough 1');
+});
+
+// BIB-H3: «Finished» en noviembre con un inicio en diciembre se guardaba, y el
+// Beaten elegido no se veía porque el evento quedaba detrás del started.
+test('a finish before the start blocks the save, and one in the start month applies Beaten', async () => {
+  const page = await openGame(PLAYING_SINCE_MARCH);
+  const id = idOf(PLAYING_SINCE_MARCH);
+  const dialog = await openEdit(page);
+  await dialog.getByRole('button', { name: 'Playing', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Beaten', exact: true }).click();
+  const save = dialog.getByRole('button', { name: 'Save changes', exact: true });
+  const warning = dialog.getByRole('alert').filter({ hasText: 'before “Started”' });
+  const popovers = page.locator('[data-slot="popover-content"]');
+
+  // «Finished / left» a Year (el segundo selector), 2025: antes del inicio.
+  await dialog.getByRole('button', { name: 'Year', exact: true }).nth(1).click();
+  await dialog.getByRole('button', { name: 'Not set' }).click();
+  await popovers.getByRole('button', { name: '2025', exact: true }).click();
+  await expect(warning).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  // El mismo mes que el inicio (marzo de 2026) sí vale, y el estado se aplica.
+  await dialog.getByRole('button', { name: 'Clear finished / left' }).click();
+  await dialog.getByRole('button', { name: 'Month', exact: true }).nth(1).click();
+  await expect(popovers).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Not set' }).click();
+  await popovers.getByRole('button', { name: 'Mar', exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await saveEdit(page, dialog);
+
+  const after = await fetchGame(page, id);
+  expect(after.currentState).toBe('completed');
+  const completed = after.stateHistory.find((event) => event.type === 'completed');
+  expect(completed?.datePrecision).toBe('month');
+  expect(completed?.occurredAt.getTime()).toBeGreaterThanOrEqual(STARTED_AT.getTime());
+  await expect(page.locator('[data-status-control="header"]')).toContainText('Beaten');
+});
+
+// BIB-H9: la X de «Finished / left» dejaba «Not set» y al guardar volvía la fecha.
+test('clearing the finish date with its X saves it without a date', async () => {
+  const page = await openGame(BEATEN_TO_CLEAR);
+  const id = idOf(BEATEN_TO_CLEAR);
+  let dialog = await openEdit(page);
+  await dialog.getByRole('button', { name: 'Clear finished / left' }).click();
+  await saveEdit(page, dialog);
+
+  const after = await fetchGame(page, id);
+  expect(after.currentState).toBe('completed');
+  const completed = after.stateHistory.find((event) => event.type === 'completed');
+  expect(completed?.datePrecision).toBe('unknown');
+
+  dialog = await openEdit(page);
+  await expect(dialog.getByRole('button', { name: 'Clear finished / left' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Not set' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 });

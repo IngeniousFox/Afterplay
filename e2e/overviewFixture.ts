@@ -59,6 +59,11 @@ export const UNTIMED = 'Quiet Map';
 export const PLAN_TIMED = 'Salt Meridian';
 /** Jugando y sin ningún tiempo de HowLongToBeat: sin líneas ni botones de duración. */
 export const NO_LENGTHS = 'Moss Signal';
+/** Un #1 terminado con sus sesiones y un #2 recién empezado sin ninguna (BIB-H6, BIB-H7). */
+export const NEW_RUN = 'Zinc Return';
+/** Un título de 150 letras, el vecino de NEW_RUN en la Library (BIB-H19). */
+export const LONG_TITLE =
+  'Zodiac Lighthouse: The Extraordinarily Long Chronicle of the Keeper Who Counted Every Wave Between Dusk and Dawn Across Seven Stormy Winters Edition I';
 
 const NEIGHBOURS: [string, number, number][] = [
   ['Amber Coast', 55.8, 50],
@@ -245,6 +250,35 @@ export const overviewLibrary = (): SeedGame[] => [
     releaseYear: 2023,
     steamAppId: null,
     hltb: { main: 14, extras: 18 },
+  },
+  {
+    title: NEW_RUN,
+    genres: ['Adventure'],
+    releaseYear: 2020,
+    steamAppId: null,
+    hltb: { main: 8, extras: 11 },
+    playthroughs: [
+      {
+        events: [
+          { type: 'started', at: ago(70, 20), precision: 'day' },
+          { type: 'completed', at: ago(60, 23), precision: 'day' },
+        ],
+        sessions: [sit(70, 2.5), sit(66, 3), sit(61, 2.8)],
+      },
+      { events: [{ type: 'started', at: ago(2, 20), precision: 'day' }] },
+    ],
+  },
+  {
+    title: LONG_TITLE,
+    genres: ['Adventure'],
+    releaseYear: 2021,
+    steamAppId: null,
+    playthroughs: [
+      {
+        events: [{ type: 'started', at: ago(40, 20), precision: 'day' }],
+        sessions: [sit(40, 1.5), sit(38, 2)],
+      },
+    ],
   },
   {
     title: PLAN_TIMED,

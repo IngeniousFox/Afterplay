@@ -6,6 +6,7 @@ import { registerStartupContentIpc } from './ipc/mainProcess';
 import { registerQuitLifecycle } from './lifecycle/quit';
 import { acquireSingleInstance } from './lifecycle/singleInstance';
 import { installSafeConsole } from './lib/safeLog';
+import { installNavigationGuard } from './windows/navigationGuard';
 
 // El proceso principal solo compone módulos (AFTERPLAY-2.0.md §15.1):
 //   bootstrap/  las fases del arranque, en orden
@@ -27,6 +28,10 @@ installSafeConsole();
 // de audio y esquema de imágenes: todo antes de whenReady() y de cualquier
 // app.getPath('userData').
 configureBeforeReady();
+
+// Ninguna ventana navega fuera de la app: los enlaces web van al navegador
+// del sistema y el resto se descarta (BIB-H16). Antes de crear ninguna.
+installNavigationGuard();
 
 // El aviso de "contenido pintable" del renderer (el tercer reloj de la
 // ventana). Antes del candado de instancia única.

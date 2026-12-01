@@ -37,6 +37,7 @@ import { openPathResult } from '../lib/openPath';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { warmImageCache, warmSteamData } from '../external/warmNewGame';
+import { isGameRunning } from '../watcher/runningGames';
 import type { ExecutableStatus, GameInstallInfo } from '../../shared/devices';
 import type { GameRow } from '../../shared/dto';
 import type { GameId } from '../../shared/entityIds';
@@ -249,8 +250,19 @@ export const registerGamesHandlers = (): void => {
   // del texto crudo del sistema operativo — y sirve igual para un .exe que
   // para un directorio (abrir carpetas en el explorador es lo mismo para
   // openPath que "ejecutar" un archivo).
-  handle('games:launchExecutable', (_event, gameId: GameId): Promise<LaunchExecutableResult> =>
-    openLocalPath(getLocalInstall(appCtx(), gameId)?.executablePath ?? null),
+  //
+  // Con el juego YA en marcha en este PC (el watcher lo ve: Stop cierra la
+  // sesión pero no el juego) no se lanza otra instancia (BIB-H12): «Play»
+  // vale como «sigue contándolo». Quien llama abre la sesión como siempre
+  // (startGameSession) y el watcher la adopta con el proceso que ya corre
+  // (adoptReplacementSessions). Antes arrancaba un segundo proceso del juego.
+  handle(
+    'games:launchExecutable',
+    async (_event, gameId: GameId): Promise<LaunchExecutableResult> => {
+      const path = getLocalInstall(appCtx(), gameId)?.executablePath ?? null;
+      if (path !== null && isGameRunning(gameId)) return { ok: true, alreadyRunning: true };
+      return openLocalPath(path);
+    },
   );
 
   handle('games:openInstallDirectory', (_event, gameId: GameId): Promise<LaunchExecutableResult> =>

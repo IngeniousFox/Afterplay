@@ -16,6 +16,7 @@ import {
 } from '../../../lib/gameStatus';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import { SectionLabel } from './SectionLabel';
+import { alreadyStatusTip } from './statusScope';
 import { applyStatusChange } from '../../../lib/statusChange';
 import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
@@ -189,15 +190,7 @@ export const StatusCard = ({
           >
             Cancel
           </button>
-          <Tip
-            label={
-              isNoOp
-                ? 'Already ' +
-                  STATUS_ITEM_LABEL[pending].toLowerCase() +
-                  ' — add a note to log it again'
-                : undefined
-            }
-          >
+          <Tip label={isNoOp ? alreadyStatusTip(pending) : undefined}>
             <span className={cn('inline-flex', isNoOp && 'cursor-not-allowed')}>
               <button
                 ref={saveButtonRef}
@@ -288,15 +281,7 @@ export const StatusCard = ({
 
           {/* Deshabilitado, el botón no recibe el ratón: el porqué va en el
               tooltip de un span que lo envuelve y sí lo recibe. */}
-          <Tip
-            label={
-              isNoOp
-                ? 'Already ' +
-                  STATUS_ITEM_LABEL[pending].toLowerCase() +
-                  ' — add a note to log it again'
-                : undefined
-            }
-          >
+          <Tip label={isNoOp ? alreadyStatusTip(pending) : undefined}>
             <span className={cn('mt-2.5 block', isNoOp && 'cursor-not-allowed')}>
               <button
                 ref={saveButtonRef}

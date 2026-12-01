@@ -1,4 +1,6 @@
-import type { Locator, Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { simulateAskLibrary } from './askLibrary';
 import { giveCovers } from './covers';
 import {
@@ -1370,5 +1372,120 @@ test.describe('G. The shell', () => {
     await extra.getByRole('button', { name: 'Stop Terraria' }).click();
     await expect(bar.getByRole('button', { name: /more/ })).toHaveCount(0);
     await expect(bar).not.toContainText('Terraria');
+  });
+});
+
+// ── Escaneo de carpetas: lo que la pantalla ya no se calla (ESC-H1…H6) ──
+test.describe('Folder scan findings', () => {
+  // La carpeta que contesta el selector de carpetas del sistema, sin diálogo.
+  const answerPickFolder = async (app: ElectronApplication, folder: string): Promise<void> => {
+    await app.evaluate(({ ipcMain }, picked) => {
+      ipcMain.removeHandler('dialog:pickFolder');
+      ipcMain.handle('dialog:pickFolder', () => picked);
+    }, folder);
+  };
+
+  const openScan = async (window: Page): Promise<Locator> => {
+    await window.getByRole('button', { name: 'Add game' }).first().click();
+    const dialog = window.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Scan your folders' }).click();
+    return dialog;
+  };
+
+  // ESC-H1: una carpeta de juego (sin subcarpetas) como raíz se quedaba en la
+  // bienvenida tras «Scan», sin la pista de señalar la carpeta que los contiene.
+  test('a root with no subfolders says so after Scan', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      const root = join(sandbox.userDataDir, 'Lantern Hollow');
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, 'Lantern.exe'), 'not a real game');
+      await answerPickFolder(app, root);
+      const dialog = await openScan(window);
+      await dialog.getByRole('button', { name: 'Choose a games folder' }).click();
+      await expect(dialog.getByText(root, { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Scan', exact: true }).click();
+      await expect(
+        dialog.getByText(
+          'No subfolders found there. Point at the folder that CONTAINS your games, not at one game.',
+        ),
+      ).toBeVisible();
+      await expect(dialog.getByText('Add games from your disk')).toHaveCount(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // ESC-H6: con la raíz fuera de línea, «Rescan» acababa sin decir nada.
+  test('a root that cannot be read is said after Scan', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      const root = join(sandbox.userDataDir, 'Unplugged Drive');
+      await answerPickFolder(app, root);
+      const dialog = await openScan(window);
+      await dialog.getByRole('button', { name: 'Choose a games folder' }).click();
+      await dialog.getByRole('button', { name: 'Scan', exact: true }).click();
+      await expect(
+        dialog.getByText(
+          `Couldn't scan your folders — ${root} couldn’t be read (is the drive connected?). What was found there before is kept.`,
+        ),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // ESC-H5: añadir la raíz de un disco avisa de lo que se salta. El guardado se
+  // contesta desde el main para no vigilar de verdad el disco de la máquina.
+  test('adding a drive root warns what is skipped', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerScan(app);
+      await answerPickFolder(app, 'C:\\');
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('scan:setFolders');
+        ipcMain.handle('scan:setFolders', (_event, folders: string[]) => folders);
+      });
+      const dialog = await openScan(window);
+      await dialog.getByRole('button', { name: 'Add another' }).click();
+      await expect(
+        window.getByText(
+          'C:\\ is a whole drive. Windows, Program Files, Users and other system folders are skipped; for a cleaner list, choose the folder that holds your games.',
+        ),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // ESC-H3: abrir el escaneo vincula a su carpeta un juego de la biblioteca sin
+  // instalación aquí (a propósito, §11.2); ahora se dice cuál.
+  test('opening the scan says which games it linked to their folders', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerScan(app);
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('scan:cached');
+        ipcMain.handle('scan:cached', () => ({
+          candidates: [],
+          linkedGameIds: ['linked-game'],
+          linkedTitles: ['Usability Harbour'],
+          scannedAt: new Date().toISOString(),
+          unreadableRoots: [],
+        }));
+      });
+      await openScan(window);
+      await expect(
+        window.getByText(
+          'Linked Usability Harbour to its folder on this PC. Play now launches it from there.',
+        ),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
   });
 });

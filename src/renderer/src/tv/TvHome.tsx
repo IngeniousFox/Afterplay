@@ -454,6 +454,9 @@ export const TvHome = (): React.JSX.Element => {
       setLaunching(false);
       return;
     }
+    // Ya estaba en marcha (tras un Stop): no se lanzó otra instancia; se vuelve
+    // a contar ese mismo proceso, como el Play del escritorio (BIB-H12).
+    if (result.alreadyRunning) await window.api.sessions.startForGame(hero.id).catch(() => null);
     // El overlay se disuelve solo: si el juego arrancó, ya está delante.
     setTimeout(() => setLaunching(false), 2_500);
   };

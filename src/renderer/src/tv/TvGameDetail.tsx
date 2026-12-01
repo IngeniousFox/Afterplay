@@ -461,6 +461,9 @@ export const TvGameDetail = (): React.JSX.Element | null => {
       setLaunching(false);
       return;
     }
+    // Ya estaba en marcha (tras un Stop): no se lanzó otra instancia; se vuelve
+    // a contar ese mismo proceso, como el Play del escritorio (BIB-H12).
+    if (result.alreadyRunning) await window.api.sessions.startForGame(game.id).catch(() => null);
     setTimeout(() => setLaunching(false), 2_500);
   };
 

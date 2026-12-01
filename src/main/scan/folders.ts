@@ -4,6 +4,7 @@ import { getDirectorySize } from '../lib/directorySize';
 import { guessExecutables } from './executable';
 import type { ScannedFolder } from './contracts';
 import { describeError } from '../lib/safeLog';
+import { isSystemFolderAt } from '../../shared/scanRoots';
 
 // Escaneo de "mi carpeta de juegos": cada SUBCARPETA de primer nivel es un
 // juego candidato, y su nombre es el título con el que buscar en IGDB.
@@ -82,6 +83,9 @@ export const listGameFolders = async (roots: string[]): Promise<FolderListing> =
 
     for (const entry of entries) {
       if (!entry.isDirectory() || isIgnored(entry.name)) continue;
+      // En la raíz de un disco, Windows, Program Files, Users… no son juegos
+      // (ESC-H5, ver shared/scanRoots.ts).
+      if (isSystemFolderAt(root, entry.name)) continue;
 
       const path = join(root, entry.name);
       const key = path.toLowerCase();

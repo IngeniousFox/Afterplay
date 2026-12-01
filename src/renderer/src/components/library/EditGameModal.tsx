@@ -10,7 +10,7 @@ import {
   SquarePen,
   ToggleLeft,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import type { GameDetail } from '../../../../shared/types';
 import { useResetEndlessState, useUpdateGame } from '../../hooks/games';
@@ -40,11 +40,13 @@ import { Cell } from './detail/DetailsCard';
 import { NotesEditor } from './detail/NotesEditor';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import { ExecutablePathField } from './add-game/ExecutablePathField';
+import { FieldProblem } from './add-game/FieldProblem';
 import { hoursProblem } from './add-game/fieldChecks';
 import { FormSection } from './add-game/FormSection';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './add-game/styles';
+import { finishedProblem, titleProblem } from './edit-game/checks';
 import { EndlessSection } from './edit-game/EndlessSection';
 import {
   saveBaseGamePatch,
@@ -131,6 +133,21 @@ export const EditGameModal = ({
   const hoursInvalid =
     hoursProblem(hoursPlayed) !== null ||
     (!endless && newPlaythroughs.some((entry) => hoursProblem(entry.hoursPlayed) !== null));
+  // Sin título no se guarda (BIB-H2), ni con un «Finished / left» anterior al
+  // inicio o al último cambio de estado del playthrough (BIB-H3): las dos cosas
+  // se dicen junto a su campo.
+  const title = useWatch({ control, name: 'title' });
+  const titleError = titleProblem(title);
+  const titleErrorId = useId();
+  const [status, started, finished, selectedIterationId, iterationMode] = useWatch({
+    control,
+    name: ['status', 'started', 'finished', 'selectedIterationId', 'iterationMode'],
+  });
+  const datesInvalid =
+    !endless &&
+    iterationMode === 'existing' &&
+    finishedProblem(game, { status, started, finished, selectedIterationId }) !== null;
+  const blocked = hoursInvalid || titleError !== null || datesInvalid;
   // Si los playthroughs en los que escribiría el estado ya tienen uno en la
   // DB: el contenedor (lo que edita EndlessSection) y el seleccionado (lo que
   // edita IterationSection). Sin estado, el dropdown dice "Unplayed".
@@ -246,7 +263,7 @@ export const EditGameModal = ({
   };
 
   const handleSave = async (): Promise<void> => {
-    if (hoursInvalid) return;
+    if (blocked) return;
     const values = getValues();
     // Cuántos de los pendientes han entrado YA en la base — lo lee el catch.
     let created = 0;
@@ -344,7 +361,7 @@ export const EditGameModal = ({
           <PressButton
             burst="phosphor"
             onClick={handleSave}
-            disabled={isSaving || hoursInvalid}
+            disabled={isSaving || blocked}
             aria-busy={isSaving || undefined}
             className={primaryButtonClass}
           >
@@ -376,10 +393,15 @@ export const EditGameModal = ({
                     <input
                       {...field}
                       aria-label="Title"
-                      className={`${textInputClass} ${textInputFocusClass}`}
+                      aria-invalid={titleError !== null || undefined}
+                      aria-describedby={titleError !== null ? titleErrorId : undefined}
+                      className={`${textInputClass} ${textInputFocusClass} aria-invalid:border-destructive`}
                     />
                   )}
                 />
+                <div className="mt-2 empty:hidden">
+                  <FieldProblem id={titleErrorId} problem={titleError} />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-x-3 gap-y-3.5 rounded-sm border border-border bg-bone/[0.015] px-3.25 py-3">

@@ -313,10 +313,13 @@ export const answerScan = async (
             alreadyInLibrary: false,
             linkedOnThisPc: false,
             plannedGameId: null,
+            pending: false,
           },
         ],
         linkedGameIds: [],
+        linkedTitles: [],
         scannedAt: new Date().toISOString(),
+        unreadableRoots: [],
       };
       ipcMain.removeHandler('scan:getFolders');
       ipcMain.handle('scan:getFolders', () => ['C:\\Usability Games']);

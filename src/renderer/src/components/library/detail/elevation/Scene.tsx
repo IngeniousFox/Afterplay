@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../../shared/types';
@@ -138,13 +138,29 @@ const NeighbourLink = ({
   pxPerHour,
   floorPx,
   maxHeight,
+  ground,
+  onNameHeight,
 }: {
   neighbour: StreetNeighbour;
   pxPerHour: number;
   floorPx: number;
   maxHeight: number;
+  /** El suelo bajo la calle, donde va su nombre. */
+  ground: number;
+  /** Cuánto ocupa su nombre: un título largo pide más suelo (BIB-H19). */
+  onNameHeight: (side: StreetNeighbour['side'], height: number) => void;
 }): React.JSX.Element => {
   const src = useImageSrc(neighbour.coverUrl, 'covers');
+  const nameRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const name = nameRef.current;
+    if (!name) return;
+    const report = (): void => onNameHeight(neighbour.side, name.offsetHeight);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(name);
+    return () => observer.disconnect();
+  }, [neighbour.side, onNameHeight]);
   const prev = neighbour.side === 'prev';
   const hours = neighbour.played ? neighbour.hours : (neighbour.main ?? 0);
   const full = Math.max(neighbour.played ? 4 : 40, hours > 0 ? hours * pxPerHour : 120);
@@ -167,10 +183,10 @@ const NeighbourLink = ({
       )}
       style={{
         [prev ? 'left' : 'right']: PAD,
-        bottom: -GROUND,
+        bottom: -ground,
         // El enlace ocupa el hueco del vecino; su nombre, bajo la calle, se sale a lo ancho.
         width: SLOT,
-        height: height + GROUND,
+        height: height + ground,
       }}
     >
       <span
@@ -183,7 +199,7 @@ const NeighbourLink = ({
         style={
           {
             [prev ? 'left' : 'right']: (SLOT - NB_W) / 2,
-            bottom: GROUND,
+            bottom: ground,
             width: NB_W,
             height,
             '--floor': `${floorPx.toFixed(2)}px`,
@@ -209,11 +225,14 @@ const NeighbourLink = ({
         )}
       </span>
       <span
+        ref={nameRef}
         className={cn(
           'absolute bottom-0 flex flex-col gap-0.5 pb-1.5 text-micro leading-4',
           prev ? 'left-0 text-left' : 'right-0 text-right',
         )}
-        style={{ width: NAME_W, height: GROUND - 14 }}
+        // Sin alto fijo: el nombre entero, envuelto, y el suelo crece con él
+        // en vez de cortarlo (BIB-H19: un título de 150 letras salía cortado).
+        style={{ width: NAME_W, minHeight: GROUND - 14 }}
       >
         <b className="font-semibold text-bone [overflow-wrap:anywhere] group-hover/nb:text-phosphor-hi group-focus-visible/nb:text-phosphor-hi">
           {neighbour.finished
@@ -352,8 +371,24 @@ export const Scene = ({
   );
 
   const plotHeight = !elevation ? (plot?.hours ? y(plot.hours) : scale.height * UNKNOWN_PLOT) : 0;
+  // El suelo bajo la calle: lo de siempre, o lo que pida el nombre más largo de
+  // los dos vecinos (envuelto a lo ancho de su hueco, nunca cortado).
+  const [nameHeights, setNameHeights] = useState<Record<string, number>>({});
+  const onNameHeight = useMemo(
+    () =>
+      (side: string, height: number): void =>
+        setNameHeights((previous) =>
+          previous[side] === height ? previous : { ...previous, [side]: height },
+        ),
+    [],
+  );
+  const nameRoom = Math.max(
+    neighbours.prev ? (nameHeights.prev ?? 0) : 0,
+    neighbours.next ? (nameHeights.next ?? 0) : 0,
+  );
+  const ground = Math.max(GROUND, Math.ceil(nameRoom) + 14);
   // Un vecino más alto que esto se corta y se desvanece hacia arriba: sigue subiendo.
-  const maxNeighbour = Math.round(NEIGHBOUR_CAP * (SKY + scale.height + GROUND)) - GROUND;
+  const maxNeighbour = Math.round(NEIGHBOUR_CAP * (SKY + scale.height + ground)) - ground;
   const floorPx = scale.unit * scale.pxPerHour;
 
   return (
@@ -367,7 +402,7 @@ export const Scene = ({
           : `${title}: an empty plot, nothing built yet`
       }
       className="relative m-0 min-w-0 overflow-hidden rounded-md border border-line bg-[radial-gradient(130%_70%_at_12%_6%,#17214a_0,transparent_68%),linear-gradient(#0a0f1e,#0c1220_44%,#0d1016_80%)]"
-      style={{ height: SKY + scale.height + GROUND }}
+      style={{ height: SKY + scale.height + ground }}
     >
       <NightStars />
       <span
@@ -395,6 +430,8 @@ export const Scene = ({
             pxPerHour={scale.pxPerHour}
             floorPx={floorPx}
             maxHeight={maxNeighbour}
+            ground={ground}
+            onNameHeight={onNameHeight}
           />
         )}
         {neighbours.next && (
@@ -403,6 +440,8 @@ export const Scene = ({
             pxPerHour={scale.pxPerHour}
             floorPx={floorPx}
             maxHeight={maxNeighbour}
+            ground={ground}
+            onNameHeight={onNameHeight}
           />
         )}
 

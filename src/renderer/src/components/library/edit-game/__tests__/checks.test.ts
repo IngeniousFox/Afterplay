@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { GameDetail } from '../../../../../../shared/types';
+import { finishedInstant, finishedProblem, titleProblem } from '../checks';
+import type { PrecisionDateValue } from '../../add-game/precisionDate';
+
+// Lo que Edit game no deja guardar (BIB-H2, BIB-H3) y el instante con el que
+// se guarda un «Finished / left» del mismo día que el inicio.
+
+const day = (isoDate: string): PrecisionDateValue => ({ precision: 'day', isoDate });
+const month = (isoDate: string): PrecisionDateValue => ({ precision: 'month', isoDate });
+
+type EventLike = {
+  id: string;
+  iterationId: string;
+  type: string;
+  occurredAt: Date;
+  datePrecision: string;
+};
+
+const gameWith = (
+  events: EventLike[],
+  iteration: { startedAt?: Date | null; endEventId?: string | null } = {},
+): GameDetail =>
+  ({
+    stateHistory: events,
+    iterations: [
+      {
+        id: 'pt1',
+        startedAt: iteration.startedAt ?? null,
+        endEvent: iteration.endEventId ? { id: iteration.endEventId } : null,
+      },
+    ],
+  }) as unknown as GameDetail;
+
+// Playing desde el 1 de diciembre a las 19:03, con la hora del reloj.
+const STARTED_AT = new Date(2026, 11, 1, 19, 3);
+const playing = gameWith(
+  [
+    {
+      id: 'e1',
+      iterationId: 'pt1',
+      type: 'started',
+      occurredAt: STARTED_AT,
+      datePrecision: 'datetime',
+    },
+  ],
+  { startedAt: STARTED_AT },
+);
+
+describe('titleProblem', () => {
+  it('pide un título y acepta cualquiera que no sea solo espacios', () => {
+    assert.equal(titleProblem(''), 'Give the game a title.');
+    assert.equal(titleProblem('   '), 'Give the game a title.');
+    assert.equal(titleProblem('夜明けの塔'), null);
+  });
+});
+
+describe('finishedProblem (BIB-H3)', () => {
+  type Values = Parameters<typeof finishedProblem>[1];
+  const values = (finished: PrecisionDateValue | null, status = 'beaten' as const): Values => ({
+    status,
+    started: day('2026-12-01'),
+    finished,
+    selectedIterationId: 'pt1' as GameDetail['iterations'][number]['id'],
+  });
+
+  it('noviembre con un inicio el 1 de diciembre: no se guarda', () => {
+    assert.equal(
+      finishedProblem(playing, values(month('2026-11-01'))),
+      '“Finished / left” can’t be before “Started”.',
+    );
+  });
+
+  it('el mismo día o el mismo mes que el inicio sí vale', () => {
+    assert.equal(finishedProblem(playing, values(day('2026-12-01'))), null);
+    assert.equal(finishedProblem(playing, values(month('2026-12-01'))), null);
+  });
+
+  it('con el inicio medido por sesiones (fuera del formulario) también mira la fecha', () => {
+    const fromSessions = { ...values(day('2026-11-20')), started: null };
+    assert.equal(
+      finishedProblem(playing, fromSessions),
+      '“Finished / left” can’t be before “Started”.',
+    );
+  });
+
+  it('no puede caer antes del último cambio de estado', () => {
+    const resumed = gameWith([
+      {
+        id: 'e1',
+        iterationId: 'pt1',
+        type: 'started',
+        occurredAt: new Date(2026, 0, 5),
+        datePrecision: 'day',
+      },
+      {
+        id: 'e2',
+        iterationId: 'pt1',
+        type: 'on_hold',
+        occurredAt: new Date(2026, 1, 10),
+        datePrecision: 'day',
+      },
+      {
+        id: 'e3',
+        iterationId: 'pt1',
+        type: 'started',
+        occurredAt: new Date(2026, 2, 3),
+        datePrecision: 'day',
+      },
+    ]);
+    const problem = finishedProblem(resumed, {
+      status: 'beaten',
+      started: day('2026-01-05'),
+      finished: day('2026-02-20'),
+      selectedIterationId: 'pt1' as GameDetail['iterations'][number]['id'],
+    });
+    assert.equal(
+      problem,
+      '“Finished / left” can’t be before the playthrough’s last status change.',
+    );
+  });
+
+  it('con un estado que no deja fecha de salida no hay nada que comprobar', () => {
+    assert.equal(finishedProblem(playing, values(month('2026-11-01'), 'playing' as never)), null);
+  });
+});
+
+describe('finishedInstant (BIB-H3)', () => {
+  it('el día del inicio cae justo en su instante, no a las 00:00 de antes', () => {
+    const at = finishedInstant(playing, 'pt1' as never, day('2026-12-01'));
+    assert.equal(at.getTime(), STARTED_AT.getTime());
+  });
+
+  it('un día posterior se guarda tal cual', () => {
+    const at = finishedInstant(playing, 'pt1' as never, day('2026-12-05'));
+    assert.equal(at.getTime(), new Date(2026, 11, 5).getTime());
+  });
+
+  it('el fin que se corrige no se compara consigo mismo', () => {
+    const beaten = gameWith(
+      [
+        {
+          id: 'e1',
+          iterationId: 'pt1',
+          type: 'started',
+          occurredAt: new Date(2026, 0, 5, 20),
+          datePrecision: 'datetime',
+        },
+        {
+          id: 'e2',
+          iterationId: 'pt1',
+          type: 'completed',
+          occurredAt: new Date(2026, 5, 1),
+          datePrecision: 'day',
+        },
+      ],
+      { endEventId: 'e2' },
+    );
+    // Moverlo al día del inicio: justo detrás del started, nunca antes.
+    const at = finishedInstant(beaten, 'pt1' as never, day('2026-01-05'));
+    assert.equal(at.getTime(), new Date(2026, 0, 5, 20).getTime());
+  });
+});

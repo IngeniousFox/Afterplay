@@ -248,6 +248,22 @@ describe('ficha: el edificio', () => {
     assert.match(e.caption, /One floor is 25 hours of play/);
     assert.match(e.caption, /the hatched base is 386h written down by hand/);
   });
+
+  // BIB-H11: 7 h + 9,5 h a mano decían «17h» en la leyenda y «16h 30m» en la placa.
+  it('la leyenda dice las horas a mano con la misma duración que la placa', () => {
+    const e = buildElevation(
+      input({
+        endless: true,
+        state: 'resting',
+        hltb: { main: null, extras: null, full: null },
+        playthroughs: [
+          playthrough({ id: 'a', handHours: 7, state: 'resting' }),
+          playthrough({ id: 'b', handHours: 9.5, state: 'resting' }),
+        ],
+      }),
+    );
+    assert.match(e.caption, /the hatched base is 16h 30m written down by hand/);
+  });
 });
 
 describe('ficha: las duraciones bajo el edificio', () => {

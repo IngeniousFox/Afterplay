@@ -12,6 +12,7 @@ import type { IterationId } from '../../../../../../shared/entityIds';
 import { useGames } from '../../../../hooks/games';
 import { useTimeFormat } from '../../../../hooks/settings';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
+import { useNow } from '../../../../hooks/useNow';
 import { lastIteration } from '../../../../lib/iterations';
 import { textLinkClass } from '../../../shell/controls';
 import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
@@ -72,6 +73,9 @@ import { dur, hrs, longDay, plural } from './words';
 // Una sesión se enciende a la vez en el edificio, en la tabla y en el
 // calendario (un solo estado, aquí). Debajo, a todo el ancho, lo que es el
 // juego y lo que dice la gente.
+
+/** Cada cuánto avanza la ficha con una sesión en marcha. */
+const LIVE_TICK_MS = 30_000;
 
 /** Notas de sesión que se ven en «Your notes» antes de mandar a la pestaña Notes. */
 const SESSION_NOTES_SHOWN = 4;
@@ -149,8 +153,11 @@ export const GameOverview = ({
   emptyActions: React.ReactNode;
 }): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
-  // El instante en que se abrió la ficha (se remonta por juego): las fechas relativas.
-  const [now] = useState(() => Date.now());
+  // El instante en que se abrió la ficha (se remonta por juego): las fechas
+  // relativas. Con una sesión en marcha avanza cada 30 s, y con él crecen el
+  // edificio, su placa, el titular y «Reached» (BIB-H14: se quedaban en la hora
+  // de abrir la ficha mientras el cronómetro corría).
+  const now = useNow(liveSince !== null, LIVE_TICK_MS);
   // La sesión encendida en las tres vistas (edificio, tabla y calendario).
   const [hot, setHot] = useState<string | null>(null);
 
@@ -186,6 +193,14 @@ export const GameOverview = ({
   const chosen = lengths.find((length) => length.key === chosenKey) ?? null;
 
   const playthroughs = useMemo(() => playthroughsOf(game, now), [game, now]);
+  // Lo que lleva la sentada en marcha: 	otalHours solo suma sesiones cerradas.
+  const liveHoursOf = (playthroughId?: string): number =>
+    playthroughs
+      .filter((playthrough) => playthroughId === undefined || playthrough.id === playthroughId)
+      .flatMap((playthrough) => playthrough.sessions)
+      .filter((session) => session.live)
+      .reduce((sum, session) => sum + session.seconds / 3600, 0);
+  const totalHours = game.totalHours + liveHoursOf();
   const input = useMemo((): ElevationInput | null => {
     if (state === 'unplayed') return null;
     return {
@@ -200,15 +215,16 @@ export const GameOverview = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, now, game, pace.ratio, achievements, playthroughs, chosen?.hours]);
-  const drawn = input !== null && (game.totalHours > 0 || liveSince !== null);
+  const drawn = input !== null && (totalHours > 0 || liveSince !== null);
   const elevation = useMemo(() => (drawn && input ? buildElevation(input) : null), [drawn, input]);
 
   // Con varios playthroughs, el titular habla del de ahora (el edificio enseña todos).
   const again = !game.endless && game.iterations.length > 1;
+  const newest = game.iterations.at(-1);
   const [big, second] = headline({
     state: drawn ? state : 'unplayed',
     endless: game.endless,
-    hours: again ? (game.iterations.at(-1)?.hours ?? game.totalHours) : game.totalHours,
+    hours: again && newest ? newest.hours + liveHoursOf(newest.id) : totalHours,
     again,
     finishedHours: finishedHoursOf(game),
     main: chosen?.hours ?? null,
@@ -229,7 +245,7 @@ export const GameOverview = ({
   const rarest = rarestOf(achievements);
   const figures: FigureItem[] = gameFigures({
     now,
-    hours: game.totalHours,
+    hours: totalHours,
     sessions: sessions.length,
     days: spells.reduce((sum, spell) => sum + spell.days, 0),
     spells: spells.length,

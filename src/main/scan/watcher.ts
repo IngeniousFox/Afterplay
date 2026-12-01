@@ -41,9 +41,21 @@ const DEBOUNCE_MS = 20_000;
 // Cada cuánto corre la red de seguridad.
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 
-// Tope de carpetas que se cruzan con IGDB de una tacada. Señalar por error
-// la raíz de un disco no puede convertirse en mil búsquedas.
-const MAX_FOLDERS = 300;
+// Tope de carpetas que se siguen bajo las raíces: el mismo que el de la caché
+// (MAX_ENTRIES en cache.ts), para que nada de lo que se mira se tire de ella.
+//
+// Antes eran 300 «para que la raíz de un disco no se convirtiera en mil
+// búsquedas», y la carpeta 301 no se describía nunca sin que la pantalla lo
+// dijera (ESC-H2). Ese peligro ya lo frenan otras tres cosas: en segundo plano
+// se trocea a MAX_NEW_PER_CYCLE por ciclo, el matcher respeta el límite de
+// IGDB, y en la raíz de un disco se saltan las carpetas del sistema
+// (shared/scanRoots.ts). Lo que aún no se ha mirado sale en la pantalla como
+// pendiente (ipc/scan.ts), nunca desaparece.
+export const MAX_FOLDERS = 2000;
+
+// Lo que el botón «Rescan» mira mientras se le espera. Lo que pase de aquí
+// sigue en segundo plano, por tandas, y sale como pendiente hasta entonces.
+const MAX_FORCED_PER_RUN = 300;
 
 // Carpetas nuevas que se describen y buscan en un mismo ciclo. Lo que pase
 // de aquí se queda para el ciclo siguiente: instalar un juego son una o dos
@@ -61,6 +73,19 @@ export const setScanWatcher = (watcher: ScanWatcher | null): void => {
 };
 
 export const getScanWatcher = (): ScanWatcher | null => instance;
+
+// El último listado de las raíces (un readdir por raíz, sin mirar dentro): qué
+// carpetas hay, qué raíces no se pudieron leer y cuándo. Lo lee la pantalla de
+// escaneo sin volver a tocar el disco.
+export type RootsListing = {
+  roots: string[];
+  folders: FolderRef[];
+  unreadableRoots: string[];
+  at: string;
+};
+
+const sameRoots = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((root, index) => pathKey(root) === pathKey(b[index] ?? ''));
 
 export class ScanWatcher {
   private readonly watchers = new Map<string, FSWatcher>();
@@ -80,6 +105,7 @@ export class ScanWatcher {
   // troceado AVANCE: ver el comentario del batch en runCycle(). Se vacía al
   // terminar la ronda para que el siguiente barrido empiece de cero.
   private readonly roundSeen = new Set<string>();
+  private listing: RootsListing | null = null;
 
   constructor(onChange: () => void) {
     this.onChange = onChange;
@@ -121,6 +147,11 @@ export class ScanWatcher {
   // de arriba a propósito.
   force(): Promise<void> {
     return this.enqueue(() => this.reconcile(true));
+  }
+
+  /** El último listado de ESTAS raíces, o null si aún no se han listado. */
+  lastListing(roots: readonly string[]): RootsListing | null {
+    return this.listing && sameRoots(this.listing.roots, roots) ? this.listing : null;
   }
 
   private bindRoots(): void {
@@ -225,6 +256,12 @@ export class ScanWatcher {
 
     const { folders: listed, unreadableRoots } = await listGameFolders(roots);
     const refs = listed.sort(byFolderName).slice(0, MAX_FOLDERS);
+    this.listing = {
+      roots: [...roots],
+      folders: refs,
+      unreadableRoots,
+      at: new Date().toISOString(),
+    };
     if (listed.length > refs.length) {
       console.warn(
         `[scan] ${listed.length} carpetas encontradas; se procesan las ${MAX_FOLDERS} primeras`,
@@ -265,10 +302,11 @@ export class ScanWatcher {
         });
 
     // El tope por ciclo NO se aplica al botón: quien lo pulsa está esperando
-    // a que termine, y devolverle un tercio de su biblioteca diciendo
-    // "listo" sería mentirle. En segundo plano sí se trocea, porque ahí
-    // nadie espera y lo que importa es no dar un tirón de disco y de cuota
-    // de IGDB la primera vez que se señala una carpeta llena.
+    // a que termine. Se lleva hasta MAX_FORCED_PER_RUN, y si hay más, el resto
+    // sigue en segundo plano y la pantalla lo enseña como pendiente (nunca
+    // «listo» con carpetas sin mirar, ESC-H2). En segundo plano sí se trocea,
+    // porque ahí nadie espera y lo que importa es no dar un tirón de disco y
+    // de cuota de IGDB la primera vez que se señala una carpeta llena.
     //
     // El troceado avanza por RONDA, no por "sigue necesitada". `pending`
     // conserva las carpetas que aún piden trabajo, y una carpeta sin .exe lo
@@ -279,14 +317,16 @@ export class ScanWatcher {
     // ni se cruzaban con IGDB una sola vez. `roundSeen` marca lo ya mirado en
     // esta cadena de ciclos para que cada tanda coja las SIGUIENTES.
     const fresh = pending.filter((ref) => !this.roundSeen.has(pathKey(ref.path)));
-    const batch = force ? pending : fresh.slice(0, MAX_NEW_PER_CYCLE);
-    round.leftover = force ? 0 : fresh.length - batch.length;
-    // El botón no se trocea por rondas —se lleva `pending` entero—, así que
-    // no hay nada que marcar: hacerlo llenaba el set con hasta 300 claves que
-    // el cierre de ronda borra al salir.
-    if (!force) {
-      for (const ref of batch) this.roundSeen.add(pathKey(ref.path));
-    }
+    // El botón se lleva hasta MAX_FORCED_PER_RUN de una vez; el resto sigue
+    // en segundo plano con la cadena de ciclos, como una biblioteca recién
+    // señalada (las que quedan salen como pendientes en la pantalla).
+    const batch = force ? pending.slice(0, MAX_FORCED_PER_RUN) : fresh.slice(0, MAX_NEW_PER_CYCLE);
+    round.leftover = force ? pending.length - batch.length : fresh.length - batch.length;
+    // Lo mirado se marca también con el botón: si dejó carpetas para el
+    // segundo plano, la cadena de ciclos sigue por las SIGUIENTES y no vuelve
+    // a recorrer las que el botón acaba de mirar. Sin resto, el cierre de
+    // ronda vacía el set al salir.
+    for (const ref of batch) this.roundSeen.add(pathKey(ref.path));
     if (round.leftover > 0) {
       console.log(`[scan] ${fresh.length} carpetas por revisar; ${batch.length} en este ciclo`);
     }

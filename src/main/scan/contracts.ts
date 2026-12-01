@@ -44,6 +44,10 @@ export type ScanCandidate = ScannedFolder & {
   // que querías pasar a la biblioteca — y el escaneo acaba de encontrarle la
   // carpeta y el .exe, que es lo que hay que rellenar para hacerlo.
   plannedGameId: GameId | null;
+  // Está en disco pero todavía no se ha mirado por dentro ni buscado en el
+  // catálogo (ESC-H2): sin tamaño, sin .exe y sin matches TODAVÍA, no porque no
+  // los tenga. El vigilante llega a ella en segundo plano.
+  pending: boolean;
 };
 
 // Lo que ve la pantalla de escaneo. Ya no es solo la lista: como el
@@ -54,7 +58,14 @@ export type ScanReport = {
   // Los juegos a los que ESTE escaneo acaba de crear la instalación de este PC
   // (§11.2). La interfaz refresca la biblioteca cuando no viene vacío.
   linkedGameIds: GameId[];
+  // Sus títulos, para decir QUÉ se ha vinculado (ESC-H3): antes la fila nueva
+  // de game_installs se escribía sin que la pantalla lo contara.
+  linkedTitles: string[];
   // ISO del escaneo más reciente de estas carpetas, o null si no hay nada
   // guardado todavía (primer arranque, o no se ha señalado ninguna carpeta).
   scannedAt: string | null;
+  // Las raíces que no se pudieron leer en el último listado (un disco
+  // desenchufado, una carpeta borrada): lo que se sabía de ellas se conserva,
+  // pero hay que decir que no se han mirado (ESC-H6).
+  unreadableRoots: string[];
 };

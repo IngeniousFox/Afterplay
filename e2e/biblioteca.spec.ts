@@ -207,6 +207,81 @@ test.describe('biblioteca', () => {
     await expect(page.getByText('of 8 games', { exact: true })).toBeVisible();
   });
 
+  // BIB-H1: con «夜明け» o «!!!» la rejilla seguía enseñando los ocho juegos.
+  test('el buscador encuentra un título no latino y no enseña nada para solo signos', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    const gameId = await idOf(page, 'Terraria');
+    await page.evaluate(
+      (id) => globalThis.api.games.update(id, { title: '夜明けの塔' }).then(() => undefined),
+      gameId,
+    );
+    await goTo(page, '/games');
+    const grid = page.getByTestId('library-grid');
+    const search = page.getByPlaceholder('Filter by title…');
+
+    await search.fill('夜明け');
+    await expect(grid.getByText('夜明けの塔', { exact: true })).toBeVisible();
+    await expect(grid.getByText('Alan Wake', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('of 8 games', { exact: true })).toBeVisible();
+
+    await search.fill('!!!');
+    await expect(page.getByText('No games match “!!!”.', { exact: true })).toBeVisible();
+    await expect(grid.getByText('Alan Wake', { exact: true })).toHaveCount(0);
+  });
+
+  // BIB-H16: un enlace de las notas se llevaba la única ventana de la app a la web.
+  test('un enlace de las notas se abre en el navegador del sistema y la app se queda', async ({
+    afterplay,
+  }) => {
+    const { app, window: page } = afterplay;
+    // shell.openExternal, doblado: se apunta lo que se abriría, sin abrir nada.
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      (globalThis as { __opened?: string[] }).__opened = opened;
+      shell.openExternal = async (url: string): Promise<void> => {
+        opened.push(url);
+      };
+    });
+    const opened = (): Promise<string[]> =>
+      app.evaluate(() => [...((globalThis as { __opened?: string[] }).__opened ?? [])]);
+
+    const gameId = await idOf(page, 'Alan Wake');
+    await page.evaluate(
+      (id) =>
+        globalThis.api.games
+          .update(id, { notes: 'See [the wiki](https://example.com/wiki) for the map.' })
+          .then(() => undefined),
+      gameId,
+    );
+    await goTo(page, `/games/${gameId}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Alan Wake' })).toBeVisible();
+    const appUrl = page.url();
+
+    await page.getByRole('link', { name: 'the wiki' }).click();
+    await expect.poll(opened).toEqual(['https://example.com/wiki']);
+    expect(page.url()).toBe(appUrl);
+    await expect(page.getByRole('heading', { level: 1, name: 'Alan Wake' })).toBeVisible();
+
+    // La red de debajo: una navegación de la propia ventana (sin target) tampoco
+    // sale de la app, y un esquema que no es web no se abre en ningún sitio.
+    await page.evaluate(() => {
+      globalThis.location.href = 'https://example.com/elsewhere';
+    });
+    await expect
+      .poll(opened)
+      .toEqual(['https://example.com/wiki', 'https://example.com/elsewhere']);
+    await page.evaluate(() => {
+      globalThis.location.href = 'file:///C:/Windows/System32/calc.exe';
+    });
+    await page.waitForTimeout(300);
+    expect(await opened()).toHaveLength(2);
+    // (Sin esperar a la cabecera: Playwright da por pendiente la navegación
+    // que la ventana canceló, aunque la página sigue intacta.)
+    expect(page.url()).toBe(appUrl);
+  });
+
   test('filtrar por estado reduce la rejilla a los juegos que corresponden', async ({
     afterplay,
   }) => {

@@ -15,10 +15,14 @@ import type { IterationId } from '../../../../../shared/entityIds';
 import { useUpdateIteration } from '../../../hooks/iterations';
 import { AMBER, BLUE, GREEN, RED } from '../../../lib/colors';
 import { humanizeSpanByPrecision, UNKNOWN_SPAN_LABEL } from '../../../lib/dateMath';
+import { getGameStatusMeta } from '../../../lib/gameStatus';
+import { activeOrLastIteration } from '../../../lib/iterations';
+import { StatusIcon } from '../../StatusIcon';
 import { focusRing } from '../../shell/controls';
 import { dateByPrecision, fullDate, hrs } from './elevation/words';
 import { InfoChip } from './InfoChip';
 import { StatusControl } from './StatusControl';
+import { isStatusTarget } from './statusScope';
 
 // «THIS PLAYTHROUGH», EN EL PANEL DEL OVERVIEW: cuál (las píldoras, si hay
 // varios), su estado con el mismo control que la cabecera, empezado y
@@ -26,8 +30,9 @@ import { StatusControl } from './StatusControl';
 // (plataforma, formato, de dónde salió). Las horas y el gasto no se repiten
 // aquí: son las cifras del centro.
 
-// «17h 53m», como el resto de la ficha; un playthrough sin horas dice «0h».
-const hoursText = (hours: number): string => (hours <= 0 ? '0h' : hrs(hours));
+// «17h 53m», como el resto de la ficha; un playthrough sin horas dice «0m»,
+// la misma duración de la casa (BIB-H20: nada de «0h» en un sitio y «0m» en otro).
+const hoursText = (hours: number): string => hrs(Math.max(0, hours));
 
 /** Píldoras por página. */
 const PER_PAGE = 4;
@@ -95,6 +100,32 @@ const finishedWords = (iteration: IterationDetail, now: number): string | null =
     precision,
   );
   return span === UNKNOWN_SPAN_LABEL || span.startsWith('Same') ? said : `${said}, after ${span}`;
+};
+
+/** El estado de un playthrough que no es el actual: dicho, sin control. */
+const PastStatus = ({
+  iteration,
+  currentNumber,
+}: {
+  iteration: IterationDetail;
+  currentNumber: number;
+}): React.JSX.Element => {
+  const status = getGameStatusMeta(iteration.currentState);
+  return (
+    <div data-status-static className="flex flex-col gap-1 pt-1">
+      <span
+        className="inline-flex items-center gap-2 font-semibold"
+        style={{ color: status.color }}
+      >
+        <StatusIcon meta={status} size={14} />
+        {status.label}
+      </span>
+      <span className="text-small text-dust">
+        A status change goes to the current playthrough, #{currentNumber}. To correct this one, use
+        Edit.
+      </span>
+    </div>
+  );
 };
 
 const Stars = ({
@@ -222,7 +253,21 @@ export const PlaythroughPanel = ({
         </Row>
       )}
       <Row label="Status">
-        <StatusControl game={game} size="panel" />
+        {isStatusTarget(game.iterations, iteration) ? (
+          <StatusControl game={game} size="panel" />
+        ) : (
+          // Otro playthrough elegido en «Which» (BIB-H6): su estado, dicho, y a
+          // dónde va un cambio. Antes el control enseñaba el estado del juego
+          // junto a las fechas de este y escribía en el actual sin decirlo.
+          <PastStatus
+            iteration={iteration}
+            currentNumber={
+              game.iterations.findIndex(
+                (it) => it.id === activeOrLastIteration(game.iterations)?.id,
+              ) + 1
+            }
+          />
+        )}
       </Row>
       {started && <Row label="Started">{started}</Row>}
       {finished && <Row label="Finished">{finished}</Row>}

@@ -6,6 +6,8 @@ import {
   ENDLESS,
   FINISHED,
   giveOverviewArt,
+  LONG_TITLE,
+  NEW_RUN,
   NO_LENGTHS,
   overviewExtras,
   overviewLibrary,
@@ -663,7 +665,123 @@ test('a Plan game: its figures in the centre, its place and notes in the panel, 
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
 });
 
+// BIB-H7: con el playthrough de ahora vacío desaparecían la tabla y la línea
+// del primero, y «Sessions: 3» quedaba junto a «No hours in it yet.».
+test('a new playthrough without sessions still says so, with a line for the first', async () => {
+  const page = await open(NEW_RUN);
+  const recent = page.locator('[data-recent-sessions]');
+  await expect(recent).toBeVisible();
+  await expect(recent.locator('[data-recent-empty]')).toHaveText(
+    'No sessions in this playthrough yet.',
+  );
+  await expect(recent.locator('[data-recent-session]')).toHaveCount(0);
+  await expect(page.locator('[data-earlier-playthroughs]')).toContainText(
+    'Your first time: 3 sessions, 8h 18m.',
+  );
+  // Las píldoras del panel dicen sus horas con la duración de la casa (BIB-H20).
+  await expect(
+    page.locator('#status-form').getByRole('button', { name: /^#2\s+0m$/ }),
+  ).toBeVisible();
+});
+
+// BIB-H19: con un título de 150 letras, el enlace de volver desbordaba su banda
+// y el nombre del vecino salía cortado bajo la calle. A 1000 × 700, el mínimo.
+test('a very long title wraps in the back link and under the street, never cut', async () => {
+  const { app } = launched;
+  const before = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const size = window.getSize();
+    window.setSize(1000, 700);
+    return size;
+  });
+  try {
+    const page = await open(LONG_TITLE);
+    // Al vecino de antes: su página vuelve al título largo y lo tiene al lado.
+    const prev = page.locator('[data-street-neighbour="prev"]');
+    const prevTitle = (await prev.getAttribute('data-neighbour-title')) as string;
+    await prev.click();
+    await expect(page.getByRole('heading', { level: 1, name: prevTitle })).toBeVisible();
+
+    const back = page.locator('[data-detail-back]');
+    await expect(back).toHaveAttribute('aria-label', `Back to ${LONG_TITLE}`);
+    const fits = async (inner: string, outer: string): Promise<boolean> =>
+      page.evaluate(
+        ([innerSelector, outerSelector]) => {
+          const a = document.querySelector(innerSelector)?.getBoundingClientRect();
+          const b = document.querySelector(outerSelector)?.getBoundingClientRect();
+          return Boolean(a && b && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5);
+        },
+        [inner, outer],
+      );
+    await expect.poll(() => fits('[data-detail-back]', '[data-detail-header="line"]')).toBe(true);
+    // El texto entero, sin recortar.
+    expect(await back.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+
+    // Y el nombre del vecino largo, entero dentro del dibujo de la calle.
+    const neighbour = page.locator('[data-street-neighbour="next"]');
+    await expect(neighbour).toHaveAttribute('data-neighbour-title', LONG_TITLE);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const name = document
+            .querySelector('[data-street-neighbour="next"] > span:last-child')
+            ?.getBoundingClientRect();
+          const scene = document.querySelector('[data-overview-scene]')?.getBoundingClientRect();
+          // El borde de 1 px del recuadro: el suelo se mide desde dentro de él.
+          return Boolean(name && scene && name.bottom <= scene.bottom + 1.5);
+        }),
+      )
+      .toBe(true);
+  } finally {
+    await app.evaluate(({ BrowserWindow }, [width, height]) => {
+      BrowserWindow.getAllWindows()[0].setSize(width, height);
+    }, before);
+  }
+});
+
+// BIB-H6: con el #1 elegido en «Which», el panel enseñaba el estado del juego
+// junto a las fechas del #1, y el cambio se escribía en el #2 sin decirlo.
+test('with an earlier playthrough picked, the panel says its status and where changes go', async () => {
+  const page = await open(NEW_RUN);
+  const block = page.locator('#status-form');
+  await expect(block.locator('[data-status-control="panel"]')).toContainText('Playing');
+  await block.getByRole('button', { name: /^#1\s+/ }).click();
+  await expect(block.locator('[data-status-control="panel"]')).toHaveCount(0);
+  const past = block.locator('[data-status-static]');
+  await expect(past).toContainText('Beaten');
+  await expect(past).toContainText(
+    'A status change goes to the current playthrough, #2. To correct this one, use Edit.',
+  );
+  await block.getByRole('button', { name: /^#2\s+/ }).click();
+  await expect(block.locator('[data-status-control="panel"]')).toContainText('Playing');
+});
+
 // ── Los que cambian datos, al final ──
+
+// BIB-H17 y BIB-H18: «Add spend» sin importe no decía nada, y 0.001 se guardaba.
+test('Add spend says what is missing and refuses amounts under a cent', async () => {
+  const page = await open(NO_LENGTHS);
+  await page.getByRole('button', { name: 'Add spend' }).first().click();
+  const popover = page.locator('[data-slot="popover-content"]');
+  const submit = popover.getByRole('button', { name: 'Add spend', exact: true });
+  await submit.click();
+  await expect(popover.getByRole('alert')).toHaveText('Enter the amount, like 19.99.');
+  const amount = popover.getByRole('spinbutton', { name: 'Amount (€)' });
+  await amount.fill('0.001');
+  await expect(popover.getByRole('alert')).toHaveText('Use at most two decimals, like 19.99.');
+  await expect(amount).toHaveAttribute('aria-invalid', 'true');
+  await submit.click();
+  await expect(popover).toBeVisible();
+  await amount.fill('12.5');
+  await expect(popover.getByRole('alert')).toHaveCount(0);
+  await submit.click();
+  await expect(popover).toHaveCount(0);
+  const spend = await page.evaluate(
+    (id) => globalThis.api.games.getById(id as never).then((game) => game?.spendHistory ?? []),
+    launched.sandbox.gameIds.get(NO_LENGTHS) as string,
+  );
+  expect(spend.map((entry) => entry.amount)).toEqual([12.5]);
+});
 
 test('status changes with a note from the panel, and the stars rate the playthrough', async () => {
   const page = await open(REPLAYED);
