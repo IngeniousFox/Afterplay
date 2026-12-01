@@ -16,14 +16,14 @@ Reglas de este fichero:
 | G1 | 0 | 0 | 0 |
 | G2 | 0 | 0 | 0 |
 | G3 | 0 | 0 | 0 |
-| G4 | 0 | 0 | 0 |
+| G4 | 1 | 0 | 0 |
 | Ideas | 0 | — | 0 |
 
 ## Índice
 
 | Hallazgo | Tipo | G | Zona | Título | Estado |
 | --- | --- | --- | --- | --- | --- |
-| — | | | | Todavía no hay ninguno: la prueba no ha empezado. | |
+| H-001 | Fallo | G4 | Actualizador | Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger | Abierto |
 
 ## Sospechas de lectura
 
@@ -36,4 +36,17 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 
 ## Fichas
 
-> Aquí, por orden de número, las fichas con el formato del plan §7.6.
+### H-001 · Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger
+
+- Tipo y gravedad: Fallo · G4
+- Caso: visto de paso en el primer arranque del montaje (lo cubrirá INS-43)
+- Compilación: 2.0.0-playtest.1 (commit 6ba59bf) · Punto de control: 20-app-instalada · Persona: P0, sin claves
+- Pasos:
+  1. Arrancar la app instalada con red y sin ninguna versión publicada que le corresponda.
+- Esperado: el fallo de la comprobación se anota una vez (`[updater] fallo comprobando actualizaciones`) y nada más.
+- Ocurre: además de esa línea, la consola saca `UnhandledPromiseRejectionWarning: Error: No published versions on GitHub`. La app sigue funcionando.
+- Evidencia: `montajeprimer-arranque-app.log`
+- Se repite: una vez visto; debería repetirse en cada arranque con esta compilación
+- Sospecha de causa: `src/main/updater.ts` llama a `autoUpdater.checkForUpdates()` con `void` y solo escucha el evento `error`; la promesa que devuelve también se rechaza y nadie la recoge. Con una versión pública normal el caso equivalente sería un arranque sin red.
+- Estado: abierto
+

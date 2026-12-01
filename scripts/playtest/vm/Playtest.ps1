@@ -144,3 +144,33 @@ function Invoke-PlaytestHelper {
   if ($null -ne $Body) { $params.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 6 -Compress)); $params.ContentType = 'application/json' }
   Invoke-RestMethod @params
 }
+
+function Send-PlaytestFile {
+  # Lleva un fichero del anfitrión a la máquina. -Bom antepone la marca UTF-8
+  # (Windows PowerShell la necesita para leer bien un guion con acentos).
+  param([Parameter(Mandatory)][string]$Local, [Parameter(Mandatory)][string]$Remote, [switch]$Bom)
+  $token = (Get-Content (Join-Path $script:PlaytestRoot 'testigo.txt') -Raw).Trim()
+  $bytes = [IO.File]::ReadAllBytes($Local)
+  if ($Bom -and -not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) { $bytes = [byte[]](@(0xEF, 0xBB, 0xBF) + $bytes) }
+  $uri = "http://$(Get-PlaytestIp):8765/fichero?path=$([uri]::EscapeDataString($Remote))"
+  Invoke-RestMethod -Uri $uri -Method Put -Headers @{ 'x-playtest-token' = $token } -Body $bytes -ContentType 'application/octet-stream' -TimeoutSec 600 -UseBasicParsing
+}
+
+function Get-PlaytestFile {
+  # Trae un fichero de la máquina al anfitrión.
+  param([Parameter(Mandatory)][string]$Remote, [Parameter(Mandatory)][string]$Local)
+  $token = (Get-Content (Join-Path $script:PlaytestRoot 'testigo.txt') -Raw).Trim()
+  $uri = "http://$(Get-PlaytestIp):8765/fichero?path=$([uri]::EscapeDataString($Remote))"
+  New-Item -ItemType Directory -Force -Path (Split-Path $Local) | Out-Null
+  Invoke-WebRequest -Uri $uri -Headers @{ 'x-playtest-token' = $token } -OutFile $Local -TimeoutSec 600 -UseBasicParsing
+  Get-Item $Local
+}
+
+function Invoke-PlaytestScript {
+  # Sube un guion de PowerShell y lo ejecuta dentro (sin elevar, o con -Elevated).
+  param([Parameter(Mandatory)][string]$Local, [switch]$Elevated, [int]$TimeoutSec = 300)
+  $remote = 'C:\Playtest\guiones\' + (Split-Path $Local -Leaf)
+  Send-PlaytestFile -Local $Local -Remote $remote -Bom | Out-Null
+  if ($Elevated) { Invoke-PlaytestHelper -Path '/elevado' -Method POST -Body @{ script = "& '$remote'"; timeoutMs = $TimeoutSec * 1000 } -TimeoutSec ($TimeoutSec + 10) }
+  else { Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'powershell'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $remote); timeoutMs = $TimeoutSec * 1000 } -TimeoutSec ($TimeoutSec + 10) }
+}

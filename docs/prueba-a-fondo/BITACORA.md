@@ -8,17 +8,17 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 | | |
 | --- | --- |
-| Ronda | **R0 · Montaje**: máquina creada, Windows instalado, ayudante y canal C funcionando |
-| Siguiente paso | Plan §5.3: carpetas de juegos del banco dentro de la máquina y el conductor; punto `10-banco`. Después INS-01 (instalar la compilación en silencio) y `20-app-instalada`. Medir la tolerancia del seguimiento (§5.1). |
-| Bloquea el montaje | Nada. La visita del dueño para las claves (§4.9) toca tras `20-app-instalada`. |
-| Máquina virtual | `afterplay-playtest`, en marcha. Windows 11 Pro 26H2 en español, equipo `AP-PLAYTEST`, cuenta `jugador` |
-| Puntos de control | `00-windows-limpio` (2026-12-01 09:07) |
-| Compilación instalada | Ninguna |
+| Ronda | **R0 · Montaje**, casi acabada: banco dentro, app instalada, primer arranque visto |
+| Siguiente paso | **Visita del dueño** (plan §4.9): teclear las claves dentro de la máquina; después, punto `30-con-claves`. Mientras: el conductor (§5.7), medir la tolerancia (§5.1), la ruta larga del banco, y ejecutar en serio los casos de §10 sobre `20-app-instalada`. |
+| Bloquea el montaje | Nada. Para R1 en adelante hacen falta las claves. |
+| Máquina virtual | `afterplay-playtest`, en marcha, devuelta a `20-app-instalada` |
+| Puntos de control | `00-windows-limpio`, `10-banco`, `20-app-instalada` (2026-12-01) |
+| Compilación instalada | `2.0.0-playtest.1`, instalada en silencio, **sin abrir** en el punto vigente |
 | Claves en la máquina | No |
 | Reloj de la máquina | — |
 | Persona cargada | — |
 | Gasto de API de Claude | 6,39 $ de 100 $ (todo anterior a esta prueba) |
-| Hallazgos abiertos | 0 |
+| Hallazgos abiertos | 1 (H-001, G4) |
 | Casos ejecutados | 0 de 2487 |
 
 ## Qué está montado
@@ -35,14 +35,14 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Ayudante | §5.5 | **Funciona dentro de la máquina** (2026-12-01) | `scripts/playtest/helper/ayudante.mjs`. Catorce comprobaciones pasadas en el anfitrión (solo `127.0.0.1`) y, dentro, `/hola`, `/ejecuta`, `/lanza` y `/elevado`. Corre con integridad media (sin elevar). Se le habla con `Invoke-PlaytestHelper`. |
 | Tarea elevada | §4.5 | **Funciona** (2026-12-01) | Integridad alta comprobada. Con ella se formateó `G:`. |
 | Conductor | §5.7 | Sin hacer | |
-| Carpetas de juegos del banco | §5.3, §6.3 | Sin hacer | 23 patrones. |
-| Emulador falso | §5.4 | Sin hacer | |
+| Carpetas de juegos del banco | §5.3, §6.3 | **Hechas** (2026-12-01) | `scripts/playtest/vm/monta-banco.ps1`: 45 ejecutables en `C:Juegos`, `G:Biblioteca` y `C:Emuladores`. Falta el patrón 14 (ruta de más de 260 caracteres): PowerShell no pudo crearla; hay que hacerlo con el prefijo de ruta larga. Comprobado: un juego con eñes y acentos arranca con su ruta completa en la línea de órdenes. |
+| Emulador falso | §5.4 | **Hecho** (2026-12-01) | `C:EmuladoresEmuFalsoEmuFalso.exe` y tres ROM vacías en `C:Roms`. Sin probar con la app. |
 | Generador de P2 y P3 | §6.5, §6.6 | Sin hacer | La receta y los 18 invariantes están escritos. Toca código de la app: lo escribe un agente. |
 | Compilación de pruebas | §10 | **Hecha** (2026-11-30): `2.0.0-playtest.1`, commit `6ba59bf` | En `D:\AfterplayPlaytest\builds\2.0.0-playtest.1\`. Sin instalar ni ejecutar todavía. |
 | Tolerancia del seguimiento | §5.1 | Sin medir | Provisional: 5 s por extremo. Se mide en R0 con veinte lanzamientos. |
 | Canal C: ver y tocar desde Hyper-V | §4.4 | **Funciona** (2026-12-01) | `Get-PlaytestScreen` (captura a PNG) y `Send-PlaytestKey`. El ratón no está probado. |
 | Reinicio de Windows | §4.12 | **Probado** (2026-12-01) | Ordenado por el ayudante: la cuenta entra sola y el ayudante vuelve a contestar a los 31 s. |
-| Captura de la consola de la app | §5.8 | Sin probar | La app no escribe registro en fichero. |
+| Captura de la consola de la app | §5.8 | **Funciona** (2026-12-01) | Lanzando el ejecutable instalado con `/lanza` y `stdoutFile`: salen las marcas `[startup]`, `[watcher]`, `[backup]` y los errores. |
 
 ## Resultados por capítulo
 
@@ -90,3 +90,13 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Punto de control `00-windows-limpio`.
 - El dueño da permiso para hacer cualquier cosa dentro de la máquina (DP-08).
 - **Sin hacer todavía:** carpetas de juegos del banco, emulador falso, conductor, generador de datos, instalar Afterplay. Ningún caso ejecutado.
+
+### 2026-12-01 (mañana) · Banco dentro, app instalada, primer arranque
+
+- Banco montado dentro de la máquina; punto `10-banco`.
+- Instalación en silencio (`/S`) de `2.0.0-playtest.1`: 27 s, código 0. Deja 599 MB en la carpeta de programas del usuario, acceso directo en el escritorio y en Inicio, **no** abre la app, **no** crea la carpeta de datos y **no** añade entrada de inicio con Windows. Punto `20-app-instalada`.
+- Primer arranque sin claves, con la consola capturada (no cuenta como caso ejecutado: fue para comprobar el banco). Visto: ventana a la vista a los 2,0 s; abre en Settings › Integrations con el aviso «Welcome!»; la versión que enseña es `2.0.0-playtest.1`; crea la base, `config.json`, `machine-saves.json` y una copia local nada más arrancar; cuatro procesos, 483 MB en total.
+- **El actualizador no sustituye la compilación** (lo que comprueba INS-43): busca en GitHub y falla con «No published versions on GitHub». De ahí sale H-001.
+- Observación para §11: la navegación dice «Library» y la ruta es `/games`. Hay que mirar si el resto de la app la llama «Games» (regla de una palabra por cosa).
+- Tras volver a un punto de control, el reloj de dentro marca la hora del punto hasta que se resincroniza: comprobarlo antes de cada caso que dependa de la hora.
+- Capturas y registro en `D:AfterplayPlaytestsalidamontaje`.
