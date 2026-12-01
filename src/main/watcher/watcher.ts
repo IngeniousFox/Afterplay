@@ -40,6 +40,39 @@ const POLL_INTERVAL_MS = 5000;
 // cerrada sin dejar que un olvido así cuente un día. Ajustable por el dueño.
 const MAX_BACKDATE_MS = 12 * 3_600_000;
 
+// EL RELOJ DE UNA SESIÓN SEGUIDA (H-009, H-010). Lo jugado no sale de restar
+// dos horas de pared: el reloj del sistema se puede mover con el juego abierto
+// (cambiarlo a mano, la hora de red corrigiendo un reloj mal puesto) y esa
+// resta se llevaba el salto entero —dos horas adelante eran dos horas
+// jugadas— o daba un fin anterior al inicio, que la base no acepta, y la
+// sesión se quedaba abierta para siempre. Mientras el watcher sigue una
+// sesión, lo transcurrido lo cuenta un reloj MONÓTONO (`performance.now()`),
+// que no salta cuando alguien cambia la hora.
+//
+// La regla, para cerrar y para latir: el INICIO no se toca nunca (puede estar
+// ya en el hub y es el dato que se fijó con el reloj de entonces); el instante
+// que se escribe es inicio + lo transcurrido. Si la pared está de acuerdo con
+// eso —dentro de CLOCK_AGREEMENT_MS— se escribe la pared tal cual, que es lo
+// de siempre y lo que comparan las demás lecturas (el suelo de la sesión
+// siguiente, el mando, los eventos de estado). Si no, manda el monótono y el
+// fin puede quedar "en el futuro" o "en el pasado" de la pared: es la pared la
+// que está mal. inicio + duración = fin se cumple siempre.
+//
+// Lo transcurrido ANTES de que el watcher empezara a seguirla (una sesión
+// abierta por Play, una readoptada tras reiniciar la app, un inicio fechado al
+// nacer el proceso, H-008) solo lo puede decir la pared, y se toma una vez, al
+// empezar a seguirla.
+//
+// Suspender el PC: según el sistema, el reloj monótono cuenta o no el rato
+// dormido (en Windows, QueryPerformanceCounter sigue contando; en Linux y
+// macOS se para). No importa aquí porque una suspensión cierra todo lo seguido
+// (pause) y lo que siga al despertar es una sesión nueva con su propia ancla.
+// Si el aviso de suspensión se perdiera, lo peor es lo de antes: contar el
+// rato dormido como lo contaba la pared.
+const CLOCK_AGREEMENT_MS = 5_000;
+
+const defaultMonotonicNow = (): number => performance.now();
+
 // ¿Sigue la sesión de Windows detrás de la pantalla de bloqueo AHORA MISMO?
 //
 // Se le pregunta AL SISTEMA en vez de llevar la cuenta de los eventos de
@@ -73,7 +106,52 @@ const isScreenLocked = (): boolean => {
 // marcha, PARTIDAS-GUARDADAS.md §10bis.3— SIEMPRE abierta para los juegos
 // emulados. null = sesión de emulador todavía sin asignar (bandeja Pending):
 // se está jugando algo, pero aún no se sabe el qué.
-type ActiveSession = { pid: number; sessionId: SessionId; title: string; gameId: GameId | null };
+//
+// El reloj de la sesión (ver CLOCK_AGREEMENT_MS): `startedAtMs` es su inicio
+// en la base, y lo jugado ahora es `elapsedBaseMs` (lo que ya llevaba cuando
+// el watcher empezó a seguirla) más lo que ha avanzado el reloj monótono desde
+// `monoAt`. `clockWarned`: el aviso de reloj movido sale una vez por sesión.
+type ActiveSession = {
+  pid: number;
+  sessionId: SessionId;
+  title: string;
+  gameId: GameId | null;
+  startedAtMs: number;
+  elapsedBaseMs: number;
+  monoAt: number;
+  clockWarned: boolean;
+};
+
+// Cómo acabó el intento de cerrar una sesión seguida. Lo que dice el registro
+// sale de aquí: nunca "cerrada" si no la ha cerrado esta llamada.
+type TrackedClose =
+  | { kind: 'closed'; session: Session<string> }
+  | { kind: 'already-closed' }
+  | { kind: 'gone' }
+  | { kind: 'failed' };
+
+// Dónde se cierra una sesión que nadie siguió hasta el final (la app murió, o
+// su proceso no se llegó a ver): en lo último que se sabe de ella. Son su
+// latido local y su señal de vida; desde H-010 los dos se escriben con el
+// reloj de la sesión y nunca quedan antes del inicio, pero los latidos de
+// antes del arreglo sí pueden (escritos con la hora atrasada), y con un fin
+// anterior al inicio la base no cierra: la sesión se quedaba abierta para
+// siempre y el barrido lo reintentaba en silencio cada 5 s. Por eso se toma el
+// mayor de los que no son anteriores al inicio, y si no hay ninguno, el inicio
+// (duración 0, sin inventar).
+const recoveryEndFor = (session: OpenSession): Date => {
+  const start = session.startedAt.getTime();
+  let end = start;
+  for (const mark of [session.lastBeatAt, session.lastSeenAt]) {
+    if (mark !== null && mark.getTime() > end) end = mark.getTime();
+  }
+  return new Date(end);
+};
+
+// Lo que una sesión abierta que se va a adoptar ya llevaba según su latido o
+// su señal de vida: el suelo de lo transcurrido si la pared va por detrás.
+const knownElapsedMs = (session: OpenSession): number =>
+  recoveryEndFor(session).getTime() - session.startedAt.getTime();
 
 // La clave del mapa de sesiones activas para una sesión abierta de la DB —
 // el mismo formato que WatchTarget.key ("game:12" / "emu:3"), o null si la
@@ -230,6 +308,13 @@ export class ProcessWatcher {
   private pausedAt: number | null = null;
   private resumedAt: number | null = null;
   private readonly releasedAt = new Map<string, number>();
+  // El reloj monótono (ver CLOCK_AGREEMENT_MS). Inyectable para los tests, que
+  // lo mueven por separado del de pared.
+  private readonly monotonicNow: () => number;
+  // Sesiones abiertas de un objetivo vigilado cuyo proceso no se ve, con el
+  // instante MONÓTONO en que el barrido las vio así por primera vez (ver
+  // sweepUnseenWatchedSessions).
+  private unseenSince = new Map<string, number>();
 
   constructor(
     onActiveGamesChange?: (titles: string[]) => void,
@@ -237,11 +322,13 @@ export class ProcessWatcher {
       syncBeforeCreate?: (limitMs: number) => Promise<void>;
       folderIndex?: FolderIndex;
       resumeTimes?: () => Promise<SystemResumeTimes>;
+      monotonicNow?: () => number;
     } = {},
   ) {
     this.onActiveGamesChange = onActiveGamesChange;
     this.syncBeforeCreate = deps.syncBeforeCreate;
     this.resumeTimes = deps.resumeTimes ?? readSystemResumeTimes;
+    this.monotonicNow = deps.monotonicNow ?? defaultMonotonicNow;
     this.tracker = new ProcessTracker({
       readDetails: readProcessDetails,
       folderIndex: deps.folderIndex ?? new BackgroundFolderIndex(),
@@ -254,6 +341,100 @@ export class ProcessWatcher {
   private release(key: string): void {
     this.active.delete(key);
     this.releasedAt.set(key, Date.now());
+  }
+
+  // Empezar a seguir una sesión: la entrada de `active` con su reloj (ver
+  // ActiveSession). `knownElapsedMs` es lo que se sabe que llevaba sin mirar la
+  // pared (el latido de antes de un reinicio): si la pared va por detrás de
+  // eso, el reloj se movió hacia atrás y manda el latido.
+  private track(
+    key: string,
+    entry: { pid: number; sessionId: SessionId; title: string; gameId: GameId | null },
+    startedAt: Date,
+    knownElapsedMs = 0,
+  ): void {
+    const startedAtMs = startedAt.getTime();
+    this.active.set(key, {
+      ...entry,
+      startedAtMs,
+      elapsedBaseMs: Math.max(0, Date.now() - startedAtMs, knownElapsedMs),
+      monoAt: this.monotonicNow(),
+      clockWarned: false,
+    });
+  }
+
+  // El instante "ahora" de una sesión seguida, con la regla de
+  // CLOCK_AGREEMENT_MS: la pared si está de acuerdo con inicio + lo
+  // transcurrido, y si no, inicio + lo transcurrido. Nunca antes del inicio.
+  private sessionNow(session: ActiveSession, wallMs: number = Date.now()): Date {
+    const elapsedMs = session.elapsedBaseMs + Math.max(0, this.monotonicNow() - session.monoAt);
+    const measuredMs = session.startedAtMs + elapsedMs;
+    if (Math.abs(wallMs - measuredMs) <= CLOCK_AGREEMENT_MS) {
+      return new Date(Math.max(wallMs, session.startedAtMs));
+    }
+    if (!session.clockWarned) {
+      session.clockWarned = true;
+      console.log(
+        `[watcher] [reloj] la hora del sistema se ha movido ${Math.round((wallMs - measuredMs) / 1000)}s durante la sesion ${session.sessionId} - cuento ${Math.round(elapsedMs / 1000)}s medidos`,
+      );
+    }
+    return new Date(measuredMs);
+  }
+
+  // Cerrar una sesión seguida con su reloj, y decir de verdad qué pasó. Si la
+  // base no la cierra y sigue abierta (su inicio en la base es posterior al
+  // fin calculado: lo han cambiado por fuera), se reintenta una vez sin bajar
+  // de ese inicio; si ni así, queda en el registro como error y, una vez
+  // soltada de `active`, el barrido de las no vistas la cerrará en su último
+  // latido.
+  private closeTracked(session: ActiveSession, wallMs: number = Date.now()): TrackedClose {
+    const endedAt = this.sessionNow(session, wallMs);
+    const closed = ownerClose(session.sessionId, endedAt, 'if-open');
+    if (closed) return { kind: 'closed', session: closed };
+
+    let row: ReturnType<typeof readSessionRow>;
+    try {
+      row = readSessionRow(appCtx(), session.sessionId);
+    } catch (error) {
+      console.error(`[watcher] no se pudo releer la sesion ${session.sessionId}:`, error);
+      return { kind: 'failed' };
+    }
+    if (row === undefined || row.syncDeleted !== null) return { kind: 'gone' };
+    if (row.endedAt !== null) return { kind: 'already-closed' };
+    if (row.startedAt.getTime() > endedAt.getTime()) {
+      const elapsedMs = Math.max(0, endedAt.getTime() - session.startedAtMs);
+      const retried = ownerClose(
+        session.sessionId,
+        new Date(row.startedAt.getTime() + elapsedMs),
+        'if-open',
+      );
+      if (retried) return { kind: 'closed', session: retried };
+    }
+    return { kind: 'failed' };
+  }
+
+  // La línea del registro de un cierre seguido, según lo que pasó de verdad.
+  private logTrackedClose(
+    reason: string,
+    what: string,
+    sessionId: SessionId,
+    result: TrackedClose,
+  ): void {
+    const prefix = `[watcher] [${reason}] ${what} -> sesion ${sessionId}`;
+    switch (result.kind) {
+      case 'closed':
+        console.log(`${prefix} cerrada (${result.session.durationSec ?? 0}s)`);
+        return;
+      case 'already-closed':
+        console.log(`${prefix} ya estaba cerrada`);
+        return;
+      case 'gone':
+        console.log(`${prefix} ya no existe`);
+        return;
+      case 'failed':
+        console.error(`${prefix} NO se ha podido cerrar: sigue abierta`);
+        return;
+    }
   }
 
   start(): void {
@@ -354,12 +535,24 @@ export class ProcessWatcher {
     try {
       const ownDeviceId = appCtx().deviceId;
       const gameIds = new Set<GameId>();
+      const tracked = new Map(
+        Array.from(this.active.values(), (session) => [session.sessionId, session]),
+      );
       for (const session of getOpenSessions(appCtx())) {
         if (session.deviceId !== ownDeviceId || session.startedBy === 'timer') continue;
-        const closed = ownerClose(session.sessionId, at, 'if-open');
+        // Lo seguido, con su reloj (H-009/H-010). Lo que abrió Play y aún no
+        // se adoptó no tiene reloj propio: la pared, pero nunca antes de su
+        // inicio, o la base no la cerraría y se quedaría abierta.
+        const activeSession = tracked.get(session.sessionId);
+        const endedAt = activeSession
+          ? this.sessionNow(activeSession, at.getTime())
+          : new Date(Math.max(at.getTime(), session.startedAt.getTime()));
+        const closed = ownerClose(session.sessionId, endedAt, 'if-open');
         if (!closed) continue;
         closedCount += 1;
-        console.log(`[watcher] [quit] sesion ${session.sessionId} cerrada al salir de la app`);
+        console.log(
+          `[watcher] [quit] sesion ${session.sessionId} cerrada al salir de la app (${closed.durationSec ?? 0}s)`,
+        );
         if (session.gameId !== null) gameIds.add(session.gameId);
       }
       for (const gameId of gameIds) void scheduleSaveBackup(gameId);
@@ -374,7 +567,7 @@ export class ProcessWatcher {
   private async closeAllActive(reason: string): Promise<void> {
     if (this.active.size === 0) return;
 
-    const endedAt = new Date();
+    const wallMs = Date.now();
     {
       // Cada cierre en su try/catch: si uno falla (la DB justo en un swap, un
       // corte), los demás se cierran igual y `active` se vacía pase lo que
@@ -384,10 +577,8 @@ export class ProcessWatcher {
       try {
         for (const [key, activeSession] of this.active) {
           try {
-            ownerClose(activeSession.sessionId, endedAt, 'always');
-            console.log(
-              `[watcher] [${reason}] ${key} pausado -> sesion ${activeSession.sessionId} cerrada`,
-            );
+            const result = this.closeTracked(activeSession, wallMs);
+            this.logTrackedClose(reason, `${key} pausado`, activeSession.sessionId, result);
             // La partida guardada también cambió al cerrar por bloqueo o
             // suspensión: el mismo disparo que el cierre normal. El backup ya
             // tiene su retardo y su deduplicación por juego.
@@ -537,15 +728,20 @@ export class ProcessWatcher {
               (session) => session.startedBy !== 'timer' && openSessionKey(session) === key,
             );
             if (existingOpen) {
-              this.active.set(key, {
-                pid: info.pid,
-                sessionId: existingOpen.sessionId,
-                title: info.target.title,
-                // De la sesión, no de la clave: bajo "emu:N" puede venir ya un
-                // juego asignado (bandeja Pending), y es el único sitio donde
-                // ese dato se conoce al adoptar.
-                gameId: existingOpen.gameId,
-              });
+              this.track(
+                key,
+                {
+                  pid: info.pid,
+                  sessionId: existingOpen.sessionId,
+                  title: info.target.title,
+                  // De la sesión, no de la clave: bajo "emu:N" puede venir ya
+                  // un juego asignado (bandeja Pending), y es el único sitio
+                  // donde ese dato se conoce al adoptar.
+                  gameId: existingOpen.gameId,
+                },
+                existingOpen.startedAt,
+                knownElapsedMs(existingOpen),
+              );
               console.log(
                 `[watcher] [adopt] "${info.target.title}" (pid ${info.pid}) -> sesion ${existingOpen.sessionId}`,
               );
@@ -627,15 +823,22 @@ export class ProcessWatcher {
               this.opening.delete(key);
             }
             if (session) {
-              this.active.set(key, {
-                pid: info.pid,
-                sessionId: session.id,
-                title: info.target.title,
-                // Un emulador recién detectado nace SIN juego (bandeja
-                // Pending): hasta que se le asigne uno no hay a quién imputarle
-                // nada, y refreshAssignedGames lo recogerá en cuanto lo haya.
-                gameId: info.target.kind === 'game' ? info.target.refId : null,
-              });
+              // Lo fechado hacia atrás (H-008) entra en lo que ya llevaba: la
+              // pared de AHORA menos el inicio que acaba de fijar la base.
+              this.track(
+                key,
+                {
+                  pid: info.pid,
+                  sessionId: session.id,
+                  title: info.target.title,
+                  // Un emulador recién detectado nace SIN juego (bandeja
+                  // Pending): hasta que se le asigne uno no hay a quién
+                  // imputarle nada, y refreshAssignedGames lo recogerá en
+                  // cuanto lo haya.
+                  gameId: info.target.kind === 'game' ? info.target.refId : null,
+                },
+                new Date(session.startedAt),
+              );
               console.log(
                 `[watcher] [start] "${info.target.title}" (pid ${info.pid}) -> sesion ${session.id}`,
               );
@@ -651,17 +854,21 @@ export class ProcessWatcher {
         }
         this.timerHeldKeys = timerHeldNow;
 
-        // Cierres: seguíamos una sesión y el proceso ya no corre. Se cierra a
-        // la hora actual (la detección es de ~5s, así que la duración es
-        // fiable).
+        // Cierres: seguíamos una sesión y el proceso ya no corre. Se cierra
+        // con su reloj (closeTracked: la hora actual si la pared no se ha
+        // movido; la detección es de ~5s, así que la duración es fiable).
+        //
+        // El registro dice lo que pasó: antes cantaba "cerrada" aunque la base
+        // la hubiera dejado abierta (H-010). Si no se pudo cerrar se suelta
+        // igual —el proceso ya no está y reintentarlo cada 5 s no arreglaría
+        // nada—, y el barrido de las no vistas la cierra en su último latido.
         for (const [key, activeSession] of this.active) {
           if (running.has(key)) continue;
 
-          const closed = ownerClose(activeSession.sessionId, new Date(), 'if-open');
+          const result = this.closeTracked(activeSession);
+          const closed = result.kind === 'closed' ? result.session : null;
           this.release(key);
-          console.log(
-            `[watcher] [stop] ${key} cerrado -> sesion ${activeSession.sessionId} cerrada`,
-          );
+          this.logTrackedClose('stop', `${key} cerrado`, activeSession.sessionId, result);
           changed = true;
 
           // El momento del cierre: es cuando el diario de sesión ("dónde lo
@@ -703,19 +910,30 @@ export class ProcessWatcher {
         // Latir es afirmar "esto seguía en marcha a esta hora", así que con una
         // pausa por medio es justo lo que no hay que escribir: sería sellar
         // como jugado el instante en que se bloqueó la pantalla.
+        //
+        // Cada sesión late con SU reloj (ver CLOCK_AGREEMENT_MS), no con la
+        // pared: el latido es donde la cierra la recuperación tras un corte, y
+        // con la pared un salto adelante se recuperaba como horas jugadas y uno
+        // atrás dejaba un latido anterior al inicio, que la base no acepta como
+        // fin (H-009/H-010). Con su reloj el latido nunca queda antes del
+        // inicio ni se lleva el salto. Por sesión, porque cada una tiene su
+        // instante; son una o dos.
         if (this.isStale(generation)) return changed;
-        const beat = withChangeOrigin('watcher', () =>
-          heartbeatSessions(
-            appCtx(),
-            Array.from(this.active.values(), (session) => session.sessionId),
-            new Date(),
-          ),
-        );
-        for (const failure of beat.failed) {
-          console.error(
-            `[watcher] la base rechazo el latido de la sesion ${failure.sessionId}:`,
-            failure.error,
+        const wallMs = Date.now();
+        for (const activeSession of this.active.values()) {
+          const beat = withChangeOrigin('watcher', () =>
+            heartbeatSessions(
+              appCtx(),
+              [activeSession.sessionId],
+              this.sessionNow(activeSession, wallMs),
+            ),
           );
+          for (const failure of beat.failed) {
+            console.error(
+              `[watcher] la base rechazo el latido de la sesion ${failure.sessionId}:`,
+              failure.error,
+            );
+          }
         }
 
         return changed;
@@ -813,7 +1031,7 @@ export class ProcessWatcher {
   // juego en marcha (cierre brusco / corte de luz), o quedó un Play manual sin
   // parar. Por cada una: si el dueño (juego o emulador) está corriendo AHORA
   // se adopta (para cerrarla bien cuando muera); si no, ya no es válida y se
-  // cierra en su último latido del watcher (`lastHeartbeatAt`) — así se
+  // cierra en su último latido del watcher (recoveryEndFor) — así se
   // conserva el tiempo jugado hasta ~5s antes del corte, sin inflarlo con el
   // hueco app-apagada. Si nunca latió (sesión manual, o murió en el primer
   // ciclo) se cae a `startedAt` → duración 0, sin inventar horas que no se
@@ -835,19 +1053,31 @@ export class ProcessWatcher {
       const key = openSessionKey(session);
       const runningTarget = key !== null ? running.get(key) : undefined;
       if (key !== null && runningTarget) {
-        this.active.set(key, {
-          pid: runningTarget.pid,
-          sessionId: session.sessionId,
-          title: runningTarget.target.title,
-          gameId: session.gameId,
-        });
-      } else {
-        const endedAt = session.lastHeartbeatAt ?? session.startedAt;
-        ownerClose(session.sessionId, endedAt, 'always');
-        console.log(
-          `[watcher] [info] sesion ${session.sessionId} (${key ?? 'sin dueno'}) recuperada al arrancar - cerrada en su ultimo latido`,
+        // Lo de antes del reinicio sale de la pared, con el latido de suelo
+        // (si el reloj se atrasó con la app cerrada, el latido sabe más).
+        this.track(
+          key,
+          {
+            pid: runningTarget.pid,
+            sessionId: session.sessionId,
+            title: runningTarget.target.title,
+            gameId: session.gameId,
+          },
+          session.startedAt,
+          knownElapsedMs(session),
         );
-        changed = true;
+      } else {
+        const closed = ownerClose(session.sessionId, recoveryEndFor(session), 'if-open');
+        if (closed) {
+          console.log(
+            `[watcher] [info] sesion ${session.sessionId} (${key ?? 'sin dueno'}) recuperada al arrancar - cerrada en su ultimo latido (${closed.durationSec ?? 0}s)`,
+          );
+          changed = true;
+        } else {
+          console.error(
+            `[watcher] [info] sesion ${session.sessionId} (${key ?? 'sin dueno'}) recuperada al arrancar - NO se ha podido cerrar`,
+          );
+        }
       }
     }
 
@@ -940,12 +1170,17 @@ export class ProcessWatcher {
         (session) => session.startedBy !== 'timer' && openSessionKey(session) === key,
       );
       if (!replacement) continue;
-      this.active.set(key, {
-        pid: info.pid,
-        sessionId: replacement.sessionId,
-        title: info.target.title,
-        gameId: replacement.gameId,
-      });
+      this.track(
+        key,
+        {
+          pid: info.pid,
+          sessionId: replacement.sessionId,
+          title: info.target.title,
+          gameId: replacement.gameId,
+        },
+        replacement.startedAt,
+        knownElapsedMs(replacement),
+      );
       console.log(
         `[watcher] [adopt] "${info.target.title}" (pid ${info.pid}) -> sesion ${replacement.sessionId} (sustituye a ${activeSession.sessionId}, cerrada)`,
       );
@@ -1002,7 +1237,9 @@ export class ProcessWatcher {
     targets: WatchTarget[],
   ): Promise<boolean> {
     const now = Date.now();
+    const monoNow = this.monotonicNow();
     const watchedKeys = new Set(targets.map((target) => target.key));
+    const unseenNow = new Map<string, number>();
     let changed = false;
 
     for (const session of openSessions) {
@@ -1013,17 +1250,32 @@ export class ProcessWatcher {
       const key = openSessionKey(session);
       if (key === null || !watchedKeys.has(key)) continue;
       if (running.has(key) || this.active.has(key)) continue;
-      if (now - session.startedAt.getTime() < ProcessWatcher.UNSEEN_GRACE_MS) continue;
 
-      const endedAt = session.lastHeartbeatAt ?? session.startedAt;
-      const closed = ownerClose(session.sessionId, endedAt, 'if-open');
+      // La gracia se cumple por la pared (lo que lleva abierta) O por el reloj
+      // monótono (lo que lleva este barrido viéndola sin proceso). Solo con la
+      // pared, una sesión con el reloj por detrás de su inicio (H-010: la hora
+      // atrasada) no cumplía la gracia hasta que la pared lo alcanzara.
+      const firstSeen = this.unseenSince.get(session.sessionId) ?? monoNow;
+      unseenNow.set(session.sessionId, firstSeen);
+      const graceByWall = now - session.startedAt.getTime() >= ProcessWatcher.UNSEEN_GRACE_MS;
+      const graceByMono = monoNow - firstSeen >= ProcessWatcher.UNSEEN_GRACE_MS;
+      if (!graceByWall && !graceByMono) continue;
+
+      // En lo último que se sabe de ella y nunca antes de su inicio: la otra
+      // mitad de por qué el barrido no recogía la sesión de H-010. Cerraba en
+      // `lastHeartbeatAt`, que era un latido escrito con la hora atrasada,
+      // anterior al inicio; la base no lo acepta, `closeSessionIfOpen`
+      // devolvía null y aquí se pasaba de largo, en silencio, cada 5 s.
+      const closed = ownerClose(session.sessionId, recoveryEndFor(session), 'if-open');
       if (!closed) continue;
+      unseenNow.delete(session.sessionId);
       console.log(
-        `[watcher] [info] sesion ${session.sessionId} (${key}) sin proceso a la vista - cerrada, su .exe nunca aparecio`,
+        `[watcher] [info] sesion ${session.sessionId} (${key}) sin proceso a la vista - cerrada en su ultimo latido (${closed.durationSec ?? 0}s)`,
       );
       changed = true;
     }
 
+    this.unseenSince = unseenNow;
     return changed;
   }
 

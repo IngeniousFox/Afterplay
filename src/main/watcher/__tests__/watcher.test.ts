@@ -3,7 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { closeAppDbFixture, freshAppDb } from '../../db/v2/__tests__/appDbHarness';
 import { currentChangeOrigin } from '../../lib/changeOrigin';
 import {
@@ -264,9 +264,11 @@ const waitUntil = async (
   condition: () => boolean | Promise<boolean>,
   what: string,
 ): Promise<void> => {
-  const deadline = Date.now() + 5000;
+  // Con performance.now y no con Date: los tests del reloj (H-009/H-010)
+  // congelan Date, y una espera que no se cumpliera no acabaría nunca.
+  const deadline = performance.now() + 5000;
   while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`timeout esperando: ${what}`);
+    if (performance.now() > deadline) throw new Error(`timeout esperando: ${what}`);
     await nextTick();
   }
 };
@@ -285,9 +287,9 @@ const resumeAndSettle = async (): Promise<void> => {
   // poll() marca su cerrojo antes del primer await, así que si el ciclo llegó
   // a arrancar esto espera a que termine; y si el resume no despausó (pantalla
   // todavía bloqueada), no hay nada que esperar y sale en el acto.
-  const deadline = Date.now() + 5000;
+  const deadline = performance.now() + 5000;
   while (internals().polling) {
-    if (Date.now() > deadline) throw new Error('el ciclo lanzado por resume() no terminó');
+    if (performance.now() > deadline) throw new Error('el ciclo lanzado por resume() no terminó');
     await nextTick();
   }
   await nextTick();
@@ -2071,5 +2073,355 @@ describe('la sesion empieza cuando nacio el proceso, sin inventar tiempo', () =>
     await cycle();
 
     assert.ok((await openStart()) >= before);
+  });
+});
+
+// ══ El reloj del sistema se mueve con un juego abierto (H-009, H-010) ═══════
+
+describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', () => {
+  // Dos relojes que se mueven por separado: el de pared (Date: el de la base y
+  // el de `new Date()` en el watcher) y el monótono que se le inyecta al
+  // watcher. Jugar es que avancen los dos; cambiar la hora es que salte solo
+  // el de pared.
+  let mono = 0;
+  const play = (ms: number): void => {
+    mono += ms;
+    mock.timers.tick(ms);
+  };
+  const jumpWall = (ms: number): void => {
+    mock.timers.setTime(Date.now() + ms);
+  };
+  const withMonotonicClock = (): void => {
+    watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), {
+      folderIndex,
+      monotonicNow: () => mono,
+    });
+  };
+  // Lo que el watcher escribe por consola durante el test (está silenciada).
+  let logged: string[] = [];
+
+  beforeEach(() => {
+    mono = 1_000_000;
+    mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    withMonotonicClock();
+    logged = [];
+    console.log = (...args: unknown[]): void => {
+      logged.push(args.map(String).join(' '));
+    };
+    console.error = (...args: unknown[]): void => {
+      logged.push(`ERROR ${args.map(String).join(' ')}`);
+    };
+  });
+
+  afterEach(() => {
+    mock.timers.reset();
+    console.log = (): void => {};
+    console.error = (): void => {};
+  });
+
+  const onlySession = async (): Promise<SessionRow> => {
+    const rows = await sessions();
+    assert.equal(rows.length, 1, 'una sola sesion');
+    return rows[0];
+  };
+
+  // Inicio + duración = fin, siempre, y la duración la jugada (± 1 s).
+  const assertMeasured = (session: SessionRow, realSec: number): void => {
+    assert.notEqual(session.endedAt, null, 'la sesion esta cerrada');
+    assert.ok(
+      Math.abs((session.durationSec ?? -1) - realSec) <= 1,
+      `dura ${session.durationSec} s y se jugaron ${realSec} s`,
+    );
+    assert.equal(
+      session.endedAt?.getTime(),
+      session.startedAt.getTime() + (session.durationSec ?? 0) * 1000,
+      'inicio + duracion = fin',
+    );
+  };
+
+  it('H-009: adelantar el reloj 2 h a mitad de partida no suma esas 2 h', async () => {
+    await makeGame({ title: 'Lantern Hollow', executablePath: EXE_CELESTE });
+    launch(7000, EXE_CELESTE);
+    await cycle();
+    const startedAt = (await onlySession()).startedAt.getTime();
+
+    play(40_000);
+    await cycle();
+    jumpWall(2 * 3_600_000);
+    play(75_000);
+    await cycle();
+    // El latido tampoco se lleva el salto: es lo que usaría la recuperación.
+    const beat = (await onlySession()).lastHeartbeatAt?.getTime() ?? 0;
+    assert.ok(beat - startedAt <= 116_000, `el latido va ${beat - startedAt} ms tras el inicio`);
+
+    play(2_000);
+    quit(7000);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 117);
+    // El inicio no se toca: lo que se corrige es el fin.
+    assert.equal(session.startedAt.getTime(), startedAt);
+  });
+
+  it('H-010: atrasar el reloj 1 h y cerrar el juego cierra la sesion con lo jugado, y el registro no miente', async () => {
+    const gameId = await makeGame({ title: 'Lantern Hollow', executablePath: EXE_CELESTE });
+    launch(7010, EXE_CELESTE);
+    await cycle();
+
+    play(40_000);
+    await cycle();
+    jumpWall(-3_600_000);
+    play(75_000);
+    await cycle();
+    play(2_000);
+    quit(7010);
+    await cycle();
+
+    assert.deepEqual(await openSessions(), [], 'no queda ninguna sesion abierta');
+    assertMeasured(await onlySession(), 117);
+    assert.equal(watcher.isGameRunning(gameId), false);
+    assert.equal(closedEvents.length, 1, 'el aviso de sesion cerrada sale');
+
+    // Y sigue cerrada: ningún ciclo posterior la reabre ni la recalcula.
+    play(200_000);
+    await cycle();
+    assertMeasured(await onlySession(), 117);
+    const stops = logged.filter((line) => line.includes('[stop]'));
+    assert.equal(stops.length, 1);
+    assert.match(stops[0], /sesion \S+ cerrada/);
+  });
+
+  it('el registro dice "ya estaba cerrada" si la cerro un Stop, no que la ha cerrado el watcher', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7020, EXE_CELESTE);
+    await cycle();
+    play(10_000);
+    const [live] = await sessions();
+    closeByMilestone(live.id, new Date());
+    play(5_000);
+    quit(7020);
+    await cycle();
+
+    const stops = logged.filter((line) => line.includes('[stop]'));
+    assert.equal(stops.length, 1);
+    assert.match(stops[0], /ya estaba cerrada/);
+    assertMeasured(await onlySession(), 10);
+  });
+
+  it('la sesion de Play adoptada conserva lo que llevaba y no se lleva el salto', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await cycle();
+    await makeOpenSession(iterationId, new Date(Date.now() - 30_000).toISOString());
+    launch(7030, EXE_CELESTE);
+    await cycle();
+
+    play(60_000);
+    await cycle();
+    jumpWall(2 * 3_600_000);
+    play(10_000);
+    quit(7030);
+    await cycle();
+
+    assertMeasured(await onlySession(), 100);
+  });
+
+  it('la sesion readoptada al arrancar conserva lo de antes del reinicio aunque el reloj vuelva atras', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    const sessionId = await makeOpenSession(
+      iterationId,
+      new Date(Date.now() - 600_000).toISOString(),
+      { startedBy: 'watcher', lastHeartbeatAt: new Date(Date.now() - 5_000) },
+    );
+    launch(7040, EXE_CELESTE);
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+
+    play(60_000);
+    await cycle();
+    jumpWall(-3_600_000);
+    play(5_000);
+    quit(7040);
+    await cycle();
+
+    const session = await onlySession();
+    assert.equal(session.id, sessionId);
+    assertMeasured(session, 665);
+  });
+
+  it('una sesion fechada al nacer el proceso conserva ese tiempo y no se lleva el salto', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7050, EXE_CELESTE, { createdAtMs: Date.now() - 300_000 });
+    await cycle();
+
+    play(60_000);
+    await cycle();
+    jumpWall(2 * 3_600_000);
+    play(5_000);
+    quit(7050);
+    await cycle();
+
+    assertMeasured(await onlySession(), 365);
+  });
+
+  it('cruzar la medianoche no cambia nada: la duracion es la jugada', async () => {
+    mock.timers.setTime(new Date('2026-12-01T23:59:00Z').getTime());
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7055, EXE_CELESTE);
+    await cycle();
+    play(120_000);
+    quit(7055);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 120);
+    assert.equal(session.endedAt?.toISOString(), '2026-12-02T00:01:00.000Z');
+  });
+
+  it('bloquear con el reloj atrasado cierra con lo jugado', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7060, EXE_CELESTE);
+    await cycle();
+    play(30_000);
+    jumpWall(-3_600_000);
+    play(3_000);
+
+    screenLocked = true;
+    await pauseAndSettle();
+
+    assertMeasured(await onlySession(), 33);
+    assert.ok(logged.some((line) => /\[pause\].*cerrada/.test(line)));
+  });
+
+  it('salir de la app con el reloj adelantado cierra con lo jugado', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7070, EXE_CELESTE);
+    await cycle();
+    play(50_000);
+    jumpWall(2 * 3_600_000);
+    play(5_000);
+
+    assert.equal(watcher.closeAllForQuit(new Date()), 1);
+
+    assertMeasured(await onlySession(), 55);
+  });
+
+  it('salir de la app con el reloj por detras de una sesion de Play no la deja abierta', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await makeOpenSession(iterationId, new Date(Date.now() + 3_600_000).toISOString());
+
+    assert.equal(watcher.closeAllForQuit(new Date()), 1);
+
+    assert.deepEqual(await openSessions(), []);
+    assertMeasured(await onlySession(), 0);
+  });
+
+  describe('la recuperacion tras un cierre brusco, por el latido', () => {
+    // La app muere con el juego abierto: queda la fila abierta y su latido. El
+    // arranque siguiente (otro watcher, otro reloj monótono) la cierra ahí.
+    const crashAndRestart = async (): Promise<void> => {
+      mono += 10_000_000;
+      withMonotonicClock();
+      await cycle();
+    };
+
+    it('con el reloj adelantado 2 h durante la partida, no se recuperan 2 h de mas', async () => {
+      await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+      launch(7100, EXE_CELESTE);
+      await cycle();
+      play(40_000);
+      await cycle();
+      jumpWall(2 * 3_600_000);
+      play(20_000);
+      await cycle();
+
+      quit(7100);
+      play(600_000);
+      await crashAndRestart();
+
+      assertMeasured(await onlySession(), 60);
+    });
+
+    it('con el reloj atrasado 1 h durante la partida, se cierra igual con lo jugado', async () => {
+      await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+      launch(7110, EXE_CELESTE);
+      await cycle();
+      play(40_000);
+      await cycle();
+      jumpWall(-3_600_000);
+      play(20_000);
+      await cycle();
+
+      quit(7110);
+      play(600_000);
+      await crashAndRestart();
+
+      assert.deepEqual(await openSessions(), []);
+      assertMeasured(await onlySession(), 60);
+    });
+
+    it('un latido viejo anterior al inicio (de antes del arreglo) no deja la sesion abierta para siempre', async () => {
+      const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+      const iterationId = await makeIteration(gameId);
+      const startedAt = Date.now() - 600_000;
+      const sessionId = await makeOpenSession(iterationId, new Date(startedAt).toISOString(), {
+        startedBy: 'watcher',
+        lastHeartbeatAt: new Date(startedAt + 40_000),
+      });
+      fx.ctx.db
+        .insert(localSessionBeats)
+        .values({ sessionId, beatAt: new Date(startedAt - 3_600_000 + 117_000) })
+        .run();
+
+      await cycle();
+
+      assert.deepEqual(await openSessions(), []);
+      // Lo último que se sabe con certeza: la señal de vida de antes del salto.
+      assertMeasured(await onlySession(), 40);
+      assert.ok(!logged.some((line) => line.startsWith('ERROR')), logged.join('\n'));
+    });
+  });
+
+  describe('el barrido de las nunca vistas (por que no recogia la sesion de H-010)', () => {
+    it('con el reloj por detras del inicio, la cierra pasada la gracia en tiempo real', async () => {
+      const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+      const iterationId = await makeIteration(gameId);
+      await cycle();
+      // Abierta, sin proceso, con el reloj una hora por detrás de su inicio.
+      await makeOpenSession(iterationId, new Date(Date.now() + 3_600_000).toISOString());
+      await cycle();
+      assert.equal((await openSessions()).length, 1, 'dentro de la gracia sigue abierta');
+
+      play(121_000);
+      await cycle();
+
+      assert.deepEqual(await openSessions(), []);
+      assertMeasured(await onlySession(), 0);
+    });
+
+    it('con el reloj ya devuelto, un latido anterior al inicio no la deja abierta', async () => {
+      // El caso de SEG-79: latidos escritos con el reloj atrasado, y el reloj
+      // ya otra vez por delante del inicio.
+      const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+      const iterationId = await makeIteration(gameId);
+      await cycle();
+      const startedAt = Date.now() - 7 * 60_000;
+      const sessionId = await makeOpenSession(iterationId, new Date(startedAt).toISOString(), {
+        startedBy: 'watcher',
+        lastHeartbeatAt: new Date(startedAt + 40_000),
+      });
+      fx.ctx.db
+        .insert(localSessionBeats)
+        .values({ sessionId, beatAt: new Date(startedAt - 3_600_000 + 117_000) })
+        .run();
+
+      await cycle();
+
+      assert.deepEqual(await openSessions(), []);
+      assertMeasured(await onlySession(), 40);
+    });
   });
 });
