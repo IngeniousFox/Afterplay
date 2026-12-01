@@ -174,3 +174,13 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Reinicios: la reconciliación al arrancar funciona como dice el código (SEG-58 a 61).
 - Errores del guion, no de la app: el nombre corto 8.3 y el renombrado del ejecutable se pasaron mal a `cmd` (comillas); `tar` desde Git Bash no entiende `D:` (los guiones del conductor se lanzan desde PowerShell). Quedan dos sesiones de 0 s en la base.
 - El dueño pide una máquina aparte para pasar los e2e de desarrollo sin que le quiten el foco, clonada tal cual de `10-banco` para activar Windows en ella y guardarla como referencia. Exportación hecha en `D:\AfterplayPlaytest\dev-export`.
+
+### 2026-12-01 (tarde) · La máquina de desarrollo
+
+- Creada `afterplay-dev`: exportación del punto `10-banco` de la máquina de pruebas, importada como copia con identidad nueva en `D:\AfterplayPlaytest\dev\`, 6 GB de memoria fija. Arranca en frío (se descartó la memoria guardada del punto). Por dentro sigue llamándose igual que la otra; no se ha renombrado. No tiene Afterplay instalada ni ninguna clave.
+- La máquina de pruebas no se ha tocado: sigue en marcha con sus cuatro puntos.
+- El dueño activa Windows dentro. Comprobado con `slmgr /xpr`: activado de forma permanente. Punto `00-activada`, la referencia tal cual.
+- Aligerado con `scripts/playtest/vm/debloat.ps1` (elevado): 27 aplicaciones fuera, OneDrive, telemetría, widgets, Copilot, anuncios, 12 servicios y varias tareas programadas. No toca Defender, ni las animaciones (cambiarían `prefers-reduced-motion`), ni Edge, la Tienda, Fotos, el Reproductor multimedia ni Recortes (el dueño pidió poder abrir imágenes y vídeos). Antes y después con la máquina recién arrancada: disco 23,2 → 21,6 GB, memoria en uso 3,6 → 3,3 GB, procesos 141 → 129. Registro en `D:\AfterplayPlaytest\salida\montaje\debloat-dev.log`. Punto `05-debloat`.
+- Para hablar con ella desde el banco: cargar `Playtest.ps1` y poner `$script:PlaytestVm = 'afterplay-dev'`.
+- Windows Sandbox (montar la carpeta real del anfitrión) no está activado en el anfitrión; queda como alternativa sin probar. Se sigue con git.
+- **Sin hacer todavía:** el envío de código, las dependencias y la orden para pasar e2e dentro.
