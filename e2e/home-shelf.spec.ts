@@ -1149,6 +1149,187 @@ test.describe('Home › the shelf', () => {
     });
   });
 
+  test('a tall pile goes on in columns under the sill, and every game can be reached', async () => {
+    // Treinta fijados más: de 6 a 40 horas, uno sin cronometrar y uno de 300
+    // horas, más alto que el cuarto. Hoy medirían varios miles de px.
+    const tall = Array.from({ length: 30 }, (_, index): SeedGame => ({
+      title: index === 3 ? 'Endless Ledger' : `Tall Pile ${index + 1}`,
+      planned: true,
+      // Fijados después de los tres de siempre, una hora tras otra.
+      pinnedAt: new Date(daysAgo(20).getTime() + index * 3_600_000),
+      hltb: index === 3 ? { main: 300 } : index === 7 ? {} : { main: 6 + ((index * 13) % 35) },
+      playthroughs: [
+        { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+      ],
+    }));
+    const titles = ['Alpha Pinned', 'Beta Pinned', 'Gamma Pinned', ...tall.map((g) => g.title)];
+    await withApp(async (launched) => {
+      const { window } = launched;
+      const turn = window.locator('[data-pile-turn]');
+      const turnText = async (): Promise<string> =>
+        (await turn.count()) > 0 ? ((await turn.textContent()) ?? '') : '';
+      const showPile = (): Promise<void> =>
+        window.locator('[data-pile]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+
+      /** Lo que se ve de la pila: losas y nombres dentro de su sitio, y alcanzables. */
+      const look = (): Promise<{
+        indices: number[];
+        titles: string[];
+        outside: string[];
+        hidden: string[];
+        columns: number;
+        cut: string;
+      }> =>
+        window.evaluate(() => {
+          const rect = (selector: string): DOMRect => {
+            const el = document.querySelector(selector);
+            if (!el) throw new Error(`no ${selector}`);
+            return el.getBoundingClientRect();
+          };
+          const scene = rect('[data-shelf]');
+          const sky = rect('[data-window]');
+          const wall = rect('[data-pile-wall]');
+          const floor = rect('[data-pile-foot]');
+          // En dos columnas de página, la pared de la pila empieza bajo el
+          // alféizar; en una, la pila tiene su tramo debajo de todo.
+          const ceiling = Math.max(sky.bottom, wall.top) - 0.5;
+          const slabs = [...document.querySelectorAll<HTMLElement>('[data-pile] [data-slab]')];
+          const names = [...document.querySelectorAll<HTMLElement>('[data-pile] [data-label-for]')];
+          const outside: string[] = [];
+          const hidden: string[] = [];
+          for (const el of [...slabs, ...names]) {
+            const box = el.getBoundingClientRect();
+            const what = el.getAttribute('aria-label') ?? el.textContent ?? '';
+            if (
+              box.top < ceiling ||
+              box.bottom > floor.top + 0.5 ||
+              box.left < scene.left - 0.5 ||
+              box.right > scene.right + 0.5
+            ) {
+              outside.push(what);
+            }
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!hit || !el.contains(hit)) hidden.push(what);
+          }
+          return {
+            indices: slabs.map((el) => Number(el.dataset.pileIndex)),
+            titles: slabs.map((el) =>
+              (el.getAttribute('aria-label') ?? '').replace(/, \w+ on the pile$/, ''),
+            ),
+            outside,
+            hidden,
+            columns: Number(
+              document.querySelector('[data-pile]')?.getAttribute('data-pile-columns'),
+            ),
+            cut:
+              [...document.querySelectorAll('[data-pile] [data-cut], [data-pile] [data-label-for]')]
+                .map((el) => el.textContent ?? '')
+                .find((text) => text.includes('taller than the room')) ?? '',
+          };
+        });
+
+      for (const [width, height] of [
+        [1600, 1000],
+        [1220, 700],
+        [1000, 700],
+      ] as const) {
+        const size = `${width} × ${height}`;
+        await setSize(launched, width, height);
+        await window.waitForTimeout(400);
+        // Desde el principio de la pila (la tanda se queda al cambiar de tamaño).
+        for (let guard = 0; guard < 40 && (await look()).indices[0] !== 0; guard++) {
+          await turn.click();
+        }
+
+        const seen: number[] = [];
+        const names: string[] = [];
+        let cut = '';
+        for (let batch = 0; batch < 40; batch++) {
+          await showPile();
+          await expect
+            .poll(
+              async () => {
+                const now = await look();
+                return { outside: now.outside, hidden: now.hidden };
+              },
+              { message: `${size}, batch ${batch + 1}` },
+            )
+            .toEqual({ outside: [], hidden: [] });
+          const now = await look();
+          expect(now.columns, size).toBeGreaterThan(1);
+          seen.push(...now.indices);
+          names.push(...now.titles);
+          cut ||= now.cut;
+          const text = await turnText();
+          if (!text.startsWith('Behind')) break;
+          expect(text, size).toMatch(/^Behind: \d+ more, \d+ h$/);
+          await turn.click();
+        }
+        // Todos, una vez cada uno y en el orden de la pila, de tanda en tanda.
+        expect(seen, size).toEqual(titles.map((_, index) => index));
+        expect(names, size).toEqual(titles);
+        expect(cut, size).toMatch(/^Endless Ledger\s*\d+ h, taller than the room$/);
+      }
+
+      // Con teclado, y anunciado: la última tanda vuelve al principio.
+      await expect(turn).toHaveText(/^In front: \d+ more, \d+ h$/);
+      await turn.focus();
+      await window.keyboard.press('Enter');
+      await expect(window.locator('[data-pile-foot] [aria-live]')).toHaveText(
+        /^Showing games 1 to \d+ of 33 on the pile\.$/,
+      );
+      await expect(turn).toBeFocused();
+      await expect(turn).toHaveText(/^Behind: \d+ more, \d+ h$/);
+      expect((await look()).indices[0]).toBe(0);
+
+      // Reordenar entre columnas: la primera losa, soltada encima de la primera
+      // de la segunda columna, queda justo antes de ella; la marca sale en esa
+      // columna. «Undo» lo deshace.
+      await setSize(launched, 1600, 1000);
+      await window.waitForTimeout(400);
+      await showPile();
+      const second = window.locator('[data-pile] [data-pile-column]').nth(1);
+      const target = second.locator('[data-slab]').first();
+      const targetTitle = ((await target.getAttribute('aria-label')) ?? '').replace(
+        /, \w+ on the pile$/,
+        '',
+      );
+      const from = window.locator('[data-pile] [data-slab]').first();
+      const a = await from.boundingBox();
+      const b = await target.boundingBox();
+      const column = await second.boundingBox();
+      if (!a || !b || !column) throw new Error('no slabs');
+      await window.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await window.mouse.down();
+      await window.waitForTimeout(150);
+      const end = { x: b.x + b.width / 2, y: b.y + Math.min(4, b.height / 4) };
+      for (let step = 1; step <= 12; step++) {
+        await window.mouse.move(
+          a.x + a.width / 2 + ((end.x - (a.x + a.width / 2)) * step) / 12,
+          a.y + a.height / 2 + ((end.y - (a.y + a.height / 2)) * step) / 12,
+        );
+      }
+      const mark = await window.locator('[data-pile-mark]').boundingBox();
+      expect(mark).not.toBeNull();
+      if (mark) {
+        expect(mark.x).toBeGreaterThanOrEqual(column.x - 10);
+        expect(mark.x + mark.width).toBeLessThanOrEqual(column.x + column.width + 10);
+        expect(Math.abs(mark.y - b.y)).toBeLessThan(4);
+      }
+      await window.mouse.up();
+      // Lo que se ve de la pila: Alpha ya no es lo primero y va justo antes.
+      const adjacent = async (): Promise<boolean> => {
+        const order = await pileTitles(window);
+        const at = order.indexOf('Alpha Pinned');
+        return at > 0 && order[at + 1] === targetTitle;
+      };
+      await expect.poll(adjacent).toBe(true);
+      expect((await pileTitles(window)).slice(0, 2)).toEqual(['Beta Pinned', 'Gamma Pinned']);
+      await undo(window);
+      await expect.poll(async () => (await pileTitles(window))[0]).toBe('Alpha Pinned');
+    }, tall);
+  });
+
   test('Resting is only for endless games, On Hold only for games with an ending', async () => {
     await withApp(async ({ window }) => {
       // La guarda del main: ninguna puerta (tampoco una futura) escribe un

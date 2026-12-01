@@ -47,35 +47,57 @@ export type DragHost = {
   onEnd: (dragged: boolean) => void;
 };
 
-/** Dónde entraría en la pila lo que llevas a la altura `y`, sin contarlo a él. */
+/**
+ * Dónde entraría en la pila lo que llevas en (`x`, `y`), sin contarlo a él. La
+ * pila va en columnas (PileTower): manda la columna bajo el puntero (o la más
+ * cercana) y, dentro, la altura. Cada losa lleva su sitio en la pila entera
+ * (`data-pile-index`), también con columnas detrás que no se ven.
+ */
 const pileSlot = (
   scene: HTMLElement,
+  x: number,
   y: number,
   dragged: HTMLElement,
 ): (Mark & { at: number }) | null => {
   const wrap = scene.querySelector<HTMLElement>('[data-pile-wrap]');
-  const list = wrap?.querySelectorAll<HTMLElement>('[data-slab]');
-  if (!wrap || !list) return null;
-  const slabs = [...list].filter((slab) => slab !== dragged);
-  const parent = (list[0]?.parentElement ?? wrap).getBoundingClientRect();
+  const columns = [...(wrap?.querySelectorAll<HTMLElement>('[data-pile-column]') ?? [])];
+  if (!wrap || columns.length === 0) return null;
+  const gapTo = (el: HTMLElement): number => {
+    const rect = el.getBoundingClientRect();
+    return x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+  };
+  const column = columns.reduce((best, el) => (gapTo(el) < gapTo(best) ? el : best));
+  const stack = column.querySelector<HTMLElement>('[data-pile-stack]') ?? column;
+  const slabs = [...stack.querySelectorAll<HTMLElement>('[data-slab]')].filter(
+    (slab) => slab !== dragged,
+  );
+  const indexOf = (el: HTMLElement): number => Number(el.dataset.pileIndex);
+  const own = dragged.hasAttribute('data-pile-index') ? indexOf(dragged) : null;
+  const s = stack.getBoundingClientRect();
   const w = wrap.getBoundingClientRect();
-  let at = slabs.length;
-  for (let index = 0; index < slabs.length; index++) {
-    const rect = (slabs[index] as HTMLElement).getBoundingClientRect();
-    if (y < rect.top + rect.height / 2) {
-      at = index;
-      break;
-    }
+  const before = slabs.find((slab) => {
+    const rect = slab.getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
+  });
+  const lastSlab = slabs[slabs.length - 1];
+  let index: number;
+  let top: number;
+  if (before) {
+    index = indexOf(before);
+    top = before.getBoundingClientRect().top;
+  } else if (lastSlab) {
+    index = indexOf(lastSlab) + 1;
+    top = lastSlab.getBoundingClientRect().bottom;
+  } else {
+    // La columna solo tenía lo que llevas (o la pila está vacía).
+    index = Number(column.dataset.pileFirst ?? 0);
+    top = s.bottom;
   }
-  const top =
-    at < slabs.length
-      ? (slabs[at] as HTMLElement).getBoundingClientRect().top - w.top
-      : (slabs.length ? parent.bottom : parent.top + parent.height) - w.top;
   return {
-    at,
-    top: Math.round(top),
-    left: Math.round(parent.left - w.left - 8),
-    width: Math.round(parent.width + 16),
+    at: own !== null && own < index ? index - 1 : index,
+    top: Math.round(top - w.top),
+    left: Math.round(s.left - w.left - 8),
+    width: Math.round(s.width + 16),
   };
 };
 
@@ -161,7 +183,7 @@ export const startDrag = (host: DragHost): (() => void) => {
     verb = next;
     at = undefined;
     if (verb && zone?.dataset.zone === 'pile') {
-      const slot = pileSlot(scene, event.clientY, el);
+      const slot = pileSlot(scene, event.clientX, event.clientY, el);
       if (slot) {
         at = slot.at;
         putMark({ top: slot.top, left: slot.left, width: slot.width });
