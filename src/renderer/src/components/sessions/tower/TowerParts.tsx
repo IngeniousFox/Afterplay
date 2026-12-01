@@ -262,148 +262,152 @@ export const FloorRow = ({
   const weekday = dateOfKey(dayKey).getDay();
   const weekend = weekday === 0 || weekday === 6;
   return (
-    <div
-      data-floor={dayKey}
-      data-selected={selected || undefined}
-      data-marked={marked || undefined}
-      className={cn(
-        towerGridClass,
-        'group/floor relative w-full',
-        size === 'tab' ? 'h-[19px] min-[1700px]:h-[22px]' : 'h-[27px]',
-        dim && 'opacity-45',
-      )}
-    >
-      <button
-        type="button"
-        data-floor-button={dayKey}
-        aria-label={ariaLabel}
-        aria-pressed={selected}
-        onClick={() => onPick(dayKey)}
-        className="absolute inset-0 z-1 cursor-pointer rounded-[2px] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor"
-      />
-      <span
+    <>
+      <div
+        data-floor={dayKey}
+        data-selected={selected || undefined}
+        data-marked={marked || undefined}
         className={cn(
-          'pointer-events-none relative flex items-center justify-end pr-2.5 text-micro whitespace-nowrap tabular-nums',
-          'group-hover/floor:text-bone',
-          marked &&
-            'after:absolute after:top-1/2 after:right-0.5 after:h-[calc(100%-6px)] after:w-[3px] after:-translate-y-1/2 after:rounded-full after:bg-phosphor after:shadow-[0_0_6px_rgb(255_179_71/0.8)]',
-          selected
-            ? 'font-semibold text-bone'
-            : marked
-              ? 'text-phosphor-hi'
-              : dark
-                ? 'text-dust/45'
-                : weekend
-                  ? 'text-[rgb(217_228_255/0.62)]'
-                  : 'text-dust/75',
+          towerGridClass,
+          'group/floor relative w-full',
+          size === 'tab' ? 'h-[19px] min-[1700px]:h-[22px]' : 'h-[27px]',
+          dim && 'opacity-45',
         )}
       >
-        {label}
-      </span>
-      <span
-        className={cn(
-          'pointer-events-none relative z-2 border-t-[3px] border-r-10 border-l-10 border-r-(--wall-lo) border-l-(--wall-hi)',
-          weekday === 1 ? 'border-t-(--ledge)' : 'border-t-(--slab)',
-          'bg-[linear-gradient(180deg,rgb(110_145_210/0.16),rgb(110_145_210/0.03)_58%,transparent),var(--glass)]',
-          'after:pointer-events-none after:absolute after:inset-0 after:z-2',
-          'after:bg-[linear-gradient(90deg,var(--wall-hi)_0_6px,transparent_6px),linear-gradient(90deg,var(--wall)_0_3px,transparent_3px)]',
-          'after:bg-[size:25%_100%,calc(100%/24)_100%] after:bg-[position:-3px_0,-1px_0]',
-          'group-hover/floor:brightness-[1.22]',
-          selected && 'z-4 outline-[1.5px] outline-offset-1 outline-phosphor outline-solid',
-        )}
-      >
-        {hand && (
-          <TooltipTrigger
-            handle={lightTipHandle}
-            payload={hand}
-            delay={120}
-            render={
-              <span
-                data-hand
-                tabIndex={-1}
-                aria-label={`${hand.title}. ${hand.detail}`}
-                onClick={() => onPick(dayKey)}
-                className="pointer-events-auto absolute top-[3px] bottom-[2px] left-0 z-1 w-3.5 cursor-pointer bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.6)_0_2px,transparent_2px_5px)] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
-              />
-            }
-          />
-        )}
-        {lights.map(({ light, color, on, tip }) => {
-          const { x, w } = placeOnFloor(light.start, light.end, dateOfKey(dayKey));
-          return (
+        <button
+          type="button"
+          data-floor-button={dayKey}
+          aria-label={ariaLabel}
+          aria-pressed={selected}
+          onClick={() => onPick(dayKey)}
+          className="absolute inset-0 z-1 cursor-pointer rounded-[2px] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor"
+        />
+        <span
+          className={cn(
+            'pointer-events-none relative flex items-center justify-end pr-2.5 text-micro whitespace-nowrap tabular-nums',
+            'group-hover/floor:text-bone',
+            marked &&
+              'after:absolute after:top-1/2 after:right-0.5 after:h-[calc(100%-6px)] after:w-[3px] after:-translate-y-1/2 after:rounded-full after:bg-phosphor after:shadow-[0_0_6px_rgb(255_179_71/0.8)]',
+            selected
+              ? 'font-semibold text-bone'
+              : marked
+                ? 'text-phosphor-hi'
+                : dark
+                  ? 'text-dust/45'
+                  : weekend
+                    ? 'text-[rgb(217_228_255/0.62)]'
+                    : 'text-dust/75',
+          )}
+        >
+          {label}
+        </span>
+        <span
+          className={cn(
+            'pointer-events-none relative z-2 border-t-[3px] border-r-10 border-l-10 border-r-(--wall-lo) border-l-(--wall-hi)',
+            weekday === 1 ? 'border-t-(--ledge)' : 'border-t-(--slab)',
+            'bg-[linear-gradient(180deg,rgb(110_145_210/0.16),rgb(110_145_210/0.03)_58%,transparent),var(--glass)]',
+            'after:pointer-events-none after:absolute after:inset-0 after:z-2',
+            'after:bg-[linear-gradient(90deg,var(--wall-hi)_0_6px,transparent_6px),linear-gradient(90deg,var(--wall)_0_3px,transparent_3px)]',
+            'after:bg-[size:25%_100%,calc(100%/24)_100%] after:bg-[position:-3px_0,-1px_0]',
+            'group-hover/floor:brightness-[1.22]',
+            selected && 'z-4 outline-[1.5px] outline-offset-1 outline-phosphor outline-solid',
+          )}
+        >
+          {hand && (
             <TooltipTrigger
-              key={light.id}
               handle={lightTipHandle}
-              payload={tip}
+              payload={hand}
               delay={120}
               render={
                 <span
-                  data-light={light.id}
-                  data-game={light.gameId}
-                  data-on={on || undefined}
-                  data-live={light.live || undefined}
+                  data-hand
                   tabIndex={-1}
-                  aria-label={`${tip.title}. ${tip.detail}`}
+                  aria-label={`${hand.title}. ${hand.detail}`}
                   onClick={() => onPick(dayKey)}
-                  className={cn(
-                    lightBase,
-                    'pointer-events-auto cursor-pointer',
-                    light.note &&
-                      'before:absolute before:-top-[5px] before:left-0 before:border-[3px] before:border-transparent before:border-t-bone before:border-l-bone',
-                    light.pending &&
-                      'bg-[repeating-linear-gradient(135deg,#cdd6e0_0_3px,#8f9aa6_3px_6px)] shadow-none',
-                    light.live &&
-                      'motion-safe:animate-[afterplay-tower-breathe_1.4s_ease-in-out_infinite_alternate]',
-                    !on && 'opacity-10 shadow-none saturate-[0.3]',
-                  )}
-                  style={
-                    {
-                      left: `${(x * 100).toFixed(3)}%`,
-                      width: `max(3px, ${(w * 100).toFixed(3)}%)`,
-                      '--c': color,
-                    } as React.CSSProperties
-                  }
+                  className="pointer-events-auto absolute top-[3px] bottom-[2px] left-0 z-1 w-3.5 cursor-pointer bg-[repeating-linear-gradient(135deg,rgb(205_214_224/0.6)_0_2px,transparent_2px_5px)] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor"
                 />
               }
             />
-          );
-        })}
-        {lights.flatMap(({ light, on }) =>
-          light.unlocks.map((unlock, index) => (
-            <i
-              key={`${light.id}-${index}`}
-              aria-hidden
-              className={cn(
-                'pointer-events-none absolute top-1/2 z-3 -mt-0.5 -ml-0.5 size-1 rounded-full bg-[#fffbe6] shadow-[0_0_5px_1px_#ffd76a]',
-                !on && 'opacity-10',
-              )}
-              style={{
-                left: `${(placeOnFloor(unlock, unlock, dateOfKey(dayKey)).x * 100).toFixed(3)}%`,
-              }}
-            />
-          )),
-        )}
-        {finished.length > 0 && (
-          <span className="absolute top-1/2 right-2 z-3 flex -translate-y-1/2 gap-1.5">
-            {finished.map((entry) => (
-              <span
-                key={entry.title}
+          )}
+          {lights.map(({ light, color, on, tip }) => {
+            const { x, w } = placeOnFloor(light.start, light.end, dateOfKey(dayKey));
+            return (
+              <TooltipTrigger
+                key={light.id}
+                handle={lightTipHandle}
+                payload={tip}
+                delay={120}
+                render={
+                  <span
+                    data-light={light.id}
+                    data-game={light.gameId}
+                    data-on={on || undefined}
+                    data-live={light.live || undefined}
+                    tabIndex={-1}
+                    aria-label={`${tip.title}. ${tip.detail}`}
+                    onClick={() => onPick(dayKey)}
+                    className={cn(
+                      lightBase,
+                      'pointer-events-auto cursor-pointer',
+                      light.note &&
+                        'before:absolute before:-top-[5px] before:left-0 before:border-[3px] before:border-transparent before:border-t-bone before:border-l-bone',
+                      light.pending &&
+                        'bg-[repeating-linear-gradient(135deg,#cdd6e0_0_3px,#8f9aa6_3px_6px)] shadow-none',
+                      light.live &&
+                        'motion-safe:animate-[afterplay-tower-breathe_1.4s_ease-in-out_infinite_alternate]',
+                      !on && 'opacity-10 shadow-none saturate-[0.3]',
+                    )}
+                    style={
+                      {
+                        left: `${(x * 100).toFixed(3)}%`,
+                        width: `max(3px, ${(w * 100).toFixed(3)}%)`,
+                        '--c': color,
+                      } as React.CSSProperties
+                    }
+                  />
+                }
+              />
+            );
+          })}
+          {lights.flatMap(({ light, on }) =>
+            light.unlocks.map((unlock, index) => (
+              <i
+                key={`${light.id}-${index}`}
+                aria-hidden
                 className={cn(
-                  'rounded-[2px] bg-[rgb(7_11_15/0.86)] px-[7px] text-micro font-semibold whitespace-nowrap',
-                  size === 'tab' ? 'leading-[13px] min-[1700px]:leading-4' : 'leading-[19px]',
+                  'pointer-events-none absolute top-1/2 z-3 -mt-0.5 -ml-0.5 size-1 rounded-full bg-[#fffbe6] shadow-[0_0_5px_1px_#ffd76a]',
+                  !on && 'opacity-10',
                 )}
-                style={{ color: entry.color }}
-              >
+                style={{
+                  left: `${(placeOnFloor(unlock, unlock, dateOfKey(dayKey)).x * 100).toFixed(3)}%`,
+                }}
+              />
+            )),
+          )}
+        </span>
+        <span className="pointer-events-none flex min-w-0 items-center pl-3 text-micro whitespace-nowrap text-dust tabular-nums group-hover/floor:text-bone">
+          {total}
+        </span>
+      </div>
+      {/* El cartel de un juego terminado ese día cuelga DEBAJO del piso, dentro
+        de los muros, y baja de línea si no cabe (SES-H2): encima del cristal
+        tapaba las luces y un título largo se salía del edificio. */}
+      {finished.length > 0 && (
+        <div data-floor-finished={dayKey} className={cn(towerGridClass, dim && 'opacity-45')}>
+          <p
+            className={cn(
+              'col-start-2 flex flex-wrap gap-x-3 gap-y-0.5 border-r-10 border-l-10 border-r-(--wall-lo) border-l-(--wall-hi) bg-[rgb(7_11_15/0.86)] px-2 py-0.5 text-micro leading-4 font-semibold [overflow-wrap:anywhere]',
+            )}
+          >
+            {finished.map((entry) => (
+              <span key={entry.title} className="min-w-0" style={{ color: entry.color }}>
                 Finished {entry.title}
               </span>
             ))}
-          </span>
-        )}
-      </span>
-      <span className="pointer-events-none flex min-w-0 items-center pl-3 text-micro whitespace-nowrap text-dust tabular-nums group-hover/floor:text-bone">
-        {total}
-      </span>
-    </div>
+          </p>
+        </div>
+      )}
+    </>
   );
 };
 

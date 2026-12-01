@@ -25,7 +25,7 @@ import { SessionNote } from '../SessionNote';
 import { LightCover } from './LightCover';
 import { momentBadge } from './towerKit';
 import type { TowerLight } from './towerModel';
-import { clockOf, shortDuration } from './towerWords';
+import { clockOf, clockSpan, shortDuration } from './towerWords';
 
 // UNA FILA DEL DIARIO (pestaña Sessions) y de la tabla de sesiones de un juego:
 // lo que pasó y, a la derecha y SIEMPRE a la vista, sus dos acciones como
@@ -101,14 +101,21 @@ export const RowActions = ({
       </button>
     </Tip>
     <Tip label={live ? 'A session in progress cannot be deleted' : 'Delete session'}>
+      {/* En marcha no se puede borrar, y la razón no puede vivir solo en un
+          tooltip de un botón deshabilitado, que no recibe el ratón ni el foco
+          (SES-H9): el botón queda enfocable con aria-disabled, su tooltip lo
+          dice, y la fila lo dice con texto (`marks`). */}
       <button
         type="button"
-        onClick={onDelete ?? undefined}
-        disabled={live || !onDelete}
-        aria-label="Delete session"
+        onClick={live ? undefined : (onDelete ?? undefined)}
+        disabled={!live && !onDelete}
+        aria-disabled={live || undefined}
+        aria-label={live ? 'Delete session, not while it is in progress' : 'Delete session'}
         className={cn(
           iconButtonClass,
-          'size-9 text-dust/70 group-hover/row:text-dust hover:bg-live/10 hover:text-live focus-visible:text-live',
+          live
+            ? 'size-9 cursor-not-allowed text-dust/35'
+            : 'size-9 text-dust/70 group-hover/row:text-dust hover:bg-live/10 hover:text-live focus-visible:text-live',
         )}
       >
         <Trash2 aria-hidden size={16} />
@@ -197,7 +204,7 @@ export const DiaryRow = ({
       ? device.remote
         ? `Playing on ${device.deviceName}, since ${clockOf(light.start, timeFormat)}`
         : `Playing now, since ${clockOf(light.start, timeFormat)}`
-      : `${clockOf(light.start, timeFormat)} to ${clockOf(light.end, timeFormat)}`;
+      : clockSpan(light.start, light.end, timeFormat);
   const note = session?.note ?? null;
 
   const marks: React.ReactNode[] = [];
@@ -244,6 +251,13 @@ export const DiaryRow = ({
           Closed automatically
         </span>
       </Tip>,
+    );
+  }
+  if (light.live && session) {
+    marks.push(
+      <span key="undeletable" data-live-undeletable>
+        Can be deleted once it ends
+      </span>,
     );
   }
   if (device.noSignal) {

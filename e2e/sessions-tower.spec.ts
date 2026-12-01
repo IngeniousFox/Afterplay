@@ -1,6 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gameIdOf, goTo, type Route } from './fixtures';
-import { launchTower, seedTowerLibrary, TWICE_GAME, YEARS_GAME } from './towerFixture';
+import { gameIdOf, goTo, offlineCatalog, type Route } from './fixtures';
+import {
+  HAND_DAYS_AGO,
+  HAND_GAME,
+  HAND_HOURS,
+  launchTower,
+  resizeTower,
+  seedTowerLibrary,
+  TWICE_GAME,
+  YEARS_GAME,
+} from './towerFixture';
 
 // EL EDIFICIO DE SESIONES (pestaña Sessions) y «Its lights» de un juego, sobre
 // la biblioteca inventada de towerFixture.ts: los pisos a su hora, la regla de
@@ -180,6 +189,10 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await expect(window.locator('[data-diary] [data-session][data-live]')).toContainText(
       'Playing now, since',
     );
+    // SES-H9: por qué no se puede borrar, dicho con texto y no solo al pasar el ratón.
+    await expect(
+      window.locator('[data-diary] [data-session][data-live] [data-live-undeletable]'),
+    ).toContainText('Can be deleted once it ends');
     await window.evaluate((id) => globalThis.api.sessions.close(id, new Date()), live!.id);
   } finally {
     await app.close().catch(() => {});
@@ -276,6 +289,168 @@ test("a game's Sessions tab lists every session of a playthrough, with delete in
     await list.getByRole('button', { name: 'Delete session' }).first().click();
     await window.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
     await expect(list.locator('[data-session]')).toHaveCount(4);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
+// ── Hallazgos del capítulo 20 (Sessions) ────────────────────────────────────
+
+const setHash = async (window: Page, target: string): Promise<void> => {
+  await window.evaluate((value) => {
+    globalThis.location.hash = `#${value}`;
+  }, target);
+};
+
+/** Lo que dice el marcador y lo que dice la cabecera del diario, en sesiones. */
+const markerAndDiary = async (window: Page): Promise<[number, number]> => {
+  const marker = Number(
+    await window.locator('[data-figure="Sessions"] [data-value]').getAttribute('data-value'),
+  );
+  const header = await window.locator('section[aria-label="Diary"] h2').innerText();
+  const diary = Number(/(\d+) sessions?/.exec(header)?.[1] ?? 0);
+  return [marker, diary];
+};
+
+test('one rule for the marker and the diary, hours written by hand, and what lies outside the period', async () => {
+  test.setTimeout(240_000);
+  const { sandbox, midnight } = await seedTowerLibrary();
+  const { app, window } = await launchTower(sandbox);
+  try {
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await offlineCatalog(app);
+    await goTo(window, '/sessions');
+    await expect(window.locator('[data-floor]').first()).toBeVisible();
+
+    // SES-H16: el marcador y el diario cuentan las mismas sesiones en cada periodo.
+    for (const period of ['Week', 'Month', 'Year', 'All time']) {
+      await window.getByRole('radio', { name: period }).click();
+      await expect
+        .poll(async () => {
+          const [marker, diary] = await markerAndDiary(window);
+          return marker === diary ? 'same' : `${marker} vs ${diary}`;
+        })
+        .toBe('same');
+    }
+
+    // SES-H12: las horas apuntadas en Edit, con su fin, en su piso y en el diario.
+    const now = new Date();
+    const handKey = keyOf(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - HAND_DAYS_AGO),
+    );
+    await expect(window.locator(`[data-floor="${handKey}"] [data-hand]`)).toHaveCount(1);
+    await window.locator(`[data-floor-button="${handKey}"]`).click();
+    await expect(window.locator(`[data-diary-hand="${handKey}"]`)).toContainText(`${HAND_HOURS}h`);
+    await expect(window.locator(`[data-diary-hand="${handKey}"]`)).toContainText(HAND_GAME);
+
+    // SES-H5: Escape desde una luz vuelve al piso a la primera.
+    const startedOn = keyOf(midnight.startedAt);
+    await window.locator(`[data-floor-button="${startedOn}"]`).focus();
+    await window.keyboard.press('ArrowRight');
+    expect(
+      await window.evaluate(() => document.activeElement?.hasAttribute('data-light') ?? false),
+    ).toBe(true);
+    await window.keyboard.press('Escape');
+    expect(
+      await window.evaluate(() => document.activeElement?.getAttribute('data-floor-button')),
+    ).toBe(startedOn);
+
+    // SES-H20: un piso fuera del periodo dice por qué el diario no lo lista, y lleva a él.
+    await window.getByRole('radio', { name: 'Week' }).click();
+    await expect.poll(() => hash(window)).toContain('period=week');
+    await window.locator('[data-floor].opacity-45 [data-floor-button]').first().click();
+    const outside = window.locator('[data-picked-outside]');
+    await expect(outside).toContainText('is outside this week');
+    await outside.getByRole('button', { name: 'Show it in All time' }).click();
+    await expect.poll(() => hash(window)).not.toContain('period=');
+    await expect(outside).toHaveCount(0);
+
+    // SES-H7: Ctrl K cambia solo el juego, y «All games» se encuentra escribiendo.
+    await setHash(window, '/sessions?period=week');
+    await expect.poll(() => hash(window)).toBe('#/sessions?period=week');
+    // El router aplica la URL nueva en una transición: se espera a que la
+    // pantalla la enseñe (sin día elegido, Week marcado) antes de abrir la paleta.
+    await expect(window.getByRole('radio', { name: 'Week' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(window.locator('[data-day-chip]')).toHaveCount(0);
+    await window.keyboard.press('Control+K');
+    await window.keyboard.type('paper');
+    await window.keyboard.press('Enter');
+    await expect.poll(() => hash(window)).toContain(`game=${gameIdOf(sandbox, 'Paper Moons')}`);
+    expect(await hash(window)).toContain('period=week');
+    await window.keyboard.press('Control+K');
+    // La paleta recuerda lo último escrito: se sustituye.
+    await window.keyboard.press('Control+A');
+    await window.keyboard.type('all games');
+    await window.getByRole('option', { name: /All games/ }).click();
+    await expect.poll(() => hash(window)).not.toContain('game=');
+    expect(await hash(window)).toContain('period=week');
+
+    // SES-H6: lo que no existe en la URL se quita, y la pantalla enseña lo de siempre.
+    await setHash(window, '/sessions?day=2026-02-31');
+    await expect.poll(() => hash(window)).toBe('#/sessions');
+    await setHash(window, '/sessions?device=no-such-device');
+    await expect.poll(() => hash(window)).toBe('#/sessions');
+    await setHash(window, '/sessions?game=01900000-0000-7000-8000-000000000000');
+    await expect.poll(() => hash(window)).toBe('#/sessions');
+    await expect(window.getByText(/Only .* lights are on/)).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
+test('the numbers band never covers the diary, from the smallest window up (SES-H1, SES-H2)', async () => {
+  test.setTimeout(240_000);
+  const { sandbox } = await seedTowerLibrary();
+  const { app, window } = await launchTower(sandbox);
+  try {
+    await window.emulateMedia({ reducedMotion: 'reduce' });
+    await goTo(window, '/sessions');
+    await expect(window.locator('[data-numbers]')).toBeVisible();
+    for (const width of [1000, 1280, 1500, 1920]) {
+      await resizeTower(app, window, width, 760);
+      // Al fondo de la página, donde la banda de números está a la vista.
+      await window
+        .locator('[data-sessions-building]')
+        .evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      const layout = await window.evaluate(() => {
+        const rect = (selector: string): DOMRect | null =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? null;
+        const scroller = document.querySelector<HTMLElement>('[data-sessions-building]');
+        const tower = rect('[data-tower]');
+        const posters = [...document.querySelectorAll('[data-floor-finished]')].map((element) =>
+          element.getBoundingClientRect(),
+        );
+        return {
+          numbers: rect('[data-numbers]'),
+          diary: rect('section[aria-label="Diary"]'),
+          overflow: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+          postersInside:
+            tower !== null &&
+            posters.every(
+              (poster) => poster.left >= tower.left - 1 && poster.right <= tower.right + 1,
+            ),
+        };
+      });
+      expect(layout.numbers, `numbers at ${width}`).not.toBeNull();
+      expect(layout.diary, `diary at ${width}`).not.toBeNull();
+      const numbers = layout.numbers as DOMRect;
+      const diary = layout.diary as DOMRect;
+      const overlap =
+        numbers.left < diary.right - 1 &&
+        diary.left < numbers.right - 1 &&
+        numbers.top < diary.bottom - 1 &&
+        diary.top < numbers.bottom - 1;
+      expect(overlap, `numbers over the diary at ${width}px`).toBe(false);
+      expect(layout.overflow, `horizontal scroll at ${width}px`).toBeLessThanOrEqual(0);
+      expect(layout.postersInside, `a Finished poster outside the building at ${width}px`).toBe(
+        true,
+      );
+    }
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

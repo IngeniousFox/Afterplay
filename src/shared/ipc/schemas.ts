@@ -238,6 +238,13 @@ export const sessionsFilterInput = z.object({
   deviceId: z.string().min(1).nullable(),
   from: z.date().nullable(),
   to: z.date().nullable(),
+  floors: z
+    .object({
+      timedFrom: z.date().nullable(),
+      timedTo: z.date().nullable(),
+      coarse: z.array(z.enum(['month', 'year'])),
+    })
+    .optional(),
 });
 
 export const sessionsJournalInput = sessionsFilterInput.extend({

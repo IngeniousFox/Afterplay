@@ -90,8 +90,14 @@ export const toDayParam = (date: Date): string =>
 export const parseDayParam = (value: string | null): Date | null => {
   const match = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
   if (!match) return null;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isNaN(date.getTime()) ? null : date;
+  const [year, month, day] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
+  const date = new Date(year, month, day);
+  // Un día imposible («2026-02-31») no se convierte en otro (el 3 de marzo):
+  // se rechaza (SES-H6).
+  if (Number.isNaN(date.getTime()) || date.getMonth() !== month || date.getDate() !== day) {
+    return null;
+  }
+  return date;
 };
 
 export type JournalParams = {
@@ -99,6 +105,8 @@ export type JournalParams = {
   deviceId: string | null;
   period: JournalPeriod;
   day: Date | null;
+  /** Hay un `day` en la URL que no es una fecha válida (la pantalla lo quita). */
+  invalidDay: boolean;
   /** Cambia unos filtros y deja el resto. null quita el parámetro. */
   update: (patch: {
     game?: GameId | null;
@@ -162,7 +170,7 @@ export const useJournalParams = (): JournalParams => {
     [setSearchParams],
   );
 
-  return { gameId, deviceId, period, day, update };
+  return { gameId, deviceId, period, day, invalidDay: dayParam !== null && day === null, update };
 };
 
 /** El filtro del diario: con día, ese día; si no, el periodo. */

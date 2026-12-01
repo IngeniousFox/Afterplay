@@ -42,6 +42,11 @@ export const TWICE_GAME = 'Twice Told Tale';
 /** Un juego sin una sola sesión. */
 export const UNTOUCHED_GAME = 'Unopened Parcel';
 
+/** El juego con horas apuntadas en Edit, cuántas y hace cuántos días acabó. */
+export const HAND_GAME = 'Copper Orchard';
+export const HAND_HOURS = 5;
+export const HAND_DAYS_AGO = 10;
+
 export type TowerLibrary = {
   sandbox: Sandbox;
   /** Las sesiones sembradas, para que los tests sepan dónde mirar. */
@@ -214,6 +219,19 @@ export const seedTowerLibrary = async (
         datePrecision: 'day',
       });
     }
+
+    // Horas apuntadas en Edit («Hours played · outside the app»): viven en el
+    // playthrough (`manualHours`), no son sesiones. Con un fin de día salen
+    // como marca rayada en ese piso (SES-H12).
+    sqlite
+      .prepare('UPDATE playthroughs SET manualHours = ? WHERE id = ?')
+      .run(HAND_HOURS, playthroughOf(HAND_GAME));
+    seedStateEvent(ctx, {
+      playthroughId: playthroughOf(HAND_GAME),
+      type: 'completed',
+      occurredAt: at(now, HAND_DAYS_AGO, 0),
+      datePrecision: 'day',
+    });
 
     // Lo apuntado a mano: un día sin hora y un mes entero en dos juegos.
     seedSession(ctx, {

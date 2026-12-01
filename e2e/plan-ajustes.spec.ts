@@ -1,4 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
@@ -520,5 +523,171 @@ test.describe('Ajustes — exportar / importar claves', () => {
     } finally {
       rmSync(exportDir, { recursive: true, force: true });
     }
+  });
+});
+
+// ── Hallazgos del capítulo 25 (Ajustes) ─────────────────────────────────────
+
+const goHash = async (page: Page, hash: string): Promise<void> => {
+  await page.evaluate((target) => {
+    globalThis.location.hash = `#${target}`;
+  }, hash);
+  await page.waitForFunction((target) => globalThis.location.hash === `#${target}`, hash);
+};
+
+// Un PNG de 1×1, servido por un servidor local del propio test: la caché de
+// imágenes lo baja como bajaría una carátula de verdad, sin salir a la red.
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const servePixels = async (): Promise<{ base: string; close: () => Promise<void> }> => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'image/png' });
+    response.end(PIXEL);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+};
+
+/** El fichero de la caché de una URL (images/cache.ts: sha256 de la URL y su extensión). */
+const cachedFile = (userDataDir: string, url: string): string =>
+  join(userDataDir, 'covers', `${createHash('sha256').update(url).digest('hex')}.png`);
+
+test.describe('Ajustes — capítulo 25', () => {
+  test('the overlay shortcut refuses Shift with a typing key and says why (AJU-H1)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await page.evaluate(() => globalThis.api.settings.setOverlayEnabled(true));
+    await goHash(page, '/settings/general');
+    await page.getByRole('button', { name: 'Ctrl + Shift + Space' }).click();
+    await page.keyboard.press('Shift+KeyA');
+    await expect(page.locator('[data-shortcut-refused]')).toContainText('Shift alone is typing');
+    expect(await page.evaluate(() => globalThis.api.settings.getOverlayShortcut())).toBe(
+      'CommandOrControl+Shift+Space',
+    );
+    // Sigue grabando: el combo bueno se guarda y el aviso se va.
+    await page.keyboard.press('Control+Alt+KeyO');
+    await expect
+      .poll(() => page.evaluate(() => globalThis.api.settings.getOverlayShortcut()))
+      .toBe('CommandOrControl+Alt+O');
+    await expect(page.locator('[data-shortcut-refused]')).toHaveCount(0);
+    // El main tampoco guarda uno malo que llegue por otro camino.
+    await page.evaluate(() => globalThis.api.settings.setOverlayShortcut('Shift+A'));
+    expect(await page.evaluate(() => globalThis.api.settings.getOverlayShortcut())).toBe(
+      'CommandOrControl+Alt+O',
+    );
+  });
+
+  test('an emulator with a missing path is added with a warning, and removing one asks first (AJU-H2, AJU-H3)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await goHash(page, '/settings/emulators');
+    await page.getByPlaceholder('e.g. DuckStation, RetroArch…').fill('Ghost Emu');
+    await page.locator('#settings-emulator-path').fill('C:\\NoExiste\\Nada.exe');
+    await expect(page.locator('[data-emulator-path-warning]')).toContainText(
+      'find this file right now',
+    );
+    await page.getByRole('button', { name: 'Add emulator' }).click();
+    const remove = page.getByRole('button', { name: 'Remove Ghost Emu' });
+    await expect(remove).toBeVisible();
+
+    await remove.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('Remove Ghost Emu?');
+    await expect(dialog).toContainText('no sessions waiting for a game');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(remove).toBeVisible();
+
+    await remove.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove emulator' }).click();
+    await expect(remove).toHaveCount(0);
+  });
+
+  test('Clean up says what it deletes, keeps what the Plan still shows, and a missing cached cover comes back (AJU-H3, AJU-H5)', async () => {
+    const pixels = await servePixels();
+    const coverUrl = `${pixels.base}/lamp-street.png`;
+    const radarUrl = `${pixels.base}/lamp-street-2.png`;
+    const {
+      app,
+      window: page,
+      sandbox,
+    } = await launchAfterplay({
+      games: [{ title: 'Lamp Street' }],
+      afterSeed: (ctx, ids) => {
+        ctx.store.patch('games', ids.get('Lamp Street') as string, { coverOverride: coverUrl });
+        ctx.store.create('radar_games', {
+          igdbId: 424242,
+          title: 'Lamp Street 2',
+          coverUrl: radarUrl,
+          discoveredAt: new Date(),
+        });
+      },
+    });
+    try {
+      // Las dos en la caché, y un fichero que nada señala.
+      await page.evaluate(
+        async ([a, b]) => {
+          await globalThis.api.images.getSrc(a as string, 'covers');
+          await globalThis.api.images.getSrc(b as string, 'covers');
+        },
+        [coverUrl, radarUrl],
+      );
+      const orphan = join(sandbox.userDataDir, 'covers', 'orphan.png');
+      writeFileSync(orphan, PIXEL);
+      expect(existsSync(cachedFile(sandbox.userDataDir, radarUrl))).toBe(true);
+
+      await goHash(page, '/settings/library');
+      await expect(page.locator('[data-clean-up-summary]')).toContainText(
+        'Clean up deletes 1 file',
+      );
+      await page.getByRole('button', { name: 'Clean up' }).click();
+      await expect(page.getByText(/Freed .*, 1 file/)).toBeVisible();
+      expect(existsSync(orphan)).toBe(false);
+      // La carátula del radar (Plan › Upcoming) sigue en uso: no se borra.
+      expect(existsSync(cachedFile(sandbox.userDataDir, radarUrl))).toBe(true);
+
+      // Una carátula ya pintada cuyo fichero desaparece vuelve sola.
+      await goHash(page, '/games');
+      const naturalWidth = (): Promise<number> =>
+        page
+          .locator('[data-game-card] img')
+          .first()
+          .evaluate((image) => (image as HTMLImageElement).naturalWidth);
+      await expect.poll(naturalWidth).toBeGreaterThan(0);
+      rmSync(cachedFile(sandbox.userDataDir, coverUrl));
+      await goHash(page, '/sessions');
+      await goHash(page, '/games');
+      await expect.poll(naturalWidth).toBeGreaterThan(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+      await pixels.close();
+    }
+  });
+
+  test('the Library title filter, kept while the app is open, is visible and clearable at a glance (AJU-H4)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await goHash(page, '/games');
+    const firstTitle = (await page.locator('[data-game-card]').first().innerText()).trim();
+    const word = firstTitle.split(/\s+/)[0] as string;
+    await page.getByPlaceholder('Filter by title…').fill(word);
+    await goHash(page, '/sessions');
+    await goHash(page, '/games');
+    const filter = page.locator('[data-library-title-filter]');
+    await expect(filter).toContainText(word);
+    await filter.getByRole('button', { name: 'Show all' }).click();
+    await expect(filter).toHaveCount(0);
+    await expect(page.getByPlaceholder('Filter by title…')).toHaveValue('');
   });
 });

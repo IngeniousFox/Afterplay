@@ -121,6 +121,13 @@ import { useShell } from './shellContext';
 // que se queda por debajo de lo que se nota como espera. Cerrar es inmediato.
 
 const RECENT_COUNT = 6;
+
+const ALL_GAMES_WORDS = ['all games', 'every game', 'show every game', 'clear filter', 'no filter'];
+/** ¿Lo escrito busca la fila «All games» de Stats y Sessions? */
+const matchesAllGames = (text: string): boolean => {
+  const lower = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  return lower.length >= 2 && ALL_GAMES_WORDS.some((word) => word.startsWith(lower));
+};
 const RESULT_LIMIT = 40;
 // En los resultados de una pregunta, cada grupo enseña hasta esto (el
 // recuento de la cabecera dice el total).
@@ -210,10 +217,19 @@ const PaletteBody = ({
   onAddGame: (initialQuery?: string) => void;
 }): React.JSX.Element => {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const shell = useShell();
   const scope: Scope =
     pathname === '/stats' ? 'stats' : pathname === '/sessions' ? 'sessions' : null;
+  // Elegir un juego (o «All games») cambia SOLO el juego de la pantalla: el
+  // periodo, el día y lo demás que haya en la URL se quedan (SES-H7).
+  const scopedUrl = (gameId: string | null): string => {
+    const params = new URLSearchParams(search);
+    if (gameId === null) params.delete('game');
+    else params.set('game', gameId);
+    const query = params.toString();
+    return `/${scope}${query ? `?${query}` : ''}`;
+  };
   const { data: games = [] } = useGames();
   const { data: planned = [] } = usePlannedGames();
   const { data: askStatus } = useAskLibraryStatus();
@@ -345,6 +361,9 @@ const PaletteBody = ({
         { id: 'places', label: 'Go to', items: commandItems(resting.places) },
       );
     } else {
+      // «All games» también se encuentra escribiendo (SES-H7): «all», «every
+      // game», «clear»… Antes solo salía con la paleta vacía.
+      if (scope && matchesAllGames(trimmed)) gameItems.push({ kind: 'all', key: 'all' });
       for (const game of filterByTitle(games, trimmed)) {
         gameItems.push({ kind: 'game', key: `g${game.id}`, game });
       }
@@ -505,9 +524,9 @@ const PaletteBody = ({
     } else if (item.kind === 'plan') {
       navigate(`/plan/${item.game.id}`);
     } else if (item.kind === 'all') {
-      if (scope) navigate(`/${scope}`);
+      if (scope) navigate(scopedUrl(null));
     } else if (scope && !openPage) {
-      navigate(`/${scope}?game=${item.game.id}`);
+      navigate(scopedUrl(item.game.id));
     } else {
       navigate(`/games/${item.game.id}`);
     }

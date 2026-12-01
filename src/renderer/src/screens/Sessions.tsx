@@ -3,7 +3,6 @@ import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { startOfDayMs } from '../../../shared/dateMath';
 import type { SessionId } from '../../../shared/entityIds';
 import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
 import { DeleteSessionDialog } from '../components/sessions/DeleteSessionDialog';
@@ -35,14 +34,20 @@ import {
   towerVars,
   type LightTipPayload,
 } from '../components/sessions/tower/towerKit';
-import { lightsFromPending, lightsFromSessions } from '../components/sessions/tower/towerLights';
+import {
+  lightsFromManualHours,
+  lightsFromPending,
+  lightsFromSessions,
+} from '../components/sessions/tower/towerLights';
 import {
   buildTower,
+  floorKeyOfLight,
   inPeriod,
   isNearMonth,
   legendGames,
   lightIsOn,
   openingFloor,
+  scopedCoarse,
   scopedDays,
   towerFacts,
   usualWeek,
@@ -58,11 +63,14 @@ import {
   dateOfKey,
   dayKeyOf,
   floorKeyOf,
+  floorsFilter,
+  floorStartOf,
   monthKeyOf,
   type DayKey,
 } from '../components/sessions/tower/towerTime';
 import {
   clockOf,
+  clockSpan,
   countFigure,
   daysFigure,
   fullDate,
@@ -133,7 +141,7 @@ const SESSIONS_SCROLL_KEY = 'sessions';
 
 export const Sessions = (): React.JSX.Element => {
   const navigate = useNavigate();
-  const { gameId, deviceId, period, day, update } = useJournalParams();
+  const { gameId, deviceId, period, day, invalidDay, update } = useJournalParams();
   const { data: timeFormat = '24h' } = useTimeFormat();
   const { devices, hasSeveral, thisDeviceId, nameOf } = useDeviceContext();
 
@@ -144,7 +152,8 @@ export const Sessions = (): React.JSX.Element => {
   const lightsQuery = useSessionLights(lightsFilter);
   const { data: pending = [] } = usePendingSessions();
   const { data: stateEvents = [] } = useStateEvents();
-  const { data: library = [] } = useGames();
+  const gamesQuery = useGames();
+  const library = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
   const { data: memories = [] } = useMemories();
   const unlocksQuery = useSessionUnlocks();
   const sessionUnlocks = unlocksQuery.data;
@@ -160,12 +169,56 @@ export const Sessions = (): React.JSX.Element => {
   }, [unlocksQuery.dataUpdatedAt, refetchLights]);
 
   const data = lightsQuery.data;
+
+  // UN FILTRO QUE NO EXISTE (SES-H6): un dispositivo o un juego que no hay, o
+  // un día imposible («2026-02-31»), ya no se aceptan en silencio: se quitan
+  // de la URL y la pantalla enseña lo de siempre. Se mira cuando ya ha llegado
+  // la lista contra la que se comprueba (sin ella, todo parecería inventado).
+  useEffect(() => {
+    const patch: { device?: null; game?: null; day?: null } = {};
+    if (deviceId !== null && thisDeviceId !== null && !devices.some((d) => d.id === deviceId)) {
+      patch.device = null;
+    }
+    if (
+      gameId !== null &&
+      gamesQuery.isSuccess &&
+      lightsQuery.isSuccess &&
+      !gamesQuery.data.some((game) => game.id === gameId) &&
+      !(lightsQuery.data?.games ?? []).some((game) => game.id === gameId)
+    ) {
+      patch.game = null;
+    }
+    if (invalidDay) patch.day = null;
+    if (Object.keys(patch).length > 0) update(patch);
+  }, [
+    deviceId,
+    thisDeviceId,
+    devices,
+    gameId,
+    gamesQuery.isSuccess,
+    gamesQuery.data,
+    lightsQuery.isSuccess,
+    lightsQuery.data,
+    invalidDay,
+    update,
+  ]);
   const hasLive =
     (data?.sessions.some((session) => session.endedAt === null) ?? false) ||
     pending.some((session) => session.endedAt === null);
-  const now = useNow(hasLive, 30_000);
-  const todayMs = startOfDayMs(new Date(now));
-  const today = useMemo(() => new Date(todayMs), [todayMs]);
+  // EL RELOJ DE LA PANTALLA (SES-H18). Antes solo corría con una sesión en
+  // marcha, así que sin ella la pantalla se quedaba en el día en que se abrió.
+  // Ahora corre siempre: cada 30 s con algo en marcha (la luz crece), cada
+  // minuto si no. Sin nada en marcha, lo que se calcula con la hora (`clock`)
+  // es el principio del piso de hoy, que solo cambia a las 06:00: el edificio
+  // no se recalcula cada minuto, pero el piso nuevo sale en cuanto toca.
+  //
+  // «Hoy» es el piso de ahora (la regla de las 06:00, towerTime.ts, SES-H16 y
+  // SES-H17): a las 00:30 del lunes sigue siendo el domingo, así que la semana
+  // (y la sesión que empezó el domingo a las 23:57) no cambian hasta las 06:00.
+  const now = useNow(true, hasLive ? 30_000 : 60_000);
+  const floorKey = floorKeyOf(now);
+  const clock = hasLive ? now : floorStartOf(dateOfKey(floorKey)).getTime();
+  const today = useMemo(() => dateOfKey(floorKey), [floorKey]);
 
   // Los juegos que salen en el edificio: título y carátula (de la fachada, y si
   // un terminado no tiene sesiones, de la biblioteca).
@@ -189,13 +242,24 @@ export const Sessions = (): React.JSX.Element => {
   const titleOf = (id: string): string => gameInfo.get(id)?.title ?? 'A game';
   const colorOf = (id: string): string => (id.startsWith('pending:') ? PENDING_LIGHT : lightOf(id));
 
+  // Las horas apuntadas a mano en un playthrough (Edit), con la fecha que les
+  // da el resto de la app (SES-H12): solo sin filtro de dispositivo, porque no
+  // son de ningún PC.
+  const manualHours = useMemo(
+    () =>
+      deviceId === null
+        ? lightsFromManualHours(library, stateEvents)
+        : { lights: [], undated: { seconds: 0, games: 0 } },
+    [library, stateEvents, deviceId],
+  );
   const lights = useMemo<TowerLight[]>(
     () => [
-      ...lightsFromSessions(data?.sessions ?? [], data?.unlocks ?? [], now, thisDeviceId),
+      ...lightsFromSessions(data?.sessions ?? [], data?.unlocks ?? [], clock, thisDeviceId),
       // Las pendientes no tienen dispositivo en la bandeja: solo sin filtro de dispositivo.
-      ...(deviceId === null ? lightsFromPending(pending, now) : []),
+      ...(deviceId === null ? lightsFromPending(pending, clock) : []),
+      ...manualHours.lights,
     ],
-    [data, pending, now, thisDeviceId, deviceId],
+    [data, pending, clock, thisDeviceId, deviceId, manualHours],
   );
   const finished = useMemo<FinishMark[]>(
     () =>
@@ -211,7 +275,7 @@ export const Sessions = (): React.JSX.Element => {
       }),
     [stateEvents],
   );
-  const tower = useMemo(() => buildTower(lights, finished, now), [lights, finished, now]);
+  const tower = useMemo(() => buildTower(lights, finished, clock), [lights, finished, clock]);
 
   // El alcance: el periodo (por pisos) y el juego elegido en la leyenda.
   const scope = useMemo<Scope>(() => {
@@ -228,13 +292,22 @@ export const Sessions = (): React.JSX.Element => {
     () => (gameId === null ? periodDays : scopedDays(tower, scope)),
     [tower, scope, periodDays, gameId],
   );
-  const periodFacts = useMemo(() => towerFacts(periodDays, tower.today), [periodDays, tower.today]);
+  // Lo de solo mes o año cuenta en el periodo en que cabe entero (SES-H16).
+  const periodCoarse = useMemo(() => scopedCoarse(lights, periodScope), [lights, periodScope]);
+  const scopeCoarse = useMemo(
+    () => (gameId === null ? periodCoarse : scopedCoarse(lights, scope)),
+    [lights, scope, periodCoarse, gameId],
+  );
+  const periodFacts = useMemo(
+    () => towerFacts(periodDays, tower.today, periodCoarse),
+    [periodDays, tower.today, periodCoarse],
+  );
   const facts = useMemo(
-    () => (gameId === null ? periodFacts : towerFacts(scopeDays, tower.today)),
-    [periodFacts, scopeDays, tower.today, gameId],
+    () => (gameId === null ? periodFacts : towerFacts(scopeDays, tower.today, scopeCoarse)),
+    [periodFacts, scopeDays, tower.today, gameId, scopeCoarse],
   );
   const week = useMemo(() => usualWeek(scopeDays), [scopeDays]);
-  const legend = useMemo(() => legendGames(periodDays), [periodDays]);
+  const legend = useMemo(() => legendGames(periodDays, periodCoarse), [periodDays, periodCoarse]);
   const firstLit = scopeDays.find((entry) => entry.seconds > 0)?.key ?? null;
   const sign = signLines({
     period,
@@ -341,26 +414,10 @@ export const Sessions = (): React.JSX.Element => {
     [memories],
   );
 
-  // Lo apuntado a mano antes del primer piso medido: lo que suman los juegos
-  // menos lo que se midió de ellos (solo sin filtro de dispositivo).
-  const handWritten = useMemo(() => {
-    if (deviceId !== null) return null;
-    const measured = new Map<string, number>();
-    for (const light of lights) {
-      if (light.precision !== 'datetime' || light.manual || light.pending) continue;
-      measured.set(light.gameId, (measured.get(light.gameId) ?? 0) + light.seconds);
-    }
-    let seconds = 0;
-    let games = 0;
-    for (const game of library) {
-      const hand = game.totalHours * 3600 - (measured.get(game.id) ?? 0);
-      if (hand >= 1800) {
-        seconds += hand;
-        games += 1;
-      }
-    }
-    return { seconds, games };
-  }, [lights, library, deviceId]);
+  // Lo apuntado a mano sin fecha (ni de fin ni de principio del playthrough,
+  // o de un juego sin final): la frase de la calle, «before it» (SES-H12). Lo
+  // que tiene fecha ya está en su piso o al pie de su mes.
+  const handWritten = deviceId === null ? manualHours.undated : null;
 
   const [pendingDelete, setPendingDelete] = useState<SessionWithGame | null>(null);
   const pendingActions = usePendingActions();
@@ -376,7 +433,7 @@ export const Sessions = (): React.JSX.Element => {
         ? light.remote
           ? `Playing on ${nameOf(light.deviceId)} now, since ${clockOf(light.start, timeFormat)}`
           : `Playing now, since ${clockOf(light.start, timeFormat)}`
-        : `${clockOf(light.start, timeFormat)} to ${clockOf(light.end, timeFormat)}, ${longDuration(light.seconds)}`,
+        : `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`,
     ];
     if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
     if (light.note) parts.push('With a note');
@@ -397,7 +454,7 @@ export const Sessions = (): React.JSX.Element => {
     }));
     const hand = floor.hand.filter((light) => gameId === null || light.gameId === gameId);
     const count = [...floor.lights, ...floor.hand].filter(
-      (light) => gameId === null || light.gameId === gameId,
+      (light) => !light.written && (gameId === null || light.gameId === gameId),
     ).length;
     return (
       <FloorRow
@@ -441,10 +498,23 @@ export const Sessions = (): React.JSX.Element => {
 
   const monthTitle = (month: TowerMonth): string =>
     `${monthName(month.month)}${month.year === today.getFullYear() ? '' : ` ${month.year}`}`;
-  const monthDetail = (month: TowerMonth): string =>
-    month.litDays === 0
-      ? 'No lights'
-      : `${roundHours(month.seconds)} across ${plural(month.litDays, 'day')}`;
+  // Con un juego elegido, la cornisa suma lo de ese juego, como sus pisos (SES-H3).
+  const monthDetail = (month: TowerMonth): string => {
+    let seconds = month.seconds;
+    let litDays = month.litDays;
+    if (gameId !== null) {
+      seconds = 0;
+      litDays = 0;
+      for (const floor of month.floors) {
+        const own = [...floor.lights, ...floor.hand]
+          .filter((light) => light.gameId === gameId)
+          .reduce((sum, light) => sum + light.seconds, 0);
+        seconds += own;
+        if (own > 0) litDays += 1;
+      }
+    }
+    return litDays === 0 ? 'No lights' : `${roundHours(seconds)} across ${plural(litDays, 'day')}`;
+  };
 
   const monthBlock = (month: TowerMonth): React.JSX.Element => {
     const near = isNearMonth(month.key, tower.today, opened);
@@ -544,8 +614,10 @@ export const Sessions = (): React.JSX.Element => {
     go(key);
     setDiaryRequest({ key, at: Date.now() });
   };
+  // El diario cuenta con la misma regla que el marcador y el edificio
+  // (SES-H16): los pisos de 06:00 a 06:00 del periodo (towerTime, floorsFilter).
   const diaryFilter = useMemo(
-    () => ({ gameId, deviceId, ...periodRange(period, today) }),
+    () => ({ gameId, deviceId, ...floorsFilter(periodRange(period, today)) }),
     [gameId, deviceId, period, today],
   );
   const finishedOn = useMemo(() => {
@@ -558,6 +630,59 @@ export const Sessions = (): React.JSX.Element => {
     }
     return map;
   }, [tower, gameId, gameInfo]);
+
+  // Las horas apuntadas a mano con fecha, por piso (el diario las dice en su
+  // día, con el mismo total que el piso: SES-H12).
+  const handOn = useMemo(() => {
+    const map = new Map<DayKey, { seconds: number; titles: string[] }>();
+    for (const floor of tower.floors.values()) {
+      if (!inPeriod(floor.key, scope)) continue;
+      const own = floor.hand.filter(
+        (light) => light.written && (gameId === null || light.gameId === gameId),
+      );
+      if (own.length === 0) continue;
+      map.set(floor.key, {
+        seconds: own.reduce((sum, light) => sum + light.seconds, 0),
+        titles: [...new Set(own.map((light) => gameInfo.get(light.gameId)?.title ?? 'A game'))],
+      });
+    }
+    return map;
+  }, [tower, scope, gameId, gameInfo]);
+
+  // LO QUE QUEDA FUERA DEL PERIODO, DICHO (SES-H17, SES-H20). Una sesión es
+  // del piso en que empezó, también la que sigue en marcha: una que empezó el
+  // domingo y sigue el lunes pasadas las 06:00 es de la semana anterior. En
+  // vez de desaparecer sin más, se dice dónde está y se ofrece ir. Igual con
+  // un piso elegido fuera del periodo: el diario no puede bajar hasta él.
+  const periodName =
+    period === 'week' ? 'this week' : period === 'month' ? 'this month' : 'this year';
+  const liveOutside = lights.filter(
+    (light) =>
+      light.live &&
+      !light.pending &&
+      (gameId === null || light.gameId === gameId) &&
+      !inPeriod(floorKeyOfLight(light), scope),
+  );
+  const pickedOutside = day !== null && picked !== null && !inPeriod(picked, scope);
+  const showAllTime = (key: DayKey): void => {
+    update({ period: 'all' });
+    goAndShow(key);
+  };
+  const outsideNotes =
+    liveOutside.length > 0 || pickedOutside ? (
+      <OutsidePeriodNotes
+        live={liveOutside.map((light) => ({
+          id: light.id,
+          key: floorKeyOfLight(light),
+          title: titleOf(light.gameId),
+          since: clockOf(light.start, timeFormat),
+        }))}
+        picked={pickedOutside ? picked : null}
+        periodName={periodName}
+        today={today}
+        onShow={showAllTime}
+      />
+    ) : null;
 
   const selectedGame = gameId ? (library.find((game) => game.id === gameId) ?? null) : null;
   const figures: ScoreFigure[] = [
@@ -586,7 +711,7 @@ export const Sessions = (): React.JSX.Element => {
       aria-label="Your numbers"
       data-numbers
       className={cn(
-        'grid min-w-0 items-start gap-[26px] [grid-area:numbers]',
+        'grid min-w-0 items-start gap-[26px]',
         'min-[700px]:grid-cols-2 min-[1400px]:grid-cols-4',
         'min-[1700px]:sticky min-[1700px]:top-3.5 min-[1700px]:max-h-[calc(100dvh-7.5rem)] min-[1700px]:grid-cols-1 min-[1700px]:overflow-y-auto min-[1700px]:pr-1.5 min-[1700px]:pb-5',
         '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
@@ -670,7 +795,11 @@ export const Sessions = (): React.JSX.Element => {
               )}
               {day && (
                 <DayChip
-                  label={`${day.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDayMonth(day)}`}
+                  label={
+                    day.getFullYear() === today.getFullYear()
+                      ? formatDayMonth(day)
+                      : formatDayMonthYear(day)
+                  }
                   onClear={() => update({ day: null })}
                 />
               )}
@@ -741,103 +870,129 @@ export const Sessions = (): React.JSX.Element => {
               </button>
             </div>
           ) : (
+            // EL REPARTO (SES-H1). El edificio y el diario van en su propia
+            // rejilla, y los números en otra fila (o, desde 1700 px, en otra
+            // columna) de la de fuera. El diario va pegado arriba mientras se
+            // baja por el edificio, y un elemento pegado no sale de su bloque
+            // contenedor: antes ese bloque era la rejilla entera, así que por
+            // debajo de 1700 px el diario seguía pegado encima de la banda de
+            // números y la tapaba. Ahora su bloque acaba donde acaba el edificio.
             <div
               className={cn(
                 'mt-3 grid items-start gap-x-8 gap-y-7',
-                "grid-cols-[minmax(0,42fr)_minmax(0,58fr)] [grid-template-areas:'building_diary'_'numbers_numbers']",
-                'min-[1300px]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)]',
-                "min-[1700px]:grid-cols-[minmax(0,48fr)_minmax(0,52fr)_minmax(340px,380px)] min-[1700px]:[grid-template-areas:'building_diary_numbers']",
+                'min-[1700px]:grid-cols-[minmax(0,1fr)_minmax(340px,380px)]',
               )}
             >
               <div
-                className="min-w-0 [grid-area:building] max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:70px]"
-                data-tower
+                data-building-and-diary
+                className={cn(
+                  'grid min-w-0 items-start gap-x-8',
+                  "grid-cols-[minmax(0,42fr)_minmax(0,58fr)] [grid-template-areas:'building_diary']",
+                  'min-[1300px]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)]',
+                  'min-[1700px]:grid-cols-[minmax(0,48fr)_minmax(0,52fr)]',
+                )}
               >
-                <Roof
-                  big={loading ? '' : empty ? 'No lights yet' : sign.big}
-                  small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
-                  unlit={loading || empty}
-                />
-                {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
-                <div>
-                  <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
-                  {empty ? (
-                    <EmptyFloors today={today} />
-                  ) : (
-                    <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
+                <div
+                  className="min-w-0 [grid-area:building] max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:70px]"
+                  data-tower
+                >
+                  <Roof
+                    big={loading ? '' : empty ? 'No lights yet' : sign.big}
+                    small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
+                    unlit={loading || empty}
+                  />
+                  {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
+                  <div>
+                    <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
+                    {empty ? (
+                      <EmptyFloors today={today} />
+                    ) : (
+                      <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
+                    )}
+                  </div>
+                  {/* Mientras carga, la calle no dice nada: «The street is quiet»
+                    es lo que se dice cuando de verdad no hay nada (SES-H4). */}
+                  {!loading && (
+                    <Street>
+                      {tower.firstTimed ? (
+                        <>
+                          <b>{fullDate(tower.firstTimed)}: the first timed session.</b>{' '}
+                          {handWritten && handWritten.seconds > 0
+                            ? `Besides, ${roundHours(handWritten.seconds)} across ${plural(handWritten.games, 'game')} were written down by hand with no date.`
+                            : 'Nothing was written down by hand without a date.'}
+                        </>
+                      ) : (
+                        'The street is quiet. Nothing has been timed yet.'
+                      )}{' '}
+                      {/* Dónde se apuntan esas horas (SES-126): en la ficha de cada
+                        juego, Edit. Con la fecha del playthrough, salen en su
+                        piso o al pie de su mes; sin fecha, aquí. */}
+                      Hours played outside Afterplay go on each game&apos;s page, under Edit: with a
+                      finish date they show on that day&apos;s floor, hatched.
+                    </Street>
                   )}
                 </div>
-                <Street>
-                  {tower.firstTimed ? (
-                    <>
-                      <b>{fullDate(tower.firstTimed)}: the first timed session.</b>{' '}
-                      {handWritten && handWritten.seconds >= 3600
-                        ? `Before it, ${roundHours(handWritten.seconds)} across ${plural(handWritten.games, 'game')} were written down by hand.`
-                        : 'Nothing was written down by hand before it.'}
-                    </>
-                  ) : (
-                    'The street is quiet. Nothing has been timed yet.'
-                  )}
-                </Street>
-              </div>
-              {empty ? (
-                <aside
-                  aria-label="How it lights up"
-                  className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] pt-[150px]"
-                >
-                  <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
-                    How it lights up
-                  </h2>
-                  <p>
-                    Every floor is a day, from six in the morning to six the next morning, and every
-                    window is an hour.
-                  </p>
-                  <p>
-                    When you play, the hours you played light up in the colour of the game. A gold
-                    light is an achievement, a small white flag a note you left.
-                  </p>
-                  {/* Lo que hay de verdad: las luces son sesiones cronometradas. Las
+                {empty ? (
+                  <aside
+                    aria-label="How it lights up"
+                    className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] pt-[150px]"
+                  >
+                    <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
+                      How it lights up
+                    </h2>
+                    <p>
+                      Every floor is a day, from six in the morning to six the next morning, and
+                      every window is an hour.
+                    </p>
+                    <p>
+                      When you play, the hours you played light up in the colour of the game. A gold
+                      light is an achievement, a small white flag a note you left.
+                    </p>
+                    {/* Lo que hay de verdad: las luces son sesiones cronometradas. Las
                       horas de antes de Afterplay se apuntan en la página de cada
                       juego (Edit, o su Overview mientras no tiene sesiones) y
                       quedan como base escrita a mano, sin ventanas. */}
-                  <p className="text-dust">
-                    Play a game with Afterplay running and the first light goes on. Hours you played
-                    before Afterplay go on the game&apos;s own page, under Edit: they are kept as
-                    written down by hand, without windows.
-                  </p>
-                  <Link to="/games" className={cn(textLinkClass, 'self-start text-[15px]')}>
-                    Open your library
-                  </Link>
-                </aside>
-              ) : (
-                <>
-                  <div className="sticky top-3.5 flex h-[calc(100dvh-7.5rem)] min-w-0 flex-col [grid-area:diary]">
-                    <Diary
-                      filter={diaryFilter}
-                      now={now}
-                      today={today}
-                      timeFormat={timeFormat}
-                      thisDeviceId={thisDeviceId}
-                      unlockTimes={data?.unlocks ?? NO_UNLOCK_TIMES}
-                      unlocks={unlocksBySession}
-                      finishedOn={finishedOn}
-                      picked={picked}
-                      request={diaryRequest}
-                      coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
-                      colorOf={colorOf}
-                      onCurrent={setCurrentKey}
-                      onHeading={(key) => go(key)}
-                      onOpenGame={(id) => navigate(`/games/${id}`)}
-                      onOpenAchievement={(id, achievementId) => {
-                        requestAchievementFlash(achievementId);
-                        navigate(`/games/${id}`);
-                      }}
-                      onDelete={setPendingDelete}
-                    />
-                  </div>
-                  {numbers}
-                </>
-              )}
+                    <p className="text-dust">
+                      Play a game with Afterplay running and the first light goes on. Hours you
+                      played before Afterplay go on the game&apos;s own page, under Edit: they are
+                      kept as written down by hand, without windows.
+                    </p>
+                    <Link to="/games" className={cn(textLinkClass, 'self-start text-[15px]')}>
+                      Open your library
+                    </Link>
+                  </aside>
+                ) : (
+                  <>
+                    <div className="sticky top-3.5 flex h-[calc(100dvh-7.5rem)] min-w-0 flex-col gap-2 [grid-area:diary]">
+                      {outsideNotes}
+                      <Diary
+                        filter={diaryFilter}
+                        now={clock}
+                        today={today}
+                        timeFormat={timeFormat}
+                        thisDeviceId={thisDeviceId}
+                        unlockTimes={data?.unlocks ?? NO_UNLOCK_TIMES}
+                        unlocks={unlocksBySession}
+                        finishedOn={finishedOn}
+                        handOn={handOn}
+                        picked={picked}
+                        request={diaryRequest}
+                        coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
+                        colorOf={colorOf}
+                        onCurrent={setCurrentKey}
+                        onHeading={(key) => go(key)}
+                        onOpenGame={(id) => navigate(`/games/${id}`)}
+                        onOpenAchievement={(id, achievementId) => {
+                          requestAchievementFlash(achievementId);
+                          navigate(`/games/${id}`);
+                        }}
+                        onDelete={setPendingDelete}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+              {!empty && numbers}
             </div>
           )}
         </div>
@@ -883,5 +1038,52 @@ const EmptyFloors = ({ today }: { today: Date }): React.JSX.Element => (
         />
       );
     })}
+  </div>
+);
+
+const noteClass =
+  'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-[rgb(12_16_18/0.6)] px-3 py-2 text-[13.5px] leading-5 text-[rgb(217_228_255/0.82)]';
+const noteButtonClass = cn(
+  'min-h-9 cursor-pointer rounded-xs text-dust underline underline-offset-3 hover:text-bone',
+  focusRing,
+);
+
+/** Lo que el periodo deja fuera, dicho encima del diario (SES-H17, SES-H20). */
+const OutsidePeriodNotes = ({
+  live,
+  picked,
+  periodName,
+  today,
+  onShow,
+}: {
+  live: readonly { id: string; key: DayKey; title: string; since: string }[];
+  picked: DayKey | null;
+  periodName: string;
+  today: Date;
+  onShow: (key: DayKey) => void;
+}): React.JSX.Element => (
+  <div className="flex flex-col gap-1.5" data-outside-period>
+    {live.map((entry) => (
+      <p key={entry.id} className={noteClass} data-live-outside={entry.id}>
+        <span className="min-w-0">
+          <b className="font-semibold text-bone">{entry.title}</b> is still running, since{' '}
+          {entry.since} on {longDay(entry.key, today)}. A session counts on the day it started, so
+          it is not in {periodName}.
+        </span>
+        <button type="button" onClick={() => onShow(entry.key)} className={noteButtonClass}>
+          Show that day
+        </button>
+      </p>
+    ))}
+    {picked && (
+      <p className={noteClass} data-picked-outside={picked}>
+        <span className="min-w-0">
+          {longDay(picked, today)} is outside {periodName}, so the diary does not list it.
+        </span>
+        <button type="button" onClick={() => onShow(picked)} className={noteButtonClass}>
+          Show it in All time
+        </button>
+      </p>
+    )}
   </div>
 );

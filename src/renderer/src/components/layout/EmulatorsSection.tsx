@@ -1,4 +1,4 @@
-import { FolderOpen, Gamepad2, Info, Plus, X } from 'lucide-react';
+import { AlertTriangle, FolderOpen, Gamepad2, Info, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -10,9 +10,16 @@ import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import {
   buttonSize,
   iconButtonClass,
+  liveButtonClass,
   primaryButtonClass,
   secondaryButtonClass,
 } from '../shell/controls';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '../ui/alert-dialog';
 import { Tip } from '../ui/tip';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
@@ -26,6 +33,23 @@ export const EmulatorsSection = (): React.JSX.Element => {
   const deleteEmulator = useDeleteEmulator();
   const [name, setName] = useState('');
   const [executablePath, setExecutablePath] = useState('');
+  // Quitar un emulador se pregunta antes (AJU-H3): se lleva sus sesiones sin
+  // asignar, y eso no se puede deshacer.
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const { data: pending = [] } = usePendingSessions();
+  const waitingFor = removing
+    ? pending.filter((session) => session.emulatorId === removing.id).length
+    : 0;
+  const closeRemove = (): void => {
+    if (deleteEmulator.isPending) return;
+    deleteEmulator.reset();
+    setRemoving(null);
+  };
+  const confirmRemove = async (): Promise<void> => {
+    if (!removing) return;
+    await deleteEmulator.mutateAsync(removing.id);
+    setRemoving(null);
+  };
 
   // Un acceso directo (.lnk) no es el programa que el vigilante ve arrancar:
   // se cambia por su destino o no se acepta (ALT-24), como en Add/Edit game.
@@ -101,7 +125,7 @@ export const EmulatorsSection = (): React.JSX.Element => {
                 <Tip label="Remove emulator">
                   <button
                     type="button"
-                    onClick={() => deleteEmulator.mutate(emulator.id)}
+                    onClick={() => setRemoving({ id: emulator.id, name: emulator.name })}
                     disabled={deleteEmulator.isPending}
                     aria-label={`Remove ${emulator.name}`}
                     className={cn(iconButtonClass, 'hover:text-live')}
@@ -161,6 +185,19 @@ export const EmulatorsSection = (): React.JSX.Element => {
                   Browse
                 </button>
               </div>
+              {/* Una ruta que no existe en este PC se avisa sin bloquear (puede
+                  ser un disco desenchufado), como en Add game (AJU-H2). */}
+              {executableCheck.problem === null && executableCheck.check?.kind === 'missing' && (
+                <p
+                  role="status"
+                  data-emulator-path-warning
+                  className="mt-1.5 flex items-start gap-1.5 text-[12px] text-phosphor"
+                >
+                  <AlertTriangle aria-hidden size={13} className="mt-0.5 flex-none" />
+                  Afterplay can&apos;t find this file right now. You can still add it: it is watched
+                  once the file is there (a drive that isn&apos;t connected, for example).
+                </p>
+              )}
               {executableCheck.problem !== null ? (
                 <p
                   id="settings-emulator-path-problem"
@@ -199,6 +236,55 @@ export const EmulatorsSection = (): React.JSX.Element => {
         </SettingsCard>
         <PendingSessionsNotice />
       </div>
+
+      <AlertDialog open={removing !== null} onOpenChange={(open) => !open && closeRemove()}>
+        <AlertDialogContent className="w-full max-w-[440px] gap-0 overflow-hidden rounded-md border border-line-strong bg-overlay p-0 shadow-modal">
+          <div className="flex items-center gap-3 border-b border-line px-5.5 py-4.5">
+            <span className="flex size-9 flex-none items-center justify-center rounded-sm bg-live/12">
+              <Trash2 aria-hidden size={17} className="text-live" />
+            </span>
+            <AlertDialogTitle className="font-display text-title font-bold text-bone">
+              Remove {removing?.name}?
+            </AlertDialogTitle>
+          </div>
+          <div className="flex flex-col gap-2 px-5.5 py-5 text-body text-bone">
+            <p>
+              Afterplay stops watching it on every PC. Sessions you already assigned to a game stay
+              with that game.
+            </p>
+            <p>
+              {waitingFor > 0
+                ? `Its ${waitingFor === 1 ? 'session' : `${waitingFor} sessions`} still waiting for a game will be deleted.`
+                : 'It has no sessions waiting for a game.'}{' '}
+              <span className="text-dust">This can&apos;t be undone.</span>
+            </p>
+            {deleteEmulator.isError && (
+              <p role="alert" className="text-small text-live">
+                Couldn&apos;t remove the emulator: {deleteEmulator.error.message}
+              </p>
+            )}
+          </div>
+          <AlertDialogFooter className="!mx-0 !mb-0 flex-row justify-end gap-2.5 !border-t border-line !bg-transparent px-5.5 py-4">
+            <button
+              type="button"
+              onClick={closeRemove}
+              disabled={deleteEmulator.isPending}
+              className={cn(secondaryButtonClass, buttonSize.md)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmRemove().catch(() => undefined)}
+              disabled={deleteEmulator.isPending}
+              className={cn(liveButtonClass, buttonSize.md)}
+            >
+              <Trash2 aria-hidden size={15} />
+              {deleteEmulator.isPending ? 'Removing…' : 'Remove emulator'}
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

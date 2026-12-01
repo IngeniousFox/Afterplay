@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyJournalPatch } from '../journalFilters';
+import { applyJournalPatch, parseDayParam } from '../journalFilters';
 
 // Los filtros de Sesiones en la URL: cada cambio deja los demás como estaban,
 // y dos cambios seguidos se encadenan (el segundo parte del primero).
@@ -32,5 +32,17 @@ describe('applyJournalPatch', () => {
   it('el día va como YYYY-MM-DD', () => {
     const next = applyJournalPatch(new URLSearchParams(), { day: new Date(2026, 10, 4) });
     assert.equal(next.get('day'), '2026-11-04');
+  });
+});
+
+describe('parseDayParam', () => {
+  it('reads a real day', () => {
+    assert.equal(parseDayParam('2026-11-04')?.getTime(), new Date(2026, 10, 4).getTime());
+  });
+
+  it('refuses an impossible day instead of turning it into another (SES-H6)', () => {
+    assert.equal(parseDayParam('2026-02-31'), null);
+    assert.equal(parseDayParam('2026-13-01'), null);
+    assert.equal(parseDayParam('2026-11-4'), null);
   });
 });

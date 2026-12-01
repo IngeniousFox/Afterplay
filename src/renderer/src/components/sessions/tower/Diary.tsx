@@ -1,4 +1,4 @@
-import { Flag, Flame, Loader2, Trophy } from 'lucide-react';
+import { Flag, Flame, Loader2, PencilLine, Trophy } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../shared/dateTypes';
@@ -11,7 +11,7 @@ import { useScrollMemory } from '../../../hooks/useScrollMemory';
 import { buttonSize, focusRing, secondaryButtonClass } from '../../shell/controls';
 import { DiaryRow } from './DiaryRow';
 import { lightsFromSessions } from './towerLights';
-import { diaryDays, isBlip, type TowerLight } from './towerModel';
+import { diaryDays, isBlip, type DiaryDay, type TowerLight } from './towerModel';
 import type { DayKey } from './towerTime';
 import { blipsSentence, longDay, plural, shortDuration } from './towerWords';
 
@@ -26,6 +26,10 @@ import { blipsSentence, longDay, plural, shortDuration } from './towerWords';
 /** Sesiones por tramo: al menos estas y siempre el día entero. */
 const DIARY_CHUNK = 60;
 const NO_SESSIONS: SessionWithGame[] = [];
+const NO_HAND: ReadonlyMap<DayKey, { seconds: number; titles: string[] }> = new Map();
+
+const sortKeyOf = (day: Pick<DiaryDay<unknown>, 'key' | 'kind'>): string =>
+  day.kind === 'day' ? day.key : day.kind === 'month' ? `${day.key}-00` : `${day.key}-00-00`;
 
 const dayTitle = (key: string, kind: 'day' | 'month' | 'year', today: Date): string => {
   if (kind === 'day') return longDay(key, today);
@@ -50,6 +54,7 @@ export const Diary = ({
   unlockTimes,
   unlocks,
   finishedOn,
+  handOn = NO_HAND,
   picked,
   request,
   coverOf,
@@ -70,6 +75,8 @@ export const Diary = ({
   unlocks: ReadonlyMap<SessionId, SessionUnlock[]>;
   /** Los juegos terminados por piso (el título y su color). */
   finishedOn: ReadonlyMap<DayKey, string[]>;
+  /** Las horas apuntadas a mano con fecha, por piso (ya del periodo y del juego). */
+  handOn?: ReadonlyMap<DayKey, { seconds: number; titles: string[] }>;
   picked: DayKey | null;
   /** Bajar el diario hasta un día (al elegir su piso). */
   request: { key: DayKey; at: number } | null;
@@ -101,8 +108,25 @@ export const Diary = ({
     }
     return map;
   }, [items, unlockTimes, now, thisDeviceId]);
-  const days = useMemo(() => diaryDays(items), [items]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = journal;
+  // Los días con sesiones y, entre ellos, los que solo tienen horas apuntadas
+  // a mano (SES-H12): mientras quedan tramos por cargar, solo los que caen
+  // dentro de lo ya cargado, para no pintar un día suelto lejos de su sitio.
+  const days = useMemo(() => {
+    const list = diaryDays(items);
+    if (handOn.size === 0) return list;
+    const known = new Set(list.map((entry) => entry.key));
+    const oldest = list.filter((entry) => entry.kind === 'day').at(-1)?.key ?? null;
+    const extra: DiaryDay<SessionWithGame>[] = [...handOn.keys()]
+      .filter((key) => !known.has(key) && (!hasNextPage || (oldest !== null && key >= oldest)))
+      .map((key) => ({ key, kind: 'day', sessions: [] }));
+    if (extra.length === 0) return list;
+    return [...list, ...extra].sort((a, b) => {
+      const ka = sortKeyOf(a);
+      const kb = sortKeyOf(b);
+      return ka < kb ? 1 : ka > kb ? -1 : 0;
+    });
+  }, [items, handOn, hasNextPage]);
   const total = pages?.[0]?.total ?? 0;
 
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -233,10 +257,12 @@ export const Diary = ({
                 const light = lights.get(session.id);
                 return light ? isBlip(light) : false;
               });
-              const seconds = day.sessions.reduce(
-                (sum, session) => sum + (lights.get(session.id)?.seconds ?? 0),
-                0,
-              );
+              const hand = day.kind === 'day' ? handOn.get(day.key) : undefined;
+              const seconds =
+                day.sessions.reduce(
+                  (sum, session) => sum + (lights.get(session.id)?.seconds ?? 0),
+                  0,
+                ) + (hand?.seconds ?? 0);
               const games = new Set(day.sessions.map((session) => session.gameId)).size;
               const trophies = day.sessions.reduce(
                 (sum, session) => sum + (unlocks.get(session.id)?.length ?? 0),
@@ -280,7 +306,9 @@ export const Diary = ({
                       <span className="font-display text-[20px] font-bold text-phosphor">
                         {shortDuration(seconds)}
                       </span>
-                      {plural(day.sessions.length, 'session')}
+                      {day.sessions.length > 0
+                        ? plural(day.sessions.length, 'session')
+                        : 'written down by hand'}
                       {games > 1 && `, ${games} games`}
                     </span>
                   </header>
@@ -322,6 +350,18 @@ export const Diary = ({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {hand && (
+                    <p
+                      data-diary-hand={day.key}
+                      className="mt-1.5 flex items-start gap-1.5 pl-2 text-[13.5px] leading-5 text-dust"
+                    >
+                      <PencilLine aria-hidden size={13} className="mt-0.5 flex-none" />
+                      <span className="min-w-0">
+                        <b className="font-semibold text-bone">{shortDuration(hand.seconds)}</b>{' '}
+                        written down by hand, with no time of day: {hand.titles.join(', ')}
+                      </span>
+                    </p>
                   )}
                   <div className="mt-1 flex flex-col">
                     {realSessions.map(row)}

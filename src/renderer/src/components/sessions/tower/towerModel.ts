@@ -1,6 +1,7 @@
 import {
   addDaysTo,
   bayOfHour,
+  coarseFits,
   dateOfKey,
   dayKeyOf,
   daysApart,
@@ -43,6 +44,12 @@ export type TowerLight = {
   manual: boolean;
   /** El dispositivo dueño ('' en las de emulador sin asignar). */
   deviceId: string;
+  /**
+   * Horas apuntadas en un playthrough (Edit, «Hours played · outside the app»),
+   * no una sesión: suman al tiempo del día, del mes o del periodo, pero no
+   * cuentan como sesión ni salen en el diario como fila (SES-H12).
+   */
+  written?: boolean;
 };
 
 /** Un juego terminado ese día (el cartel de la fachada). */
@@ -113,6 +120,7 @@ export function buildTower(
   const byKey = new Map<DayKey, TowerFloor>();
   const coarse = new Map<string, TowerLight[]>();
   let first: DayKey | null = null;
+  let last: DayKey | null = null;
   let firstTimed: DayKey | null = null;
 
   for (const light of lights) {
@@ -126,12 +134,17 @@ export function buildTower(
     }
     const key = floorKeyOfLight(light);
     if (first === null || key < first) first = key;
+    if (last === null || key > last) last = key;
     if (isTimed(light) && (firstTimed === null || key < firstTimed)) firstTimed = key;
   }
 
   const months: TowerMonth[] = [];
   if (first !== null) {
-    const top = today > first ? today : first;
+    // Hasta hoy, o hasta la última si hay alguna con fecha de después (un
+    // reloj adelantado): el diario la lista, así que el edificio la pinta y el
+    // marcador la cuenta (SES-H16), en vez de que solo un sitio la vea.
+    const newest = last !== null && last > today ? last : today;
+    const top = newest > first ? newest : first;
     const start = dateOfKey(first);
     const span = daysApart(start, dateOfKey(top));
     for (let index = 0; index <= span; index++) {
@@ -249,6 +262,19 @@ export const lightIsOn = (light: TowerLight, key: DayKey, scope: Scope): boolean
 /** Los pisos del alcance, del más antiguo al más nuevo, con lo que suman sus luces encendidas. */
 export type ScopedDay = { key: DayKey; seconds: number; lights: TowerLight[] };
 
+/**
+ * Lo apuntado con solo el mes o el año que pertenece al alcance: lo que cabe
+ * entero en el periodo (towerTime, `coarseFits`) y es del juego elegido.
+ */
+export const scopedCoarse = (lights: readonly TowerLight[], scope: Scope): TowerLight[] =>
+  lights.filter(
+    (light) =>
+      (light.precision === 'month' || light.precision === 'year') &&
+      !light.pending &&
+      (scope.gameId === null || light.gameId === scope.gameId) &&
+      coarseFits(light.start, light.precision, scope),
+  );
+
 export function scopedDays(tower: Tower, scope: Scope): ScopedDay[] {
   const out: ScopedDay[] = [];
   for (const month of [...tower.months].reverse()) {
@@ -283,9 +309,13 @@ export type TowerFacts = {
   longest: { light: TowerLight; key: DayKey } | null;
   brightest: { key: DayKey; seconds: number } | null;
   dark: { nights: number; from: DayKey; to: DayKey } | null;
-  /** Mediana y media de las sentadas de cinco minutos o más. */
+  /**
+   * Mediana y media de las sentadas de cinco minutos o más; si no hay
+   * ninguna, de todas las sesiones cerradas, y `allShort` lo dice (SES-H15).
+   */
   usual: number;
   average: number;
+  allShort: boolean;
   /** Cuántas sentadas cerradas caen en cada tramo de duración. */
   lengths: number[];
   sittings: number;
@@ -319,7 +349,12 @@ export function hourSlices(light: TowerLight): [number, number][] {
  * Las frases de las luces sobre los pisos del alcance (del más antiguo al más
  * nuevo, oscuros incluidos), y la racha viva respecto a `today`.
  */
-export function towerFacts(days: readonly ScopedDay[], today: DayKey): TowerFacts {
+export function towerFacts(
+  days: readonly ScopedDay[],
+  today: DayKey,
+  /** Lo de solo mes o año del alcance (`scopedCoarse`): suma tiempo, no días. */
+  coarse: readonly TowerLight[] = [],
+): TowerFacts {
   const byHour = Array.from({ length: 24 }, () => 0);
   const games = new Map<string, number>();
   let run: TowerFacts['run'] = null;
@@ -332,6 +367,7 @@ export function towerFacts(days: readonly ScopedDay[], today: DayKey): TowerFact
   let sessions = 0;
   let litDays = 0;
   const sittings: number[] = [];
+  const closed: number[] = [];
   const lengths = Array.from({ length: LENGTH_LIMITS_SEC.length + 1 }, () => 0);
 
   const firstLit = days.findIndex((day) => day.seconds > 0);
@@ -347,13 +383,14 @@ export function towerFacts(days: readonly ScopedDay[], today: DayKey): TowerFact
     const day = days[index] as ScopedDay;
     for (const light of day.lights) {
       if (light.pending) continue;
-      sessions += 1;
+      if (!light.written) sessions += 1;
       seconds += light.seconds;
       games.set(light.gameId, (games.get(light.gameId) ?? 0) + light.seconds);
       if (!isTimed(light)) continue;
       for (const [hour, part] of hourSlices(light)) byHour[hour] = (byHour[hour] as number) + part;
       if (light.live) continue;
       if (!longest || light.seconds > longest.light.seconds) longest = { light, key: day.key };
+      closed.push(light.seconds);
       if (light.seconds >= SITTING_MIN_SEC) sittings.push(light.seconds);
       const bucket = LENGTH_LIMITS_SEC.findIndex((limit) => light.seconds < limit);
       const slot = bucket === -1 ? LENGTH_LIMITS_SEC.length : bucket;
@@ -398,7 +435,15 @@ export function towerFacts(days: readonly ScopedDay[], today: DayKey): TowerFact
     }
   }
 
+  for (const light of coarse) {
+    if (!light.written) sessions += 1;
+    seconds += light.seconds;
+    games.set(light.gameId, (games.get(light.gameId) ?? 0) + light.seconds);
+  }
+
   const hourMax = Math.max(...byHour);
+  const allShort = sittings.length === 0 && closed.length > 0;
+  const lengthsFrom = allShort ? closed : sittings;
   let top: TowerFacts['top'] = null;
   for (const [gameId, gameSeconds] of games) {
     if (gameSeconds > 0 && (!top || gameSeconds > top.seconds)) {
@@ -413,8 +458,9 @@ export function towerFacts(days: readonly ScopedDay[], today: DayKey): TowerFact
     longest,
     brightest,
     dark: dark && dark.nights > 1 ? dark : null,
-    usual: median(sittings),
-    average: sittings.length ? sittings.reduce((a, b) => a + b, 0) / sittings.length : 0,
+    usual: median(lengthsFrom),
+    average: lengthsFrom.length ? lengthsFrom.reduce((a, b) => a + b, 0) / lengthsFrom.length : 0,
+    allShort,
     lengths,
     sittings: lengths.reduce((a, b) => a + b, 0),
     top,
@@ -461,17 +507,20 @@ export function usualWeek(days: readonly ScopedDay[]): UsualWeek {
 export type LegendGame = { gameId: string; seconds: number; sessions: number };
 
 /** Los juegos del alcance por tiempo (sin las de emulador sin asignar). */
-export function legendGames(days: readonly ScopedDay[]): LegendGame[] {
+export function legendGames(
+  days: readonly ScopedDay[],
+  coarse: readonly TowerLight[] = [],
+): LegendGame[] {
   const map = new Map<string, LegendGame>();
-  for (const day of days) {
-    for (const light of day.lights) {
-      if (light.pending) continue;
-      const entry = map.get(light.gameId) ?? { gameId: light.gameId, seconds: 0, sessions: 0 };
-      entry.seconds += light.seconds;
-      entry.sessions += 1;
-      map.set(light.gameId, entry);
-    }
-  }
+  const add = (light: TowerLight): void => {
+    if (light.pending) return;
+    const entry = map.get(light.gameId) ?? { gameId: light.gameId, seconds: 0, sessions: 0 };
+    entry.seconds += light.seconds;
+    if (!light.written) entry.sessions += 1;
+    map.set(light.gameId, entry);
+  };
+  for (const day of days) for (const light of day.lights) add(light);
+  for (const light of coarse) add(light);
   return [...map.values()]
     .filter((entry) => entry.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds || b.sessions - a.sessions);

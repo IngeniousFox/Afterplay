@@ -431,7 +431,13 @@ export const SessionClosedToast = ({
               onChange={(changeEvent) => setNote(changeEvent.target.value)}
               onKeyDown={(keyEvent) => {
                 if (keyEvent.key === 'Enter') void save();
-                if (keyEvent.key === 'Escape') toast.dismiss(toastId);
+                // Escape con algo escrito lo guarda en vez de tirarlo (SES-H10);
+                // sin nada escrito, cierra el aviso como siempre.
+                if (keyEvent.key === 'Escape') {
+                  keyEvent.preventDefault();
+                  if (note.trim()) void save();
+                  else toast.dismiss(toastId);
+                }
               }}
               placeholder="Where did you leave off?"
               aria-label="Session note"
@@ -530,12 +536,21 @@ export const SessionClosedToast = ({
 
           El haz entero se desliza hacia la izquierda (transform, sin
           repintar) y el aviso, con su overflow-hidden, lo va recortando: la
-          punta, al rojo blanco, se come la barra de derecha a izquierda. Es
-          información (cuánto queda), así que corre también con reduced
-          motion. Retenido (foco dentro o nota sin guardar) no hay cuenta
+          punta, al rojo blanco, se come la barra de derecha a izquierda. Con
+          movimiento reducido no corre (SES-H11): en su lugar, una línea quieta
+          dice que el aviso se cierra solo y cuándo. Retenido (foco dentro o nota sin guardar) no hay cuenta
           atrás: se quita, y al soltarlo vuelve a empezar entera, como Sonner. */}
       {!saved && !held && (
-        <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.75 bg-bone/8">
+        <p className="hidden px-4 pb-2 text-micro text-dust motion-reduce:block">
+          Closes by itself after {Math.round(durationMs / 1000)} seconds, unless the pointer or the
+          focus is on it.
+        </p>
+      )}
+      {!saved && !held && (
+        <div
+          aria-hidden
+          className="absolute inset-x-0 bottom-0 h-0.75 bg-bone/8 motion-reduce:hidden"
+        >
           <div
             className="afterplay-toast-countdown relative h-full animate-[afterplay-burn_var(--afterplay-toast-duration,15s)_linear_forwards] group-focus-within/toast:[animation-play-state:paused] group-hover/toast:[animation-play-state:paused]"
             style={{ '--afterplay-toast-duration': `${durationMs}ms` } as React.CSSProperties}

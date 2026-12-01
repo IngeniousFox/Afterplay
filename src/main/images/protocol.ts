@@ -25,8 +25,11 @@ export const registerImageProtocolScheme = (): void => {
 // app.whenReady(), así que va dentro del bloque async del arranque.
 export const registerImageProtocolHandler = (): void => {
   protocol.handle(IMAGE_PROTOCOL_SCHEME, (request) => {
+    // Sin la marca `?r=N` que el renderer pone al volver a pedir un fichero
+    // que faltaba (useImageSrc): la ruta va codificada entera, así que una `?`
+    // literal solo puede ser esa marca.
     const localPath = decodeURIComponent(
-      request.url.replace(`${IMAGE_PROTOCOL_SCHEME}://local/`, ''),
+      request.url.replace(`${IMAGE_PROTOCOL_SCHEME}://local/`, '').replace(/\?.*$/, ''),
     );
     // net.fetch sí puede leer file:// sin restricción — la restricción de
     // Chromium es para que la PÁGINA lo pida directo, no para que el propio

@@ -50,10 +50,75 @@ export const resolveImageSrc = async (
   if (cached !== undefined) return cached;
 
   const src = await window.api.images.getSrc(url, type);
-  if (!src.startsWith('afterplay-image:')) return null;
-  srcCache.set(key, src);
-  return src;
+  if (!src.startsWith(LOCAL_PREFIX)) return null;
+  // Tras una rotura, la misma ruta con otra marca: un <img> con el src de
+  // antes no volvería a pedir el fichero recién bajado.
+  const round = rounds.get(src) ?? 0;
+  const painted = round > 0 ? `${src}?r=${round}` : src;
+  srcCache.set(key, painted);
+  return painted;
 };
+
+// ── UNA COPIA LOCAL QUE YA NO ESTÁ (AJU-H5) ────────────────────────────────
+//
+// La caché de arriba vive lo que el proceso, pero el fichero al que apunta
+// puede desaparecer: «Clean up» de Ajustes, una carpeta borrada a mano, un
+// antivirus. Antes la ruta muerta se quedaba en la caché para siempre y el
+// <img> salía roto (net::ERR_UNEXPECTED) hasta reiniciar: nada volvía a
+// preguntar al main, que sí sabe volver a bajarla (cacheImage descarga si
+// falta el fichero). Ahora un <img> local que falla avisa (un oyente global de
+// `error`, en captura, porque ese evento no burbujea), su resolución se
+// olvida y los que la pintaban vuelven a pedirla. Dos intentos por ruta y
+// sesión: si el main no consigue el fichero, devuelve la URL remota, que no es
+// pintable, y el hueco se queda con su placeholder en vez de entrar en bucle.
+
+const LOCAL_PREFIX = 'afterplay-image:';
+const MAX_ROUNDS = 2;
+/** Cuántas veces se ha rehecho cada ruta local (sin la marca `?r=`). */
+const rounds = new Map<string, number>();
+const brokenListeners = new Set<(base: string) => void>();
+
+const baseOf = (src: string): string => src.replace(/\?r=\d+$/, '');
+
+/**
+ * Un src local que no carga: se olvida su resolución y se avisa a quien lo
+ * pintaba. Devuelve false si no es local o si ya se reintentó lo bastante.
+ */
+export const reportBrokenImage = (src: string): boolean => {
+  if (!src.startsWith(LOCAL_PREFIX)) return false;
+  const base = baseOf(src);
+  const round = rounds.get(base) ?? 0;
+  if (round >= MAX_ROUNDS) return false;
+  rounds.set(base, round + 1);
+  for (const [key, value] of srcCache) {
+    if (baseOf(value) === base) srcCache.delete(key);
+  }
+  for (const listener of brokenListeners) listener(base);
+  return true;
+};
+
+/** Olvida todas las resoluciones (tras limpiar o volver a bajar la caché en Ajustes). */
+export const clearImageSrcCache = (): void => {
+  srcCache.clear();
+};
+
+/** Solo para las pruebas: vuelve al estado de arranque. */
+export const resetImageSrcState = (): void => {
+  srcCache.clear();
+  rounds.clear();
+  brokenListeners.clear();
+};
+
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'error',
+    (event) => {
+      const target = event.target;
+      if (target instanceof HTMLImageElement) reportBrokenImage(target.currentSrc || target.src);
+    },
+    true,
+  );
+}
 
 export const useImageSrc = (url: string | null, type: ImageCacheType): string | null => {
   const key = url ? cacheKey(url, type) : null;
@@ -79,6 +144,22 @@ export const useImageSrc = (url: string | null, type: ImageCacheType): string | 
     const cached = srcCache.get(key);
     if (cached !== undefined) setResolved({ key, src: cached });
   }
+
+  // Si el fichero que se pinta desaparece, se vuelve a pedir (ver arriba).
+  const [round, setRound] = useState(0);
+  const paintedBase = resolved?.key === key && resolved ? baseOf(resolved.src) : null;
+  useEffect(() => {
+    if (paintedBase === null) return;
+    const onBroken = (base: string): void => {
+      if (base !== paintedBase) return;
+      setResolved(null);
+      setRound((value) => value + 1);
+    };
+    brokenListeners.add(onBroken);
+    return () => {
+      brokenListeners.delete(onBroken);
+    };
+  }, [paintedBase]);
 
   useEffect(() => {
     // Sin url no hay nada que pedir — nada que setear en el efecto tampoco,
@@ -108,7 +189,7 @@ export const useImageSrc = (url: string | null, type: ImageCacheType): string | 
     return () => {
       cancelled = true;
     };
-  }, [url, key, type]);
+  }, [url, key, type, round]);
 
   if (!key) return null;
   return resolved?.key === key ? resolved.src : null;

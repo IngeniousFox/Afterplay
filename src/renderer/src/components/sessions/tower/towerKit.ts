@@ -68,6 +68,7 @@ export const onTowerKeyDown = (event: React.KeyboardEvent<HTMLElement>): void =>
     const index = lights.indexOf(target);
     if (event.key === 'ArrowRight') move(lights[index + 1]);
     else if (event.key === 'ArrowLeft') move(index > 0 ? lights[index - 1] : floorButton);
+    // Escape ya lo lleva al piso `escapeToFloor`, antes que el tooltip.
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Escape') {
       move(floorButton);
     } else if (event.key === 'Enter' || event.key === ' ') {
@@ -76,6 +77,23 @@ export const onTowerKeyDown = (event: React.KeyboardEvent<HTMLElement>): void =>
     }
   }
 };
+
+// Escape desde una luz vuelve a su piso a la PRIMERA (SES-H5). El tooltip de
+// la luz se cierra con la misma tecla y se la quedaba antes de que llegara al
+// onKeyDown del edificio, así que hacían falta dos. Este oyente va en la
+// ventana y en captura, el primero de todos (como useCloseOnEscape), y no
+// corta la tecla: el tooltip se cierra igual, y además el foco vuelve al piso.
+const escapeToFloor = (event: KeyboardEvent): void => {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return;
+  if (!active.matches('[data-floor] [data-light], [data-floor] [data-hand]')) return;
+  active
+    .closest<HTMLElement>('[data-floor]')
+    ?.querySelector<HTMLButtonElement>('[data-floor-button]')
+    ?.focus();
+};
+if (typeof window !== 'undefined') window.addEventListener('keydown', escapeToFloor, true);
 
 export const miniButtonClass = cn(
   'inline-flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-sm border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-[13px] font-medium whitespace-nowrap text-bone',

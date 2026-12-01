@@ -9,6 +9,7 @@ import {
   useImageRedownloadActivity,
   useRedownloadImages,
 } from '../../hooks/images';
+import { clearImageSrcCache } from '../../hooks/useImageSrc';
 import { formatBytes, formatInteger } from '../../lib/format';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard } from './SettingsCard';
@@ -109,6 +110,9 @@ export const ImagesSection = (): React.JSX.Element => {
   const handleClean = (): void => {
     clean.mutate(undefined, {
       onSuccess: (result) => {
+        // Lo que se pintaba desde un fichero borrado se vuelve a pedir al main,
+        // que lo baja de nuevo (AJU-H5; ver useImageSrc).
+        clearImageSrcCache();
         setFreed(result);
         clearTimeout(hideTimer.current ?? undefined);
         hideTimer.current = setTimeout(() => setFreed(null), CONFIRMATION_MS);
@@ -136,7 +140,11 @@ export const ImagesSection = (): React.JSX.Element => {
     if (freed) {
       return freed.files === 0
         ? { text: 'Nothing to free', color: 'var(--color-dust)', icon: Check }
-        : { text: `Freed ${formatBytes(freed.bytes)}`, color: 'var(--color-success)', icon: Check };
+        : {
+            text: `Freed ${formatBytes(freed.bytes)}, ${formatInteger(freed.files)} ${freed.files === 1 ? 'file' : 'files'}`,
+            color: 'var(--color-success)',
+            icon: Check,
+          };
     }
     if (!usage) return null;
     return usage.unusedFiles > 0
@@ -219,9 +227,13 @@ export const ImagesSection = (): React.JSX.Element => {
             ANTES de que lo pulses. Las capturas se van siempre porque no
             salen de la base de datos: no hay forma de saber cuáles siguen
             valiendo, y vuelven solas al abrir la ficha del juego. */}
-        <div className="text-micro text-dust">
-          These are copies of things still online, so cleaning up never loses anything. It removes
-          what no game or achievement points to anymore, plus every screenshot.
+        {/* AJU-H3: lo que se va a borrar y cuánto, dicho antes de pulsar.
+            No hay confirmación porque todo lo que borra se vuelve a bajar
+            solo la próxima vez que se pinta (useImageSrc). */}
+        <div className="text-micro text-dust" data-clean-up-summary>
+          {usage && usage.unusedFiles > 0
+            ? `Clean up deletes ${formatInteger(usage.unusedFiles)} ${usage.unusedFiles === 1 ? 'file' : 'files'} (${formatBytes(usage.unusedBytes)}): images no game, Plan entry or achievement points to anymore, plus every screenshot. They are copies of things still online, so nothing is lost: anything shown again downloads again.`
+            : 'These are copies of things still online, so cleaning up never loses anything: anything shown again downloads again.'}
         </div>
       </div>
     </SettingsCard>

@@ -26,15 +26,30 @@ import { momentsOfPage } from './sessionsPage';
 
 type FilterOptions = Pick<
   GetAllSessionsOptions,
-  'gameId' | 'deviceId' | 'startedFrom' | 'startedBefore'
+  'gameId' | 'deviceId' | 'startedFrom' | 'startedBefore' | 'floorWindow'
 >;
 
+// Con `floors` (la pestaña Sessions), la ventana va por la regla de los pisos
+// y no por `startedFrom`/`startedBefore`, que quedan libres para el cursor.
 const filterOptions = (filter: SessionsFilter<string>): FilterOptions => ({
   ...(filter.gameId === null ? {} : { gameId: filter.gameId }),
   ...(filter.deviceId === null ? {} : { deviceId: filter.deviceId }),
-  ...(filter.from === null ? {} : { startedFrom: filter.from }),
-  ...(filter.to === null ? {} : { startedBefore: filter.to }),
+  ...(filter.floors
+    ? { floorWindow: { from: filter.from, to: filter.to, ...filter.floors } }
+    : {
+        ...(filter.from === null ? {} : { startedFrom: filter.from }),
+        ...(filter.to === null ? {} : { startedBefore: filter.to }),
+      }),
 });
+
+/** Las 06:00 del día de un piso (el día va de 06:00 a 06:00, SES-H16). */
+const FLOOR_EDGE_HOUR = 6;
+const floorStartOf = (at: Date): Date => {
+  const edge = new Date(at.getFullYear(), at.getMonth(), at.getDate(), FLOOR_EDGE_HOUR);
+  return at.getTime() >= edge.getTime()
+    ? edge
+    : new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1, FLOOR_EDGE_HOUR);
+};
 
 const earliest = (a: Date | undefined, b: Date | null): Date | undefined => {
   if (b === null) return a;
@@ -59,7 +74,12 @@ export function getSessionsJournal(
 
   // El día entero de la última: desde su medianoche (o el borde del filtro,
   // si cae dentro del día) hasta el cursor.
-  const dayStart = startOfDay(last.startedAt);
+  // Con la regla de los pisos, el día de una sesión con hora empieza a las
+  // 06:00: cortar a medianoche partía un piso entre dos tramos.
+  const dayStart =
+    request.floors && last.datePrecision === 'datetime'
+      ? floorStartOf(last.startedAt)
+      : startOfDay(last.startedAt);
   const dayIsEdge =
     filter.startedFrom !== undefined && filter.startedFrom.getTime() >= dayStart.getTime();
   const items = getAllSessions(ctx, {

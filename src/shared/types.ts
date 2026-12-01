@@ -1012,6 +1012,15 @@ export type SessionsFilter<Id extends EntityIdLike = EntityId> = {
   deviceId: string | null;
   from: Date | null;
   to: Date | null;
+  /**
+   * La regla de los pisos de Sesiones (un día va de 06:00 a 06:00, SES-H16):
+   * con esto, `from`/`to` (medianoches) valen para las sesiones con solo el
+   * día, `timedFrom`/`timedTo` (las 06:00 de esos días) para las que tienen
+   * hora, y las de solo mes o año entran solo si su precisión está en
+   * `coarse` (un mes entero cabe en un mes o un año, no en una semana). El
+   * tramo del diario se corta entonces a las 06:00 y no a medianoche.
+   */
+  floors?: { timedFrom: Date | null; timedTo: Date | null; coarse: ('month' | 'year')[] };
 };
 
 // Un tramo del diario por días: las sesiones que arrancaron antes de `before`

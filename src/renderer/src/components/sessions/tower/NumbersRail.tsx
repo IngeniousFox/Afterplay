@@ -49,8 +49,15 @@ export const MostPlayed = ({
   const [all, setAll] = useState(false);
   const limit = useSyncExternalStore(subscribeWide, isWide) ? MOST_PLAYED_SHOWN : MOST_PLAYED_BAND;
   if (games.length === 0) return null;
+  // El juego elegido se ve siempre, aunque quede más allá del límite: se
+  // añade a los primeros en vez de desplegar la lista entera, y «Show fewer»
+  // / «And N more» siguen ahí (SES-H14).
   const onlyIndex = only ? games.findIndex((game) => game.gameId === only) : -1;
-  const shown = all || onlyIndex >= limit ? games : games.slice(0, limit);
+  const shown = all
+    ? games
+    : onlyIndex >= limit
+      ? [...games.slice(0, limit), games[onlyIndex] as LegendGame]
+      : games.slice(0, limit);
   const top = games[0]?.seconds ?? 1;
   return (
     <section aria-label="Most played">
@@ -110,7 +117,7 @@ export const MostPlayed = ({
           );
         })}
       </ol>
-      {games.length > limit && onlyIndex < limit && (
+      {games.length > limit && (
         <button
           type="button"
           onClick={() => setAll((value) => !value)}
@@ -119,7 +126,7 @@ export const MostPlayed = ({
             focusRing,
           )}
         >
-          {all ? 'Show fewer' : moreGames(games, limit)}
+          {all ? 'Show fewer' : moreGames(games, shown.length)}
         </button>
       )}
     </section>
@@ -201,7 +208,7 @@ const LENGTH_LABELS = ['<30m', '30m–1h', '1–2h', '2–4h', '4h+'];
 export const HowLongYouSit = ({
   facts,
 }: {
-  facts: Pick<TowerFacts, 'average' | 'usual' | 'lengths'>;
+  facts: Pick<TowerFacts, 'average' | 'usual' | 'lengths' | 'allShort'>;
 }): React.JSX.Element => {
   const max = Math.max(...facts.lengths);
   const peak = max > 0 ? facts.lengths.indexOf(max) : -1;
@@ -221,6 +228,11 @@ export const HowLongYouSit = ({
           </div>
         ))}
       </dl>
+      {/* Sin una sola sentada de cinco minutos, las cifras son de todas las
+          sesiones (con «under 1m» si toca) y se dice (SES-H15). */}
+      {facts.allShort && (
+        <p className="mt-1 text-[13px] text-dust">Every session here was under five minutes.</p>
+      )}
       <div
         role="img"
         aria-label={`Session lengths: ${facts.lengths

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { resolveIterationHours } from '../../../../../shared/domain/hours';
 import { deriveMoments, type MemorySession } from '../../../../../shared/memory/moments';
 import type {
@@ -34,6 +34,19 @@ export interface GetAllSessionsOptions {
   readonly startedFrom?: Date;
   /** Solo las que arrancaron ANTES de este instante: el cursor del diario por días. */
   readonly startedBefore?: Date;
+  /**
+   * La ventana de un periodo con la regla de los pisos de Sesiones (SES-H16):
+   * las que tienen hora, por `timedFrom`/`timedTo` (las 06:00); las de solo el
+   * día, por `from`/`to` (las medianoches); las de solo mes o año, solo si su
+   * precisión está en `coarse` (y dentro de `from`/`to`).
+   */
+  readonly floorWindow?: {
+    readonly from: Date | null;
+    readonly to: Date | null;
+    readonly timedFrom: Date | null;
+    readonly timedTo: Date | null;
+    readonly coarse: readonly ('month' | 'year')[];
+  };
   /** Una página: cuántas. Sin él, todas. El orden es el de siempre, así que las páginas encajan. */
   readonly limit?: number;
   /** Cuántas saltarse (solo con `limit`). */
@@ -42,8 +55,30 @@ export interface GetAllSessionsOptions {
 
 type SessionFilters = Pick<
   GetAllSessionsOptions,
-  'gameId' | 'open' | 'startedBetween' | 'deviceId' | 'startedFrom' | 'startedBefore'
+  | 'gameId'
+  | 'open'
+  | 'startedBetween'
+  | 'deviceId'
+  | 'startedFrom'
+  | 'startedBefore'
+  | 'floorWindow'
 >;
+
+const between = (from: Date | null, to: Date | null): (SQL | undefined)[] => [
+  from === null ? undefined : gte(sessions.startedAt, from),
+  to === null ? undefined : lt(sessions.startedAt, to),
+];
+
+/** La condición de `floorWindow` (ver arriba). */
+function floorWindowFilter(window: NonNullable<SessionFilters['floorWindow']>): SQL | undefined {
+  return or(
+    and(eq(sessions.datePrecision, 'datetime'), ...between(window.timedFrom, window.timedTo)),
+    and(eq(sessions.datePrecision, 'day'), ...between(window.from, window.to)),
+    window.coarse.length > 0
+      ? and(inArray(sessions.datePrecision, [...window.coarse]), ...between(window.from, window.to))
+      : undefined,
+  );
+}
 
 /** Las condiciones de las opciones que filtran (no las de paginar). */
 function sessionFilters(options: SessionFilters): (SQL | undefined)[] {
@@ -59,6 +94,7 @@ function sessionFilters(options: SessionFilters): (SQL | undefined)[] {
     options.deviceId === undefined ? undefined : eq(sessions.deviceId, options.deviceId),
     options.startedFrom === undefined ? undefined : gte(sessions.startedAt, options.startedFrom),
     options.startedBefore === undefined ? undefined : lt(sessions.startedAt, options.startedBefore),
+    options.floorWindow === undefined ? undefined : floorWindowFilter(options.floorWindow),
   ];
 }
 

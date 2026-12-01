@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { overlayShortcutProblem } from '../../shared/overlayShortcut';
 import { emit, handle } from './contractHandlers';
 import {
   exportCredentialsTo,
@@ -119,7 +120,12 @@ export const registerSettingsHandlers = (): void => {
   handle('settings:getOverlayShortcut', () => getConfigValue('overlayShortcut'));
 
   handle('settings:setOverlayShortcut', (_event, accelerator: string) => {
-    if (accelerator.trim() !== '') setConfigValue('overlayShortcut', accelerator.trim());
+    // Uno que la pantalla no dejaría grabar (Shift + A, una tecla sola) no
+    // se guarda tampoco por aquí (AJU-H1, shared/overlayShortcut.ts).
+    const next = accelerator.trim();
+    if (next !== '' && overlayShortcutProblem(next) === null) {
+      setConfigValue('overlayShortcut', next);
+    }
     refreshOverlaySettings();
   });
 

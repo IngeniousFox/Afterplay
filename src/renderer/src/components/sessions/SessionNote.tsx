@@ -7,6 +7,9 @@ import { focusRing, iconButtonClass } from '../shell/controls';
 import { Tip } from '../ui/tip';
 import type { SessionId } from '../../../../shared/entityIds';
 
+/** Cuánto se puede deshacer el borrado de una nota (lo mismo que el alta rápida al Plan). */
+const NOTE_UNDO_MS = 10_000;
+
 type SessionNoteProps = {
   sessionId: SessionId;
   note: string | null;
@@ -72,6 +75,26 @@ export const SessionNote = ({
       return;
     }
     setEditing(false);
+    // Vaciar una nota la borra: se puede deshacer, como el resto de lo que se
+    // quita sin diálogo en la app (SES-H13; el aviso con «Undo» de quickPlan).
+    const previous = note;
+    if (previous && !draft.trim()) {
+      let undone = false;
+      toast('Note removed', {
+        duration: NOTE_UNDO_MS,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            if (undone) return;
+            undone = true;
+            setSessionNote.mutateAsync({ id: sessionId, note: previous }).catch((error) => {
+              console.error('[sessions] fallo devolviendo la nota:', error);
+              toast.error('Could not bring the note back — try again.');
+            });
+          },
+        },
+      });
+    }
   };
 
   const cancel = (): void => {

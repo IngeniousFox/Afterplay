@@ -135,6 +135,25 @@ export const Library = (): React.JSX.Element => {
                     ? 'game'
                     : 'games'}
               </span>
+              {/* El filtro de título se recuerda mientras la app está abierta,
+                  como el resto del estado de Library y la lente del Plan
+                  (useShell). Al volver, se dice a la vista por qué la lista es
+                  corta y se quita de un clic (AJU-H4). */}
+              {search.trim() !== '' && !empty && (
+                <span
+                  data-library-title-filter
+                  className="flex flex-wrap items-baseline gap-x-2 text-body text-dust"
+                >
+                  matching <b className="font-semibold text-phosphor">“{search.trim()}”</b>
+                  <button
+                    type="button"
+                    onClick={() => updateLibrary({ search: '' })}
+                    className={textLinkClass}
+                  >
+                    Show all
+                  </button>
+                </span>
+              )}
             </p>
 
             {!empty && (
@@ -158,7 +177,10 @@ export const Library = (): React.JSX.Element => {
                     }}
                     aria-label="Filter the library by title"
                     placeholder="Filter by title…"
-                    className="h-8.5 w-full rounded-sm border border-edge bg-inset pr-9 pl-9 text-body text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field [&::-webkit-search-cancel-button]:hidden"
+                    className={cn(
+                      'h-8.5 w-full rounded-sm border bg-inset pr-9 pl-9 text-body text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field [&::-webkit-search-cancel-button]:hidden',
+                      search !== '' ? 'border-phosphor/60' : 'border-edge',
+                    )}
                   />
                   {search !== '' && (
                     <Tip label="Clear search">

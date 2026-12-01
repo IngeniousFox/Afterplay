@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { achievementCatalogs, gameMetadata, games } from '../../schema';
+import { achievementCatalogs, gameMetadata, games, radarGames } from '../../schema';
 import { alive } from '../../store';
 import { ofLiveGame } from '../common/alive';
 import type { QueryContext } from '../common/context';
@@ -14,10 +14,12 @@ import type { QueryContext } from '../common/context';
 // vez justo entonces. Más los iconos (color y gris) de los catálogos de logros
 // de juegos vivos, como hoy: solo de los logros con icono en color.
 //
-// Fuera, como hoy: las capturas (no salen de la base) y las carátulas del
-// radar (`radar_games.coverUrl`; la 1.x no las contaba y aquí no se cambia).
-// Un juego borrado tampoco cuenta: la app ya no lo enseña (en la 1.x su fila
-// desaparecía con el borrado).
+// También las carátulas del radar (`radar_games.coverUrl`, Plan › Upcoming):
+// la 1.x no las contaba y la limpieza las borraba (AJU-H5).
+//
+// Fuera: las capturas y las candidatas de un escaneo o de una búsqueda (no
+// salen de la base; se piden de nuevo al pintarlas, ver useImageSrc). Un juego
+// borrado tampoco cuenta: la app ya no lo enseña.
 
 /** El tipo de la carpeta de la caché (`ImageCacheType` sin `screenshots`). */
 export type UsedImageType = 'covers' | 'heroes' | 'achievements';
@@ -62,6 +64,19 @@ export function collectUsedImages(ctx: QueryContext): UsedImage[] {
       used.push({ url: item.iconUrl, type: 'achievements' });
       if (item.iconGrayUrl) used.push({ url: item.iconGrayUrl, type: 'achievements' });
     }
+  }
+
+  // Las carátulas del radar (Plan › Upcoming): se pintan con la misma caché,
+  // y la limpieza de Ajustes las borraba como «sin usar» (AJU-H5). Cuentan
+  // todas las vivas, también las descartadas: «Undo» las vuelve a enseñar.
+  const radar = ctx.db
+    .select({ coverUrl: radarGames.coverUrl })
+    .from(radarGames)
+    .where(alive(radarGames))
+    .orderBy(asc(radarGames.syncCreated), asc(radarGames.id))
+    .all();
+  for (const { coverUrl } of radar) {
+    if (coverUrl) used.push({ url: coverUrl, type: 'covers' });
   }
 
   // El mismo icono se repite entre juegos y dos juegos pueden compartir
