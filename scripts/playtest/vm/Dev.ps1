@@ -185,3 +185,17 @@ function Invoke-DevE2ETurn {
   "e2e: código $($test.code) en $($test.seconds) s · salida en $run"
   $test.tail
 }
+
+function Start-TestHub {
+  # El hub de pruebas (desechable) vive dentro de afterplay-dev, en C:\Hub: una
+  # copia del repo, sus variables (correo inventado, clave generada dentro) y su
+  # carpeta de datos. Sirve tambien la web movil. No sobrevive a un reinicio de
+  # la maquina: esta funcion lo vuelve a arrancar si no responde.
+  # Las maquinas de pruebas llegan a el con un reenvio de su 127.0.0.1:8787.
+  Start-DevVm
+  $ip = Get-PlaytestIp
+  try { $null = Invoke-WebRequest -Uri "http://${ip}:8787/api/v2/devices" -UseBasicParsing -TimeoutSec 5; return "http://${ip}:8787" } catch { }
+  Invoke-PlaytestHelper -Path '/lanza' -Method POST -Body @{ file = 'cmd.exe'; args = @('/c', 'C:\Hub\hub.cmd'); stdoutFile = 'C:\Hub\hub.log' } | Out-Null
+  foreach ($i in 1..30) { Start-Sleep 2; try { $null = Invoke-WebRequest -Uri "http://${ip}:8787/api/v2/devices" -UseBasicParsing -TimeoutSec 5; return "http://${ip}:8787" } catch { } }
+  throw 'el hub de pruebas no responde'
+}
