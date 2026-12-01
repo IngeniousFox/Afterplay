@@ -13,26 +13,32 @@ Reglas de este fichero:
 
 |       | Abiertos | En arreglo | Cerrados |
 | ----- | -------- | ---------- | -------- |
-| G1    | 4        | 0          | 0        |
+| G1    | 0        | 0          | 4        |
 | G2    | 0        | 0          | 0        |
-| G3    | 4        | 0          | 0        |
-| G4    | 2        | 0          | 0        |
+| G3    | 2        | 0          | 4        |
+| G4    | 2        | 0          | 2        |
 | Ideas | 0        | —          | 0        |
+
+«Cerrado» aquí quiere decir arreglado en `2.0.0-playtest.4` y confirmado midiendo con procesos reales (la ficha dice con qué caso y qué queda aparte).
 
 ## Índice
 
-| Hallazgo | Tipo   | G   | Zona              | Título                                                                                              | Estado  |
-| -------- | ------ | --- | ----------------- | --------------------------------------------------------------------------------------------------- | ------- |
-| H-002    | Fallo  | G1  | Seguimiento       | Un juego lanzado con ruta relativa o con barras normales no se detecta: su tiempo no se apunta      | Abierto |
-| H-003    | Roce   | G3  | Seguimiento, alta | Vincular el lanzador en vez del juego deja el juego sin medir, y la app no avisa                    | Abierto |
-| H-009    | Fallo  | G1  | Seguimiento       | Un salto del reloj hacia delante entra entero en la sesión en curso: 2 h inventadas                 | Abierto |
-| H-010    | Fallo  | G1  | Seguimiento       | Con el reloj hacia atrás la sesión no se cierra, el registro dice que sí, y el barrido no la recoge | Abierto |
-| H-006    | Fallo  | G1  | Seguimiento       | Stop y Play otra vez con el juego abierto: la sesión nueva se cierra con 0 s y no se mide nada      | Abierto |
-| H-004    | Fallo  | G3  | Seguimiento       | Otro programa con el mismo nombre y la ruta del juego entre sus argumentos cuenta como el juego     | Abierto |
-| H-005    | Fallo  | G3  | Seguimiento       | Con muchos procesos del mismo nombre, el inicio de la sesión llega tarde                            | Abierto |
-| H-008    | Mejora | G3  | Seguimiento       | Lo jugado antes de abrir Afterplay no cuenta                                                        | Abierto |
-| H-007    | Roce   | G4  | Seguimiento       | Dos clics seguidos en Play arrancan y paran la sesión                                               | Abierto |
-| H-001    | Fallo  | G4  | Actualizador      | Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger                           | Abierto |
+| Hallazgo | Tipo   | G   | Zona              | Título                                                                                              | Estado                                       |
+| -------- | ------ | --- | ----------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| H-002    | Fallo  | G1  | Seguimiento       | Un juego lanzado con ruta relativa o con barras normales no se detecta: su tiempo no se apunta      | Arreglado (el nombre corto 8.3 pasa a H-012) |
+| H-003    | Roce   | G3  | Seguimiento, alta | Vincular el lanzador en vez del juego deja el juego sin medir, y la app no avisa                    | Arreglado (restos en H-013 y H-014)          |
+| H-009    | Fallo  | G1  | Seguimiento       | Un salto del reloj hacia delante entra entero en la sesión en curso: 2 h inventadas                 | Arreglado                                    |
+| H-010    | Fallo  | G1  | Seguimiento       | Con el reloj hacia atrás la sesión no se cierra, el registro dice que sí, y el barrido no la recoge | Arreglado (queda H-011, el botón Stop)       |
+| H-006    | Fallo  | G1  | Seguimiento       | Stop y Play otra vez con el juego abierto: la sesión nueva se cierra con 0 s y no se mide nada      | Arreglado                                    |
+| H-004    | Fallo  | G3  | Seguimiento       | Otro programa con el mismo nombre y la ruta del juego entre sus argumentos cuenta como el juego     | Arreglado                                    |
+| H-005    | Fallo  | G3  | Seguimiento       | Con muchos procesos del mismo nombre, el inicio de la sesión llega tarde                            | Arreglado                                    |
+| H-008    | Mejora | G3  | Seguimiento       | Lo jugado antes de abrir Afterplay no cuenta                                                        | Arreglado (el tope de 12 h sin probar)       |
+| H-007    | Roce   | G4  | Seguimiento       | Dos clics seguidos en Play arrancan y paran la sesión                                               | Arreglado                                    |
+| H-001    | Fallo  | G4  | Actualizador      | Un fallo al buscar actualizaciones deja una promesa rechazada sin recoger                           | Arreglado                                    |
+| H-011    | Fallo  | G3  | Seguimiento       | El botón Stop no cierra la sesión si el reloj está por detrás de su inicio                          | Abierto                                      |
+| H-012    | Fallo  | G3  | Seguimiento       | Un juego lanzado por su nombre corto 8.3 sigue sin detectarse                                       | Abierto                                      |
+| H-013    | Roce   | G4  | Seguimiento       | Con un lanzador lento la sesión se parte en dos y se pierden hasta 5 s                              | Abierto                                      |
+| H-014    | Roce   | G4  | Seguimiento       | Otro programa de la carpeta del juego, lanzado por un padre que ya murió, cuenta como el juego      | Abierto                                      |
 
 ## Sospechas de lectura
 
@@ -57,7 +63,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Evidencia: `montaje/primer-arranque-app.log`
 - Se repite: una vez visto; debería repetirse en cada arranque con esta compilación
 - Sospecha de causa: `src/main/updater.ts` llama a `autoUpdater.checkForUpdates()` con `void` y solo escucha el evento `error`; la promesa que devuelve también se rechaza y nadie la recoge. Con una versión pública normal el caso equivalente sería un arranque sin red.
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`), confirmado con cuatro arranques con red (el de `playtest4` y tres reinicios de las pasadas C): cada consola trae una sola línea `[updater] fallo comprobando actualizaciones` y ninguna `UnhandledPromiseRejection`; las consolas de `playtest.1` (en la máquina, `C:\Playtest\salida\consola\seg-43-…`, `seg-58-…` y `seg-59-…`) la traen, dos veces cada una. Evidencia: `2026-12-01/v4-c/c1/consola/` y `v4-a12/a2/consola/`.
 
 ### H-002 · Un juego lanzado con ruta relativa o con barras normales no se detecta
 
@@ -76,7 +82,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Se repite: una vez cada variante; el mecanismo es determinista
 - Sospecha de causa: `src/main/watcher/watcher.ts`, en `scan`, compara la ruta vigilada con la **línea de órdenes** del proceso, no con la ruta de su ejecutable. Si la línea no contiene esa ruta tal cual, el proceso se descarta y ni se mira si el fichero está en uso. `find-process` ya devuelve también la ruta del ejecutable.
 - A quién le pasa: a cualquier juego cuyo lanzador lo arranque con una ruta relativa a su carpeta, que es habitual. Los juegos del banco no lo imitan todavía a través de un lanzador; conviene añadir ese patrón para ver el caso real.
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`) para tres de las cuatro variantes, confirmado con `SEG-38` (ruta relativa: sesión de 27 s para 25 s de juego, inicio a 0,0 s), `SEG-39` (barras normales: 28 s) y `SEG-40` (unidad `subst`: 26 s). **El nombre corto 8.3 sigue sin detectarse** (`SEG-40` 8.3: el juego corrió 25 s y no se apuntó nada): ficha aparte, H-012. Evidencia: `2026-12-01/v4-a12/a2/`, `2026-12-01/v4-a3/a2b/`.
 
 ### H-003 · Vincular el lanzador en vez del juego deja el juego sin medir, y la app no avisa
 
@@ -91,7 +97,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Evidencia: `2026-12-01/seg-patrones/` (`diario-1.json` y `diario-3.json`)
 - Se repite: 2 de 2
 - Nota: es lo primero que haría alguien que no sabe cuál es el ejecutable de verdad. «Find in my game folders» quizá lo resuelve; está por probar (§13).
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `eea367d`), confirmado con `SEG-90` (lanzador de «Hearthline lento» que sale a los 3 s y deja un hijo de 40 s en su carpeta: una sola sesión de 41 s, del nacimiento del hijo hasta su cierre) y con `SEG-92` (solo el editor, padre vivo: ninguna sesión). No es perfecto: con un lanzador lento la sesión se parte en dos (`SEG-91`, H-013) y un programa de la carpeta con el padre muerto cuenta (`SEG-93`, H-014). Los 3 s del propio lanzador no entran (el inicio es el del hijo: 3,2 s tarde, dentro de la tolerancia). Evidencia: `2026-12-01/v4-b/`.
 
 ### H-004 · Otro programa con el mismo nombre y la ruta del juego entre sus argumentos cuenta como el juego
 
@@ -106,7 +112,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Evidencia: `2026-12-01/seg-patrones-4/`
 - Se repite: 1 de 1; determinista
 - Sospecha de causa: la misma de H-002. `scan` busca la ruta vigilada como subcadena de la línea de órdenes. Comparar con la ruta del ejecutable arregla los dos.
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`), confirmado con `SEG-41`: la copia en `C:\Otros` con la ruta vigilada como argumento corrió 25 s y no abrió ninguna sesión. Evidencia: `2026-12-01/v4-a12/a2/`.
 
 ### H-005 · Con muchos procesos del mismo nombre, el inicio de la sesión llega tarde
 
@@ -122,7 +128,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Se repite: 1 de 1
 - Sospecha de causa: `scan` pregunta la línea de órdenes de cada candidato de uno en uno, lanzando un `powershell.exe` por proceso (se vieron 1 o 2 vivos a la vez); once candidatos alargan el ciclo más allá de los 5 s. Una sola consulta para todos los candidatos lo quitaría.
 - A quién le pasa: juegos cuyo ejecutable se llama igual que algo muy repetido (`game.exe`, `launcher.exe`, ayudantes de un motor con muchos procesos hijos).
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`), confirmado con `SEG-85` repetido: con diez gemelos abiertos el inicio de «A» sale a 0,0 s del suyo (era 12,5 s tarde), el fin 2,1 s tarde y 42 s apuntados de 40,2 (eran 30 de 40). Evidencia: `2026-12-01/v4-a4/`.
 
 ### H-006 · Stop y Play otra vez con el juego abierto: la sesión nueva se cierra con 0 s y no se mide nada
 
@@ -139,7 +145,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Se repite: 1 de 1
 - Sospecha de causa: tras Stop el vigilante sigue teniendo el proceso por seguido con la sesión vieja; al ver una sesión nueva que no es la suya la da por cerrada. Mirar en `src/main/watcher/watcher.ts` el camino de Stop con el proceso vivo.
 - Sin comprobar: cuántas instancias del juego quedan abiertas tras el segundo Play (el contador del guion dio 1 con dos arranques en el registro).
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`), confirmado con `SEG-50` repetido: tras Stop y Play, la segunda sesión (`play`/`owner`) nace en el clic y mide 44 s hasta matar el juego; la consola dice `[adopt] … (sustituye a …, cerrada)`. Sigue sin aclarar el número de instancias: el contador de entonces confundía «ninguna» con «una» y dio 1 con dos arranques en el registro del juego. Evidencia: `2026-12-01/v4-a3/a3/`.
 
 ### H-007 · Dos clics seguidos en Play arrancan y paran la sesión
 
@@ -153,7 +159,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Nota: el tiempo no se pierde, pero queda una fila de 0 s. Además, aquí el vigilante sí reabre sesión después de un Stop, al contrario que en SEG-49: depende de si había adoptado ya el proceso.
 - Evidencia: `2026-12-01/seg-play-2/`
 - Se repite: 1 de 1
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `0a10d44`), confirmado con `SEG-51` repetido con un doble clic de verdad (dos pulsaciones con 2 ms de diferencia sobre el mismo botón, vistas por la página): una sola sesión `play`/`owner` de 32 s, un solo arranque en el registro del juego, una instancia viva y la página en «Playing now … Stop» a los 15 s. Evidencia: `2026-12-01/v4-e/e/` y `v4-pulsa-e-01/`.
 
 ### H-008 · Lo jugado antes de abrir Afterplay no cuenta
 
@@ -168,7 +174,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Nota: le pasa a quien no tenga Afterplay arrancando con Windows (la instalación no la deja puesta, ver bitácora) o a quien la cierre del todo. La hora de creación del proceso está disponible en Windows.
 - Evidencia: `2026-12-01/seg-reinicios/`
 - Se repite: 1 de 1; determinista
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `eea367d`), confirmado con `SEG-43` (juego abierto 45 s antes que la app: sesión de 76 s con inicio a 0,0 s del nacimiento del juego; la consola dice `fechada 48s antes`) y con `SEG-96`, `SEG-97` y `SEG-98` (la sesión no retrocede sobre un bloqueo ni sobre un Stop). **Sin probar:** el tope de 12 h, la suspensión y el arranque de Windows. Evidencia: `2026-12-01/v4-c/`.
 
 ### H-009 · Un salto del reloj hacia delante entra entero en la sesión en curso
 
@@ -185,7 +191,7 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Se repite: 1 de 1 (el primer intento de SEG-74, sin querer, mostró el mismo mecanismo: una sesión de 9 h 59 min)
 - Sospecha de causa: `src/main/watcher/watcher.ts`, en `poll` (sección de cierres), cierra con `new Date()`, y `computeDurationSec` (`src/main/db/v2/queries/common/sessionsClose.ts`) resta las horas de pared de inicio y fin. Verificado leyendo el código; no hay ningún reloj monótono por medio.
 - A quién le pasa: a quien cambia la hora a mano o a quien se despierta de una suspensión con la hora corregida por red; menos común que otros, pero el efecto es de horas, no de segundos.
-- Estado: abierto
+- Estado: arreglado en `2.0.0-playtest.4` (commit `e8d4ade`), confirmado con `SEG-78` repetido: reloj +2 h a los 41 s y juego matado a los 118,5 s reales: sesión de 120 s (eran 7314), con `endedAt` en hora real; la consola dice `[reloj] la hora del sistema se ha movido 7200s … cuento 101s medidos`. Evidencia: `2026-12-01/v4-d/d1/`.
 
 ### H-010 · Con el reloj hacia atrás la sesión no se cierra, el registro dice que sí, y el barrido no la recoge
 
@@ -202,4 +208,63 @@ Dos hechos que sí están comprobados leyendo el código y que el dueño tiene q
 - Evidencia: `2026-12-01/seg-reloj/` (`seg-79.txt`, `seg-limpieza.txt`, `seg-79-pantalla`, `abierta-futura`)
 - Se repite: 2 de 2
 - Sospecha de causa: `closeOwnSession` (`src/main/db/v2/queries/common/sessionsClose.ts`) devuelve `ends_before_start` y deja la fila abierta; `ownerClose` en `src/main/watcher/watcher.ts` devuelve null, pero el camino de cierres de `poll` no mira el resultado: quita el juego de `active` y escribe `[stop] … cerrada` igualmente. Por qué el barrido `sweepUnseenWatchedSessions` no la recoge después **no se ha averiguado**.
+- Estado: arreglado en `2.0.0-playtest.4` (commit `e8d4ade`), confirmado con `SEG-79` y `SEG-80` repetidos: reloj −1 h a los 42 s, juego matado a los 118,9 s reales: sesión cerrada con 119 s, ninguna abierta ni con el reloj atrasado ni al devolverlo; la consola dice `se ha movido -3600s … cuento 40s medidos` y `cerrada (119s)`, que es verdad. **Queda el botón Stop con el reloj atrasado: H-011.** Evidencia: `2026-12-01/v4-d/d2/`.
+
+### H-011 · El botón Stop no cierra la sesión si el reloj está por detrás de su inicio
+
+- Tipo y gravedad: Fallo · G3 (la sesión queda abierta y la pantalla no avisa; hace falta un reloj atrasado)
+- Caso: SEG-99 (se encontró leyendo el código y se reprodujo)
+- Compilación: 2.0.0-playtest.4 (commit e8d4ade) · Punto de control: 30-con-claves más 17 juegos · Persona: P0
+- Pasos:
+  1. Lantern Hollow en marcha 40 s con su sesión abierta; atrasar el reloj de la máquina 1 h y esperar 76 s.
+  2. En la página del juego, pulsar Stop (con el juego aún abierto).
+- Esperado: la sesión se cierra con `closedBy='user'` y una duración razonable (el tiempo medido), o al menos un aviso de que no se pudo.
+- Ocurre: ninguna señal. A los 8 s hay una sesión abierta (la misma) y la página sigue en «Playing now for … Stop». Al matar el juego 11 s después, el vigilante sí la cierra (`watcher`/`owner`, 132 s para 131,3 s reales), así que no queda colgada, pero Stop no hizo nada y la persona no lo sabe.
+- Evidencia: `2026-12-01/v4-d/d2b/` y `2026-12-01/v4-pulsa-d2b-01/` (página tras Stop)
+- Se repite: 1 de 1
+- Sospecha de causa: `sessions:close` en `src/main/ipc/sessions.ts` usa `closeSession`, que con la hora del clic anterior al inicio devuelve la fila aún abierta (`ends_before_start`); el vigilante arregló su camino con un reloj monótono (H-010) y el de Stop no.
+- Estado: abierto
+
+### H-012 · Un juego lanzado por su nombre corto 8.3 sigue sin detectarse
+
+- Tipo y gravedad: Fallo · G3 (tiempo jugado que no se cuenta; hace falta un lanzador que use rutas cortas, raro)
+- Caso: SEG-40 (8.3)
+- Compilación: 2.0.0-playtest.4 (commit e8d4ade) · Punto de control: 30-con-claves más 17 juegos · Persona: P0
+- Pasos:
+  1. Lantern Hollow vinculado a `C:\Juegos\Lantern Hollow\LanternHollow.exe`, app abierta.
+  2. Lanzarlo como `C:\Juegos\LANTER~1\LANTER~1.EXE` y dejarlo 25 s.
+- Esperado: una sesión de unos 25 s (la ruta es la misma por identidad de fichero).
+- Ocurre: ninguna sesión, ni línea `[start]` en la consola. Windows da al proceso el nombre `LANTER~1.EXE` (`Win32_Process`: `Name`, `ExecutablePath` y `CommandLine` en forma corta), y la primera criba del vigilante compara el nombre del proceso con el del `.exe` vinculado, así que (por lo que dice el código, sin arreglo que lo confirme) ni llega a mirar su ruta.
+- Evidencia: `2026-12-01/v4-a3/a2b/` (`cim-8.3.txt`, `juegos.log`, `sesiones.json`)
+- Se repite: 2 de 2 (también con `playtest.1`)
+- Sospecha de causa: el filtro por nombre de la fase 1 (`processFollow.ts`/`watcher.ts`) se hace antes de leer la ruta; arreglarlo pide mirar también los nombres 8.3 o los procesos de la carpeta del juego.
+- Estado: abierto
+
+### H-013 · Con un lanzador lento la sesión se parte en dos y se pierden hasta 5 s
+
+- Tipo y gravedad: Roce · G4 (el total cuadra por casualidad; quedan dos sesiones y un hueco)
+- Caso: SEG-91
+- Compilación: 2.0.0-playtest.4 (commit eea367d) · Punto de control: 30-con-claves más 17 juegos · Persona: P0
+- Pasos:
+  1. Un juego nuevo vinculado al lanzador de «Hearthline lento» (`C:\Juegos\Hearthline lento\Launcher.exe`), cuyo `.ini` lo hace esperar 40 s, lanzar `game\HearthlineLento.exe` (25 s de vida) y salir.
+  2. Lanzar el lanzador.
+- Esperado: una sesión continua de unos 65 s.
+- Ocurre: dos sesiones del mismo juego: 41 s (del lanzador, −0,1 a +40,4 s) y 24 s (del hijo, +45,4 a +69,6 s, con el hijo vivo de +40,0 a +65,1 s). El hijo nace en el mismo ciclo en que el lanzador sale; sus datos llegan un ciclo después y la sesión nueva empieza en la detección (5,4 s tarde, sin fechar hacia atrás), con 5 s sin contar y el fin 4,5 s tarde. La suma da 65 s, casi la verdad, porque lo uno compensa lo otro.
+- Evidencia: `2026-12-01/v4-b/b2/`
+- Se repite: 1 de 1
+- Estado: abierto
+
+### H-014 · Otro programa de la carpeta del juego, lanzado por un padre que ya murió, cuenta como el juego
+
+- Tipo y gravedad: Roce · G4 (los desarrolladores ya lo esperaban; mide el editor como si fuera el juego)
+- Caso: SEG-93
+- Compilación: 2.0.0-playtest.4 (commit eea367d) · Punto de control: 30-con-claves más 17 juegos · Persona: P0
+- Pasos:
+  1. Ember Atlas vinculado a `EmberAtlas.exe`; su carpeta tiene también `EmberAtlas-Editor.exe`, sin vincular.
+  2. Desde un `.cmd` subido, `start "" "…\EmberAtlas-Editor.exe" --exitAfter=30` (el padre, `cmd.exe`, acaba al instante). Con el editor lanzado por el ayudante, con el padre vivo, no sale nada (SEG-92).
+- Esperado: ninguna sesión, igual que en SEG-92.
+- Ocurre: una sesión de 32 s para Ember Atlas (el editor vivió 30 s; fin 2,1 s tarde).
+- Evidencia: `2026-12-01/v4-b/b4/` y `v4-b/b3/`
+- Se repite: 1 de 1
+- Nota: es el compromiso que eligió el arreglo (un proceso de la carpeta sin padre vivo se da por hijo del lanzador). Deducido del código, sin medir: un editor abierto desde el Explorador, que tiene a `explorer.exe` de padre vivo, no contaría; uno abierto por un intermediario que acaba (acceso directo, tienda), sí.
 - Estado: abierto
