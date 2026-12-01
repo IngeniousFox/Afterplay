@@ -218,7 +218,7 @@ const Parcel = ({
             </b>
             <span className="text-[12px] leading-[1.15] text-[#4b4030]">
               <span className="whitespace-nowrap">{out}</span>
-              {' · '}
+              {', '}
               <span className="whitespace-nowrap">{hours}</span>
             </span>
           </span>
@@ -297,7 +297,7 @@ export const FloorBay = ({
         {door.length > 0 ? (
           <div
             className={cn(
-              'grid grid-cols-[repeat(auto-fill,minmax(212px,1fr))] items-end gap-x-2 gap-y-0.75 px-1.5',
+              'grid grid-cols-[repeat(auto-fill,minmax(212px,1fr))] items-stretch content-end gap-x-2 gap-y-0.75 px-1.5',
               door.length > 4
                 ? '@min-[860px]:grid-cols-[repeat(2,minmax(205px,236px))]'
                 : '@min-[860px]:grid-cols-[minmax(205px,250px)]',
