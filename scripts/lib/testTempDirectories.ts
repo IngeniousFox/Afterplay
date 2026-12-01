@@ -25,6 +25,8 @@ const TEST_TEMP_PREFIXES = [
   'afterplay-barrier-', // __tests__/noTursoInMain.test.ts
   'afterplay-local-engine-test-', // companion/engine/__tests__/localEngine.test.ts
   'afterplay-talk-images-test-', // companion/__tests__/talkImages.test.ts, engine/__tests__/apiEngine.test.ts
+  'afterplay-watcher-test-', // watcher/__tests__/watcher.test.ts
+  'afterplay-playtest-consulta-', // scripts/playtest/helper/consulta.mjs
 ] as const;
 
 // Node's mkdtemp appends exactly six random alphanumeric characters. Full

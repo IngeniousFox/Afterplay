@@ -64,7 +64,6 @@
     "dotenv": "^18.0.10",
     "drizzle-orm": "1.0.0-rc.5",
     "electron-updater": "^6.8.11",
-    "find-process": "^2.1.1",
     "lucide-react": "^1.74.0",
     "ps-list": "^9.0.0",
     "react-day-picker": "^10.0.2",

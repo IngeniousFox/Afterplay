@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GameId } from '../../../../../shared/entityIds';
 import { useLaunchExecutable } from '../../../hooks/games';
 import { useStartGameSession } from '../../../hooks/sessions';
+import { createPlayClickGuard } from '../../../lib/playClickGuard';
 
 // CONTINUE / START / PLAY: lo mismo que el botón Play de la ficha (y el del
 // televisor que había antes). Lanzar el .exe y, solo si arrancó, abrir la
@@ -18,8 +19,16 @@ export const usePlay = (): PlayState => {
   const launchExecutable = useLaunchExecutable();
   const startGameSession = useStartGameSession();
   const [error, setError] = useState<PlayState['error']>(null);
+  // Un segundo clic con el Play en curso o justo después no relanza el .exe
+  // (H-007; el mismo guardia que el Play de la ficha).
+  const [playGuard] = useState(createPlayClickGuard);
 
   const play = async (gameId: string): Promise<void> => {
+    if (playGuard.ignores()) return;
+    await playGuard.run(() => launchAndStart(gameId));
+  };
+
+  const launchAndStart = async (gameId: string): Promise<void> => {
     setError(null);
     const result = await launchExecutable.mutateAsync(gameId as GameId);
     if (!result.ok) {

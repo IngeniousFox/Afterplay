@@ -1,5 +1,4 @@
 import { powerMonitor } from 'electron';
-import { closeSync, openSync } from 'node:fs';
 import { appCtx } from '../db/v2/appDb';
 import {
   captureStoreError,
@@ -20,6 +19,14 @@ import type { Session } from '../../shared/dto';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { withChangeOrigin } from '../lib/changeOrigin';
 import { notifySessionClosed } from './notifySession';
+import {
+  isExecutableBusy,
+  makeFileIdentity,
+  matchCandidates,
+  type Candidate,
+  type RunningTarget,
+} from './processMatch';
+import { readExecutablePaths } from './processPaths';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // La regla de frescura del cronómetro (REMOTO.md §7.4) es la MISMA aquí y en
 // el Worker, así que se importa en vez de reescribirse: ver timerFreshness.ts.
@@ -27,27 +34,6 @@ import { TIMER_STALE_MS, isTimerStale, timerLastBeat } from '../../shared/timerF
 import { parseEntityId, type GameId, type SessionId } from '../../shared/entityIds';
 
 const POLL_INTERVAL_MS = 5000;
-
-// ¿Está este .exe ejecutándose AHORA? — Windows bloquea contra escritura el
-// archivo de imagen de todo proceso vivo, así que intentar abrirlo en
-// lectura+escritura falla con EBUSY mientras corre y funciona en cuanto
-// muere. Comprobación EXCEPCIONAL (Fase 2b): solo se consulta cuando la
-// Fase 2 no ha podido leer la ruta del proceso (juegos con anti-cheat que
-// bloquean la introspección vía WMI — caso real: Neverness to Everness).
-// Con ruta legible, mande o no, este candado NI SE MIRA. Solo EBUSY cuenta
-// como "corriendo" — un EACCES/EPERM es un problema de permisos de la
-// carpeta (ej. Program Files sin elevar), no una señal de ejecución, y
-// tratarlo como tal daría falsos positivos permanentes. La ruta viene en
-// minúsculas (WatchTarget.exePath) — da igual, el sistema de archivos de
-// Windows es insensible a mayúsculas.
-const isExecutableBusy = (exePath: string): boolean => {
-  try {
-    closeSync(openSync(exePath, 'r+'));
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EBUSY';
-  }
-};
 
 // ¿Sigue la sesión de Windows detrás de la pantalla de bloqueo AHORA MISMO?
 //
@@ -83,11 +69,6 @@ const isScreenLocked = (): boolean => {
 // emulados. null = sesión de emulador todavía sin asignar (bandeja Pending):
 // se está jugando algo, pero aún no se sabe el qué.
 type ActiveSession = { pid: number; sessionId: SessionId; title: string; gameId: GameId | null };
-
-// Un objetivo vigilado (juego o emulador) que está corriendo AHORA
-// (verificado por ruta en la Fase 2). Es la "foto actual" que se compara
-// contra `active`.
-type RunningTarget = { pid: number; target: WatchTarget };
 
 // La clave del mapa de sesiones activas para una sesión abierta de la DB —
 // el mismo formato que WatchTarget.key ("game:12" / "emu:3"), o null si la
@@ -167,8 +148,8 @@ const openSessionFor = (target: WatchTarget): Session<string> | null => {
 // SPEC sección 6/7 + EMULADORES.md — el watcher vive en el main, observa los
 // procesos del sistema cada ~5s (no lanza nada) y traduce arranques/cierres
 // en sesiones automáticas. Enfoque de dos fases: barrido barato por nombre
-// (ps-list) + verificación cara por ruta solo de los candidatos
-// (find-process). Los emuladores usan EXACTAMENTE el mismo barrido — la
+// (ps-list) + verificación cara por ruta del ejecutable solo de los candidatos
+// (processPaths.ts + processMatch.ts). Los emuladores usan EXACTAMENTE el mismo barrido — la
 // única diferencia es qué se crea al detectar uno: una sesión sin juego
 // asignado (createEmulatorSession) en vez de un playthrough activo.
 export class ProcessWatcher {
@@ -405,8 +386,8 @@ export class ProcessWatcher {
       this.resumeRequested = false;
       console.log('[watcher] reanudado - el PC ya no esta bloqueado');
     }
-    // Un ciclo puede tardar más que el intervalo si find-process va lento (o
-    // el sistema tiene muchos procesos) — evito que dos ciclos se solapen.
+    // Un ciclo puede tardar más que el intervalo si la consulta de rutas va
+    // lenta (o el sistema tiene muchos procesos) — evito que dos ciclos se solapen.
     if (this.polling) return;
     this.polling = true;
     // Con qué generación corre este ciclo (ver isStale). Se toma aquí, con la
@@ -446,6 +427,10 @@ export class ProcessWatcher {
         // Quién es el dueño de lo que ya se está siguiendo: puede haber
         // cambiado por fuera del watcher desde el ciclo anterior.
         if (this.refreshAssignedGames(openSessions)) changed = true;
+        // Y si lo que se seguía lo cerró una persona y luego volvió a pulsar
+        // Play con el juego todavía abierto, la sesión nueva pasa a ser la
+        // seguida (H-006).
+        this.adoptReplacementSessions(openSessions, running);
 
         // Cronómetros abandonados (REMOTO.md §7.4): en CADA ciclo, no solo al
         // arrancar.
@@ -873,6 +858,49 @@ export class ProcessWatcher {
     return released;
   }
 
+  // Stop y Play otra vez con el juego todavía abierto (H-006, caso SEG-50).
+  //
+  // Tras el Stop, `active` se queda A PROPÓSITO con la sesión cerrada (ver
+  // refreshAssignedGames): es lo que impide que el watcher reabra una sesión él
+  // solo mientras el proceso viva (SEG-49). Pero esa misma entrada tapaba el
+  // segundo Play: la clave seguía "seguida", así que la adopción del bucle de
+  // arranques —que solo mira claves sin seguir— no veía nunca la sesión nueva.
+  // No latía, el cierre del juego cerraba la VIEJA (ya cerrada: nada) y, pasada
+  // la gracia, sweepUnseenWatchedSessions cerraba la nueva en su `startedAt`:
+  // 0 s, y todo lo jugado tras el segundo Play perdido.
+  //
+  // La regla: si la sesión seguida ya no está abierta, el proceso sigue en
+  // marcha y hay OTRA sesión abierta, que no es un cronómetro, para la misma
+  // clave, esa pasa a ser la seguida. Sin sesión nueva no se hace nada —el
+  // Stop sigue mandando—, y sin proceso tampoco: la entrada vieja la suelta la
+  // sección de cierres y la nueva se adopta cuando su .exe aparezca, en vez de
+  // cerrarla en el acto antes de que el juego haya llegado a arrancar.
+  private adoptReplacementSessions(
+    openSessions: OpenSession[],
+    running: Map<string, RunningTarget>,
+  ): void {
+    if (this.active.size === 0) return;
+    const openIds = new Set(openSessions.map((session) => session.sessionId));
+    for (const [key, activeSession] of this.active) {
+      if (openIds.has(activeSession.sessionId)) continue;
+      const info = running.get(key);
+      if (!info) continue;
+      const replacement = openSessions.find(
+        (session) => session.startedBy !== 'timer' && openSessionKey(session) === key,
+      );
+      if (!replacement) continue;
+      this.active.set(key, {
+        pid: info.pid,
+        sessionId: replacement.sessionId,
+        title: info.target.title,
+        gameId: replacement.gameId,
+      });
+      console.log(
+        `[watcher] [adopt] "${info.target.title}" (pid ${info.pid}) -> sesion ${replacement.sessionId} (sustituye a ${activeSession.sessionId}, cerrada)`,
+      );
+    }
+  }
+
   // Limpia los latidos locales que ya no sirven (queries/sessions/heartbeat.ts).
   // Una limpieza que falle no debe tumbar el ciclo del arranque.
   private pruneBeats(): void {
@@ -952,16 +980,10 @@ export class ProcessWatcher {
   // SPEC sección 7. Devuelve qué objetivos vigilados están corriendo ahora,
   // por clave ("game:12" / "emu:3").
   private async scan(targets: WatchTarget[]): Promise<Map<string, RunningTarget>> {
-    const running = new Map<string, RunningTarget>();
-    if (targets.length === 0) return running;
+    if (targets.length === 0) return new Map();
 
-    // ps-list es ESM puro; find-process es dual pero expone su función como
-    // `default`, y el interop estático de rollup (main empaquetado como CJS)
-    // no lo resuelve bien → import dinámico para ambos, que sí da la función.
-    const [{ default: psList }, { default: find }] = await Promise.all([
-      import('ps-list'),
-      import('find-process'),
-    ]);
+    // ps-list es ESM puro y el main se empaqueta como CJS: import dinámico.
+    const { default: psList } = await import('ps-list');
     const processes = await psList();
 
     const targetsByExeName = new Map<string, WatchTarget[]>();
@@ -973,52 +995,25 @@ export class ProcessWatcher {
 
     // Fase 1: candidatos por coincidencia de nombre de exe (lowercase). Barato
     // porque ps-list solo da nombre + pid de todo el sistema.
-    const candidates: { pid: number; target: WatchTarget }[] = [];
+    const candidates: Candidate[] = [];
     for (const proc of processes) {
       const matches = targetsByExeName.get(proc.name.toLowerCase());
       if (!matches) continue;
       for (const target of matches) candidates.push({ pid: proc.pid, target });
     }
+    // Sin candidatos no se lanza nada: lo normal es que no haya ningún juego
+    // abierto, y la Fase 2 cuesta un proceso de PowerShell.
+    if (candidates.length === 0) return new Map();
 
-    // Fase 2: verificación por ruta completa (cmd) solo de los candidatos.
-    for (const { pid, target } of candidates) {
-      // Ya confirmado por otro proceso con el mismo nombre: no repito find.
-      if (running.has(target.key)) continue;
-
-      // null = "no se pudo leer la ruta del proceso": pasa con juegos
-      // protegidos por anti-cheat (bloquean la introspección vía WMI incluso
-      // al mismo usuario) y si el pid murió entre Fase 1 y 2.
-      let cmd: string | null;
-      try {
-        const [detail] = await find('pid', pid);
-        cmd = detail?.cmd?.trim() ? detail.cmd.toLowerCase() : null;
-      } catch {
-        cmd = null;
-      }
-
-      // Camino NORMAL: la ruta se pudo leer — ella decide, en exclusiva.
-      // Si no coincide con la configurada es otro programa con el mismo
-      // nombre de exe y se descarta, exactamente igual que siempre; la
-      // Fase 2b de abajo ni se consulta en este caso.
-      if (cmd !== null) {
-        if (cmd.includes(target.exePath)) {
-          running.set(target.key, { pid, target });
-        }
-        continue;
-      }
-
-      // Fase 2b — comprobación EXCEPCIONAL, solo al no poder leer la ruta:
-      // Windows bloquea contra escritura el .exe en ejecución, así que si EL
-      // ARCHIVO CONCRETO configurado está bloqueado ahora mismo (habiendo
-      // además un proceso vivo con su mismo nombre), es este juego. Un
-      // "game.exe" ajeno corriendo desde otra carpeta no bloquea nuestro
-      // archivo — la protección contra nombres duplicados se mantiene.
-      if (isExecutableBusy(target.exePath)) {
-        running.set(target.key, { pid, target });
-      }
-    }
-
-    return running;
+    // Fase 2: la ruta del EJECUTABLE de todos los candidatos en UNA consulta
+    // (processPaths.ts, H-002/H-004/H-005), y la decisión en processMatch.ts:
+    // ruta normalizada igual o, si no, el mismo fichero en disco; con la ruta
+    // ilegible, la Fase 2b del fichero bloqueado.
+    const paths = await readExecutablePaths(candidates.map((candidate) => candidate.pid));
+    return matchCandidates(candidates, paths, {
+      fileIdentity: makeFileIdentity(),
+      isExecutableBusy,
+    });
   }
 
   // ¿Está corriendo AHORA este juego? Sale del mapa en memoria, sin escanear

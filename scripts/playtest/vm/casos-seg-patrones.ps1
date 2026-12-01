@@ -115,6 +115,35 @@ switch ($Part) {
     [void](Start-PlaytestApp -LogName 'seg-43'); Mark 'SEG-43' 'Afterplay abierta'; Start-Sleep 30
     Stop-Fake 'LanternHollow.exe'; Mark 'SEG-43' 'juego matado'; Start-Sleep 14
   }
+  6 {
+    # Bloqueo de pantalla. Se bloquea desde dentro y se desbloquea con Intro por
+    # el teclado de Hyper-V (la cuenta no tiene contraseña). Deja una captura
+    # de cada estado para comprobar que el bloqueo fue de verdad.
+    function Lock([string]$Case) {
+      Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'rundll32.exe'; args = @('user32.dll,LockWorkStation') } | Out-Null
+      Mark $Case 'bloqueado'; Start-Sleep 3
+      Get-PlaytestScreen -Path (Join-Path $Out "$Case-bloqueado-$($journal.Count).png") | Out-Null
+    }
+    function Unlock([string]$Case) {
+      # Intro solo mientras siga la pantalla de inicio de sesión (LogonUI.exe):
+      # un Intro de más cae en la ventana de Afterplay y pulsa Play o Stop.
+      foreach ($try in 1..5) {
+        if (@(Invoke-PlaytestHelper -Path '/procesos' -Method POST -Body @{ name = 'LogonUI.exe' }).Count -eq 0) { break }
+        Send-PlaytestKey -KeyCode 13; Start-Sleep 2
+      }
+      Mark $Case 'desbloqueado'; Start-Sleep 4
+      Get-PlaytestScreen -Path (Join-Path $Out "$Case-desbloqueado-$($journal.Count).png") | Out-Null
+    }
+    Mark 'SEG-66' 'Lantern Hollow en marcha; bloqueo a los 30 s, desbloqueo 40 s después, 30 s más'
+    [void](Launch $LH); Start-Sleep 30; Lock 'SEG-66'; Start-Sleep 37; Unlock 'SEG-66'; Start-Sleep 26
+    Stop-Fake 'LanternHollow.exe'; Mark 'SEG-66' 'juego matado'; Start-Sleep 14
+    Mark 'SEG-67' 'Lantern Hollow en marcha; bloqueo a los 25 s y mato el juego con la pantalla bloqueada'
+    [void](Launch $LH); Start-Sleep 25; Lock 'SEG-67'; Start-Sleep 8
+    Stop-Fake 'LanternHollow.exe'; Mark 'SEG-67' 'juego matado'; Start-Sleep 10; Unlock 'SEG-67'; Start-Sleep 16
+    Mark 'SEG-68' 'bloqueo sin juegos; lanzo Lantern Hollow bloqueado y desbloqueo 30 s después'
+    Lock 'SEG-68'; Start-Sleep 3; [void](Launch $LH); Mark 'SEG-68' 'juego lanzado'; Start-Sleep 30; Unlock 'SEG-68'; Start-Sleep 22
+    Stop-Fake 'LanternHollow.exe'; Mark 'SEG-68' 'juego matado'; Start-Sleep 14
+  }
 }
 Mark 'fin' "parte $Part"
 [IO.File]::WriteAllText((Join-Path $Out "diario-$Part.json"), (ConvertTo-Json -InputObject @($journal)), (New-Object Text.UTF8Encoding($false)))

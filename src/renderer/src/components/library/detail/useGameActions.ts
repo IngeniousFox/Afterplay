@@ -11,6 +11,7 @@ import {
 } from '../../../hooks/games';
 import { useCloseSession, useStartGameSession } from '../../../hooks/sessions';
 import { canStopLiveSession } from '../../../../../shared/liveSession';
+import { createPlayClickGuard } from '../../../lib/playClickGuard';
 import type { SessionId } from '../../../../../shared/entityIds';
 
 // LAS ACCIONES DE LA FICHA (SPEC 10.7, AFTERPLAY-2.0.md §10 y §11.4).
@@ -48,6 +49,8 @@ export const useGameActions = (
   const updateGame = useUpdateGame();
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [dirError, setDirError] = useState<string | null>(null);
+  // El segundo clic de un doble clic en Play caía en Stop (H-007).
+  const [playGuard] = useState(createPlayClickGuard);
   const isLive = ownLiveSessionId !== null;
   const isBusy = closeSession.isPending || startGameSession.isPending || launchExecutable.isPending;
   // "Play" solo con instalación en ESTE dispositivo (§11.4): game.executablePath
@@ -70,6 +73,10 @@ export const useGameActions = (
   };
 
   const togglePlay = async (): Promise<void> => {
+    // Un clic que llega con un Play en curso o justo después (el segundo de un
+    // doble clic) no hace nada: ni para lo que acaba de abrir ni relanza.
+    if (playGuard.ignores()) return;
+
     if (isLive && ownLiveSessionId !== null) {
       await closeSession.mutateAsync({ id: ownLiveSessionId, endedAt: new Date() });
       return;
@@ -79,6 +86,10 @@ export const useGameActions = (
     // es cinturón y tirantes por si acaso. El main resuelve la ruta por gameId.
     if (!game.executablePath) return;
 
+    await playGuard.run(launchAndStart);
+  };
+
+  const launchAndStart = async (): Promise<void> => {
     setLaunchError(null);
     const result = await launchExecutable.mutateAsync(game.id);
     if (!result.ok) {

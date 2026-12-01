@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const sql = process.argv[2];
 const dataDir = process.argv[3] ?? join(process.env.APPDATA, 'Afterplay');
-const work = mkdtempSync(join(tmpdir(), 'consulta-'));
+const work = mkdtempSync(join(tmpdir(), 'afterplay-playtest-consulta-'));
 try {
   for (const suffix of ['', '-wal', '-shm']) {
     const source = join(dataDir, `Afterplay2.db${suffix}`);

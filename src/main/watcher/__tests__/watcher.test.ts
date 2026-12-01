@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { asc, eq } from 'drizzle-orm';
-import { basename } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { closeAppDbFixture, freshAppDb } from '../../db/v2/__tests__/appDbHarness';
 import { currentChangeOrigin } from '../../lib/changeOrigin';
@@ -37,8 +39,10 @@ import type { SessionClosedEvent } from '../../../shared/types';
 // queries lo daría por bueno pase lo que pase.
 //
 // Lo único falso, aparte del reloj de la pantalla bloqueada, es EL SISTEMA:
-// ps-list y find-process (los procesos), electron/powerMonitor (¿está la
-// pantalla bloqueada?), el overlay y el disparador de backups.
+// ps-list y la lectura de rutas de processPaths (los procesos),
+// electron/powerMonitor (¿está la pantalla bloqueada?), el overlay y el
+// disparador de backups. La decisión de la Fase 2 (processMatch.ts) es la de
+// verdad, con el disco de verdad: lo que no existe no casa por identidad.
 //
 // El sondeo se llama A MANO, ciclo a ciclo (`cycle()`), en vez de arrancar el
 // intervalo de 5s: así ningún test depende de cuánto tarde la máquina, y el
@@ -52,27 +56,34 @@ type FakeProcess = {
   // baja a minúsculas para cruzarlas, y esa normalización es parte de lo que
   // se prueba aquí.
   name: string;
-  // La línea de comandos que find-process sabe leer (Fase 2). null = no se
-  // pudo: juegos con anti-cheat que bloquean la introspección, o un pid que
-  // murió entre la Fase 1 y la 2.
-  cmd: string | null;
+  // La ruta del EJECUTABLE que la Fase 2 sabe leer (processPaths). null = no
+  // se pudo: juegos con anti-cheat que bloquean la introspección, un proceso
+  // elevado, o un pid que murió entre la Fase 1 y la 2.
+  path: string | null;
 };
 
 let systemProcesses: FakeProcess[] = [];
 let screenLocked = false;
+// Cada consulta de rutas que hizo el watcher, con los pids que pidió: en
+// Windows cada una es un powershell.exe (H-005).
+const pathQueries: number[][] = [];
 
 mock.module('ps-list', {
   defaultExport: async (): Promise<{ pid: number; name: string; ppid: number }[]> =>
     systemProcesses.map((proc) => ({ pid: proc.pid, name: proc.name, ppid: 0 })),
 });
 
-mock.module('find-process', {
-  defaultExport: async (
-    _by: string,
-    pid: number,
-  ): Promise<{ pid: number; name: string; cmd: string }[]> => {
-    const proc = systemProcesses.find((candidate) => candidate.pid === pid);
-    return proc && proc.cmd !== null ? [{ pid: proc.pid, name: proc.name, cmd: proc.cmd }] : [];
+mock.module('../processPaths', {
+  namedExports: {
+    readExecutablePaths: async (pids: readonly number[]): Promise<Map<number, string | null>> => {
+      pathQueries.push([...pids]);
+      return new Map(
+        pids.map((pid) => [
+          pid,
+          systemProcesses.find((candidate) => candidate.pid === pid)?.path ?? null,
+        ]),
+      );
+    },
   },
 });
 
@@ -132,13 +143,13 @@ const EXE_CELESTE = 'C:\\Games\\Celeste\\Celeste.exe';
 const EXE_HOLLOW = 'C:\\Games\\Hollow\\hollow_knight.exe';
 const EXE_RETROARCH = 'C:\\Emu\\RetroArch\\retroarch.exe';
 
-// "Arranca el juego": mete su proceso en la lista del sistema, con la línea de
-// comandos que la Fase 2 sabrá reconocer.
-const launch = (pid: number, exePath: string, options: { readableCmd?: boolean } = {}): void => {
+// "Arranca el juego": mete su proceso en la lista del sistema, con la ruta de
+// ejecutable que la Fase 2 sabrá reconocer.
+const launch = (pid: number, exePath: string, options: { readablePath?: boolean } = {}): void => {
   systemProcesses.push({
     pid,
     name: basename(exePath),
-    cmd: options.readableCmd === false ? null : `"${exePath}" --fullscreen`,
+    path: options.readablePath === false ? null : exePath,
   });
 };
 
@@ -172,6 +183,7 @@ beforeEach(async () => {
   // las sesiones que abre con ese mismo reloj.
   fx = freshAppDb({ realClock: true });
   systemProcesses = [];
+  pathQueries.length = 0;
   screenLocked = false;
   committed.length = 0;
   stopListening?.();
@@ -1094,7 +1106,7 @@ describe('el barrido de dos fases descarta lo que no es', () => {
     const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
     // Mismo nombre de exe, otra ruta: otro programa. La Fase 1 lo propone y
     // la Fase 2 tiene que tirarlo.
-    systemProcesses.push({ pid: 4700, name: 'celeste.exe', cmd: 'd:\\otros\\celeste.exe /q' });
+    systemProcesses.push({ pid: 4700, name: 'celeste.exe', path: 'D:\\Otros\\celeste.exe' });
 
     await cycle();
     assert.deepEqual(await sessions(), []);
@@ -1119,12 +1131,111 @@ describe('el barrido de dos fases descarta lo que no es', () => {
       title: 'Neverness to Everness',
       executablePath: 'C:\\Games\\NoExiste\\nte.exe',
     });
-    launch(4710, 'C:\\Games\\NoExiste\\nte.exe', { readableCmd: false });
+    launch(4710, 'C:\\Games\\NoExiste\\nte.exe', { readablePath: false });
 
     await cycle();
 
     assert.deepEqual(await sessions(), []);
     assert.equal(watcher.isGameRunning(gameId), false);
+  });
+
+  // H-004: la línea de órdenes ya no se mira. Un `D:\Otros\Celeste.exe
+  // "C:\Games\Celeste\Celeste.exe"` contaba como el juego porque la ruta
+  // vigilada aparecía entre sus ARGUMENTOS; lo que decide ahora es qué fichero
+  // corre, y ese es otro.
+  it('otro programa con el mismo nombre no cuenta aunque lleve la ruta del juego como argumento', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    systemProcesses.push({ pid: 4702, name: 'Celeste.exe', path: 'D:\\Otros\\Celeste.exe' });
+
+    await cycle();
+
+    assert.deepEqual(await sessions(), []);
+    assert.equal(watcher.isGameRunning(gameId), false);
+  });
+
+  // H-002: lanzado como `.\Celeste.exe` o con barras normales, la línea de
+  // órdenes no contenía la ruta configurada tal cual y el juego no se
+  // detectaba nunca. La ruta del ejecutable se compara normalizada.
+  it('casa por la ruta del ejecutable aunque llegue con barras normales y otras mayusculas', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    systemProcesses.push({
+      pid: 4703,
+      name: 'CELESTE.EXE',
+      path: 'c:/GAMES/celeste/./CELESTE.EXE',
+    });
+
+    await cycle();
+
+    assert.equal((await sessions()).length, 1);
+    assert.equal(watcher.isGameRunning(gameId), true);
+  });
+
+  it('una ruta con acentos y kanji en otra unidad casa igual', async () => {
+    const exe = 'E:\\Juegos\\Ñandú ゲーム\\Juego.exe';
+    const gameId = await makeGame({ title: 'Ñandú', executablePath: exe });
+    systemProcesses.push({
+      pid: 4704,
+      name: 'Juego.exe',
+      path: 'e:\\JUEGOS\\ÑANDÚ ゲーム\\juego.exe',
+    });
+
+    await cycle();
+
+    assert.equal(watcher.isGameRunning(gameId), true);
+  });
+
+  // Una unidad `subst`, un nombre corto 8.3 o una unión (junction) dan una
+  // ruta que no se parece en nada a la configurada y es el MISMO fichero. Se
+  // prueba con una unión de verdad en disco: crearla no pide permisos de
+  // administrador, al contrario que un `subst` o un enlace simbólico.
+  it('el mismo fichero por otra ruta (una union) casa por identidad del fichero', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'afterplay-watcher-test-'));
+    const realDir = join(root, 'real');
+    const linkDir = join(root, 'link');
+    mkdirSync(realDir);
+    writeFileSync(join(realDir, 'Lantern.exe'), '');
+    symlinkSync(realDir, linkDir, 'junction');
+    try {
+      const gameId = await makeGame({
+        title: 'Lantern',
+        executablePath: join(realDir, 'Lantern.exe'),
+      });
+      systemProcesses.push({ pid: 4705, name: 'Lantern.exe', path: join(linkDir, 'Lantern.exe') });
+
+      await cycle();
+
+      assert.equal(watcher.isGameRunning(gameId), true);
+    } finally {
+      unlinkSync(linkDir);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // H-005: cada candidato costaba su propio powershell.exe, en serie, y con
+  // diez gemelos el ciclo pasaba de 5 s. Ahora va UNA consulta por ciclo con
+  // todos los pids, y sin candidatos ninguna.
+  it('con diez procesos del mismo nombre hace UNA consulta de rutas por ciclo', async () => {
+    const real = 'C:\\Juegos\\Dos iguales A\\game.exe';
+    const gameId = await makeGame({ title: 'Dos iguales', executablePath: real });
+    for (let i = 0; i < 10; i += 1) launch(4740 + i, 'C:\\Juegos\\Dos iguales B\\game.exe');
+    launch(4750, real);
+
+    await cycle();
+
+    assert.equal(pathQueries.length, 1);
+    assert.equal(pathQueries[0].length, 11);
+    assert.equal(watcher.isGameRunning(gameId), true);
+    assert.equal((await sessions()).length, 1);
+  });
+
+  it('sin candidatos no consulta nada', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    systemProcesses.push({ pid: 4760, name: 'explorer.exe', path: 'C:\\Windows\\explorer.exe' });
+
+    await cycle();
+    await cycle();
+
+    assert.deepEqual(pathQueries, []);
   });
 
   it('un juego de Plan to Play no se vigila aunque tenga .exe configurado', async () => {
@@ -1260,6 +1371,73 @@ describe('una sesion seguida que se borra en otro PC', () => {
 
     assert.equal((await sessions()).length, 1);
     assert.equal(watcher.isGameRunning(gameId), true);
+  });
+});
+
+// ══ Stop y Play otra vez con el juego todavía abierto (H-006) ═════════════
+
+describe('Stop y Play otra vez con el juego abierto', () => {
+  it('la sesion del segundo Play se adopta y se mide hasta que el juego se cierra', async () => {
+    // El caso real (SEG-50): Play, 20 s, Stop sin cerrar el juego, Play otra
+    // vez, 40 s y cerrar. `active` seguía apuntando a la sesión del primer
+    // Play, ya cerrada: la clave no salía como "sin seguir", así que la nueva
+    // no se adoptaba nunca, no latía, y al cerrar el juego el barrido de las
+    // nunca vistas la cerraba en su `startedAt`: 0 s, y los 40 s perdidos.
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await cycle();
+
+    const first = await makeOpenSession(iterationId, new Date(Date.now() - 60_000).toISOString());
+    launch(4830, EXE_CELESTE);
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+
+    // Stop con el juego abierto: el watcher NO reabre nada él solo (SEG-49).
+    closeByMilestone(first, new Date(Date.now() - 41_000));
+    await cycle();
+    assert.deepEqual(await openSessions(), []);
+
+    // Play otra vez: el botón abre su sesión. El siguiente ciclo la adopta.
+    const second = await makeOpenSession(iterationId, new Date(Date.now() - 40_000).toISOString());
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+    assert.equal((await sessions()).length, 2, 'no se abre una tercera');
+
+    quit(4830);
+    await cycle();
+
+    const closed = (await sessions()).find((session) => session.id === second);
+    assert.notEqual(closed?.endedAt ?? null, null, 'el cierre del juego cierra la segunda');
+    assert.ok(
+      (closed?.durationSec ?? 0) >= 39,
+      `la segunda mide sus ~40 s, no ${closed?.durationSec}`,
+    );
+    assert.equal(watcher.isGameRunning(gameId), false);
+  });
+
+  it('si el proceso ya no corre, la sesion del segundo Play espera a que aparezca', async () => {
+    // Stop, cerrar el juego y Play otra vez dentro del mismo ciclo: la
+    // entrada vieja de `active` no tiene proceso, así que adoptar la nueva
+    // sería cerrarla en el acto, antes de que su .exe llegue a arrancar.
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const iterationId = await makeIteration(gameId);
+    await cycle();
+    const first = await makeOpenSession(iterationId, new Date(Date.now() - 60_000).toISOString());
+    launch(4831, EXE_CELESTE);
+    await cycle();
+
+    closeByMilestone(first, new Date());
+    quit(4831);
+    const second = await makeOpenSession(iterationId, new Date().toISOString());
+    await cycle();
+
+    assert.equal((await sessions()).find((session) => session.id === second)?.endedAt, null);
+
+    // Y en cuanto el juego vuelve a estar en marcha, se adopta.
+    launch(4832, EXE_CELESTE);
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+    assert.equal((await sessions()).length, 2);
   });
 });
 

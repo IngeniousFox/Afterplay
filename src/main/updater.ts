@@ -16,6 +16,15 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 let promptShown = false;
 
+// checkForUpdates() avisa de un fallo DOS veces: emite 'error' (lo anota el oyente
+// de startAutoUpdater) y además rechaza la promesa que devuelve. Con un `void` a secas ese
+// rechazo quedaba sin dueño y Node lo sacaba como UnhandledPromiseRejection en
+// cada arranque sin red o sin release publicada (H-001). Se recoge aquí y no se
+// anota otra vez: el oyente de 'error' ya lo ha contado.
+const checkForUpdates = (): void => {
+  autoUpdater.checkForUpdates().catch(() => {});
+};
+
 export const startAutoUpdater = (): void => {
   // En dev no existe app-update.yml (lo genera electron-builder al
   // empaquetar) y electron-updater lanzaría al comprobar — no aplica.
@@ -54,8 +63,6 @@ export const startAutoUpdater = (): void => {
     console.warn('[updater] fallo comprobando actualizaciones (reintento luego):', error);
   });
 
-  void autoUpdater.checkForUpdates();
-  setInterval(() => {
-    void autoUpdater.checkForUpdates();
-  }, CHECK_INTERVAL_MS);
+  checkForUpdates();
+  setInterval(checkForUpdates, CHECK_INTERVAL_MS);
 };

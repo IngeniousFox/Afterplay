@@ -31,7 +31,7 @@ export interface WatchTarget {
   readonly title: string;
   /** Nombre del .exe en minúsculas (fase 1 del barrido, contra ps-list). */
   readonly exeName: string;
-  /** Ruta completa en minúsculas (fase 2, contra el cmd del proceso). */
+  /** Ruta completa en minúsculas (fase 2, contra la ruta del ejecutable del proceso). */
   readonly exePath: string;
 }
 
