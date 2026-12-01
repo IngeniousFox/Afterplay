@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [dir, ...diaries] = process.argv.slice(2);
-const load = (name) => readFileSync(join(dir, name), 'utf8').replace(/^﻿/, '');
+const load = (name) =>
+  readFileSync(join(dir, name), 'utf8').replace(new RegExp('^' + String.fromCharCode(0xfeff)), '');
 const marks = diaries.flatMap((name) => JSON.parse(load(name)));
 const sessions = JSON.parse(load('sesiones.json'));
 const logs = load('juegos.log')

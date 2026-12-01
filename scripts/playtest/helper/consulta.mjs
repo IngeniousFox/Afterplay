@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type -- JavaScript sin tipos: corre con el Node suelto del kit */
 // Lee la base de Afterplay SIN tocarla (docs/prueba-a-fondo/README.md §5.8):
 // copia el fichero y su registro de escritura a una carpeta temporal y consulta
 // la copia. Nunca abre la base viva.

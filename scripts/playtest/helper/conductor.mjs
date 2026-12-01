@@ -31,7 +31,9 @@ import { chromium } from 'playwright-core';
 
 const [stepsFile, outDir, port = '9222'] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
-const steps = JSON.parse(readFileSync(stepsFile, 'utf8').replace(/^FEFF/, ''));
+const steps = JSON.parse(
+  readFileSync(stepsFile, 'utf8').replace(new RegExp('^' + String.fromCharCode(0xfeff)), ''),
+);
 
 const asName = (value) => {
   const regex = typeof value === 'string' ? /^\/(.*)\/([a-z]*)$/.exec(value) : null;
