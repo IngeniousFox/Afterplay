@@ -650,7 +650,10 @@ export const Pile = ({
       most: two ? Math.floor(scene.clientWidth * MOST_SHARE) : el.clientWidth,
       two,
       scene: scene.clientWidth,
-      tall: scene.parentElement?.clientHeight ?? 0,
+      // El alto del scroll de Home (la escena va dentro de las capas del zoom).
+      tall:
+        (scene.closest<HTMLElement>('[data-home-scroller]') ?? scene.parentElement)
+          ?.clientHeight ?? 0,
       wide: heights(wideRuler.current),
       narrow: heights(narrowRuler.current),
     };
