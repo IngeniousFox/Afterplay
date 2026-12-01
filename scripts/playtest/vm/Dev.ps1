@@ -143,8 +143,23 @@ function Invoke-DevE2E {
   # Envía el código, instala si toca, compila y pasa las suites pedidas dentro.
   # Trae la salida y la carpeta test-results a salida\dev\<fecha-hora>\.
   param([string[]]$Spec = @(), [string]$Grep, [switch]$NoBuild, [string]$Repo = (Resolve-Path "$script:PlaytestHere\..\..\..").Path, [string]$Config)
+  # Dentro hay una sola copia del código y un solo escritorio: las pasadas van
+  # de una en una. Quien llega mientras otra corre espera su turno aquí.
+  New-Item -ItemType Directory -Force -Path $script:DevOut | Out-Null
+  $turn = $null
+  $waited = [Diagnostics.Stopwatch]::StartNew()
+  while (-not $turn) {
+    try { $turn = [IO.File]::Open((Join-Path $script:DevOut 'turno.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch { if ($waited.Elapsed.TotalMinutes -gt 60) { throw 'una hora esperando turno en afterplay-dev' }; Start-Sleep 3 }
+  }
+  if ($waited.Elapsed.TotalSeconds -gt 4) { "esperó turno $([int]$waited.Elapsed.TotalSeconds) s" }
+  try { Invoke-DevE2ETurn @PSBoundParameters } finally { $turn.Dispose() }
+}
+
+function Invoke-DevE2ETurn {
+  param([string[]]$Spec = @(), [string]$Grep, [switch]$NoBuild, [string]$Repo = (Resolve-Path "$script:PlaytestHere\..\..\..").Path, [string]$Config)
   Start-DevVm
-  $run = Join-Path $script:DevOut (Get-Date -Format 'yyyyMMdd-HHmmss')
+  $run = Join-Path $script:DevOut ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID)
   New-Item -ItemType Directory -Force -Path $run | Out-Null
   $sent = Send-DevCode -Repo $Repo
   "envío: $($sent.mode) · $($sent.changed) cambiados · $($sent.deleted) borrados"
