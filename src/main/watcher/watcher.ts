@@ -20,7 +20,12 @@ import type { Session } from '../../shared/dto';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { withChangeOrigin } from '../lib/changeOrigin';
 import { notifySessionClosed } from './notifySession';
-import { isExecutableBusy, makeFileIdentity, type RunningTarget } from './processMatch';
+import {
+  expandShortPath,
+  isExecutableBusy,
+  makeFileIdentity,
+  type RunningTarget,
+} from './processMatch';
 import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
 import { ProcessTracker } from './processFollow';
 import { BackgroundFolderIndex, type FolderIndex } from './gameFolders';
@@ -334,6 +339,7 @@ export class ProcessWatcher {
       folderIndex: deps.folderIndex ?? new BackgroundFolderIndex(),
       fileIdentity: () => makeFileIdentity(),
       isExecutableBusy,
+      longPath: expandShortPath,
     });
   }
 
@@ -1308,8 +1314,15 @@ export class ProcessWatcher {
 
     // ps-list es ESM puro y el main se empaqueta como CJS: import dinámico.
     const { default: psList } = await import('ps-list');
-    const processes = await psList();
-    return this.tracker.scan(targets, processes);
+    const running = await this.tracker.scan(targets, await psList());
+    // El relevo a medio ciclo (H-013, processFollow.ts): un lanzador vinculado
+    // salió entre la lista y la consulta, y lo que abrió al salir no está en
+    // esa lista. Sin esto, este ciclo cerraba la sesión y el siguiente abría
+    // otra por el hijo. Se repite UNA vez con una lista nueva, y como mucho
+    // una vez por pid: cuesta otra lista y, solo si trae algo que consultar,
+    // otra consulta.
+    if (!this.tracker.takeRelistRequest()) return running;
+    return this.tracker.scan(targets, await psList());
   }
 
   // DESDE CUÁNDO se está jugando, para una sesión que el watcher va a abrir

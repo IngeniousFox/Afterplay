@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { WatchTarget } from '../../db/v2/queries/sessions';
 import {
+  expandShortPath,
   isSameExecutable,
+  isShortExeName,
   makeFileIdentity,
   matchCandidates,
   normalizeExePath,
@@ -216,5 +221,37 @@ describe('parseResumeTimes (ultimo arranque y despertar de Windows)', () => {
       wakeMs: null,
     });
     assert.deepEqual(parseResumeTimes(''), { bootMs: null, wakeMs: null });
+  });
+});
+
+// H-012: los nombres cortos 8.3. La regla del nombre es pura; la ruta larga la
+// da el disco de verdad, y solo se puede probar si este genera nombres 8.3.
+describe('nombres cortos 8.3', () => {
+  it('reconoce un nombre corto por la tilde y los digitos antes de la extension', () => {
+    assert.equal(isShortExeName('lanter~1.exe'), true);
+    assert.equal(isShortExeName('HEARTH~12.EXE'), true);
+    assert.equal(isShortExeName('lanternhollow.exe'), false);
+    assert.equal(isShortExeName('juego~beta.exe'), false);
+    assert.equal(isShortExeName('~1.exe.bak'), false);
+  });
+
+  it('expande una ruta corta a la larga y deja las demas tal cual', (context) => {
+    const root = mkdtempSync(join(tmpdir(), 'afterplay-watcher-test-'));
+    try {
+      const dir = join(root, 'Lantern Hollow');
+      mkdirSync(dir);
+      const longExe = join(dir, 'LanternHollow.exe');
+      writeFileSync(longExe, '');
+      const shortExe = join(root, 'LANTER~1', 'LANTER~1.EXE');
+      assert.equal(expandShortPath(longExe), longExe);
+      assert.equal(expandShortPath('C:\\No\\Existe~1\\x.exe'), 'C:\\No\\Existe~1\\x.exe');
+      if (!existsSync(shortExe)) {
+        context.skip('este disco no genera nombres 8.3');
+        return;
+      }
+      assert.equal(normalizeExePath(expandShortPath(shortExe)), normalizeExePath(longExe));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { closeSync, openSync, statSync } from 'node:fs';
+import { closeSync, openSync, realpathSync, statSync } from 'node:fs';
 import { win32 } from 'node:path';
 import type { WatchTarget } from '../db/v2/queries/sessions';
 import type { ExecutablePaths } from './processPaths';
@@ -26,6 +26,25 @@ export const normalizeExePath = (path: string): string => {
   if (/^\\\\\?\\unc\\/i.test(text)) text = `\\\\${text.slice('\\\\?\\UNC\\'.length)}`;
   else if (/^\\(\\\?|\?\?)\\/.test(text)) text = text.slice(4);
   return win32.normalize(text).toLowerCase();
+};
+
+// ¿Parece un nombre corto 8.3 ("LANTER~1.EXE")? Un programa lanzado por su
+// ruta corta sale en la lista del sistema con ese nombre, no con el largo
+// (H-012), y la Fase 1 por nombre no lo vería nunca.
+export const isShortExeName = (name: string): boolean => /~\d+(\.[^.\\]*)?$/.test(name);
+
+// La ruta larga de una que lleva algún tramo 8.3 ("C:\Juegos\LANTER~1\...");
+// cualquier otra, tal cual. Hace falta para decidir si un proceso corre DESDE
+// una carpeta, que se compara por texto con la ruta larga configurada. Windows
+// la da con GetFinalPathNameByHandle (fs.realpathSync.native); si no se puede
+// (no existe, sin permiso), se queda la que había.
+export const expandShortPath = (path: string): string => {
+  if (!path.includes('~')) return path;
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
 };
 
 // QUÉ FICHERO es una ruta, sin mirar cómo se escribe: volumen + índice de

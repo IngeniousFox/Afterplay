@@ -2,6 +2,7 @@ import type { WatchTarget } from '../db/v2/queries/sessions';
 import { gameFolderOf, isInsideFolder, type FolderExes, type FolderIndex } from './gameFolders';
 import {
   isSameExecutable,
+  isShortExeName,
   matchCandidates,
   normalizeExePath,
   type Candidate,
@@ -49,6 +50,25 @@ const pathsOf = (details: ProcessDetailsMap): ExecutablePaths =>
 // guarda mientras ese pid siga en la lista con el mismo nombre: un proceso de
 // la carpeta ya juzgado no se vuelve a consultar. Solo el .exe vinculado se
 // consulta en cada vuelta, como hasta ahora.
+//
+// NOMBRES CORTOS 8.3 (H-012). Lanzado por su ruta corta, un programa sale en
+// la lista como "LANTER~1.EXE" y no se llama como nada de lo vigilado. Un
+// proceso con un nombre así es candidato para TODOS los objetivos (el .exe
+// vinculado) y para todas las carpetas (lo que lanzó): se consulta una vez y
+// deciden la identidad del fichero y la carpeta, como con cualquier otro. Lo
+// decidido se guarda con el resto de lo que se sabe de ese pid, así que uno
+// que no es nada nuestro cuesta una consulta en toda su vida, no una por
+// ciclo. Con la ruta ilegible no se puede probar nada: no cuenta.
+//
+// EL RELEVO A MEDIO CICLO (H-013). El .exe vinculado se consulta en cada
+// vuelta, y entre la lista y la consulta (medio segundo de PowerShell) un
+// lanzador puede abrir el juego y salir: la lista no trae al hijo, la
+// consulta ya no encuentra al padre, y ese ciclo daba el juego por cerrado
+// para abrir una sesión nueva en el siguiente. Cuando un .exe vinculado que ya
+// se había visto desaparece así y el objetivo se queda sin nada que lo
+// demuestre, el tracker pide otra lista (takeRelistRequest) y el watcher repite
+// el barrido con ella, una sola vez por pid: con la lista nueva el padre ya no
+// está y el hijo se juzga con las reglas de siempre.
 
 /** Un proceso tal y como lo da la lista del sistema (ps-list). */
 export type ListedProcess = { readonly pid: number; readonly name: string; readonly ppid: number };
@@ -59,7 +79,14 @@ export type TrackerDeps = {
   /** Una identidad de fichero NUEVA por barrido (ver makeFileIdentity). */
   readonly fileIdentity: () => FileIdentity;
   readonly isExecutableBusy: (exePath: string) => boolean;
+  /** La ruta larga de una con tramos 8.3 (ver expandShortPath); el resto, tal cual. */
+  readonly longPath: (path: string) => string;
 };
+
+// La clave del veredicto "este pid de nombre corto ES el .exe vinculado de
+// este objetivo" (H-012). Con la ruta dentro: si se vincula otro .exe, se
+// vuelve a decidir.
+const linkedVerdictKey = (target: WatchTarget): string => `exe|${target.key}|${target.exePath}`;
 
 type Verdict = 'accepted' | 'rejected';
 
@@ -92,13 +119,30 @@ export class ProcessTracker {
   private folderCache: { signature: string; folders: Map<string, string | null> } | null = null;
   // Objetivos cuyo .exe vinculado estaba vivo en el ciclo anterior.
   private linkedRunning = new Set<string>();
+  // H-013: pids vinculados por los que ya se pidió otra lista (una vez por
+  // pid), y si el último barrido la pide.
+  private readonly relisted = new Set<number>();
+  private relistWanted = false;
 
   constructor(private readonly deps: TrackerDeps) {}
+
+  /**
+   * ¿Pide el último barrido repetirse con una lista nueva? Un .exe vinculado ya
+   * visto desapareció entre la lista y la consulta y su objetivo se quedó sin
+   * nada que lo demuestre: lo que haya lanzado al salir no está en esa lista
+   * (H-013). Se consume al leerlo.
+   */
+  takeRelistRequest(): boolean {
+    const wanted = this.relistWanted;
+    this.relistWanted = false;
+    return wanted;
+  }
 
   async scan(
     targets: readonly WatchTarget[],
     processes: readonly ListedProcess[],
   ): Promise<Map<string, RunningTarget>> {
+    this.relistWanted = false;
     const listed = new Map(processes.map((proc) => [proc.pid, proc]));
     this.forgetGone(listed);
     if (targets.length === 0) {
@@ -114,9 +158,16 @@ export class ProcessTracker {
       targetsByExeName.set(target.exeName, list);
     }
     const linkedCandidates: Candidate[] = [];
+    // Los de nombre corto 8.3 que no se llaman como ningún .exe vinculado
+    // (H-012): candidatos de todos, ver la cabecera.
+    const shortNamed: ListedProcess[] = [];
     for (const proc of processes) {
-      const matches = targetsByExeName.get(proc.name.toLowerCase());
-      if (!matches) continue;
+      const name = proc.name.toLowerCase();
+      const matches = targetsByExeName.get(name);
+      if (!matches) {
+        if (isShortExeName(name)) shortNamed.push(proc);
+        continue;
+      }
       for (const target of matches) linkedCandidates.push({ pid: proc.pid, target });
     }
 
@@ -125,6 +176,8 @@ export class ProcessTracker {
     const scopes = this.followScopes(targets, processes);
 
     const toQuery = new Set(linkedCandidates.map((candidate) => candidate.pid));
+    // Un nombre corto se consulta una vez; lo que se sabe de él se guarda.
+    for (const proc of shortNamed) if (!this.known.has(proc.pid)) toQuery.add(proc.pid);
     for (const scope of scopes) {
       for (const proc of scope.candidates) {
         if (this.known.get(proc.pid)?.verdicts.has(scope.verdictKey)) continue;
@@ -133,8 +186,18 @@ export class ProcessTracker {
       }
     }
     // Sin nada que consultar no se lanza nada: lo normal es que no haya ningún
-    // juego abierto, y la Fase 2 cuesta un proceso de PowerShell.
-    if (toQuery.size === 0 && scopes.every((scope) => scope.candidates.length === 0)) {
+    // juego abierto, y la Fase 2 cuesta un proceso de PowerShell. Un nombre
+    // corto ya consultado que no es el .exe de nadie tampoco hace trabajar.
+    const shortPending = shortNamed.some((proc) =>
+      targets.some(
+        (target) => this.known.get(proc.pid)?.verdicts.get(linkedVerdictKey(target)) !== 'rejected',
+      ),
+    );
+    if (
+      toQuery.size === 0 &&
+      !shortPending &&
+      scopes.every((scope) => scope.candidates.length === 0)
+    ) {
       this.linkedRunning.clear();
       return new Map();
     }
@@ -147,16 +210,37 @@ export class ProcessTracker {
       this.remember(proc, info);
     }
 
-    // Fase 2 del .exe vinculado: la de siempre.
+    // Fase 2 del .exe vinculado: la de siempre, con los de nombre corto que
+    // son ese mismo fichero (decididos una vez, con lo guardado).
     const fileIdentity = this.deps.fileIdentity();
-    const running = matchCandidates(linkedCandidates, pathsOf(details), {
+    const linkedDetails: ProcessDetailsMap = new Map(details);
+    for (const proc of shortNamed) {
+      const known = this.known.get(proc.pid);
+      if (!known) continue;
+      for (const target of targets) {
+        const key = linkedVerdictKey(target);
+        let verdict = known.verdicts.get(key);
+        if (verdict === undefined) {
+          const { path } = known.details;
+          verdict =
+            path !== null && isSameExecutable(path, target.exePath, fileIdentity)
+              ? 'accepted'
+              : 'rejected';
+          known.verdicts.set(key, verdict);
+        }
+        if (verdict !== 'accepted') continue;
+        linkedCandidates.push({ pid: proc.pid, target });
+        linkedDetails.set(proc.pid, known.details);
+      }
+    }
+    const running = matchCandidates(linkedCandidates, pathsOf(linkedDetails), {
       fileIdentity,
       isExecutableBusy: this.deps.isExecutableBusy,
     });
-    const linkedNow = this.linkedPids(linkedCandidates, details, running, fileIdentity);
+    const linkedNow = this.linkedPids(linkedCandidates, linkedDetails, running, fileIdentity);
     for (const [key, pids] of linkedNow) {
       const seen = this.linkedSeen.get(key) ?? new Map<number, number | null>();
-      for (const pid of pids) seen.set(pid, details.get(pid)?.createdAtMs ?? null);
+      for (const pid of pids) seen.set(pid, linkedDetails.get(pid)?.createdAtMs ?? null);
       this.linkedSeen.set(key, seen);
     }
 
@@ -189,6 +273,17 @@ export class ProcessTracker {
         startedAtMs,
       });
     }
+
+    // El relevo a medio ciclo (H-013, ver la cabecera): un .exe vinculado que
+    // ya se había visto estaba en la lista y la consulta no lo encontró, y su
+    // objetivo se queda sin nada que lo demuestre.
+    for (const { pid, target } of linkedCandidates) {
+      if (withStart.has(target.key) || this.relisted.has(pid)) continue;
+      if (!details.has(pid) || details.get(pid) !== null) continue;
+      if (!this.linkedSeen.get(target.key)?.has(pid)) continue;
+      this.relisted.add(pid);
+      this.relistWanted = true;
+    }
     return withStart;
   }
 
@@ -201,6 +296,7 @@ export class ProcessTracker {
     for (const seen of this.linkedSeen.values()) {
       for (const pid of seen.keys()) if (!listed.has(pid)) seen.delete(pid);
     }
+    for (const pid of this.relisted) if (!listed.has(pid)) this.relisted.delete(pid);
   }
 
   private remember(proc: ListedProcess, info: ProcessDetails): void {
@@ -241,7 +337,11 @@ export class ProcessTracker {
       if (!folder) continue;
       const exes = this.deps.folderIndex.get(folder);
       if (!exes || exes.size === 0) continue;
-      const candidates = processes.filter((proc) => exes.has(proc.name.toLowerCase()));
+      // Y los de nombre corto 8.3 (H-012): la carpeta se mira con la ruta larga.
+      const candidates = processes.filter((proc) => {
+        const name = proc.name.toLowerCase();
+        return exes.has(name) || isShortExeName(name);
+      });
       scopes.push({
         target,
         folder,
@@ -353,10 +453,11 @@ export class ProcessTracker {
 
     // (a) ¿Corre desde la carpeta del juego?
     if (path !== null) {
-      const normalized = normalizeExePath(path);
       // El .exe vinculado con la ruta escrita de otra forma: no es un
       // seguidor, lo cuenta la Fase 2. El de OTRO juego tampoco: es suyo.
       if (isSameExecutable(path, target.exePath, fileIdentity)) return undefined;
+      // Con la ruta larga: la carpeta se compara por texto (H-012).
+      const normalized = normalizeExePath(this.deps.longPath(path));
       if (otherExePaths.has(normalized)) return 'rejected';
       if (!isInsideFolder(normalized, folder)) return 'rejected';
     } else {

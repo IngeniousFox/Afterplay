@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { asc, eq } from 'drizzle-orm';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
@@ -85,6 +94,11 @@ let systemResume: { bootMs: number | null; wakeMs: number | null } = {
   wakeMs: null,
 };
 let resumeQueries = 0;
+// Lo que pasa en el sistema ENTRE la lista de procesos y la consulta de sus
+// datos (H-013): en Windows son medio segundo de arranque de PowerShell, y ahí
+// cabe que un lanzador abra el juego y se cierre. Se ejecuta una vez y se
+// borra.
+let betweenListAndQuery: (() => void) | null = null;
 
 mock.module('../processPaths', {
   namedExports: {
@@ -96,6 +110,9 @@ mock.module('../processPaths', {
         { path: string | null; parentPid: number | null; createdAtMs: number | null } | null
       >
     > => {
+      const hook = betweenListAndQuery;
+      betweenListAndQuery = null;
+      hook?.();
       pathQueries.push([...pids]);
       return new Map(
         pids.map((pid) => {
@@ -249,6 +266,7 @@ beforeEach(async () => {
   folderTouches.length = 0;
   systemResume = { bootMs: null, wakeMs: null };
   resumeQueries = 0;
+  betweenListAndQuery = null;
   watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), { folderIndex });
 });
 
@@ -1296,6 +1314,48 @@ describe('el barrido de dos fases descarta lo que no es', () => {
     assert.deepEqual(pathQueries, []);
   });
 
+  // H-012: lanzado como `C:\Juegos\LANTER~1\LANTER~1.EXE`, Windows lista el
+  // proceso con el nombre corto y la Fase 1 no lo proponía. Si el disco genera
+  // nombres 8.3, se usa el de verdad; si no, se imita con un enlace duro con
+  // ese nombre junto al .exe: es el MISMO fichero (mismo índice), y crearlo no
+  // pide permisos de administrador.
+  it('un juego lanzado por su nombre corto 8.3 se detecta (H-012)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'afterplay-watcher-test-'));
+    const realExe = join(root, 'LanternHollow.exe');
+    const shortExe = join(root, 'LANTER~1.EXE');
+    writeFileSync(realExe, '');
+    if (!existsSync(shortExe)) linkSync(realExe, shortExe);
+    try {
+      const gameId = await makeGame({ title: 'Lantern Hollow', executablePath: realExe });
+      systemProcesses.push({ pid: 4770, name: 'LANTER~1.EXE', path: shortExe });
+
+      await cycle();
+
+      assert.equal(watcher.isGameRunning(gameId), true);
+      assert.equal((await openSessions()).length, 1);
+
+      // Y se cierra cuando se cierra, como cualquier otro.
+      quit(4770);
+      await cycle();
+      assert.equal(watcher.isGameRunning(gameId), false);
+      assert.equal((await openSessions()).length, 0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('coste: un proceso con nombre corto que no es el juego se consulta una vez y ya', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    systemProcesses.push({ pid: 4780, name: 'PROGRA~1.EXE', path: 'C:\\Otros\\PROGRA~1.EXE' });
+
+    await cycle();
+    await cycle();
+    await cycle();
+
+    assert.deepEqual(pathQueries, [[4780]]);
+    assert.deepEqual(await sessions(), []);
+  });
+
   it('un juego de Plan to Play no se vigila aunque tenga .exe configurado', async () => {
     // Un juego planeado, por definición, todavía no lo juegas dentro de la
     // app: abrirle una sesión lo sacaría solo del Plan.
@@ -1918,6 +1978,119 @@ describe('un lanzador vinculado: cuenta lo que arranca desde la carpeta del jueg
     await cycle();
     assert.equal(pathQueries.length, afterStart);
     assert.equal((await openSessions()).length, 1);
+  });
+
+  // ── H-013: el lanzador lento abre el juego y se cierra en el mismo ciclo ──
+
+  // El lanzador visto vivo un rato, con su sesión abierta.
+  const launcherRunning = async (pid: number): Promise<{ sessionId: string; gameId: string }> => {
+    const gameId = await makeBrassline();
+    launch(pid, LAUNCHER, { ppid: SHELL_PID, createdAtMs: Date.now() - 40_000 });
+    await cycle();
+    await cycle();
+    const [open] = await openSessions();
+    assert.ok(open, 'el lanzador abre la sesion');
+    return { sessionId: open.id, gameId };
+  };
+
+  // Lo que se espera después del relevo: la MISMA sesión, abierta, y ninguna
+  // otra; y que siga así en los ciclos siguientes.
+  const assertSameSessionContinues = async (sessionId: string, gameId: string): Promise<void> => {
+    for (let i = 0; i < 2; i += 1) {
+      const rows = await sessions();
+      assert.equal(rows.length, 1, 'ni se cierra ni se abre otra');
+      assert.equal(rows[0].id, sessionId);
+      assert.equal(rows[0].endedAt, null);
+      assert.equal(watcher.isGameRunning(gameId), true);
+      await cycle();
+    }
+  };
+
+  it('H-013: el lanzador sale entre la lista y la consulta, con el juego recien nacido: la sesion sigue', async () => {
+    const { sessionId, gameId } = await launcherRunning(5100);
+    // La lista del ciclo aún tiene al lanzador y no al juego; antes de que la
+    // consulta llegue, el lanzador abre el juego y se cierra.
+    betweenListAndQuery = (): void => {
+      launch(5101, GAME, { ppid: 5100, createdAtMs: Date.now() });
+      quit(5100);
+    };
+
+    await cycle();
+    await assertSameSessionContinues(sessionId, gameId);
+  });
+
+  it('H-013: el juego aparece en el mismo ciclo en que el lanzador ya no esta: la sesion sigue', async () => {
+    const { sessionId, gameId } = await launcherRunning(5110);
+    quit(5110);
+    launch(5111, GAME, { ppid: 5110, createdAtMs: Date.now() });
+
+    await cycle();
+    await assertSameSessionContinues(sessionId, gameId);
+  });
+
+  it('H-013: lanzador y juego en la lista, el lanzador muere antes de la consulta: la sesion sigue', async () => {
+    const { sessionId, gameId } = await launcherRunning(5120);
+    launch(5121, GAME, { ppid: 5120, createdAtMs: Date.now() });
+    betweenListAndQuery = (): void => quit(5120);
+
+    await cycle();
+    await assertSameSessionContinues(sessionId, gameId);
+  });
+
+  it('H-013: sesion abierta por un seguidor (el lanzador nunca se vio) que releva a otro: la sesion sigue', async () => {
+    const gameId = await makeBrassline();
+    // Un primer proceso de la carpeta, huérfano: el lanzador ya no estaba.
+    launch(5130, WORKER, { ppid: 5129, createdAtMs: Date.now() - 20_000 });
+    await cycle();
+    const [open] = await openSessions();
+    assert.ok(open);
+
+    // Abre el juego y se va entre la lista y la consulta.
+    launch(5131, GAME, { ppid: 5130, createdAtMs: Date.now() });
+    betweenListAndQuery = (): void => quit(5130);
+    await cycle();
+    await assertSameSessionContinues(open.id, gameId);
+
+    // Y si el relevo cae entre dos ciclos, igual.
+    launch(5132, WORKER, { ppid: 5131, createdAtMs: Date.now() });
+    quit(5131);
+    await cycle();
+    await assertSameSessionContinues(open.id, gameId);
+  });
+
+  it('H-013: el lanzador sale entre la lista y la consulta sin abrir nada: se cierra en ese ciclo', async () => {
+    const gameId = await makeBrassline();
+    launch(5140, LAUNCHER, { ppid: SHELL_PID });
+    await cycle();
+    assert.equal((await openSessions()).length, 1);
+    betweenListAndQuery = (): void => quit(5140);
+
+    await cycle();
+
+    assert.equal((await openSessions()).length, 0, 'no se alarga un ciclo');
+    assert.equal(watcher.isGameRunning(gameId), false);
+    // La lista repetida no trae nada que consultar: ningún PowerShell más.
+    // (La primera trae también al padre del lanzador, que está en la carpeta.)
+    assert.deepEqual(pathQueries, [[5140, SHELL_PID], [5140]]);
+  });
+
+  it('H-013: el relevo no adopta un editor abierto desde un proceso vivo', async () => {
+    const gameId = await makeBrassline();
+    launch(5150, LAUNCHER, { ppid: SHELL_PID });
+    await cycle();
+    assert.equal((await openSessions()).length, 1);
+    // Mientras el lanzador sale, alguien abre el editor desde el Explorador.
+    betweenListAndQuery = (): void => {
+      quit(5150);
+      launch(5151, EDITOR, { ppid: SHELL_PID, createdAtMs: Date.now() });
+    };
+
+    await cycle();
+    await cycle();
+
+    assert.equal((await openSessions()).length, 0);
+    assert.equal((await sessions()).length, 1);
+    assert.equal(watcher.isGameRunning(gameId), false);
   });
 });
 
