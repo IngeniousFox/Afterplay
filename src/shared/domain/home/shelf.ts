@@ -52,8 +52,35 @@ export const EVENING_MIN_SAMPLE = 5;
 export const WEEK_MIN_SAMPLE = 3;
 /** Parte de las horas de una partida que tiene que venir de sesiones medidas. */
 export const WEEK_MEASURED_SHARE = 0.9;
-/** Sin muestra: las horas medidas de las últimas 8 semanas, entre 8. */
+/**
+ * Sin muestra: las horas medidas de las últimas 8 semanas, entre las semanas
+ * que de verdad cubren (de la primera sesión medida a hoy, entre 1 y 8).
+ */
 export const WEEK_FALLBACK_WEEKS = 8;
+/** Días distintos con juego medido en esas semanas para fiarse del ritmo. */
+export const WEEK_FALLBACK_MIN_DAYS = 2;
+/**
+ * Por debajo de una hora a la semana el ritmo no dice nada: con unos minutos
+ * medidos salían «692 weeks to the credits» (HOM-H1, PLN-H11).
+ */
+export const MIN_WEEK_HOURS = 1;
+/** Más de un año a ese ritmo no se cuenta en semanas: se dice que pasa del año. */
+export const MAX_PACE_WEEKS = 52;
+
+/**
+ * Cuánto se tarda en `hours` al ritmo de `weekHours`, en medias semanas
+ * («6.5»); `'over-a-year'` si pasa de `MAX_PACE_WEEKS`; null si no hay un
+ * ritmo que valga (sin ritmo o por debajo de `MIN_WEEK_HOURS`). La usan la
+ * estantería de Home y la ficha de un juego del Plan: una sola cuenta.
+ */
+export const weeksAtPace = (
+  hours: number,
+  weekHours: number | null,
+): number | 'over-a-year' | null => {
+  if (weekHours === null || !(weekHours >= MIN_WEEK_HOURS)) return null;
+  const halves = Math.round((Math.max(0, hours) / weekHours) * 2) / 2;
+  return halves > MAX_PACE_WEEKS ? 'over-a-year' : halves;
+};
 
 /** En tus manos y sin tocar más de esto: apagado. */
 export const COLD_DAYS = 60;
@@ -429,18 +456,33 @@ const paceOf = (
     weekHours = median(weeks);
     weekSource = 'finished';
   } else {
+    // Lo jugado de verdad en las últimas semanas, entre las semanas que cubre
+    // lo medido (con todo de hoy, una, no ocho), y solo con juego en más de
+    // un día: unos minutos de una tarde no son un ritmo.
     const since = input.now - WEEK_FALLBACK_WEEKS * WEEK_MS;
-    const seconds = input.sessions.reduce(
-      (sum, session) =>
-        session.startedAt >= since && session.startedAt <= input.now
-          ? sum + measuredSeconds(session, input.now)
-          : sum,
-      0,
-    );
-    if (seconds > 0) {
-      weekHours = seconds / 3600 / WEEK_FALLBACK_WEEKS;
+    let seconds = 0;
+    let first: Ms | null = null;
+    const days = new Set<Ms>();
+    for (const session of input.sessions) {
+      if (session.manual || session.startedAt > input.now) continue;
+      if (first === null || session.startedAt < first) first = session.startedAt;
+      if (session.startedAt < since) continue;
+      const value = measuredSeconds(session, input.now);
+      if (value <= 0) continue;
+      seconds += value;
+      days.add(localDay(session.startedAt));
+    }
+    if (seconds > 0 && first !== null && days.size >= WEEK_FALLBACK_MIN_DAYS) {
+      const covered = Math.min(WEEK_FALLBACK_WEEKS, Math.max(1, (input.now - first) / WEEK_MS));
+      weekHours = seconds / 3600 / covered;
       weekSource = 'recent';
     }
+  }
+  // Un ritmo de minutos a la semana no se usa para nada (ni semanas, ni regla
+  // de la pila, ni la ficha): se dice en horas.
+  if (weekHours !== null && weekHours < MIN_WEEK_HOURS) {
+    weekHours = null;
+    weekSource = null;
   }
 
   const ratioKnown = ratios.length >= RATIO_MIN_SAMPLE;

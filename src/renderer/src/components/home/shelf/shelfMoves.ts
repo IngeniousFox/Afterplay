@@ -1,7 +1,11 @@
 import type { GameId, IterationId, StateEventId } from '../../../../../shared/entityIds';
 import type { GameDetail, PromotePlannedGameInput } from '../../../../../shared/types';
 import { setDownStatus, type PastStatusKey } from '../../../lib/gameStatus';
-import { applyStatusChange, type StatusChangeResult } from '../../../lib/statusChange';
+import {
+  applyStatusChange,
+  defaultPlatformOf,
+  type StatusChangeResult,
+} from '../../../lib/statusChange';
 import { celebrate } from '../../fx/sparks';
 import { idOfPiece } from './piece';
 import type { MoveContext, MoveRequest } from './useShelfMoves';
@@ -18,7 +22,7 @@ export type Move = {
   undone?: string;
 };
 
-const promoteInputOf = (detail: GameDetail): PromotePlannedGameInput => {
+export const promoteInputOf = (detail: GameDetail): PromotePlannedGameInput => {
   // Los mismos valores con los que el modal de promoción del Plan abre
   // prellenado (AddGameModal, modo promote) y nada más: sin horas previas,
   // sin estado inicial (el `started` se escribe después, como en la ficha),
@@ -29,7 +33,9 @@ const promoteInputOf = (detail: GameDetail): PromotePlannedGameInput => {
     endless: detail.endless,
     isEmulated: detail.isEmulated,
     iteration: {
-      playedPlatform: iteration?.playedPlatform ?? (detail.isEmulated ? 'Emulated' : 'Steam'),
+      // Sin playthrough previo, la regla de «Save status» de la ficha (primera
+      // plataforma oficial o 'PC'), no 'Steam' para todos (HOM-H8).
+      playedPlatform: iteration?.playedPlatform ?? defaultPlatformOf(detail),
       origin: iteration?.origin ?? 'Purchased',
       format: iteration?.format ?? 'digital',
     },
@@ -101,6 +107,14 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
   const id = idOfPiece(piece);
   const title = piece.item.title;
   const before = [...pileIds];
+  // Terminar o dejar un juego que se juega en ESTE PC cierra su sesión con el
+  // tiempo que lleva (shared/playthroughState.ts, closesOpenSession). Deshacer
+  // devuelve el estado, no esa sesión: no se reabre con tiempo inventado. Se
+  // dice exactamente eso (HOM-H10).
+  const liveHere = piece.place === 'hands' && piece.item.live !== null && !piece.item.live.remote;
+  const sessionStaysEnded = liveHere
+    ? `${title} is back in your hands. Its session stays ended, with the time it had; play it again to start a new one.`
+    : undefined;
   switch (verb) {
     case 'start': {
       const wasPinned = piece.place === 'pile';
@@ -173,6 +187,7 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
       return {
         say: `${title} is on the shelf, and its building has its roof: ${count} finished this year.`,
         undo: () => undoStatus(created),
+        undone: sessionStaysEnded,
       };
     }
     case 'rest': {
@@ -184,7 +199,11 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
         addIteration,
         addStateEvent,
       });
-      return { say: setDownSay(title, status), undo: () => undoStatus(created) };
+      return {
+        say: setDownSay(title, status),
+        undo: () => undoStatus(created),
+        undone: sessionStaysEnded,
+      };
     }
     case 'continue':
     case 'hero':

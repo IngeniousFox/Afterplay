@@ -26,14 +26,23 @@ export type ShelfData = {
   shelf: Shelf;
   games: GameListItem[];
   isLoading: boolean;
+  /**
+   * Falta alguna de las consultas de las que sale la estantería (juegos,
+   * Plan, sesiones, estados): mientras tanto no se dice que un sitio está
+   * vacío (HOM-H7: «The pile is empty» salía ~55 ms antes de los datos).
+   */
+  pending: boolean;
 };
 
 export const useShelf = (now: number): ShelfData => {
-  const { data: games = [], isLoading } = useGames();
-  const { data: plannedList } = usePlannedGames();
-  const { data: plannedFull } = usePlannedGamesWithExtras();
-  const { data: sessions } = useAllSessions();
-  const { data: stateEvents } = useStateEvents();
+  const { data: games = [], isLoading, isPending: gamesPending } = useGames();
+  const { data: plannedList, isPending: plannedPending } = usePlannedGames();
+  const { data: plannedFull, isLoading: extrasLoading } = usePlannedGamesWithExtras();
+  const { data: sessions, isPending: sessionsPending } = useAllSessions();
+  const { data: stateEvents, isPending: eventsPending } = useStateEvents();
+  // `isPending` es «sin datos todavía»: una consulta que falla deja de estarlo.
+  const pending =
+    gamesPending || plannedPending || extrasLoading || sessionsPending || eventsPending;
   const { unlocks: recentUnlocks } = useRecentUnlocks(games, 1);
   // useRecentUnlocks devuelve una lista nueva en cada render: se fija por contenido.
   const unlockKey = recentUnlocks
@@ -136,5 +145,5 @@ export const useShelf = (now: number): ShelfData => {
   );
 
   const shelf = useMemo(() => buildShelf(input), [input]);
-  return { shelf, games, isLoading };
+  return { shelf, games, isLoading, pending };
 };

@@ -15,7 +15,7 @@ import {
   type ShelfPile,
   type ShelfSlab,
 } from '../../../../../shared/domain/home/shelf';
-import { EmptyLine, PieceTip } from './parts';
+import { EmptyLine, PieceTip, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import { hm, ordinal, shortDay } from './words';
 
@@ -493,14 +493,19 @@ const PileStack = ({
         )}
         {labelled.map(({ slab, index, cut }) => {
           const piece = { place: 'pile', item: slab, index } as const;
+          // El nombre aparte se pulsa con el ratón, pero no es otra parada
+          // del teclado ni otro elemento para un lector (HOM-H12): la losa
+          // ya es el control, con el título en su nombre accesible.
           return (
             <button
               key={slab.id}
               type="button"
+              tabIndex={-1}
+              aria-hidden
               data-label-for={slab.id}
               onClick={(event) => handlers.onPiece(piece, event.currentTarget)}
               className={cn(
-                'group pointer-events-auto absolute right-0 border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
+                'group pointer-events-auto absolute right-0 border-0 bg-transparent p-0 outline-hidden',
                 wide ? 'left-4' : 'left-3',
                 sideTextClass,
               )}
@@ -562,7 +567,12 @@ const PileFoot = ({
   >
     <span className="min-w-0">
       The pile{' '}
-      <small className="ml-1.25 text-[13.5px] font-normal text-[#c0b39d]">
+      <small
+        className={cn(
+          'ml-1.25 text-[13.5px] font-normal text-[#c0b39d]',
+          pile.slabs.length === 0 && whenLoadedClass,
+        )}
+      >
         {capLine(pile, pace)}
       </small>
     </span>
@@ -652,8 +662,8 @@ export const Pile = ({
       scene: scene.clientWidth,
       // El alto del scroll de Home (la escena va dentro de las capas del zoom).
       tall:
-        (scene.closest<HTMLElement>('[data-home-scroller]') ?? scene.parentElement)
-          ?.clientHeight ?? 0,
+        (scene.closest<HTMLElement>('[data-home-scroller]') ?? scene.parentElement)?.clientHeight ??
+        0,
       wide: heights(wideRuler.current),
       narrow: heights(narrowRuler.current),
     };

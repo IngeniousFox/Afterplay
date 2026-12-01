@@ -6,6 +6,7 @@ import { ShelfScene } from '../components/home/shelf/ShelfScene';
 import { useShelf } from '../components/home/shelf/useShelf';
 import { StepDial } from '../components/home/StepDial';
 import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
+import { useCloseOnEscape } from '../hooks/useCloseOnEscape';
 import { useNow } from '../hooks/useNow';
 import {
   distanceFromNavigationState,
@@ -44,7 +45,8 @@ import {
 const Bookcase = lazy(() => import('../components/home/bookcase/Bookcase'));
 
 // Sin Escape para volver con un diálogo (la paleta de Ctrl K incluida), un
-// menú o un desplegable abierto: ahí la tecla es suya.
+// menú o un desplegable abierto: ahí la tecla es suya. Un tooltip no cuenta:
+// no es algo que se haya abierto.
 const dialogOpen = (): boolean =>
   document.querySelector(
     '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
@@ -74,7 +76,7 @@ const zoomClass = (zoom: Zoom | null): string | false => {
 
 export const Home = (): React.JSX.Element => {
   const now = useNow(true, 15_000);
-  const { shelf, games, isLoading } = useShelf(now);
+  const { shelf, games, isLoading, pending } = useShelf(now);
   const location = useLocation();
   const asked = distanceFromNavigationState(location.state);
 
@@ -145,21 +147,21 @@ export const Home = (): React.JSX.Element => {
   }, [zoom, shown, distance]);
 
   // Escape vuelve una parada, y el foco se queda en el mando, en la parada a
-  // la que se vuelve.
-  useEffect(() => {
-    const back = nearerDistance(distance);
-    if (!back) return;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented || dialogOpen()) return;
-      event.preventDefault();
+  // la que se vuelve. Con el orden de siempre: lo más interior primero
+  // (useCloseOnEscape, en la captura de `window`); si hay un diálogo abierto,
+  // la tecla es suya. Así el tooltip del lomo con foco no se la queda (HOM-H14).
+  const nearer = nearerDistance(distance);
+  useCloseOnEscape(
+    nearer !== null,
+    () => {
+      if (!nearer) return;
       dial.current
-        ?.querySelector<HTMLElement>(`[data-stop="${back}"]`)
+        ?.querySelector<HTMLElement>(`[data-stop="${nearer}"]`)
         ?.focus({ preventScroll: true });
-      go(back);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+      go(nearer);
+    },
+    dialogOpen,
+  );
 
   const emptyLibrary = !isLoading && games.length === 0;
   // Sin partidas terminadas no hay mueble que enseñar; si se llegó a él igual
@@ -204,7 +206,7 @@ export const Home = (): React.JSX.Element => {
               )}
             >
               {shown === 'tonight' ? (
-                <ShelfScene shelf={shelf} />
+                <ShelfScene shelf={shelf} pending={pending} />
               ) : (
                 <Suspense fallback={<div className="flex-[1_0_auto]" />}>
                   <Bookcase arrangement={shown} onArrangement={go} />

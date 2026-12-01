@@ -1260,6 +1260,46 @@ test.describe('G. The shell', () => {
     expect((await focused(window))?.style).toBe('none');
   });
 
+  // ARM-H3 (una de tres pasadas): un Tab dentro de «Add game» salió a «Big
+  // Picture mode». La vuelta de Base UI espera a un fotograma; sin fotogramas
+  // (dos Tabs seguidos, o una ventana tapada) el foco se escapaba. Ahora la
+  // vuelta es en el mismo keydown.
+  test('Tab stays inside Add game even with no animation frames', async ({ afterplay }) => {
+    const { window } = afterplay;
+    await goTo(window, '/games');
+    await window.getByRole('button', { name: 'Add game' }).first().click();
+    const dialog = window.getByRole('dialog');
+    await expect(dialog.getByPlaceholder('Search a game by its title…')).toBeVisible();
+    await window.waitForTimeout(300);
+    await window.evaluate(() => {
+      globalThis.requestAnimationFrame = (): number => 0;
+    });
+    const inside = (): Promise<boolean> =>
+      window.evaluate(() => document.activeElement?.closest('[data-modal-shell]') !== null);
+    // Al último control, y Tab tres veces: siempre dentro.
+    await window.evaluate(() => {
+      const shell = document.querySelector<HTMLElement>('[data-modal-shell]');
+      const controls = [
+        ...(shell?.querySelectorAll<HTMLElement>('button, input, [tabindex]') ?? []),
+      ].filter(
+        (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled') && el.getClientRects().length > 0,
+      );
+      controls.at(-1)?.focus();
+    });
+    for (let step = 0; step < 3; step++) {
+      await window.keyboard.press('Tab');
+      expect(await inside(), `Tab ${step + 1}`).toBe(true);
+    }
+    // Y hacia atrás desde el primero.
+    await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+    for (let step = 0; step < 3; step++) {
+      await window.keyboard.press('Shift+Tab');
+      expect(await inside(), `Shift+Tab ${step + 1}`).toBe(true);
+    }
+    await window.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+
   test('an unknown route keeps the top bar and a way back', async ({ afterplay }) => {
     const { window } = afterplay;
     const routerErrors: string[] = [];

@@ -7,7 +7,7 @@ import type {
   ShelfSlab,
   ShelfSpine,
 } from '../../../../../shared/domain/home/shelf';
-import { dayMonth, daysAgo, forYou, hm, shortDay, span, usualWord } from './words';
+import { aboutSpan, cap, dayMonth, daysAgo, forYou, hm, shortDay, span, usualWord } from './words';
 
 // UNA PIEZA DEL MUEBLE (un juego en su sitio) y lo poco que se dice de ella sin
 // abrir la caja: la línea de su Tip y las de la página de notas. Lo que dice la
@@ -61,17 +61,18 @@ export const lastEveningLine = (hand: ShelfHand): string => {
     const evening = hm(hand.lastEvening.seconds / 3600).replace(/ /g, '\u00a0');
     return `Last evening: ${day} ${shortDay(hand.lastEvening.day)}, ${evening}`;
   }
-  if (hand.hours <= 0 && (hand.heldDays ?? 0) <= 1) return 'Just off the pile. No evenings yet.';
-  return hand.heldDays === null
-    ? `${hm(hand.hours)} in it, none of it timed by Afterplay.`
-    : `Nothing measured here. ${hand.heldDays} days in your hands.`;
+  // Horas apuntadas a mano y ninguna medida: se dicen, empezara cuando
+  // empezara (HOM-H2: con el juego empezado hoy salía «0 days in your hands»).
+  if (hand.hours > 0) return `${hm(hand.hours)} in it, none of it timed by Afterplay.`;
+  if ((hand.heldDays ?? 0) <= 1) return 'Just off the pile. No evenings yet.';
+  return `Nothing measured here. ${hand.heldDays} days in your hands.`;
 };
 
 /** «62% of the usual 4 hours. About one evening to the credits.» */
 export const progressLine = (hand: ShelfHand, shelf: Shelf): string | null => {
   if (hand.hltb === null || hand.progress === null) return null;
   if (hand.progress < 1) {
-    return `${Math.round(hand.progress * 100)}% of the usual ${usualWord(hand.hltb)}. About ${span(hand.toCredits ?? 0, shelf.pace)} to the credits.`;
+    return `${Math.round(hand.progress * 100)}% of the usual ${usualWord(hand.hltb)}. ${cap(aboutSpan(hand.toCredits ?? 0, shelf.pace))} to the credits.`;
   }
   return `${hm(hand.hours - hand.hltb)} past the usual credits, which come at ${usualWord(hand.hltb)}.`;
 };
@@ -86,7 +87,7 @@ export const subOf = (piece: ShelfPiece, shelf: Shelf): string => {
       return hand.heldDays === null ? 'not played yet' : `in your hands for ${hand.heldDays} days`;
     }
     case 'plugged':
-      return `${Math.round(piece.item.hours)}h, last on ${dayMonth(piece.item.lastSessionAt)}`;
+      return `${hm(piece.item.hours)}, last on ${dayMonth(piece.item.lastSessionAt)}`;
     case 'pile': {
       const slab = piece.item;
       if (slab.kind === 'unreleased') {

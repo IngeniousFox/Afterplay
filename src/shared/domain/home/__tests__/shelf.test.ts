@@ -20,6 +20,7 @@ import {
   type ShelfInput,
   type ShelfPlanned,
   type ShelfSession,
+  weeksAtPace,
 } from '../shelf';
 
 // Miércoles 25 de noviembre de 2026, 19:37.
@@ -238,6 +239,45 @@ describe('buildShelf: el ritmo', () => {
     assert.equal(none.weekHours, null);
     assert.equal(none.weekSource, null);
   });
+
+  // HOM-H1: con unos minutos medidos, todos de hoy, salían «692 weeks to the
+  // credits» y «0 hours a week».
+  it('unos minutos de una tarde no son un ritmo', () => {
+    const games = [game({ id: 'a', hltbMain: 16, totalHours: 0.07 })];
+    const today = [session('a', NOW - 3 * 3_600_000, 4), session('a', NOW - 3_600_000, 3)];
+    const pace = buildShelf(input({ games, sessions: today })).pace;
+    assert.equal(pace.weekHours, null);
+    assert.equal(pace.weekSource, null);
+    // Aunque fueran horas: un solo día no da para un ritmo semanal.
+    const oneLongDay = buildShelf(input({ games, sessions: [session('a', daysAgo(1), 600)] }));
+    assert.equal(oneLongDay.pace.weekHours, null);
+  });
+
+  it('por debajo de una hora a la semana, sin ritmo', () => {
+    const games = [game({ id: 'a' })];
+    // 2 h en 8 semanas: 0,25 h a la semana.
+    const thin = [session('a', daysAgo(3), 60), session('a', daysAgo(50), 60)];
+    assert.equal(buildShelf(input({ games, sessions: thin })).pace.weekHours, null);
+  });
+
+  it('con dos semanas de historia, entre dos semanas y no entre ocho', () => {
+    const games = [game({ id: 'a' })];
+    // 10 h hace 3 días y 10 h hace 14: lo medido cubre dos semanas.
+    const sessions = [session('a', daysAgo(3), 600), session('a', daysAgo(14), 600)];
+    const pace = buildShelf(input({ games, sessions })).pace;
+    assert.equal(pace.weekSource, 'recent');
+    assert.ok(pace.weekHours !== null && Math.abs(pace.weekHours - 10) < 0.2, `${pace.weekHours}`);
+  });
+});
+
+describe('weeksAtPace', () => {
+  it('medias semanas, «over-a-year» pasado el año, null sin ritmo que valga', () => {
+    assert.equal(weeksAtPace(68, 10.6), 6.5);
+    assert.equal(weeksAtPace(16, 1), 16);
+    assert.equal(weeksAtPace(60, 1), 'over-a-year');
+    assert.equal(weeksAtPace(16, 0.008), null);
+    assert.equal(weeksAtPace(16, null), null);
+  });
 });
 
 describe('buildShelf: en tus manos', () => {
@@ -386,7 +426,13 @@ describe('buildShelf: la pila', () => {
       planned({ id: 'loose', hltbMain: 8 }),
     ];
     const games = [...eight.games, game({ id: 'a', lastPlayedAt: daysAgo(1) })];
-    const sessions = [session('a', daysAgo(1), 24 * 60)]; // 3 h/semana en 8 semanas
+    // 3 h/semana en 8 semanas: dos días (uno solo no es un ritmo) y una
+    // sesión de hace más de 8 semanas para que lo medido las cubra enteras.
+    const sessions = [
+      session('a', daysAgo(1), 12 * 60),
+      session('a', daysAgo(30), 12 * 60),
+      session('a', daysAgo(70), 1),
+    ];
     const pile = buildShelf(input({ games, events: eight.events, planned: plan, sessions })).pile;
 
     assert.deepEqual(ids(pile.slabs), ['first', 'second', 'untimed', 'unreleased', 'third']);
@@ -455,7 +501,12 @@ describe('buildShelf: la puerta y lo encargado', () => {
       planned({ id: 'pinned', pinnedAt: daysAgo(1), release: releasedOn(ahead(5)) }),
     ];
     const games = [game({ id: 'a' })];
-    const sessions = [session('a', daysAgo(1), 56 * 60)]; // 7 h/semana
+    // 7 h/semana: 56 h en 8 semanas, en dos días (y historia de más de 8).
+    const sessions = [
+      session('a', daysAgo(1), 28 * 60),
+      session('a', daysAgo(30), 28 * 60),
+      session('a', daysAgo(70), 1),
+    ];
     const order = buildShelf(input({ planned: plan, games, sessions })).order;
     assert.deepEqual(ids(order), ['tomorrow', 'fourteen', 'ninety']);
     assert.deepEqual(
@@ -631,7 +682,24 @@ describe('buildShelf: un sitio por juego', () => {
       input({ games: [game({ id: 'a' })], sessions: [session('a', daysAgo(1), 60)] }),
     ).footer;
     assert.equal(footer.daysSinceLast, 1);
-    assert.deepEqual(footer.run, { kind: 'current', days: 1 });
+    // Un solo día no es una racha (HOM-H11: «On a 1-day run»).
+    assert.equal(footer.run, null);
+  });
+
+  it('la racha: desde dos días seguidos; con uno solo, la última de verdad', () => {
+    const games = [game({ id: 'a' })];
+    const footerOf = (days: number[]): ReturnType<typeof buildShelf>['footer'] =>
+      buildShelf(input({ games, sessions: days.map((ago) => session('a', daysAgo(ago), 30)) }))
+        .footer;
+    assert.deepEqual(footerOf([0, 1]).run, { kind: 'current', days: 2 });
+    // Hoy solo, y antes una de tres días: se dice esa.
+    assert.deepEqual(footerOf([0, 5, 6, 7]).run, {
+      kind: 'last',
+      days: 3,
+      from: dayStart(daysAgo(7)),
+      to: dayStart(daysAgo(5)),
+    });
+    assert.equal(footerOf([0]).run, null);
   });
 });
 

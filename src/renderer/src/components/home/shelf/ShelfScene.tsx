@@ -18,6 +18,7 @@ import { Board } from './parts';
 import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
 import { keyOfPiece, type PieceHandlers } from './pieces';
 import { ShelfWindow } from './ShelfWindow';
+import type { ConfirmKind } from './StartConfirm';
 import { StatusLine } from './StatusLine';
 import { usePlay } from './usePlay';
 import { useShelfMoves, type MoveRequest } from './useShelfMoves';
@@ -80,7 +81,14 @@ const piecesOf = (shelf: Shelf): Map<string, ShelfPiece> => {
   return new Map(all.map((piece) => [keyOfPiece(piece), piece]));
 };
 
-export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
+export const ShelfScene = ({
+  shelf,
+  pending = false,
+}: {
+  shelf: Shelf;
+  /** Faltan datos: la escena se pinta, pero sin decir que nada está vacío (HOM-H7). */
+  pending?: boolean;
+}): React.JSX.Element => {
   const pieces = useMemo(() => piecesOf(shelf), [shelf]);
 
   // El juego de delante: el que se trajo delante (si sigue en tus manos), y si
@@ -116,6 +124,9 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
   const moves = useShelfMoves({
     shelf,
     say: (text) => say(text),
+    // Un movimiento que no cambia nada (soltar una losa en su mismo hueco):
+    // la pista del arrastre no se queda 12 s en la línea (HOM-H9).
+    hush: () => setMessage(null),
     bringToFront,
     onMoved: (request) => {
       if (request.verb === 'finish') setRoof({ gameId: idOfPiece(request.piece), at: Date.now() });
@@ -172,7 +183,10 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
   const act = (verb: ShelfVerb, piece: ShelfPiece): void => {
     const id = idOfPiece(piece);
     if (verb === 'continue') {
-      void play.play(id).then(() => closeBox());
+      // Si no arranca, la caja sigue abierta con el motivo (HOM-H5).
+      void play.play(id).then((launched) => {
+        if (launched) closeBox();
+      });
       return;
     }
     if (verb === 'hero') {
@@ -192,7 +206,11 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
   const scene = useRef<HTMLElement>(null);
   const [mark, setMark] = useState<{ top: number; left: number; width: number } | null>(null);
   const pressed = useRef(false);
-  const [confirm, setConfirm] = useState<{ request: MoveRequest; open: boolean } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    request: MoveRequest;
+    what: ConfirmKind;
+    open: boolean;
+  } | null>(null);
   const closeConfirm = (): void =>
     setConfirm((current) => (current ? { ...current, open: false } : null));
   const stopDrag = useRef<(() => void) | null>(null);
@@ -260,9 +278,19 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
         say,
         setMark,
         onDrop: (request) => {
-          // Empezar arrastrando pregunta antes de escribir nada (ver StartConfirm).
+          // Empezar arrastrando pregunta antes de escribir nada, y terminar
+          // arrastrando un juego en marcha también (ver StartConfirm).
           if (request.verb === 'start') {
-            setConfirm({ request, open: true });
+            setConfirm({ request, what: { kind: 'start' }, open: true });
+            return;
+          }
+          const live = request.piece.place === 'hands' ? request.piece.item.live : null;
+          if (request.verb === 'finish' && live) {
+            setConfirm({
+              request,
+              what: { kind: 'finish', remote: live.remote, deviceName: live.deviceName },
+              open: true,
+            });
             return;
           }
           void moves.run(request);
@@ -285,8 +313,10 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
         ref={scene}
         aria-label="The shelf"
         data-shelf
+        data-loading={pending || undefined}
+        aria-busy={pending || undefined}
         onPointerDown={onPointerDown}
-        className="@container relative isolate flex min-h-0 flex-[1_0_auto] flex-col select-none"
+        className="group/shelf @container relative isolate flex min-h-0 flex-[1_0_auto] flex-col select-none"
       >
         <div
           style={{ '--bay': `${bay}px`, '--pile-need': `${pileNeed}px` } as React.CSSProperties}
@@ -380,12 +410,13 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
         />
       </section>
       <div className="sticky bottom-0 z-10">
-        <StatusLine message={message?.text ?? null} footer={shelf.footer} />
+        <StatusLine message={message?.text ?? null} footer={shelf.footer} pending={pending} />
       </div>
       {confirm && (
         <Suspense fallback={null}>
           <StartConfirm
             title={confirm.request.piece.item.title}
+            what={confirm.what}
             open={confirm.open}
             onCancel={() => {
               closeConfirm();

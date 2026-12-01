@@ -27,7 +27,7 @@ import {
   type RunningTarget,
 } from './processMatch';
 import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
-import { ProcessTracker } from './processFollow';
+import { ProcessTracker, type VanishedSighting } from './processFollow';
 import { BackgroundFolderIndex, type FolderIndex } from './gameFolders';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // La regla de frescura del cronómetro (REMOTO.md §7.4) es la MISMA aquí y en
@@ -327,6 +327,8 @@ export class ProcessWatcher {
   // instante MONÓTONO en que el barrido las vio así por primera vez (ver
   // sweepUnseenWatchedSessions).
   private unseenSince = new Map<string, number>();
+  // V9-1: lo que el barrido de este ciclo vio irse sin poder leer su ruta.
+  private vanishedNow: VanishedSighting[] = [];
 
   constructor(
     onActiveGamesChange?: (titles: string[]) => void,
@@ -473,15 +475,18 @@ export class ProcessWatcher {
   // veía porque Windows retiene unos segundos el proceso que revienta (el
   // informe de errores) y el tick lo pillaba vivo: esa era toda la diferencia.
   //
-  // Ahora el Play pide dos vistazos extra, a los 1,5 s y a los 4 s: si el
-  // proceso está, se adopta; si se fue después de verlo, se cierra en el
-  // siguiente con lo que duró. Un lanzador lento no se ve en ninguno de los
-  // dos y sigue igual que antes: la gracia de 120 s es la red.
+  // Ahora el Play pide vistazos extra, a los 0,5 s, 1,5 s, 3 s y 6 s (la
+  // lista es barata): si el proceso está, se adopta; si se fue después de
+  // verlo, se cierra en el siguiente con lo que duró. Y si la lista lo trajo
+  // pero se fue antes de poder leer su ruta (V9-1: en una máquina virtual la
+  // consulta tarda hasta 2 s), también: ver closeVanishedSessions. Un
+  // lanzador lento no se ve en ninguno y sigue igual que antes: la gracia de
+  // 120 s es la red.
   //
   // Respetan el cerrojo del ciclo (`polling`): si cae en mitad de uno, se
   // repite en cuanto termine en vez de perderse; y cada ciclo toma su
   // generación como siempre, así que una pausa por medio los invalida igual.
-  static readonly PLAY_NUDGES_MS = [1_500, 4_000];
+  static readonly PLAY_NUDGES_MS = [500, 1_500, 3_000, 6_000];
   private pollAgain = false;
   private readonly nudges = new Set<ReturnType<typeof setTimeout>>();
 
@@ -701,7 +706,9 @@ export class ProcessWatcher {
       // La base 2.0 es síncrona: leer y escribir no abre huecos. El único
       // hueco largo del ciclo es scan(), que puede tardar segundos.
       const targets = getWatchTargets(appCtx());
+      this.vanishedNow = [];
       const running = await this.scan(targets);
+      const vanished = this.vanishedNow;
 
       // scan() puede tardar segundos, y en ese hueco el PC ha podido
       // bloquearse (pause() cerró y vació `active`) o la app apagarse. Sin
@@ -734,6 +741,10 @@ export class ProcessWatcher {
         // Play con el juego todavía abierto, la sesión nueva pasa a ser la
         // seguida (H-006).
         this.adoptReplacementSessions(openSessions, running);
+
+        // Un proceso del juego que salió en la lista y se fue antes de leer
+        // su ruta (V9-1): su sesión abierta se cierra ya, con lo que vivió.
+        changed = this.closeVanishedSessions(openSessions, running, vanished) || changed;
 
         // Cronómetros abandonados (REMOTO.md §7.4): en CADA ciclo, no solo al
         // arrancar.
@@ -1267,6 +1278,43 @@ export class ProcessWatcher {
     }
   }
 
+  // V9-1. La sesión abierta de un objetivo que el watcher no sigue (la del
+  // Play, que espera a ver el proceso para adoptarla) se cierra cuando la
+  // lista trajo un proceso con el nombre de su .exe, sin ruta legible, y una
+  // lista posterior ya no lo trae: el juego arrancó y se fue entre dos
+  // vistazos. Se cierra en la última lista que lo traía (lo que se sabe que
+  // vivió, nunca inventado), con su aviso de sesión cerrada y su backup, como
+  // un cierre seguido. Solo si esa lista es posterior al inicio de la sesión:
+  // un proceso visto antes de que existiera no habla de ella. Lo que nunca
+  // salió en la lista (un lanzador lento) sigue esperando la gracia de 120 s.
+  private closeVanishedSessions(
+    openSessions: OpenSession[],
+    running: Map<string, RunningTarget>,
+    vanished: readonly VanishedSighting[],
+  ): boolean {
+    let changed = false;
+    for (const { key, lastListedAtMs } of vanished) {
+      if (running.has(key) || this.active.has(key)) continue;
+      const session = openSessions.find(
+        (open) => open.startedBy !== 'timer' && openSessionKey(open) === key,
+      );
+      if (!session || lastListedAtMs < session.startedAt.getTime()) continue;
+      const closed = ownerClose(session.sessionId, new Date(lastListedAtMs), 'if-open');
+      if (!closed) continue;
+      changed = true;
+      this.releasedAt.set(key, Date.now());
+      console.log(
+        `[watcher] [stop] ${key} se fue antes de leer su ruta -> sesion ${session.sessionId} cerrada (${closed.durationSec ?? 0}s)`,
+      );
+      if (closed.iterationId !== null) {
+        const info = getSessionClosedInfo(appCtx(), closed.id);
+        if (info) notifySessionClosed(info);
+      }
+      if (session.gameId !== null) void scheduleSaveBackup(session.gameId);
+    }
+    return changed;
+  }
+
   // Limpia los latidos locales que ya no sirven (queries/sessions/heartbeat.ts).
   // Una limpieza que falle no debe tumbar el ciclo del arranque.
   private pruneBeats(): void {
@@ -1376,7 +1424,10 @@ export class ProcessWatcher {
 
     // ps-list es ESM puro y el main se empaqueta como CJS: import dinámico.
     const { default: psList } = await import('ps-list');
-    const running = await this.tracker.scan(targets, await psList());
+    const listed = await psList();
+    // La hora de la lista: la de la última vez que se vio cada proceso (V9-1).
+    const running = await this.tracker.scan(targets, listed, Date.now());
+    this.vanishedNow.push(...this.tracker.takeVanished());
     // El relevo a medio ciclo (H-013, processFollow.ts): un lanzador vinculado
     // salió entre la lista y la consulta, y lo que abrió al salir no está en
     // esa lista. Sin esto, este ciclo cerraba la sesión y el siguiente abría
@@ -1384,7 +1435,10 @@ export class ProcessWatcher {
     // una vez por pid: cuesta otra lista y, solo si trae algo que consultar,
     // otra consulta.
     if (!this.tracker.takeRelistRequest()) return running;
-    return this.tracker.scan(targets, await psList());
+    const relisted = await psList();
+    const again = await this.tracker.scan(targets, relisted, Date.now());
+    this.vanishedNow.push(...this.tracker.takeVanished());
+    return again;
   }
 
   // DESDE CUÁNDO se está jugando, para una sesión que el watcher va a abrir

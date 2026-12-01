@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { X } from 'lucide-react';
+import { useEffect } from 'react';
+import { wrapTabInModal } from '../../lib/focusWrap';
 import { primaryButtonClass, secondaryButtonClass } from '../../lib/styles';
 import { cn } from '../../lib/utils';
 import { ghostButtonClass } from '../shell/controls';
@@ -74,6 +76,17 @@ export const ModalShell = ({
     .filter(Boolean)
     .join(' ');
 
+  // Tab da la vuelta dentro del modal en el mismo keydown (lib/focusWrap.ts):
+  // la vuelta de Base UI espera a un fotograma y, entre medias, el foco podía
+  // salir a la barra de título (ARM-H3, una de tres pasadas por «Add game»).
+  useEffect(() => {
+    if (!open) return;
+    // Una función por modal: con dos abiertos, cerrar uno no quita la del otro.
+    const onKeyDown = (event: KeyboardEvent): void => wrapTabInModal(event);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
+
   const titleRow = (
     <div className="flex items-center gap-2.5">
       {Icon && color && (
@@ -95,7 +108,7 @@ export const ModalShell = ({
         if (!next) onClose();
       }}
     >
-      <DialogContent showCloseButton={false} className={containerClass}>
+      <DialogContent showCloseButton={false} data-modal-shell className={containerClass}>
         {/* flex-none obligatorio: el overflow-hidden (para recortar el
             degradado) anula el min-height:auto de la cabecera, así que sin
             esto flexbox la encoge en modales altos (max-h-[80vh] con mucho

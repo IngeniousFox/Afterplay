@@ -266,6 +266,47 @@ test.describe('Home › the bookcase', () => {
     });
   });
 
+  // HOM-H14: tras cerrar una caja con Escape, el foco vuelve a su lomo (y su
+  // tooltip se abre); el Escape siguiente vuelve a Home a la primera, no
+  // cierra antes el tooltip. Lo mismo tras cerrar la paleta de Ctrl K.
+  test('Escape after closing a box, or the palette, goes back to Home at once', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      const bookcase = window.getByRole('region', { name: 'The bookcase' });
+      const shelf = window.getByRole('region', { name: 'The shelf' });
+      const box = window.getByRole('dialog');
+
+      for (const wait of [900, 2500]) {
+        await window.locator('[data-step-back]').click();
+        await expect(bookcase).toBeVisible();
+        await bookcase.locator('[data-cases] [aria-label^="Moth Choir, finished"]').click();
+        await expect(box.getByRole('heading', { name: 'Moth Choir' })).toBeVisible();
+        await window.keyboard.press('Escape');
+        await expect(box).toHaveCount(0);
+        await expect(bookcase).toBeVisible();
+        await window.waitForTimeout(wait);
+        await window.keyboard.press('Escape');
+        await expect(shelf, `Escape ${wait} ms after closing the box`).toBeVisible();
+        await expect(stop(window, 'tonight')).toBeFocused();
+      }
+
+      // Con la paleta: Escape la cierra, y el siguiente vuelve a Home.
+      await window.locator('[data-step-back]').click();
+      await expect(bookcase).toBeVisible();
+      await bookcase.locator('[data-cases] [tabindex="0"]').focus();
+      await window.keyboard.press('Control+k');
+      const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
+      await expect(palette).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+      await expect(bookcase).toBeVisible();
+      await window.waitForTimeout(900);
+      await window.keyboard.press('Escape');
+      await expect(shelf).toBeVisible();
+    });
+  });
+
   test('the dial with the keyboard, Escape one stop at a time, and focus that stays', async () => {
     await withApp(async (launched) => {
       const { window } = launched;
@@ -300,13 +341,10 @@ test.describe('Home › the bookcase', () => {
       await expect(stop(window, 'shelves')).toBeFocused();
 
       // ...y de las baldas a esta noche, también con el foco dentro del mueble.
-      // Con el foco en una caja se abre su Tip: el primer Escape es suyo (lo
-      // cierra) y el siguiente vuelve una parada.
+      // Con el foco en una caja se abre su Tip, pero Escape vuelve una parada
+      // a la primera: no se lo queda el Tip (HOM-H14).
       await bookcase.locator('[data-cases] [tabindex="0"]').focus();
       await expect(window.locator('[data-slot="tooltip-content"]')).toBeVisible();
-      await window.keyboard.press('Escape');
-      await expect(window.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
-      await expect(bookcase).toBeVisible();
       await window.keyboard.press('Escape');
       await expect(shelf).toBeVisible();
       await expect(bookcase).toHaveCount(0);

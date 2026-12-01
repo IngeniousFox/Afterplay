@@ -116,13 +116,17 @@ export const footerOf = (
       runs.push({ from: day, to: day, days: 1 });
     }
   }
-  const latestRun = runs[runs.length - 1] ?? null;
+  // Un solo día no es una racha (HOM-H11: «On a 1-day run»): la racha en
+  // marcha se dice desde dos días seguidos; con uno solo, se dice la última
+  // de verdad, si la hubo.
   const yesterday = startOfDayMs(new Date(new Date(today).setDate(new Date(today).getDate() - 1)));
+  const latestRun = runs[runs.length - 1] ?? null;
+  const lastRealRun = [...runs].reverse().find((item) => item.days >= 2) ?? null;
   let run: HomeFooter['run'] = null;
-  if (latestRun && (latestRun.to === today || latestRun.to === yesterday)) {
+  if (latestRun && latestRun.days >= 2 && (latestRun.to === today || latestRun.to === yesterday)) {
     run = { kind: 'current', days: latestRun.days };
-  } else if (latestRun && latestRun.days >= 2) {
-    run = { kind: 'last', days: latestRun.days, from: latestRun.from, to: latestRun.to };
+  } else if (lastRealRun) {
+    run = { kind: 'last', days: lastRealRun.days, from: lastRealRun.from, to: lastRealRun.to };
   }
 
   return {

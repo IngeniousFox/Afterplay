@@ -13,6 +13,7 @@ import { useCloseSession, useStartGameSession } from '../../../hooks/sessions';
 import { canStopLiveSession } from '../../../../../shared/liveSession';
 import { createPlayClickGuard } from '../../../lib/playClickGuard';
 import type { SessionId } from '../../../../../shared/entityIds';
+import { launchFailureMessage } from '../../../lib/launchWords';
 
 // LAS ACCIONES DE LA FICHA (SPEC 10.7, AFTERPLAY-2.0.md §10 y §11.4).
 //
@@ -96,13 +97,7 @@ export const useGameActions = (
       // Si el .exe no arranca no hay nada que trackear — abortar ANTES de
       // abrir sesión, o quedaría una sesión "Playing" abierta para un juego
       // que en realidad no se ha abierto.
-      setLaunchError(
-        result.reason === 'missing'
-          ? 'Couldn’t find the executable — it may have been moved or uninstalled. Check the path in Edit.'
-          : result.reason === 'not_installed'
-            ? 'Not installed on this PC.'
-            : `Couldn't launch the game — ${result.message}`,
-      );
+      setLaunchError(launchFailureMessage(result));
       return;
     }
 

@@ -24,6 +24,16 @@ export type StatusChangeResult = {
   eventIds: StateEventId[];
 };
 
+/**
+ * La plataforma de un playthrough que se crea sin preguntar: 'Emulated' si el
+ * juego es emulado (EMULADORES.md §5), si no su primera plataforma oficial, y
+ * sin ninguna, 'PC'. La misma regla en todas las puertas que crean uno solas
+ * (este flujo, empezar desde Home: HOM-H8).
+ */
+export const defaultPlatformOf = (
+  game: Pick<GameDetail, 'isEmulated' | 'officialPlatforms'>,
+): string => (game.isEmulated ? 'Emulated' : (game.officialPlatforms?.[0] ?? 'PC'));
+
 export const applyStatusChange = async (
   game: GameDetail,
   pending: PastStatusKey,
@@ -60,7 +70,7 @@ export const applyStatusChange = async (
       // 'Emulated' si lo creaba el watcher (resolveIterationForPlay en el
       // main sí mira isEmulated): el chip de plataforma del panel y el
       // filtro de plataforma decían una cosa u otra según la puerta.
-      playedPlatform: game.isEmulated ? 'Emulated' : (game.officialPlatforms?.[0] ?? 'PC'),
+      playedPlatform: defaultPlatformOf(game),
       origin: 'Purchased',
       format: 'digital',
     });
