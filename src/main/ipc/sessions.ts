@@ -3,14 +3,15 @@ import { appCtx } from '../db/v2/appDb';
 import { readGameRow } from '../db/v2/queries/common';
 import {
   assignSession,
-  closeSession,
   deletePendingSession,
   deleteSession,
   getAllSessions,
   getPendingSessions,
   startGameSession,
+  stopSession,
   updateSessionNote,
 } from '../db/v2/queries/sessions';
+import { trackedSessionNow } from '../watcher/runningGames';
 import {
   getSessionLights,
   getSessionsJournal,
@@ -113,8 +114,12 @@ export const registerSessionsHandlers = (): void => {
   });
 
   handle('sessions:close', async (_event, id: SessionId, endedAt: Date) => {
-    // Un Stop pulsado por una persona (R-12).
-    return closeSession(appCtx(), id, { endedAt, closedBy: 'user' });
+    // Un Stop pulsado por una persona (R-12). Si el watcher sigue la sesión,
+    // el fin es SU ahora (inicio + lo medido con el reloj monótono), no la
+    // pared: con la hora del sistema movida desde el inicio, la pared contaba
+    // el salto como jugado o daba un fin anterior al inicio y el Stop no
+    // cerraba nada (H-010). stopSession, además, nunca la deja abierta.
+    return stopSession(appCtx(), id, trackedSessionNow(id) ?? endedAt);
   });
 
   // Borrar una sesión cerrada (vista de Sesiones / Session History del

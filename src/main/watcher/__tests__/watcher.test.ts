@@ -16,7 +16,8 @@ import {
   tombstoneOnly,
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
-import { closeSession } from '../../db/v2/queries/sessions';
+import { closeSession, stopSession } from '../../db/v2/queries/sessions';
+import type { SessionId } from '../../../shared/entityIds';
 import { assignSession } from '../../db/v2/queries/sessions/edit';
 import {
   localSessionBeats,
@@ -2207,6 +2208,59 @@ describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', ()
     assert.equal(stops.length, 1);
     assert.match(stops[0], /ya estaba cerrada/);
     assertMeasured(await onlySession(), 10);
+  });
+
+  // Lo que hace `sessions:close` (ipc/sessions.ts): el ahora de la sesión lo
+  // pone el watcher si la sigue; si no, la pared.
+  const stopLikeTheButton = (sessionId: string): ReturnType<typeof stopSession> =>
+    stopSession(fx.ctx, sessionId, watcher.sessionNowFor(sessionId as SessionId) ?? new Date());
+
+  it('Stop con el reloj atrasado 1 h cierra la sesion con lo jugado, y el watcher no la reabre', async () => {
+    const gameId = await makeGame({ title: 'Lantern Hollow', executablePath: EXE_CELESTE });
+    launch(7015, EXE_CELESTE);
+    await cycle();
+
+    play(40_000);
+    await cycle();
+    jumpWall(-3_600_000);
+    play(77_000);
+    const [live] = await sessions();
+    const stopped = stopLikeTheButton(live.id);
+
+    assert.equal(stopped?.closedBy, 'user');
+    assert.deepEqual(await openSessions(), [], 'el Stop la deja cerrada');
+    assertMeasured(await onlySession(), 117);
+
+    // El juego sigue abierto: el watcher no abre otra él solo (SEG-49)...
+    play(30_000);
+    await cycle();
+    assert.deepEqual(await openSessions(), []);
+    assertMeasured(await onlySession(), 117);
+
+    // ...y Play otra vez se adopta y se mide con su propio reloj (H-006).
+    const iterationId = (await sessions())[0].iterationId;
+    const second = await makeOpenSession(iterationId, new Date().toISOString());
+    await cycle();
+    assert.equal(watcher.isGameRunning(gameId), true);
+    play(50_000);
+    quit(7015);
+    await cycle();
+    const closed = (await sessions()).find((session) => session.id === second);
+    assert.ok(closed);
+    assertMeasured(closed, 50);
+  });
+
+  it('Stop con el reloj adelantado 2 h no suma esas 2 h', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(7016, EXE_CELESTE);
+    await cycle();
+    play(20_000);
+    jumpWall(2 * 3_600_000);
+    play(5_000);
+    const [live] = await sessions();
+    stopLikeTheButton(live.id);
+
+    assertMeasured(await onlySession(), 25);
   });
 
   it('la sesion de Play adoptada conserva lo que llevaba y no se lleva el salto', async () => {

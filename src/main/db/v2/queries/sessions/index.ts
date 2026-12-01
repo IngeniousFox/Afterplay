@@ -1,7 +1,7 @@
 // Paquete P4 · Sesiones, watcher y emuladores (CONSULTAS.md §4). Léase antes
 // `../README.md`.
 
-export { closeSession, closeSessionIfOpen } from './close';
+export { closeSession, closeSessionIfOpen, stopSession } from './close';
 export { readSessionRow, toSessionDto } from './dto';
 export { assignSession, deletePendingSession, deleteSession, updateSessionNote } from './edit';
 export { createEmulator, deleteEmulator, getEmulators } from './emulators';

@@ -381,6 +381,18 @@ export class ProcessWatcher {
     return new Date(measuredMs);
   }
 
+  // El "ahora" de una sesión que el watcher está siguiendo, por su id: lo que
+  // pide el Stop (ipc/sessions.ts, vía runningGames.ts) para cerrar con lo
+  // jugado y no con la pared, que puede ir por detrás del inicio (H-010) o
+  // haberse adelantado (H-009). null = no la sigue (aún no adoptada, juego sin
+  // .exe vigilado, cronómetro): quien llama decide con la pared.
+  sessionNowFor(sessionId: SessionId): Date | null {
+    for (const session of this.active.values()) {
+      if (session.sessionId === sessionId) return this.sessionNow(session);
+    }
+    return null;
+  }
+
   // Cerrar una sesión seguida con su reloj, y decir de verdad qué pasó. Si la
   // base no la cierra y sigue abierta (su inicio en la base es posterior al
   // fin calculado: lo han cambiado por fuera), se reintenta una vez sin bajar

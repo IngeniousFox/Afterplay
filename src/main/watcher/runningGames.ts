@@ -1,4 +1,4 @@
-import type { GameId } from '../../shared/entityIds';
+import type { GameId, SessionId } from '../../shared/entityIds';
 
 // Puente mínimo entre el watcher y quien necesite saber si un juego está
 // corriendo AHORA. Existe para una regla concreta de las partidas guardadas
@@ -22,5 +22,23 @@ export const isGameRunning = (gameId: GameId): boolean => {
     return probe(gameId);
   } catch {
     return false;
+  }
+};
+
+// La segunda sonda, por la misma razón: el Stop (ipc/sessions.ts) pregunta
+// por aquí el "ahora" de una sesión que el watcher sigue con su reloj
+// monótono (ProcessWatcher.sessionNowFor). Sin watcher, o si falla, null: el
+// Stop cierra con la pared y su suelo.
+let sessionClock: (sessionId: SessionId) => Date | null = () => null;
+
+export const setTrackedSessionClock = (next: (sessionId: SessionId) => Date | null): void => {
+  sessionClock = next;
+};
+
+export const trackedSessionNow = (sessionId: SessionId): Date | null => {
+  try {
+    return sessionClock(sessionId);
+  } catch {
+    return null;
   }
 };

@@ -25,7 +25,9 @@ import type { QueryContext } from './context';
 //   del proceso, horas después de un Stop, inflaría la duración (la cicatriz
 //   de closeSession.ts en la 1.x).
 // - Un fin anterior al inicio no se guarda: la sesión se queda abierta, que es
-//   reversible (el watcher la cerrará bien). Igual que la 1.x.
+//   reversible (el watcher la cerrará bien). Igual que la 1.x. El Stop no se
+//   conforma con eso: `stopSession` (sessions/close.ts) reintenta en lo último
+//   que se sabe de ella, porque un Stop que no cierra no lo ve nadie.
 // - `closedBy` es obligatorio para quien llama (R-12): `'user'` si lo pide una
 //   persona (Stop, marcar un estado), `'owner'` si es un cierre automático del
 //   watcher. No hay valor por defecto a propósito.
