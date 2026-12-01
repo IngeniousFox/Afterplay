@@ -18,8 +18,8 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 | Reloj de la máquina | — |
 | Persona cargada | — |
 | Gasto de API de Claude | 6,39 $ de 100 $ (todo anterior a esta prueba) |
-| Hallazgos abiertos | 1 (H-001, G4) |
-| Casos ejecutados | 0 de 2487 formales; ver diario para lo visto de paso |
+| Hallazgos abiertos | 3: H-002 (G1), H-003 (G3), H-001 (G4) |
+| Casos ejecutados | 19 de 2487 (todos de §16) |
 
 ## Qué está montado
 
@@ -48,7 +48,34 @@ El estado de la prueba. El plan está en [`README.md`](README.md); lo encontrado
 
 Una línea por caso ejecutado: resultado (plan §7.4), compilación y fecha. Los casos sin línea están pendientes.
 
-> Vacío: no se ha ejecutado ningún caso.
+### §16 Seguimiento
+
+Compilación `2.0.0-playtest.1`, 2026-12-01, sobre `30-con-claves` más 16 juegos del catálogo real vinculados a juegos del banco. Evidencia en `salida6-12-01seg-patrones` y `...	olerancia`. Se lanzaron con el ayudante y se compararon con una copia de la base; la consola de la app quedó capturada.
+
+| Caso | Resultado | Lo medido |
+| --- | --- | --- |
+| `SEG-01` | OK | Ocho partidas de 30 s: ocho sesiones `watcher`/`owner` de 29 s. |
+| `SEG-04` | OK | Matado a los 30 s: sesión de 29 s, cerrada 2,6 s después de matarlo. |
+| `SEG-06` | OK | Dos juegos a la vez: 68 s (real 70,2) y 39 s (real 40,2). |
+| `SEG-07` | OK | Dos instancias: una sola sesión de 64 s (real 65,4 de la primera a la última). |
+| `SEG-15` | OK | Lanzador y juego de dentro: sesión de 39 s desde que nace el juego (1,3 s tarde), cerrada al matarlo. |
+| `SEG-16` | ROCE H-003 | Vinculado el lanzador: una vez una sesión de 5 s, otra vez ninguna; el juego de dentro no cuenta para ese juego. |
+| `SEG-17` | OK | Lanzador lento: nada durante los 40 s de espera; sesión de 34 s desde que nace el juego. |
+| `SEG-19` | OK | Tres veces un juego que vive 2 s: ninguna sesión, ninguna abierta. |
+| `SEG-20` | OK | Tres veces un juego que revienta a los 3 s: igual. |
+| `SEG-21` | OK | Mismo nombre de `.exe` en otra carpeta: ninguna sesión. |
+| `SEG-24` | OK | Ruta con eñes y espacios: 24 s (real 25,2). Una vez, no diez. |
+| `SEG-25` | OK con reserva | Ruta con kanji: detectado, pero 6,5 s tarde y 20 s apuntados de 25,1. Había tres juegos más abiertos de fondo (ver nota). |
+| `SEG-26` | OK con reserva | Mayúsculas distintas: detectado, 8,1 s tarde, 20 s de 25. Misma nota. |
+| `SEG-29` | OK | Segunda unidad: 24 s. |
+| `SEG-31` | OK | Solo el editor: ninguna sesión. |
+| `SEG-36` | OK con reserva | 32 bits: detectado, 5,9 s tarde, 20 s de 25,2. Misma nota. |
+| `SEG-37` | OK | Argumentos y comillas: detectado; 5,4 s tarde, 20 s de 25. En el límite de la tolerancia. |
+| `SEG-38` | **FALLA H-002** | Ruta relativa desde `cmd.exe`: el juego corrió 25 s y no se apuntó nada. |
+| `SEG-39` | **FALLA H-002** | Barras normales: igual, nada. |
+| `SEG-41` | BLOQ | La copia en `C:Otros` no llegó a arrancar (fallo del guion, sin registro del juego). Repetir. |
+
+Nota de los «OK con reserva»: durante la primera pasada tres juegos vigilados se quedaron abiertos por un fallo del guion de pruebas (`Kill` es un alias de PowerShell y no los mataba). Con ellos de fondo, los inicios se apuntaron entre 6 y 8 s tarde. Apunta a que el retraso crece con el número de procesos vigilados vivos (lo que comprueban SEG-85 y siguientes); hay que medirlo limpio antes de darlo por hallazgo.
 
 ## Gasto de la API de Claude
 
@@ -113,3 +140,11 @@ Techo: 100 $ en total (DP-03); se para al llegar a 85 $. La app no guarda ni ens
 - Primera alta hecha como una persona, con el conductor: «Add game» › buscar en el catálogo real (25 resultados) › elegir con flecha e Intro › escribir la ruta de Lantern Hollow en «Executable path» › «Add to library». La app lleva a la página del juego, estado «Unplayed». En la base, `game_installs.executablePath` tiene la ruta. Sin errores de consola. (Dispara las curiosidades con Claude: gasto pequeño sin contabilizar todavía.)
 - Medida del seguimiento: 8 de 8 partidas detectadas, `startedBy=watcher`, `closedBy=owner`, todas dentro de tolerancia (tabla de arriba). Es, en la práctica, SEG-01 pasado ocho veces; se apuntará como caso al ejecutar §16 en orden.
 - Roces vistos de paso, pendientes de ficha: los textos de ejemplo del alta nombran juegos reales (la caja de búsqueda y la casilla de juego sin final); «Purchased on» viene con la fecha de hoy; la navegación no enseña Talk (apagado de serie).
+
+### 2026-12-01 · Primeros casos de seguimiento
+
+- Quince juegos más del catálogo real añadidos con la interfaz, cada uno vinculado a un juego del banco: quince altas sin un error de consola. (Cada alta dispara las curiosidades con Claude.)
+- Patrones de proceso de §16 en tres pasadas (`scripts/playtest/vm/casos-seg-patrones.ps1`, comparadas con `analiza-sesiones.mjs`): 19 casos con resultado, tabla en «Resultados por capítulo».
+- Dos hallazgos nuevos: H-002 (un juego lanzado con ruta relativa o con barras normales no se detecta) y H-003 (vincular el lanzador deja el juego sin medir y la app no avisa).
+- Errores del banco, no de la app, ya corregidos: la función que mataba juegos no mataba; dos pasadas se perdieron por parches mal hechos al guion.
+- Pendiente inmediato: repetir SEG-41; medir limpio el retraso con varios juegos abiertos; seguir con el resto de §16 (Play y Stop, reinicios de la app, bloqueo, reloj).
