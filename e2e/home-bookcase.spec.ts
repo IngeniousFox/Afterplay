@@ -1,13 +1,17 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { SeedGame, SeedPlaythrough } from './sandbox';
-import { expect, launchAfterplay, test, type LaunchedApp } from './fixtures';
+import { expect, goTo, launchAfterplay, offlineCatalog, test, type LaunchedApp } from './fixtures';
 
-// HOME, EL MUEBLE ENTERO («Step back»): un lomo por partida terminada (un
-// juego terminado dos veces sale dos veces), una pestaña por año con los
+// HOME, EL MUEBLE ENTERO y las tres distancias del mando de «Step back»
+// (Tonight, On the shelves · all N, In towers): un lomo por partida terminada
+// (un juego terminado dos veces sale dos veces), una pestaña por año con los
 // vacíos; en torres, un solar por año; clic en un año de las torres vuelve a
-// las baldas y lo enseña; un lomo abre su caja con el día y las horas; las
-// cajas son un solo punto de tabulación con flechas; Escape vuelve a Home; y
-// sin scroll horizontal a 1600 × 1000 ni a 1000 × 700.
+// las baldas, lo enseña y el mando cambia con él; un lomo abre su caja con el
+// día y las horas; las cajas son un solo punto de tabulación con flechas. El
+// mando con ratón y con teclado, el foco que se queda en él, Escape que vuelve
+// una parada, Ctrl K desde Home y desde otra pantalla, el zoom de verdad y
+// nada de él con movimiento reducido; el mando entero y sin tapar nada a
+// 1000 × 700; y sin scroll horizontal a 1600 × 1000 ni a 1000 × 700.
 //
 // Biblioteca sintética: terminados en cuatro de los últimos cinco años (el
 // segundo, vacío), uno emulado, uno terminado dos veces y un juego en las manos.
@@ -88,7 +92,7 @@ const setSize = async (launched: LaunchedApp, width: number, height: number): Pr
 
 const overflow = (window: Page): Promise<{ home: number; page: number }> =>
   window.evaluate(() => {
-    const scroller = document.querySelector('[data-bookcase]')?.parentElement;
+    const scroller = document.querySelector('[data-home-scroller]');
     const root = document.scrollingElement;
     return {
       home: scroller ? scroller.scrollWidth - scroller.clientWidth : -1,
@@ -96,16 +100,99 @@ const overflow = (window: Page): Promise<{ home: number; page: number }> =>
     };
   });
 
+type Stop = 'tonight' | 'shelves' | 'towers';
+const STOPS: readonly Stop[] = ['tonight', 'shelves', 'towers'];
+
+const dial = (window: Page): Locator => window.locator('[data-step-dial]');
+const stop = (window: Page, to: Stop): Locator => dial(window).locator(`[data-stop="${to}"]`);
+
+/** Solo la parada pedida está pulsada. */
+const expectStop = async (window: Page, to: Stop): Promise<void> => {
+  for (const one of STOPS) {
+    await expect(stop(window, one), one).toHaveAttribute('aria-pressed', String(one === to));
+  }
+};
+
+// Las animaciones del zoom que se van viendo (las de `afterplay-step-*`), apuntadas
+// cada vez que cambia una clase en Home: duran 200-260 ms, demasiado poco para
+// pillarlas con un sondeo.
+const recordZoom = (window: Page): Promise<void> =>
+  window.evaluate(() => {
+    const seen: string[] = [];
+    (globalThis as { __zoom?: string[] }).__zoom = seen;
+    const look = (): void => {
+      for (const animation of document.getAnimations()) {
+        const name = 'animationName' in animation ? String(animation.animationName) : '';
+        if (name.startsWith('afterplay-step-') && !seen.includes(name)) seen.push(name);
+      }
+    };
+    new MutationObserver(look).observe(document.body, {
+      attributes: true,
+      attributeFilter: ['class'],
+      subtree: true,
+    });
+  });
+const zoomSeen = (window: Page): Promise<string[]> =>
+  window.evaluate(() => [...((globalThis as { __zoom?: string[] }).__zoom ?? [])]);
+const clearZoom = (window: Page): Promise<void> =>
+  window.evaluate(() => {
+    (globalThis as { __zoom?: string[] }).__zoom?.splice(0);
+  });
+
+// Lo que se puede usar y queda debajo del mando: nada.
+const underDial = (window: Page): Promise<string[]> =>
+  window.evaluate(() => {
+    const control = document.querySelector('[data-step-dial]');
+    if (!control) return ['(no dial)'];
+    const box = control.getBoundingClientRect();
+    const hits: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      'button, a[href], input, textarea, select, [tabindex], [data-piece]',
+    )) {
+      if (control.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (getComputedStyle(el).visibility === 'hidden') continue;
+      const overlaps =
+        r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+      if (overlaps)
+        hits.push(el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName);
+    }
+    return hits;
+  });
+
 test.describe('Home › the bookcase', () => {
-  test('shelves, towers, a year back on the shelves, a box and Escape', async () => {
+  test('the dial with the mouse: shelves, towers, a year back on the shelves, a box, tonight', async () => {
     await withApp(async (launched) => {
       const { window } = launched;
       await setSize(launched, 1600, 1000);
+      const shelf = window.getByRole('region', { name: 'The shelf' });
+
+      // El mando, a la vista esta noche, con sus tres paradas.
+      await expect(dial(window)).toBeVisible();
+      await expect(dial(window)).toHaveAccessibleName('Step back');
+      await expect(stop(window, 'tonight')).toHaveText('Tonight');
+      await expect(stop(window, 'shelves')).toHaveText(`On the shelves · all ${BOOKS}`);
+      await expect(stop(window, 'shelves')).toHaveAttribute(
+        'aria-label',
+        `On the shelves · all ${BOOKS} games finished since ${Y - 4}`,
+      );
+      await expect(stop(window, 'towers')).toHaveText('In towers');
+      await expectStop(window, 'tonight');
+      // «Step back» ya no está escondido en el canto de la balda.
+      await expect(shelf.locator('[data-step-back]')).toHaveCount(0);
+      await expect(shelf).toContainText(`Finished in ${Y}`);
 
       await window.locator('[data-step-back]').click();
       const bookcase = window.getByRole('region', { name: 'The bookcase' });
       await expect(bookcase.getByRole('heading', { name: 'The bookcase' })).toBeVisible();
-      await expect(window.getByRole('button', { name: 'Back to tonight' })).toBeFocused();
+      await expect(shelf).toHaveCount(0);
+      await expectStop(window, 'shelves');
+      // El foco se queda en el mando, en la parada pulsada.
+      await expect(window.locator('[data-step-back]')).toBeFocused();
+      // La cabecera ya no lleva su propio cambio de disposición ni su vuelta.
+      await expect(bookcase.getByRole('radiogroup')).toHaveCount(0);
+      await expect(window.getByRole('button', { name: 'Back to tonight' })).toHaveCount(0);
 
       // Un lomo por partida terminada: «Twice Told» dos veces.
       const spines = bookcase.locator('[data-cases] [data-book]');
@@ -120,6 +207,8 @@ test.describe('Home › the bookcase', () => {
       ).toBeVisible();
       await expect(bookcase).toContainText(`${BOOKS} boxes since March ${Y - 4}.`);
       await expect(bookcase).toContainText('The short grey case is the one you emulated');
+      await expect(bookcase).toContainText('this wide is 10 hours of yours, as on Home');
+      await expect(bookcase.getByRole('button', { name: 'Light it again' })).toBeVisible();
 
       // Un solo punto de tabulación para todas las cajas, y flechas para moverse.
       const cases = bookcase.locator('[data-cases]');
@@ -149,52 +238,240 @@ test.describe('Home › the bookcase', () => {
       await expect(box).toHaveCount(0);
       // Escape cerró la caja, no el mueble.
       await expect(bookcase).toBeVisible();
+      await expectStop(window, 'shelves');
 
       // En torres: un solar por año; el vacío, con su contorno.
-      await bookcase.getByRole('radio', { name: 'In towers' }).click();
+      await stop(window, 'towers').click();
+      await expectStop(window, 'towers');
       await expect(bookcase.locator('[data-lot]')).toHaveCount(YEARS.length);
       await expect(bookcase.locator('[data-empty-lot]')).toHaveCount(1);
       await expect(bookcase.locator('[data-lot] [data-floor]')).toHaveCount(BOOKS);
       await expect(bookcase.locator(`[data-lot="${Y - 4}"] [data-floor]`)).toHaveCount(2);
       await expect(bookcase.locator('[data-cases]')).toHaveCount(0);
+      await expect(bookcase).toContainText('this tall is 20 hours');
+      await expect(bookcase.getByRole('button', { name: 'Build them again' })).toBeVisible();
 
-      // Clic en un año: vuelve a las baldas y lo enseña.
+      // Clic en un año: vuelve a las baldas, lo enseña y el mando cambia con él.
       await bookcase.locator(`[data-lot-label="${Y - 2}"]`).click();
-      await expect(bookcase.getByRole('radio', { name: 'On the shelves' })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      );
+      await expectStop(window, 'shelves');
       await expect(bookcase.locator(`[data-year-tab="${Y - 2}"]`)).toBeFocused();
       await expect(window.locator('[data-bookcase-status]')).toContainText(`${Y - 2}: 2 finished`);
 
-      // Escape vuelve a Home, con el foco en «Step back».
-      await window.locator('[data-bookcase-status]').click();
-      await window.keyboard.press('Escape');
-      await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
-      await expect(window.locator('[data-step-back]')).toBeFocused();
+      // «Tonight» vuelve a la escena.
+      await stop(window, 'tonight').click();
+      await expect(shelf).toBeVisible();
+      await expect(bookcase).toHaveCount(0);
+      await expectStop(window, 'tonight');
+      await expect(stop(window, 'tonight')).toBeFocused();
     });
   });
 
-  test('no horizontal scroll at 1600 × 1000 or 1000 × 700', async () => {
+  test('the dial with the keyboard, Escape one stop at a time, and focus that stays', async () => {
     await withApp(async (launched) => {
       const { window } = launched;
-      await window.locator('[data-step-back]').click();
+      await setSize(launched, 1600, 1000);
+      const shelf = window.getByRole('region', { name: 'The shelf' });
       const bookcase = window.getByRole('region', { name: 'The bookcase' });
+
+      await stop(window, 'tonight').focus();
+      await window.keyboard.press('Tab');
+      await expect(stop(window, 'shelves')).toBeFocused();
+      await window.keyboard.press('Enter');
       await expect(bookcase.locator('[data-cases] [data-book]')).toHaveCount(BOOKS);
+      await expectStop(window, 'shelves');
+      await expect(stop(window, 'shelves')).toBeFocused();
+      // El foco se ve: el anillo de fósforo.
+      expect(
+        await stop(window, 'shelves').evaluate((el) => getComputedStyle(el).outlineStyle),
+      ).toBe('solid');
+
+      await window.keyboard.press('Tab');
+      await expect(stop(window, 'towers')).toBeFocused();
+      await window.keyboard.press('Space');
+      await expect(bookcase.locator('[data-lots]')).toBeVisible();
+      await expectStop(window, 'towers');
+      await expect(stop(window, 'towers')).toBeFocused();
+
+      // Escape vuelve una parada: de las torres a las baldas...
+      await window.keyboard.press('Escape');
+      await expect(bookcase.locator('[data-cases]')).toBeVisible();
+      await expect(bookcase.locator('[data-lots]')).toHaveCount(0);
+      await expectStop(window, 'shelves');
+      await expect(stop(window, 'shelves')).toBeFocused();
+
+      // ...y de las baldas a esta noche, también con el foco dentro del mueble.
+      // Con el foco en una caja se abre su Tip: el primer Escape es suyo (lo
+      // cierra) y el siguiente vuelve una parada.
+      await bookcase.locator('[data-cases] [tabindex="0"]').focus();
+      await expect(window.locator('[data-slot="tooltip-content"]')).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(window.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
+      await expect(bookcase).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(shelf).toBeVisible();
+      await expect(bookcase).toHaveCount(0);
+      await expectStop(window, 'tonight');
+      await expect(stop(window, 'tonight')).toBeFocused();
+
+      // Esta noche no hay parada más cerca: Escape no hace nada.
+      await window.keyboard.press('Escape');
+      await expect(shelf).toBeVisible();
+      await expectStop(window, 'tonight');
+
+      // Con un diálogo abierto, Escape es suyo: cierra la caja y el mueble sigue.
+      await stop(window, 'towers').click();
+      await bookcase.locator('[data-floor]').first().click();
+      await expect(window.getByRole('dialog')).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(window.getByRole('dialog')).toHaveCount(0);
+      await expect(bookcase.locator('[data-lots]')).toBeVisible();
+      await expectStop(window, 'towers');
+    });
+  });
+
+  test('Ctrl K takes Home to each stop, from Home and from another screen', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await offlineCatalog(launched.app);
+      const shelf = window.getByRole('region', { name: 'The shelf' });
+      const bookcase = window.getByRole('region', { name: 'The bookcase' });
+      const palette = window.getByRole('dialog', { name: 'Search games, screens and actions' });
+      const command = async (text: string, id: string): Promise<void> => {
+        await window.keyboard.press('Control+k');
+        await expect(palette).toBeVisible();
+        await window.keyboard.type(text);
+        const row = palette.locator(`[data-command="${id}"]`);
+        await expect(row).toBeVisible();
+        await row.click();
+        await expect(palette).toHaveCount(0);
+      };
+
+      await command('step back towers', 'home-towers');
+      await expect(bookcase.locator('[data-lots]')).toBeVisible();
+      await expectStop(window, 'towers');
+
+      await command('step back on the shelves', 'home-shelves');
+      await expect(bookcase.locator('[data-cases]')).toBeVisible();
+      await expectStop(window, 'shelves');
+
+      await command('back to tonight', 'home-tonight');
+      await expect(shelf).toBeVisible();
+      await expectStop(window, 'tonight');
+
+      // Desde otra pantalla: Home, ya a esa distancia.
+      await goTo(window, '/games');
+      await expect(shelf).toHaveCount(0);
+      await command('bookcase', 'home-shelves');
+      await expect(window).toHaveURL(/#\/home$/);
+      await expect(bookcase.locator('[data-cases] [data-book]')).toHaveCount(BOOKS);
+      await expectStop(window, 'shelves');
+      await goTo(window, '/games');
+      await command('in towers', 'home-towers');
+      await expect(bookcase.locator('[data-lots]')).toBeVisible();
+      await expectStop(window, 'towers');
+    });
+  });
+
+  test('a real zoom between stops, the dial never moves, and none of it under reduced motion', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await setSize(launched, 1600, 1000);
+      const shelf = window.getByRole('region', { name: 'The shelf' });
+      const bookcase = window.getByRole('region', { name: 'The bookcase' });
+      await window.emulateMedia({ reducedMotion: 'no-preference' });
+      await recordZoom(window);
+      const at = await dial(window).boundingBox();
+
+      // Alejarse: lo de esta noche se encoge y se va, el mueble llega.
+      await stop(window, 'shelves').click();
+      await expect(bookcase.locator('[data-cases]')).toBeVisible();
+      await expect
+        .poll(() => zoomSeen(window))
+        .toEqual(['afterplay-step-leave-back', 'afterplay-step-arrive-back']);
+      expect(await dial(window).boundingBox()).toEqual(at);
+
+      // Acercarse: al revés.
+      await clearZoom(window);
+      await stop(window, 'tonight').click();
+      await expect(shelf).toBeVisible();
+      await expect
+        .poll(() => zoomSeen(window))
+        .toEqual(['afterplay-step-leave-in', 'afterplay-step-arrive-in']);
+      // Y al acabar, nada queda encogido ni transparente.
+      await expect
+        .poll(() =>
+          window.evaluate(() => {
+            const s = document.querySelector('[data-shelf]');
+            const stage = s?.parentElement;
+            return stage
+              ? `${getComputedStyle(stage).opacity} ${getComputedStyle(stage).scale}`
+              : '';
+          }),
+        )
+        .toBe('1 none');
+      expect(await dial(window).boundingBox()).toEqual(at);
+
+      // Con movimiento reducido, cambia sin animación.
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      await clearZoom(window);
+      await stop(window, 'towers').click();
+      await expect(bookcase.locator('[data-lots]')).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(bookcase.locator('[data-cases]')).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(shelf).toBeVisible();
+      await window.waitForTimeout(500);
+      expect(await zoomSeen(window)).toEqual([]);
+      expect(await dial(window).boundingBox()).toEqual(at);
+    });
+  });
+
+  test('at 1600 × 1000 and 1000 × 700 the dial fits, covers nothing, and nothing scrolls sideways', async () => {
+    await withApp(async (launched) => {
+      const { window } = launched;
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      const bookcase = window.getByRole('region', { name: 'The bookcase' });
       for (const [width, height] of [
         [1600, 1000],
         [1000, 700],
       ] as const) {
         await setSize(launched, width, height);
-        for (const arrangement of ['On the shelves', 'In towers']) {
-          await bookcase.getByRole('radio', { name: arrangement }).click();
-          await window.waitForTimeout(300);
-          expect(await overflow(window), `${arrangement}, ${width} × ${height}`).toEqual({
-            home: 0,
-            page: 0,
+        for (const to of STOPS) {
+          await stop(window, to).click();
+          await expectStop(window, to);
+          if (to === 'shelves') {
+            await expect(bookcase.locator('[data-cases] [data-book]')).toHaveCount(BOOKS);
+          }
+          if (to === 'towers') await expect(bookcase.locator('[data-lots]')).toBeVisible();
+          await window.mouse.move(2, height - 2);
+          await window.waitForTimeout(400);
+          const where = `${to}, ${width} × ${height}`;
+          // El mando entero dentro de la ventana, y nada que se use debajo.
+          const box = await dial(window).boundingBox();
+          expect(box, where).not.toBeNull();
+          expect(box!.x, where).toBeGreaterThanOrEqual(0);
+          expect(box!.x + box!.width, where).toBeLessThanOrEqual(width);
+          expect(box!.y, where).toBeGreaterThanOrEqual(0);
+          expect(await underDial(window), where).toEqual([]);
+          expect(await overflow(window), where).toEqual({ home: 0, page: 0 });
+          await window.screenshot({
+            path: test.info().outputPath(`step-dial-${width}x${height}-${to}.png`),
           });
         }
       }
+
+      // Sin saltos de scroll: el mueble empieza arriba, y al volver se ve el mando.
+      await stop(window, 'shelves').click();
+      await window.evaluate(() => {
+        const scroller = document.querySelector('[data-home-scroller]');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
+      await window.keyboard.press('Escape');
+      await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
+      await expect(dial(window)).toBeInViewport();
+      expect(
+        await window.evaluate(() => document.querySelector('[data-home-scroller]')?.scrollTop),
+      ).toBe(0);
     });
   });
 });

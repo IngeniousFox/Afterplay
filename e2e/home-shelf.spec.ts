@@ -1465,8 +1465,7 @@ test.describe('Home › the shelf', () => {
         await setSize(launched, width, height);
         await window.waitForTimeout(300);
         const overflow = await window.evaluate(() => {
-          const shelf = document.querySelector('[data-shelf]');
-          const scroller = shelf?.parentElement;
+          const scroller = document.querySelector('[data-home-scroller]');
           const root = document.scrollingElement;
           return {
             home: scroller ? scroller.scrollWidth - scroller.clientWidth : -1,
@@ -1476,12 +1475,14 @@ test.describe('Home › the shelf', () => {
         expect(overflow, `${width} × ${height}`).toEqual({ home: 0, page: 0 });
       }
 
-      // «Step back» cambia la escena por el mueble (cargado aparte); Escape vuelve.
+      // La parada de las baldas del mando de «Step back» cambia la escena por el
+      // mueble (cargado aparte); Escape vuelve, con el foco en «Tonight».
       await window.locator('[data-step-back]').click();
       await expect(window.getByRole('heading', { name: 'The bookcase' })).toBeVisible();
+      await expect(window.locator('[data-step-back]')).toHaveAttribute('aria-pressed', 'true');
       await window.keyboard.press('Escape');
       await expect(window.getByRole('region', { name: 'The shelf' })).toBeVisible();
-      await expect(window.locator('[data-step-back]')).toBeFocused();
+      await expect(window.locator('[data-step-dial] [data-stop="tonight"]')).toBeFocused();
 
       // En la ventana algo se mueve (la grúa de lo jugado estos días); con
       // movimiento reducido, nada: ni subida, ni parpadeo, ni grúa, ni lo que
