@@ -5,7 +5,13 @@ import { cn } from '../../lib/utils';
 const numberInputClass =
   'rounded-sm border border-edge bg-inset text-bone tabular-nums outline-hidden placeholder:text-dust transition-[border-color,box-shadow] duration-150 focus:border-phosphor focus:shadow-focus-field disabled:cursor-not-allowed disabled:opacity-40';
 
-// input type="number" con el fix de rueda de ratón integrado — Chromium
+// El campo de número de la casa. De TEXTO con teclado decimal y no
+// type="number" (decisión K): Chromium descarta «12,5» en un type="number" (el
+// value llega vacío) y la coma es el separador decimal de medio mundo. Quien
+// lo usa lee lo escrito con parseDecimal (add-game/fieldChecks.ts), que acepta
+// punto y coma, y dice el problema junto al campo.
+//
+// Antes era input type="number" con el fix de rueda de ratón integrado — Chromium
 // cambia el valor de un <input type="number"> con la rueda mientras tiene el
 // foco, igual que si fueran las flechitas, pero sin ningún indicio visual de
 // que ha pasado. Muy fácil de disparar sin querer al bajar por un modal con
@@ -22,7 +28,9 @@ export const NumberInput = ({
     ref={ref}
     {...props}
     className={cn(numberInputClass, className)}
-    type="number"
+    type="text"
+    inputMode="decimal"
+    autoComplete="off"
     onWheel={(event) => event.currentTarget.blur()}
   />
 );

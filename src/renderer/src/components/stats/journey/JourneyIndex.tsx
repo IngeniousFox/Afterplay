@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../../../shared/format';
 import type { JourneyEra } from '../../../../../shared/memory/journeyMonths';
 import { cn } from '../../../lib/utils';
 import { ChartTip, ChartTipBody } from '../kit/chartHover';
@@ -45,7 +46,7 @@ const HEAT_WORD = [
 /** La ficha del índice: el margen mide 12.5rem, la ficha cabe dentro. */
 const TIP_SIZE = { width: 192, height: 76 };
 
-const ERA_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
+const ERA_DAY = { format: (at: Date | number): string => formatMonthYear(new Date(at)) };
 
 type Pointed =
   | { kind: 'month'; year: number; month: number; entry: IndexMonth }

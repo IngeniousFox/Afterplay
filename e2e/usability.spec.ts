@@ -331,6 +331,23 @@ const ownedGroup = (palette: Locator): Locator =>
 const plannedTitles = (page: Page): Promise<string[]> =>
   page.evaluate(async () => (await globalThis.api.games.getPlanned()).map((game) => game.title));
 
+test.describe('C2. Words in any order', () => {
+  test('Ctrl K finds a game of yours by its words in any order (ALT-12)', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await offlineCatalog(app);
+      const palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('lantern usab');
+      await expect(
+        palette.getByRole('option', { name: /^Usability Lantern/ }).first(),
+      ).toBeVisible();
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});
+
 test.describe('D. Ctrl K finds games you do not have yet', () => {
   test('a title you do not have: Enter opens Add game with it chosen', async () => {
     const { app, window, sandbox } = await launchAfterplay({ games: SEED });
@@ -489,6 +506,17 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       await expect(palette.getByRole('option').first()).toHaveAccessibleName(/Ask your library/);
       await input.press('Enter');
       await expect(palette.getByRole('alert')).toContainText('Couldn’t reach Anthropic.');
+      await window.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+
+      // ARM-H14: more than 300 characters is said to be too long, not a network failure.
+      palette = await openPalette(window);
+      input = palette.getByRole('combobox');
+      await input.fill('games I beat this year and loved a lot '.repeat(9));
+      await palette.getByRole('option', { name: /Ask your library/ }).click();
+      await expect(palette.getByRole('alert')).toContainText(
+        'That’s too long to ask — keep it under 300 characters.',
+      );
       await window.keyboard.press('Escape');
       await expect(palette).toHaveCount(0);
 
@@ -680,6 +708,55 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
     }
   });
 
+  test('closing Add game or Edit game keeps what you wrote, and Start over clears it', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await answerCatalog(app);
+      // Add game: a chosen game and a note, then Escape. Reopened, it is all there.
+      let dialog = await pickCatalogGame(window);
+      await expect(dialog.getByRole('button', { name: 'Start over' })).toBeVisible();
+      await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      dialog = window.getByRole('dialog');
+      await expect(dialog.getByText(CATALOG_TITLE, { exact: true })).toBeVisible();
+      await expect(dialog.getByRole('checkbox', { name: /^I played this before/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      // Start over: back to an empty search, and nothing left to clear.
+      await dialog.getByRole('button', { name: 'Start over' }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue('');
+      await expect(dialog.getByRole('button', { name: 'Start over' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue('');
+      await window.keyboard.press('Escape');
+
+      // Edit game: a changed title survives Escape; Start over brings the saved one back.
+      const lanternId = gameIdOf(sandbox, 'Usability Lantern');
+      await goTo(window, `/games/${lanternId}` as Route);
+      await window.getByRole('button', { name: 'Edit', exact: true }).click();
+      const title = dialog.getByRole('textbox', { name: 'Title' });
+      await expect(title).toHaveValue('Usability Lantern');
+      await expect(dialog.getByRole('button', { name: 'Start over' })).toHaveCount(0);
+      await title.fill('Usability Lantern (draft)');
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await window.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(title).toHaveValue('Usability Lantern (draft)');
+      await dialog.getByRole('button', { name: 'Start over' }).click();
+      await expect(title).toHaveValue('Usability Lantern');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await window.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(title).toHaveValue('Usability Lantern');
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
   test('a scanned folder with no executable says so in the form', async () => {
     const { app, window, sandbox } = await launchAfterplay({ games: SEED });
     try {
@@ -840,7 +917,7 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
       const add = dialog.getByRole('button', { name: 'Add to library' });
 
       // ALT-21 and ALT-31: the spend.
-      const money = dialog.getByRole('spinbutton', { name: 'Money spent (€)' });
+      const money = dialog.getByRole('textbox', { name: 'Money spent (€)' });
       await money.fill('-5');
       await expect(dialog.getByText('The amount can’t be negative.')).toBeVisible();
       await expect(money).toHaveAttribute('aria-invalid', 'true');
@@ -855,11 +932,12 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
 
       // ALT-21: the hours played before.
       await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
-      const hours = dialog.getByRole('spinbutton', { name: 'Hours played outside the app' });
+      const hours = dialog.getByRole('textbox', { name: 'Hours played outside the app' });
       await hours.fill('-10');
       await expect(dialog.getByText('Hours can’t be negative.')).toBeVisible();
       await expect(add).toBeDisabled();
-      await hours.fill('12.5');
+      // A comma is a decimal separator too (decision K): «12,5» is 12.5 hours.
+      await hours.fill('12,5');
       await expect(add).toBeEnabled();
 
       // ALT-20: the SteamGridDB id, also on the Plan.
@@ -1037,6 +1115,8 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
 
       await steamStoreDown(app);
       await window.getByRole('button', { name: 'Add game' }).first().click();
+      // The chosen game came back as a draft (decision E): start over.
+      await dialog.getByRole('button', { name: 'Start over' }).click();
       await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Steam only title');
       await expect(dialog.getByText(/Steam couldn't be reached to look there/)).toBeVisible();
       await expect(dialog.getByText(/Nothing found in IGDB or on Steam/)).toHaveCount(0);

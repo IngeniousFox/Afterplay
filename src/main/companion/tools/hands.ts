@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { formatDayMonthYear } from '../../../shared/format';
+import { isStatusAllowed, statusOptionsFor } from '../../../shared/gameStatus';
 import {
   TALK_STATUS_PROPOSALS,
   type TalkAction,
@@ -233,7 +235,7 @@ export const GAME_NOTE_MAX = 600;
 
 /** La marca de un párrafo de Talk: quién y cuándo, para que se vea y se pueda quitar. */
 export const talkNoteParagraph = (text: string, at: Date): string =>
-  `*Talk, ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}:* ${text.replace(/\s+/g, ' ').trim()}`;
+  `*Talk, ${formatDayMonthYear(at)}:* ${text.replace(/\s+/g, ' ').trim()}`;
 
 export const addGameNote = defineTool({
   name: 'add_game_note',
@@ -299,11 +301,11 @@ export const proposeStatus = defineTool({
         `No library game with id ${input.gameId}. A status is for games in the library, not the Plan.`,
       );
     }
-    // Los mismos que ofrece el botón de estado de la ficha.
-    const allowed: readonly TalkStatusProposal[] = game.endless
-      ? ['playing', 'resting', 'dropped']
-      : ['playing', 'beaten', 'dropped', 'on_hold'];
-    if (!allowed.includes(input.status)) {
+    // La misma regla que el botón de estado de la ficha y la guarda del main
+    // (shared/gameStatus.ts): Resting solo para un endless, y un endless ni
+    // se termina ni se aparca.
+    const allowed: readonly TalkStatusProposal[] = statusOptionsFor(game.endless);
+    if (!isStatusAllowed(input.status, game.endless)) {
       throw new ToolFailure(
         'conflict',
         `${game.title} ${game.endless ? 'has no ending' : 'has an ending'}: its statuses are ${allowed.join(', ')}.`,

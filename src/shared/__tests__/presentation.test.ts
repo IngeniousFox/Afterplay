@@ -13,9 +13,10 @@ describe('shared presentation contracts', () => {
     assert.equal(formatTime(date, '24h'), '18:30');
     assert.equal(formatTime(date, '12h'), '6:30 PM');
     assert.equal(formatByPrecision(date, 'year', '12h'), '2026');
-    assert.equal(formatByPrecision(date, 'month', '24h'), 'September 2026');
-    assert.equal(formatByPrecision(date, 'day', '12h'), 'September 6, 2026');
-    assert.equal(formatByPrecision(date, 'datetime', '24h'), 'Sep 6, 2026 · 18:30');
+    // La fecha de la casa (decisión F): «6 Sep 2026», «Sep 2026».
+    assert.equal(formatByPrecision(date, 'month', '24h'), 'Sep 2026');
+    assert.equal(formatByPrecision(date, 'day', '12h'), '6 Sep 2026');
+    assert.equal(formatByPrecision(date, 'datetime', '24h'), '6 Sep 2026 · 18:30');
     assert.equal(formatSessionEndTime(date, 'day', '24h'), null);
     assert.equal(formatSessionEndTime(null, 'datetime', '24h'), null);
     assert.equal(formatSessionEndTime(date, 'datetime', '12h'), '6:30 PM');

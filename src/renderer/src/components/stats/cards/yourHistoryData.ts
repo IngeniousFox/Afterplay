@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../../../shared/format';
 import { useMemo } from 'react';
 import type {
   InsightPlaythrough,
@@ -78,10 +79,7 @@ export const useYourHistoryData = (): YourHistoryData => {
 
 /** «Mar 2019» de una clave de mes `año * 12 + mes`. */
 export const monthKeyLabel = (key: number): string =>
-  new Date(Math.floor(key / 12), key % 12, 1).toLocaleDateString('en-US', {
-    month: 'short',
-    year: 'numeric',
-  });
+  formatMonthYear(new Date(Math.floor(key / 12), key % 12, 1));
 
 /** «Mar 2019 – Sep 2019», o un solo mes. */
 export const monthRangeLabel = (start: number, end: number): string =>

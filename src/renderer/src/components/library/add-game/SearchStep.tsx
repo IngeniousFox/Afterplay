@@ -13,6 +13,9 @@ type SearchStepProps = {
   query: string;
   onQueryChange: (query: string) => void;
   isLoading: boolean;
+  // Sigue preguntando a los ~2 s y ya va por el reintento (ALT-13): se dice
+  // debajo de los esqueletos en vez de esperar callado.
+  retrying?: boolean;
   results: IgdbSearchResult[] | undefined;
   // Antes no llegaba hasta aquí: con la búsqueda caída, `results` se queda
   // undefined — ni entra en la rama "sin resultados" (que exige length===0),
@@ -86,6 +89,7 @@ export const SearchStep = ({
   query,
   onQueryChange,
   isLoading,
+  retrying = false,
   results,
   isError = false,
   onSelect,
@@ -191,22 +195,35 @@ export const SearchStep = ({
       <div ref={tiltRegion}>
         <Stagger replayKey={results} max={6} step={50} className="mt-2.5 flex flex-col gap-2">
           {isLoading && trimmed ? (
-            Array.from({ length: 4 }, (_, index) => (
-              <div
-                key={index}
-                className="flex animate-pulse motion-reduce:animate-none items-center gap-3.25 rounded-md border border-border p-2.75"
-              >
-                {/* Mismo tamaño que CoverFrame, para que al llegar los
+            [
+              ...(retrying
+                ? [
+                    <p
+                      key="retrying"
+                      role="status"
+                      className="px-1 text-[12.5px] text-muted-foreground"
+                    >
+                      The catalog didn&apos;t answer yet — trying once more…
+                    </p>,
+                  ]
+                : []),
+              ...Array.from({ length: 4 }, (_, index) => (
+                <div
+                  key={index}
+                  className="flex animate-pulse motion-reduce:animate-none items-center gap-3.25 rounded-md border border-border p-2.75"
+                >
+                  {/* Mismo tamaño que CoverFrame, para que al llegar los
                   resultados la fila no cambie de alto ni dé el salto. */}
-                <div className="h-25 w-18 flex-none rounded-sm bg-bone/[0.06]" />
-                <div className="flex-1">
-                  <div className="h-3.5 w-2/3 rounded bg-bone/[0.06]" />
-                  <div className="mt-2 h-3 w-1/3 rounded bg-bone/[0.05]" />
-                  <div className="mt-2.5 h-2.5 w-full rounded bg-bone/[0.04]" />
-                  <div className="mt-1.5 h-2.5 w-4/5 rounded bg-bone/[0.04]" />
+                  <div className="h-25 w-18 flex-none rounded-sm bg-bone/[0.06]" />
+                  <div className="flex-1">
+                    <div className="h-3.5 w-2/3 rounded bg-bone/[0.06]" />
+                    <div className="mt-2 h-3 w-1/3 rounded bg-bone/[0.05]" />
+                    <div className="mt-2.5 h-2.5 w-full rounded bg-bone/[0.04]" />
+                    <div className="mt-1.5 h-2.5 w-4/5 rounded bg-bone/[0.04]" />
+                  </div>
                 </div>
-              </div>
-            ))
+              )),
+            ]
           ) : isError ? (
             // Antes de esto, una búsqueda caída (sin red, token de IGDB
             // caducado, 429) llegaba con `results` en undefined — que no

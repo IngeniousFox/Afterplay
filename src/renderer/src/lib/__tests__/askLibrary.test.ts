@@ -17,6 +17,7 @@ import type {
 } from '../../../../shared/types';
 import {
   applyLibraryQuery,
+  askRejectionKind,
   type AskResults,
   describeQuery,
   looksLikePhrase,
@@ -382,5 +383,21 @@ describe('looksLikePhrase', () => {
     assert.equal(looksLikePhrase('roguelikes', 0), true);
     assert.equal(looksLikePhrase('ab', 0), false);
     assert.equal(looksLikePhrase('   ', 0), false);
+  });
+});
+
+describe('«Ask your library» rechazada: qué se dice (ARM-H14)', () => {
+  const long = 'a'.repeat(301);
+  it('más de 300 caracteres es «demasiado larga», no la red', () => {
+    assert.equal(askRejectionKind(new Error('anything'), long), 'too-long');
+    assert.equal(askRejectionKind(new Error('anything'), 'a'.repeat(300)), 'network');
+  });
+
+  it('la puerta del IPC rechazando no es la red', () => {
+    const gate = new Error(
+      'Error invoking remote method \'askLibrary:interpret\': IpcValidationError: IPC "askLibrary:interpret": invalid arguments (argument 0.text: Too big)',
+    );
+    assert.equal(askRejectionKind(gate, 'short'), 'rejected');
+    assert.equal(askRejectionKind(new Error('net::ERR_INTERNET_DISCONNECTED'), 'short'), 'network');
   });
 });

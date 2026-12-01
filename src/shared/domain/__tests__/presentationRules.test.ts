@@ -388,8 +388,8 @@ describe('salida: la honestidad de la precisión, con Date y con ms', () => {
   it('formatRelease no inventa el día que no se sabe', () => {
     const casos = [
       { iso: '1994-01-01T00:00', precision: 'year' as const, esperado: '1994' },
-      { iso: '2026-03-01T00:00', precision: 'month' as const, esperado: 'March 2026' },
-      { iso: '2026-09-10T00:00', precision: 'day' as const, esperado: 'September 10, 2026' },
+      { iso: '2026-03-01T00:00', precision: 'month' as const, esperado: 'Mar 2026' },
+      { iso: '2026-09-10T00:00', precision: 'day' as const, esperado: '10 Sep 2026' },
     ];
     for (const { iso, precision, esperado } of casos) {
       const juegoSalida = salida(iso, precision);

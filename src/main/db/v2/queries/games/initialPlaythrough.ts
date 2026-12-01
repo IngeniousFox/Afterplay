@@ -1,4 +1,5 @@
 import { leavesEndDate } from '../../../../../shared/playthroughState';
+import { stateTypeRuleError } from '../../../../../shared/gameStatus';
 import type { CreateGameWithDetailsInput } from '../../../../../shared/types';
 import type { StateEventType } from '../../schema';
 import type { QueryContext } from '../common';
@@ -28,10 +29,14 @@ export type InitialPlaythroughInput = Pick<
 
 /**
  * `plan_to_play` ya no es un estado (F-12): lo cubre `plan_entries`. Se
- * comprueba ANTES de escribir nada, para no dejar media alta.
+ * comprueba ANTES de escribir nada, para no dejar media alta. Con `endless`,
+ * también la regla de qué estados puede tomar el juego (shared/gameStatus.ts,
+ * la misma guarda que `addStateEvent`): un alta no nace en Resting si tiene
+ * final, ni en On Hold o Beaten si no lo tiene.
  */
 export function assertInitialStatus(
   status: InitialPlaythroughInput['initialStatus'],
+  endless?: boolean,
 ): StateEventType | null {
   if (status === 'plan_to_play') {
     throw new GameWriteError(
@@ -39,6 +44,9 @@ export function assertInitialStatus(
       'plan_to_play is not a playthrough state: add the game to the Plan instead.',
     );
   }
+  const problem =
+    status !== null && endless !== undefined ? stateTypeRuleError(status, endless) : null;
+  if (problem) throw new GameWriteError('invalid_input', problem);
   return status;
 }
 

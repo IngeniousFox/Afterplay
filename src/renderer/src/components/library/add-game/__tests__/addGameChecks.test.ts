@@ -16,6 +16,7 @@ import type { CreatePlannedGameInput, SelectedGame } from '../../../../../../sha
 import {
   hoursProblem,
   moneyProblem,
+  parseDecimal,
   parseSteamGridDbId,
   steamGridDbIdText,
   steamGridDbIdValue,
@@ -28,7 +29,7 @@ import {
   withStatusChoice,
 } from '../handleSave';
 import type { AddGameFormValues } from '../types';
-import { EMPTY_MANUAL_PLAYTHROUGH } from '../types';
+import { EMPTY_MANUAL_PLAYTHROUGH, parseOptionalNumber } from '../types';
 
 const form = (patch: Partial<AddGameFormValues> = {}): AddGameFormValues => ({
   ...untouchedFormValues(),
@@ -77,7 +78,8 @@ describe('hoursProblem and moneyProblem (ALT-21, ALT-31)', () => {
   });
 
   it('refuses exponents and anything that is not a plain number', () => {
-    for (const raw of ['1e3', '1E3', '+5', '1,5', '0x10', 'Infinity', '--1', '1.2.3']) {
+    // «1,5» ya no está aquí: la coma es separador decimal (decisión K, abajo).
+    for (const raw of ['1e3', '1E3', '+5', '1,5,0', '0x10', 'Infinity', '--1', '1.2.3']) {
       assert.equal(hoursProblem(raw), 'Enter hours as a plain number, like 42 or 12.5.', raw);
       assert.equal(moneyProblem(raw), 'Enter the amount as a plain number, like 19.99.', raw);
     }
@@ -190,5 +192,31 @@ describe('withStatusChoice (an extra playthrough set to Playing)', () => {
     const next = withStatusChoice(beaten, 'dropped');
     assert.equal(next.pastStatus, 'dropped');
     assert.deepEqual(next.finished, beaten.finished);
+  });
+});
+
+describe('números con coma decimal (decisión K)', () => {
+  it('«12,5» son 12.5, igual que «12.5»', () => {
+    assert.equal(parseDecimal('12,5'), 12.5);
+    assert.equal(parseDecimal(' 12.5 '), 12.5);
+    assert.equal(parseDecimal('19,99'), 19.99);
+    assert.equal(parseDecimal(',5'), 0.5);
+    assert.equal(parseDecimal(''), null);
+    assert.equal(parseDecimal('abc'), null);
+  });
+
+  it('las comprobaciones aceptan la coma y siguen rechazando lo demás', () => {
+    assert.equal(hoursProblem('12,5'), null);
+    assert.equal(moneyProblem('19,99'), null);
+    assert.equal(moneyProblem('19,999'), 'Use at most two decimals, like 19.99.');
+    assert.equal(hoursProblem('-3,5'), 'Hours can’t be negative.');
+    // Dos separadores no es una cifra: ni miles ni nada.
+    assert.notEqual(moneyProblem('1.000,50'), null);
+    assert.notEqual(hoursProblem('1,2,3'), null);
+  });
+
+  it('el alta y Edit leen igual (parseOptionalNumber)', () => {
+    assert.equal(parseOptionalNumber('12,5'), 12.5);
+    assert.equal(parseOptionalNumber('  '), null);
   });
 });

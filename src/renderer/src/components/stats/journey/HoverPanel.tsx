@@ -6,7 +6,12 @@ import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEn
 import { trailSessions } from '../../../../../shared/domain/journeyEntries';
 import { useGameSessions } from '../../../hooks/sessions';
 import { useImageSrc } from '../../../hooks/useImageSrc';
-import { formatHours } from '../../../lib/format';
+import {
+  formatDayMonth,
+  formatDayMonthYear,
+  formatHours,
+  formatMonthYear,
+} from '../../../lib/format';
 import { getGameStatusMeta } from '../../../lib/gameStatus';
 import { cn } from '../../../lib/utils';
 
@@ -41,27 +46,19 @@ const JourneyStatTile = ({
 // arriba en el rango completo y repetirlo solo mete ruido.
 const shortDate = (date: Date, precision: EventDatePrecision): string => {
   if (precision === 'year') return String(date.getFullYear());
-  if (precision === 'month') {
-    return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  if (precision === 'month') return formatMonthYear(date);
+  return formatDayMonth(date);
 };
 
-// El titular del panel: "Mar 3, 2024 - Apr 18, 2024". Con año SIEMPRE (aquí
+// El titular del panel: "3 Mar 2024 - 18 Apr 2024". Con año SIEMPRE (aquí
 // sí, es la primera vez que se dice), y colapsado a una sola fecha cuando los
 // dos extremos caen igual — un playthrough de una tarde no debe leerse como
 // "3 de marzo - 3 de marzo".
 const dateRange = (entry: JourneyEntrySummary): string => {
   const formatJourneyDate = (date: Date, precision: EventDatePrecision): string => {
     if (precision === 'year') return String(date.getFullYear());
-    if (precision === 'month') {
-      return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    }
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    if (precision === 'month') return formatMonthYear(date);
+    return formatDayMonthYear(date);
   };
   const first = formatJourneyDate(entry.firstAt, entry.firstPrecision);
   const last = formatJourneyDate(entry.lastAt, entry.lastPrecision);

@@ -49,6 +49,8 @@ import { pressClass } from '../fx/press';
 import { confirmFlash } from '../fx/sparks';
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
+import { createDraftStore, differsFrom } from '../../lib/formDrafts';
+import { ghostButtonClass } from '../shell/controls';
 import { AddGameImagesField } from './add-game/AddGameImagesField';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import type { CoverPickerTarget } from './add-game/CoverPicker';
@@ -115,6 +117,22 @@ const toSelected = (result: IgdbSearchResult | SteamSearchResult): SelectedGame 
         genres: [],
         summary: null,
       };
+
+// Lo que el diálogo se lleva al cerrarse sin guardar (decisión E, ALT-10):
+// lo escrito vuelve al abrirlo otra vez. Uno por puerta: el alta normal, la
+// promoción de cada planeado, la sesión pendiente de cada asignación y el
+// juego que trae elegido el carrusel de la saga.
+type AddGameDraft = {
+  query: string;
+  selected: SelectedGame | null;
+  destination: AddDestination;
+  // El destino solo vuelve si lo elegiste tú: si no, manda el de la pantalla
+  // desde la que se abre (en el Plan, «I want to play it»).
+  destinationChosen: boolean;
+  notesOpen: boolean;
+  values: AddGameFormValues;
+};
+const addGameDrafts = createDraftStore<AddGameDraft>();
 
 type AddGameModalProps = {
   open: boolean;
@@ -205,8 +223,22 @@ const AddGameModalBody = ({
   // promocionar un planeado y crear el juego de una sesión pendiente van a la
   // biblioteca por definición.
   const canChooseDestination = !isPromote && assignSessionId === undefined && !defaultEmulated;
+  const pristineDestination: AddDestination = canChooseDestination ? mode : 'library';
+  // El borrador de ESTA puerta (ver AddGameDraft). Un buscador que llega con
+  // texto (Ctrl K, Talk) es una petición nueva: manda ese texto y el borrador
+  // se queda guardado sin enseñarse, hasta que se cierre este con algo escrito.
+  const draftKey = promoteGame
+    ? `promote:${promoteGame.id}`
+    : assignSessionId !== undefined
+      ? `assign:${assignSessionId}`
+      : preselected
+        ? `pick:${JSON.stringify(preselected.source)}`
+        : 'add';
+  const [draft] = useState<AddGameDraft | null>(() =>
+    initialQuery?.trim() ? null : addGameDrafts.read(draftKey),
+  );
   const [destination, setDestination] = useState<AddDestination>(
-    canChooseDestination ? mode : 'library',
+    draft?.destinationChosen && canChooseDestination ? draft.destination : pristineDestination,
   );
   const isPlan = destination === 'plan';
   // El playthrough por defecto que createPlannedGame dejó creado — de él
@@ -219,8 +251,10 @@ const AddGameModalBody = ({
   const { data: credentials } = useCredentials();
   const igdbReady = Boolean(credentials?.twitchClientId && credentials?.twitchClientSecret);
 
-  const [query, setQuery] = useState(initialQuery ?? '');
-  const [selected, setSelected] = useState<SelectedGame | null>(() =>
+  const [query, setQuery] = useState(draft?.query ?? initialQuery ?? '');
+  // El juego con el que se abre en limpio: el de la promoción o el que trae
+  // la saga. «Start over» vuelve a él, y el borrador solo cuenta si cambió.
+  const [pristineSelected] = useState<SelectedGame | null>(() =>
     // El prellenado al promover necesita el id de IGDB: es lo que identifica
     // al juego en todo lo que viene después. Un planeado sin ficha en IGDB
     // (existe en Steam y ellos aún no lo tienen) entra al modal como si nada
@@ -237,12 +271,16 @@ const AddGameModalBody = ({
         }
       : (preselected ?? null),
   );
+  const [selected, setSelected] = useState<SelectedGame | null>(() =>
+    draft ? draft.selected : pristineSelected,
+  );
   const [pickerTarget, setPickerTarget] = useState<CoverPickerTarget | null>(null);
   // Modo "escanear carpetas" del primer paso — alternativa al buscador, no un
   // paso más: se sale de él eligiendo un juego (que lleva al formulario) o
   // volviendo a la búsqueda.
   const [scanning, setScanning] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(() => Boolean(promoteGame?.notes));
+  const pristineNotesOpen = Boolean(promoteGame?.notes);
+  const [notesOpen, setNotesOpen] = useState(() => draft?.notesOpen ?? pristineNotesOpen);
   // Sentido de la transición entre "pasos" del modal (buscador -> ficha ->
   // picker de imagen y vuelta) — mismo mecanismo que ya usan CompletedGallery/
   // HltbCompareList para sus flechas de página: +1 al avanzar (entra
@@ -267,8 +305,13 @@ const AddGameModalBody = ({
     if (open) saveGuard.reopen();
   }, [open, saveGuard]);
 
-  const methods = useForm<AddGameFormValues>({
-    defaultValues: promoteGame
+  // Los valores con los que el formulario se abre en limpio (sin borrador):
+  // «Start over» vuelve a ellos y lo que se aparte de ellos es «algo
+  // escrito». Se fijan al montar, y el diálogo se monta al abrirse (todas las
+  // pantallas lo montan solo abierto): el «Purchased on» de serie es el hoy
+  // del momento de abrirlo, no el de un render cacheado.
+  const [pristineValues] = useState<AddGameFormValues>(() =>
+    promoteGame
       ? {
           ...DEFAULT_FORM_VALUES,
           platform: promoteIteration?.playedPlatform ?? DEFAULT_FORM_VALUES.platform,
@@ -291,8 +334,27 @@ const AddGameModalBody = ({
           ...untouchedFormValues(),
           ...(defaultEmulated ? { isEmulated: true, platform: 'Emulated' } : {}),
         },
+  );
+  const pristineOf = (): AddGameFormValues => pristineValues;
+  const methods = useForm<AddGameFormValues>({
+    defaultValues: draft?.values ?? pristineValues,
   });
   const { control, setValue, getValues, reset: resetForm } = methods;
+  // Todo el formulario, para saber si hay algo escrito (el botón «Start over»).
+  const watchedValues = useWatch({ control });
+  const hasContentIn = (snapshot: Omit<AddGameDraft, 'destinationChosen'>): boolean =>
+    snapshot.query.trim() !== '' ||
+    differsFrom(snapshot.selected, pristineSelected) ||
+    snapshot.destination !== pristineDestination ||
+    snapshot.notesOpen !== pristineNotesOpen ||
+    differsFrom({ ...pristineOf(), ...snapshot.values }, pristineOf());
+  const hasContent = hasContentIn({
+    query,
+    selected,
+    destination,
+    notesOpen,
+    values: watchedValues as AddGameFormValues,
+  });
   const endless = useWatch({ control, name: 'endless' });
   const isEmulated = useWatch({ control, name: 'isEmulated' });
   const playedBefore = useWatch({ control, name: 'playedBefore' });
@@ -363,7 +425,26 @@ const AddGameModalBody = ({
 
   // Sin claves no se pregunta nada: el aviso de arriba ya dice por qué (y el
   // texto que trae de Ctrl K no tiene que salir a la red para nada).
-  const search = useCatalogSearch(query, { enabled: igdbReady }).result;
+  // Un reintento y se dice (ALT-13), como la paleta: con los tres de serie el
+  // fallo tardaba unos siete segundos de esqueletos en llegar.
+  const catalog = useCatalogSearch(query, { enabled: igdbReady, retry: 1 });
+  const search = catalog.result;
+  // ALT-2: mientras la espera de 300 ms no ha preguntado aún por lo escrito,
+  // también es «buscando»: antes no se pintaba nada en ese hueco.
+  const searchPending =
+    igdbReady && query.trim() !== '' && (search.isLoading || catalog.asked !== query.trim());
+  // Si a los ~2 s sigue preguntando y ya va por el reintento, se dice.
+  // `slowFor` recuerda QUÉ búsqueda pasó de los 2 s: al cambiar lo escrito
+  // vuelve a contar sola, sin tener que ponerla a false a mano.
+  const [slowFor, setSlowFor] = useState<string | null>(null);
+  const fetchingAsked = search.isFetching ? catalog.asked : null;
+  useEffect(() => {
+    if (fetchingAsked === null) return undefined;
+    const timer = setTimeout(() => setSlowFor(fetchingAsked), 2000);
+    return () => clearTimeout(timer);
+  }, [fetchingAsked]);
+  const searchRetrying =
+    fetchingAsked !== null && slowFor === fetchingAsked && search.failureCount > 0;
   // Lo que ya tienes, para que el buscador lo reconozca: IGDB devuelve su
   // catálogo entero sin saber nada de tu biblioteca ni de tu plan, así que un
   // juego que ya tenías salía como un resultado más.
@@ -428,10 +509,51 @@ const AddGameModalBody = ({
     addStateEvent.reset();
   };
 
+  // Cerrar sin guardar (Esc, pulsar fuera, la X, Cancel) se lleva lo escrito
+  // al borrador; sin nada escrito, no deja ninguno.
   const handleClose = (): void => {
     if (isSaving) return;
+    const snapshot: AddGameDraft = {
+      query,
+      selected,
+      destination,
+      destinationChosen: destination !== pristineDestination,
+      notesOpen,
+      values: getValues(),
+    };
+    if (hasContentIn(snapshot)) addGameDrafts.keep(draftKey, snapshot);
+    else addGameDrafts.clear(draftKey);
     resetAll();
     onOpenChange(false);
+  };
+
+  // Irse con el trabajo hecho (guardado, o a la ficha de un juego que ya
+  // tenías): el borrador ya no hace falta.
+  const finish = (): void => {
+    addGameDrafts.clear(draftKey);
+    resetAll();
+  };
+
+  // «Start over»: tira el borrador y deja el diálogo como se abrió en limpio.
+  const startOver = (): void => {
+    if (isSaving) return;
+    addGameDrafts.clear(draftKey);
+    setQuery('');
+    setSelected(pristineSelected);
+    setPickerTarget(null);
+    setScanning(false);
+    setNotesOpen(pristineNotesOpen);
+    setPartialSave(null);
+    setScanPick(null);
+    setFormError(null);
+    setDestination(pristineDestination);
+    resetForm(pristineOf());
+    createGame.reset();
+    createPlanned.reset();
+    promote.reset();
+    assignSession.reset();
+    addIteration.reset();
+    addStateEvent.reset();
   };
 
   // Los atajos se apagan con una sesión pendiente esperando (EMULADORES.md §6): ahí el modal existe para crear el
@@ -482,7 +604,9 @@ const AddGameModalBody = ({
         : 'Already in your library.',
       onPick: reachable
         ? () => {
-            handleClose();
+            if (isSaving) return;
+            finish();
+            onOpenChange(false);
             onOpenExisting(gameId, 'library');
           }
         : undefined,
@@ -505,7 +629,9 @@ const AddGameModalBody = ({
           : 'Already on your Plan.',
         onPick: reachable
           ? () => {
-              handleClose();
+              if (isSaving) return;
+              finish();
+              onOpenChange(false);
               onOpenExisting(gameId, 'plan');
             }
           : undefined,
@@ -581,7 +707,7 @@ const AddGameModalBody = ({
       try {
         const planned = await savePlannedGame(selected, values, createPlanned, { notesOpen });
         confirmAdded();
-        resetAll();
+        finish();
         onOpenChange(false);
         onCreated?.(planned.id, 'plan');
         return true;
@@ -646,7 +772,7 @@ const AddGameModalBody = ({
           createdExtras += 1;
         }
         confirmAdded();
-        resetAll();
+        finish();
         onOpenChange(false);
         onPromoted?.();
         return true;
@@ -679,7 +805,7 @@ const AddGameModalBody = ({
       }
 
       confirmAdded();
-      resetAll();
+      finish();
       onOpenChange(false);
       onCreated?.(gameId, 'library');
       return true;
@@ -745,6 +871,18 @@ const AddGameModalBody = ({
       }
       footer={
         <>
+          {/* Lo escrito sobrevive a cerrar (borrador); esto es lo que lo
+              tira. A la vista siempre que haya algo que tirar. */}
+          {hasContent && (
+            <button
+              type="button"
+              onClick={startOver}
+              disabled={isSaving}
+              className={cn(ghostButtonClass, pressClass, 'mr-auto')}
+            >
+              Start over
+            </button>
+          )}
           <button
             type="button"
             onClick={handleClose}
@@ -852,8 +990,9 @@ const AddGameModalBody = ({
           <SearchStep
             query={query}
             onQueryChange={setQuery}
-            isLoading={search.isLoading}
-            results={search.data}
+            isLoading={searchPending}
+            retrying={searchRetrying}
+            results={catalog.asked === query.trim() ? search.data : undefined}
             isError={search.isError}
             onScanFolders={
               isPlan

@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../../shared/format';
 import { useMemo } from 'react';
 import { monthKey, twelveMonthWindow } from '../../lib/dateMath';
 import { formatMoney } from '../../lib/format';
@@ -50,7 +51,7 @@ export const SpendByMonthChart = ({
     }
     const bars = twelveMonthWindow(year).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
-      title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      title: formatMonthYear(date),
       value: amountByKey.get(monthKey(date)) ?? 0,
     }));
     return { bars, totalAmount: bars.reduce((sum, bar) => sum + bar.value, 0) };

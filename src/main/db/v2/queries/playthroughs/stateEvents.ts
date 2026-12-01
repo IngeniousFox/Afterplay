@@ -1,9 +1,11 @@
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { AddStateEventInput, StateEvent } from '../../../../../shared/dto';
+import { stateTypeRuleError } from '../../../../../shared/gameStatus';
 import { closesOpenSession, latestRealStateEvent } from '../../../../../shared/playthroughState';
 import type { StateEventSummary, UpdateStateEventPatch } from '../../../../../shared/types';
 import {
   STATE_EVENT_TYPES,
+  games,
   playthroughs,
   stateEvents,
   type StateEventDatePrecision,
@@ -20,6 +22,7 @@ import {
 import {
   closeOpenOwnSessions,
   closeOpenOwnSessionsNow,
+  hasOpenOwnSession,
   type TrackedSessionNow,
 } from '../common/sessionsClose';
 import {
@@ -54,6 +57,21 @@ function assertWritableType(type: string): asserts type is StateEventType {
       `state_events.type: '${type}' no es un estado que se pueda guardar en 2.0`,
     );
   }
+}
+
+/**
+ * La regla de qué estados puede tomar un juego (shared/gameStatus.ts), aquí
+ * como guarda: Resting es solo de un endless, y un endless no se termina ni
+ * se aparca. La UI ya ofrece solo lo que vale; esto es para que ninguna
+ * puerta futura (ni una vieja que se olvidó de mirar) pueda escribirlo. Solo
+ * vale para lo que se escribe AHORA: lo que ya hay en la base de datos (un
+ * juego normal que quedó en Resting antes de esta regla) se lee igual y se
+ * puede sacar de ahí con cualquier estado permitido. El hub no pasa por aquí:
+ * el sync copia filas, no llama a addStateEvent.
+ */
+function assertStatusAllowed(type: string, endless: boolean): void {
+  const problem = stateTypeRuleError(type, endless);
+  if (problem) throw new StoreError('invalid_value', problem);
 }
 
 /**
@@ -113,8 +131,11 @@ export function addStateEvent(
     }
     if (target.gameId === null) throw new Error('playthroughs: fila viva sin juego');
     const game = gameFacts(ctx, target.gameId);
+    assertStatusAllowed(input.type, game.endless);
     const facts = { gameId: target.gameId, endless: game.endless };
-    if (input.occurredAt === 'now') return addStateEventNow(ctx, input, facts, options);
+    if (input.occurredAt === 'now' || isTodayWhilePlaying(ctx, input)) {
+      return addStateEventNow(ctx, input, facts, options);
+    }
 
     const occurredAt =
       input.occurredAt ??
@@ -144,6 +165,28 @@ export function addStateEvent(
   const event = readStateEvent(ctx, id);
   if (!event) throw new Error(`state_events: la fila ${id} desapareció al crearla`);
   return event;
+}
+
+/**
+ * Un desenlace con fecha ELEGIDA que es HOY, sobre un playthrough que tiene la
+ * sesión abierta en este PC: es lo mismo que marcarlo ahora (decisión A del
+ * dueño, BIB). Sin esto, el Edit apuntaba el Beaten a las 00:00 de hoy, la
+ * sesión (que empezó después) se quedaba abierta, y el juego salía terminado
+ * y «jugando» a la vez. Se trata como `'now'` (cierra la sesión con la regla
+ * del Stop y fecha el evento después de ella), conservando la precisión de
+ * día que se eligió. Una fecha anterior a hoy sigue siendo un dato del
+ * pasado: no cierra nada posterior a ella.
+ */
+function isTodayWhilePlaying(ctx: QueryContext, input: AddStateEventInput<string>): boolean {
+  const chosen = input.occurredAt;
+  if (!(chosen instanceof Date) || input.datePrecision !== 'day') return false;
+  if (!closesOpenSession(input.type)) return false;
+  const today = ctx.now();
+  const sameDay =
+    chosen.getFullYear() === today.getFullYear() &&
+    chosen.getMonth() === today.getMonth() &&
+    chosen.getDate() === today.getDate();
+  return sameDay && hasOpenOwnSession(ctx, input.iterationId);
 }
 
 export interface AddStateEventOptions {
@@ -325,6 +368,13 @@ export function updateStateEvent(
   if (patch.type !== undefined) assertWritableType(patch.type);
   const updated = ctx.store.transaction(() => {
     if (stateEventState(ctx, eventId) !== 'alive') return false;
+    // Corregir el tipo a uno que el juego no puede tomar es escribirlo: la
+    // misma guarda que addStateEvent. Dejar el tipo como estaba (aunque ya
+    // fuera uno de antes de la regla) no se toca.
+    if (patch.type !== undefined) {
+      const current = eventGameFacts(ctx, eventId);
+      if (current && current.type !== patch.type) assertStatusAllowed(patch.type, current.endless);
+    }
     const changes: PatchValues<'state_events'> = {};
     if (patch.type !== undefined) changes.type = patch.type;
     if (patch.occurredAt !== undefined) changes.occurredAt = patch.occurredAt;
@@ -334,6 +384,22 @@ export function updateStateEvent(
     return true;
   });
   return updated ? readStateEvent(ctx, eventId) : null;
+}
+
+/** El tipo actual de un evento y si su juego es endless (para la guarda de la corrección). */
+function eventGameFacts(
+  ctx: QueryContext,
+  eventId: string,
+): { readonly type: string; readonly endless: boolean } | null {
+  return (
+    ctx.db
+      .select({ type: stateEvents.type, endless: games.endless })
+      .from(stateEvents)
+      .innerJoin(playthroughs, eq(playthroughs.id, stateEvents.playthroughId))
+      .innerJoin(games, eq(games.id, playthroughs.gameId))
+      .where(eq(stateEvents.id, eventId))
+      .get() ?? null
+  );
 }
 
 /**

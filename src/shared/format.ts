@@ -90,38 +90,49 @@ export const formatTime = (date: Date, timeFormat: TimeFormat): string => {
   return `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
 };
 
-// 'en-US' fijo, no el locale del sistema — el resto de la UI está en inglés
-// sin i18n, así que dejar que esto cambie de idioma solo (el navegador de
-// pruebas de Claude Code está en es-ES, y salía "15 de julio de 2026" aquí
-// en medio de una interfaz en inglés) sería inconsistente.
-export const formatDateOnly = (date: Date, precision: DatePrecision | 'unknown'): string => {
-  if (precision === 'unknown') return UNKNOWN_DATE_LABEL;
-  if (precision === 'year') return String(date.getFullYear());
-  if (precision === 'month') {
-    return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }
-  return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' });
-};
+// LA FECHA DE LA CASA (decisión F), una sola forma para toda la app: un día
+// completo es «17 Apr 2024» (día, mes corto, año), un mes es «Apr 2024», y sin
+// año, «17 Apr». Había «April 17, 2024», «Apr 17, 2024», «17 April 2024» y
+// «Sept 2024» según la pantalla. Se escriben a mano (no con el locale del
+// sistema): la UI está en inglés sin i18n, y con el sistema en español salía
+// «15 de julio de 2026» en medio de una interfaz en inglés.
+//
+// Formas distintas a propósito, que NO pasan por aquí: las relativas
+// («yesterday», «3 days ago»), las cabeceras con día de la semana y las
+// marcas de los ejes de las gráficas (solo el mes, «Apr»).
 
-// «Apr», «Sep»: el mes corto de la página de un juego. en-GB escribe «Sept»
-// para septiembre; la app dice «Sep», como los otros once.
+// «Apr», «Sep»: el mes corto. en-GB escribe «Sept» para septiembre; la app
+// dice «Sep», como los otros once.
 export const shortMonthName = (date: Date): string =>
   date.toLocaleDateString('en-GB', { month: 'short' }).replace('Sept', 'Sep');
 
-// «17 Apr 2024»: una fecha completa como la dice la página de un juego (su
-// estado, «on 17 Apr 2024»; el historial).
+/** «17 Apr 2024»: una fecha completa. */
 export const formatDayMonthYear = (date: Date): string =>
   `${date.getDate()} ${shortMonthName(date)} ${date.getFullYear()}`;
 
+/** «Apr 2024»: un mes. */
+export const formatMonthYear = (date: Date): string =>
+  `${shortMonthName(date)} ${date.getFullYear()}`;
+
+/** «17 Apr»: un día cuando el año se sobrentiende (este año, un rango corto). */
+export const formatDayMonth = (date: Date): string => `${date.getDate()} ${shortMonthName(date)}`;
+
+/** Una fecha con la precisión que se sabe de ella: «17 Apr 2024», «Apr 2024», «2024». */
+export const formatDateOnly = (date: Date, precision: DatePrecision | 'unknown'): string => {
+  if (precision === 'unknown') return UNKNOWN_DATE_LABEL;
+  if (precision === 'year') return String(date.getFullYear());
+  if (precision === 'month') return formatMonthYear(date);
+  return formatDayMonthYear(date);
+};
+
 // Lo que enseña el selector de fechas de Add game y Edit game: la fecha que
 // luego dice la página del juego, con la misma forma (ALT-29: el selector decía
-// «April 17, 2024» y la página «17 Apr 2024»). Mes y año, como en la página:
-// «April 2024», «2024».
+// «April 17, 2024» y la página «17 Apr 2024»): «17 Apr 2024», «Apr 2024», «2024».
 export const formatPickedDate = (date: Date, precision: DatePrecision): string =>
-  precision === 'day' ? formatDayMonthYear(date) : formatDateOnly(date, precision);
+  formatDateOnly(date, precision);
 
 // Fechas de eventos/sesiones (Date real, no el isoDate del picker) según su
-// datePrecision — 'en-US' fijo, mismo motivo que formatDateOnly: el resto de
+// datePrecision, con la fecha de la casa («17 Apr 2024 · 17:54»): el resto de
 // la UI está en inglés sin i18n. timeFormat es obligatorio (no opcional con
 // default) a propósito: así el compilador señala cualquier llamada que se me
 // olvide actualizar si este archivo cambia, en vez de dejarla colada en 24h
@@ -132,12 +143,7 @@ export const formatByPrecision = (
   timeFormat: TimeFormat,
 ): string => {
   if (precision !== 'datetime') return formatDateOnly(date, precision);
-  const datePart = date.toLocaleDateString('en-US', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-  return `${datePart} · ${formatTime(date, timeFormat)}`;
+  return `${formatDayMonthYear(date)} · ${formatTime(date, timeFormat)}`;
 };
 
 // Hora de fin de una sesión, para pintarla justo debajo de la de inicio en

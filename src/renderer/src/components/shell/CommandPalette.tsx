@@ -25,7 +25,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import type { AskLibraryErrorKind, LibraryQuery } from '../../../../shared/askLibrary';
+import {
+  askTextTooLong,
+  type AskLibraryErrorKind,
+  type LibraryQuery,
+} from '../../../../shared/askLibrary';
 import type { GameListItem, IgdbSearchResult } from '../../../../shared/types';
 import { useAskLibraryStatus } from '../../hooks/askLibrary';
 import { requestEnterBigPicture } from '../../hooks/useBigPicture';
@@ -35,6 +39,7 @@ import { useGames, usePlannedGames } from '../../hooks/games';
 import { queryKeys } from '../../hooks/queryKeys';
 import {
   applyLibraryQuery,
+  askRejectionKind,
   describeQuery,
   looksLikePhrase,
   needsPlanExtras,
@@ -444,8 +449,14 @@ const PaletteBody = ({
 
   const runAsk = (text: string): void => {
     const seq = ++askSeq.current;
-    setAsk({ phase: 'loading', text });
     setSelection(null);
+    // ARM-H14: lo que pasa del tope ni se envía (la puerta del IPC lo
+    // rechazaría y se leía como un fallo de red); se dice por qué.
+    if (askTextTooLong(text)) {
+      setAsk({ phase: 'error', text, error: 'too-long' });
+      return;
+    }
+    setAsk({ phase: 'loading', text });
     const request = { text, genres: availableGenres([...games, ...planned]) };
     window.api.askLibrary.interpret(request).then(
       (result) => {
@@ -457,9 +468,9 @@ const PaletteBody = ({
         );
         setSelection(null);
       },
-      () => {
+      (error: unknown) => {
         if (askSeq.current !== seq) return;
-        setAsk({ phase: 'error', text, error: 'network' });
+        setAsk({ phase: 'error', text, error: askRejectionKind(error, text) });
       },
     );
   };

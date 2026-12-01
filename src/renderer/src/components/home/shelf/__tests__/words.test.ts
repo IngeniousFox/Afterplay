@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { spineKind, spineWidth } from '../spineSize';
-import { hm, longWord, oddsSentence, span, weeksWord } from '../words';
+import { hm, longWord, oddsSentence, setDownSay, span, weeksWord } from '../words';
 
 describe('estantería: las palabras', () => {
   it('horas en «1h 33m»', () => {
@@ -52,5 +52,12 @@ describe('estantería: las palabras', () => {
     // 16 px de ancho: un renglón de unas 22 letras; un nombre más largo no se corta.
     assert.equal(spineKind('Scritchy Scratchy', 16, 150), 'vertical');
     assert.equal(spineKind('Librarian: Tidy Up the Arcane Library!', 16, 150), 'art');
+  });
+});
+
+describe('estantería: «Set it down» dice qué estado le quedó', () => {
+  it('On Hold para un juego con final, Resting para un endless', () => {
+    assert.match(setDownSay('Lantern Bay', 'on_hold'), /^Lantern Bay is On Hold\./);
+    assert.match(setDownSay('Orbit Orchard', 'resting'), /^Orbit Orchard is Resting\./);
   });
 });

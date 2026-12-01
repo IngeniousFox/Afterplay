@@ -98,3 +98,48 @@ describe('filterByTitle con otros alfabetos y solo signos (ARM-H13)', () => {
     );
   });
 });
+
+describe('filterByTitle: por palabras, en cualquier orden (decisión G, ALT-12)', () => {
+  const list = items([
+    'Hollow Knight',
+    'Knightfall',
+    'The Witcher 3: Wild Hunt',
+    'Ведьмак 3',
+    '夜明けの旅',
+  ]);
+
+  it('todas las palabras tienen que estar, en el orden que sea', () => {
+    assert.deepEqual(
+      filterByTitle(list, 'knight hollow').map((i) => i.title),
+      ['Hollow Knight'],
+    );
+    assert.deepEqual(
+      filterByTitle(list, 'wild witcher').map((i) => i.title),
+      ['The Witcher 3: Wild Hunt'],
+    );
+    // Una palabra que no está deja fuera el título.
+    assert.deepEqual(filterByTitle(list, 'hollow witcher'), []);
+  });
+
+  it('trozos de palabra, sin mayúsculas ni acentos, en cualquier alfabeto', () => {
+    assert.deepEqual(
+      filterByTitle(list, 'KNI holl').map((i) => i.title),
+      ['Hollow Knight'],
+    );
+    assert.deepEqual(
+      filterByTitle(list, '3 ведьмак').map((i) => i.title),
+      ['Ведьмак 3'],
+    );
+    assert.deepEqual(
+      filterByTitle(list, '夜明け').map((i) => i.title),
+      ['夜明けの旅'],
+    );
+  });
+
+  it('conserva el orden de la lista', () => {
+    assert.deepEqual(
+      filterByTitle(list, 'knight').map((i) => i.title),
+      ['Hollow Knight', 'Knightfall'],
+    );
+  });
+});

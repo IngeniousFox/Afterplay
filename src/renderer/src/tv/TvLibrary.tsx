@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { filterByTitle, normalizeForSearch } from '../lib/search';
 import type { GameListItem } from '../../../shared/types';
 import { useGames } from '../hooks/games';
 import { useImageSrc } from '../hooks/useImageSrc';
@@ -32,10 +33,9 @@ const FILTERS: { key: FilterKey; label: string; match: (game: GameListItem) => b
   { key: 'endless', label: 'Endless', match: (game) => game.endless },
 ];
 
-// Sin acentos y sin mayúsculas: "pokemon" tiene que encontrar a "Pokémon".
-// (El filterByTitle de lib/search.ts no normaliza diacríticos; aquí, con un
-// OSK sin tildes a propósito, la normalización no es opcional.)
-const normalize = (text: string): string => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// La búsqueda es la de toda la app (lib/search.ts): sin acentos ni
+// mayúsculas — "pokemon" encuentra a "Pokémon", que con un OSK sin tildes a
+// propósito no es opcional — y por palabras en cualquier orden.
 
 // QUEDARSE UNA TECLA CUESTA DOS COSAS, y las dos van juntas siempre:
 //
@@ -186,10 +186,10 @@ export const TvLibrary = (): React.JSX.Element => {
   const filter = FILTERS[filterIndex];
   // La aguja vive fuera del memo: además de filtrar, es la KEY que gobierna
   // el fundido de la parrilla al refiltrar (ver abajo).
-  const needle = normalize(query.trim());
+  const needle = normalizeForSearch(query.trim());
   const visible = useMemo(() => {
     const byFilter = games.filter(filter.match);
-    return needle ? byFilter.filter((game) => normalize(game.title).includes(needle)) : byFilter;
+    return needle ? filterByTitle(byFilter, needle) : byFilter;
   }, [games, filter, needle]);
 
   // El recuento de cada píldora (solo presentación).

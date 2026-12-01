@@ -1,3 +1,4 @@
+import { formatDayMonth, formatDayMonthYear } from '../../../shared/format';
 import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
@@ -669,11 +670,7 @@ export const Sessions = (): React.JSX.Element => {
               )}
               {day && (
                 <DayChip
-                  label={day.toLocaleDateString('en-US', {
-                    weekday: 'short',
-                    month: 'short',
-                    day: 'numeric',
-                  })}
+                  label={`${day.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDayMonth(day)}`}
                   onClear={() => update({ day: null })}
                 />
               )}
@@ -852,10 +849,7 @@ export const Sessions = (): React.JSX.Element => {
           pendingDelete
             ? {
                 id: pendingDelete.id,
-                label: `${pendingDelete.gameTitle} — ${pendingDelete.startedAt.toLocaleDateString(
-                  'en-US',
-                  { month: 'short', day: 'numeric', year: 'numeric' },
-                )} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
+                label: `${pendingDelete.gameTitle} — ${formatDayMonthYear(pendingDelete.startedAt)} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
               }
             : null
         }

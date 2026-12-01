@@ -6,7 +6,8 @@ import { formatSessionDuration } from '../../../shared/sessionDuration';
 import type { SessionClosedEvent } from '../../../shared/types';
 import { useGameAchievements } from '../hooks/achievements';
 import { useSetSessionNote } from '../hooks/sessions';
-import { useAddStateEvent } from '../hooks/stateEvents';
+import { useAddStateEvent, useDeleteStateEvent } from '../hooks/stateEvents';
+import type { StateEventId } from '../../../shared/entityIds';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { percentLabel } from '../lib/achievements';
 import { formatHours } from '../lib/format';
@@ -49,6 +50,11 @@ import { Tip, TipBody } from './ui/tip';
 // cuenta hasta su valor como un marcador, el récord se enciende con bloom,
 // destello y chispas, los trofeos que llegan entran uno a uno con un brillo,
 // y la cuenta atrás es un haz que se va consumiendo con la punta al rojo.
+
+// Cuánto se ofrece Deshacer tras marcar un desenlace desde el aviso: unos
+// segundos, como el Undo de la estantería de Home. Es el gesto rápido de un
+// clic; equivocarse de botón no debería costar ir a la ficha a corregirlo.
+export const STATUS_UNDO_MS = 8000;
 
 // El récord se celebra cuando el aviso ya está encendido (el power-on dura
 // 760 ms): las chispas salen de una banda que se ve, no de un tubo a medias.
@@ -101,8 +107,18 @@ export const SessionClosedToast = ({
   // vista como acuse de recibo — el toast sigue su cuenta atrás normal, que
   // marcar el desenlace no te roba el hueco de escribir la nota.
   const [marked, setMarked] = useState<PastStatusKey | null>(null);
+  // El evento que escribió el desenlace, mientras se puede deshacer (null:
+  // ya no). Deshacer lo borra y nada más: el estado anterior vuelve solo
+  // (se deriva del log) y la sesión, que ya estaba cerrada, sigue cerrada.
+  const [undoable, setUndoable] = useState<StateEventId | null>(null);
   const setSessionNote = useSetSessionNote();
   const addStateEvent = useAddStateEvent();
+  const deleteStateEvent = useDeleteStateEvent();
+  useEffect(() => {
+    if (undoable === null) return undefined;
+    const timer = setTimeout(() => setUndoable(null), STATUS_UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undoable]);
   const heroSrc = useImageSrc(event.heroUrl, 'heroes');
   const recordRef = useRef<HTMLDivElement | null>(null);
   // Si además de ser la más larga con este juego lo es de siempre o del año,
@@ -165,11 +181,12 @@ export const SessionClosedToast = ({
 
   const markState = async (key: PastStatusKey): Promise<void> => {
     if (marked !== null || addStateEvent.isPending) return;
+    let created: { id: StateEventId };
     try {
       // La puerta de siempre (§6): addStateEvent garantiza el invariante de
       // un-activo-por-juego, y su cierre de sesión abierta aquí no encuentra
       // ninguna — la sesión acaba de cerrarse.
-      await addStateEvent.mutateAsync({
+      created = await addStateEvent.mutateAsync({
         iterationId: event.iterationId,
         type: STATUS_TO_STATE_TYPE[key],
         occurredAt: 'now',
@@ -185,8 +202,21 @@ export const SessionClosedToast = ({
       return;
     }
     setMarked(key);
+    setUndoable(created.id);
     // Terminarte un juego es EL momento del ciclo — el confeti está para esto.
     if (key === 'beaten') celebrate('beaten');
+  };
+
+  const undoState = async (): Promise<void> => {
+    if (undoable === null || deleteStateEvent.isPending) return;
+    try {
+      await deleteStateEvent.mutateAsync(undoable);
+    } catch {
+      toast.error('Could not undo the status.');
+      return;
+    }
+    setUndoable(null);
+    setMarked(null);
   };
 
   return (
@@ -451,7 +481,17 @@ export const SessionClosedToast = ({
             }}
           >
             <Check aria-hidden size={14} className="flex-none" />
-            Marked as {STATUS_META[marked].label}
+            <span className="min-w-0 flex-1">Marked as {STATUS_META[marked].label}</span>
+            {undoable !== null && (
+              <button
+                type="button"
+                onClick={() => void undoState()}
+                disabled={deleteStateEvent.isPending}
+                className={cn(secondaryButtonClass, buttonSize.sm, 'flex-none')}
+              >
+                Undo
+              </button>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">

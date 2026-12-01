@@ -230,7 +230,7 @@ describe('add_game_note', () => {
     assert.ok(result.ok, result.text);
     const notes = getGameById(fx.ctx, game)?.notes ?? '';
     assert.ok(notes.startsWith('My own words.\n\n'));
-    assert.match(notes, /\*Talk, 15 June 2026:\* Left it at the second lighthouse\.$/);
+    assert.match(notes, /\*Talk, 15 Jun 2026:\* Left it at the second lighthouse\.$/);
     const action = actionOf(result.output);
     assert.equal(action.kind, 'note');
     assert.equal(action.detail, 'Left it at the second lighthouse.');
@@ -271,6 +271,7 @@ describe('propose_status', () => {
     assert.equal((await run('propose_status', { gameId: game, status: 'resting' })).ok, false);
     const endless = seedGame(fx.ctx, { title: 'Invented Garden', endless: true });
     assert.equal((await run('propose_status', { gameId: endless, status: 'beaten' })).ok, false);
+    assert.equal((await run('propose_status', { gameId: endless, status: 'on_hold' })).ok, false);
     assert.ok((await run('propose_status', { gameId: endless, status: 'resting' })).ok);
     const planned = seedGame(fx.ctx, { title: 'Invented Harbor', planned: true });
     assert.equal((await run('propose_status', { gameId: planned, status: 'playing' })).ok, false);

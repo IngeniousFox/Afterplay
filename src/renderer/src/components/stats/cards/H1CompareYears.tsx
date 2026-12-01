@@ -1,3 +1,4 @@
+import { formatDayMonthYear } from '../../../../../shared/format';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
@@ -377,12 +378,13 @@ const CELL = 10;
 const GAP = 2;
 const LEVELS = ['fill-phosphor/25', 'fill-phosphor/45', 'fill-phosphor/70', 'fill-phosphor'];
 
-const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-});
+// «Mon 17 Apr 2024»: el día de la semana y la fecha de la casa (shared/format.ts).
+const DAY_LABEL = {
+  format: (date: Date | number): string => {
+    const day = new Date(date);
+    return `${day.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDayMonthYear(day)}`;
+  },
+};
 
 const MiniHeatmap = ({
   year,

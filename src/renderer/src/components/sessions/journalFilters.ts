@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, startOfDay } from '../../../../shared/dateMath';
+import { formatDayMonth, formatMonthYear } from '../../../../shared/format';
 import { parseEntityId, type GameId } from '../../../../shared/entityIds';
 import type { SessionsFilter } from '../../../../shared/types';
 
@@ -56,18 +57,16 @@ export const periodRange = (
   }
 };
 
-/** "This week · Nov 16 – Nov 22", "November 2026", "2026" o "All time". */
+/** "16 Nov – 22 Nov", "Nov 2026", "2026" o "Every session you have logged". */
 export const periodLabel = (period: JournalPeriod, now: Date): string => {
   switch (period) {
     case 'week': {
       const from = startOfWeek(now);
       const to = addDays(from, 6);
-      const short = (date: Date): string =>
-        date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      return `${short(from)} – ${short(to)}`;
+      return `${formatDayMonth(from)} – ${formatDayMonth(to)}`;
     }
     case 'month':
-      return now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      return formatMonthYear(now);
     case 'year':
       return String(now.getFullYear());
     case 'all':

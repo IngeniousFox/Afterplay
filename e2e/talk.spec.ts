@@ -1359,7 +1359,7 @@ test.describe('la arena: lo que trae la charla', () => {
     await expect(sheet.getByRole('heading', { name: OUTSIDE_TITLE })).toBeVisible();
     await expect(sheet).toContainText('18h 30m main story · 26h with extras · 41h for everything');
     await expect(sheet).toContainText('Critics 82/100 · Players 77/100');
-    await expect(sheet).toContainText('14 March 2025');
+    await expect(sheet).toContainText('14 Mar 2025');
     await expect(sheet).toContainText('A lighthouse keeper maps a coast');
     // «Add to Plan» abre el alta del Plan con el juego YA elegido (sin buscar).
     await sheet.getByRole('button', { name: 'Add to Plan' }).click();

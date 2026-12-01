@@ -365,6 +365,20 @@ describe('createGameWithDetails: primer playthrough y papeleo', () => {
     assert.equal(count(fx.local, 'games'), 0);
   });
 
+  it('un alta no nace en un estado que el juego no puede tomar (shared/gameStatus.ts)', () => {
+    for (const bad of [
+      { endless: false, initialStatus: 'resting' as const },
+      { endless: true, initialStatus: 'on_hold' as const },
+      { endless: true, initialStatus: 'completed' as const },
+    ]) {
+      assert.throws(
+        () => createGameWithDetails(fx.ctx, createInput(bad), enrichment(), EUR),
+        (error) => isGameWriteError(error, 'invalid_input'),
+      );
+    }
+    assert.equal(count(fx.local, 'games'), 0);
+  });
+
   it('endless, emulado, notas y la instalación de este PC', () => {
     const row = createGameWithDetails(
       fx.ctx,

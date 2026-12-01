@@ -98,8 +98,8 @@ describe('one way to write a full date (ALT-29)', () => {
     assert.equal(dayMonthShort(april17.getTime(), new Date(2026, 11, 1).getTime()), '17 Apr 2024');
   });
 
-  it('month and year read the same as before', () => {
-    assert.equal(formatPickedDate(april17, 'month'), 'April 2024');
+  it('a month is the short month and the year, like everywhere else (decision F)', () => {
+    assert.equal(formatPickedDate(april17, 'month'), 'Apr 2024');
     assert.equal(formatPickedDate(april17, 'year'), '2024');
   });
 

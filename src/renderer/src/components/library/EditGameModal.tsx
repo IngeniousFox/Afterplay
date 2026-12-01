@@ -10,7 +10,7 @@ import {
   SquarePen,
   ToggleLeft,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import type { GameDetail } from '../../../../shared/types';
 import { useResetEndlessState, useUpdateGame } from '../../hooks/games';
@@ -31,6 +31,8 @@ import {
 } from '../../lib/styles';
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
+import { createDraftStore, differsFrom } from '../../lib/formDrafts';
+import { ghostButtonClass } from '../shell/controls';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
 import { ModalShell } from '../ui/modal-shell';
@@ -53,6 +55,25 @@ import {
 import { IterationSection } from './edit-game/IterationSection';
 import { iterationFormValues, statusAfterEndlessToggle } from './edit-game/types';
 import type { EditGameFormValues } from './edit-game/types';
+
+// Lo escrito en «Edit game» sobrevive a cerrarlo sin guardar (decisión E,
+// BIB-H4): un borrador por juego, en memoria durante la sesión de la app.
+const editGameDrafts = createDraftStore<EditGameFormValues>();
+
+// Un borrador que apunta a un playthrough que ya no existe (se borró desde la
+// ficha entretanto) no se puede devolver tal cual: se descarta.
+const usableDraft = (game: GameDetail): EditGameFormValues | null => {
+  const draft = editGameDrafts.read(game.id);
+  if (!draft) return null;
+  const iterationGone =
+    draft.selectedIterationId !== null &&
+    !game.iterations.some((iteration) => iteration.id === draft.selectedIterationId);
+  if (iterationGone) {
+    editGameDrafts.clear(game.id);
+    return null;
+  }
+  return draft;
+};
 
 type EditGameModalProps = {
   game: GameDetail;
@@ -143,10 +164,38 @@ export const EditGameModal = ({
   // dropdown de estado, plataforma/formato/origen, las fechas…), así que
   // react-hook-form los ve limpios y volvería a machacar justo lo elegido a
   // mano — el mismo bug con otra cara. Pediría marcar esos setValue primero.
+  //
+  // Al abrir, si quedó un borrador de este juego (se cerró sin guardar), es
+  // ese el que vuelve.
+  // El editor de notas lee su texto al montarse (NotesEditor): con un
+  // borrador, o tras «Start over», se remonta con el texto que toca. Se ajusta
+  // durante el render al abrir (react.dev, como el resto de la app), no en el
+  // efecto: un setState en el cuerpo de un efecto repinta en cascada.
+  const [notesStart, setNotesStart] = useState(() => ({
+    text: (open ? usableDraft(game)?.notes : undefined) ?? game.notes ?? '',
+    mount: 0,
+    openFor: open ? game.id : null,
+  }));
+  const openFor = open ? game.id : null;
+  if (notesStart.openFor !== openFor) {
+    setNotesStart({
+      text: (openFor ? usableDraft(game)?.notes : undefined) ?? game.notes ?? '',
+      mount: notesStart.mount + 1,
+      openFor,
+    });
+  }
   useEffect(() => {
-    if (open) reset(buildDefaults(game));
+    if (open) reset(usableDraft(game) ?? buildDefaults(game));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, game.id]);
+  // Si lo que hay difiere de lo guardado: entonces hay algo que «Start over»
+  // puede tirar y que cerrar guarda como borrador.
+  const watchedValues = useWatch({ control });
+  const differsFromSaved = (values: Partial<EditGameFormValues>): boolean => {
+    const saved = buildDefaults(game);
+    return differsFrom({ ...saved, ...values }, saved);
+  };
+  const hasChanges = differsFromSaved(watchedValues as Partial<EditGameFormValues>);
 
   const updateGame = useUpdateGame();
   const addIteration = useCreateIteration();
@@ -178,9 +227,22 @@ export const EditGameModal = ({
     deleteStateEvent.error ??
     null;
 
+  // Cerrar sin guardar (Esc, pulsar fuera, la X, Cancel) se lleva lo escrito
+  // al borrador del juego; sin cambios, no deja ninguno.
   const handleClose = (): void => {
     if (isSaving) return;
+    const values = getValues();
+    if (differsFromSaved(values)) editGameDrafts.keep(game.id, values);
+    else editGameDrafts.clear(game.id);
     onOpenChange(false);
+  };
+
+  // «Start over»: tira el borrador y vuelve a lo que hay guardado.
+  const startOver = (): void => {
+    if (isSaving) return;
+    editGameDrafts.clear(game.id);
+    reset(buildDefaults(game));
+    setNotesStart((current) => ({ ...current, text: game.notes ?? '', mount: current.mount + 1 }));
   };
 
   const handleSave = async (): Promise<void> => {
@@ -235,6 +297,7 @@ export const EditGameModal = ({
         }
       }
 
+      editGameDrafts.clear(game.id);
       onOpenChange(false);
     } catch (error) {
       // Los que sí entraron salen del formulario: el modal se queda abierto
@@ -258,6 +321,18 @@ export const EditGameModal = ({
       // se hunden al pulsar y rebotan al soltar.
       footer={
         <>
+          {/* Los cambios sin guardar sobreviven a cerrar (borrador); esto es
+              lo que los tira. A la vista siempre que haya algo que tirar. */}
+          {hasChanges && (
+            <button
+              type="button"
+              onClick={startOver}
+              disabled={isSaving}
+              className={cn(ghostButtonClass, pressClass, 'mr-auto')}
+            >
+              Start over
+            </button>
+          )}
           <button
             type="button"
             onClick={handleClose}
@@ -446,13 +521,14 @@ export const EditGameModal = ({
                 control={control}
                 name="notes"
                 render={({ field }) => (
-                  // key + value desde game.notes (no field.value): el modal
+                  // key + value desde notesStart (no field.value): el modal
                   // reusa el formulario entre juegos y resetea en un efecto, así
-                  // que remontar por juego con la nota real evita quedarse con
-                  // la del juego anterior. onChange sigue escribiendo al form.
+                  // que remontar con la nota que toca (la guardada, o la del
+                  // borrador) evita quedarse con la del juego anterior.
+                  // onChange sigue escribiendo al form.
                   <NotesEditor
-                    key={game.id}
-                    value={game.notes ?? ''}
+                    key={`${game.id}:${notesStart.mount}`}
+                    value={notesStart.text}
                     onChange={field.onChange}
                     minHeightClass="min-h-36"
                   />

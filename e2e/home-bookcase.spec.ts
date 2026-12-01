@@ -140,7 +140,7 @@ test.describe('Home › the bookcase', () => {
       const box = window.getByRole('dialog');
       await expect(box).toContainText(`On the bookcase, ${Y - 1}`);
       await expect(box.getByRole('heading', { name: 'Twice Told' })).toBeVisible();
-      await expect(box).toContainText(`Finished on 4 September ${Y - 1}`);
+      await expect(box).toContainText(`Finished on 4 Sep ${Y - 1}`);
       await expect(box).toContainText('It took you 12h');
       await expect(box).toContainText('This is the second time you finished it.');
       await expect(box).toContainText('12 of 12');

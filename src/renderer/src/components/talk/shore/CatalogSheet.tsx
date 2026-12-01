@@ -1,3 +1,4 @@
+import { formatDayMonthYear, formatMonthYear } from '../../../../../shared/format';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { formatHours } from '../../../../../shared/format';
@@ -22,15 +23,10 @@ const releaseText = (card: TalkCatalogCard): string | null => {
   if (!card.release) return card.year === null ? null : String(card.year);
   const date = new Date(card.release.date);
   if (card.release.precision === 'year') return String(date.getUTCFullYear());
-  if (card.release.precision === 'month') {
-    return date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  }
-  return date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  // La fecha de la casa (shared/format.ts), leída en UTC como la guarda IGDB.
+  const day = new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  if (card.release.precision === 'month') return formatMonthYear(day);
+  return formatDayMonthYear(day);
 };
 
 const Fact = ({ label, value }: { label: string; value: string }): React.JSX.Element => (

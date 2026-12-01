@@ -1,3 +1,4 @@
+import { formatDayMonthYear } from '../../../../shared/format';
 import {
   CalendarDays,
   ChevronRight,
@@ -78,8 +79,7 @@ const ICONS: Record<PlayerDnaIcon, LucideIcon> = {
   history: History,
 };
 
-const shortDate = (date: Date): string =>
-  date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const shortDate = (date: Date): string => formatDayMonthYear(date);
 
 export const FactFigure = ({
   fact,

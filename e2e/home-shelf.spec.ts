@@ -582,7 +582,7 @@ test.describe('Home › the shelf', () => {
       await twice.hover();
       const tip = window.locator('[data-slot="tooltip-content"]');
       await expect(tip).toContainText('Twice Told');
-      await expect(tip).toContainText(`12h, finished 6 September ${Y - 1}`);
+      await expect(tip).toContainText(`12h, finished 6 Sep ${Y - 1}`);
       await twice.click();
       const box = window.getByRole('dialog');
       await expect(box.getByRole('heading', { name: 'Twice Told' })).toBeVisible();
@@ -1109,13 +1109,14 @@ test.describe('Home › the shelf', () => {
       await expect(box.getByRole('heading', { name: 'Lantern Bay' })).toBeVisible();
       await box.getByRole('button', { name: 'Set it down' }).click();
       await expect(box).toHaveCount(0);
+      // Un juego con final se queda On Hold (Resting es solo de un endless).
       await expect(statusLine(window)).toContainText(
-        'Lantern Bay is set down. It leaves the shelf and stays in your library.',
+        'Lantern Bay is On Hold. It leaves the shelf and stays in your library.',
       );
       await expect(window.locator('[data-place="hands"][aria-label^="Lantern Bay,"]')).toHaveCount(
         0,
       );
-      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('resting');
+      await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('on_hold');
       await undo(window);
       await expect.poll(() => stateOf(window, 'Lantern Bay')).toBe('started');
       await expect(hero(window)).toContainText('Lantern Bay');
@@ -1145,6 +1146,58 @@ test.describe('Home › the shelf', () => {
       await expect(statusLine(window)).toContainText(
         'Beta Pinned is back on the pile, in its place.',
       );
+    });
+  });
+
+  test('Resting is only for endless games, On Hold only for games with an ending', async () => {
+    await withApp(async ({ window }) => {
+      // La guarda del main: ninguna puerta (tampoco una futura) escribe un
+      // estado que el juego no puede tomar, y el error dice por qué.
+      const tryAdd = (title: string, type: 'resting' | 'on_hold'): Promise<string> =>
+        window.evaluate(
+          async ({ name, kind }) => {
+            const games = await globalThis.api.games.getAll();
+            const game = games.find((candidate) => candidate.title === name);
+            if (!game) return 'missing';
+            const detail = await globalThis.api.games.getById(game.id);
+            const iterationId = detail?.iterations[0]?.id;
+            if (!iterationId) return 'no playthrough';
+            try {
+              await globalThis.api.stateEvents.add({
+                iterationId,
+                type: kind,
+                occurredAt: 'now',
+                datePrecision: 'datetime',
+                note: null,
+              });
+              return 'written';
+            } catch (error) {
+              return (error as Error).message;
+            }
+          },
+          { name: title, kind: type },
+        );
+      expect(await tryAdd('Lantern Bay', 'resting')).toContain(
+        'Only a game without an ending can be Resting',
+      );
+      expect(await tryAdd('Orbit Orchard', 'on_hold')).toContain(
+        "A game without an ending can't be On Hold",
+      );
+      expect(await stateOf(window, 'Lantern Bay')).toBe('started');
+      expect(await stateOf(window, 'Orbit Orchard')).toBe('resting');
+
+      // Un juego con final que YA estaba en Resting (de antes de la regla) se
+      // sigue leyendo y se puede sacar de ahí.
+      expect(await stateOf(window, 'Tide Rest')).toBe('resting');
+      expect(await tryAdd('Tide Rest', 'on_hold')).toBe('written');
+      await expect.poll(() => stateOf(window, 'Tide Rest')).toBe('on_hold');
+      // Y su ficha se abre sin romperse.
+      await window.evaluate(async () => {
+        const games = await globalThis.api.games.getAll();
+        const id = games.find((game) => game.title === 'Tide Rest')?.id;
+        if (id) globalThis.location.hash = `#/games/${id}`;
+      });
+      await expect(window.getByRole('heading', { level: 1, name: 'Tide Rest' })).toBeVisible();
     });
   });
 

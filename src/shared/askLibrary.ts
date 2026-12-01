@@ -47,6 +47,9 @@ export const ASK_LIBRARY_SORTS = [
 export type AskLibrarySort = (typeof ASK_LIBRARY_SORTS)[number];
 
 export const ASK_LIBRARY_MAX_TEXT = 300;
+
+/** Si lo escrito pasa del tope de una pregunta: entonces ni se envía (ARM-H14). */
+export const askTextTooLong = (text: string): boolean => text.trim().length > ASK_LIBRARY_MAX_TEXT;
 export const ASK_LIBRARY_MAX_LIMIT = 50;
 
 // Horas: no negativas y con un techo generoso; un 1e9 solo puede ser basura.
@@ -326,7 +329,10 @@ export type AskLibraryErrorKind =
   | 'timeout' // más de 8 s
   | 'rate-limit' // 429 / saturada
   | 'refused' // el modelo se negó
-  | 'invalid'; // la respuesta no cumple el esquema
+  | 'invalid' // la respuesta no cumple el esquema
+  // Los dos de abajo los pone el renderer, nunca el main (ARM-H14):
+  | 'too-long' // más de ASK_LIBRARY_MAX_TEXT caracteres: ni se envía
+  | 'rejected'; // la puerta del IPC rechazó la petición (no es la red)
 
 export type AskLibraryResult =
   { ok: true; query: LibraryQuery; cached: boolean } | { ok: false; error: AskLibraryErrorKind };

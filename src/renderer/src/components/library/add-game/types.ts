@@ -1,12 +1,9 @@
+import { parseDecimal } from './fieldChecks';
 import type { PastStatusKey } from '../../../lib/gameStatus';
 import type { PrecisionDateValue } from './DateWithPrecisionPicker';
 
-export const parseOptionalNumber = (raw: string): number | null => {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  return Number.isNaN(value) ? null : value;
-};
+// El parser de número de la casa (fieldChecks.ts): punto o coma decimal.
+export const parseOptionalNumber = (raw: string): number | null => parseDecimal(raw);
 
 // Agrupadas por familia (PC/launchers → PlayStation → Xbox → Nintendo →
 // Emulated) — el dropdown es filtrable escribiendo, así que la lista puede

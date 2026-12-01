@@ -1,3 +1,4 @@
+import { formatDayMonthYear } from '../../../../shared/format';
 import {
   ChevronDown,
   ChevronUp,
@@ -276,12 +277,7 @@ export const PlanRow = ({
               label={
                 <TipBody
                   title="On your Plan since"
-                  detail={game.addedAt.toLocaleDateString('en-US', {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
+                  detail={`${game.addedAt.toLocaleDateString('en-GB', { weekday: 'long' })}, ${formatDayMonthYear(game.addedAt)}`}
                 />
               }
             >

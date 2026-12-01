@@ -154,7 +154,7 @@ describe('candidatos a titular', () => {
       seconds: hours * 3600,
     });
     const peak = peakMonthHeadline([day(6, 2), day(7, 3), day(8, 40), day(9, 4)], 2026)!;
-    assert.equal(peak.text.emphasis, 'September 2026');
+    assert.equal(peak.text.emphasis, 'Sep 2026');
     assert.ok(peak.rarity > 0);
 
     const leader = leaderShareHeadline({ title: 'Hades', share: 0.62 }, [0.3, 0.4], 2026)!;

@@ -56,8 +56,8 @@ const juegoConDosPlaythroughs = (endless = false): Hermanos => {
   return { gameId, primero, segundo };
 };
 
-const juegoConUno = (title: string): { gameId: string; pt: string } => {
-  const gameId = seedGame(fx.ctx, { title });
+const juegoConUno = (title: string, endless = false): { gameId: string; pt: string } => {
+  const gameId = seedGame(fx.ctx, { title, endless });
   return { gameId, pt: seedPlaythrough(fx.ctx, { gameId }) };
 };
 
@@ -399,7 +399,9 @@ describe('addStateEvent — el hito terminal y la sesión que sigue viva', () =>
     ] as const;
 
     for (const caso of casos) {
-      const { pt } = juegoConUno('Stardew Valley');
+      // Resting es solo de un endless (shared/gameStatus.ts), y On Hold y
+      // Beaten solo de un juego con final.
+      const { pt } = juegoConUno('Stardew Valley', caso.type === 'resting');
       const sessionId = abierta(pt, '2026-08-13T10:00:00Z');
 
       add({
@@ -610,7 +612,7 @@ describe('addStateEvent — la fecha y su precisión', () => {
   });
 
   it('el instante se guarda al milisegundo aunque la duración se redondee al segundo', () => {
-    const { pt } = juegoConUno('Vampire Survivors');
+    const { pt } = juegoConUno('Vampire Survivors', true);
     const sessionId = abierta(pt, '2026-08-13T10:00:00.000Z');
 
     add({
@@ -990,5 +992,107 @@ describe('addStateEvent — un estado marcado ahora nunca deja la sesión colgad
     const detalle = derivedDetail(fx.ctx, gameId);
     assert.equal(detalle.currentState, 'completed');
     assert.equal(detalle.isLive, true);
+  });
+});
+
+describe('addStateEvent — qué estados puede tomar el juego (shared/gameStatus.ts)', () => {
+  it('rechaza Resting en un juego con final, sin escribir nada', () => {
+    const { pt } = juegoConUno('Celeste');
+    const sessionId = abierta(pt, '2026-08-13T10:00:00Z');
+    assert.throws(
+      () => add({ iterationId: pt, type: 'resting', occurredAt: 'now', datePrecision: 'datetime' }),
+      (error: unknown) =>
+        isStoreError(error, 'invalid_value') &&
+        /Only a game without an ending can be Resting/.test((error as Error).message),
+    );
+    assert.equal(eventosDe(pt).length, 0);
+    assert.equal(sesion(sessionId).endedAt, null, 'la sesión abierta sigue abierta');
+  });
+
+  it('rechaza On Hold y Beaten en un endless', () => {
+    for (const type of ['on_hold', 'completed'] as const) {
+      const { pt } = juegoConUno('Vampire Survivors', true);
+      assert.throws(
+        () => add({ iterationId: pt, type, occurredAt: new Date(T0), datePrecision: 'day' }),
+        (error: unknown) =>
+          isStoreError(error, 'invalid_value') &&
+          /A game without an ending can't be/.test((error as Error).message),
+      );
+      assert.equal(eventosDe(pt).length, 0);
+    }
+  });
+
+  it('acepta lo que cada uno sí puede tomar', () => {
+    const normal = juegoConUno('Celeste');
+    for (const type of ['started', 'on_hold', 'completed', 'dropped'] as const) {
+      add({ iterationId: normal.pt, type, occurredAt: new Date(T0), datePrecision: 'day' });
+    }
+    const endless = juegoConUno('Vampire Survivors', true);
+    for (const type of ['started', 'resting', 'dropped'] as const) {
+      add({ iterationId: endless.pt, type, occurredAt: new Date(T0), datePrecision: 'day' });
+    }
+    assert.equal(eventosDe(normal.pt).length, 4);
+    assert.equal(eventosDe(endless.pt).length, 3);
+  });
+
+  it('un juego normal que YA estaba en Resting (de antes de la regla) se puede sacar de ahí', () => {
+    const { gameId, pt } = juegoConUno('Celeste');
+    evento(pt, 'started', '2026-08-01T10:00:00Z');
+    evento(pt, 'resting', '2026-08-02T10:00:00Z');
+    add({ iterationId: pt, type: 'on_hold', occurredAt: 'now', datePrecision: 'datetime' });
+    assert.equal(derivedDetail(fx.ctx, gameId).currentState, 'on_hold');
+  });
+});
+
+describe('addStateEvent — un desenlace fechado HOY mientras se juega cierra la sesión', () => {
+  // Las fechas en hora LOCAL: «hoy» es el día del calendario de quien juega.
+  const hoy = (h: number, m = 0): Date => new Date(2026, 7, 13, h, m);
+
+  it('Beaten con fecha de hoy (precisión día) cierra la sesión abierta y queda Beaten', () => {
+    fx.wall.set(hoy(22).getTime());
+    const { gameId, pt } = juegoConUno('Celeste');
+    evento(pt, 'started', hoy(20).toISOString());
+    const sessionId = abierta(pt, hoy(20).toISOString());
+
+    const creado = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: new Date(2026, 7, 13),
+      datePrecision: 'day',
+    });
+
+    assert.notEqual(sesion(sessionId).endedAt, null, 'la sesión se cierra');
+    assert.ok(creado.occurredAt.getTime() >= hoy(20).getTime(), 'el hito va después de la sesión');
+    assert.equal(creado.datePrecision, 'day', 'conserva la precisión elegida');
+    assert.equal(derivedDetail(fx.ctx, gameId).currentState, 'completed');
+  });
+
+  it('una fecha anterior a hoy es un dato del pasado: no cierra la sesión de hoy', () => {
+    fx.wall.set(hoy(22).getTime());
+    const { pt } = juegoConUno('Celeste');
+    evento(pt, 'started', hoy(20).toISOString());
+    const sessionId = abierta(pt, hoy(20).toISOString());
+
+    const creado = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: new Date(2026, 7, 12),
+      datePrecision: 'day',
+    });
+
+    assert.equal(sesion(sessionId).endedAt, null);
+    assert.equal(creado.occurredAt.getTime(), new Date(2026, 7, 12).getTime());
+  });
+
+  it('sin sesión abierta, la fecha de hoy se guarda tal cual', () => {
+    fx.wall.set(hoy(22).getTime());
+    const { pt } = juegoConUno('Celeste');
+    const creado = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: new Date(2026, 7, 13),
+      datePrecision: 'day',
+    });
+    assert.equal(creado.occurredAt.getTime(), new Date(2026, 7, 13).getTime());
   });
 });

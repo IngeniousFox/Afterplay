@@ -9,7 +9,7 @@ import { FOR_YOU_GAME, richLibrary, thinLibrary } from './personalInsightsFixtur
 
 const closeSession = async (
   app: ElectronApplication,
-  payload: { gameId: string; gameTitle: string; durationSec: number },
+  payload: { gameId: string; gameTitle: string; durationSec: number; iterationId?: string },
 ): Promise<void> => {
   await app.evaluate(
     ({ BrowserWindow }, event) => {
@@ -87,6 +87,46 @@ test.describe('Aviso de sesión › línea notable', () => {
       // Escape lo cierra: es la persona quien decide.
       await window.keyboard.press('Escape');
       await expect(toast).toHaveCount(0);
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
+  });
+
+  test('Beaten desde el aviso ofrece Undo, y Undo deja el estado de antes', async () => {
+    const launched = await launchAfterplay({ games: thinLibrary() });
+    try {
+      const { app, window, sandbox } = launched;
+      await window.emulateMedia({ reducedMotion: 'reduce' });
+      await goTo(window, '/sessions');
+      const gameId = gameIdOf(sandbox, 'Lonely Start');
+      const read = (): Promise<{ state: string | null; iterationId: string | null }> =>
+        window.evaluate(async (id) => {
+          const detail = await globalThis.api.games.getById(id as never);
+          return {
+            state: detail?.currentState ?? null,
+            iterationId: detail?.iterations[0]?.id ?? null,
+          };
+        }, gameId);
+      const before = await read();
+      expect(before.iterationId).not.toBeNull();
+      await closeSession(app, {
+        gameId,
+        gameTitle: 'Lonely Start',
+        durationSec: 3600,
+        iterationId: before.iterationId ?? undefined,
+      });
+      const toast = window.locator('.afterplay-toast');
+      await expect(toast).toBeVisible();
+      await toast.hover();
+      await toast.getByRole('button', { name: 'Beaten' }).click();
+      await expect(toast).toContainText('Marked as Beaten');
+      await expect.poll(async () => (await read()).state).toBe('completed');
+
+      await toast.getByRole('button', { name: 'Undo' }).click();
+      await expect.poll(async () => (await read()).state).toBe(before.state);
+      // Vuelven los desenlaces, por si era otro.
+      await expect(toast.getByRole('button', { name: 'Dropped' })).toBeVisible();
     } finally {
       await launched.app.close().catch(() => {});
       launched.sandbox.cleanup();

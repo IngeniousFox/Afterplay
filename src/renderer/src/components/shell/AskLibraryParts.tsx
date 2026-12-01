@@ -107,6 +107,14 @@ const ERROR_COPY: Record<AskLibraryErrorKind, { title: string; hint: string }> =
     title: 'The answer didn’t make sense as a filter.',
     hint: 'Press Enter to try again, or rephrase the request.',
   },
+  'too-long': {
+    title: 'That’s too long to ask — keep it under 300 characters.',
+    hint: 'Shorten the request and press Enter again. Title search keeps working.',
+  },
+  rejected: {
+    title: 'That request couldn’t be sent.',
+    hint: 'Press Enter to try again, or rephrase the request.',
+  },
 };
 
 export const AskError = ({

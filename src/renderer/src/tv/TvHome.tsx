@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../shared/format';
 import { BookOpen, ChevronRight, Gamepad2, Play } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -379,10 +380,7 @@ export const TvHome = (): React.JSX.Element => {
     if (!latestRecap) return null;
     const [year, month] = latestRecap.scopeKey.split('-').map(Number);
     if (!year || !month) return null;
-    return new Date(year, month - 1, 1).toLocaleDateString('en-US', {
-      month: 'long',
-      year: 'numeric',
-    });
+    return formatMonthYear(new Date(year, month - 1, 1));
   }, [latestRecap]);
 
   const hasRestoredTile =

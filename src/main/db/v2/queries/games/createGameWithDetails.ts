@@ -48,7 +48,7 @@ export function createGameWithDetails(
   enrichment: GameEnrichmentData,
   options: CreateGameOptions = {},
 ): GameRow<string> {
-  assertInitialStatus(input.initialStatus);
+  assertInitialStatus(input.initialStatus, input.endless);
   assertInitialAmounts(input);
   const gameId = ctx.store.transaction(() => {
     const { gameId, addedAt } = writeNewGame(ctx, {

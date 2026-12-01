@@ -1,10 +1,10 @@
-import { useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { ENDLESS_STATUS_OPTIONS, NORMAL_STATUS_OPTIONS } from '../../../lib/gameStatus';
 import { DateWithPrecisionPicker } from './DateWithPrecisionPicker';
 import { PlaythroughDatesHoursStatus } from './PlaythroughDatesHoursStatus';
 import { PlaythroughLabel } from './PlaythroughLabel';
-import { todayValue } from './precisionDate';
+import { toIsoDate } from './precisionDate';
+import { useNow } from '../../../hooks/useNow';
 import type { AddGameFormValues } from './types';
 
 // Panel condicional que aparece cuando se marca "I played this before" —
@@ -24,14 +24,17 @@ export const PlayedBeforePanel = (): React.JSX.Element => {
   const hoursPlayed = useWatch({ control, name: 'hoursPlayed' });
   const pastStatus = useWatch({ control, name: 'pastStatus' });
   const statusOptions = endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
-  // Hoy, fijado al montar el panel (no en cada render, que daría un objeto
-  // nuevo cada vez). Se usa SOLO como valor mostrado del picker de endless: el
+  // Hoy, del reloj y no del montaje: con el React Compiler un «hoy» calculado
+  // al pintar se queda congelado, y un useState lo fijaba al día en que se
+  // abrió el panel. Se pone en hora cada minuto mientras el juego es endless
+  // (el único caso en que se enseña). Se usa SOLO como valor mostrado del picker de endless: el
   // campo del formulario sigue en null mientras no se toque, y el backend ya
   // cae a hoy por su cuenta en ese caso — así lo que se ve y lo que se guarda
   // coinciden sin tener que escribir en el form al abrir. Y si luego se
   // desmarca "endless", el campo Started de un juego normal no queda
   // prerrellenado con hoy, que ahí sería incorrecto.
-  const [today] = useState(todayValue);
+  const now = useNow(endless, 60_000);
+  const today = { precision: 'day' as const, isoDate: toIsoDate(new Date(now)) };
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border bg-bone/[0.02] p-3.5">

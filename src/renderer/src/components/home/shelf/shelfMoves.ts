@@ -1,11 +1,11 @@
 import type { GameId, IterationId, StateEventId } from '../../../../../shared/entityIds';
 import type { GameDetail, PromotePlannedGameInput } from '../../../../../shared/types';
-import type { PastStatusKey } from '../../../lib/gameStatus';
+import { setDownStatus, type PastStatusKey } from '../../../lib/gameStatus';
 import { applyStatusChange, type StatusChangeResult } from '../../../lib/statusChange';
 import { celebrate } from '../../fx/sparks';
 import { idOfPiece } from './piece';
 import type { MoveContext, MoveRequest } from './useShelfMoves';
-import { ordinal } from './words';
+import { ordinal, setDownSay } from './words';
 
 // LOS MOVIMIENTOS DE LA ESTANTERÍA, uno por verbo, con su deshacer. Las
 // mutaciones llegan de `useShelfMoves` (las mismas de la ficha y del Plan);
@@ -176,11 +176,15 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
       };
     }
     case 'rest': {
-      const created = await changeStatus(id, 'resting');
-      return {
-        say: `${title} is set down. It leaves the shelf and stays in your library.`,
-        undo: () => undoStatus(created),
-      };
+      // Dejarlo sin terminar no es lo mismo para todos (shared/gameStatus.ts):
+      // un juego con final se queda On Hold; solo un endless descansa.
+      const detail = await detailOf(id);
+      const status = setDownStatus(detail.endless);
+      const created = await applyStatusChange(detail, status, null, {
+        addIteration,
+        addStateEvent,
+      });
+      return { say: setDownSay(title, status), undo: () => undoStatus(created) };
     }
     case 'continue':
     case 'hero':

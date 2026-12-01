@@ -214,7 +214,7 @@ describe('whenYouPlayedHeadlines', () => {
     const headline = biggestDayHeadline(toDhSessions(twoYears()), 2026);
     assert.ok(headline);
     assert.equal(headline.text.emphasis, '9h');
-    assert.match(headline.text.after, /Aug 14, 2026, your biggest in any year\.$/);
+    assert.match(headline.text.after, /14 Aug 2026, your biggest in any year\.$/);
     // Con un solo año de historia no es «raro» todavía (rarityVsHistory pide dos).
     assert.equal(headline.rarity, 0);
   });

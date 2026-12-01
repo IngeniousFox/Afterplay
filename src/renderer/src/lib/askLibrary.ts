@@ -1,10 +1,12 @@
 import { bestRating } from '../../../shared/ratings';
 import { isUnreleased } from '../../../shared/releaseDate';
-import type {
-  AskLibrarySort,
-  HoursRange,
-  LibraryQuery,
-  YearRange,
+import {
+  askTextTooLong,
+  type AskLibraryErrorKind,
+  type AskLibrarySort,
+  type HoursRange,
+  type LibraryQuery,
+  type YearRange,
 } from '../../../shared/askLibrary';
 import type { GameListItem, PlannedGameExtras, PlannedGameListItem } from '../../../shared/types';
 import {
@@ -450,4 +452,18 @@ export const looksLikePhrase = (text: string, titleMatches: number): boolean => 
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return false;
   return words.length >= 2 || (titleMatches === 0 && text.trim().length >= 3);
+};
+
+/**
+ * Qué decir cuando la llamada a «Ask your library» se rechaza en vez de
+ * contestar (ARM-H14). Antes todo rechazo era «Couldn't reach Anthropic», y
+ * una pregunta de 400 caracteres (que la puerta del IPC no deja pasar) se leía
+ * como un fallo de red. Ahora: demasiado larga se dice; un rechazo de la
+ * puerta (sus mensajes dicen «invalid arguments») es «no se pudo enviar»; lo
+ * demás sigue siendo la red.
+ */
+export const askRejectionKind = (error: unknown, text: string): AskLibraryErrorKind => {
+  if (askTextTooLong(text)) return 'too-long';
+  const message = error instanceof Error ? error.message : String(error);
+  return /invalid arguments|IpcValidationError/.test(message) ? 'rejected' : 'network';
 };

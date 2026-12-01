@@ -70,19 +70,19 @@ const nombreIcono = (Icon: unknown): string => {
 describe('formato: una fecha se pinta con la precisión que de verdad se sabe', () => {
   it('con precisión de año o de mes no se inventa el día ni la hora', () => {
     // Un evento con precisión de AÑO se guarda como el día 1 a medianoche. Sin
-    // esta regla se enseñaría "January 1, 2021 · 00:00", que es un dato
+    // esta regla se enseñaría "1 Jan 2021 · 00:00", que es un dato
     // inventado con pinta de dato exacto.
     const { date, ms } = instante('2021-01-01T00:00');
     mismo(movilFormato.formatDateOnly(ms, 'year'), pcFormato.formatDateOnly(date, 'year'), '2021');
     mismo(
       movilFormato.formatDateOnly(ms, 'month'),
       pcFormato.formatDateOnly(date, 'month'),
-      'January 2021',
+      'Jan 2021',
     );
     mismo(
       movilFormato.formatDateOnly(ms, 'day'),
       pcFormato.formatDateOnly(date, 'day'),
-      'January 1, 2021',
+      '1 Jan 2021',
     );
   });
 
@@ -97,7 +97,7 @@ describe('formato: una fecha se pinta con la precisión que de verdad se sabe', 
     mismo(
       movilFormato.formatByPrecision(ms, 'datetime'),
       pcFormato.formatByPrecision(date, 'datetime', '24h'),
-      'Jan 10, 2026 · 18:30',
+      '10 Jan 2026 · 18:30',
     );
   });
 
@@ -123,11 +123,11 @@ describe('formato: una fecha se pinta con la precisión que de verdad se sabe', 
     mismo(
       movilFormato.formatByPrecision(ms, 'datetime'),
       pcFormato.formatByPrecision(date, 'datetime', '24h'),
-      'Jan 10, 2026 · 18:30',
+      '10 Jan 2026 · 18:30',
     );
     // Y con el slider en 12h el escritorio sí cambia: la diferencia existe, es
     // conocida y solo la ve quien lo ha cambiado a mano en su PC.
-    assert.equal(pcFormato.formatByPrecision(date, 'datetime', '12h'), 'Jan 10, 2026 · 6:30 PM');
+    assert.equal(pcFormato.formatByPrecision(date, 'datetime', '12h'), '10 Jan 2026 · 6:30 PM');
   });
 });
 

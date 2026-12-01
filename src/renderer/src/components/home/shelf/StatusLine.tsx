@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import type { AchievementId, GameId } from '../../../../../shared/entityIds';
 import type { HomeFooter } from '../../../../../shared/domain/home/shelf';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
-import { formatHours, pluralize } from '../../../lib/format';
+import { formatDayMonth, formatHours, pluralize } from '../../../lib/format';
 import { focusRingInset } from '../../shell/controls';
 
 // LA LÍNEA DE ESTADO, al pie del mueble. En reposo, lo
@@ -11,15 +11,15 @@ import { focusRingInset } from '../../shell/controls';
 // logro, cada uno con su enlace); tras un movimiento o mientras arrastras, lo
 // que ha pasado o lo que pasará al soltar.
 
-const shortDate = (at: number): string =>
-  new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+// «17 Apr», la fecha de la casa sin año (shared/format.ts).
+const shortDate = (at: number): string => formatDayMonth(new Date(at));
 
-// «Nov 11 to 16» si es el mismo mes; «Oct 30 to Nov 2» si no.
+// «11 to 16 Nov» si es el mismo mes; «30 Oct to 2 Nov» si no.
 const rangeText = (from: number, to: number): string => {
   const a = new Date(from);
   const b = new Date(to);
   return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()
-    ? `${shortDate(from)} to ${b.getDate()}`
+    ? `${a.getDate()} to ${shortDate(to)}`
     : `${shortDate(from)} to ${shortDate(to)}`;
 };
 

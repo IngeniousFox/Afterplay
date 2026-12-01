@@ -299,3 +299,23 @@ describe('getAllStateEvents', () => {
     assert.deepEqual(getAllStateEvents(fx.ctx), []);
   });
 });
+
+describe('updateStateEvent: la regla de qué estados puede tomar el juego', () => {
+  it('no corrige a Resting un evento de un juego con final', () => {
+    const { pt } = juego();
+    const endId = evento(pt, 'on_hold', '2026-02-01T00:00:00Z');
+    assert.throws(
+      () => updateStateEvent(fx.ctx, endId, { type: 'resting' }),
+      (error: unknown) => isStoreError(error, 'invalid_value'),
+    );
+    assert.equal(eventosDe(pt)[0].type, 'on_hold');
+  });
+
+  it('un Resting de antes de la regla se puede tocar (fecha, o pasarlo a On Hold)', () => {
+    const { pt } = juego();
+    const restId = evento(pt, 'resting', '2026-02-01T00:00:00Z');
+    updateStateEvent(fx.ctx, restId, { type: 'resting', note: 'old' });
+    updateStateEvent(fx.ctx, restId, { type: 'on_hold' });
+    assert.equal(eventosDe(pt)[0].type, 'on_hold');
+  });
+});

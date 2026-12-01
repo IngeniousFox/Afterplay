@@ -156,3 +156,14 @@ export const listWords = (items: readonly string[]): string =>
   items.length < 2
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+
+/**
+ * Lo que dice la línea de estado tras «Set it down»: QUÉ estado le quedó, que
+ * no es el mismo para todos (shared/gameStatus.ts, `setDownStatus`). Un juego
+ * con final se queda On Hold; un endless, que no tiene final que aparcar,
+ * descansa.
+ */
+export const setDownSay = (title: string, status: 'on_hold' | 'resting'): string =>
+  status === 'resting'
+    ? `${title} is Resting. It has no ending to wait for, and it stays in your library.`
+    : `${title} is On Hold. It leaves the shelf and stays in your library.`;

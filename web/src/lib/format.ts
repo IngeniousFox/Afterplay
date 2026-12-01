@@ -5,6 +5,7 @@ import {
   formatTime as formatDateTime,
   formatDateOnly as formatDateOnlyValue,
   formatByPrecision as formatDateByPrecision,
+  formatDayMonthYear,
 } from '../../../src/shared/format';
 
 export {
@@ -19,8 +20,8 @@ export { daysBetween, humanizeSpan, humanizeSpanByPrecision } from '../../../src
 export { formatRelease } from './releaseDate';
 
 // The API transports milliseconds. Only these adapters differ from desktop.
-export const formatDate = (ms: number): string =>
-  new Date(ms).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+// «17 Apr 2024», la fecha de la casa (src/shared/format.ts), como el escritorio.
+export const formatDate = (ms: number): string => formatDayMonthYear(new Date(ms));
 
 // 24h is deliberate: the desktop clock preference belongs to electron-store
 // on that PC and is not synchronized to the PWA. Match its default here.

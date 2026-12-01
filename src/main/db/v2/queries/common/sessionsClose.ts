@@ -243,6 +243,24 @@ export function closeOpenOwnSessionsNow(
   );
 }
 
+/** Si el playthrough tiene alguna sesión abierta de ESTE dispositivo (R-10). */
+export function hasOpenOwnSession(ctx: QueryContext, playthroughId: string): boolean {
+  return (
+    ctx.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.playthroughId, playthroughId),
+          eq(sessions.deviceId, ctx.deviceId),
+          isNull(sessions.endedAt),
+          alive(sessions),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
 function forEachOpenOwnSession(
   ctx: QueryContext,
   playthroughId: string,

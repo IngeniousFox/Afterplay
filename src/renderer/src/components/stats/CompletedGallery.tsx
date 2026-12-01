@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameListItem, StateEventSummary, TimeFormat } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
 import { useImageSrc } from '../../hooks/useImageSrc';
-import { formatByPrecision, formatHours } from '../../lib/format';
+import {
+  formatByPrecision,
+  formatDayMonth,
+  formatDayMonthYear,
+  formatHours,
+} from '../../lib/format';
 import { STATUS_META } from '../../lib/gameStatus';
 import { floatingPanelClass } from '../../lib/styles';
 import { Stagger } from '../fx/Stagger';
@@ -66,12 +71,9 @@ const useBodySize = (): {
   return { attach, size };
 };
 
+// «17 Apr 2024»; con un año elegido, «17 Apr» (el año ya está dicho).
 const completionDate = (event: StateEventSummary, year: Year): string =>
-  event.occurredAt.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: year === 'all' ? 'numeric' : undefined,
-  });
+  year === 'all' ? formatDayMonthYear(event.occurredAt) : formatDayMonth(event.occurredAt);
 
 // Galería de completados ("muro de trofeos"): una carátula por cada evento
 // 'completed' — un juego rejugado y completado dos veces sale dos veces, por

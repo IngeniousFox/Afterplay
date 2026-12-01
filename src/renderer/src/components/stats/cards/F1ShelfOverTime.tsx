@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../../../shared/format';
 import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
@@ -47,7 +48,7 @@ const TIP_SIZE = { width: CHART_TIP_WIDTH, height: 116 };
 
 const monthLabel = (month: string): string => {
   const [year, m] = month.split('-').map(Number);
-  return new Date(year, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  return formatMonthYear(new Date(year, m - 1, 1));
 };
 
 export const F1ShelfOverTime = ({ data }: { data: YourHistoryData }): React.JSX.Element => {

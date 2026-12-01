@@ -30,21 +30,39 @@ export const normalizeForSearch = (value: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-// Filtro de texto compartido por la biblioteca, la paleta, el diario, el
-// modal de asignar sesión y lo que pide «Ask your library».
+// Si un título casa con lo escrito (decisión G, ALT-12): TODAS las palabras
+// de la búsqueda tienen que estar en el título, en cualquier orden y como
+// trozo de palabra («knight hollow» y «holl kni» encuentran «Hollow Knight»),
+// sin acentos ni mayúsculas y en cualquier alfabeto. Antes era la búsqueda
+// entera como un solo trozo, y «knight hollow» no encontraba nada.
 //
-// Vacío (o solo espacios) es «sin filtro»: la lista entera. Pero lo escrito
+// Vacío (o solo espacios) es «sin filtro»: casa con todo. Pero lo escrito
 // que se queda en nada al normalizar («!!!», «???») NO es lo mismo que no
 // escribir nada: antes listaba la biblioteca entera como si no hubiera
 // consulta (ARM-H13). Ahora solo casa con un título que lleve esos mismos
 // signos tal cual (por si un juego se llama así), y si no, con nada.
-export const filterByTitle = <T extends { title: string }>(items: T[], search: string): T[] => {
+export const titleMatcher = (search: string): ((title: string) => boolean) => {
   const raw = search.trim();
-  if (raw === '') return items;
+  if (raw === '') return () => true;
   const query = normalizeForSearch(raw);
   if (query === '') {
     const literal = raw.toLowerCase();
-    return items.filter((item) => item.title.toLowerCase().includes(literal));
+    return (title) => title.toLowerCase().includes(literal);
   }
-  return items.filter((item) => normalizeForSearch(item.title).includes(query));
+  const words = query.split(' ');
+  return (title) => {
+    const normalized = normalizeForSearch(title);
+    return words.every((word) => normalized.includes(word));
+  };
+};
+
+// Filtro de texto compartido por la biblioteca, la paleta, el diario, el
+// modal de asignar sesión, la biblioteca de la TV y lo que pide «Ask your
+// library». Conserva el orden de la lista: quien llama ya la tiene ordenada
+// como quiere (la biblioteca, por lo que elegiste) y no hay ranking que
+// respetar.
+export const filterByTitle = <T extends { title: string }>(items: T[], search: string): T[] => {
+  if (search.trim() === '') return items;
+  const matches = titleMatcher(search);
+  return items.filter((item) => matches(item.title));
 };

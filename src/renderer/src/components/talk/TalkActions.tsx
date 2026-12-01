@@ -9,6 +9,7 @@ import { useSettleTalkProposal, useUndoTalkAction, type TalkActionTarget } from 
 import { useCreateIteration } from '../../hooks/iterations';
 import { useAddStateEvent } from '../../hooks/stateEvents';
 import { applyStatusChange } from '../../lib/statusChange';
+import { isStatusAllowed, STATUS_META } from '../../lib/gameStatus';
 import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 
 // LO QUE HIZO TALK EN UNA RESPUESTA (sus «manos», decisión «directo con
@@ -270,6 +271,16 @@ export const TalkActions = ({
       const status = action.proposed?.status;
       const game = await window.api.games.getById(action.gameId as GameId);
       if (!status || !game) return { ok: false, message: 'That game is no longer in Afterplay.' };
+      // La propuesta se hizo con el juego como estaba; si desde entonces ha
+      // pasado a (o dejado de ser) endless, el estado puede no valerle ya.
+      if (!isStatusAllowed(status, game.endless)) {
+        return {
+          ok: false,
+          message: game.endless
+            ? `${game.title} has no ending now, so it can't be ${STATUS_META[status].label}.`
+            : `${game.title} has an ending now, so it can't be ${STATUS_META[status].label}.`,
+        };
+      }
       // El mismo cambio que el botón de estado de la ficha.
       const created = await applyStatusChange(game, status, action.proposed?.note ?? null, {
         addIteration,

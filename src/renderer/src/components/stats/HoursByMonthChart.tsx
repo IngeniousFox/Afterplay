@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { monthKey, twelveMonthWindow } from '../../lib/dateMath';
-import { formatHours } from '../../lib/format';
+import { formatHours, formatMonthYear } from '../../lib/format';
 import { secondsByMonthOf, type SessionStats } from '../../../../shared/domain/sessionStats';
 import { CategoryBarChart } from './CategoryBarChart';
 import type { Year } from './YearPicker';
@@ -26,7 +26,7 @@ export const HoursByMonthChart = ({
 
     const bars = twelveMonthWindow(year).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
-      title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      title: formatMonthYear(date),
       value: secondsByKey.get(monthKey(date)) ?? 0,
     }));
 

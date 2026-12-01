@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../shared/format';
 import { Check, ChevronLeft, Info, Play, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -17,14 +18,12 @@ import { humanizeAgoDays } from './tvFormat';
 import { formatElapsed, formatHours, formatMoney } from '../lib/format';
 import type { PastStatusKey, StatusKey } from '../lib/gameStatus';
 import {
-  ENDLESS_STATUS_OPTIONS,
   getGameStatusMeta,
-  NORMAL_STATUS_OPTIONS,
   STATE_TO_STATUS_KEY,
   STATUS_META,
-  STATUS_TO_STATE_TYPE,
+  statusOptionsFor,
 } from '../lib/gameStatus';
-import { isTerminal, lastIteration, startedIteration } from '../lib/iterations';
+import { applyStatusChange } from '../lib/statusChange';
 import { closedSessions, openSessions } from '../lib/sessions';
 import { useDeviceContext } from '../hooks/devices';
 import { isOwnLiveSession } from '../../../shared/liveSession';
@@ -65,8 +64,7 @@ import { TvDetailSessions } from './detail/TvDetailSessions';
 // el botón es el estado en vivo.
 
 // "Nov 2024" — el grano justo para contar una vuelta en una sola línea.
-const monthYear = (date: Date): string =>
-  date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+const monthYear = (date: Date): string => formatMonthYear(date);
 
 // Las SECCIONES de la ficha (la respuesta al "todo apilado"): el detalle de
 // escritorio cabe entero en el sofá, pero por pestañas — Overview para el
@@ -165,7 +163,8 @@ const StatusPicker = ({
 }): React.JSX.Element => {
   const addIteration = useCreateIteration();
   const addStateEvent = useAddStateEvent();
-  const options = game.endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
+  // Los estados que puede tomar ESTE juego (shared/gameStatus.ts).
+  const options = statusOptionsFor(game.endless);
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
 
   useTvButtons({ ...TV_MODAL_SWALLOW, b: onClose });
@@ -180,42 +179,9 @@ const StatusPicker = ({
       return;
     }
     try {
-      const activeIteration = startedIteration(game.iterations);
-      const lastIt = lastIteration(game.iterations);
-      // El `!game.endless` no es un detalle: un endless no tiene playthroughs
-      // discretos, así que volver a Playing tras un Dropped (desenlace que
-      // ENDLESS_STATUS_OPTIONS sí ofrece) retoma SIEMPRE su contenedor único.
-      // Sin él, el mismo gesto que en la ficha de escritorio reutiliza la
-      // iteración existente aquí abría un "Playthrough 2" en un juego cuyo
-      // modelo entero es que solo hay uno. Misma regla que StatusCard y que
-      // resolveIterationForPlay en el main (el camino del watcher/Play).
-      const needsNewIteration =
-        !activeIteration && (!lastIt || (isTerminal(lastIt) && key === 'playing' && !game.endless));
-
-      let iterationId = needsNewIteration ? undefined : (activeIteration?.id ?? lastIt?.id);
-      if (!iterationId) {
-        const iteration = await addIteration.mutateAsync({
-          gameId: game.id,
-          playedPlatform: game.officialPlatforms?.[0] ?? 'PC',
-          origin: 'Purchased',
-          format: 'digital',
-        });
-        iterationId = iteration.id;
-        if (key !== 'playing') {
-          await addStateEvent.mutateAsync({
-            iterationId,
-            type: 'started',
-            occurredAt: 'now',
-            datePrecision: 'datetime',
-          });
-        }
-      }
-      await addStateEvent.mutateAsync({
-        iterationId,
-        type: STATUS_TO_STATE_TYPE[key],
-        occurredAt: 'now',
-        datePrecision: 'datetime',
-      });
+      // El flujo entero de la ficha (lib/statusChange.ts): qué playthrough,
+      // el `started` delante de uno nuevo, el contenedor único de un endless.
+      await applyStatusChange(game, key, null, { addIteration, addStateEvent });
       if (key === 'beaten') celebrate('beaten');
     } catch {
       toast.error('Could not save the status.');

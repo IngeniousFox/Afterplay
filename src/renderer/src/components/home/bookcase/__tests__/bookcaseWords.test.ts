@@ -113,8 +113,8 @@ describe('mueble entero: la tira de las baldas', () => {
 describe('mueble entero: lo que se dice', () => {
   it('cada caja se nombra con su título y su día', () => {
     const cask = library().books[2];
-    assert.equal(bookLabel(cask), 'Cask, finished 9 February 2023');
-    assert.equal(bookTipLine(cask), '8h, finished 9 February 2023');
+    assert.equal(bookLabel(cask), 'Cask, finished 9 Feb 2023');
+    assert.equal(bookTipLine(cask), '8h, finished 9 Feb 2023');
   });
 
   it('la caja dada la vuelta: día, hace cuánto, horas, segunda vez, logros', () => {
@@ -122,7 +122,7 @@ describe('mueble entero: lo que se dice', () => {
     const told = describeBook(echo, NOW);
     assert.equal(told.where, 'On the bookcase, 2024');
     assert.deepEqual(told.blurb, [
-      'Finished on 4 September 2024, two years ago. It took you 30h, about three times the usual 10.',
+      'Finished on 4 Sep 2024, two years ago. It took you 30h, about three times the usual 10.',
       'This is the second time you finished it. The first box is further back on the shelf.',
       'Every achievement unlocked: that is the gold line on its spine.',
     ]);
@@ -137,7 +137,7 @@ describe('mueble entero: lo que se dice', () => {
   it('emulado, y cerca de lo habitual', () => {
     const cask = library().books[2];
     assert.deepEqual(describeBook(cask, NOW).blurb, [
-      'Finished on 9 February 2023, three years ago. It took you 8h, close to the usual 9.',
+      'Finished on 9 Feb 2023, three years ago. It took you 8h, close to the usual 9.',
       'You played it on an emulator, which is why it stands in a short grey case.',
     ]);
   });

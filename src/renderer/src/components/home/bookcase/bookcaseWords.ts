@@ -5,6 +5,7 @@ import {
   type BookcaseYear,
 } from '../../../../../shared/domain/home/bookcase';
 import { versusUsual } from '../shelf/describe';
+import { formatDayMonthYear, formatMonthYear } from '../../../../../shared/format';
 import { hm, listWords, num, ordinal, usualWord } from '../shelf/words';
 
 // LO QUE SE DICE Y CÓMO SE COLOCA EN EL MUEBLE ENTERO. Puro (sin React), para
@@ -16,14 +17,12 @@ const DAY_MS = 86_400_000;
 
 // ── Fechas ───────────────────────────────────────────────────────────────────
 
-/** «4 September 2024»; «September 2024» o «2024» si la fecha no sabe más. */
+/** «4 Sep 2024»; «Sep 2024» o «2024» si la fecha no sabe más (la fecha de la casa). */
 export const bookDay = (book: Pick<BookcaseBook, 'day' | 'precision'>): string => {
   const date = new Date(book.day);
   if (book.precision === 'year') return String(date.getFullYear());
-  if (book.precision === 'month') {
-    return date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  }
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (book.precision === 'month') return formatMonthYear(date);
+  return formatDayMonthYear(date);
 };
 
 /** «today», «12 days ago», «five months ago», «a year ago», «two years ago». */

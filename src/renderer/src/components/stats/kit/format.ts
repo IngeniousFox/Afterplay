@@ -1,3 +1,7 @@
+import {
+  formatDayMonthYear,
+  formatMonthYear as houseMonthYear,
+} from '../../../../../shared/format';
 import { formatHours, formatMoney } from '../../../lib/format';
 
 // FORMATO DE CIFRAS DE LAS TARJETAS DE STATS. Todo en inglés y con 'en-US'
@@ -32,17 +36,16 @@ export const formatWholeHours = (hours: number): string => `${formatNumber(hours
 export const formatHoursCompact = (hours: number): string =>
   hours >= 10 ? formatWholeHours(hours) : formatHours(hours).replace(/^0h (?=\d)/, '');
 
+// Las fechas de Stats son las de la casa (shared/format.ts, decisión F).
+
 /** «Jul 2026». */
-export const formatMonthYear = (date: Date | number): string =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+export const formatMonthYear = (date: Date | number): string => houseMonthYear(new Date(date));
 
-/** «July 2026». */
-export const formatLongMonthYear = (date: Date | number): string =>
-  new Date(date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+/** «Jul 2026»: se llamaba «larga» cuando decía «July 2026»; un mes se dice igual en toda la app. */
+export const formatLongMonthYear = formatMonthYear;
 
-/** «Nov 14, 2026». */
-export const formatDay = (date: Date | number): string =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/** «14 Nov 2026». */
+export const formatDay = (date: Date | number): string => formatDayMonthYear(new Date(date));
 
 /** Un día local como clave de URL de Sessions (`?day=2026-11-14`). */
 export const dayParam = (date: Date | number): string => {

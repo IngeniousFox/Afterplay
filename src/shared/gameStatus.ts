@@ -46,3 +46,65 @@ export const createStatusMeta = <Icon>(
       { ...meta, Icon: icons[icon] },
     ]),
   ) as Record<StatusKey, StatusMeta<Icon>>;
+
+// ── Qué estados puede tomar un juego ────────────────────────────────────────
+//
+// LA REGLA, en un solo sitio: la ficha (StatusCard), Edit, Add game, Home (la
+// estantería), el aviso de sesión cerrada, la TV, Talk y la guarda del main
+// leen de aquí. Estaba repetida a mano en el renderer y en la herramienta de
+// Talk, y Home se la saltaba: «Set it down» dejaba en Resting un juego normal.
+//
+// Un juego con final (normal) se termina (Beaten), se deja (Dropped) o se
+// aparca (On Hold). Un endless no tiene final: no se termina ni se aparca, se
+// deja descansar (Resting) — SPEC 10.8, y la sección 4.5 le mantiene Dropped.
+
+/** Los estados que se pueden escribir: todos menos Unplayed (es no tener ninguno) y el Plan. */
+export type PastStatusKey = Exclude<StatusKey, 'unplayed' | 'plan'>;
+
+/** El tipo de evento que escribe cada estado (vocabulario de la base de datos). */
+export type StatusStateType = 'started' | 'completed' | 'dropped' | 'on_hold' | 'resting';
+
+export const NORMAL_STATUS_OPTIONS: PastStatusKey[] = ['beaten', 'dropped', 'playing', 'on_hold'];
+export const ENDLESS_STATUS_OPTIONS: PastStatusKey[] = ['playing', 'resting', 'dropped'];
+
+export const statusOptionsFor = (endless: boolean): PastStatusKey[] =>
+  endless ? ENDLESS_STATUS_OPTIONS : NORMAL_STATUS_OPTIONS;
+
+export const isStatusAllowed = (status: PastStatusKey, endless: boolean): boolean =>
+  statusOptionsFor(endless).includes(status);
+
+/**
+ * Dejar un juego que tienes entre manos sin terminarlo: un endless descansa,
+ * cualquier otro se queda On Hold. Es el «Set it down» de Home.
+ */
+export const setDownStatus = (endless: boolean): 'resting' | 'on_hold' =>
+  endless ? 'resting' : 'on_hold';
+
+// Los desenlaces del cierre de sesión (AFTERPLAY-LOOP.md §6): un juego normal
+// ofrece Beaten/Dropped; un endless, Resting — un endless no se "termina".
+export const quickStatusOptions = (endless: boolean): PastStatusKey[] =>
+  endless ? ['resting'] : ['beaten', 'dropped'];
+
+export const STATUS_TO_STATE_TYPE: Record<PastStatusKey, StatusStateType> = {
+  playing: 'started',
+  beaten: 'completed',
+  dropped: 'dropped',
+  on_hold: 'on_hold',
+  resting: 'resting',
+};
+
+/**
+ * Por qué un juego no puede tomar este tipo de evento (null: puede). La usa la
+ * guarda del main (`addStateEvent`); el mensaje es para quien lo lea en un
+ * error, en inglés como el resto de la UI.
+ */
+export const stateTypeRuleError = (type: string, endless: boolean): string | null => {
+  const status = (Object.keys(STATUS_TO_STATE_TYPE) as PastStatusKey[]).find(
+    (key) => STATUS_TO_STATE_TYPE[key] === type,
+  );
+  if (!status || isStatusAllowed(status, endless)) return null;
+  const label = STATUS_DEFINITIONS[status].label;
+  return endless
+    ? `A game without an ending can't be ${label}: it can be Playing, Resting or Dropped.`
+    : `Only a game without an ending can be ${label}: this one can be Playing, Beaten, Dropped or On Hold.`;
+};

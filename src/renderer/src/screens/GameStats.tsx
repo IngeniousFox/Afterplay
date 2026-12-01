@@ -1,3 +1,4 @@
+import { formatMonthYear } from '../../../shared/format';
 import { cn } from '../lib/utils';
 import { ChevronDown, ChevronRight, Play, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -498,11 +499,13 @@ export const GameStats = ({
     ? formatDateOnly(new Date(records.biggestDay.dayMs), 'day')
     : undefined;
   const busiestMonthDate = records.busiestMonth
-    ? new Date(
-        Math.floor(records.busiestMonth.monthKey / 12),
-        records.busiestMonth.monthKey % 12,
-        1,
-      ).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+    ? formatMonthYear(
+        new Date(
+          Math.floor(records.busiestMonth.monthKey / 12),
+          records.busiestMonth.monthKey % 12,
+          1,
+        ),
+      )
     : undefined;
 
   const genreLine = [

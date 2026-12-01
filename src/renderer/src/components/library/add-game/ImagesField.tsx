@@ -17,14 +17,19 @@ type ImagesFieldProps = {
   onSteamGridDbIdChange: (text: string) => void;
 };
 
-// Lo que hace pulsar la imagen, dicho SIEMPRE (ALT-16): una franja al pie de
-// la miniatura, no un velo que solo salía al pasar el ratón — regla de la casa,
-// nada existe solo al pasar el ratón. El ratón encima la oscurece un poco más.
+// Lo que hace pulsar la imagen, dicho SIEMPRE (ALT-16): nada existe solo al
+// pasar el ratón. DEBAJO de la miniatura y no encima (ALT-32): como franja al
+// pie tapaba la cuarta parte inferior de la carátula, justo donde va el título
+// dibujado. El ratón encima la aclara.
 const ImageActionLabel = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
-  <span className="absolute inset-x-0 bottom-0 bg-inset/70 px-1 py-1 text-center text-micro font-semibold text-bone transition-colors duration-150 group-hover:bg-inset/85">
+  <span className="block text-center text-micro font-semibold text-muted-foreground transition-colors duration-150 group-hover:text-foreground">
     {children}
   </span>
 );
+
+// El marco de la miniatura: el botón entero es miniatura + etiqueta debajo.
+const thumbFrameClass =
+  'relative block h-24 overflow-hidden rounded-lg border border-input bg-muted transition-colors duration-150 group-hover:border-primary/45';
 
 // Preview + disparador del CoverPicker (SPEC 4.6) — carátula vertical y hero
 // horizontal, cada una con su propio "Change" siempre a la vista, más el id
@@ -59,14 +64,16 @@ export const ImagesField = ({
           // El nombre dice QUÉ cambia: «Change» a secas se confundía con el
           // «Change» del juego elegido, justo encima.
           aria-label="Change cover"
-          className="group relative h-24 w-17.5 flex-none overflow-hidden rounded-lg border border-input bg-muted transition-colors duration-150 hover:border-primary/45"
+          className="group flex w-17.5 flex-none flex-col gap-1 rounded-lg"
         >
-          <CoverThumb
-            url={coverUrl}
-            type="covers"
-            alt=""
-            className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover:scale-105"
-          />
+          <span className={thumbFrameClass}>
+            <CoverThumb
+              url={coverUrl}
+              type="covers"
+              alt=""
+              className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          </span>
           <ImageActionLabel>Change</ImageActionLabel>
         </button>
 
@@ -74,21 +81,23 @@ export const ImagesField = ({
           type="button"
           onClick={() => onPick('hero')}
           aria-label={heroUrl ? 'Change hero image' : 'Choose hero image'}
-          className="group relative h-24 flex-1 overflow-hidden rounded-lg border border-input bg-muted transition-colors duration-150 hover:border-primary/45"
+          className="group flex min-w-0 flex-1 flex-col gap-1 rounded-lg"
         >
-          {heroUrl ? (
-            <CoverThumb
-              url={heroUrl}
-              type="heroes"
-              alt=""
-              className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover:scale-105"
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
-              <ImageUp size={16} />
-              <span className="text-micro">No hero image</span>
-            </div>
-          )}
+          <span className={thumbFrameClass}>
+            {heroUrl ? (
+              <CoverThumb
+                url={heroUrl}
+                type="heroes"
+                alt=""
+                className="h-full w-full scale-100 object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <span className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
+                <ImageUp size={16} />
+                <span className="text-micro">No hero image</span>
+              </span>
+            )}
+          </span>
           <ImageActionLabel>{heroUrl ? 'Change' : 'Choose hero'}</ImageActionLabel>
         </button>
       </div>

@@ -56,7 +56,7 @@ export function promotePlannedGame(
   input: PromotePlannedGameInput<string>,
   options: PromotePlannedGameOptions = {},
 ): GameRow<string> {
-  assertInitialStatus(input.initialStatus);
+  assertInitialStatus(input.initialStatus, input.endless);
   assertInitialAmounts(input);
   const { gameId } = input;
   ctx.store.transaction(() => {

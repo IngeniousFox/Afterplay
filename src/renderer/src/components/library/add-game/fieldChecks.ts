@@ -5,16 +5,39 @@
 // Un <input type="number"> marca «-5» o «1e3» como inválidos para el navegador,
 // pero su `value` sigue llegando tal cual y nada impedía guardarlo: «-5» se
 // guardaba como un gasto negativo y «1e3» como 1000. Aquí solo vale lo que una
-// persona escribe como cifra: dígitos con, como mucho, un punto decimal.
+// persona escribe como cifra: dígitos con, como mucho, un separador decimal.
+//
+// El separador decimal puede ser punto o COMA (decisión K): «12,5» son 12.5
+// horas, no un campo vacío. Por eso los campos de número son de texto con
+// `inputMode="decimal"` (ui/number-input): un type="number" de Chromium tira
+// la coma antes de que llegue aquí. No hay separador de miles: «1,000» es 1.
 
 // «12», «12.5», «.5», «12.». Sin signo, sin exponente, sin separador de miles.
 const PLAIN_DECIMAL = /^(\d+\.?\d*|\.\d+)$/;
+
+/** Lo escrito con la coma decimal pasada a punto: «12,5» → «12.5». Solo una coma y sin punto. */
+export const normalizeDecimal = (raw: string): string => {
+  const text = raw.trim();
+  return /^[^.,]*,[^.,]*$/.test(text) ? text.replace(',', '.') : text;
+};
+
+/**
+ * EL parser de todos los campos de número (horas, gasto, precios): el valor
+ * de lo escrito, con punto o coma decimal, o null si está vacío o no es una
+ * cifra. Quien lo usa ya ha dicho el problema con hoursProblem/moneyProblem.
+ */
+export const parseDecimal = (raw: string): number | null => {
+  const text = normalizeDecimal(raw);
+  if (text === '') return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+};
 
 const describeDecimal = (
   raw: string,
   { negative, plain }: { negative: string; plain: string },
 ): string | null => {
-  const text = raw.trim();
+  const text = normalizeDecimal(raw);
   if (text === '') return null;
   if (text.startsWith('-') && PLAIN_DECIMAL.test(text.slice(1))) return negative;
   if (!PLAIN_DECIMAL.test(text) || !Number.isFinite(Number(text))) return plain;
@@ -35,7 +58,7 @@ export const moneyProblem = (raw: string): string | null => {
     plain: 'Enter the amount as a plain number, like 19.99.',
   });
   if (problem !== null) return problem;
-  const decimals = raw.trim().split('.')[1] ?? '';
+  const decimals = normalizeDecimal(raw).split('.')[1] ?? '';
   return decimals.length > 2 ? 'Use at most two decimals, like 19.99.' : null;
 };
 

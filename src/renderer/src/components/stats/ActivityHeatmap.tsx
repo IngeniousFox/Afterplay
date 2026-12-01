@@ -1,7 +1,13 @@
 import { cn } from '../../lib/utils';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, DAY_MS, startOfDay, startOfDayMs } from '../../lib/dateMath';
-import { formatElapsed, formatHours, formatTime, pluralize } from '../../lib/format';
+import {
+  formatDayMonth,
+  formatElapsed,
+  formatHours,
+  formatTime,
+  pluralize,
+} from '../../lib/format';
 import { isMeasuredSession } from '../../../../shared/domain/sessionMeasure';
 import { useTimeFormat } from '../../hooks/settings';
 import { chartGroup, chartPaused, useInView } from '../fx/chart';
@@ -428,11 +434,10 @@ export const ActivityHeatmap = ({
                   { left: 0, right: containerWidth, top: 0, bottom: hovered.gridBottom },
                   { width: TIP_WIDTH, height },
                 );
-                const dateLabel = new Date(hovered.dayMs).toLocaleDateString('en-US', {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                });
+                // «Mon 17 Apr»: el día de la semana importa en un mapa de
+                // semanas; la fecha, la de la casa (shared/format.ts).
+                const hoveredDay = new Date(hovered.dayMs);
+                const dateLabel = `${hoveredDay.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDayMonth(hoveredDay)}`;
                 return (
                   <ChartTip
                     left={position.left}

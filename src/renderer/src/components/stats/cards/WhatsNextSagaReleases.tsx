@@ -1,3 +1,4 @@
+import { formatDayMonthYear, formatMonthYear } from '../../../../../shared/format';
 import { GameCover } from '../../GameCover';
 import { InsightCard, plural, useDrilldown, type DrilldownItem } from '../kit';
 import type { UpcomingEntry } from './whatsNextAdapter';
@@ -12,10 +13,11 @@ import type { UpcomingEntry } from './whatsNextAdapter';
 
 const VISIBLE_ROWS = 5;
 
-const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });
-const DAY = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+// La fecha de la casa (shared/format.ts): en-GB escribía «Sept 2025».
+const MONTH = { format: (at: number): string => formatMonthYear(new Date(at)) };
+const DAY = { format: (at: number): string => formatDayMonthYear(new Date(at)) };
 
-/** «Out since Mar 2025», «Oct 14, 2027», «2027», «Date TBA». */
+/** «Out since Mar 2025», «14 Oct 2027», «2027», «Date TBA». */
 const releaseLabel = (entry: UpcomingEntry, now: number): string => {
   if (entry.releaseDate === null)
     return entry.releaseYear !== null ? String(entry.releaseYear) : 'Date TBA';
