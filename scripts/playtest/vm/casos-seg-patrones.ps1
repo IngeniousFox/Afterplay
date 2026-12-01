@@ -57,6 +57,64 @@ switch ($Part) {
     Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'cmd'; args = @('/c', 'mkdir C:\Otros 2>nul & copy /y "C:\Juegos\Lantern Hollow\LanternHollow.exe" C:\Otros\LanternHollow.exe') } | Out-Null
     [void](Launch 'C:\Otros\LanternHollow.exe' @('--exitAfter=25', 'C:\Juegos\Lantern Hollow\LanternHollow.exe')); Start-Sleep 38
   }
+  4 {
+    # Medidas en limpio (sin otros juegos vigilados vivos) y los patrones que faltaban.
+    function Run([string]$Cmd, [string[]]$CmdArgs) { Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = $Cmd; args = [string[]]$CmdArgs } }
+    $clean = @(
+      @('SEG-25', 'C:\Juegos\夜明けの塔\夜明けの塔.exe'),
+      @('SEG-26', 'c:\juegos\quillfall\quillfall.exe'),
+      @('SEG-36', 'C:\Juegos\De 32 bits\TreintaYDos.exe'),
+      @('SEG-30', 'C:\Juegos\Mothlight\Mothlight.exe'))
+    foreach ($s in $clean) { Mark $s[0] "$($s[1]) 25 s, en limpio"; [void](Launch $s[1] @('--exitAfter=25')); Start-Sleep 38 }
+    Mark 'SEG-41' 'copia en otra carpeta con la ruta vigilada como argumento, 25 s'
+    $copy = Run 'powershell' @('-NoProfile', '-Command', "New-Item -ItemType Directory -Force C:\Otros | Out-Null; Copy-Item -LiteralPath '$LH' -Destination C:\Otros\LanternHollow.exe -Force; Test-Path C:\Otros\LanternHollow.exe")
+    Mark 'SEG-41' "copiado: $($copy.stdout.Trim())"
+    [void](Launch 'C:\Otros\LanternHollow.exe' @('--exitAfter=25', $LH)); Start-Sleep 38
+    Mark 'SEG-40' 'por la unidad Z: (subst de C:\Juegos), 25 s'
+    [void](Run 'cmd' @('/c', 'subst Z: C:\Juegos'))
+    [void](Launch 'Z:\Lantern Hollow\LanternHollow.exe' @('--exitAfter=25')); Start-Sleep 38
+    [void](Run 'cmd' @('/c', 'subst Z: /d'))
+    $short = (Run 'cmd' @('/c', 'for %I in ("C:\Juegos\Lantern Hollow\LanternHollow.exe") do @echo %~sI')).stdout.Trim()
+    Mark 'SEG-40' "por el nombre corto ($short), 25 s"
+    [void](Launch $short @('--exitAfter=25')); Start-Sleep 38
+    Mark 'SEG-22' 'Dos iguales B (no vinculado) 70 s; a los 15 s, A (vinculado) 30 s'
+    [void](Launch 'C:\Juegos\Dos iguales B\game.exe' @('--exitAfter=70')); Start-Sleep 15
+    Mark 'SEG-22' 'lanzado A'; [void](Launch 'C:\Juegos\Dos iguales A\game.exe' @('--exitAfter=30')); Start-Sleep 70
+    Mark 'SEG-32' 'Ember Atlas: editor 20 s y juego 40 s a la vez'
+    [void](Launch 'C:\Juegos\Ember Atlas\EmberAtlas-Editor.exe' @('--exitAfter=20')); [void](Launch 'C:\Juegos\Ember Atlas\EmberAtlas.exe' @('--exitAfter=40')); Start-Sleep 54
+    Mark 'SEG-85' 'diez Dos iguales B (no vinculados) 100 s; a los 20 s, A (vinculado) 40 s'
+    foreach ($i in 1..10) { [void](Launch 'C:\Juegos\Dos iguales B\game.exe' @('--exitAfter=100')) }
+    Start-Sleep 20
+    Mark 'SEG-85' 'lanzado A'; [void](Launch 'C:\Juegos\Dos iguales A\game.exe' @('--exitAfter=40'))
+    foreach ($i in 1..6) {
+      Start-Sleep 5
+      $n = @((Invoke-PlaytestHelper -Path '/procesos' -Method POST -Body @{ name = 'powershell.exe' })).Count
+      Mark 'SEG-85' "powershell.exe vivos: $n"
+    }
+    Start-Sleep 70
+  }
+  5 {
+    # Corte y reinicio de la app. Deja Afterplay arrancada con el puerto del conductor.
+    function Snap([string]$Name, [string]$Sql) {
+      $r = Invoke-PlaytestHelper -Path '/ejecuta' -Method POST -Body @{ cmd = 'C:\Playtest\node\node.exe'; args = @('--no-warnings', 'C:\Playtest\consulta.mjs', $Sql) }
+      [IO.File]::WriteAllText((Join-Path $Out "$Name.json"), $r.stdout, (New-Object Text.UTF8Encoding($false)))
+    }
+    $open = 'select s.id, s.startedAt, s.endedAt, s.durationSec, s.lastSeenAt, (select max(b.beatAt) from local_session_beats b where b.sessionId = s.id) as beatAt from sessions s order by s.startedAt desc limit 3'
+    Mark 'SEG-58' 'Lantern Hollow en marcha; a los 45 s mato Afterplay'
+    [void](Launch $LH); Start-Sleep 45; Stop-PlaytestApp; Mark 'SEG-58' 'Afterplay matada'; Start-Sleep 3
+    Snap 'seg-61-app-muerta' $open
+    Start-Sleep 20; Stop-Fake 'LanternHollow.exe'; Mark 'SEG-58' 'juego matado'; Start-Sleep 10
+    [void](Start-PlaytestApp -LogName 'seg-58'); Mark 'SEG-58' 'Afterplay abierta'; Start-Sleep 25
+    Snap 'seg-60-tras-reabrir' $open
+    Mark 'SEG-59' 'Lantern Hollow en marcha; a los 40 s mato Afterplay y la reabro 30 s después con el juego vivo'
+    [void](Launch $LH); Start-Sleep 40; Stop-PlaytestApp; Mark 'SEG-59' 'Afterplay matada'; Start-Sleep 30
+    [void](Start-PlaytestApp -LogName 'seg-59'); Mark 'SEG-59' 'Afterplay abierta'; Start-Sleep 30
+    Stop-Fake 'LanternHollow.exe'; Mark 'SEG-59' 'juego matado'; Start-Sleep 14
+    Mark 'SEG-43' 'Afterplay cerrada; lanzo Lantern Hollow y abro Afterplay 40 s después'
+    Stop-PlaytestApp; Start-Sleep 3; [void](Launch $LH); Start-Sleep 40
+    [void](Start-PlaytestApp -LogName 'seg-43'); Mark 'SEG-43' 'Afterplay abierta'; Start-Sleep 30
+    Stop-Fake 'LanternHollow.exe'; Mark 'SEG-43' 'juego matado'; Start-Sleep 14
+  }
 }
 Mark 'fin' "parte $Part"
 [IO.File]::WriteAllText((Join-Path $Out "diario-$Part.json"), (ConvertTo-Json -InputObject @($journal)), (New-Object Text.UTF8Encoding($false)))
