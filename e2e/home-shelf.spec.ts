@@ -1240,6 +1240,7 @@ test.describe('Home › the shelf', () => {
         for (let guard = 0; guard < 40 && (await look()).indices[0] !== 0; guard++) {
           await turn.click();
         }
+        await window.screenshot({ path: test.info().outputPath(`pile-${width}x${height}.png`) });
 
         const seen: number[] = [];
         const names: string[] = [];

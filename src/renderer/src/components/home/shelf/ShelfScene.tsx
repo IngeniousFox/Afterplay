@@ -17,7 +17,6 @@ import { HandsBay } from './HandsBay';
 import { Board } from './parts';
 import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
 import { keyOfPiece, type PieceHandlers } from './pieces';
-import { Pile } from './PileTower';
 import { ShelfWindow } from './ShelfWindow';
 import { StatusLine } from './StatusLine';
 import { usePlay } from './usePlay';
@@ -46,6 +45,9 @@ let rememberedHero: string | null = null;
 const ShelfBox = lazy(() => import('./ShelfBox'));
 const CityBookBox = lazy(() => import('./CityBookBox'));
 const StartConfirm = lazy(() => import('./StartConfirm'));
+// La pila (columnas, regla, tandas) llega un instante después que el resto:
+// su pared y su sitio en la rejilla ya están, y así no cuenta en el arranque.
+const Pile = lazy(() => import('./PileTower').then((module) => ({ default: module.Pile })));
 
 // Lo que se puede coger y arrastrar (el resto solo se abre). Qué pasa al
 // soltar, en shelfDrag.ts, que se carga con el primer arrastre.
@@ -353,14 +355,16 @@ export const ShelfScene = ({ shelf }: { shelf: Shelf }): React.JSX.Element => {
               'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[19px] after:bg-[linear-gradient(180deg,rgb(233_228_216/0.2)_0_1px,#222e33_1px_3px,#1a2529_3px,#141d20)] after:shadow-[0_-1px_0_rgb(0_0_0/0.45)]',
             )}
           />
-          <Pile
-            pile={shelf.pile}
-            order={shelf.order}
-            pace={shelf.pace}
-            handlers={handlers}
-            mark={mark}
-            onNeed={setPileNeed}
-          />
+          <Suspense fallback={null}>
+            <Pile
+              pile={shelf.pile}
+              order={shelf.order}
+              pace={shelf.pace}
+              handlers={handlers}
+              mark={mark}
+              onNeed={setPileNeed}
+            />
+          </Suspense>
           <div
             aria-hidden
             className={cn(
