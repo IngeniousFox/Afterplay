@@ -68,7 +68,12 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await expect(pickedDay.locator(`[data-session="${late!.id}"]`)).toContainText('23:10 to 01:40');
 
     // El tooltip de la luz, al pasar el ratón y con el teclado.
-    await lateLight.hover();
+    // Centrada antes de pasar el ratón: según la hora a la que corre la prueba,
+    // la planta queda justo bajo la escala de horas, que es fija y la taparía.
+    await lateLight.evaluate((light) => light.scrollIntoView({ block: 'center' }));
+    // Y por su borde izquierdo: la sesión pendiente del emulador se siembra
+    // respecto a la hora actual y de madrugada cae sobre el centro de esta luz.
+    await lateLight.hover({ position: { x: 3, y: 3 } });
     await expect(window.getByText('23:10 to 01:40, 2h 30m')).toBeVisible();
     await window.mouse.move(2, 2);
     await expect(window.getByText('23:10 to 01:40, 2h 30m')).toHaveCount(0);
