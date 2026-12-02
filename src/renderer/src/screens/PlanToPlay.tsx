@@ -34,7 +34,12 @@ import { useDismissRadarGame, useRadarGames } from '../hooks/radar';
 import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { pluralize } from '../lib/format';
 import type { PlanLens } from '../lib/plan';
-import { lensFromNavigationState, pinnedSay, splitPlanSections } from '../lib/plan';
+import {
+  lensFromNavigationState,
+  pinnedSay,
+  planHeaderCounts,
+  splitPlanSections,
+} from '../lib/plan';
 import { prefersReducedMotion } from '../components/fx/motion';
 import { countdownLabel, releaseCountdown, releaseSortKey } from '../lib/releaseDate';
 import { gamePagePath } from '../lib/addGame';
@@ -514,12 +519,7 @@ const PlanToPlayScreen = ({ today }: { today: number }): React.JSX.Element => {
         ) : (
           <>
             <div className="animate-screen-in" style={enter(1)}>
-              <PlanDebtHeader
-                debt={debt}
-                upNextCount={upNext.length}
-                queueCount={queue.length}
-                horizonCount={horizon.length}
-              />
+              <PlanDebtHeader debt={debt} {...planHeaderCounts({ upNext, queue, horizon })} />
             </div>
 
             {/* ── Los bloques, dentro de un FLIP de SECCIONES ──────────────

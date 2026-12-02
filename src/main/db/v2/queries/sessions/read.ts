@@ -231,6 +231,8 @@ export function getPendingSessions(ctx: QueryContext): PendingSession<string>[] 
       startedAt: sessions.startedAt,
       endedAt: sessions.endedAt,
       durationSec: sessions.durationSec,
+      // De qué PC es (P2-H3): el filtro de dispositivo de Sessions la deja en el suyo.
+      deviceId: sessions.deviceId,
     })
     .from(sessions)
     .innerJoin(emulators, eq(emulators.id, sessions.emulatorId))

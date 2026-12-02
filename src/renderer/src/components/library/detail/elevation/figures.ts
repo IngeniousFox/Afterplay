@@ -127,10 +127,15 @@ export const gameFigures = (input: {
       value: input.sessions,
       format: (value) => String(Math.round(value)),
       goes: 'sessions',
+      // Una sola sesión no tiene tramo («Sessions 1 · over 1 day» con una de
+      // menos de un minuto), y varias en un día van «in one day», las palabras
+      // de la ficha (lot.ts), nunca «over 1 day».
       sub:
-        input.days > 0
-          ? `over ${input.days} ${input.days === 1 ? 'day' : 'days'}${input.spells > 1 ? `, in ${num(input.spells)} spells` : ''}`
-          : undefined,
+        input.days > 1
+          ? `over ${input.days} days${input.spells > 1 ? `, in ${num(input.spells)} spells` : ''}`
+          : input.days === 1 && input.sessions > 1
+            ? 'in one day'
+            : undefined,
     },
   ];
   if (input.achievements && input.achievements.total > 0) {

@@ -1,14 +1,22 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Flag, Flame, Loader2, PencilLine, Trophy } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigationType } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { AchievementId, SessionId } from '../../../../../shared/entityIds';
 import { momentsBySession, type Moment } from '../../../../../shared/memory/moments';
-import type { SessionsFilter, SessionUnlock, SessionWithGame } from '../../../../../shared/types';
+import type {
+  SessionsFilter,
+  SessionsJournalPage,
+  SessionUnlock,
+  SessionWithGame,
+} from '../../../../../shared/types';
+import { queryKeys } from '../../../hooks/queryKeys';
 import { useSessionsJournal } from '../../../hooks/sessions';
-import { useNearViewport } from '../../../hooks/useNearViewport';
 import { useScrollMemory } from '../../../hooks/useScrollMemory';
 import { buttonSize, focusRing, secondaryButtonClass } from '../../shell/controls';
+import { firstPageOnly, shouldLoadMore, type PagedData } from './diaryWindow';
 import { DiaryRow } from './DiaryRow';
 import { lightsFromSessions } from './towerLights';
 import { diaryDays, isBlip, type DiaryDay, type TowerLight } from './towerModel';
@@ -25,6 +33,8 @@ import { blipsSentence, longDay, plural, shortDuration } from './towerWords';
 
 /** Sesiones por tramo: al menos estas y siempre el día entero. */
 const DIARY_CHUNK = 60;
+/** Cuánto antes del final se pide el tramo siguiente (px, dentro del diario). */
+const DIARY_END_MARGIN_PX = 600;
 const NO_SESSIONS: SessionWithGame[] = [];
 const NO_HAND: ReadonlyMap<DayKey, { seconds: number; titles: string[] }> = new Map();
 
@@ -89,6 +99,21 @@ export const Diary = ({
   onOpenAchievement: (gameId: string, achievementId: AchievementId) => void;
   onDelete: (session: SessionWithGame) => void;
 }): React.JSX.Element => {
+  // UNA VISITA EMPIEZA CON UN TRAMO (P2-H2, diaryWindow.ts). Antes de pedir el
+  // diario: si no se vuelve con «atrás», lo que quedó en caché de otras visitas
+  // se recorta a su primer tramo. Volviendo con «atrás», todo sigue donde estaba.
+  const queryClient = useQueryClient();
+  const navigationType = useNavigationType();
+  const [returning] = useState(() => {
+    const back = navigationType === 'POP';
+    if (!back) {
+      queryClient.setQueriesData<PagedData<SessionsJournalPage, Date | null>>(
+        { queryKey: [...queryKeys.sessions.all, 'journal'] },
+        firstPageOnly,
+      );
+    }
+    return back;
+  });
   const journal = useSessionsJournal(filter, DIARY_CHUNK);
   const pages = journal.data?.pages;
   const items = useMemo(() => pages?.flatMap((page) => page.items) ?? NO_SESSIONS, [pages]);
@@ -131,8 +156,9 @@ export const Diary = ({
 
   const listRef = useRef<HTMLDivElement | null>(null);
   // El diario recuerda su scroll al volver de una ficha (ARM-H16), igual que
-  // el edificio que lo contiene.
-  const scrollMemory = useScrollMemory<HTMLDivElement>('sessions-diary');
+  // el edificio que lo contiene. Solo al volver con «atrás»: una visita nueva
+  // empieza arriba, con su primer tramo.
+  const scrollMemory = useScrollMemory<HTMLDivElement>('sessions-diary', { restore: returning });
   const { attachRef: attachScrollMemory, onScroll: rememberScroll } = scrollMemory;
   const attachList = useCallback(
     (element: HTMLDivElement | null) => {
@@ -141,9 +167,24 @@ export const Diary = ({
     },
     [attachScrollMemory],
   );
-  const { observe: observeEnd, near: nearEnd } = useNearViewport();
+  // El final del diario, visto por un observador con el propio diario de raíz
+  // (el margen tiene que ensanchar SU caja, no la ventana). Arranca en «lejos»:
+  // solo un aviso de verdad pide otro tramo (antes arrancaba en «cerca» y cada
+  // visita pedía uno más, P2-H2).
+  const [nearEnd, setNearEnd] = useState(false);
+  const observeEnd = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => setNearEnd(entries.at(-1)?.isIntersecting ?? false),
+      { root: node.parentElement, rootMargin: `${DIARY_END_MARGIN_PX}px 0px` },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
-    if (nearEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+    if (shouldLoadMore({ endSeenNear: nearEnd, hasNextPage, fetching: isFetchingNextPage })) {
+      void fetchNextPage();
+    }
   }, [nearEnd, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // Bajar hasta el día pedido: si aún no está cargado, se piden tramos hasta él.
@@ -281,6 +322,11 @@ export const Diary = ({
                   data-picked={isPicked || undefined}
                   className={cn(
                     'rounded-md border-l-2 pl-3',
+                    // P2-H17: un día fuera de la vista no se maqueta ni se pinta
+                    // (se queda con el alto que tuvo la última vez, o 320 px);
+                    // bajar por años de diario cuesta lo que cuestan los días
+                    // que se ven.
+                    '[contain-intrinsic-size:auto_320px] [content-visibility:auto]',
                     isPicked ? 'border-l-phosphor bg-phosphor/4' : 'border-l-transparent',
                   )}
                 >
@@ -399,7 +445,13 @@ export const Diary = ({
             })}
           </ol>
         )}
-        <div ref={observeEnd} className="flex min-h-10 items-center justify-center pb-4">
+        {/* El final se vigila solo con el primer tramo ya pintado: mientras
+            carga, el diario está vacío y el final «se ve», y ese aviso viejo
+            pedía un segundo tramo en cuanto llegaba el primero. */}
+        <div
+          ref={journal.isLoading ? undefined : observeEnd}
+          className="flex min-h-10 items-center justify-center pb-4"
+        >
           {hasNextPage ? (
             <button
               type="button"

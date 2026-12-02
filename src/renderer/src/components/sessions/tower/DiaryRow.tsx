@@ -313,10 +313,13 @@ const DiaryRowBody = ({
                   focusRing,
                 )}
               >
-                {title}
+                {/* P2-H8: dos renglones con «…»; entero en su ficha. */}
+                <span className="line-clamp-2 wrap-break-word">{title}</span>
               </button>
             ) : (
-              <b className="block text-[15px] leading-5 font-semibold text-bone">{title}</b>
+              <b className="line-clamp-2 text-[15px] leading-5 font-semibold wrap-break-word text-bone">
+                {title}
+              </b>
             )}
             <span className="block text-[13.5px] text-dust tabular-nums">{when}</span>
           </>

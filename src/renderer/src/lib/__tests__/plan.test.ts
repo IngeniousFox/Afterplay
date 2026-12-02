@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computePlanDebt, filterQueue } from '../../../../shared/planShelves';
 import type { PlannedGameItem } from '../../../../shared/types';
-import { pinnedSay, PLAN_SHELF_READERS, sortByLens, splitPlanSections } from '../plan';
+import {
+  pinnedSay,
+  PLAN_SHELF_READERS,
+  planHeaderCounts,
+  sortByLens,
+  splitPlanSections,
+} from '../plan';
 import type { GameId } from '../../../../shared/entityIds';
 
 describe('REC-H8: fijar dice adónde fue', () => {
@@ -122,5 +128,20 @@ describe('splitPlanSections: el reparto compartido más la lente del escritorio'
       totalHours: 45,
       withoutEstimate: 1,
     });
+  });
+
+  it('P2-H10: las tres cifras de la cabecera suman el Plan entero', () => {
+    const counts = planHeaderCounts(secciones);
+    // El fijado sin salir (2) cuenta en Up next, no otra vez en «Not out yet».
+    assert.deepEqual(counts, {
+      upNextCount: 3,
+      queueCount: 2,
+      horizonCount: 1,
+      notOutInUpNext: 1,
+    });
+    assert.equal(
+      counts.upNextCount + counts.queueCount + counts.horizonCount,
+      computePlanDebt(juegos).totalGames,
+    );
   });
 });

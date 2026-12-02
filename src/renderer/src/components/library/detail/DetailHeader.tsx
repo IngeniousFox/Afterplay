@@ -1,11 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../shared/types';
 import { useGames, usePlannedGames } from '../../../hooks/games';
 import { useImageSrc } from '../../../hooks/useImageSrc';
+import { useIsClamped } from '../../../hooks/useIsClamped';
 import { backTargetFor, type GameSection } from '../../../lib/backLink';
 import { useCrtReveal } from '../../fx/crt';
 import { focusRing } from '../../shell/controls';
@@ -233,6 +234,51 @@ const HEADER_TITLE_SIZE = {
   veryLong: 'text-[clamp(20px,1.5vw,26px)]',
 } as const;
 
+/**
+ * El título de la ficha. Parte en los espacios (una palabra solo se corta si no
+ * cabe sola en una línea) y se enseñan tres renglones como mucho, con «…» (P2-H8:
+ * uno de 300 letras eran diez renglones que bajaban la ficha entera). Si se
+ * corta, «Full title» lo abre aquí mismo y «Shorter title» lo recoge; el campo
+ * Title de Edit también lo tiene entero. DAT-H2: uno guardado antes del tope
+ * (miles de letras) dice además por qué y dónde arreglarlo.
+ */
+const HeaderTitle = ({ title }: { title: string }): React.JSX.Element => {
+  const [open, setOpen] = useState(false);
+  const [ref, clamped] = useIsClamped<HTMLHeadingElement>();
+  const id = useId();
+  return (
+    <>
+      <h1
+        ref={ref}
+        id={id}
+        data-title-size={headerTitleSize(title)}
+        data-detail-title={open ? 'open' : 'clamped'}
+        className={cn(
+          'm-0 font-display leading-[1.02] font-extrabold tracking-[0.3px] text-pretty wrap-break-word text-bone',
+          HEADER_TITLE_SIZE[headerTitleSize(title)],
+          !open && 'line-clamp-3',
+        )}
+      >
+        {title}
+      </h1>
+      {(clamped || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            'mt-1 min-h-7 cursor-pointer rounded-xs text-small font-semibold text-dust underline underline-offset-3 hover:text-bone',
+            focusRing,
+          )}
+        >
+          {open ? 'Shorter title' : 'Full title'}
+        </button>
+      )}
+    </>
+  );
+};
+
 const LineBand = ({
   game,
   section,
@@ -269,21 +315,7 @@ const LineBand = ({
           className="w-[42px] -rotate-[3deg]"
         />
         <div className="min-w-0">
-          <h1
-            data-title-size={headerTitleSize(game.title)}
-            className={cn(
-              // El título entero, siempre: parte en los espacios (una palabra
-              // solo se corta si no cabe sola en una línea), sin recortar.
-              'm-0 font-display leading-[1.02] font-extrabold tracking-[0.3px] text-pretty wrap-break-word text-bone',
-              HEADER_TITLE_SIZE[headerTitleSize(game.title)],
-              // DAT-H2: un título guardado antes del tope (miles de letras)
-              // dejaba los botones fuera de la pantalla. Ese, y solo ese, se
-              // corta a tres líneas, y se dice por qué y dónde arreglarlo.
-              titleOverlong(game.title) && 'line-clamp-3',
-            )}
-          >
-            {game.title}
-          </h1>
+          <HeaderTitle key={game.id} title={game.title} />
           {titleOverlong(game.title) && (
             <p data-title-overlong className="m-0 mt-1 text-small text-dust">
               This title is longer than {GAME_TITLE_MAX} characters, so only its start shows here.

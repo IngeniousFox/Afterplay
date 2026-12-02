@@ -1,13 +1,15 @@
 import { Joystick, Link2, Trash2 } from 'lucide-react';
+import { useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { PendingSession } from '../../../../shared/types';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
 import { formatElapsed, formatSessionStart } from '../../lib/format';
 import { sessionEndClock } from '../../../../shared/sessionClock';
 import { houseDuration } from './tower/towerWords';
-import { buttonSize, iconButtonClass, primaryButtonClass } from '../shell/controls';
+import { buttonSize, focusRing, iconButtonClass, primaryButtonClass } from '../shell/controls';
 import { Tip, TipBody } from '../ui/tip';
 import type { PendingActions } from './PendingActions';
+import { trayRows } from './pendingTrayModel';
 
 // EMULADORES.md §6 — LA BANDEJA DE PENDIENTES, arriba de Sesiones: una fila por
 // sesión de emulador sin asignar, con su Assign y su Delete a la vista (las
@@ -121,7 +123,12 @@ export const PendingTray = ({
   actions: PendingActions;
   timeFormat: '12h' | '24h';
 }): React.JSX.Element | null => {
+  // P2-H11: unas pocas filas a la vista, la cuenta arriba y «Show all» abajo.
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
   if (pending.length === 0) return null;
+  const { shown, hidden } = trayRows(pending, expanded);
+  const canFold = expanded && trayRows(pending, false).hidden > 0;
   return (
     <section
       aria-label="Pending sessions"
@@ -137,8 +144,8 @@ export const PendingTray = ({
           playing.
         </p>
       </header>
-      <ul>
-        {pending.map((session) => (
+      <ul id={listId}>
+        {shown.map((session) => (
           <PendingRow
             key={session.id}
             session={session}
@@ -148,6 +155,28 @@ export const PendingTray = ({
           />
         ))}
       </ul>
+      {(hidden > 0 || canFold) && (
+        <div className="flex items-center gap-3 border-t border-line px-4 py-1">
+          <button
+            type="button"
+            data-pending-more
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => setExpanded((open) => !open)}
+            className={cn(
+              'min-h-9 cursor-pointer rounded-xs text-small font-semibold text-phosphor underline-offset-3 hover:underline',
+              focusRing,
+            )}
+          >
+            {expanded ? 'Show fewer' : `Show all ${pending.length}`}
+          </button>
+          {hidden > 0 && (
+            <span className="text-small text-dust">
+              {hidden} more {hidden === 1 ? 'is' : 'are'} waiting below these.
+            </span>
+          )}
+        </div>
+      )}
     </section>
   );
 };

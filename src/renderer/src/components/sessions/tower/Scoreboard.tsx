@@ -33,7 +33,10 @@ export const Scoreboard = ({
         <dt className="mt-1.5 text-small text-dust">
           {figure.label}
           {figure.detail && (
-            <span className="block max-w-[22ch] text-micro text-dust/85">{figure.detail}</span>
+            // P2-H8: un título de 300 letras eran catorce renglones bajo la cifra.
+            <span className="line-clamp-2 max-w-[22ch] text-micro wrap-break-word text-dust/85">
+              {figure.detail}
+            </span>
           )}
         </dt>
         <dd>

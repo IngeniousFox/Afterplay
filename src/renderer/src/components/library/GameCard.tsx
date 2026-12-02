@@ -12,7 +12,7 @@ import { TiltCover, TiltGlare } from '../fx/TiltCover';
 import { isUntouched, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
 import { STATUS_META } from '../../lib/gameStatus';
 import { StatusLed } from './statusLed';
-import { GAME_TITLE_MAX } from '../../../../shared/gameTitle';
+import { initialsOf } from '../../lib/initials';
 
 // LA PORTADA DE LA BIBLIOTECA (Fósforo, library.png y sistema-medios.png).
 //
@@ -136,26 +136,14 @@ export const GameCard = ({
           </span>
         </span>
       </TiltCover>
-      {/* El título entero; solo uno de más del tope de Edit game (guardado
-          antes de que lo hubiera, DAT-H2) se corta a tres líneas: entero
-          estiraba la fila de la rejilla miles de píxeles. El nombre completo
-          sigue en la etiqueta del botón y en la ficha. */}
-      <span
-        className={cn(
-          'mt-2 block text-small wrap-break-word text-bone',
-          game.title.length > GAME_TITLE_MAX && 'line-clamp-3',
-        )}
-      >
+      {/* Tres renglones como mucho, cortados entre palabras con «…» (P2-H8: un
+          título de 300 letras eran trece renglones bajo la carátula, y uno de
+          más del tope de Edit game, DAT-H2, estiraba la fila miles de
+          píxeles). El nombre completo sigue en la etiqueta del botón, en la
+          ficha (que lo abre entero) y en el campo Title de Edit. */}
+      <span data-card-title className="mt-2 line-clamp-3 text-small wrap-break-word text-bone">
         {game.title}
       </span>
     </button>
   );
 };
-
-const initialsOf = (title: string): string =>
-  title
-    .split(/\s+/)
-    .filter((word) => /[a-z0-9]/i.test(word[0] ?? ''))
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join('');

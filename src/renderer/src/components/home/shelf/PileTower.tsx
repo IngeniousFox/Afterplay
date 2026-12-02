@@ -39,6 +39,10 @@ import { hm, ordinal, shortDay } from './words';
 const OFFSET = [0, 5, -3, 2, -2, 4, -4, 6, 0, -5, 3, -2, 4, -6, 2, -3, 5, 0, -4, 3];
 /** El hueco entre dos nombres. */
 const GAP = 4;
+/** El aire entre el último nombre y el suelo de la pila. */
+const FLOOR_AIR = 4;
+/** Un título de más de esto se corta a dos renglones junto a la pila (P2-H8). */
+const SIDE_TITLE_LONG = 60;
 /** El aire de encima de la pila (para «now» y el «from 12 wk» de cada columna). */
 const TOP = 26;
 /** Half the height of a ruler label (12 px text, leading-none) plus a pixel. */
@@ -105,6 +109,9 @@ const SideText = ({
       className={cn(
         'font-medium',
         live && 'group-hover:text-phosphor group-focus-visible:text-phosphor',
+        // P2-H8: un título de 300 letras no llena la columna de nombres; dos
+        // renglones con «…». Entero, en la losa (su nombre accesible) y al abrirla.
+        slab.title.length > SIDE_TITLE_LONG && 'line-clamp-2',
       )}
     >
       {slab.title}
@@ -175,7 +182,7 @@ const Slab = ({
           slab.yours !== null &&
           (cut ? (
             <>
-              <b className="relative z-1 font-semibold">{slab.title}</b>
+              <b className="relative z-1 line-clamp-2 font-semibold">{slab.title}</b>
               <span className="relative z-1 text-[12.5px] font-normal">
                 <em className="font-display text-[18px] leading-none font-bold tracking-[.02em] whitespace-nowrap text-phosphor not-italic">
                   {Math.round(slab.yours)} h
@@ -185,7 +192,7 @@ const Slab = ({
             </>
           ) : (
             <>
-              <b className="relative z-1 font-semibold">{slab.title}</b>
+              <b className="relative z-1 line-clamp-2 font-semibold">{slab.title}</b>
               <em className="relative z-1 font-display text-[18px] leading-none font-bold tracking-[.02em] whitespace-nowrap text-phosphor not-italic">
                 {Math.round(slab.yours)}h
               </em>
@@ -317,7 +324,9 @@ const PileStack = ({
       if (row.top < floor) row.top = floor;
       floor = row.top + row.h + GAP;
     }
-    let ceiling = height;
+    // Con aire sobre el suelo: con la pila llena, el último nombre se apoyaba
+    // justo en el borde del suelo y lo tocaba.
+    let ceiling = height - FLOOR_AIR;
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i];
       if (!row) continue;

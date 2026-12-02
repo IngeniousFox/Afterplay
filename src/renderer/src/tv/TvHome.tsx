@@ -631,7 +631,9 @@ export const TvHome = (): React.JSX.Element => {
               )}
               <h1
                 className={cn(
-                  'max-w-[85%] font-display text-[3.6em] leading-[0.95] font-bold text-bone',
+                  // P2-H8: tres renglones como mucho, con «…»; entero en su ficha.
+                  'line-clamp-3 max-w-[85%] font-display leading-[0.95] font-bold wrap-break-word text-bone',
+                  hero.title.length > 45 ? 'text-[2.4em]' : 'text-[3.6em]',
                   tvRevealClass,
                 )}
                 style={tvRevealStyle(1)}

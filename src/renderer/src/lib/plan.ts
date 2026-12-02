@@ -122,6 +122,33 @@ export const splitPlanSections = (
   };
 };
 
+/**
+ * Las tres cifras de la cabecera del Plan, que suman el Plan entero (P2-H10).
+ * «Not out yet» (el horizonte) lleva también a los fijados sin salir, a
+ * propósito (sortHorizon); contados ahí y en «Up next» a la vez, las cifras
+ * sumaban 62 con 60 juegos. La cifra cuenta los que no están en Up next, y
+ * `notOutInUpNext` dice cuántos más hay en la sección, ya contados arriba.
+ */
+export const planHeaderCounts = <T extends { id: unknown }>(sections: {
+  upNext: readonly T[];
+  queue: readonly T[];
+  horizon: readonly T[];
+}): {
+  upNextCount: number;
+  queueCount: number;
+  horizonCount: number;
+  notOutInUpNext: number;
+} => {
+  const pinned = new Set(sections.upNext.map((game) => game.id));
+  const horizonCount = sections.horizon.filter((game) => !pinned.has(game.id)).length;
+  return {
+    upNextCount: sections.upNext.length,
+    queueCount: sections.queue.length,
+    horizonCount,
+    notOutInUpNext: sections.horizon.length - horizonCount,
+  };
+};
+
 // La lente que pide quien navega hasta /plan con `state: { lens }` (el «Open in
 // Plan» de la paleta de Ctrl K). Cualquier otra cosa en el estado se ignora.
 /**

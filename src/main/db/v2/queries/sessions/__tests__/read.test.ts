@@ -131,6 +131,16 @@ describe('getPendingSessions', () => {
     assert.equal(rows[0].endedAt, null);
   });
 
+  it('cada una dice de qué PC es (P2-H3: el filtro «this PC» la deja en el suyo)', () => {
+    const emulatorId = seedEmulator(fx.ctx, { name: 'DuckStation' });
+    const mine = seedSession(fx.ctx, { emulatorId, startedAt: at(0) });
+    const foreign = asOtherDevice(fx.ctx).seedSession({ emulatorId, startedAt: at(hours(1)) });
+    const byId = new Map(getPendingSessions(fx.ctx).map((row) => [row.id, row.deviceId]));
+    assert.equal(byId.get(mine), fx.ctx.deviceId);
+    assert.notEqual(byId.get(foreign), fx.ctx.deviceId);
+    assert.ok(byId.get(foreign));
+  });
+
   it('las de un emulador borrado no salen', () => {
     const emulatorId = seedEmulator(fx.ctx, { name: 'DuckStation' });
     seedSession(fx.ctx, { emulatorId });

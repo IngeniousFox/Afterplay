@@ -175,7 +175,7 @@ test.describe('Home › the bookcase', () => {
       await expect(stop(window, 'shelves')).toHaveText(`On the shelves · all ${BOOKS}`);
       await expect(stop(window, 'shelves')).toHaveAttribute(
         'aria-label',
-        `On the shelves · all ${BOOKS} games finished since ${Y - 4}`,
+        `On the shelves · all ${BOOKS} finished playthroughs since ${Y - 4}`,
       );
       await expect(stop(window, 'towers')).toHaveText('In towers');
       await expectStop(window, 'tonight');

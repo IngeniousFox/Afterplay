@@ -295,6 +295,15 @@ export type ShelfParcel = {
   yours: number | null;
 };
 
+/** Un infinito en curso que no está enchufado ahora (ver `Shelf.unplugged`). */
+export type ShelfUnplugged = {
+  id: string;
+  title: string;
+  status: StatusKey;
+  /** La última sesión medida, o null si no tiene ninguna. */
+  lastSessionAt: Ms | null;
+};
+
 export type ShelfOrder = {
   id: string;
   title: string;
@@ -341,9 +350,24 @@ export type Shelf = {
   pace: ShelfPace;
   hands: ShelfHand[];
   plugged: ShelfCartridge[];
+  /**
+   * LOS INFINITOS (P2-I1). No van en las manos (no tienen créditos que
+   * alcanzar): van enchufados, y solo se enchufan los jugados en los últimos
+   * PLUGGED_WINDOW_DAYS días (PLUGGED_MAX como mucho). Los demás en curso
+   * (Playing o Resting) quedaban sin sitio en Home: aquí, para su «+N» en
+   * «Plugged in». Y cuántos infinitos hay en Playing, para que el canto de las
+   * manos cuadre con Playing de Library.
+   */
+  unplugged: ShelfUnplugged[];
+  endlessPlaying: number;
   pile: ShelfPile;
   door: ShelfParcel[];
   order: ShelfOrder[];
+  /**
+   * Cuántos encargos hay de verdad en la ventana de 90 días: la calle enseña
+   * los ORDER_MAX más cercanos y el canto dice «4 of 7» (P2-H10).
+   */
+  orderTotal: number;
   finished: ShelfFinished;
   /**
    * Del año del primer terminado al actual, vacíos incluidos (vacío si nunca
@@ -805,7 +829,7 @@ const pileOf = (input: ShelfInput, pace: ShelfPace): ShelfPile => {
 const doorAndOrderOf = (
   input: ShelfInput,
   pace: ShelfPace,
-): { door: ShelfParcel[]; order: ShelfOrder[] } => {
+): { door: ShelfParcel[]; order: ShelfOrder[]; orderTotal: number } => {
   const { now } = input;
   const door: ShelfParcel[] = [];
   const order: ShelfOrder[] = [];
@@ -837,7 +861,11 @@ const doorAndOrderOf = (
   }
   door.sort((a, b) => a.daysOut - b.daysOut || byTitle(a, b));
   order.sort((a, b) => a.daysLeft - b.daysLeft || byTitle(a, b));
-  return { door: door.slice(0, DOOR_MAX), order: order.slice(0, ORDER_MAX) };
+  return {
+    door: door.slice(0, DOOR_MAX),
+    order: order.slice(0, ORDER_MAX),
+    orderTotal: order.length,
+  };
 };
 
 type Completion = { spine: ShelfSpine; at: Ms };
@@ -973,9 +1001,37 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   plugged.sort((a, b) => b.lastSessionAt - a.lastSessionAt || byTitle(a, b));
   const pluggedShown = plugged.slice(0, PLUGGED_MAX);
 
+  // Los infinitos en curso que no caben enchufados (P2-I1).
+  const shownIds = new Set(pluggedShown.map((cart) => cart.id));
+  const unplugged: ShelfUnplugged[] = input.games
+    .filter(
+      (game) =>
+        game.endless &&
+        (game.status === 'playing' || game.status === 'resting') &&
+        !shownIds.has(game.id),
+    )
+    .map((game) => ({
+      id: game.id,
+      title: game.title,
+      status: game.status,
+      lastSessionAt: (sessions.get(game.id) ?? []).reduce<Ms | null>(
+        (latest, session) =>
+          !session.manual && (latest === null || session.startedAt > latest)
+            ? session.startedAt
+            : latest,
+        null,
+      ),
+    }))
+    .sort(
+      (a, b) => (b.lastSessionAt ?? -Infinity) - (a.lastSessionAt ?? -Infinity) || byTitle(a, b),
+    );
+  const endlessPlaying = input.games.filter(
+    (game) => game.endless && game.status === 'playing',
+  ).length;
+
   // La pila, la puerta y lo encargado (todo del Plan, que no es la biblioteca).
   const pile = pileOf(input, pace);
-  const { door, order } = doorAndOrderOf(input, pace);
+  const { door, order, orderTotal } = doorAndOrderOf(input, pace);
 
   // La balda del año.
   const completions = completionsOf(playthroughs, gamesById);
@@ -999,9 +1055,12 @@ export const buildShelf = (input: ShelfInput): Shelf => {
     pace,
     hands,
     plugged: pluggedShown,
+    unplugged,
+    endlessPlaying,
     pile,
     door,
     order,
+    orderTotal,
     finished,
     years: yearsOf(now, completions),
     footer: footerOf(input.sessions, input.unlocks, now),

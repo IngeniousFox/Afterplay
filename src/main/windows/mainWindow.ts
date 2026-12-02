@@ -6,6 +6,7 @@ import { getConfigValue, setConfigValue } from '../config/store';
 import { pngIcon } from '../lib/appIcon';
 import { maybeShowTrayHint } from './trayHint';
 import { createRendererRecovery, RENDERER_GONE_PROMPT } from './rendererRecovery';
+import { bootLocation, withBootLocation } from '../../shared/bootMode';
 import { mark } from '../bootstrap/startupClock';
 import { createSplashSlot } from '../splash/splashSlot';
 import icon from '../lib/appIcon';
@@ -54,6 +55,27 @@ export const setSplashWindow = (window: BrowserWindow | null): void => {
 };
 /** Closes the splash if it is still open; safe from any path, any number of times. */
 export const closeSplashWindow = (): void => splashSlot.close();
+
+// LO QUE ESPERA A QUE LA VENTANA ESTÉ A LA VISTA (P2-H4). La copia diaria
+// (VACUUM INTO, síncrona: copia la base entera) y las pasadas de fondo
+// (recaps, logros, el primer sync…) corrían en el mismo proceso que contesta
+// las primeras consultas de la ventana, justo mientras el splash esperaba a
+// Home. Con años de datos, tras un cierre brusco (la copia del día aún por
+// hacer y el disco frío), la ventana llegó a los 12 s. Ahora arrancan un
+// momento después de enseñarla (o de dejarla en la bandeja).
+const revealWaiters: (() => void)[] = [];
+/** Lo que se deja para justo después de la puerta de la ventana. */
+const AFTER_REVEAL_MS = 1000;
+
+/** Corre `run` poco después de que la ventana esté a la vista (o ya, si lo está). */
+export const afterWindowRevealed = (run: () => void): void => {
+  if (windowRevealed) setTimeout(run, AFTER_REVEAL_MS);
+  else revealWaiters.push(run);
+};
+
+const releaseRevealWaiters = (): void => {
+  for (const run of revealWaiters.splice(0)) setTimeout(run, AFTER_REVEAL_MS);
+};
 
 // El final del arranque llama por aquí cuando la base ya está abierta.
 export const markDbReady = (): void => {
@@ -256,6 +278,7 @@ export function createWindow(): void {
       pendingMaximize = isMaximized;
     }
     mark('VENTANA A LA VISTA');
+    releaseRevealWaiters();
   };
 
   // El final del arranque (whenReady) llama por aquí cuando la base ya está:
@@ -394,10 +417,13 @@ export function createWindow(): void {
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
+  // Con el modo TV ya pedido (--bigpicture), la página se carga directamente en
+  // /tv: antes cargaba el escritorio y saltaba después (P2-H16, shared/bootMode).
+  const bigPictureAtBoot = isBigPictureMode();
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    window.loadURL(process.env['ELECTRON_RENDERER_URL']);
+    window.loadURL(withBootLocation(process.env['ELECTRON_RENDERER_URL'], bigPictureAtBoot));
   } else {
-    window.loadFile(join(__dirname, '../renderer/index.html'));
+    window.loadFile(join(__dirname, '../renderer/index.html'), bootLocation(bigPictureAtBoot));
   }
 }
 

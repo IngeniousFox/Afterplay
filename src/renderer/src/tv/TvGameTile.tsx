@@ -123,8 +123,11 @@ export const TvGameTile = ({
         </span>
       </span>
       <span
+        // P2-H8: dos renglones con «…»; uno de 300 letras bajaba trece sobre la
+        // cabecera. Entero en su nombre accesible y en su ficha.
+        data-tile-title
         className={cn(
-          'mt-[0.7em] block text-[0.92em] leading-snug font-medium transition-colors duration-(--tv-focus-out)',
+          'mt-[0.7em] line-clamp-2 text-[0.92em] leading-snug font-medium wrap-break-word transition-colors duration-(--tv-focus-out)',
           focused ? 'font-semibold text-bone' : 'text-dust',
         )}
       >

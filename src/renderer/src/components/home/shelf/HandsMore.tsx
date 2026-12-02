@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { cutsText } from '../../../hooks/useIsClamped';
 import type { ShelfHand } from '../../../../../shared/domain/home/shelf';
 import { useWidth } from '../../library/detail/elevation/useWidth';
 import { focusRing, textLinkClass } from '../../shell/controls';
@@ -9,6 +10,7 @@ import { HandCase } from './HandsBay';
 import { whenLoadedClass } from './parts';
 import type { PieceHandlers } from './pieces';
 import { handsThatFit } from './spineSize';
+import { filterByTitle } from './words';
 
 // LO QUE «IN YOUR HANDS» AÑADE A LA CAJA DE DELANTE, aparte del arranque de
 // Home (HandsBay lo pide en cuanto se carga): las demás cajas con su «+N» y,
@@ -18,6 +20,149 @@ import { handsThatFit } from './spineSize';
 const OTHERS_OVERLAP_PX = 14;
 const MORE_PX = 60;
 
+/**
+ * «Full title» / «Read all» bajo un texto cortado a unos renglones (P2-H8,
+ * P2-H13): mide el texto por su id y solo sale si de verdad corta algo (o ya
+ * está abierto). Aquí, fuera del arranque de Home: el texto se pinta cortado
+ * desde el principio y el botón llega con este módulo.
+ */
+export const ClampToggle = ({
+  targetId,
+  open,
+  onToggle,
+  more,
+  less,
+  className,
+}: {
+  targetId: string;
+  open: boolean;
+  onToggle: () => void;
+  more: string;
+  less: string;
+  className?: string;
+}): React.JSX.Element | null => {
+  const [clamped, setClamped] = useState(false);
+  useLayoutEffect(() => {
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    let alive = true;
+    // Con un interlineado menor que la letra (el título de delante va a .92),
+    // los rasgos de abajo asoman unos píxeles por debajo de la caja aunque no
+    // falte nada: solo cuenta si falta al menos medio renglón.
+    const measure = (): void => {
+      if (!alive || target.clientHeight === 0) return;
+      const line = parseFloat(getComputedStyle(target).lineHeight) || 0;
+      setClamped(cutsText(target.scrollHeight, target.clientHeight + line / 2));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(target);
+    void document.fonts?.ready.then(measure);
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+  }, [targetId, open]);
+  if (!clamped && !open) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={targetId}
+      onClick={onToggle}
+      className={className}
+    >
+      {open ? less : more}
+    </button>
+  );
+};
+
+/** Con más de estos, la lista lleva un campo para buscar por nombre. */
+const FILTER_FROM = 8;
+
+/**
+ * Una lista de piezas de Home que no caben a la vista (el «+N» de las manos,
+ * los infinitos que no se juegan últimamente): un panel que cabe en la
+ * ventana, con su propio scroll y, si es larga, un campo arriba para buscar
+ * por nombre (P2-H9: con 63 líneas la lista se salía de la ventana por arriba y
+ * por abajo, y no había forma de encontrar uno de 66 juegos).
+ */
+export const PieceList = ({
+  trigger,
+  triggerLabel,
+  heading,
+  findLabel,
+  entries,
+  onPick,
+  triggerClassName,
+  ...data
+}: {
+  trigger: React.ReactNode;
+  triggerLabel: string;
+  heading: string;
+  /** Nombre accesible del campo de búsqueda («Find a game in your hands»). */
+  findLabel: string;
+  entries: readonly { id: string; title: string; detail?: string }[];
+  onPick: (id: string, element: HTMLElement) => void;
+  triggerClassName?: string;
+} & Record<`data-${string}`, string | boolean | undefined>): React.JSX.Element => {
+  const [query, setQuery] = useState('');
+  const shown = filterByTitle(entries, query);
+  return (
+    <Popover onOpenChange={(open) => !open && setQuery('')}>
+      <PopoverTrigger {...data} aria-label={triggerLabel} className={triggerClassName}>
+        {trigger}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        className="max-h-[min(var(--available-height),640px)] w-72 gap-1 p-1.5"
+      >
+        <p className="flex-none px-2 pt-1 text-small text-dust">{heading}</p>
+        {entries.length > FILTER_FROM && (
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={findLabel}
+            placeholder="Find by name"
+            className="mx-1 h-8 flex-none rounded-sm border border-edge bg-inset px-2.5 text-small text-bone outline-hidden placeholder:text-dust focus:border-phosphor focus:shadow-focus-field"
+          />
+        )}
+        <ul
+          data-piece-list
+          className="m-0 flex min-h-0 list-none flex-col overflow-y-auto overscroll-contain p-0 [scrollbar-width:thin]"
+        >
+          {shown.map((entry) => (
+            <li key={entry.id}>
+              <button
+                type="button"
+                onClick={(event) => onPick(entry.id, event.currentTarget)}
+                className={cn(
+                  'w-full rounded-xs px-2 py-1.5 text-left text-body text-bone [overflow-wrap:anywhere] hover:bg-bone/[0.06]',
+                  focusRing,
+                )}
+              >
+                {/* Tres renglones como mucho (P2-H8); entero al abrirlo. */}
+                <span className="line-clamp-3">{entry.title}</span>
+                {entry.detail && <span className="block text-small text-dust">{entry.detail}</span>}
+              </button>
+            </li>
+          ))}
+          {shown.length === 0 && (
+            <li className="px-2 py-1.5 text-small text-dust">Nothing called “{query.trim()}”.</li>
+          )}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+const moreTriggerClass = cn(
+  'pointer-events-auto mb-2 ml-2 flex h-11 w-12 flex-none items-center justify-center rounded-sm border border-line-strong bg-overlay/80 font-display text-lead font-bold text-bone hover:border-line-hover',
+  focusRing,
+);
+
 /** El «+N»: las cajas que no caben, en una lista con el nombre entero de cada una. */
 const More = ({
   hidden,
@@ -26,39 +171,19 @@ const More = ({
   hidden: ShelfHand[];
   handlers: PieceHandlers;
 }): React.JSX.Element => (
-  <Popover>
-    <PopoverTrigger
-      data-hands-more
-      aria-label={`${hidden.length} more in your hands`}
-      className={cn(
-        'pointer-events-auto mb-2 ml-2 flex h-11 w-12 flex-none items-center justify-center rounded-sm border border-line-strong bg-overlay/80 font-display text-lead font-bold text-bone hover:border-line-hover',
-        focusRing,
-      )}
-    >
-      +{hidden.length}
-    </PopoverTrigger>
-    <PopoverContent side="top" align="end" className="w-64 gap-1 p-1.5">
-      <p className="px-2 pt-1 text-small text-dust">Also in your hands</p>
-      <ul className="m-0 flex list-none flex-col p-0">
-        {hidden.map((hand) => (
-          <li key={hand.id}>
-            <button
-              type="button"
-              onClick={(event) =>
-                handlers.onPiece({ place: 'hands', item: hand }, event.currentTarget)
-              }
-              className={cn(
-                'w-full rounded-xs px-2 py-1.5 text-left text-body text-bone [overflow-wrap:anywhere] hover:bg-bone/[0.06]',
-                focusRing,
-              )}
-            >
-              {hand.title}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </PopoverContent>
-  </Popover>
+  <PieceList
+    data-hands-more
+    trigger={`+${hidden.length}`}
+    triggerLabel={`${hidden.length} more in your hands`}
+    triggerClassName={moreTriggerClass}
+    heading="Also in your hands"
+    findLabel="Find a game in your hands"
+    entries={hidden}
+    onPick={(id, element) => {
+      const hand = hidden.find((item) => item.id === id);
+      if (hand) handlers.onPiece({ place: 'hands', item: hand }, element);
+    }}
+  />
 );
 
 /**

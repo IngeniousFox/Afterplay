@@ -71,6 +71,10 @@ import { TvDetailSessions } from './detail/TvDetailSessions';
 // "Nov 2024" — el grano justo para contar una vuelta en una sola línea.
 const monthYear = (date: Date): string => formatMonthYear(date);
 
+/** Desde estos caracteres, el título de la ficha baja de tamaño (P2-H8). */
+const TV_TITLE_LONG = 45;
+const TV_TITLE_VERY_LONG = 90;
+
 // Las SECCIONES de la ficha (la respuesta al "todo apilado"): el detalle de
 // escritorio cabe entero en el sofá, pero por pestañas — Overview para el
 // vistazo, y Sessions/History/Notes/Saves con la información completa. Se
@@ -677,8 +681,16 @@ export const TvGameDetail = (): React.JSX.Element | null => {
             <div className="flex min-w-0 flex-col gap-[0.35em]">
               <h1
                 className={cn(
-                  'font-display leading-[0.92] font-bold text-bone',
-                  compact ? 'text-[3.4em]' : 'text-[4.6em]',
+                  'font-display leading-[0.92] font-bold wrap-break-word text-bone',
+                  // P2-H8: el título entero, siempre (es su ficha): uno largo
+                  // baja de tamaño en vez de llenar la pantalla de renglones.
+                  game.title.length > TV_TITLE_VERY_LONG
+                    ? 'text-[1.9em] leading-[1.05]'
+                    : game.title.length > TV_TITLE_LONG
+                      ? 'text-[2.8em]'
+                      : compact
+                        ? 'text-[3.4em]'
+                        : 'text-[4.6em]',
                   tvRevealClass,
                 )}
                 style={tvRevealStyle(0)}

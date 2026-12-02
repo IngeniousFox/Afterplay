@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
 import { useArt } from './pieces';
-import { spineKind, spineWidth } from './spineSize';
+import { spineKind, spineTitleLines, spineWidth } from './spineSize';
 import { hm } from './words';
 
 // EL LOMO DE UNA CAJA TERMINADA, recortado de su carátula: tan gordo como las
@@ -77,7 +77,16 @@ export const Spine = ({
             emulated ? 'bottom-3' : 'bottom-1.75',
           )}
         >
-          {title}
+          {/* P2-H8: dentro del lomo, nunca por encima de la balda de arriba.
+              Los renglones que caben, cortados entre palabras con «…»; el
+              nombre entero, en su etiqueta y al abrir la caja. */}
+          <span
+            data-spine-title
+            className="block overflow-hidden wrap-break-word [-webkit-box-orient:vertical] [display:-webkit-box]"
+            style={{ WebkitLineClamp: spineTitleLines(height, emulated) }}
+          >
+            {title}
+          </span>
           <em className="mt-0.75 block font-display text-[17px] leading-none font-bold tracking-[.02em] text-phosphor not-italic">
             {hm(hours)}
           </em>

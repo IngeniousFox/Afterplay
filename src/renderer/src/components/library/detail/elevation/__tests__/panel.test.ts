@@ -62,7 +62,24 @@ describe('ficha: las cifras del panel', () => {
     assert.equal(by.perHour, undefined);
     assert.equal(by.average, undefined);
     assert.equal(by.last, undefined);
-    assert.equal(by.sessions!.sub, 'over 1 day');
+    // Una sola sesión: «Sessions 1», sin tramo (nunca «over 1 day»).
+    assert.equal(by.sessions!.sub, undefined);
+  });
+
+  it('varias sesiones en un mismo día van «in one day», nunca «over 1 day»', () => {
+    const figures = gameFigures({
+      now: NOW,
+      hours: 2,
+      sessions: 3,
+      days: 1,
+      spells: 1,
+      averageSeconds: 2400,
+      achievements: null,
+      spent: 0,
+      last: null,
+    });
+    const by = Object.fromEntries(figures.map((f) => [f.key, f]));
+    assert.equal(by.sessions!.sub, 'in one day');
   });
 
   it('el dinero de las cifras lleva separador de miles, como el resto de la app (TRA-H5)', () => {

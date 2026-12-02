@@ -364,18 +364,25 @@ export const ShelfScene = ({
               play={play}
               onTurn={(hand: ShelfHand) => openBox({ place: 'hands', item: hand })}
               waiting={shelf.waiting}
+              endlessPlaying={shelf.endlessPlaying}
             />
           </div>
           <Board className="col-[1/-1] row-[3/4]" />
 
           <div className={cn(bayClass, 'col-[2/3] row-[4/5]')}>
-            <YearRow finished={shelf.finished} plugged={shelf.plugged} handlers={handlers} />
+            <YearRow
+              finished={shelf.finished}
+              plugged={shelf.plugged}
+              unplugged={shelf.unplugged}
+              handlers={handlers}
+            />
           </div>
           <Board className="col-[2/3] row-[5/6]" />
           <div className={cn(bayClass, 'col-[2/3] row-[6/7]')}>
             <FloorBay
               door={shelf.door}
               order={shelf.order}
+              orderTotal={shelf.orderTotal}
               handlers={handlers}
               busy={moves.busy}
               onPin={(piece) => act('pin', piece)}

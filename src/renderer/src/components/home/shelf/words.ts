@@ -126,11 +126,19 @@ export const aboutHours = (hours: number | null): string =>
   hours === null ? 'not timed yet' : `about ${hm(Math.max(1, Math.round(hours)))}`;
 /**
  * El canto de la calle: «4 on their way, the next in 25 days»; con uno solo,
- * «1 on its way, in 25 days». Vacía, nada (la calle ya lo dice).
+ * «1 on its way, in 25 days». Vacía, nada (la calle ya lo dice). Con más
+ * encargos de los que caben en la calle (`total`, ORDER_MAX), lo dice:
+ * «the nearest 4 of 7 on their way, the next in 6 days» (P2-H10).
  */
-export const onOrderSub = (daysLeft: readonly number[]): string | null => {
+export const onOrderSub = (
+  daysLeft: readonly number[],
+  total: number = daysLeft.length,
+): string | null => {
   if (daysLeft.length === 0) return null;
   const next = inDays(Math.min(...daysLeft));
+  if (total > daysLeft.length) {
+    return `the nearest ${daysLeft.length} of ${total} on their way, the next ${next}`;
+  }
   return daysLeft.length === 1
     ? `1 on its way, ${next}`
     : `${daysLeft.length} on their way, the next ${next}`;
@@ -143,6 +151,33 @@ export const onOrderSub = (daysLeft: readonly number[]): string | null => {
  */
 export const ORDER_EMPTY =
   'Nothing on order. Plan games that come out in the next 90 days wait here; the ones in Up next stay on the pile.';
+/** Sin acentos ni mayúsculas, para buscar por nombre («Ōkami» con «oka»). */
+const folded = (text: string): string =>
+  text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
+/**
+ * Las de una lista cuyo nombre contiene lo escrito (P2-H9: el «+62» de las
+ * manos y los infinitos sin enchufar llevan un campo para buscar). Vacío, todas.
+ */
+export const filterByTitle = <T extends { title: string }>(
+  entries: readonly T[],
+  query: string,
+): T[] => {
+  const needle = folded(query.trim());
+  if (needle === '') return [...entries];
+  return entries.filter((entry) => folded(entry.title).includes(needle));
+};
+
+/**
+ * El canto de «In your hands» (P2-I1): los infinitos no van en las manos sino
+ * enchufados, así que con alguno en Playing se dice, y la cuenta de Home cuadra
+ * con la de Playing en Library: «66 on the go, plus 4 endless plugged in».
+ */
+export const handsSub = (hands: number, endlessPlaying: number): string =>
+  endlessPlaying > 0
+    ? `${num(hands)} on the go, plus ${num(endlessPlaying)} endless plugged in`
+    : `${num(hands)} on the go`;
+
 /** El canto del felpudo: «5 out, not on the pile yet». Vacío, nada. */
 export const atDoorSub = (count: number): string | null =>
   count === 0 ? null : `${count} out, not on the pile yet`;

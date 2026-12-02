@@ -9,7 +9,10 @@ type PlanDebtHeaderProps = {
   debt: PlanDebt;
   upNextCount: number;
   queueCount: number;
+  /** «Not out yet» sin los de Up next: las tres cifras suman el Plan (P2-H10). */
   horizonCount: number;
+  /** Los de Up next que tampoco han salido (salen también en su sección). */
+  notOutInUpNext?: number;
 };
 
 // La CABECERA HONESTA (PLAN-TO-PLAY.md §2.1): "1.400 horas por delante, en
@@ -28,6 +31,7 @@ export const PlanDebtHeader = ({
   upNextCount,
   queueCount,
   horizonCount,
+  notOutInUpNext = 0,
 }: PlanDebtHeaderProps): React.JSX.Element => (
   <section
     aria-label="Plan debt"
@@ -69,13 +73,14 @@ export const PlanDebtHeader = ({
         className="text-bone"
         iconClassName="text-dust"
       />
-      {horizonCount > 0 && (
+      {horizonCount + notOutInUpNext > 0 && (
         <DebtFigure
           Icon={CalendarClock}
           label="Not out yet"
           value={horizonCount}
           className="text-bone"
           iconClassName="text-st-resting"
+          note={notOutInUpNext > 0 ? `+ ${notOutInUpNext} in Up next, counted there` : undefined}
         />
       )}
     </dl>
@@ -88,17 +93,27 @@ const DebtFigure = ({
   value,
   className,
   iconClassName,
+  note,
 }: {
   Icon: LucideIcon;
   label: string;
   value: number;
   className: string;
   iconClassName: string;
+  /** Una línea bajo el rótulo, a la vista («+ 2 in Up next, counted there»). */
+  note?: string;
 }): React.JSX.Element => (
-  <div className="flex flex-col-reverse">
-    <dt className="mt-1.5 flex items-center gap-1.5 text-small text-dust">
-      <Icon aria-hidden size={13} className={cn('flex-none', iconClassName)} />
-      {label}
+  <div className="flex flex-col-reverse" data-debt-figure={label}>
+    <dt className="mt-1.5 text-small text-dust">
+      <span className="flex items-center gap-1.5">
+        <Icon aria-hidden size={13} className={cn('flex-none', iconClassName)} />
+        {label}
+      </span>
+      {note && (
+        <span data-debt-note className="mt-0.5 block text-micro">
+          {note}
+        </span>
+      )}
     </dt>
     <dd className={cn('font-display text-[34px] leading-none font-bold tabular-nums', className)}>
       <Ticker value={value} from="previous" />

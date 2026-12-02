@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { _electron, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { quitPromptFor } from '../src/shared/quitPrompt';
 import type { SessionClosedEvent } from '../src/shared/types';
 import { UNSUPPORTED_PAD_MESSAGE } from '../src/renderer/src/tv/padMapping';
 import { expect, gameIdOf, goTo, launchAfterplay, test, type LaunchedApp } from './fixtures';
-import type { SeedGame } from './sandbox';
+import { createSandbox, type SeedGame } from './sandbox';
 
 // LO QUE ESTA SUITE BLINDA: la entrada del modo TV (Big Picture) y lo que el
 // sofá ve encima de las pantallas — la tanda de hallazgos TV-H1, H6, H9, H11,
@@ -420,6 +420,57 @@ test.describe('TV — leaving it without keys (SCK-H2)', () => {
     } finally {
       await launched.app.close().catch(() => {});
       launched.sandbox.cleanup();
+    }
+  });
+});
+
+// P2-H16: started with --bigpicture, the window never shows the desktop. The
+// page loads straight at /tv (with the boot mark), so the desktop bar is never
+// painted while the renderer asks the main process for the mode.
+test.describe('TV — a cold start with --bigpicture (P2-H16)', () => {
+  test('the page is born in TV mode: no desktop bar on the way', async () => {
+    test.setTimeout(120_000);
+    const sandbox = await createSandbox({ games: LIBRARY });
+    const app = await _electron.launch({
+      args: [join(process.cwd(), 'out', 'main', 'index.js'), '--bigpicture'],
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        AFTERPLAY_E2E_USER_DATA: sandbox.userDataDir,
+        DATABASE_URL: '',
+        DATABASE_AUTH_TOKEN: '',
+      },
+    });
+    try {
+      let window = app.windows().find((page) => page.url().includes('index.html'));
+      while (!window) {
+        const page = await app.waitForEvent('window', { timeout: 60_000 });
+        if (page.url().includes('index.html')) window = page;
+      }
+      // Loaded at /tv with the boot mark, not at the desktop's index.
+      expect(window.url()).toContain('bigpicture=1');
+      expect(window.url()).toContain('#/tv');
+      // Until the TV start button is there, sample the page: the desktop bar
+      // (its Home link) never shows up.
+      let desktopSeen = false;
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline) {
+        const state = await window
+          .evaluate(() => ({
+            desktop: document.querySelector('a[href="#/home"]') !== null,
+            tv: document.querySelector('[data-tv-start-button]') !== null,
+          }))
+          .catch(() => ({ desktop: false, tv: false }));
+        if (state.desktop) desktopSeen = true;
+        if (state.tv) break;
+        await window.waitForTimeout(40);
+      }
+      expect(desktopSeen).toBe(false);
+      await expect(startButton(window)).toBeVisible({ timeout: 20_000 });
+      expect(await window.evaluate(() => globalThis.location.hash)).toMatch(/^#\/tv/);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
     }
   });
 });

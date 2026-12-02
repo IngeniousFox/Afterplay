@@ -1,16 +1,17 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
 import type { ShelfHand } from '../../../../../shared/domain/home/shelf';
 import { formatElapsed } from '../../../../../shared/format';
 import type { SessionId } from '../../../../../shared/entityIds';
 import { useSetSessionNote } from '../../../hooks/sessions';
+import { initialsOf } from '../../../lib/initials';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { lastEveningLine, progressLine } from './piece';
 import { PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import type { PlayState } from './usePlay';
-import { num, shortDay } from './words';
+import { handsSub, shortDay } from './words';
 
 // EN TUS MANOS, sobre el alféizar de la ventana: la caja del juego de delante
 // y, a su lado, su nombre en grande, dónde estás en palabras llanas, la barra y
@@ -55,7 +56,19 @@ export const HandCase = ({
         {...pieceProps(piece, handlers)}
         className={cn(caseClass, hand.cold && coldClass, className)}
         style={artStyle(art)}
-      />
+      >
+        {/* Sin carátula (un juego dado de alta a mano, sin catálogo): la placa
+            con las iniciales de Library, no un rectángulo oscuro vacío. */}
+        {hand.coverUrl === null && (
+          <span
+            aria-hidden
+            data-case-initials
+            className="flex h-full w-full items-center justify-center rounded-[inherit] bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(233_228_216/0.03)_10px_11px)] px-2 text-center font-display text-[clamp(22px,2.6cqw,34px)] leading-none font-bold text-dust"
+          >
+            {initialsOf(hand.title)}
+          </span>
+        )}
+      </button>
     </PieceTip>
   );
 };
@@ -153,6 +166,42 @@ const NoteForm = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
   );
 };
 
+/**
+ * Una nota en la tira: tres renglones como mucho, cortada entre palabras con
+ * «…», y «Read all» la abre entera en la tira (P2-H13: las hay de 1.500
+ * caracteres). Si cabe, no hay botón.
+ */
+const SlipNote = ({ day, text }: { day: number; text: string }): React.JSX.Element => {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <li data-slip-note={open ? 'open' : 'clamped'}>
+      <p
+        id={id}
+        className={cn(
+          'm-0 whitespace-pre-line italic [overflow-wrap:anywhere]',
+          !open && 'line-clamp-3',
+        )}
+      >
+        <time className="mr-1.75 text-[12px] font-semibold not-italic opacity-62">
+          {shortDay(day)}
+        </time>
+        {text}
+      </p>
+      <Suspense fallback={null}>
+        <ClampToggle
+          targetId={id}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
+          more="Read all"
+          less="Show less"
+          className="h-6 rounded-[3px] bg-transparent px-0.5 text-[12.5px] font-semibold text-ink underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink"
+        />
+      </Suspense>
+    </li>
+  );
+};
+
 /** La tira de papel: tu última tarde, las dos últimas notas y dónde lo dejaste. */
 const Slip = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
   // Las dos últimas, la más vieja arriba (se leen en orden).
@@ -174,15 +223,7 @@ const Slip = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
       {notes.length > 0 && (
         <ul className="m-0 list-none p-0">
           {notes.map((note) => (
-            <li
-              key={note.sessionId}
-              className="whitespace-pre-line italic [overflow-wrap:anywhere]"
-            >
-              <time className="mr-1.75 text-[12px] font-semibold not-italic opacity-62">
-                {shortDay(note.day)}
-              </time>
-              {note.text}
-            </li>
+            <SlipNote key={note.sessionId} day={note.day} text={note.text} />
           ))}
         </ul>
       )}
@@ -220,20 +261,42 @@ const Now = ({
   const progress = progressLine(hand, handlers.shelf);
   const error = play.error?.gameId === hand.id ? play.error.message : null;
   const size = titleSize(hand.title);
+  // P2-H8: un título de 300 letras eran veinte renglones junto a la caja. Se
+  // enseñan tres, cortados entre palabras con «…», y «Full title» lo abre aquí.
+  const [titleOpen, setTitleOpen] = useState(false);
+  const titleId = useId();
   return (
     <div className="pointer-events-auto flex min-w-[204px] flex-[0_1_292px] flex-col gap-2.25 pb-3.5">
-      <h2
-        lang="en"
-        className={cn(
-          'font-display font-extrabold text-bone [overflow-wrap:break-word] [text-shadow:0_2px_20px_rgb(0_0_0/0.8)]',
-          size === 'big' && 'text-[clamp(40px,5.2cqw,58px)] leading-[.92] tracking-[.005em]',
-          size === 'long' && 'text-[clamp(30px,3.6cqw,40px)] leading-[.98]',
-          // Una sola palabra que no cabe ni así: guion, y solo entonces.
-          size === 'word' && 'text-[clamp(26px,3cqw,32px)] leading-[.98] hyphens-auto',
-        )}
-      >
-        {hand.title}
-      </h2>
+      <div className="flex flex-col items-start">
+        <h2
+          id={titleId}
+          lang="en"
+          data-hero-title={titleOpen ? 'open' : 'clamped'}
+          className={cn(
+            'font-display font-extrabold text-bone [overflow-wrap:break-word] [text-shadow:0_2px_20px_rgb(0_0_0/0.8)]',
+            size === 'big' && 'text-[clamp(40px,5.2cqw,58px)] leading-[.92] tracking-[.005em]',
+            size === 'long' && 'text-[clamp(30px,3.6cqw,40px)] leading-[.98]',
+            // Una sola palabra que no cabe ni así: guion, y solo entonces.
+            size === 'word' && 'text-[clamp(26px,3cqw,32px)] leading-[.98] hyphens-auto',
+            !titleOpen && 'line-clamp-3',
+          )}
+        >
+          {hand.title}
+        </h2>
+        <Suspense fallback={null}>
+          <ClampToggle
+            targetId={titleId}
+            open={titleOpen}
+            onToggle={() => setTitleOpen((open) => !open)}
+            more="Full title"
+            less="Shorter title"
+            className={cn(
+              'mt-1 min-h-7 rounded-xs text-[13.5px] font-semibold text-bone underline underline-offset-3 [text-shadow:0_1px_8px_rgb(0_0_0/0.8)] hover:text-phosphor-hi',
+              focusRing,
+            )}
+          />
+        </Suspense>
+      </div>
       {progress && hand.progress !== null && (
         <>
           <p className="text-[16px] leading-[1.35] text-bone [text-shadow:0_1px_10px_rgb(0_0_0/0.7)]">
@@ -292,6 +355,9 @@ const Now = ({
 const loadExtras = (): Promise<typeof import('./HandsMore')> => import('./HandsMore');
 void loadExtras();
 const OthersStrip = lazy(() => loadExtras().then((module) => ({ default: module.OthersStrip })));
+// «Full title» y «Read all» (P2-H8, P2-H13): también aparte; mientras llegan,
+// el texto ya sale cortado a sus renglones.
+const ClampToggle = lazy(() => loadExtras().then((module) => ({ default: module.ClampToggle })));
 const Waiting = lazy(() => loadExtras().then((module) => ({ default: module.Waiting })));
 
 export const HandsBay = ({
@@ -301,8 +367,11 @@ export const HandsBay = ({
   play,
   onTurn,
   waiting = null,
+  endlessPlaying = 0,
 }: {
   hands: ShelfHand[];
+  /** Los infinitos en Playing: van enchufados, no aquí, y el canto lo dice (P2-I1). */
+  endlessPlaying?: number;
   heroId: string | null;
   handlers: PieceHandlers;
   play: PlayState;
@@ -338,6 +407,7 @@ export const HandsBay = ({
               className="w-[clamp(150px,19.5cqw,204px)]"
             />
             <Now
+              key={hero.id}
               hand={hero}
               handlers={handlers}
               play={play}
@@ -362,7 +432,7 @@ export const HandsBay = ({
       <PlaceLabel
         sub={
           hands.length > 0 ? (
-            `${num(hands.length)} on the go`
+            handsSub(hands.length, endlessPlaying)
           ) : (
             <span className={whenLoadedClass}>nothing on the go</span>
           )

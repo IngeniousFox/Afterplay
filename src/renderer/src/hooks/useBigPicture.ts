@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { bootsInBigPicture } from '../../../shared/bootMode';
 
 // El estado de Big Picture en el renderer: un store de módulo (no un
 // contexto) porque lo consultan piezas de árboles distintos — el Toaster de
@@ -11,7 +12,10 @@ import { useSyncExternalStore } from 'react';
 // (useWindowVisible): si un evento llega antes que la respuesta a la
 // consulta, la foto vieja se descarta.
 
-let active = false;
+// Con `--bigpicture` el principal carga la página ya en /tv y con la marca en
+// la URL (shared/bootMode, P2-H16): se arranca en TV desde el primer pintado,
+// sin pasar por el escritorio mientras llega la respuesta de abajo.
+let active = bootsInBigPicture(globalThis.location?.search ?? '');
 let started = false;
 let eventSeen = false;
 const listeners = new Set<() => void>();

@@ -15,7 +15,9 @@ export const ModeBridge = (): React.JSX.Element => {
   const active = useBigPicture();
   const location = useLocation();
   const navigate = useNavigate();
-  const desktopRouteRef = useRef('/games');
+  // Arrancando ya en TV (--bigpicture, P2-H16) no se ha pisado ninguna ruta de
+  // escritorio: al salir, a la de entrada de la app (Home).
+  const desktopRouteRef = useRef('/home');
 
   const inTv = location.pathname.startsWith('/tv');
 

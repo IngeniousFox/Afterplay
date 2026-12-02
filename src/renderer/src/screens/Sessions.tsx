@@ -18,6 +18,7 @@ import {
 import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
 import { usePendingActions } from '../components/sessions/PendingActions';
 import { PendingTray } from '../components/sessions/PendingTray';
+import { pendingForDevice } from '../components/sessions/pendingTrayModel';
 import { Diary } from '../components/sessions/tower/Diary';
 import { PENDING_LIGHT } from '../components/sessions/tower/gameLight';
 import { HowLongYouSit, MostPlayed, WhenYouPlay } from '../components/sessions/tower/NumbersRail';
@@ -111,6 +112,8 @@ import { useMemories } from '../hooks/memories';
 import { usePendingSessions } from '../hooks/sessions';
 import { useTimeFormat } from '../hooks/settings';
 import { useStateEvents } from '../hooks/stateEvents';
+import { useSessionStats } from '../hooks/stats';
+import { playedIn } from '../../../shared/domain/statsTotals';
 import { useNow } from '../hooks/useNow';
 import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { requestAchievementFlash } from '../lib/achievementFlash';
@@ -157,9 +160,15 @@ export const Sessions = (): React.JSX.Element => {
     [deviceId],
   );
   const lightsQuery = useSessionLights(lightsFilter);
-  const { data: pending = [], isSuccess: pendingLoaded } = usePendingSessions();
+  const { data: allPending = [], isSuccess: pendingLoaded } = usePendingSessions();
+  // Las pendientes son del PC que las grabó (P2-H3): con «this PC» siguen ahí.
+  const pending = useMemo(
+    () => pendingForDevice(allPending, deviceId, thisDeviceId),
+    [allPending, deviceId, thisDeviceId],
+  );
   const { data: stateEvents = [], isSuccess: stateEventsLoaded } = useStateEvents();
   const gamesQuery = useGames();
+  const { data: sessionStats } = useSessionStats();
   const library = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
   const { data: memories = [] } = useMemories();
   const unlocksQuery = useSessionUnlocks();
@@ -230,11 +239,11 @@ export const Sessions = (): React.JSX.Element => {
   const lights = useMemo<TowerLight[]>(
     () => [
       ...lightsFromSessions(data?.sessions ?? [], data?.unlocks ?? [], clock, thisDeviceId),
-      // Las pendientes no tienen dispositivo en la bandeja: solo sin filtro de dispositivo.
-      ...(deviceId === null ? lightsFromPending(pending, clock) : []),
+      // Las pendientes del filtro: todas, o las del PC elegido (P2-H3).
+      ...lightsFromPending(pending, clock),
       ...manualHours.lights,
     ],
-    [data, pending, clock, thisDeviceId, deviceId, manualHours],
+    [data, pending, clock, thisDeviceId, manualHours],
   );
   const finished = useMemo<FinishMark[]>(
     () =>
@@ -521,16 +530,29 @@ export const Sessions = (): React.JSX.Element => {
     );
   };
 
-  const farFloors = (month: TowerMonth): FarFloor[] =>
-    month.floors.map((floor) => ({
-      key: floor.key,
-      lights: floor.lights.map((light) => ({
-        start: light.start,
-        end: light.end,
-        color: light.pending ? PENDING_LIGHT : colorOf(light.gameId),
-        on: lightIsOn(light, floor.key, scope),
-      })),
-    }));
+  // Los pisos de lejos de cada mes, calculados una vez por edificio y alcance
+  // (P2-H17): antes se rehacían en cada pintado de la pantalla (el día de arriba
+  // del diario la repinta al bajarlo), y cada lienzo de lejos —uno por mes, más
+  // de cien con años de historia— se volvía a pintar entero en cada paso.
+  const farByMonth = useMemo(() => {
+    const map = new Map<string, FarFloor[]>();
+    for (const month of tower.months) {
+      map.set(
+        month.key,
+        month.floors.map((floor) => ({
+          key: floor.key,
+          lights: floor.lights.map((light) => ({
+            start: light.start,
+            end: light.end,
+            color: light.pending ? PENDING_LIGHT : lightOf(light.gameId),
+            on: lightIsOn(light, floor.key, scope),
+          })),
+        })),
+      );
+    }
+    return map;
+  }, [tower, scope, lightOf]);
+  const farFloors = (month: TowerMonth): FarFloor[] => farByMonth.get(month.key) ?? [];
 
   const monthTitle = (month: TowerMonth): string =>
     `${monthName(month.month)}${month.year === today.getFullYear() ? '' : ` ${month.year}`}`;
@@ -721,10 +743,32 @@ export const Sessions = (): React.JSX.Element => {
     ) : null;
 
   const selectedGame = gameId ? (library.find((game) => game.id === gameId) ?? null) : null;
+  // All time y el año, sin juego ni dispositivo: los juegos y las horas a mano
+  // salen de la misma función que el Journey (shared/domain/statsTotals,
+  // playedIn con fecha); semana y mes siguen con el edificio (towerFacts).
+  const played =
+    gameId === null && deviceId === null && (period === 'all' || period === 'year') && sessionStats
+      ? playedIn(library, sessionStats, period === 'all' ? 'all' : today.getFullYear(), {
+          dated: true,
+        })
+      : null;
   const figures: ScoreFigure[] = [
-    { label: 'Played', value: facts.seconds, format: hoursFigure, lead: true },
+    {
+      label: 'Played',
+      value: facts.seconds,
+      format: hoursFigure,
+      lead: true,
+      // Lo apuntado a mano va dentro de «Played»: se dice, y así se explica
+      // la distancia con lo medido.
+      detail:
+        played && played.handLoggedHours > 0
+          ? `incl. ${roundHours(played.handLoggedHours * 3600)} logged by hand`
+          : undefined,
+    },
     { label: 'Sessions', value: facts.sessions, format: countFigure },
-    ...(gameId === null ? [{ label: 'Games', value: facts.games, format: countFigure }] : []),
+    ...(gameId === null
+      ? [{ label: 'Games', value: played ? played.games : facts.games, format: countFigure }]
+      : []),
     {
       label: 'Longest sitting',
       value: facts.longest?.light.seconds ?? 0,
@@ -886,7 +930,7 @@ export const Sessions = (): React.JSX.Element => {
             </p>
           )}
 
-          {deviceId === null && pending.length > 0 && (
+          {pending.length > 0 && (
             <div className="mt-4">
               <PendingTray pending={pending} actions={pendingActions} timeFormat={timeFormat} />
             </div>

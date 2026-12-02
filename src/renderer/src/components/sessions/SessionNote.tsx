@@ -1,6 +1,7 @@
 import { Check, NotebookPen, X } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useSetSessionNote } from '../../hooks/sessions';
+import { useIsClamped } from '../../hooks/useIsClamped';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { focusRing, iconButtonClass } from '../shell/controls';
@@ -21,6 +22,60 @@ type SessionNoteProps = {
   onEditingChange?: (editing: boolean) => void;
   /** Sin nota y sin editar no pinta la pastilla «Add a note» (la fila ya tiene su botón). */
   hideAdd?: boolean;
+};
+
+/**
+ * Una nota escrita: se pulsa para editarla. Una nota larga (las hay de 1.500
+ * caracteres) se enseña a cuatro líneas, cortada entre palabras con «…», y
+ * «Read all» la abre entera en su sitio (P2-H13); «Show less» la recoge. Si
+ * cabe, no hay botón.
+ */
+const NoteText = ({ note, onEdit }: { note: string; onEdit: () => void }): React.JSX.Element => {
+  const [open, setOpen] = useState(false);
+  const [ref, clamped] = useIsClamped<HTMLSpanElement>();
+  const id = useId();
+  return (
+    <div className="flex flex-col items-start">
+      {/* w-fit y no w-full: con el ancho completo, el lapicero se iba al
+          extremo derecho de la fila y quedaba flotando lejísimos del texto.
+          Pegado al final de la nota se lee como lo que es — el gesto de editar
+          ESA nota. */}
+      <Tip label="Edit note" align="start">
+        <button
+          type="button"
+          onClick={onEdit}
+          className={cn(
+            'mt-1.5 flex w-fit max-w-full items-start gap-1.5 rounded-xs border-l-2 border-phosphor/50 pl-2.5 text-left text-small text-bone hover:text-bone/80',
+            focusRing,
+          )}
+        >
+          <span
+            ref={ref}
+            id={id}
+            data-session-note={open ? 'open' : 'clamped'}
+            className={cn('min-w-0 whitespace-pre-line wrap-break-word', !open && 'line-clamp-4')}
+          >
+            {note}
+          </span>
+          <NotebookPen aria-hidden size={12} className="mt-0.75 flex-none text-dust" />
+        </button>
+      </Tip>
+      {(clamped || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            'mt-0.5 ml-3 min-h-7 cursor-pointer rounded-xs text-micro font-semibold text-dust underline underline-offset-3 hover:text-bone',
+            focusRing,
+          )}
+        >
+          {open ? 'Show less' : 'Read all'}
+        </button>
+      )}
+    </div>
+  );
 };
 
 // El diario de una sesión ("dónde lo dejé"), en su sitio de verdad: la propia
@@ -152,27 +207,7 @@ export const SessionNote = ({
     );
   }
 
-  if (note) {
-    return (
-      // w-fit y no w-full: con el ancho completo, el lapicero se iba al
-      // extremo derecho de la fila y quedaba flotando lejísimos del texto.
-      // Pegado al final de la nota se lee como lo que es — el gesto de editar
-      // ESA nota. La nota envuelve entera: es lo que escribiste.
-      <Tip label="Edit note" align="start">
-        <button
-          type="button"
-          onClick={startEditing}
-          className={cn(
-            'mt-1.5 flex w-fit max-w-full items-start gap-1.5 rounded-xs border-l-2 border-phosphor/50 pl-2.5 text-left text-small text-bone hover:text-bone/80',
-            focusRing,
-          )}
-        >
-          <span className="min-w-0">{note}</span>
-          <NotebookPen aria-hidden size={12} className="mt-0.75 flex-none text-dust" />
-        </button>
-      </Tip>
-    );
-  }
+  if (note) return <NoteText note={note} onEdit={startEditing} />;
 
   if (hideAdd) return null;
 

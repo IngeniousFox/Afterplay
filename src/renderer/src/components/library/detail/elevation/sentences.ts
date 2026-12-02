@@ -202,9 +202,11 @@ export const gameFacts = (input: FactsInput): Fact[] => {
       key: 'came',
       label: 'Came to it',
       value:
-        days > 0
+        days > 1
           ? `${plural(input.sessionCount, 'session')} over ${plural(days, 'day')}${spells.length > 1 ? `, in ${num(spells.length)} spells` : ''}`
-          : plural(input.sessionCount, 'session'),
+          : days === 1 && input.sessionCount > 1
+            ? `${plural(input.sessionCount, 'session')} in one day`
+            : plural(input.sessionCount, 'session'),
     });
   }
   const take = input.endless ? null : mostPeopleTake(input.hltb);

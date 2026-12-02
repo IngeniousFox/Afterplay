@@ -31,6 +31,16 @@ export const handsThatFit = (input: {
 export type SpineKind = 'wide' | 'vertical' | 'art';
 
 /**
+ * Los renglones de nombre que caben en un lomo horizontal de `height` (P2-H8):
+ * el lomo menos su pie (las horas, 17 px y su margen, y el aire de abajo) y,
+ * en el del emulador, su tapa; a 15 px por renglón (13 px de letra). Al menos
+ * uno. Un título de 300 letras se pintaba entero hacia arriba y pisaba la
+ * balda de encima.
+ */
+export const spineTitleLines = (height: number, emulated = false): number =>
+  Math.max(1, Math.floor((height - (emulated ? 52 : 40)) / 15));
+
+/**
  * Qué lleva un lomo de `width × height`: horizontal a partir de 64 px; en
  * vertical, solo si el nombre entero cabe (Barlow semibold de 12 px: unos
  * 6 px por letra y 12 px por renglón, como en la maqueta).

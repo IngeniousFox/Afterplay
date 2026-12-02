@@ -26,7 +26,6 @@ export const defaultDestination = (pathname: string, asked?: AddDestination): Ad
  */
 export const CATALOG_UNREACHABLE =
   'Couldn’t reach the catalog — check your connection and try again.';
-
 /** La ruta de la página de un juego según dónde vive. */
 export const gamePagePath = (gameId: string, where: AddDestination): string =>
   where === 'plan' ? `/plan/${gameId}` : `/games/${gameId}`;

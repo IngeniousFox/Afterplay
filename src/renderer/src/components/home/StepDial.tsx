@@ -67,7 +67,10 @@ export const StepDial = ({
       <button
         {...stop('shelves')}
         data-step-back
-        aria-label={`On the shelves · all ${total} games finished${first ? ` since ${first}` : ''}`}
+        // La cifra son CAJAS (una por partida terminada, como las baldas del
+        // mueble), no juegos: un juego acabado dos veces son dos cajas. Así lo
+        // dice, para no contradecir a Stats, que cuenta juegos.
+        aria-label={`On the shelves · all ${total} finished playthroughs${first ? ` since ${first}` : ''}`}
         className={stopClass}
       >
         On the shelves · all {total}

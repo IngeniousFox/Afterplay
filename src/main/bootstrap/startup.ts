@@ -37,6 +37,7 @@ import { isBigPictureMode } from '../windows/bigPicture';
 import { announceStoreChanges, announceSyncChange } from '../windows/dataChanged';
 import { forwardToWindow } from '../windows/forward';
 import {
+  afterWindowRevealed,
   createWindow,
   closeSplashWindow,
   getMainWindow,
@@ -44,6 +45,7 @@ import {
   setSplashWindow,
   showMainWindow,
 } from '../windows/mainWindow';
+import { runAfterReveal } from './afterReveal';
 import { handleOverlayActiveGames } from '../windows/overlay';
 import { wireSessionClosedNotice } from '../windows/sessionClosedNotice';
 import { appState } from './appState';
@@ -224,15 +226,31 @@ function revealWindowWhenDbReady(): void {
   markDbReady();
 
   // VACUUM INTO copia el fichero .db entero y nada de lo que sigue depende de
-  // que esa copia exista ya. Va DESPUÉS de enseñar la ventana: la copia es
-  // síncrona y no debe ir por delante de las primeras consultas del renderer.
-  void runDailyBackup().catch((error: unknown) => {
-    console.warn(
-      '[backup] fallo inesperado en la copia diaria (sigo igualmente):',
-      describeError(error),
-    );
+  // que esa copia exista ya. Va DESPUÉS de enseñar la ventana —de verdad: antes
+  // se lanzaba aquí, con la ventana aún esperando a Home detrás del splash, y
+  // la copia es síncrona (P2-H4)—, para no ir por delante de las primeras
+  // consultas del renderer.
+  deferUntilRevealed(() => {
+    void runDailyBackup().catch((error: unknown) => {
+      console.warn(
+        '[backup] fallo inesperado en la copia diaria (sigo igualmente):',
+        describeError(error),
+      );
+    });
   });
 }
+
+/** Lo accesorio del arranque, detrás de la ventana (bootstrap/afterReveal.ts). */
+const deferUntilRevealed = (run: () => void): void =>
+  runAfterReveal(
+    {
+      whenRevealed: afterWindowRevealed,
+      setTimer: (callback, ms) => {
+        setTimeout(callback, ms);
+      },
+    },
+    run,
+  );
 
 // Bandeja del sistema (SPEC 3E): icono persistente con "Open"/"Quit" — la
 // app sigue vigilando procesos aunque la ventana esté oculta, y solo se
@@ -381,7 +399,12 @@ export const runStartup = async (isPrimaryInstance: boolean): Promise<void> => {
   createTray();
   startWatchers();
   registerPowerEvents();
-  startBackgroundJobs();
+  // Las pasadas de fondo (el primer sync, recaps, logros…) tampoco compiten
+  // con la primera pantalla (P2-H4): arrancan con la ventana ya a la vista.
+  deferUntilRevealed(() => {
+    mark('pasadas de fondo: la ventana ya está');
+    startBackgroundJobs();
+  });
   startUpdater();
   registerActivate();
 };

@@ -87,7 +87,10 @@ export const MostPlayed = ({
                   aria-hidden
                   className="size-3 rounded-[2px] bg-(--c) shadow-[0_0_8px_color-mix(in_srgb,var(--c)_60%,transparent)]"
                 />
-                <span className="min-w-0 text-[14.5px] leading-[19px] text-bone">{title}</span>
+                {/* P2-H8: dos renglones con «…»; entero en su ficha. */}
+                <span className="line-clamp-2 min-w-0 text-[14.5px] leading-[19px] wrap-break-word text-bone">
+                  {title}
+                </span>
                 <span className="text-[13px] whitespace-nowrap text-dust tabular-nums">
                   {shortDuration(game.seconds)}
                   <span className="ml-2 inline-block w-9 text-right text-bone/80">{share}%</span>

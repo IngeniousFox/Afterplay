@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
 import type { ShelfOrder, ShelfParcel } from '../../../../../shared/domain/home/shelf';
@@ -72,7 +73,8 @@ const OrderTag = ({
         >
           {shortDay(order.releaseDay)}
         </time>
-        <span className="text-[12px] leading-[1.12] font-bold [overflow-wrap:anywhere]">
+        {/* P2-H8: tres renglones con «…»; entero en su nombre y al abrirlo. */}
+        <span className="line-clamp-3 text-[12px] leading-[1.12] font-bold [overflow-wrap:anywhere]">
           {order.title}
         </span>
         <span className="text-[11.5px] leading-[1.15] whitespace-nowrap text-[#5a4d3a]">
@@ -228,7 +230,7 @@ const Parcel = ({
           )}
         >
           <span className="flex min-w-0 flex-col gap-px rounded-[1px] bg-paper px-1.5 pt-0.75 pb-1">
-            <b className="text-[12.5px] leading-[1.15] font-bold [overflow-wrap:anywhere]">
+            <b className="line-clamp-3 text-[12.5px] leading-[1.15] font-bold [overflow-wrap:anywhere]">
               {parcel.title}
             </b>
             <span className="text-[12px] leading-[1.15] text-[#4b4030]">
@@ -258,12 +260,15 @@ const Parcel = ({
 export const FloorBay = ({
   door,
   order,
+  orderTotal = order.length,
   handlers,
   busy,
   onPin,
 }: {
   door: ShelfParcel[];
   order: ShelfOrder[];
+  /** Los encargos de la ventana de 90 días, también los que no caben en la calle. */
+  orderTotal?: number;
   handlers: PieceHandlers;
   busy: boolean;
   /** «To the pile»: el verbo `pin`, el mismo del botón de la caja abierta. */
@@ -282,7 +287,12 @@ export const FloorBay = ({
     rest[Math.min(gone.index, rest.length - 1)]?.focus();
   }, [door]);
 
-  const roadSub = onOrderSub(order.map((item) => item.daysLeft));
+  const roadSub = onOrderSub(
+    order.map((item) => item.daysLeft),
+    orderTotal,
+  );
+  // Los que no caben en la calle, a un clic: el calendario del Plan (P2-H10).
+  const moreOnOrder = orderTotal > order.length;
   const doorSub = atDoorSub(door.length);
   return (
     <div
@@ -345,7 +355,24 @@ export const FloorBay = ({
       {/* Los nombres de los dos sitios, en el canto: la calle a la izquierda,
           la puerta a la derecha. */}
       <div className="pointer-events-none absolute inset-x-0 top-[calc(100%+5px)] flex justify-between gap-5">
-        <PlaceLabel sub={roadSub} className="static">
+        <PlaceLabel
+          sub={roadSub}
+          className="static"
+          after={
+            moreOnOrder ? (
+              <Link
+                to="/plan?tab=upcoming"
+                data-order-all
+                className={cn(
+                  'pointer-events-auto ml-2.5 rounded-xs text-[13.5px] font-semibold text-bone underline underline-offset-3 hover:text-phosphor',
+                  focusRing,
+                )}
+              >
+                See all {orderTotal}
+              </Link>
+            ) : null
+          }
+        >
           On order
         </PlaceLabel>
         <PlaceLabel sub={doorSub} className="static">
