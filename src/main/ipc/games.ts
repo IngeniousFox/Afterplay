@@ -25,6 +25,7 @@ import {
   setSteamAppId,
   updateGame,
 } from '../db/v2/queries/games';
+import { findExecutableOwner } from '../db/v2/queries/sessions';
 import {
   getGameById,
   getGames,
@@ -129,6 +130,24 @@ export async function addPlannedGame(input: CreatePlannedGameInput): Promise<Gam
   return game;
 }
 
+/**
+ * A game's .exe can't be one already registered as an emulator on this PC
+ * (EMU-H3, the other direction of emulators:create): the watcher would open
+ * two sessions for one process. `exceptGameId` is the game being edited.
+ */
+export const assertExecutableNotEmulator = (
+  executablePath: string | null | undefined,
+  exceptGameId?: string,
+): void => {
+  if (!executablePath) return;
+  const owner = findExecutableOwner(appCtx(), executablePath, { exceptGameId });
+  if (owner?.kind !== 'emulator') return;
+  throw new GameWriteError(
+    'executable_taken',
+    `This .exe is registered as the emulator "${owner.name}". One program can't be both a game and an emulator: the same play time would count twice. Pick the game's own .exe, or remove the emulator in Settings → Emulators first.`,
+  );
+};
+
 export const registerGamesHandlers = (): void => {
   handle('games:getAll', async () => {
     return getGames(appCtx());
@@ -139,6 +158,7 @@ export const registerGamesHandlers = (): void => {
   });
 
   handle('games:createWithDetails', async (_event, input: CreateGameWithDetailsInput) => {
+    assertExecutableNotEmulator(input.executablePath);
     const enrichment = await enrichForNewGame(input);
     const game = createGameWithDetails(appCtx(), input, enrichment);
     warmImageCache(game);
@@ -182,6 +202,7 @@ export const registerGamesHandlers = (): void => {
   });
 
   handle('games:promote', async (_event, input: PromotePlannedGameInput) => {
+    assertExecutableNotEmulator(input.executablePath, input.gameId);
     const game = promotePlannedGame(appCtx(), input);
     warmImageCache(game);
     generateCuriositiesInBackground(game);
@@ -204,6 +225,7 @@ export const registerGamesHandlers = (): void => {
     // Y cualquier otra clave fuera de la lista cerrada se descarta antes de
     // escribir: el tipo no viaja por el IPC (ver gamePatch.ts).
     const patch = pickUpdateGamePatch(rawPatch);
+    if ('executablePath' in patch) assertExecutableNotEmulator(patch.executablePath, id);
     const game = updateGame(appCtx(), id, patch);
     if (game) warmImageCache(game);
 

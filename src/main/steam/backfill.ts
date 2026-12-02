@@ -13,6 +13,7 @@ import { ensureGoldbergCatalog } from './emu/goldbergCatalog';
 import {
   enqueueAchievements,
   getFailedAchievementsCount,
+  getLastAchievementsRun,
   isAchievementsQueueRunning,
 } from './queue';
 import { applyEmuUnlocksForGame } from './syncAchievements';
@@ -23,14 +24,16 @@ import { describeError } from '../lib/safeLog';
 // papel que curiosities/backfill.ts — el trabajo real lo hace la cola, esto
 // solo decide a quién le toca.
 
-export const getSteamAchievementsStatus = async (): Promise<AchievementsStatus> =>
-  getAchievementsStatus(appCtx(), {
+export const getSteamAchievementsStatus = async (): Promise<AchievementsStatus> => ({
+  ...getAchievementsStatus(appCtx(), {
     running: isAchievementsQueueRunning(),
     failedGames: getFailedAchievementsCount(),
     hasApiKey: Boolean(process.env.STEAM_API_KEY),
     hasUserId: Boolean(process.env.STEAM_USER_ID64),
     hasRaCredentials: hasRaCredentials(),
-  });
+  }),
+  lastRun: getLastAchievementsRun(),
+});
 
 // full=true resincroniza TODOS los juegos de Steam — es el botón "Sync now"
 // de Ajustes. Con false solo se traen los catálogos que faltan, que es lo

@@ -147,6 +147,11 @@ export const queryKeys = {
   savesLibraryScan: {
     results: ['savesLibraryScan', 'results'] as const,
   },
+  // The last "Read the bucket" and when it was read (AJU-H11). Outside saves.*
+  // for the same reason as the scan above: no queryFn, only setQueryData.
+  savesBucketInventory: {
+    latest: ['savesBucketInventory', 'latest'] as const,
+  },
   igdb: {
     search: (query: string) => ['igdb', 'search', query] as const,
     // El respaldo de la tienda de Steam, bajo el mismo prefijo: es la misma

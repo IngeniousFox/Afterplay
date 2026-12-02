@@ -111,6 +111,13 @@ export type RestoreResult = {
   // Restauración exacta: en el preview, los archivos de partida que se
   // borrarían; en la pasada real, los que se han borrado. Vacío si no se pidió.
   removedFiles: string[];
+  // Only on a real run, checked on disk AFTER the engine returns (PAR-H4,
+  // PAR-H5): files of the plan that are not there with the backup's content,
+  // and leftovers of an exact restore that are still there. The engine can
+  // report a file as restored when Windows refused the write, so the result
+  // the person reads comes from the disk, not from the engine.
+  notWritten: string[];
+  notRemoved: string[];
   // Solo en preview: avisos que la UI tiene que enseñar antes de confirmar.
   warnings: string[];
 };
@@ -128,6 +135,9 @@ export type SavesBackupResult = {
   // están copiando. Verificado con el binario: una ruta inexistente devuelve
   // `games: {}` y código de salida 0, sin un solo aviso.
   foundFiles: boolean;
+  // When nothing new was uploaded: when this PC's latest backup of the game
+  // was made (ISO), so "nothing changed" can say since when (PAR-H1).
+  lastBackupAt: string | null;
 };
 
 // Una máquina que el BUCKET conoce (machines/<id>.json). Las dos banderas
@@ -170,6 +180,12 @@ export type CloudFolder = {
   // Título de la biblioteca si el saveKey casa con un juego vivo, o el del
   // juego borrado si casa con uno (gameDeleted); null si no casa con ninguno.
   gameTitle: string | null;
+  // For a folder no game of this library claims: the name the bucket itself
+  // records for it (the `name` in that folder's mapping.yaml), or null when
+  // the bucket doesn't say. Never shown as a bare internal key (AJU-H11).
+  bucketName: string | null;
+  // Who uploaded it, when the bucket's machine registry says.
+  machineName: string | null;
   // Solo si el juego está vivo.
   gameId: GameId | null;
   // El saveKey es de un juego BORRADO de la biblioteca: sus copias se quedan
@@ -247,10 +263,14 @@ export type LocalBackupsUsage = {
 // "va a pasar", "está pasando", "ya está" y "no ha podido ser".
 export type SavesActivityEvent = {
   gameId: GameId;
-  phase: 'scheduled' | 'uploading' | 'done' | 'failed';
+  // 'skipped': the session closed but nothing was attempted because cloud
+  // backup is off for this game (PAR-H1). Never reported as a backup.
+  phase: 'scheduled' | 'uploading' | 'done' | 'failed' | 'skipped';
   // Solo en 'done': cuántas versiones nuevas se subieron (0 si la partida no
   // había cambiado desde la última copia).
   uploaded?: number;
+  // Only in 'done' with uploaded 0: when the latest backup of this PC was made.
+  lastBackupAt?: string | null;
   // Solo en 'done': false cuando no se encontró NINGÚN archivo donde mirar
   // (ver SavesBackupResult.foundFiles). Un backup automático que no encuentra
   // nada es la peor forma de fallar —silenciosa y repetida— así que la ficha

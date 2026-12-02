@@ -210,6 +210,17 @@ describe('fichero dañado', () => {
   });
 });
 
+// PAR-H7: the native dialog never shows the parser's message.
+describe('corruptIdentityDetail', () => {
+  it('says the file is damaged in a sentence, without parser text', () => {
+    for (const stored of ['0194c2f0-aaaa-7000-8000-00000000000a', null]) {
+      const detail = machine.corruptIdentityDetail(stored);
+      assert.match(detail, /contents are damaged/);
+      assert.doesNotMatch(detail, /JSON|position|Expected/);
+    }
+  });
+});
+
 describe('fichero ausente', () => {
   it('sin fichero, sin copia y con id en la base: se recupera ese id, con suelo de poda, sin preguntar', () => {
     writeStoredDb(STORED_ID);

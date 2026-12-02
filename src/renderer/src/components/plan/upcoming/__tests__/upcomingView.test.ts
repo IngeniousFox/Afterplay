@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   EMPTY_UPCOMING_FEED,
+  formatUpcomingDate,
   type UpcomingFeed,
   type UpcomingPlatform,
   type UpcomingPlatformDate,
@@ -19,6 +20,7 @@ import {
   defaultSelection,
   detailHeadline,
   formatDayHeading,
+  formatShortDay,
   interestLabel,
   isForYou,
   laterReleases,
@@ -152,7 +154,10 @@ describe('labels', () => {
     assert.equal(relativeDay(-1), 'Yesterday');
     assert.equal(relativeDay(5), 'In 5 days');
     assert.equal(relativeDay(-4), '4 days ago');
-    assert.equal(formatDayHeading(TODAY), 'Monday, Nov 23');
+    // INT-H2: the app's date order; a day heading keeps its weekday.
+    assert.equal(formatDayHeading(TODAY), 'Mon 23 Nov');
+    assert.equal(formatShortDay(TODAY), '23 Nov');
+    assert.equal(formatUpcomingDate(Date.UTC(2026, 11, 1), 'day'), '1 Dec 2026');
   });
 
   it('prefers the wishlist rank, then hype, under a cover', () => {
@@ -201,7 +206,7 @@ describe('months and further out', () => {
         ],
         TODAY,
       ),
-      { label: 'Feb 23, 2027', kind: 'day' },
+      { label: '23 Feb 2027', kind: 'day' },
     );
     assert.deepEqual(
       bestFutureDate([date('pc', Date.UTC(2027, 5, 30), { precision: 'quarter' })], TODAY),

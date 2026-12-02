@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useCleanLocalBackups, useLocalBackupsUsage } from '../../hooks/saves';
 import { formatBytes, formatInteger } from '../../lib/format';
+import { plainIpcError } from '../../lib/ipcError';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard } from './SettingsCard';
 import { UsageBreakdownBar } from './UsageBreakdownBar';
@@ -58,7 +59,9 @@ export const LocalSaveBackupsSection = (): React.JSX.Element => {
     // devolvía el renglón a "412 MB reclaimable" con el botón otra vez
     // activo — indistinguible de no haber pulsado nunca, y aquí lo que no se
     // ha hecho es borrar ficheros.
-    if (clean.error) return { text: `Failed — ${clean.error.message}`, color: 'var(--color-live)' };
+    if (clean.error) {
+      return { text: `Failed — ${plainIpcError(clean.error)}`, color: 'var(--color-live)' };
+    }
     if (clean.isPending) return { text: 'Cleaning up…', color: 'var(--color-phosphor)' };
     if (freed) {
       return freed.files === 0 && freed.folders === 0

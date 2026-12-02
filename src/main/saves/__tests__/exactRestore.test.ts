@@ -11,7 +11,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { extraSaveFiles, removeSaveFiles } from '../exactRestore';
+import { extraSaveFiles, removeSaveFiles, withinLocations } from '../exactRestore';
+import { stillPresent } from '../restoreCheck';
 
 // Restauración exacta (§12.7, F-22): qué archivos sobran y que borrarlos nunca
 // toque carpetas. Datos inventados, en una carpeta temporal.
@@ -127,5 +128,44 @@ describe('removeSaveFiles', () => {
 
   it('sin rutas no hace nada', () => {
     assert.deepEqual(removeSaveFiles([]), { removed: [], failed: [] });
+  });
+});
+
+// PAR-H6: an exact restore deletes only inside the folders the restored
+// version writes to — never a file of a folder that merely got into the
+// engine's list (the remembered "another folder on this PC").
+describe('withinLocations', () => {
+  it('keeps the leftovers inside the version folders, subfolders included', () => {
+    const kept = withinLocations(
+      [
+        'C:/Users/ana/AppData/Local/Saltmarsh/extra.sav',
+        'C:/Users/ana/AppData/Local/Saltmarsh/subcarpeta/dentro.sav',
+        'C:/Prueba/otra/slot1.sav',
+        'C:/Users/ana/AppData/Local/SaltmarshOld/x.sav',
+      ],
+      ['C:/Users/ana/AppData/Local/Saltmarsh'],
+    );
+    assert.deepEqual(kept, [
+      'C:/Users/ana/AppData/Local/Saltmarsh/extra.sav',
+      'C:/Users/ana/AppData/Local/Saltmarsh/subcarpeta/dentro.sav',
+    ]);
+  });
+
+  it('with no locations nothing can be deleted', () => {
+    assert.deepEqual(withinLocations(['C:/Users/ana/Saves/a.sav'], []), []);
+  });
+});
+
+// PAR-H5: a leftover counts as deleted only if it is gone from the disk.
+describe('stillPresent', () => {
+  it('reports the paths that are still on disk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'afterplay-saves-exact-'));
+    try {
+      const here = join(dir, 'extra.sav');
+      writeFileSync(here, 'x');
+      assert.deepEqual(stillPresent([here, join(dir, 'gone.sav')]), [here]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

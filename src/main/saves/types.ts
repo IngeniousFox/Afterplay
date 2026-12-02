@@ -14,6 +14,9 @@ export type LudusaviFileEntry = {
   // par es literalmente el "de dónde → a dónde" del diálogo de confirmación.
   originalPath?: string;
   ignored?: boolean;
+  // Set when the engine could not read or write this file (in use by another
+  // program, permission refused). Only serialised when true.
+  failed?: boolean;
   error?: { message?: string };
 };
 

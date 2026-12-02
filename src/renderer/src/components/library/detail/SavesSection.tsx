@@ -14,7 +14,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
   SaveBackupRow,
   SavesActivityEvent,
@@ -47,8 +48,13 @@ import {
 import { useTimeFormat } from '../../../hooks/settings';
 import { formatByPrecision, formatBytes, pluralize } from '../../../lib/format';
 import { describeAgo } from '../../../lib/syncText';
+import { plainIpcError } from '../../../lib/ipcError';
+import { activityText, unchangedText, type ActivityKind } from '../../../lib/savesActivityText';
+import type { TimeFormat } from '../../../../../shared/dateTypes';
+import { queryKeys } from '../../../hooks/queryKeys';
 import { DeleteSaveBackupDialog } from './DeleteSaveBackupDialog';
 import { RestoreSaveDialog } from './RestoreSaveDialog';
+import { RUNNING_RESTORE_REASON } from './savesText';
 import type { GameId } from '../../../../../shared/entityIds';
 import { useOffscreenAnimation } from '../../../hooks/useOffscreenAnimation';
 import { Glitch } from '../../fx/Glitch';
@@ -58,6 +64,10 @@ import { Tip } from '../../ui/tip';
 type SavesSectionProps = {
   gameId: GameId;
   gameTitle: string;
+  // This PC has an open session of the game right now (PAR-H8). The state
+  // query only knows what was true when the tab opened, so the page passes
+  // what it already knows live.
+  runningHere?: boolean;
 };
 
 // La pestaña Saves de la ficha (PARTIDAS-GUARDADAS.md §10.4, ficha-saves.png):
@@ -70,8 +80,21 @@ type SavesSectionProps = {
 // El estado se calcula al abrir la ficha y de dos fuentes baratas: la nube
 // sale del índice ya sincronizado por Turso (cero red) y lo local de un
 // preview que no escribe nada. Ninguna comprobación de fondo.
-export const SavesSection = ({ gameId, gameTitle }: SavesSectionProps): React.JSX.Element => {
+export const SavesSection = ({
+  gameId,
+  gameTitle,
+  runningHere = false,
+}: SavesSectionProps): React.JSX.Element => {
   const { data: status } = useSavesStatus();
+  const queryClient = useQueryClient();
+  // When the game starts or stops while the tab is open, the main's own view
+  // (running, local files) changed too: ask for it again.
+  const lastRunning = useRef(runningHere);
+  useEffect(() => {
+    if (lastRunning.current === runningHere) return;
+    lastRunning.current = runningHere;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.saves.game(gameId) });
+  }, [runningHere, gameId, queryClient]);
   const ready = status?.ready ?? false;
   // Se pide el estado en cuanto se sabe si la función está disponible, no
   // solo cuando TODO está listo. Si falta el binario (un antivirus se lo
@@ -118,9 +141,11 @@ export const SavesSection = ({ gameId, gameTitle }: SavesSectionProps): React.JS
                 gameId={gameId}
                 versions={state.cloud}
                 blockedReason={
-                  status?.binaryAvailable === false
-                    ? 'Restoring needs the save-backup engine, which is missing right now.'
-                    : 'Add your cloud save credentials to restore these.'
+                  runningHere
+                    ? RUNNING_RESTORE_REASON
+                    : status?.binaryAvailable === false
+                      ? 'Restoring needs the save-backup engine, which is missing right now.'
+                      : 'Add your cloud save credentials to restore these.'
                 }
                 onRestore={setRestoring}
               />
@@ -152,7 +177,7 @@ export const SavesSection = ({ gameId, gameTitle }: SavesSectionProps): React.JS
               <VersionList
                 gameId={gameId}
                 versions={state.cloud}
-                blockedReason={null}
+                blockedReason={runningHere || state.running ? RUNNING_RESTORE_REASON : null}
                 onRestore={setRestoring}
               />
             )}
@@ -160,7 +185,7 @@ export const SavesSection = ({ gameId, gameTitle }: SavesSectionProps): React.JS
         ) : (
           <Detected
             gameId={gameId}
-            state={state}
+            state={runningHere ? { ...state, running: true } : state}
             addingFolder={addFolder.isPending}
             onAddFolder={handlePickFolder}
             onAddFile={handlePickFile}
@@ -174,6 +199,7 @@ export const SavesSection = ({ gameId, gameTitle }: SavesSectionProps): React.JS
           gameId={gameId}
           gameTitle={gameTitle}
           backup={restoring}
+          running={runningHere || state?.running === true}
           currentTarget={state?.restoreTarget ?? null}
           open
           onOpenChange={(next) => {
@@ -524,6 +550,7 @@ const Detected = ({
   const activity = useSaveBackupActivity(gameId);
   const [flash, setFlash] = useState<{ text: string; tone: string } | null>(null);
 
+  const { data: timeFormat = '24h' } = useTimeFormat();
   const handleBackupNow = async (): Promise<void> => {
     setFlash(null);
     const result = await backupNow.mutateAsync(gameId).catch(() => null);
@@ -540,7 +567,7 @@ const Detected = ({
           // añadiste a mano se quedó vieja — y la copia lleva fallando en
           // silencio desde entonces.
           result.foundFiles
-          ? { text: 'Nothing changed since the last backup.', tone: 'text-dust' }
+          ? { text: unchangedText(result.lastBackupAt, timeFormat), tone: 'text-dust' }
           : {
               text: 'No save files found where Afterplay is looking — nothing was backed up.',
               tone: 'text-phosphor',
@@ -587,14 +614,14 @@ const Detected = ({
         {/* La copia automática que dispara el cierre de sesión ocurre entera
             en el main: sin este aviso, la ficha se quedaba con la foto de
             antes y no había forma de saber que algo estaba subiendo. */}
-        {activity && <ActivityBanner activity={activity} />}
+        {activity && <ActivityBanner activity={activity} timeFormat={timeFormat} />}
       </div>
 
       <div className="min-w-0">
         <VersionList
           gameId={gameId}
           versions={state.cloud}
-          blockedReason={state.running ? 'The game is running — close it before restoring.' : null}
+          blockedReason={state.running ? RUNNING_RESTORE_REASON : null}
           onRestore={onRestore}
         />
       </div>
@@ -651,7 +678,9 @@ const Detected = ({
               no genera versión nueva y sin este mensaje parece roto. */}
           {flash && <div className={cn('mt-2 text-small', flash.tone)}>{flash.text}</div>}
           {backupNow.isError && (
-            <div className="mt-2 text-small text-live">{backupNow.error.message}</div>
+            <div role="alert" className="mt-2 text-small text-live">
+              {plainIpcError(backupNow.error)}
+            </div>
           )}
         </section>
 
@@ -697,7 +726,7 @@ const Detected = ({
                   usuario se queda atrapado sin saber que lo intentó. */}
               {clearDetection.isError && (
                 <div className="mt-1 text-small font-semibold text-live">
-                  Couldn&apos;t reset it — {clearDetection.error.message}
+                  Couldn&apos;t reset it — {plainIpcError(clearDetection.error)}
                 </div>
               )}
             </>
@@ -832,11 +861,11 @@ const FolderRow = ({
         </button>
       </Tip>
       {onRemove && (
-        <Tip label="Stop backing up this folder">
+        <Tip label={isFile ? 'Stop backing up this file' : 'Stop backing up this folder'}>
           <button
             type="button"
             onClick={onRemove}
-            aria-label="Stop backing up this folder"
+            aria-label={isFile ? 'Stop backing up this file' : 'Stop backing up this folder'}
             className={cn(
               'flex size-7 flex-none items-center justify-center rounded-sm text-dust/55 transition-[color,background-color] duration-150 group-hover/folder:text-dust hover:bg-live/12 hover:text-live focus-visible:text-live',
               focusRing,
@@ -850,68 +879,49 @@ const FolderRow = ({
   );
 };
 
-// Las cuatro fases de una copia automática, contadas como se las cuenta a
-// una persona: qué está pasando y si tiene que hacer algo.
-const ACTIVITY_META: Record<
-  SavesActivityEvent['phase'],
-  { label: string; tone: string; spinning: boolean }
-> = {
-  scheduled: {
-    label: 'Session closed — backing up shortly',
-    tone: 'border-tube/35 bg-tube/6 text-tube',
-    spinning: true,
-  },
-  uploading: {
-    label: 'Uploading this save…',
-    tone: 'border-tube/35 bg-tube/6 text-tube',
-    spinning: true,
-  },
-  done: {
-    label: 'Backed up just now',
-    tone: 'border-success/35 bg-success/6 text-success',
-    spinning: false,
-  },
-  failed: {
-    label: "Couldn't back up — it'll retry after your next session",
-    tone: 'border-phosphor/40 bg-phosphor/6 text-phosphor',
-    spinning: false,
-  },
+// Lo que se dice de una copia automática, contado como se le cuenta a una
+// persona: qué ha pasado y si tiene que hacer algo. A backup is announced as
+// made only when a new version reached the cloud (savesActivityText.ts).
+const ACTIVITY_TONE: Record<ActivityKind, string> = {
+  working: 'border-tube/35 bg-tube/6 text-tube',
+  success: 'border-success/35 bg-success/6 text-success',
+  neutral: 'border-line-strong bg-panel text-bone',
+  warning: 'border-phosphor/40 bg-phosphor/6 text-phosphor',
 };
 
-const ActivityBanner = ({ activity }: { activity: SavesActivityEvent }): React.JSX.Element => {
-  // Una copia automática que termina SIN haber encontrado nada no es un
-  // "listo": es el aviso de que las partidas de este juego llevan sin
-  // copiarse desde que la carpeta dejó de estar donde estaba.
-  const foundNothing = activity.phase === 'done' && activity.foundFiles === false;
-  const meta = foundNothing
-    ? {
-        label: 'No save files found where Afterplay is looking',
-        tone: 'border-phosphor/40 bg-phosphor/6 text-phosphor',
-        spinning: false,
-      }
-    : ACTIVITY_META[activity.phase];
-
+const ActivityBanner = ({
+  activity,
+  timeFormat,
+}: {
+  activity: SavesActivityEvent;
+  timeFormat: TimeFormat;
+}): React.JSX.Element => {
+  const text = activityText(activity, timeFormat);
   return (
     <div
+      data-testid="saves-activity"
+      role="status"
       className={cn(
         'flex items-start gap-2 rounded-sm border px-3.5 py-2.5 text-body font-semibold',
-        meta.tone,
+        ACTIVITY_TONE[text.kind],
       )}
     >
-      {meta.spinning ? (
+      {text.kind === 'working' ? (
         <Loader2 size={15} className="mt-0.5 flex-none animate-spin motion-reduce:animate-none" />
-      ) : activity.phase === 'done' && !foundNothing ? (
+      ) : text.kind === 'success' ? (
         <Check size={15} className="mt-0.5 flex-none" />
+      ) : text.kind === 'neutral' ? (
+        <CloudOff size={15} className="mt-0.5 flex-none" />
       ) : (
         <TriangleAlert size={15} className="mt-0.5 flex-none" />
       )}
       <span className="min-w-0">
-        {meta.label}
-        {/* El motivo, en crudo: puede ser la red, las claves o el propio
-            motor, y cada uno se resuelve de forma distinta. */}
-        {activity.message && (
+        {text.label}
+        {/* El motivo, ya en una frase (saves/userMessage.ts): la red, las
+            claves, el motor o un archivo que no se pudo leer. */}
+        {text.detail && (
           <span className="mt-0.5 block text-small font-normal opacity-80 [overflow-wrap:anywhere]">
-            {activity.message}
+            {text.detail}
           </span>
         )}
       </span>

@@ -180,7 +180,7 @@ export const HowLongToBeatCard = ({
                     if (times) toast.success('Times found on HowLongToBeat.');
                     else toast.info('HowLongToBeat still has no confident match for this game.');
                   },
-                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                  onError: () => toast.error("Couldn't reach HowLongToBeat."),
                 });
               }}
               aria-label="Fetch times from HowLongToBeat"
@@ -303,7 +303,7 @@ export const HowLongToBeatCard = ({
                     else
                       toast.info('HowLongToBeat has no confident match — times kept as they were.');
                   },
-                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                  onError: () => toast.error("Couldn't reach HowLongToBeat."),
                 });
               }}
               aria-label="Refresh times"
@@ -550,7 +550,7 @@ export const HowLongToBeatCard = ({
                     else
                       toast.info('HowLongToBeat has no confident match — times kept as they were.');
                   },
-                  onError: () => toast.error('Could not reach HowLongToBeat.'),
+                  onError: () => toast.error("Couldn't reach HowLongToBeat."),
                 });
               }}
               aria-label="Refresh times"

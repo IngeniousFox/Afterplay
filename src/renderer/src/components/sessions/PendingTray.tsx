@@ -57,6 +57,13 @@ const PendingRow = ({
         </span>
       </span>
       <div className="ml-auto flex flex-none items-center gap-2">
+        {/* EMU-H4: why Delete is off, in text — a disabled button gets no
+            hover, so the tooltip alone was never seen. */}
+        {isLive && (
+          <span data-pending-live-note className="text-small text-dust">
+            Can be deleted once it ends
+          </span>
+        )}
         <button
           type="button"
           onClick={onAssign}

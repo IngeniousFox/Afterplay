@@ -105,6 +105,16 @@ test.describe('Plan > Upcoming', () => {
       const detail = window.locator('[data-upcoming-detail]');
       await expect(detail.getByRole('heading', { name: 'Rayman Legends Retold' })).toBeVisible();
       await expect(detail.getByText('In your Plan')).toBeVisible();
+      // INT-H2: the app's one date format, «1 Dec 2026», never «Dec 1, 2026».
+      const MONTHS = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+      await expect(
+        detail.getByText(new RegExp(`^\\d{1,2} ${MONTHS} \\d{4} on `)).first(),
+      ).toBeVisible();
+      await expect(detail).not.toContainText(new RegExp(`${MONTHS} \\d{1,2}, \\d{4}`));
+      // A day heading may keep its weekday: «Tue 1 Dec».
+      await expect(window.locator('[data-upcoming-day="0"] h3')).toHaveText(
+        new RegExp(`^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d{1,2} ${MONTHS}$`),
+      );
       await expect(detail.getByRole('button', { name: 'Watch trailer' })).toBeVisible();
       await expect(filters.getByText('At least one platform stays on')).toHaveCount(0);
       // PLN-H6 / BIB-H33: the viewer takes the focus, and Esc closes it and
@@ -149,6 +159,29 @@ test.describe('Plan > Upcoming', () => {
       await expect(cover(window, 'The Elder Scrolls VI: Sentinel')).toContainText(
         'To be announced',
       );
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // INT-H5: a failed refresh says once that it shows what was saved.
+  test('a failed refresh says what failed and shows the saved feed, once', async () => {
+    const { app, window, sandbox } = await launchAfterplay();
+    try {
+      await seedUpcoming(app, window, {
+        feed: buildUpcomingFeed(),
+        status: {
+          ...readyStatus(),
+          state: 'error',
+          error: "Couldn't reach IGDB or the Steam store.",
+        },
+      });
+      await goTo(window, '/plan?tab=upcoming');
+      const notice = window.getByText(/^The last refresh failed:/);
+      await expect(notice).toContainText("Couldn't reach IGDB or the Steam store.");
+      await expect(notice).toContainText('Showing what was saved');
+      expect(((await notice.textContent()) ?? '').match(/Showing what/g)?.length).toBe(1);
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

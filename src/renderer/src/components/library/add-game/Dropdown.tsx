@@ -15,6 +15,11 @@ type DropdownProps<T extends string> = {
   // las opciones escribiendo. Los dropdowns cortos (estado, año) no lo
   // necesitan y conservan su panel de siempre.
   searchable?: boolean;
+  // Really off (AJU-H9): the `disabled` attribute (out of the tab order, no
+  // keyboard), the look of a disabled control, and the panel can't open.
+  disabled?: boolean;
+  // Ties the disabled button to the sentence that says why.
+  describedBy?: string;
 };
 
 // Botón + panel flotante genérico, usado tanto para el dropdown de
@@ -29,6 +34,8 @@ export const Dropdown = <T extends string>({
   renderOption,
   openDirection = 'down',
   searchable = false,
+  disabled = false,
+  describedBy,
 }: DropdownProps<T>): React.JSX.Element => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -90,8 +97,10 @@ export const Dropdown = <T extends string>({
     <div ref={containerRef} className="relative">
       <button
         type="button"
+        disabled={disabled}
+        aria-describedby={describedBy}
         onClick={() => (open ? close() : setOpen(true))}
-        className="flex w-full items-center justify-between rounded-sm border px-3.25 py-2.5 text-[13.5px] font-semibold text-foreground transition-[border-color,background-color,box-shadow] duration-150"
+        className="flex w-full items-center justify-between rounded-sm border px-3.25 py-2.5 text-[13.5px] font-semibold text-foreground transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-45"
         style={
           open
             ? {
@@ -110,7 +119,7 @@ export const Dropdown = <T extends string>({
           className={`text-muted-foreground transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
         />
       </button>
-      {open && !searchable && (
+      {open && !disabled && !searchable && (
         <div
           className={`absolute left-0 z-40 flex max-h-52 w-full flex-col gap-0.75 overflow-y-auto rounded-md border ${floatingPanelClass} p-1.5 ${panelAnimationClass} ${
             openDirection === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
@@ -119,7 +128,7 @@ export const Dropdown = <T extends string>({
           {optionRows}
         </div>
       )}
-      {open && searchable && (
+      {open && !disabled && searchable && (
         <div
           className={`absolute left-0 z-40 flex w-full flex-col rounded-md border ${floatingPanelClass} p-1.5 ${panelAnimationClass} ${
             openDirection === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'

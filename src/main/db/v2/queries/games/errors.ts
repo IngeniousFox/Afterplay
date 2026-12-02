@@ -21,7 +21,12 @@ export type GameWriteErrorCode =
    */
   | 'already_exists'
   /** Entrada inválida (appid fuera de rango, `plan_to_play` como estado…). */
-  | 'invalid_input';
+  | 'invalid_input'
+  /**
+   * The executable is already registered as an emulator on this PC (EMU-H3):
+   * one process would open two sessions.
+   */
+  | 'executable_taken';
 
 export class GameWriteError extends Error {
   readonly code: GameWriteErrorCode;

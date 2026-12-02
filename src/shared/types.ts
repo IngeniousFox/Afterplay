@@ -733,6 +733,9 @@ type AchievementsStatusBase = {
   // Juegos que fallaron en la última pasada y se pueden reintentar solos, sin
   // repetir las 300 y pico.
   failedGames: number;
+  // What the last finished run of this session did (INT-H4): games it synced
+  // and games that failed. null/absent when nothing ran since the app opened.
+  lastRun?: { synced: number; failed: number } | null;
 };
 
 // Un desbloqueo colgado de su sesión, con lo mínimo para pintarlo en una

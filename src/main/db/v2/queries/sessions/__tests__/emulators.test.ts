@@ -11,7 +11,38 @@ import {
   type QueryFixture,
 } from '../../common/__tests__/fixtures';
 import { createEmulator, deleteEmulator, getEmulators } from '../emulators';
-import { getWatchTargets } from '../watchTargets';
+import { findExecutableOwner, getWatchTargets } from '../watchTargets';
+import { seedInstall } from '../../common/__tests__/fixtures';
+
+// EMU-H3: one .exe, one owner on this PC.
+describe('findExecutableOwner', () => {
+  it('finds the game linked to the .exe, ignoring case and slashes', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Tidewatch' });
+    seedInstall(fx.ctx, { gameId, executablePath: 'C:\\Juegos\\Tidewatch\\Tidewatch.exe' });
+    assert.deepEqual(findExecutableOwner(fx.ctx, 'c:/juegos/tidewatch/TIDEWATCH.exe'), {
+      kind: 'game',
+      name: 'Tidewatch',
+    });
+    assert.equal(
+      findExecutableOwner(fx.ctx, 'C:\\Juegos\\Tidewatch\\Tidewatch.exe', {
+        exceptGameId: gameId,
+      }),
+      null,
+    );
+  });
+
+  it('finds the emulator registered with the .exe', () => {
+    createEmulator(fx.ctx, { name: 'EmuFalso', executablePath: 'C:\\Emu\\EmuFalso.exe' });
+    assert.deepEqual(findExecutableOwner(fx.ctx, 'C:\\Emu\\EmuFalso.exe'), {
+      kind: 'emulator',
+      name: 'EmuFalso',
+    });
+  });
+
+  it('nobody: null', () => {
+    assert.equal(findExecutableOwner(fx.ctx, 'C:\\Otro\\x.exe'), null);
+  });
+});
 import { sessionRow } from './helpers';
 
 // Emuladores e instalaciones (§3.3) y los objetivos del watcher (§11.1).

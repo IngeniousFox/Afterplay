@@ -11,6 +11,7 @@ import {
   useResolveDuplicate,
 } from '../../hooks/saves';
 import { expandClass } from '../../lib/styles';
+import { plainIpcError } from '../../lib/ipcError';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { CloudConfirmDialog } from './CloudConfirmDialog';
 import { SettingsCard, StatusLine } from './SettingsCard';
@@ -102,7 +103,7 @@ const DuplicateIdentityCard = (): React.JSX.Element | null => {
         message={confirm?.message}
         confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
         busy={resolve.isPending}
-        error={resolve.isError ? resolve.error.message : null}
+        error={resolve.isError ? plainIpcError(resolve.error) : null}
         destructive={pending === 'new-identity'}
         onConfirm={handleConfirm}
         onCancel={() => {
@@ -161,7 +162,7 @@ const BucketIdentityCheck = (): React.JSX.Element | null => {
         <>
           {check.isError && (
             <StatusLine tone="error">
-              Couldn&apos;t read the bucket: {check.error.message}
+              Couldn&apos;t read the bucket: {plainIpcError(check.error)}
             </StatusLine>
           )}
           {/* adopt/keep escriben en el bucket (PUT machines/<id>.json) — a

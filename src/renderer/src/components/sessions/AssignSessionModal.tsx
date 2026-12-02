@@ -79,9 +79,16 @@ export const AssignSessionModal = ({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setHighlighted((current) => Math.max(0, current - 1));
-    } else if (event.key === 'Enter' && highlighted >= 0) {
+    } else if (event.key === 'Enter') {
+      // EMU-H4: like the game picker, Enter takes the first match once you
+      // have typed something (or when there is only one game); without a
+      // search it waits for the arrows, so opening the modal and pressing
+      // Enter never assigns by accident.
+      const index =
+        highlighted >= 0 ? highlighted : search.trim() !== '' || filtered.length === 1 ? 0 : -1;
+      if (index < 0) return;
       event.preventDefault();
-      void handleAssign(filtered[highlighted].id);
+      void handleAssign(filtered[index].id);
     }
   };
 

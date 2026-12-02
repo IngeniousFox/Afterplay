@@ -9,7 +9,9 @@ import {
 } from '../../hooks/achievements';
 import { ACHIEVEMENT_SOURCE_LABEL } from '../../lib/achievementSources';
 import { missingKeyHint } from '../../lib/settingsTabs';
+import { achievementFigures } from '../../lib/achievementFigures';
 import { formatInteger } from '../../lib/format';
+import { plainIpcError } from '../../lib/ipcError';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
@@ -84,18 +86,8 @@ export const AchievementsSettingsSection = (): React.JSX.Element => {
   // Las tres cifras de cabecera (estados-ajustes-achievements.png): las
   // mismas que la línea de estado, en Big Shoulders. Solo con datos y sin la
   // pasada en marcha, que entonces manda la línea de progreso.
-  const figures =
-    status && !running && (hasKey || hasRa)
-      ? [
-          {
-            value: status.syncedGames,
-            label: `games synced of ${formatInteger(status.eligibleGames)}`,
-            accent: true,
-          },
-          { value: status.unlockedAchievements, label: 'achievements unlocked', accent: false },
-          { value: status.failedGames, label: 'games failed', accent: false },
-        ]
-      : [];
+  // INT-H4: once a run has finished, they describe that run.
+  const figures = status && !running && (hasKey || hasRa) ? achievementFigures(status) : [];
 
   return (
     <SettingsCard
@@ -109,7 +101,7 @@ export const AchievementsSettingsSection = (): React.JSX.Element => {
               volvía el botón a su reposo sin dejar ni rastro de por qué. */}
           {(sync.error ?? retry.error) && (
             <StatusLine tone="error">
-              Couldn&apos;t start: {(sync.error ?? retry.error)?.message}
+              Couldn&apos;t start: {plainIpcError(sync.error ?? retry.error)}
             </StatusLine>
           )}
         </>

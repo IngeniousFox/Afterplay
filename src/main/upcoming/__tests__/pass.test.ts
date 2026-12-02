@@ -55,6 +55,8 @@ type Fake = {
   steam: string[];
   failIgdb: boolean;
   failSteam: boolean;
+  // Only the store SEARCH fails, with this error (INT-H3).
+  failSearchWith: Error | null;
 };
 
 const fakeTransport = (): Fake => {
@@ -63,6 +65,7 @@ const fakeTransport = (): Fake => {
     steam: [],
     failIgdb: false,
     failSteam: false,
+    failSearchWith: null,
     transport: {
       igdb: async (endpoint, body) => {
         fake.igdb.push(
@@ -86,6 +89,7 @@ const fakeTransport = (): Fake => {
             : String(params.filter);
         fake.steam.push(kind);
         if (fake.failSteam) throw new Error('Steam down');
+        if (fake.failSearchWith && kind !== 'tags' && kind !== 'items') throw fake.failSearchWith;
         if (kind === 'tags')
           return { response: { tags: [...TAG_NAMES].map(([tagid, name]) => ({ tagid, name })) } };
         if (kind === 'items') {
@@ -255,7 +259,8 @@ describe('upcoming: la pasada', () => {
     assert.deepEqual(pass.getStatus(), {
       state: 'error',
       lastSuccessAt: NOW,
-      error: "Couldn't reach IGDB. Showing what loaded last time.",
+      // INT-H5: «showing what was saved …» is said once, by the screen.
+      error: "Couldn't reach IGDB.",
       missingCredentials: false,
     });
   });
@@ -295,6 +300,30 @@ describe('upcoming: la pasada', () => {
     );
     assert.equal(failing.disk.cache.lastSuccessAt, NOW);
   });
+
+  // INT-H3: a refused connection to the store is not rate limiting.
+  for (const [label, error, expected] of [
+    [
+      'a 429',
+      Object.assign(new Error('Request failed with status code 429'), {
+        response: { status: 429 },
+      }),
+      'The Steam store is limiting requests. Wishlist ranks may be out of date until the next load.',
+    ],
+    [
+      'a refused connection',
+      Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:443'), { code: 'ECONNREFUSED' }),
+      "Couldn't reach the Steam store. Wishlist ranks may be out of date.",
+    ],
+  ] as const) {
+    it(`the store search failing with ${label} says so`, async () => {
+      const { deps, fake } = setup();
+      fake.failSearchWith = error;
+      const pass = createUpcomingPass(deps);
+      await pass.run();
+      assert.equal(pass.getStatus().error, expected);
+    });
+  }
 
   it('una pasada que revienta no rechaza nunca y queda en error', async () => {
     let calls = 0;

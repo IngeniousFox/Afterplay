@@ -11,6 +11,7 @@ import {
   type BackupVersion,
 } from './mapping';
 import { hasSteamIdPattern, toSlashes } from './paths';
+import { SavesUserError } from './userMessage';
 import {
   ensureLudusaviReady,
   ensureSavesDirs,
@@ -46,6 +47,17 @@ const entryRegistryKeys = (entry: LudusaviGameEntry): string[] =>
     .filter(([, value]) => !value.ignored)
     .map(([key]) => key);
 
+// Files the engine could not read (PAR-H2): another program holding the file
+// open, a permission refused. The engine still answers with exit code 0 and the
+// game as "processed", and a backup without that file is not the backup the
+// person thinks they have.
+const entryFailedFiles = (entry: LudusaviGameEntry): FailedSaveFile[] =>
+  Object.entries(entry.files ?? {})
+    .filter(([, file]) => !file.ignored && (file.failed === true || Boolean(file.error)))
+    .map(([path, file]) => ({ path: toSlashes(path), message: file.error?.message ?? '' }));
+
+export type FailedSaveFile = { path: string; message: string };
+
 export type ScannedGame = {
   // Nombre con el que ludusavi conoce el juego. Es la clave de todo lo
   // demás: se guarda en la BD para no re-emparejar por título en cada
@@ -57,12 +69,15 @@ export type ScannedGame = {
   // Partida atada a la cuenta de Steam (§11.1): entre dos PCs con la misma
   // cuenta va; entre cuentas distintas, no. Solo se puede avisar.
   steamIdInPath: boolean;
+  // Files that are part of the save but could not be read in this run.
+  failedFiles: FailedSaveFile[];
 };
 
 const toScannedGame = (name: string, entry: LudusaviGameEntry): ScannedGame => {
   const files = entryFiles(entry);
   return {
     ludusaviName: name,
+    failedFiles: entryFailedFiles(entry),
     files,
     registryKeys: entryRegistryKeys(entry),
     totalBytes: files.reduce((total, file) => total + file.bytes, 0),
@@ -236,8 +251,8 @@ export const deleteLocalBackups = (ludusaviName: string, names: string[]): void 
   const hasMapping = existsSync(join(dir, MAPPING_FILE));
   const mapping = hasMapping ? readMapping(dir) : null;
   if (hasMapping && !mapping) {
-    throw new Error(
-      `The local backup index for "${ludusaviName}" couldn't be read, so nothing was deleted from this PC's copy folder. Close whatever is holding it (antivirus, ludusavi) and try again.`,
+    throw new SavesUserError(
+      `The local backup index for "${ludusaviName}" couldn't be read, so nothing was deleted from this PC's copy folder. Close whatever is holding it (an antivirus, the game) and try again.`,
     );
   }
 

@@ -211,22 +211,27 @@ const KEEP_LABEL = "Keep this PC's identity (recommended)";
 const CREATE_LABEL = 'Create a new identity';
 const QUIT_LABEL = 'Quit';
 
+// The dialog's body. The parser's reason ("Expected property name or '}' in
+// JSON at position 2…") goes to the log, never here (PAR-H7).
+export const corruptIdentityDetail = (storedDeviceId: string | null): string =>
+  "The file couldn't be read: its contents are damaged. A copy of it was kept aside.\n\n" +
+  (storedDeviceId
+    ? "Afterplay found this PC's previous identity in its database and can keep using it. " +
+      'Creating a new identity makes this PC look like a different one: the cloud saves and ' +
+      'sessions it already made would belong to "another PC".'
+    : 'No previous identity was found. Creating a new identity makes this PC look like a ' +
+      'different one: the cloud saves it already made would belong to "another PC".');
+
 const nativeCorruptPrompt: CorruptIdentityPrompt = ({ storedDeviceId, reason }) => {
   const buttons = storedDeviceId
     ? [KEEP_LABEL, CREATE_LABEL, QUIT_LABEL]
     : [CREATE_LABEL, QUIT_LABEL];
+  console.warn(`[saves] machine-saves.json ilegible: ${reason}`);
   const choice = dialog.showMessageBoxSync({
     type: 'warning',
     title: 'Afterplay',
     message: "This PC's cloud-save identity file is damaged.",
-    detail:
-      `machine-saves.json could not be read (${reason}). A copy of it was kept aside.\n\n` +
-      (storedDeviceId
-        ? "Afterplay found this PC's previous identity in its database and can keep using it. " +
-          'Creating a new identity makes this PC look like a different one: the cloud saves and ' +
-          'sessions it already made would belong to "another PC".'
-        : 'No previous identity was found. Creating a new identity makes this PC look like a ' +
-          'different one: the cloud saves it already made would belong to "another PC".'),
+    detail: corruptIdentityDetail(storedDeviceId),
     buttons,
     defaultId: 0,
     cancelId: buttons.length - 1,

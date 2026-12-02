@@ -55,14 +55,18 @@ import {
   getGameSavesState,
   runRestore,
 } from '../saves/orchestrator';
-import { extraSaveFiles, removeSaveFiles } from '../saves/exactRestore';
+import { extraSaveFiles, removeSaveFiles, withinLocations } from '../saves/exactRestore';
 import {
+  deriveLocations,
   expandPath,
   forbiddenTargetReason,
   hasSteamIdPattern,
+  longPathName,
   tokenizePath,
   toSlashes,
 } from '../saves/paths';
+import { stillPresent } from '../saves/restoreCheck';
+import { SavesUserError, withPlainSavesErrors } from '../saves/userMessage';
 import { isR2Configured, deleteKeys } from '../saves/r2';
 import { peekLudusaviQueueLabel } from '../saves/run';
 import {
@@ -107,7 +111,9 @@ export const registerSavesHandlers = (): void => {
   // Espacio ocupado en DISCO por save-backups/, y cuánto de eso es
   // prescindible (ya en R2, o huérfano) — ver saves/localUsage.ts.
   handle('saves:getLocalUsage', async () => getLocalBackupsUsage());
-  handle('saves:cleanLocalBackups', async () => cleanLocalBackups());
+  handle('saves:cleanLocalBackups', () =>
+    withPlainSavesErrors('clean local backups', () => cleanLocalBackups()),
+  );
 
   // ── Identidad de esta máquina frente al bucket (saves/identity.ts) ──
   // La puerta es local y GRATIS: solo compara el bucket configurado con el
@@ -116,15 +122,17 @@ export const registerSavesHandlers = (): void => {
   handle('saves:needsIdentityCheck', (): boolean => needsIdentityCheck());
 
   // Esta sí va a la red — solo desde un clic explícito en Ajustes.
-  handle('saves:checkIdentity', async (): Promise<IdentityCheck | null> => checkIdentity());
+  handle('saves:checkIdentity', (): Promise<IdentityCheck | null> =>
+    withPlainSavesErrors('check identity', () => checkIdentity()),
+  );
 
-  handle('saves:adoptMachine', async (_event, machineId: string) => {
-    await adoptMachine(machineId);
-  });
+  handle('saves:adoptMachine', (_event, machineId: string) =>
+    withPlainSavesErrors('adopt machine', () => adoptMachine(machineId)),
+  );
 
-  handle('saves:keepIdentity', async () => {
-    await keepCurrentIdentity();
-  });
+  handle('saves:keepIdentity', () =>
+    withPlainSavesErrors('keep identity', () => keepCurrentIdentity()),
+  );
 
   // ── Id duplicado (§12.6, F-24) ──
   // Local y barato: compara el valor publicado en `devices` con el de esta
@@ -153,30 +161,40 @@ export const registerSavesHandlers = (): void => {
   // ── Inventario y recuperación (saves/recovery.ts) ──
   // Las tres van a la red y salen SIEMPRE de un clic explícito, y cruzan el
   // bucket con el índice y la biblioteca.
-  handle('saves:scanBucket', async (): Promise<CloudInventory> => scanBucket());
+  handle('saves:scanBucket', (): Promise<CloudInventory> =>
+    withPlainSavesErrors('scan bucket', () => scanBucket()),
+  );
 
-  handle('saves:recoverFromCloud', async (): Promise<RecoveryResult> => {
+  handle('saves:recoverFromCloud', (): Promise<RecoveryResult> =>
+    withPlainSavesErrors('recover from cloud', () => recoverFromCloudLogged()),
+  );
+
+  const recoverFromCloudLogged = async (): Promise<RecoveryResult> => {
     const result = await recoverIndexFromCloud();
     console.log(
       `[saves] recuperacion desde la nube: ${result.recovered} versiones recuperadas, ${result.skippedNoGame} sin juego en la biblioteca, ${result.unreadableFolders} carpetas ilegibles`,
     );
     return result;
-  });
+  };
 
   // Limpiar a mano la carpeta del bucket de un juego que ya no está en la
   // biblioteca (§12.7): borrar un juego deja sus copias, y esta es la forma de
   // quitarlas. Se niega si algún juego vivo usa ese prefijo.
-  handle('saves:purgeFolder', async (_event, saveKey: string): Promise<number> => {
-    const deleted = await purgeSaveFolder(saveKey);
-    console.log(`[saves] borrados ${deleted} objetos de la carpeta ${saveKey}`);
-    return deleted;
-  });
+  handle('saves:purgeFolder', (_event, saveKey: string): Promise<number> =>
+    withPlainSavesErrors('purge folder', async () => {
+      const deleted = await purgeSaveFolder(saveKey);
+      console.log(`[saves] borrados ${deleted} objetos de la carpeta ${saveKey}`);
+      return deleted;
+    }),
+  );
 
-  handle('saves:deleteMachine', async (_event, machineId: string): Promise<number> => {
-    const deleted = await deleteMachineFromCloud(machineId);
-    console.log(`[saves] borrados ${deleted} objetos de la maquina ${machineId}`);
-    return deleted;
-  });
+  handle('saves:deleteMachine', (_event, machineId: string): Promise<number> =>
+    withPlainSavesErrors('delete machine', async () => {
+      const deleted = await deleteMachineFromCloud(machineId);
+      console.log(`[saves] borrados ${deleted} objetos de la maquina ${machineId}`);
+      return deleted;
+    }),
+  );
 
   handle('saves:openPath', async (_event, path: string) => {
     await shell.openPath(path);
@@ -184,7 +202,11 @@ export const registerSavesHandlers = (): void => {
 
   // Escaneo completo: bajo demanda y con un botón, nunca al arrancar (§10.1).
   // Es una sola invocación que compara todo lo instalado contra el manifest.
-  handle('saves:scanLibrary', async (): Promise<SavesScanEntry[]> => {
+  handle('saves:scanLibrary', (): Promise<SavesScanEntry[]> =>
+    withPlainSavesErrors('scan library', () => scanSaveLibrary()),
+  );
+
+  const scanSaveLibrary = async (): Promise<SavesScanEntry[]> => {
     const games = listSaveGames(appCtx());
     const scanned = await scanLibrary(buildCustomGames(games));
 
@@ -226,7 +248,7 @@ export const registerSavesHandlers = (): void => {
       });
     }
     return results;
-  });
+  };
 
   handle('saves:getGameState', async (event, gameId: GameId): Promise<SavesGameState | null> => {
     const games = listSaveGames(appCtx());
@@ -271,7 +293,7 @@ export const registerSavesHandlers = (): void => {
     const game = getSaveGame(appCtx(), gameId);
     if (!game) return null;
 
-    const ludusaviName = await findLudusaviName(game.title);
+    const ludusaviName = await withPlainSavesErrors('detect', () => findLudusaviName(game.title));
     if (!ludusaviName) return null;
 
     // En modo auto NO se guarda ninguna ruta detectada: ludusavi las resuelve
@@ -317,8 +339,10 @@ export const registerSavesHandlers = (): void => {
   // valga en un PC donde el usuario de Windows se llame distinto.
   handle('saves:addFolder', async (_event, gameId: GameId, folder: string) =>
     // Sin duplicados: elegir dos veces la misma carpeta la respaldaría dos
-    // veces y solo serviría para inflar el zip.
-    addSaveFolder(appCtx(), gameId, tokenizePath(folder)),
+    // veces y solo serviría para inflar el zip. The real long name is kept,
+    // never an 8.3 short alias (CARPET~1) that stops existing on a volume
+    // without short names (PAR-H11).
+    addSaveFolder(appCtx(), gameId, tokenizePath(longPathName(folder))),
   );
 
   handle('saves:removeFolder', async (_event, gameId: GameId, folder: string) =>
@@ -333,36 +357,44 @@ export const registerSavesHandlers = (): void => {
     ),
   );
 
-  handle('saves:backupNow', async (_event, gameId: GameId): Promise<SavesBackupResult | null> => {
-    const games = listSaveGames(appCtx());
-    const game = games.find((candidate) => candidate.id === gameId);
-    if (!game) return null;
-    return backupGameToCloud(game, games);
-  });
+  handle('saves:backupNow', (_event, gameId: GameId): Promise<SavesBackupResult | null> =>
+    withPlainSavesErrors('backup now', async () => {
+      const games = listSaveGames(appCtx());
+      const game = games.find((candidate) => candidate.id === gameId);
+      if (!game) return null;
+      return backupGameToCloud(game, games);
+    }),
+  );
 
   // ── Restaurar ───────────────────────────────────────────────────────────
   // NADA se restaura automáticamente, nunca (§10bis.0). Este handler solo se
   // llama desde un clic explícito en la sección Saves de la ficha.
-  handle('saves:restore', async (_event, request: RestoreRequestInput): Promise<RestoreResult> => {
+  handle('saves:restore', (_event, request: RestoreRequestInput): Promise<RestoreResult> =>
+    withPlainSavesErrors('restore', () => restoreSave(request)),
+  );
+
+  const restoreSave = async (request: RestoreRequestInput): Promise<RestoreResult> => {
     const games = listSaveGames(appCtx());
     const game = games.find((candidate) => candidate.id === request.gameId);
-    if (!game) throw new Error('That game no longer exists.');
+    if (!game) throw new SavesUserError('That game is no longer in your library.');
 
     // Regla 2 de §10bis.3, y se aplica TAMBIÉN al exportar: copiar archivos
     // que el juego está escribiendo da una copia rota, y una copia rota que
     // parece buena es peor que no tener ninguna.
     if (isGameRunning(game.id)) {
-      throw new Error('The game is running right now. Close it before restoring.');
+      throw new SavesUserError(
+        'The game is running right now. Close it, then restore. Nothing was changed.',
+      );
     }
 
     const row = getSaveBackup(appCtx(), request.backupId, game.id);
-    if (!row) throw new Error("That version isn't in the cloud any more.");
+    if (!row) throw new SavesUserError("That version isn't in the cloud any more.");
 
     const target = request.target ? toSlashes(request.target) : null;
     if (request.mode !== 'in-place') {
-      if (!target) throw new Error('Pick a destination folder first.');
+      if (!target) throw new SavesUserError('Pick a destination folder first.');
       const forbidden = forbiddenTargetReason(target);
-      if (forbidden) throw new Error(forbidden);
+      if (forbidden) throw new SavesUserError(forbidden);
     }
 
     // Regla 1 de §10bis.3, la que convierte una operación destructiva en
@@ -462,7 +494,7 @@ export const registerSavesHandlers = (): void => {
       // el primer punto: ludusavi miró donde el restore va a escribir.
       const safetyRanBlind = !paired && (game.saveCustomPaths?.length ?? 0) === 0;
       if (safetyRanBlind && safety?.foundFiles !== true) {
-        throw new Error(
+        throw new SavesUserError(
           "Afterplay doesn't know where this game's save lives any more, so it couldn't take a safety copy first — nothing was restored. Point it at the folder again from Saves, or restore into a folder you pick.",
         );
       }
@@ -483,15 +515,37 @@ export const registerSavesHandlers = (): void => {
     }
 
     const restored = await runRestore(row, { ...request, target: target ?? undefined });
+    // PAR-H6: an exact restore only deletes inside the folders this version
+    // itself writes to. The engine's list of "save files" can include folders
+    // that are not part of the backup (an extra folder added later), and
+    // nothing outside the version's own locations is the version's to remove.
     const extras = exact
-      ? extraSaveFiles(
-          currentFiles,
-          restored.files.map((file) => file.target),
+      ? withinLocations(
+          extraSaveFiles(
+            currentFiles,
+            restored.files.map((file) => file.target),
+          ),
+          deriveLocations(restored.files.map((file) => file.target)),
         )
       : [];
+    // A restore that didn't land deletes nothing: the leftovers are only
+    // "extra" next to a version that is really on disk.
     const removal =
-      exact && !request.preview ? removeSaveFiles(extras) : { removed: extras, failed: [] };
-    const outcome = { ...restored, removedFiles: removal.removed };
+      exact && !request.preview
+        ? restored.notWritten.length === 0
+          ? removeSaveFiles(extras)
+          : { removed: [], failed: [] }
+        : { removed: extras, failed: [] };
+    // PAR-H5: a leftover counts as deleted only if it is really gone.
+    const notRemoved =
+      exact && !request.preview
+        ? [...new Set([...removal.failed, ...stillPresent(removal.removed)])]
+        : [];
+    const outcome = {
+      ...restored,
+      removedFiles: removal.removed.filter((path) => !notRemoved.includes(path)),
+      notRemoved,
+    };
 
     // Los avisos se calculan aquí y no en la UI: son consecuencia de lo que
     // ludusavi va a hacer de verdad, que es justo lo que acaba de devolver.
@@ -508,16 +562,13 @@ export const registerSavesHandlers = (): void => {
         'The destination folder already has files in it. Anything with a matching name gets overwritten — everything else is left alone.',
       );
     }
-    if (exact) {
+    // The real run's deletions are told by the result itself (removedFiles,
+    // notRemoved); here only what the preview promises.
+    if (exact && request.preview) {
       warnings.push(
         outcome.removedFiles.length > 0
-          ? `${request.preview ? 'Will also delete' : 'Also deleted'} ${outcome.removedFiles.length} save file(s) that this version doesn't have. They are in the safety copy taken first.`
+          ? `Will also delete ${outcome.removedFiles.length} save file(s) that this version doesn't have, all inside the folders this version restores to. They are in the safety copy taken first.`
           : "Exact restore: there are no extra save files to delete — the folder already matches this version's file list.",
-      );
-    }
-    if (removal.failed.length > 0) {
-      warnings.push(
-        `${removal.failed.length} extra save file(s) couldn't be deleted (in use or protected): ${removal.failed.join(', ')}`,
       );
     }
     if (outcome.files.some((file) => hasSteamIdPattern(file.target))) {
@@ -557,13 +608,20 @@ export const registerSavesHandlers = (): void => {
     }
 
     // Recordar el destino elegido, pero SOLO en el modo que es una decisión
-    // sobre esta máquina. Exportar es de un solo uso y no deja rastro.
-    if (!request.preview && request.mode === 'custom-path' && target) {
+    // sobre esta máquina. Exportar es de un solo uso y no deja rastro. It is
+    // remembered as the folder to offer next time, never as a save location
+    // (buildCustomGames, PAR-H6), and only when the restore really landed.
+    if (
+      !request.preview &&
+      request.mode === 'custom-path' &&
+      target &&
+      outcome.notWritten.length === 0
+    ) {
       setSaveRestoreTarget(appCtx(), game.id, target);
     }
 
     return { ...outcome, warnings };
-  });
+  };
 
   handle('saves:setRestoreTarget', (_event, gameId: GameId, target: string | null) => {
     setSaveRestoreTarget(appCtx(), gameId, target ? toSlashes(target) : null);
@@ -572,7 +630,11 @@ export const registerSavesHandlers = (): void => {
   // Borrar una versión concreta: primero del bucket, luego del índice. En ese
   // orden a propósito — al revés, un fallo a medias dejaría un objeto
   // huérfano pagando espacio sin que nada lo liste.
-  handle('saves:deleteBackup', async (_event, backupId: SaveBackupId, gameId: GameId) => {
+  handle('saves:deleteBackup', (_event, backupId: SaveBackupId, gameId: GameId) =>
+    withPlainSavesErrors('delete backup', () => deleteSaveBackup(backupId, gameId)),
+  );
+
+  const deleteSaveBackup = async (backupId: SaveBackupId, gameId: GameId): Promise<boolean> => {
     // Un completo del que cuelgan diferenciales no se puede borrar solo: se
     // llevaría por delante los que dependen de él (§9.1). Y "dependen de él"
     // incluye la máquina, no solo el nombre: cada máquina tiene su propio
@@ -616,5 +678,5 @@ export const registerSavesHandlers = (): void => {
       }
     }
     return true;
-  });
+  };
 };

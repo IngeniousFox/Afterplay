@@ -15,6 +15,33 @@ import type { ExecutablePaths } from './processPaths';
 // se sabe: con ella se fecha el inicio de una sesión nueva (H-008).
 export type RunningTarget = { pid: number; target: WatchTarget; startedAtMs?: number | null };
 
+/**
+ * One process, one thing (EMU-H3). If the same pid is claimed by a game and by
+ * an emulator (the same .exe registered as both), only the game keeps it: the
+ * time is already the game's, and a second, pending emulator session for the
+ * same minutes would count them twice. Between two of the same kind, the first
+ * in the targets' order (the oldest registered) wins, as before.
+ */
+export const onePerProcess = (
+  running: ReadonlyMap<string, RunningTarget>,
+): Map<string, RunningTarget> => {
+  const owner = new Map<number, string>();
+  for (const [key, info] of running) {
+    const current = owner.get(info.pid);
+    if (current === undefined) {
+      owner.set(info.pid, key);
+      continue;
+    }
+    const held = running.get(current);
+    if (held?.target.kind === 'emulator' && info.target.kind === 'game') owner.set(info.pid, key);
+  }
+  const kept = new Map<string, RunningTarget>();
+  for (const [key, info] of running) {
+    if (owner.get(info.pid) === key) kept.set(key, info);
+  }
+  return kept;
+};
+
 export type Candidate = { pid: number; target: WatchTarget };
 
 // La ruta de un ejecutable en la forma en que se comparan: sin el prefijo de

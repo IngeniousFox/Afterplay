@@ -208,7 +208,10 @@ const MONTHS_LONG = [
   'December',
 ];
 
-/** «Nov 27, 2026», «January 2027», «Q2 2027», «2027» o «To be announced». En UTC. */
+/**
+ * «27 Nov 2026» (the app's one date format, INT-H2), «January 2027»,
+ * «Q2 2027», «2027» o «To be announced». En UTC.
+ */
 export const formatUpcomingDate = (
   date: number | null,
   precision: UpcomingDatePrecision,
@@ -219,7 +222,7 @@ export const formatUpcomingDate = (
   if (precision === 'year') return String(year);
   if (precision === 'quarter') return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${year}`;
   if (precision === 'month') return `${MONTHS_LONG[d.getUTCMonth()]} ${year}`;
-  return `${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}, ${year}`;
+  return `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]} ${year}`;
 };
 
 /**

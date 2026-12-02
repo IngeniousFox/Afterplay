@@ -1,11 +1,12 @@
 import { appCtx } from '../db/v2/appDb';
-import { listSaveGames } from '../db/v2/queries/saves';
+import { getSaveGame, listSaveGames } from '../db/v2/queries/saves';
 import { isLudusaviAvailable } from './binary';
 import { notifySavesActivity } from './notify';
 import { backupGameToCloud } from './orchestrator';
 import { isR2Configured } from './r2';
 import type { GameId } from '../../shared/entityIds';
-import { describeError, safeErrorMessage } from '../lib/safeLog';
+import { describeError } from '../lib/safeLog';
+import { ENGINE_MISSING_MESSAGE, savesUserMessage } from './userMessage';
 
 // El único disparador automático de toda la función: cerrar una sesión
 // (PARTIDAS-GUARDADAS.md §10.2). Y solo hace BACKUP — restaurar no se
@@ -23,6 +24,9 @@ const DELAY_MS = 8000;
 const pending = new Map<GameId, ReturnType<typeof setTimeout>>();
 // Los que ya están corriendo, para que el cierre pueda esperarlos.
 const running = new Set<Promise<void>>();
+// Games whose page was told "backing up shortly": only those get told when the
+// run ends up doing nothing.
+const announced = new Set<GameId>();
 
 const launch = (gameId: GameId): Promise<void> => {
   const task = runBackup(gameId);
@@ -38,8 +42,11 @@ export const scheduleSaveBackup = (gameId: GameId): void => {
 
   // El aviso sale YA, no cuando arranca la subida: durante esos segundos de
   // margen el juego ya se ha cerrado y la ficha tiene que poder decir que
-  // hay algo en camino, en vez de quedarse muda y luego cambiar sola.
-  if (isLudusaviAvailable() && isR2Configured()) {
+  // hay algo en camino, en vez de quedarse muda y luego cambiar sola. Only
+  // for a game whose cloud backup is on (PAR-H1): announcing a backup that
+  // was never going to happen is the first half of the lie.
+  if (isLudusaviAvailable() && isR2Configured() && isBackupWanted(gameId)) {
+    announced.add(gameId);
     notifySavesActivity({ gameId, phase: 'scheduled' });
   }
 
@@ -84,23 +91,40 @@ export const flushPendingSaveBackups = async (timeoutMs: number): Promise<void> 
   if (timedOut) console.warn('[saves] cierre: no todos los backups terminaron a tiempo');
 };
 
+// Cloud backup on and the game paired: the only case in which closing a
+// session backs anything up (§10.5).
+const isBackupWanted = (gameId: GameId): boolean => {
+  try {
+    const game = getSaveGame(appCtx(), gameId);
+    return Boolean(game?.saveBackupEnabled && game.saveLudusaviName);
+  } catch {
+    return false;
+  }
+};
+
 const runBackup = async (gameId: GameId): Promise<void> => {
-  // Las dos puertas de §9.2. Sin credenciales de R2 esto ni se intenta: nada
-  // de reintentos ni de errores por sesión — la función simplemente no
-  // existe hasta que haya claves.
-  if (!isLudusaviAvailable() || !isR2Configured()) return;
+  // Sin credenciales de R2 esto ni se intenta: nada de reintentos ni de
+  // errores por sesión — la función simplemente no existe hasta que haya
+  // claves.
+  const wasAnnounced = announced.delete(gameId);
+  if (!isR2Configured()) return;
 
   try {
     const games = listSaveGames(appCtx());
     const game = games.find((candidate) => candidate.id === gameId);
     // Solo se sube lo que el usuario haya marcado, juego a juego (§10.5).
     if (!game?.saveBackupEnabled || !game.saveLudusaviName) {
-      // Se avisa igualmente de que esto ha terminado: si no, una ficha que
-      // recibió el 'scheduled' se quedaría con el spinner puesto para
-      // siempre por un juego que ni siquiera estaba activado. foundFiles en
-      // true a propósito: aquí no se ha buscado nada, así que no hay ningún
-      // "no encontré tus partidas" que anunciar.
-      notifySavesActivity({ gameId, phase: 'done', uploaded: 0, foundFiles: true });
+      // Cloud backup was turned off between the session closing and now:
+      // the page may have shown 'scheduled', so it is told plainly that
+      // nothing was backed up — never a 'done' (PAR-H1).
+      if (wasAnnounced) notifySavesActivity({ gameId, phase: 'skipped' });
+      return;
+    }
+    // PAR-H10: the engine can disappear while the app is open (an antivirus
+    // quarantining it). The game wants a backup, so that is said now, with
+    // what to do, instead of skipping in silence until a restart.
+    if (!isLudusaviAvailable()) {
+      notifySavesActivity({ gameId, phase: 'failed', message: ENGINE_MISSING_MESSAGE });
       return;
     }
 
@@ -121,11 +145,12 @@ const runBackup = async (gameId: GameId): Promise<void> => {
       phase: 'done',
       uploaded: result?.uploaded ?? 0,
       foundFiles: result?.foundFiles ?? true,
+      lastBackupAt: result?.lastBackupAt ?? null,
     });
   } catch (error) {
     // Un fallo de backup no interrumpe nada: la partida sigue en el disco
     // del usuario y el próximo cierre de sesión reintenta.
     console.warn(`[saves] backup automatico fallido (juego ${gameId}):`, describeError(error));
-    notifySavesActivity({ gameId, phase: 'failed', message: safeErrorMessage(error) });
+    notifySavesActivity({ gameId, phase: 'failed', message: savesUserMessage(error) });
   }
 };

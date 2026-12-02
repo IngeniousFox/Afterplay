@@ -6,7 +6,6 @@ import {
   ensureSaveKey,
   getLastSyncedHash,
   getSaveRestoreTarget,
-  getSaveRestoreTargets,
   listOwnDeletedBackupNames,
   listSaveBackups,
   listSaveLineage,
@@ -58,7 +57,10 @@ import type {
   MappingBackupNode,
 } from './types';
 import type { GameId } from '../../shared/entityIds';
-import { describeError, safeErrorMessage } from '../lib/safeLog';
+import { describeError } from '../lib/safeLog';
+import { hashIndex, unwrittenFiles } from './restoreCheck';
+import { SavesUserError } from './userMessage';
+import type { FailedSaveFile } from './service';
 
 // Orquestación: ludusavi (local) + R2 (nube) + la tabla save_backups
 // (índice). Aquí es donde se cumplen las reglas de PARTIDAS-GUARDADAS.md que
@@ -69,29 +71,18 @@ import { describeError, safeErrorMessage } from '../lib/safeLog';
 // TOKENIZADAS en la BD (<winAppData>/...) y se expanden aquí, así que la
 // misma fila vale en un PC donde el usuario se llame distinto.
 //
-// Los destinos de restauración de ESTE PC (local_save_state) se leen de una
-// vez para toda la biblioteca: esto corre en cada invocación de ludusavi.
-export const buildCustomGames = (games: SaveGame[]): LudusaviCustomGame[] => {
-  const targets = getSaveRestoreTargets(
-    appCtx(),
-    games.map((game) => game.id),
-  );
-  return games
-    .filter(
-      (game) =>
-        game.saveLudusaviName && ((game.saveCustomPaths?.length ?? 0) > 0 || targets.has(game.id)),
-    )
+// The restore destination remembered for this PC (local_save_state) is NOT a
+// save location (PAR-H6). It used to be read here too ("one answer resolves
+// both directions"), so restoring once into "another folder on this PC" made
+// that folder part of every later backup, listed it under "Where it saves on
+// this PC", and let a later exact restore delete files the person had put
+// there. A folder becomes a save location only through "Add a folder".
+export const buildCustomGames = (games: SaveGame[]): LudusaviCustomGame[] =>
+  games
+    .filter((game) => game.saveLudusaviName && (game.saveCustomPaths?.length ?? 0) > 0)
     .map((game) => ({
       name: game.saveLudusaviName as string,
-      // El destino de restauración de ESTA máquina también se LEE al hacer
-      // backup ("una sola respuesta resuelve las dos direcciones", §10bis.5):
-      // si el usuario dijo que aquí el juego vive en la D, la partida nueva
-      // se escribe ahí, y un backup que solo mirase las rutas del manifest
-      // subiría datos rancios de la ruta vieja.
-      files: dedupePaths([
-        ...(game.saveCustomPaths ?? []).map(expandPath),
-        ...(targets.has(game.id) ? [targets.get(game.id)!.target] : []),
-      ]),
+      files: dedupePaths((game.saveCustomPaths ?? []).map(expandPath)),
       // Aquí está la diferencia entre añadir y pisar. Un juego que SÍ está en
       // el manifest (detección automática) se EXTIENDE: nuestra carpeta se
       // suma a las rutas y a las claves de registro que ludusavi ya conoce.
@@ -104,7 +95,6 @@ export const buildCustomGames = (games: SaveGame[]): LudusaviCustomGame[] => {
       // con otro del manifest no arrastra rutas de un juego distinto.
       integration: game.saveDetectionSource === 'auto' ? 'extend' : 'override',
     }));
-};
 
 // Elegir dos veces la misma carpeta (o que el override coincida con una ya
 // añadida) no debe respaldarla dos veces.
@@ -127,8 +117,8 @@ const dedupePaths = (paths: string[]): string[] => {
 const requireSaveKey = (game: SaveGame): string => {
   const saveKey = game.saveKey ?? ensureSaveKey(appCtx(), game.id);
   if (saveKey === null) {
-    throw new Error(
-      `"${game.title}" ya no está en la biblioteca: no hay dónde guardar sus partidas.`,
+    throw new SavesUserError(
+      `"${game.title}" is no longer in your library, so there is nowhere to keep its saves. Nothing was uploaded.`,
     );
   }
   return saveKey;
@@ -144,11 +134,78 @@ const requireSaveKey = (game: SaveGame): string => {
 const readLocalMappingStrict = (dir: string, ludusaviName: string): BackupMapping | null => {
   const mapping = readMapping(dir);
   if (mapping === null && existsSync(join(dir, MAPPING_FILE))) {
-    throw new Error(
-      `The local backup index for "${ludusaviName}" couldn't be read, so nothing was uploaded or deleted. Close whatever is holding it (antivirus, ludusavi) and try again.`,
+    throw new SavesUserError(
+      `The local backup index for "${ludusaviName}" couldn't be read, so nothing was uploaded or deleted. Close whatever is holding it (an antivirus, the game) and try again.`,
     );
   }
   return mapping;
+};
+
+// The mirror below deletes from the bucket every version of this PC that the
+// local index no longer lists: that is how the engine's retention reaches the
+// cloud. So the local index the mirror reads has to be the continuation of the
+// one that existed before the engine ran (PAR-H3).
+//
+// The sequence that deleted six versions: the local mapping.yaml was broken;
+// the engine ran FIRST (the strict read was only inside the mirror, after it),
+// could not parse the old index, and — because the save had changed — wrote a
+// new full backup with a brand-new mapping.yaml that listed only that one. The
+// strict read then saw a perfectly valid index, every older version looked
+// "dropped by retention", and step 3 of the mirror deleted them from the bucket
+// and tombstoned their rows. With an unchanged save the engine wrote nothing,
+// the strict read still saw the broken file and refused — which is why the
+// same gesture only lost data one time in four.
+//
+// The guard therefore runs twice: a strict read BEFORE the engine (so a broken
+// index stops everything before anything can run), and a continuity check
+// AFTER it (so an index that broke between our read and the engine's — an
+// antivirus holding the file — cannot be rewritten into a shorter history).
+// Retention keeps three full backups and never drops the newest version, so if
+// the newest version known before the run is missing afterwards, the index was
+// reset, not pruned.
+export const assertIndexContinuity = (
+  before: readonly BackupVersion[],
+  after: ReadonlySet<string>,
+  ludusaviName: string,
+): void => {
+  const newest = before[0];
+  if (!newest || after.has(newest.name)) return;
+  throw new SavesUserError(
+    `The local backup index for "${ludusaviName}" changed unexpectedly while backing up, so nothing was uploaded or deleted. Close whatever might be holding it (an antivirus, the game) and try again.`,
+  );
+};
+
+// The sentence for a save file the engine could not read (PAR-H2).
+export const unreadableFilesMessage = (failed: readonly FailedSaveFile[]): string => {
+  const [first] = failed;
+  const name = basename(first.path) || first.path;
+  const reason = /os error 32|being used by another process|sharing violation/i.test(first.message)
+    ? 'another program is using it'
+    : /os error 5\b|access is denied|permission denied/i.test(first.message)
+      ? "Windows didn't let Afterplay open it"
+      : "it couldn't be opened";
+  const others =
+    failed.length > 1
+      ? ` (and ${failed.length - 1} other file${failed.length > 2 ? 's' : ''})`
+      : '';
+  return `Couldn't read ${name}${others}: ${reason}. Nothing was backed up. Try again after closing the game.`;
+};
+
+// A run that could not read every file leaves nothing behind: a partial
+// version would be uploaded by the next backup and look like a good one.
+const discardNewLocalVersions = (ludusaviName: string, before: readonly BackupVersion[]): void => {
+  try {
+    const known = new Set(before.map((version) => version.name));
+    const fresh = listVersions(readMapping(findGameBackupDir(ludusaviName)))
+      .map((version) => version.name)
+      .filter((name) => !known.has(name));
+    if (fresh.length > 0) deleteLocalBackups(ludusaviName, fresh);
+  } catch (error) {
+    console.warn(
+      `[saves] no se pudo descartar la copia incompleta de "${ludusaviName}":`,
+      describeError(error),
+    );
+  }
 };
 
 // ── Espejo local -> R2 ────────────────────────────────────────────────────
@@ -156,7 +213,13 @@ const readLocalMappingStrict = (dir: string, ludusaviName: string): BackupMappin
 // si una subida falló a medias, la siguiente la completa sin duplicar nada,
 // y si la retención de ludusavi se llevó una versión en local, aquí se
 // retira también de la nube y del índice.
-const syncGameToR2 = async (game: SaveGame, ludusaviName: string): Promise<SaveBackupRow[]> => {
+const syncGameToR2 = async (
+  game: SaveGame,
+  ludusaviName: string,
+  // The versions the local index listed right before the engine ran (see
+  // assertIndexContinuity). Checked before the first network call.
+  before: readonly BackupVersion[],
+): Promise<SaveBackupRow[]> => {
   // findGameBackupDir y no una join a pelo: la carpeta real lleva los
   // caracteres ilegales sustituidos por "_" (bug real con "Motor Town:
   // Behind The Wheel" — el zip se creaba y el espejo no lo encontraba).
@@ -164,6 +227,7 @@ const syncGameToR2 = async (game: SaveGame, ludusaviName: string): Promise<SaveB
   const localMapping = readLocalMappingStrict(dir, ludusaviName);
   const versions = listVersions(localMapping);
   const localNames = new Set(versions.map((version) => version.name));
+  assertIndexContinuity(before, localNames, ludusaviName);
 
   // Solo se toca la carpeta de ESTA máquina. Lo que hayan subido otros PCs
   // vive en su propio prefijo y aquí no se lee, ni se sube, ni se borra.
@@ -457,8 +521,9 @@ const removeDeletedLocalVersions = (gameId: GameId, ludusaviName: string): void 
       `[saves] ${local.length} version(es) borrada(s) desde la nube quitada(s) de la carpeta local de "${ludusaviName}"`,
     );
   } catch (error) {
-    throw new Error(
-      `Some versions of "${ludusaviName}" were deleted, but their local copies couldn't be removed, so no new backup was made (it would bring them back). ${safeErrorMessage(error)}`,
+    if (error instanceof SavesUserError) throw error;
+    throw new SavesUserError(
+      `Some versions of "${ludusaviName}" were deleted, but their copies on this PC couldn't be removed, so no new backup was made (it would bring them back). Close whatever might be holding them (an antivirus, the game) and try again.`,
       { cause: error },
     );
   }
@@ -478,15 +543,34 @@ export const backupGameToCloudDetailed = async (
     // Id duplicado (§12.6): ni backup ni poda hasta que el usuario lo resuelva.
     // Va lo primero: un backup local bajo un id ajeno ya sería un problema.
     await assertInstallIdentity();
+    // PAR-H3: the strict read of the local index goes BEFORE the engine, in
+    // every path that ends up here (session hook, "Back up now", the safety
+    // copy of a restore). Before, it only ran inside the mirror, after the
+    // engine had had the chance to replace a broken index with a new one.
+    readLocalMappingStrict(findGameBackupDir(ludusaviName), ludusaviName);
     removeDeletedLocalVersions(game.id, ludusaviName);
+    const before = listVersions(
+      readLocalMappingStrict(findGameBackupDir(ludusaviName), ludusaviName),
+    );
 
     const scanned = await backupGame(ludusaviName, buildCustomGames(allGames));
+    // PAR-H2: a save file the engine could not read means there is no
+    // complete backup of this save. Nothing is uploaded, and any partial
+    // version the engine wrote locally is dropped so a later run doesn't
+    // upload it as if it were good.
+    if (scanned && scanned.failedFiles.length > 0) {
+      discardNewLocalVersions(ludusaviName, before);
+      throw new SavesUserError(unreadableFilesMessage(scanned.failedFiles));
+    }
     // Sin archivos no hay nada que subir. Pasa en dos situaciones MUY
     // distintas que hay que devolver distinguidas (ver foundFiles): un juego
     // detectado que todavía no ha generado partida, y una ruta que ya no
     // existe porque el juego se movió o se desinstaló.
     if (!scanned || (scanned.files.length === 0 && scanned.registryKeys.length === 0)) {
-      return { result: { uploaded: 0, ludusaviName, foundFiles: false }, files: [] };
+      return {
+        result: { uploaded: 0, ludusaviName, foundFiles: false, lastBackupAt: null },
+        files: [],
+      };
     }
 
     // ANTES de escribir nada en el bucket: si esta instalación nunca lo ha
@@ -495,12 +579,26 @@ export const backupGameToCloudDetailed = async (
     // id actual, cambiarlo dejaría ese objeto huérfano (ver identity.ts).
     await ensureIdentityBeforeUpload();
 
-    const created = await syncGameToR2(game, ludusaviName);
+    const created = await syncGameToR2(game, ludusaviName, before);
     return {
-      result: { uploaded: created.length, ludusaviName, foundFiles: true },
+      result: {
+        uploaded: created.length,
+        ludusaviName,
+        foundFiles: true,
+        lastBackupAt: created.length > 0 ? null : lastOwnBackupAt(game.id),
+      },
       files: scanned.files.map((file) => file.path),
     };
   });
+};
+
+// When this PC last backed up the game, for "nothing changed since …".
+const lastOwnBackupAt = (gameId: GameId): string | null => {
+  const deviceId = appCtx().deviceId;
+  const own = listSaveBackups(appCtx(), gameId).filter((row) => row.machineId === deviceId);
+  if (own.length === 0) return null;
+  const latest = Math.max(...own.map((row) => new Date(row.createdAt).getTime()));
+  return Number.isFinite(latest) ? new Date(latest).toISOString() : null;
 };
 
 export const backupGameToCloud = async (
@@ -684,7 +782,11 @@ const materializeBackup = async (
 // de donde está de verdad.
 const backupFolderOf = (row: SaveBackupRow): string => {
   const parts = parseSaveObjectKey(row.r2Key);
-  if (!parts) throw new Error(`la copia ${row.backupName} tiene una clave que no se entiende`);
+  if (!parts) {
+    throw new SavesUserError(
+      "Afterplay can't tell where this version is stored in the cloud, so it can't restore it. Pick another version.",
+    );
+  }
   return saveFolderPrefix(parts.saveKey, parts.deviceId);
 };
 
@@ -722,11 +824,18 @@ export const runRestore = async (
       preview: request.preview,
     });
 
+    // PAR-H4: what the engine says it wrote is checked on disk before anyone
+    // is told it was restored.
+    const notWritten = request.preview
+      ? []
+      : await unwrittenFiles(plan.files, hashIndex(version?.entries ?? []));
+
     // El disco de este PC parte ahora de ESTA partida (§12.3): el siguiente
     // backup dirá que desciende de ella. Solo cuando la partida del juego
     // queda donde el juego la lee (en su sitio, o en la carpeta que este PC
-    // usa para él); exportar es una copia suelta y no cambia nada.
-    if (!request.preview && request.mode !== 'export') {
+    // usa para él); exportar es una copia suelta y no cambia nada. And only
+    // when every file really landed: a half-written save is not this version.
+    if (!request.preview && request.mode !== 'export' && notWritten.length === 0) {
       setLastSyncedHash(appCtx(), row.gameId, row.contentHash);
     }
 
@@ -736,6 +845,8 @@ export const runRestore = async (
       locations,
       registrySkipped: skipRegistryKeys.length > 0,
       removedFiles: [],
+      notWritten,
+      notRemoved: [],
     };
   } finally {
     // Material de un solo uso: se limpia SU workspace pase lo que pase,

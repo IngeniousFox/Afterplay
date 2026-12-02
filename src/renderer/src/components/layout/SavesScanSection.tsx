@@ -12,6 +12,7 @@ import {
   useSetSaveBackupEnabled,
 } from '../../hooks/saves';
 import { formatBytes, pluralize } from '../../lib/format';
+import { plainIpcError } from '../../lib/ipcError';
 import { KEYS_TAB } from '../../lib/settingsTabs';
 import { expandClass } from '../../lib/styles';
 import type { GameId } from '../../../../shared/entityIds';
@@ -53,7 +54,13 @@ export const SavesScanSection = (): React.JSX.Element => {
 
   const handleScan = async (): Promise<void> => {
     setResults(null);
-    setResults(await scan.mutateAsync());
+    // The catch keeps a failed scan from becoming an unhandled rejection (the
+    // page error of PAR-H10); scan.isError says what happened. A failure may
+    // be the engine gone missing, so the status is asked for again and the
+    // button greys out with its reason.
+    const found = await scan.mutateAsync().catch(() => null);
+    if (found) setResults(found);
+    else void queryClient.invalidateQueries({ queryKey: queryKeys.saves.status });
   };
 
   const patchEntry = (gameId: GameId, enabled: boolean): void => {
@@ -111,7 +118,9 @@ export const SavesScanSection = (): React.JSX.Element => {
         </button>
       }
       extra={
-        scan.isError && <StatusLine tone="error">The scan failed: {scan.error.message}</StatusLine>
+        scan.isError && (
+          <StatusLine tone="error">The scan failed: {plainIpcError(scan.error)}</StatusLine>
+        )
       }
       flush
     >

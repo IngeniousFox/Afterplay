@@ -6,10 +6,10 @@ import { useCreateEmulator, useDeleteEmulator, useEmulators } from '../../hooks/
 import { useExecutablePathCheck, useResolveShortcut } from '../../hooks/executableCheck';
 import { usePendingSessions } from '../../hooks/sessions';
 import { shortcutReplacedNote } from '../../lib/executableCheck';
+import { plainIpcError } from '../../lib/ipcError';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import {
   buttonSize,
-  iconButtonClass,
   liveButtonClass,
   primaryButtonClass,
   secondaryButtonClass,
@@ -20,7 +20,6 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '../ui/alert-dialog';
-import { Tip } from '../ui/tip';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
 // EMULADORES.md §8 — "UI sencilla para registrar un emulador (nombre + ruta
@@ -63,11 +62,24 @@ export const EmulatorsSection = (): React.JSX.Element => {
     setExecutablePath(target);
   });
 
+  // EMU-H1 / AJU-H2: a path with no file is refused, not just warned about —
+  // Afterplay could never see it running. The main refuses it too.
+  const missing = executableCheck.problem === null && executableCheck.check?.kind === 'missing';
   const canAdd =
     name.trim() !== '' &&
     executablePath.trim() !== '' &&
     !executableCheck.blocks &&
+    !missing &&
     !createEmulator.isPending;
+  // EMU-H4: a disabled "Add emulator" says what it is waiting for.
+  const addHint =
+    name.trim() === '' && executablePath.trim() === ''
+      ? 'Add a name and the emulator’s .exe to add it.'
+      : name.trim() === ''
+        ? 'Add a name to add it.'
+        : executablePath.trim() === ''
+          ? 'Pick the emulator’s .exe to add it.'
+          : null;
 
   const handleBrowse = async (): Promise<void> => {
     const path = await window.api.dialog.pickExecutable();
@@ -96,7 +108,7 @@ export const EmulatorsSection = (): React.JSX.Element => {
           // se hizo.
           deleteEmulator.isError && (
             <StatusLine tone="error">
-              Couldn&apos;t remove the emulator: {deleteEmulator.error.message}
+              Couldn&apos;t remove the emulator: {plainIpcError(deleteEmulator.error)}
             </StatusLine>
           )
         }
@@ -122,17 +134,18 @@ export const EmulatorsSection = (): React.JSX.Element => {
                     {emulator.executablePath}
                   </div>
                 </div>
-                <Tip label="Remove emulator">
-                  <button
-                    type="button"
-                    onClick={() => setRemoving({ id: emulator.id, name: emulator.name })}
-                    disabled={deleteEmulator.isPending}
-                    aria-label={`Remove ${emulator.name}`}
-                    className={cn(iconButtonClass, 'hover:text-live')}
-                  >
-                    <X aria-hidden size={16} />
-                  </button>
-                </Tip>
+                {/* EMU-H4: the action says what it does in visible text, not
+                    only in an icon and its accessible name. */}
+                <button
+                  type="button"
+                  onClick={() => setRemoving({ id: emulator.id, name: emulator.name })}
+                  disabled={deleteEmulator.isPending}
+                  aria-label={`Remove ${emulator.name}`}
+                  className={cn(secondaryButtonClass, buttonSize.sm, 'flex-none hover:text-live')}
+                >
+                  <X aria-hidden size={14} />
+                  Remove
+                </button>
               </li>
             ))}
           </ul>
@@ -185,17 +198,18 @@ export const EmulatorsSection = (): React.JSX.Element => {
                   Browse
                 </button>
               </div>
-              {/* Una ruta que no existe en este PC se avisa sin bloquear (puede
-                  ser un disco desenchufado), como en Add game (AJU-H2). */}
-              {executableCheck.problem === null && executableCheck.check?.kind === 'missing' && (
+              {/* Una ruta que no existe en este PC no se acepta (EMU-H1,
+                  AJU-H2): el emulador no se detectaría nunca y nadie se
+                  enteraría. */}
+              {missing && (
                 <p
-                  role="status"
+                  role="alert"
                   data-emulator-path-warning
                   className="mt-1.5 flex items-start gap-1.5 text-[12px] text-phosphor"
                 >
                   <AlertTriangle aria-hidden size={13} className="mt-0.5 flex-none" />
-                  Afterplay can&apos;t find this file right now. You can still add it: it is watched
-                  once the file is there (a drive that isn&apos;t connected, for example).
+                  There&apos;s no file at this path on this PC, so Afterplay could never see it
+                  running. Check the path, or pick the emulator&apos;s .exe with Browse.
                 </p>
               )}
               {executableCheck.problem !== null ? (
@@ -219,17 +233,25 @@ export const EmulatorsSection = (): React.JSX.Element => {
                 )
               )}
             </div>
-            <button
-              type="submit"
-              disabled={!canAdd}
-              className={cn(primaryButtonClass, buttonSize.md, 'self-start')}
-            >
-              <Plus aria-hidden size={15} />
-              {createEmulator.isPending ? 'Adding…' : 'Add emulator'}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <button
+                type="submit"
+                disabled={!canAdd}
+                aria-describedby={addHint ? 'settings-emulator-waiting' : undefined}
+                className={cn(primaryButtonClass, buttonSize.md, 'self-start')}
+              >
+                <Plus aria-hidden size={15} />
+                {createEmulator.isPending ? 'Adding…' : 'Add emulator'}
+              </button>
+              {addHint && (
+                <span id="settings-emulator-waiting" className="text-small text-dust">
+                  {addHint}
+                </span>
+              )}
+            </div>
             {createEmulator.isError && (
-              <div className="text-small text-live">
-                Couldn&apos;t add the emulator: {createEmulator.error.message}
+              <div role="alert" data-emulator-add-error className="text-small text-live">
+                Couldn&apos;t add the emulator: {plainIpcError(createEmulator.error)}
               </div>
             )}
           </form>
@@ -260,7 +282,7 @@ export const EmulatorsSection = (): React.JSX.Element => {
             </p>
             {deleteEmulator.isError && (
               <p role="alert" className="text-small text-live">
-                Couldn&apos;t remove the emulator: {deleteEmulator.error.message}
+                Couldn&apos;t remove the emulator: {plainIpcError(deleteEmulator.error)}
               </p>
             )}
           </div>

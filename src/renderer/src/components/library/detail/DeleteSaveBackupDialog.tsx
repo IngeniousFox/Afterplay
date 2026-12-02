@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import type { GameId } from '../../../../../shared/entityIds';
+import { plainIpcError } from '../../../lib/ipcError';
 
 type DeleteSaveBackupDialogProps = {
   // null = cerrado.
@@ -104,7 +105,7 @@ export const DeleteSaveBackupDialog = ({
 
           {deleteBackup.isError && (
             <div className="mt-3 text-[12px] text-destructive">
-              Couldn&apos;t delete it — {deleteBackup.error.message}
+              Couldn&apos;t delete it — {plainIpcError(deleteBackup.error)}
             </div>
           )}
         </div>

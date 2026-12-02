@@ -26,11 +26,17 @@ import { ModalShell } from '../../ui/modal-shell';
 import { Tip } from '../../ui/tip';
 import { AMBER, BLUE } from '../../../lib/colors';
 import type { GameId } from '../../../../../shared/entityIds';
+import { plainIpcError } from '../../../lib/ipcError';
+import { restoreOutcome } from '../../../lib/restoreOutcome';
+import { RUNNING_RESTORE_REASON } from './savesText';
 
 type RestoreSaveDialogProps = {
   gameId: GameId;
   gameTitle: string;
   backup: SaveBackupRow;
+  // The game is running on this PC (PAR-H8): said at the top, before any
+  // button, and the buttons that would write stay off.
+  running?: boolean;
   currentTarget: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -63,7 +69,8 @@ const MODES: {
   {
     id: 'custom-path',
     label: 'Another folder on this PC',
-    detail: 'For when the game lives on a different drive here. Remembered for next time.',
+    detail:
+      'Writes the save into a folder you pick. Offered again next time — it doesn’t become a folder Afterplay backs up.',
     icon: HardDrive,
     tone: BLUE,
   },
@@ -80,6 +87,7 @@ export const RestoreSaveDialog = ({
   gameId,
   gameTitle,
   backup,
+  running = false,
   currentTarget,
   open,
   onOpenChange,
@@ -106,7 +114,7 @@ export const RestoreSaveDialog = ({
   const [exact, setExact] = useState(false);
 
   const needsTarget = mode !== 'in-place';
-  const canRun = !needsTarget || Boolean(target);
+  const canRun = !running && (!needsTarget || Boolean(target));
 
   const reset = (): void => {
     setPlan(null);
@@ -200,7 +208,7 @@ export const RestoreSaveDialog = ({
               <button
                 type="button"
                 onClick={handleConfirm}
-                disabled={restore.isPending}
+                disabled={restore.isPending || running}
                 aria-busy={restore.isPending || undefined}
                 className={cn(
                   mode === 'in-place' ? dangerButtonClass : primaryButtonClass,
@@ -245,6 +253,17 @@ export const RestoreSaveDialog = ({
       }
     >
       <div className="flex flex-col gap-4">
+        {running && !done && (
+          <div
+            role="alert"
+            data-testid="restore-running"
+            className="flex items-start gap-1.75 rounded-sm px-3 py-2 text-[12px] leading-relaxed"
+            style={{ background: `${AMBER}12`, color: AMBER }}
+          >
+            <TriangleAlert size={13} className="mt-0.5 flex-none" />
+            <span>{RUNNING_RESTORE_REASON}</span>
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           {MODES.map((option) => {
             const selected = mode === option.id;
@@ -346,33 +365,78 @@ export const RestoreSaveDialog = ({
         )}
 
         {restore.isError && (
-          <div className="rounded-sm border border-destructive/30 bg-destructive/8 px-3.25 py-2.5 text-[12px] text-destructive">
-            {restore.error.message}
+          <div
+            role="alert"
+            className="rounded-sm border border-destructive/30 bg-destructive/8 px-3.25 py-2.5 text-[12px] text-destructive"
+          >
+            {plainIpcError(restore.error)}
           </div>
         )}
 
         {plan && !done && <Plan plan={plan} />}
 
-        {done && (
-          <div
-            className="rounded-sm border px-3.5 py-3 text-[12.5px]"
-            style={{ borderColor: `${BLUE}55`, background: `${BLUE}10` }}
-          >
-            Done — {pluralize(result?.files.length ?? 0, 'file')} restored.
-            {mode !== 'in-place' && target && (
-              <button
-                type="button"
-                onClick={() => window.api.saves.openPath(target)}
-                className="ml-1.5 font-semibold underline underline-offset-2"
-                style={{ color: BLUE }}
-              >
-                Open the folder
-              </button>
-            )}
-          </div>
-        )}
+        {done && result && <Outcome result={result} mode={mode} target={target} />}
       </div>
     </ModalShell>
+  );
+};
+
+// The end of a real restore, from what the main found on disk afterwards
+// (restoreOutcome.ts): «Done» only when every file landed and every leftover
+// went; otherwise what was and wasn't done, in red or amber. The warnings of
+// the run (another PC's backup, the registry…) stay visible here too.
+const Outcome = ({
+  result,
+  mode,
+  target,
+}: {
+  result: RestoreResult;
+  mode: RestoreMode;
+  target: string | null;
+}): React.JSX.Element => {
+  const outcome = restoreOutcome(result);
+  const tone = outcome.tone === 'done' ? BLUE : outcome.tone === 'partial' ? AMBER : RED;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div
+        data-testid="restore-outcome"
+        role={outcome.tone === 'done' ? 'status' : 'alert'}
+        className="rounded-sm border px-3.5 py-3 text-[12.5px] leading-relaxed"
+        style={{ borderColor: `${tone}55`, background: `${tone}10` }}
+      >
+        <span
+          className="font-semibold"
+          style={{ color: outcome.tone === 'done' ? undefined : tone }}
+        >
+          {outcome.headline}
+        </span>
+        {mode !== 'in-place' && target && outcome.tone !== 'failed' && (
+          <button
+            type="button"
+            onClick={() => window.api.saves.openPath(target)}
+            className="ml-1.5 font-semibold underline underline-offset-2"
+            style={{ color: BLUE }}
+          >
+            Open the folder
+          </button>
+        )}
+        {outcome.details.map((detail) => (
+          <p key={detail} className="mt-1.5 [overflow-wrap:anywhere]">
+            {detail}
+          </p>
+        ))}
+      </div>
+      {result.warnings.map((warning) => (
+        <div
+          key={warning}
+          className="flex items-start gap-1.75 rounded-sm px-3 py-2 text-micro leading-relaxed"
+          style={{ background: `${AMBER}12`, color: AMBER }}
+        >
+          <TriangleAlert size={13} className="mt-0.5 flex-none" />
+          <span>{warning}</span>
+        </div>
+      ))}
+    </div>
   );
 };
 

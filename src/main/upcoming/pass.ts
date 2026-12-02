@@ -76,15 +76,38 @@ export type UpcomingPassDeps = {
 // con un 429, las fichas (fechas, etiquetas, demos) se siguen pidiendo.
 type Source = 'IGDB' | 'Steam' | 'Steam search';
 
-/** El mensaje (en inglés, listo para pintar) de una pasada con fuentes caídas. */
-export const upcomingErrorMessage = (failed: ReadonlySet<Source>): string | null => {
+/**
+ * Did the store answer «too many requests»? Only an HTTP 429 is rate limiting;
+ * a refused connection, a timeout or a DNS failure is the store not being
+ * reachable, and saying «limiting requests» then sends the person to wait
+ * instead of checking their connection (INT-H3).
+ */
+export const isRateLimited = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { status?: unknown; response?: { status?: unknown } };
+  return candidate.response?.status === 429 || candidate.status === 429;
+};
+
+/**
+ * El mensaje (en inglés, listo para pintar) de una pasada con fuentes caídas.
+ * It says only what failed: "showing what was saved …" is added by the screen,
+ * once (INT-H5).
+ */
+export const upcomingErrorMessage = (
+  failed: ReadonlySet<Source>,
+  // Whether the store search failed because it was rate limited (a 429), as
+  // opposed to not being reachable at all.
+  searchRateLimited = false,
+): string | null => {
   if (failed.size === 0) return null;
   const steam = failed.has('Steam');
-  if (failed.has('IGDB') && (steam || failed.has('Steam search')))
-    return "Couldn't reach IGDB or the Steam store. Showing what loaded last time.";
-  if (failed.has('IGDB')) return "Couldn't reach IGDB. Showing what loaded last time.";
-  if (!steam)
+  const search = failed.has('Steam search');
+  if (failed.has('IGDB') && (steam || (search && !searchRateLimited)))
+    return "Couldn't reach IGDB or the Steam store.";
+  if (failed.has('IGDB')) return "Couldn't reach IGDB.";
+  if (!steam && searchRateLimited)
     return 'The Steam store is limiting requests. Wishlist ranks may be out of date until the next load.';
+  if (!steam) return "Couldn't reach the Steam store. Wishlist ranks may be out of date.";
   return "Couldn't reach the Steam store. Steam dates, tags and wishlist ranks may be out of date.";
 };
 
@@ -135,6 +158,9 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
     const previousById = new Map(previous.releases.map((release) => [release.id, release]));
     const bounds = upcomingWindowBounds(now);
     const failed = new Set<Source>();
+    // Kept apart at the source (INT-H3): a 429 from the store search is rate
+    // limiting; anything else is the store not being reachable.
+    let searchRateLimited = false;
 
     // Una llamada (o una tanda) a una fuente: si falla, esa fuente queda
     // caída para el resto de la pasada y se devuelve null.
@@ -150,6 +176,7 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
         return value;
       } catch (error) {
         failed.add(source);
+        if (source === 'Steam search' && isRateLimited(error)) searchRateLimited = true;
         log(`[upcoming] ${label} fallo, conservo lo ultimo bueno`, error);
         return null;
       }
@@ -303,7 +330,7 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
       steam,
     };
     memory = next;
-    lastError = upcomingErrorMessage(failed);
+    lastError = upcomingErrorMessage(failed, searchRateLimited);
     try {
       deps.writeCache(next);
     } catch (error) {

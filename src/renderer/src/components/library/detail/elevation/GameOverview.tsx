@@ -86,7 +86,7 @@ const LiveLine = ({ since }: { since: Date }): React.JSX.Element => {
   const seconds = useLiveTimer(since);
   return (
     <p data-elevation-live className="mt-3 text-[15.5px] leading-[23px] text-phosphor-hi">
-      Sitting down now, {dur(Math.max(60, seconds))} into it.
+      Sitting down now, {dur(Math.max(1, seconds))} into it.
     </p>
   );
 };

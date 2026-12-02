@@ -136,7 +136,11 @@ const SERVICES: Service[] = [
   {
     id: 'anthropic',
     label: 'Anthropic',
-    detail: 'Game trivia · optional',
+    // Everything that reads ANTHROPIC_API_KEY in the main (INT-H1): Talk
+    // (companion/talkApp), Ask your library (askLibrary/interpret), player DNA
+    // (playerDna/generate), trivia (curiosities) and the monthly and yearly
+    // stories (memories).
+    detail: 'Talk, Ask your library, player DNA, trivia · optional',
     where: 'console.anthropic.com → API keys',
     fields: [{ key: 'anthropicApiKey', label: 'API key' }],
     isReady: (creds) => Boolean(creds.anthropicApiKey),
@@ -225,7 +229,8 @@ const UNLOCKS: Record<ServiceId, string> = {
   igdb: 'Search, summaries, ratings and release dates',
   sgdb: 'Covers and heroes',
   storage: 'Save backups in your own bucket',
-  anthropic: 'Game trivia and monthly stories',
+  anthropic:
+    'Talk, Ask your library, your player DNA, game trivia, and the monthly and yearly stories',
   steam: 'Achievements and Steam reviews',
   ra: 'Achievements on retro games',
   turso: 'Moving your library over from Afterplay 1.x',

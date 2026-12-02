@@ -1157,11 +1157,33 @@ test.describe('F. Add game says what is wrong, and saves only what it shows', ()
       await window.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
 
+      // A Steam store result says where it comes from, not its store number
+      // (INT-H2, «de paso»).
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('igdb:search');
+        ipcMain.handle('igdb:search', () => []);
+        ipcMain.removeHandler('igdb:searchSteam');
+        ipcMain.handle('igdb:searchSteam', () => [
+          { appId: 4815162, title: 'Steam only title', thumbnailUrl: null },
+        ]);
+      });
+      await window.getByRole('button', { name: 'Add game' }).first().click();
+      await dialog.getByRole('button', { name: 'Start over' }).click();
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Steam only title');
+      await expect(dialog.getByTestId('steam-fallback-source')).toHaveText('From the Steam store');
+      await expect(dialog.getByText(/4815162/)).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+
       await steamStoreDown(app);
       await window.getByRole('button', { name: 'Add game' }).first().click();
       // The chosen game came back as a draft (decision E): start over.
-      await dialog.getByRole('button', { name: 'Start over' }).click();
-      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Steam only title');
+      await dialog
+        .getByRole('button', { name: 'Start over' })
+        .click({ timeout: 2000 })
+        .catch(() => undefined);
+      // Another title: the one above is already answered and kept by the dialog.
+      await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Steam only sequel');
       await expect(dialog.getByText(/Steam couldn't be reached to look there/)).toBeVisible();
       await expect(dialog.getByText(/Nothing found in IGDB or on Steam/)).toHaveCount(0);
     } finally {

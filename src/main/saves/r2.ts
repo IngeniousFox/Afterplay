@@ -14,6 +14,7 @@ import type { Readable } from 'node:stream';
 import { getConfigValue } from '../config/store';
 import { devProfileBlocksBucket } from '../lib/devProfileRules';
 import { storageTargetFromEnv, type StorageTarget } from './storageConfig';
+import { SavesUserError } from './userMessage';
 
 // Cloudflare R2 (PARTIDAS-GUARDADAS.md §9). API compatible con S3 —el mismo
 // SDK, solo cambia el endpoint— pero SIN coste de egress, que es justo lo
@@ -43,7 +44,11 @@ let migrationBarrier = false;
 let activeWrites = 0;
 
 const withActiveWrite = async <T>(work: () => Promise<T>): Promise<T> => {
-  if (migrationBarrier) throw new Error('Cloud saves are being migrated; retry the backup later.');
+  if (migrationBarrier) {
+    throw new SavesUserError(
+      'Cloud saves are being moved to another storage right now. Try again when that finishes.',
+    );
+  }
   activeWrites++;
   try {
     return await work();

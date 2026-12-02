@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { TimeFormat } from '../../../../shared/types';
 import { formatTime } from '../../lib/format';
 import { SegmentedControl } from '../ui/segmented-control';
@@ -14,11 +13,13 @@ const OPTIONS = [
 ] as const;
 
 // El formato de hora de Ajustes → General: control segmentado 12 h / 24 h y,
-// al lado, la hora de ahora escrita como quedará (estados-ajustes-general.png).
-// La muestra es la de cuando se abrió la sección: no necesita correr.
+// al lado, un ejemplo de cómo quedará una hora. It used to be the time the
+// section opened, frozen, and next to «12 h / 24 h» it read as a clock that
+// was wrong (AJU-H6). Now it is a fixed time, labelled as an example.
+const SAMPLE_TIME = new Date(2024, 3, 17, 21, 30);
+
 export const TimeFormatSlider = ({ value, onChange }: TimeFormatSliderProps): React.JSX.Element => {
-  const [now] = useState(() => new Date());
-  const sample = formatTime(now, value);
+  const sample = `e.g. ${formatTime(SAMPLE_TIME, value)}`;
 
   return (
     <div className="flex items-center gap-3">
@@ -28,7 +29,12 @@ export const TimeFormatSlider = ({ value, onChange }: TimeFormatSliderProps): Re
         options={OPTIONS}
         onChange={onChange}
       />
-      <span className="w-17 text-small text-dust tabular-nums">{sample}</span>
+      <span
+        data-time-sample
+        className="min-w-22 text-small whitespace-nowrap text-dust tabular-nums"
+      >
+        {sample}
+      </span>
     </div>
   );
 };

@@ -1,14 +1,21 @@
 import { Cloud, DownloadCloud, Loader2, Monitor, Trash2 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import type { CloudFolder, CloudInventory } from '../../../../shared/types';
+import { queryKeys } from '../../hooks/queryKeys';
 import {
+  useBucketInventory,
   useDeleteCloudMachine,
   usePurgeCloudFolder,
   useRecoverFromCloud,
   useScanBucket,
+  type BucketInventoryRead,
 } from '../../hooks/saves';
-import { formatBytes, pluralize } from '../../lib/format';
+import { useTimeFormat } from '../../hooks/settings';
+import { cloudFolderDetail, cloudFolderTitle } from '../../lib/cloudInventoryText';
+import { formatByPrecision, formatBytes, pluralize } from '../../lib/format';
+import { plainIpcError } from '../../lib/ipcError';
 import { expandClass } from '../../lib/styles';
 import {
   buttonSize,
@@ -35,39 +42,49 @@ export const CloudInventorySection = (): React.JSX.Element => {
   const recover = useRecoverFromCloud();
   const deleteMachine = useDeleteCloudMachine();
   const purge = usePurgeCloudFolder();
-  const [inventory, setInventory] = useState<CloudInventory | null>(null);
+  const queryClient = useQueryClient();
+  const { data: timeFormat = '24h' } = useTimeFormat();
+  // Kept for as long as the app is open, with when it was read (AJU-H11):
+  // leaving Settings used to throw away a read that costs network operations.
+  const { data: lastRead } = useBucketInventory();
+  const inventory = lastRead?.inventory ?? null;
   const [flash, setFlash] = useState<string | null>(null);
 
   const busy = scan.isPending || recover.isPending || deleteMachine.isPending || purge.isPending;
 
   const refresh = async (): Promise<CloudInventory> => {
     const result = await scan.mutateAsync();
-    setInventory(result);
+    const read: BucketInventoryRead = { inventory: result, readAt: Date.now() };
+    queryClient.setQueryData(queryKeys.savesBucketInventory.latest, read);
     return result;
   };
 
+  // The catches only keep a failure from becoming an unhandled rejection: the
+  // mutation's own error is what the card shows.
   const handleScan = async (): Promise<void> => {
     setFlash(null);
-    await refresh();
+    await refresh().catch(() => undefined);
   };
 
   const handleRecover = async (): Promise<void> => {
     setFlash(null);
-    const result = await recover.mutateAsync();
+    const result = await recover.mutateAsync().catch(() => null);
+    if (!result) return;
     const parts = [`${pluralize(result.recovered, 'backup')} recovered`];
     if (result.skippedNoGame > 0) {
       parts.push(`${result.skippedNoGame} waiting for their game to be added back`);
     }
     if (result.unreadableFolders > 0) parts.push(`${result.unreadableFolders} folders unreadable`);
     setFlash(parts.join(' · '));
-    await refresh();
+    await refresh().catch(() => undefined);
   };
 
   const handleDelete = async (machineId: string): Promise<void> => {
     setFlash(null);
-    const deleted = await deleteMachine.mutateAsync(machineId);
+    const deleted = await deleteMachine.mutateAsync(machineId).catch(() => null);
+    if (deleted === null) return;
     setFlash(`${pluralize(deleted, 'file')} deleted from the bucket.`);
-    await refresh();
+    await refresh().catch(() => undefined);
   };
 
   // Borra las copias de un juego ya fuera de la biblioteca, en TODOS los PCs.
@@ -75,7 +92,7 @@ export const CloudInventorySection = (): React.JSX.Element => {
     setFlash(null);
     const deleted = await purge.mutateAsync(saveKey);
     setFlash(`${pluralize(deleted, 'file')} deleted from the bucket.`);
-    await refresh();
+    await refresh().catch(() => undefined);
   };
 
   return (
@@ -94,14 +111,21 @@ export const CloudInventorySection = (): React.JSX.Element => {
           ) : (
             <Cloud aria-hidden size={15} />
           )}
-          {scan.isPending ? 'Reading…' : 'Read the bucket'}
+          {scan.isPending ? 'Reading…' : inventory ? 'Read again' : 'Read the bucket'}
         </button>
       }
       extra={
         <>
+          {lastRead && (
+            <StatusLine tone="info">
+              <span data-testid="cloud-read-at">
+                Read {formatByPrecision(new Date(lastRead.readAt), 'datetime', timeFormat)}
+              </span>
+            </StatusLine>
+          )}
           {(scan.isError || recover.isError || deleteMachine.isError || purge.isError) && (
             <StatusLine tone="error">
-              {(scan.error ?? recover.error ?? deleteMachine.error ?? purge.error)?.message}
+              {plainIpcError(scan.error ?? recover.error ?? deleteMachine.error ?? purge.error)}
             </StatusLine>
           )}
           {flash && <StatusLine tone="info">{flash}</StatusLine>}
@@ -118,7 +142,7 @@ export const CloudInventorySection = (): React.JSX.Element => {
           onDelete={handleDelete}
           onPurge={handlePurge}
           purging={purge.isPending}
-          purgeError={purge.isError ? purge.error.message : null}
+          purgeError={purge.isError ? plainIpcError(purge.error) : null}
           onPurgeReset={purge.reset}
         />
       )}
@@ -268,9 +292,10 @@ const Inventory = ({
                 className="flex items-center gap-2 py-1 text-small"
               >
                 <span className="min-w-0 flex-1 text-bone">
-                  {folder.gameTitle
-                    ? `${folder.gameTitle}${folder.gameDeleted ? ' (deleted)' : ''}`
-                    : `Not in your library (save key ${folder.saveKey})`}
+                  {cloudFolderTitle(folder)}
+                  {cloudFolderDetail(folder) && (
+                    <span className="block text-micro text-dust">{cloudFolderDetail(folder)}</span>
+                  )}
                 </span>
                 {folder.unknownCount > 0 && (
                   <span className="flex-none text-micro font-semibold text-phosphor">
@@ -346,7 +371,8 @@ const groupFolders = (folders: CloudFolder[]): PurgeGroup[] => {
   for (const folder of folders) {
     const group = groups.get(folder.saveKey) ?? {
       saveKey: folder.saveKey,
-      title: folder.gameTitle ?? folder.saveKey,
+      // Never the bare save key (PAR-H11): «Deletes 1 version of 104857».
+      title: cloudFolderTitle(folder),
       folders: [],
       backupCount: 0,
       purgeable: true,

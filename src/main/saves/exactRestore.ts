@@ -33,6 +33,18 @@ export function extraSaveFiles(current: readonly string[], restored: readonly st
 }
 
 /**
+ * Only the paths that sit inside one of `locations` (the folders the restored
+ * version writes to). An exact restore never deletes anywhere else (PAR-H6).
+ */
+export function withinLocations(paths: readonly string[], locations: readonly string[]): string[] {
+  const roots = locations.map(key).filter((root) => root.length > 0);
+  return paths.filter((path) => {
+    const normalized = key(path);
+    return roots.some((root) => normalized.startsWith(`${root}/`));
+  });
+}
+
+/**
  * Borra los archivos indicados. Un archivo que ya no está cuenta como borrado;
  * uno que no es un archivo normal (carpeta, enlace) no se toca y va a
  * `failed`, igual que uno bloqueado. Nunca lanza: lo importante (la partida

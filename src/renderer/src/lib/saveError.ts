@@ -20,9 +20,15 @@ const REJECTED_VALUE = /^(IpcValidationError|StoreError|GameWriteError|ZodError)
 // por sus dos frases (newGame.ts e ipc/games.ts).
 const ALREADY_EXISTS = /^GameWriteError: .*ya está (en Afterplay|en tu biblioteca)/;
 
+// EMU-H3: an .exe already registered as an emulator. The main's sentence is
+// already written for the person; it says why and what to do.
+const EXECUTABLE_TAKEN = /^GameWriteError: (This \.exe is registered as the emulator .*)$/s;
+
 export const saveErrorMessage = (error: Error | null | undefined): string => {
   const text = (error?.message ?? '').replace(IPC_PREFIX, '');
   if (ALREADY_EXISTS.test(text)) return 'this game is already in Afterplay.';
+  const taken = EXECUTABLE_TAKEN.exec(text);
+  if (taken) return `${taken[1].charAt(0).toLowerCase()}${taken[1].slice(1)}`;
   if (REJECTED_VALUE.test(text)) {
     return 'one of the values wasn’t accepted. Check the fields above and try again.';
   }

@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it, mock } from 'node:test';
+
+// PAR-H9: restore destinations that must be refused, the same way the root of
+// a drive, Windows and Afterplay's own folder already are. Invented paths.
+
+mock.module('electron', {
+  namedExports: {
+    app: {
+      getPath: () => 'C:/Users/ana/AppData/Roaming/Afterplay',
+      getAppPath: () => 'C:/Users/ana/AppData/Local/Programs/Afterplay/resources/app.asar',
+    },
+  },
+});
+
+type Paths = typeof import('../paths');
+let paths: Paths;
+
+before(async () => {
+  paths = await import('../paths');
+});
+after(() => mock.reset());
+
+describe('longPathName (PAR-H11)', () => {
+  it('leaves a path without a short alias untouched', () => {
+    assert.equal(paths.longPathName('D:/Juegos/Partidas'), 'D:/Juegos/Partidas');
+  });
+
+  it('keeps an alias it cannot resolve as it came', () => {
+    assert.equal(paths.longPathName('Z:/NOEXIS~1/x'), 'Z:/NOEXIS~1/x');
+  });
+});
+
+describe('forbiddenTargetReason', () => {
+  it('refuses Program Files on any drive, not only C:', () => {
+    for (const target of [
+      'C:\\Program Files\\x',
+      'G:\\Program Files\\x',
+      'g:/program files (x86)/juego',
+      'D:/Program Files',
+    ]) {
+      assert.equal(
+        paths.forbiddenTargetReason(target),
+        "You can't restore into Windows system folders.",
+        target,
+      );
+    }
+  });
+
+  it('refuses network folders, admin shares included', () => {
+    for (const target of [
+      '\\\\localhost\\c$\\Prueba\\unc',
+      '\\\\nas\\partidas',
+      '//nas/partidas',
+    ]) {
+      assert.match(paths.forbiddenTargetReason(target) ?? '', /network folder/, target);
+    }
+  });
+
+  it('a long-path prefix does not hide a protected folder', () => {
+    assert.equal(
+      paths.forbiddenTargetReason('\\\\?\\G:\\Program Files\\x'),
+      "You can't restore into Windows system folders.",
+    );
+  });
+
+  it('keeps the existing rules', () => {
+    assert.match(paths.forbiddenTargetReason('D:') ?? '', /root of a drive/);
+    assert.match(paths.forbiddenTargetReason('C:/Windows/System32') ?? '', /system folders/);
+    assert.match(
+      paths.forbiddenTargetReason('C:/Users/ana/AppData/Roaming/Afterplay/x') ?? '',
+      /Afterplay's own folder/,
+    );
+  });
+
+  it('allows ordinary folders, including ones whose name only starts like Program Files', () => {
+    for (const target of ['D:/Juegos/Partidas', 'G:/Program Files Backup/x', 'C:/Prueba/otra']) {
+      assert.equal(paths.forbiddenTargetReason(target), null, target);
+    }
+  });
+});

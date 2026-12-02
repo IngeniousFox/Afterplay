@@ -585,19 +585,109 @@ test.describe('Ajustes — capítulo 25', () => {
     );
   });
 
-  test('an emulator with a missing path is added with a warning, and removing one asks first (AJU-H2, AJU-H3)', async ({
+  test('the overlay shortcut refuses Shift+Space and Windows combos, and says what is needed while recording (AJU-H7, AJU-H8)', async ({
     afterplay,
   }) => {
     const { window: page } = afterplay;
+    await page.evaluate(() => globalThis.api.settings.setOverlayEnabled(true));
+    await goHash(page, '/settings/general');
+    await page.getByRole('button', { name: 'Ctrl + Shift + Space' }).click();
+    // While recording, what is needed is on screen before any key.
+    await expect(page.locator('[data-shortcut-hint]')).toHaveText(
+      'Use Ctrl, Alt or Win with a letter, a number, Space or F1 to F24. Esc cancels.',
+    );
+    await page.keyboard.press('Shift+Space');
+    await expect(page.locator('[data-shortcut-refused]')).toContainText(
+      'Shift + Space was not saved. Shift alone is typing',
+    );
+    await page.keyboard.press('Meta+KeyL');
+    await expect(page.locator('[data-shortcut-refused]')).toContainText(
+      'Win + L was not saved. Windows keeps Win with a single key for itself (this one locks the PC). Add Ctrl or Alt to it.',
+    );
+    // Neither reached the main, nor would Alt+F4 or F9 on its own.
+    for (const bad of ['Shift+Space', 'Alt+F4', 'F9', 'Super+L']) {
+      await page.evaluate((value) => globalThis.api.settings.setOverlayShortcut(value), bad);
+    }
+    expect(await page.evaluate(() => globalThis.api.settings.getOverlayShortcut())).toBe(
+      'CommandOrControl+Shift+Space',
+    );
+  });
+
+  test('the Anthropic key names everything it powers (INT-H1)', async ({ afterplay }) => {
+    const { window: page } = afterplay;
+    await goHash(page, '/settings/integrations');
+    const settings = page.getByTestId('settings-page');
+    await expect(
+      settings.getByText('Talk, Ask your library, player DNA, trivia · optional'),
+    ).toBeVisible();
+    await expect(
+      settings.getByText(
+        'Talk, Ask your library, your player DNA, game trivia, and the monthly and yearly stories',
+      ),
+    ).toBeVisible();
+  });
+
+  test('the time format sample is a labelled example, not a stopped clock (AJU-H6)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await page.evaluate(() => globalThis.api.settings.setTimeFormat('24h'));
+    await goHash(page, '/settings/general');
+    await expect(page.locator('[data-time-sample]')).toHaveText(/^e\.g\. 21:30$/);
+  });
+
+  test('«How often» is really disabled while automatic backups are off, with the reason (AJU-H9)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await page.evaluate(() => globalThis.api.settings.setBackupCount(0));
+    await goHash(page, '/settings/backups');
+    const interval = page.locator('[data-backup-interval] button').first();
+    await expect(interval).toBeDisabled();
+    await expect(page.locator('#settings-backup-interval-off')).toContainText(
+      'Automatic backups are turned off',
+    );
+    await expect(interval).toHaveAttribute('aria-describedby', 'settings-backup-interval-off');
+  });
+
+  test('an emulator with a missing path is refused with the reason, and removing one asks first (EMU-H1, AJU-H2, AJU-H3, EMU-H4)', async ({
+    afterplay,
+  }) => {
+    const { window: page, sandbox } = afterplay;
     await goHash(page, '/settings/emulators');
+    const add = page.getByRole('button', { name: 'Add emulator' });
+    // EMU-H4: a disabled button says what it is waiting for.
+    await expect(add).toBeDisabled();
+    await expect(page.locator('#settings-emulator-waiting')).toHaveText(
+      'Add a name and the emulator’s .exe to add it.',
+    );
     await page.getByPlaceholder('e.g. DuckStation, RetroArch…').fill('Ghost Emu');
     await page.locator('#settings-emulator-path').fill('C:\\NoExiste\\Nada.exe');
     await expect(page.locator('[data-emulator-path-warning]')).toContainText(
-      'find this file right now',
+      "There's no file at this path on this PC",
     );
-    await page.getByRole('button', { name: 'Add emulator' }).click();
+    await expect(add).toBeDisabled();
+    // The main refuses it too, whatever the screen does.
+    const refused = await page.evaluate(() =>
+      globalThis.api.emulators
+        .create({ name: 'Ghost Emu', executablePath: 'C:\\NoExiste\\Nada.exe' })
+        .then(
+          () => 'added',
+          (error: Error) => error.message,
+        ),
+    );
+    expect(refused).toContain("There's no file at this path on this PC");
+
+    // A real file is accepted.
+    const exe = join(sandbox.userDataDir, 'GhostEmu.exe');
+    writeFileSync(exe, 'MZ');
+    await page.locator('#settings-emulator-path').fill(exe);
+    await expect(page.locator('[data-emulator-path-warning]')).toHaveCount(0);
+    await add.click();
     const remove = page.getByRole('button', { name: 'Remove Ghost Emu' });
     await expect(remove).toBeVisible();
+    // EMU-H4: the action says «Remove» in text, not only in an icon.
+    await expect(remove).toHaveText('Remove');
 
     await remove.click();
     const dialog = page.getByRole('alertdialog');

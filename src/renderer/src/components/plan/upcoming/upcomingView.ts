@@ -171,16 +171,16 @@ const MONTHS_LONG = [
   'December',
 ];
 
-/** «Monday, Nov 23» (en UTC: el día del feed). */
+/** «Mon 23 Nov» (en UTC: el día del feed). The app's date order, with the weekday (INT-H2). */
 export const formatDayHeading = (day: number): string => {
   const d = new Date(day);
-  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  return `${WEEKDAYS[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}`;
 };
 
-/** «Nov 23». */
+/** «23 Nov». */
 export const formatShortDay = (day: number): string => {
   const d = new Date(day);
-  return `${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  return `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}`;
 };
 
 export const monthName = (month: number): string => MONTHS_LONG[new Date(month).getUTCMonth()];

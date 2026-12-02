@@ -24,6 +24,7 @@ import {
   expandShortPath,
   isExecutableBusy,
   makeFileIdentity,
+  onePerProcess,
   type RunningTarget,
 } from './processMatch';
 import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
@@ -1454,11 +1455,11 @@ export class ProcessWatcher {
     // otra por el hijo. Se repite UNA vez con una lista nueva, y como mucho
     // una vez por pid: cuesta otra lista y, solo si trae algo que consultar,
     // otra consulta.
-    if (!this.tracker.takeRelistRequest()) return running;
+    if (!this.tracker.takeRelistRequest()) return onePerProcess(running);
     const relisted = await psList();
     const again = await this.tracker.scan(targets, relisted, Date.now());
     this.vanishedNow.push(...this.tracker.takeVanished());
-    return again;
+    return onePerProcess(again);
   }
 
   // DESDE CUÁNDO se está jugando, para una sesión que el watcher va a abrir

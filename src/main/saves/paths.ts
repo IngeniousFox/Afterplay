@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 // Rutas: tokenización, ubicaciones y guardas de destino
@@ -67,6 +68,20 @@ export const expandPath = (tokenized: string): string => {
     return toSlashes(`${toSlashes(base)}${tokenized.slice(marker.token.length)}`);
   }
   return toSlashes(tokenized);
+};
+
+// The long, real name of a path that exists: Windows can hand out 8.3 short
+// aliases ("CARPET~1") for long folders, and an alias is not guaranteed to
+// exist on another volume or PC. A path that can't be resolved is kept as is.
+// Only paths that carry an alias are touched: resolving every path would also
+// follow junctions (a redirected Documents folder) and change its token.
+export const longPathName = (path: string): string => {
+  if (!/~\d/.test(path)) return path;
+  try {
+    return toSlashes(realpathSync.native(path));
+  } catch {
+    return path;
+  }
 };
 
 // ── Aviso de partidas atadas a la cuenta de Steam (§11.1) ─────────────────
@@ -164,17 +179,27 @@ export const deriveLocations = (filePaths: string[]): string[] => {
 // No hay ningún motivo legítimo para volcar una partida en la raíz de una
 // unidad o dentro de Windows, y sí muchas formas de liarla.
 export const forbiddenTargetReason = (target: string): string | null => {
-  const path = toSlashes(target);
+  // The `\\?\` long-path prefix says nothing about where the folder is.
+  const path = toSlashes(target).replace(/^\/\/\?\//, '');
   const lower = path.toLowerCase();
 
   if (!path || /^[a-z]:$/.test(lower)) return "You can't restore into the root of a drive.";
 
-  const systemRoots = [
-    toSlashes(process.env.SystemRoot ?? 'C:/Windows').toLowerCase(),
-    'c:/program files',
-    'c:/program files (x86)',
-  ];
-  if (systemRoots.some((root) => lower === root || lower.startsWith(`${root}/`))) {
+  // A network share (\\server\share, \\localhost\c$…) is not "a folder on
+  // this PC", and an admin share can reach the same protected folders below
+  // by another name (PAR-H9).
+  if (lower.startsWith('//')) {
+    return "You can't restore into a network folder. Pick a folder on one of this PC's drives.";
+  }
+
+  const systemRoots = [toSlashes(process.env.SystemRoot ?? 'C:/Windows').toLowerCase()];
+  // Program Files on ANY drive, not only C: (PAR-H9): games installed on G:
+  // keep their own "G:/Program Files", and it is just as protected.
+  const programFiles = /^[a-z]:\/program files( \(x86\))?(\/|$)/;
+  if (
+    programFiles.test(lower) ||
+    systemRoots.some((root) => lower === root || lower.startsWith(`${root}/`))
+  ) {
     return "You can't restore into Windows system folders.";
   }
 

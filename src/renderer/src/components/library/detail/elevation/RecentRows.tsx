@@ -80,7 +80,11 @@ const Row = ({
       </td>
       <td className={cn(cell, 'whitespace-nowrap')}>
         <Figure
-          value={dur(Math.max(60, seconds))}
+          value={
+            // The house duration as is (EMU-H4): 54 s is «under 1m», as in the
+            // closed-session notice, not a rounded-up «1m».
+            dur(Math.max(1, seconds))
+          }
           className={cn('text-[21px]', row.live ? 'text-live' : 'text-bone')}
         />
       </td>

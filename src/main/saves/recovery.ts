@@ -23,6 +23,7 @@ import { listVersions, MAPPING_FILE } from './mapping';
 import { deriveLocations } from './paths';
 import * as r2 from './r2';
 import type { BackupMapping } from './types';
+import { SavesUserError } from './userMessage';
 
 // Recuperación del índice a partir del bucket (PARTIDAS-GUARDADAS.md §9).
 //
@@ -87,6 +88,21 @@ const readManifests = async (): Promise<Map<string, MachineManifest>> => {
   return byId;
 };
 
+// The game name a bucket folder records about itself: the `name` of its
+// mapping.yaml (the engine's name for the game). null when there is no index
+// there or it can't be read: the screen then says what else it knows.
+const bucketNameOf = async (folder: BucketFolder): Promise<string | null> => {
+  const index = folder.objects.find((object) => object.file === MAPPING_FILE);
+  if (!index) return null;
+  try {
+    const raw = await r2.readText(index.key);
+    const name = raw ? (parse(raw) as BackupMapping | null)?.name : null;
+    return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
 // Qué hay realmente en el bucket, contrastado con lo que el índice conoce.
 // Un LIST de saves/ (más otro de machines/) y ni una descarga: los tamaños
 // vienen en el propio listado.
@@ -127,6 +143,10 @@ export const scanBucket = async (): Promise<CloudInventory> => {
       saveKey: folder.saveKey,
       machineId: folder.machineId,
       gameTitle: game?.title ?? null,
+      // Only for folders the library can't name: one small read each, and
+      // only of what is already in the listing.
+      bucketName: game ? null : await bucketNameOf(folder),
+      machineName: manifests.get(folder.machineId)?.machineName ?? null,
       gameId: game?.alive ? game.gameId : null,
       gameDeleted: game !== undefined && !game.alive,
       backupCount: zips.length,
@@ -302,7 +322,7 @@ export const recoverIndexFromCloud = async (): Promise<RecoveryResult> => {
 // sin que nada lo liste.
 export const deleteMachineFromCloud = async (machineId: string): Promise<number> => {
   if (machineId === appCtx().deviceId) {
-    throw new Error("That's this PC — deleting its folder would wipe your own backups.");
+    throw new SavesUserError("That's this PC — deleting its folder would wipe your own backups.");
   }
 
   const objects = await r2.listKeys(SAVES_PREFIX);
@@ -328,7 +348,7 @@ export const purgeSaveFolder = async (saveKey: string): Promise<number> => {
   const ctx = appCtx();
   const owner = listSaveKeyGames(ctx).get(saveKey);
   if (owner?.alive) {
-    throw new Error(
+    throw new SavesUserError(
       `"${owner.title}" is still in your library: delete its versions from its page instead.`,
     );
   }

@@ -1,7 +1,11 @@
 import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { humanizeShortcut, overlayShortcutProblem } from '../../../../shared/overlayShortcut';
+import {
+  humanizeShortcut,
+  overlayShortcutProblem,
+  SHORTCUT_RECORDING_HINT,
+} from '../../../../shared/overlayShortcut';
 import {
   useOverlayEnabled,
   useOverlayShortcut,
@@ -75,7 +79,7 @@ export const OverlaySection = (): React.JSX.Element => {
       {enabled && (
         <SettingsRow
           label="Shortcut"
-          description="Works only while a game is running. Click the combo and press a new one with Ctrl, Alt or Win (or an F key) to change it."
+          description="Works only while a game is running. Click the combo and press a new one with Ctrl, Alt or Win to change it."
           control={
             <button
               type="button"
@@ -114,6 +118,14 @@ export const OverlaySection = (): React.JSX.Element => {
             </button>
           }
         >
+          {/* AJU-H7: while recording, what is needed is always on screen, so a
+              key that does nothing (a modifier alone, an arrow) is explained
+              instead of looking like it never arrived. */}
+          {recording && !refused && (
+            <div data-shortcut-hint className="mt-1.5 text-small text-dust">
+              {SHORTCUT_RECORDING_HINT}
+            </div>
+          )}
           {refused && (
             <div
               id="settings-overlay-refused"

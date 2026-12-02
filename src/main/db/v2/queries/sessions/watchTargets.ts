@@ -104,3 +104,44 @@ export function getWatchTargets(ctx: QueryContext): WatchTarget[] {
   }
   return targets;
 }
+
+/**
+ * Who on THIS PC is already linked to this executable: a game (any live game
+ * install with that path, planned or emulated included) or an emulator. null
+ * if nobody (EMU-H3). Paths compare without case and with either slash, the
+ * way Windows does. `exceptGameId` leaves out the game being edited.
+ */
+export function findExecutableOwner(
+  ctx: QueryContext,
+  executablePath: string,
+  options: { readonly exceptGameId?: string } = {},
+): { readonly kind: 'game' | 'emulator'; readonly name: string } | null {
+  const wanted = sameExe(executablePath);
+  if (wanted === '') return null;
+  const gameRows = ctx.db
+    .select({ id: games.id, title: games.title, executablePath: gameInstalls.executablePath })
+    .from(gameInstalls)
+    .innerJoin(games, eq(games.id, gameInstalls.gameId))
+    .where(
+      and(
+        eq(gameInstalls.deviceId, ctx.deviceId),
+        liveGameInstall(),
+        isNotNull(gameInstalls.executablePath),
+      ),
+    )
+    .all();
+  const game = gameRows.find(
+    (row) => row.id !== options.exceptGameId && sameExe(row.executablePath ?? '') === wanted,
+  );
+  if (game) return { kind: 'game', name: game.title };
+  const emulatorRows = ctx.db
+    .select({ name: emulators.name, executablePath: emulatorInstalls.executablePath })
+    .from(emulatorInstalls)
+    .innerJoin(emulators, eq(emulators.id, emulatorInstalls.emulatorId))
+    .where(and(eq(emulatorInstalls.deviceId, ctx.deviceId), liveEmulatorInstall()))
+    .all();
+  const emulator = emulatorRows.find((row) => sameExe(row.executablePath ?? '') === wanted);
+  return emulator ? { kind: 'emulator', name: emulator.name } : null;
+}
+
+const sameExe = (path: string): string => path.trim().replace(/\//g, '\\').toLowerCase();

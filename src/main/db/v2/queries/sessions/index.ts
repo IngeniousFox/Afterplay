@@ -44,4 +44,4 @@ export {
   type SessionOpener,
   type StartGameSessionOptions,
 } from './start';
-export { getWatchTargets, type WatchTarget } from './watchTargets';
+export { findExecutableOwner, getWatchTargets, type WatchTarget } from './watchTargets';

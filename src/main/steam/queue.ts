@@ -60,6 +60,9 @@ const intents = new Map<GameId, PendingAchievementsGame>();
 // valor de retorno de enqueueAchievements.
 let inFlightId: GameId | null = null;
 
+// The last finished run of this session (see onProgress below).
+let lastRun: { synced: number; failed: number } | null = null;
+
 const queue = createClaimQueue<PendingAchievementsGame>({
   keyOf: (game) => game.id,
   canRun: () => hasSteamKey(),
@@ -94,6 +97,12 @@ const queue = createClaimQueue<PendingAchievementsGame>({
     }
   },
   onProgress: (progress) => {
+    // The numbers of the run that just ended (INT-H4): Settings describes
+    // that run with them, instead of mixing a lifetime "synced" count with
+    // this run's failures.
+    if (!progress.running && progress.done > 0) {
+      lastRun = { synced: progress.done - progress.failed, failed: progress.failed };
+    }
     notifyAchievementsActivity({
       kind: 'progress',
       running: progress.running,
@@ -130,6 +139,9 @@ const queue = createClaimQueue<PendingAchievementsGame>({
 });
 
 export const isAchievementsQueueRunning = (): boolean => queue.isRunning();
+
+/** What the last finished run did, or null if none ran in this session. */
+export const getLastAchievementsRun = (): { synced: number; failed: number } | null => lastRun;
 
 export const getFailedAchievementsCount = (): number => failedGames.size;
 

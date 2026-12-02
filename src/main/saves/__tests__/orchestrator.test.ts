@@ -26,6 +26,7 @@ import {
   listSaveBackups,
   listSaveLineage,
   setLastSyncedHash,
+  setSaveRestoreTarget,
   type SaveGame,
 } from '../../db/v2/queries/saves';
 import { openSavesDb } from '../../db/v2/queries/saves/__tests__/fixture';
@@ -64,7 +65,20 @@ const ludusavi: {
   onBackup: (() => void) | null;
   previewGame: boolean;
   failPreview: boolean;
-} = { calls: [], files: [], registry: [], onBackup: null, previewGame: true, failPreview: false };
+  // Files the engine reports it could not read (PAR-H2), with its message.
+  failed: Record<string, string>;
+  // What a real restore reports as written: target -> original path and size.
+  restored: Record<string, { originalPath: string; bytes: number }>;
+} = {
+  calls: [],
+  files: [],
+  registry: [],
+  onBackup: null,
+  previewGame: true,
+  failPreview: false,
+  failed: {},
+  restored: {},
+};
 
 const backupDir = (): string => join(root, 'save-backups');
 
@@ -103,7 +117,14 @@ mock.module('../run', {
       ludusavi.calls.push({ args });
       const name = args[args.length - 1];
       const entry = {
-        files: Object.fromEntries(ludusavi.files.map((file) => [file.path, { bytes: file.bytes }])),
+        files: Object.fromEntries(
+          ludusavi.files.map((file) => [
+            file.path,
+            ludusavi.failed[file.path] === undefined
+              ? { bytes: file.bytes }
+              : { bytes: file.bytes, failed: true, error: { message: ludusavi.failed[file.path] } },
+          ]),
+        ),
         registry: Object.fromEntries(ludusavi.registry.map((key) => [key, {}])),
       };
       if (args[0] === 'backup' && args.includes('--preview')) {
@@ -118,7 +139,7 @@ mock.module('../run', {
         ludusavi.onBackup?.();
         return { games: { [name]: entry } };
       }
-      return { games: { [name]: { files: {} } } };
+      return { games: { [name]: { files: ludusavi.restored } } };
     },
   },
 });
@@ -151,6 +172,8 @@ beforeEach(() => {
   ludusavi.onBackup = null;
   ludusavi.previewGame = true;
   ludusavi.failPreview = false;
+  ludusavi.failed = {};
+  ludusavi.restored = {};
   fx = openSavesDb();
   dbRef.ctx = fx.ctx;
   gameId = seedGame(fx.ctx, {
@@ -172,6 +195,7 @@ const key = (name: string): string => `${prefix()}${name}`;
 
 const V1 = 'backup-20260101T000000Z.zip';
 const V2 = 'backup-20260102T000000Z.zip';
+const V3 = 'backup-20260103T000000Z.zip';
 
 const spec = (
   name: string,
@@ -217,7 +241,12 @@ describe('backupGameToCloud: el espejo a la nube', () => {
   it('sin archivos de partida: foundFiles false y el bucket intacto', async () => {
     ludusavi.files = [];
     const result = await backup();
-    assert.deepEqual(result, { uploaded: 0, ludusaviName: 'Celeste', foundFiles: false });
+    assert.deepEqual(result, {
+      uploaded: 0,
+      ludusaviName: 'Celeste',
+      foundFiles: false,
+      lastBackupAt: null,
+    });
     assert.deepEqual(bucket.writes, []);
     assert.equal(rowsOf().length, 0);
   });
@@ -226,7 +255,12 @@ describe('backupGameToCloud: el espejo a la nube', () => {
     ludusavi.onBackup = () => addLocalBackup(gameDir(), 'Celeste', S1);
     const result = await backup();
 
-    assert.deepEqual(result, { uploaded: 1, ludusaviName: 'Celeste', foundFiles: true });
+    assert.deepEqual(result, {
+      uploaded: 1,
+      ludusaviName: 'Celeste',
+      foundFiles: true,
+      lastBackupAt: null,
+    });
     assert.deepEqual(events, ['assert', 'ludusavi-backup', 'ensure']);
     assert.deepEqual(bucket.keys(), [key('mapping.yaml'), key(V1)].sort());
     // El mapping.yaml sube tal cual (byte a byte), sin reserializar.
@@ -262,6 +296,8 @@ describe('backupGameToCloud: el espejo a la nube', () => {
     bucket.resetWrites();
     const second = await backup();
     assert.equal(second?.uploaded, 0);
+    // PAR-H1: "nothing changed" says since when — the backup that is up there.
+    assert.equal(second?.lastBackupAt, new Date('2026-01-01T00:00:00Z').toISOString());
     assert.deepEqual(bucket.writesOf('upload'), [key('mapping.yaml')]);
     assert.deepEqual(bucket.writesOf('delete'), []);
     assert.equal(rowsOf().length, 1);
@@ -608,6 +644,170 @@ describe('E-19: versiones borradas desde otro PC no resucitan', () => {
     assert.equal(bucket.text(key('mapping.yaml')), good);
     assert.notEqual(rowOf(V1), undefined);
     assert.notEqual(rowOf(V2), undefined);
+  });
+
+  // PAR-H3, the sequence that lost six versions: a broken local index, a save
+  // that changed, and the engine running BEFORE the strict read. The engine
+  // could not parse the old index and wrote a brand-new one listing only its
+  // new backup; the mirror then read a valid index and pruned everything else.
+  it('PAR-H3: broken local index + the engine rewriting it: the engine never runs, nothing is deleted', async () => {
+    await uploadedTwo();
+    writeFileSync(join(gameDir(), 'mapping.yaml'), 'name: [roto\n???: basura');
+    bucket.resetWrites();
+    let engineRan = false;
+    ludusavi.onBackup = () => {
+      engineRan = true;
+      // What the engine does with an index it can't read: start over.
+      rmSync(join(gameDir(), 'mapping.yaml'));
+      addLocalBackup(gameDir(), 'Celeste', spec(V3, '2026-01-03T00:00:00Z', h('3')));
+    };
+
+    await assert.rejects(backup(), /couldn't be read, so nothing was uploaded or deleted/);
+
+    assert.equal(engineRan, false);
+    assert.deepEqual(bucket.writes, []);
+    assert.equal(bucket.objects.has(key(V1)), true);
+    assert.equal(bucket.objects.has(key(V2)), true);
+    assert.notEqual(rowOf(V1), undefined);
+    assert.notEqual(rowOf(V2), undefined);
+  });
+
+  // The same reset, when the index became unreadable only between our strict
+  // read and the engine's own (an antivirus grabbing the file): the history
+  // the engine leaves behind no longer contains the newest version, and the
+  // mirror refuses before the first upload or delete.
+  it('PAR-H3: an index reset during the run is refused before any upload or delete', async () => {
+    await uploadedTwo();
+    bucket.resetWrites();
+    ludusavi.onBackup = () => {
+      rmSync(join(gameDir(), 'mapping.yaml'));
+      addLocalBackup(gameDir(), 'Celeste', spec(V3, '2026-01-03T00:00:00Z', h('3')));
+    };
+
+    await assert.rejects(backup(), /changed unexpectedly while backing up/);
+
+    assert.deepEqual(bucket.writes, []);
+    assert.equal(bucket.objects.has(key(V1)), true);
+    assert.equal(bucket.objects.has(key(V2)), true);
+    assert.notEqual(rowOf(V1), undefined);
+    assert.notEqual(rowOf(V2), undefined);
+  });
+
+  it('PAR-H3: ordinary retention (the oldest full goes) still reaches the bucket', async () => {
+    await uploadedTwo();
+    ludusavi.onBackup = () => {
+      // The engine's retention: V1 leaves, V2 stays, V3 arrives.
+      rmSync(gameDir(), { recursive: true, force: true });
+      addLocalBackup(gameDir(), 'Celeste', S2);
+      addLocalBackup(gameDir(), 'Celeste', spec(V3, '2026-01-03T00:00:00Z', h('3')));
+    };
+
+    const result = await backup();
+
+    assert.equal(result?.uploaded, 1);
+    assert.equal(bucket.objects.has(key(V1)), false);
+    assert.equal(bucket.objects.has(key(V2)), true);
+    assert.equal(bucket.objects.has(key(V3)), true);
+  });
+});
+
+describe('PAR-H2: a save file the engine could not read', () => {
+  it('ends as a failure with the file named, uploads nothing and drops the partial local version', async () => {
+    ludusavi.onBackup = () => addLocalBackup(gameDir(), 'Celeste', S1);
+    await backup();
+    bucket.resetWrites();
+    ludusavi.failed = {
+      [SAVE_PATH]:
+        'The process cannot access the file because it is being used by another process. (os error 32)',
+    };
+    ludusavi.onBackup = () => addLocalBackup(gameDir(), 'Celeste', S2);
+
+    await assert.rejects(
+      backup(),
+      (error: Error) =>
+        error.message ===
+        "Couldn't read slot1.sav: another program is using it. Nothing was backed up. Try again after closing the game.",
+    );
+
+    assert.deepEqual(bucket.writes, []);
+    assert.equal(existsSync(join(gameDir(), V2)), false);
+    assert.deepEqual(namesOf(readLocalMapping(gameDir())), [V1]);
+    assert.equal(rowOf(V2), undefined);
+  });
+});
+
+describe('PAR-H4: a restore is checked on disk', () => {
+  const restoreTo = async (
+    targetDir: string,
+    write: boolean,
+  ): Promise<Awaited<ReturnType<Orchestrator['runRestore']>>> => {
+    ludusavi.onBackup = () => addLocalBackup(gameDir(), 'Celeste', S1);
+    await backup();
+    const row = rowOf(V1) as SaveBackupRow<string>;
+    const target = `${targetDir.replace(/\\/g, '/')}/slot1.sav`;
+    ludusavi.restored = { [target]: { originalPath: SAVE_PATH, bytes: 10 } };
+    if (write) {
+      mkdirSync(targetDir, { recursive: true });
+      writeFileSync(target, 'x'.repeat(10));
+    }
+    setLastSyncedHash(fx.ctx, gameId, 'antes');
+    return orchestrator.runRestore(row as unknown as SaveBackupRow, {
+      gameId: gameId as never,
+      backupId: row.id as never,
+      mode: 'custom-path',
+      target: targetDir,
+      preview: false,
+    });
+  };
+
+  it('a file the engine reported but that is not on disk is "not written", and nothing moves', async () => {
+    const result = await restoreTo(join(root, 'solo-lectura'), false);
+    assert.equal(result.files.length, 1);
+    assert.equal(result.notWritten.length, 1);
+    // A restore that didn't land doesn't make this PC "descend" from that copy.
+    assert.equal(getLastSyncedHash(fx.ctx, gameId), 'antes');
+  });
+
+  it('a file with different content than the backup recorded is "not written"', async () => {
+    // S1 records hash h('1') for slot1.sav; 'xxxxxxxxxx' hashes to something else.
+    const result = await restoreTo(join(root, 'otra'), true);
+    assert.deepEqual(
+      result.notWritten.map((path) => path.toLowerCase()),
+      [`${join(root, 'otra').replace(/\\/g, '/')}/slot1.sav`.toLowerCase()],
+    );
+  });
+
+  it('the exact content is accepted', async () => {
+    const content = 'contenido-de-prueba';
+    const sha = createHash('sha1').update(content).digest('hex');
+    ludusavi.onBackup = () =>
+      addLocalBackup(gameDir(), 'Celeste', {
+        ...S1,
+        files: { [SAVE_PATH]: { hash: sha, size: content.length } },
+      });
+    await backup();
+    const row = rowOf(V1) as SaveBackupRow<string>;
+    const dir = join(root, 'buena');
+    const target = `${dir.replace(/\\/g, '/')}/slot1.sav`;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(target, content);
+    ludusavi.restored = { [target]: { originalPath: SAVE_PATH, bytes: content.length } };
+    const result = await orchestrator.runRestore(row as unknown as SaveBackupRow, {
+      gameId: gameId as never,
+      backupId: row.id as never,
+      mode: 'custom-path',
+      target: dir,
+      preview: false,
+    });
+    assert.deepEqual(result.notWritten, []);
+  });
+});
+
+describe('PAR-H6: the remembered restore folder is not a save location', () => {
+  it('buildCustomGames ignores the restore destination of this PC', () => {
+    setSaveRestoreTarget(fx.ctx, gameId, 'C:/Prueba/otra');
+    const games = orchestrator.buildCustomGames([getSaveGame(fx.ctx, gameId) as SaveGame]);
+    assert.deepEqual(games, []);
   });
 });
 

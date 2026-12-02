@@ -72,7 +72,14 @@ const SteamResultRow = ({
             {owned.hint}
           </div>
         ) : (
-          <div className="mt-0.5 text-micro text-muted-foreground">Steam · {result.appId}</div>
+          // Where the result comes from, not its store number (INT-H2 «de paso»):
+          // the appid says nothing to the person choosing.
+          <div
+            className="mt-0.5 text-micro text-muted-foreground"
+            data-testid="steam-fallback-source"
+          >
+            From the Steam store
+          </div>
         )}
       </div>
     </button>

@@ -277,3 +277,60 @@ test('a conflicting object keeps the old bucket active and leaves both copies un
     sandbox.cleanup();
   }
 });
+
+// AJU-H11 / PAR-H11: the bucket inventory survives leaving Settings, says when
+// it was read, offers «Read again», and never labels a folder with a bare
+// internal number. Invented bucket contents.
+test('the bucket inventory stays while the app is open and names folders it can', async () => {
+  buckets.clear();
+  buckets.set(
+    'inventory',
+    new Map([
+      [
+        'saves/104857/0194c2f0-aaaa-7000-8000-0000000000aa/mapping.yaml',
+        Buffer.from('name: Saltmarsh Tales\nbackups: []\n'),
+      ],
+      [
+        'saves/104857/0194c2f0-aaaa-7000-8000-0000000000aa/backup-20260101T000000Z.zip',
+        Buffer.from('zip-uno'),
+      ],
+      [
+        'saves/999001/0194c2f0-bbbb-7000-8000-0000000000bb/backup-20260102T000000Z.zip',
+        Buffer.from('zip-dos'),
+      ],
+    ]),
+  );
+  const {
+    app,
+    window: page,
+    sandbox,
+  } = await launchAfterplay({
+    saveStorageProvider: 's3',
+    credentials: fakeCredentials('inventory'),
+  });
+  try {
+    await page.evaluate(() => {
+      globalThis.location.hash = '#/settings/saves';
+    });
+    const settings = page.getByTestId('settings-page');
+    await settings.getByRole('button', { name: 'Read the bucket' }).click();
+    await expect(settings.getByText('Saltmarsh Tales')).toBeVisible();
+    await expect(settings.getByText("A game this PC doesn't know")).toBeVisible();
+    await expect(settings.getByTestId('cloud-read-at')).toContainText('Read ');
+    await expect(settings.getByText(/104857|999001/)).toHaveCount(0);
+
+    // Leave Settings and come back: the inventory is still there.
+    await page.evaluate(() => {
+      globalThis.location.hash = '#/';
+    });
+    await expect(page.getByTestId('settings-page')).toHaveCount(0);
+    await page.evaluate(() => {
+      globalThis.location.hash = '#/settings/saves';
+    });
+    await expect(settings.getByText('Saltmarsh Tales')).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Read again' })).toBeVisible();
+  } finally {
+    await app.close();
+    sandbox.cleanup();
+  }
+});

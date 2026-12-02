@@ -27,11 +27,16 @@ import type { GameId, SaveBackupId } from '../../../shared/entityIds';
 // ventana, ni al arrancar. El estado se pide cuando el usuario abre la
 // sección Saves de un juego, y punto.
 
+// Asked again every time a Saves screen mounts (PAR-H10): the engine can be
+// quarantined while the app is open, and with an infinite cache the tab and
+// "Scan my games" kept saying everything was fine until a restart. It is a
+// file-exists check in the main, not a cloud call, so §10bis.4 still holds.
 export const useSavesStatus = (): UseQueryResult<SavesStatus, Error> =>
   useQuery({
     queryKey: queryKeys.saves.status,
     queryFn: () => window.api.saves.getStatus(),
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   });
 
 // Espacio ocupado en R2 (Ajustes → API & Sync) — una SUM local, cero
@@ -251,6 +256,22 @@ export const useSavesScanResults = (): UseQueryResult<SavesScanEntry[] | null, E
     initialData: null,
   });
 
+// The last bucket inventory read in this session, with when it was read
+// (AJU-H11). Settings unmounts its sections when you leave; a useState lost a
+// read that costs network operations, so it lives in the query cache for as
+// long as the app is open. Written only by CloudInventorySection.
+export type BucketInventoryRead = { inventory: CloudInventory; readAt: number };
+
+export const useBucketInventory = (): UseQueryResult<BucketInventoryRead | null, Error> =>
+  useQuery({
+    queryKey: queryKeys.savesBucketInventory.latest,
+    queryFn: () => Promise.resolve(null),
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    initialData: null,
+  });
+
 export const useSetSaveBackupEnabled = (): UseMutationResult<
   boolean,
   Error,
@@ -387,6 +408,13 @@ export const useSaveBackupActivity = (gameId: GameId): SavesActivityEvent | null
       if (event.phase === 'done') {
         queryClient.invalidateQueries({ queryKey: queryKeys.saves.game(gameId) });
         queryClient.invalidateQueries({ queryKey: queryKeys.saves.usage });
+      }
+      // A failure can be the engine gone missing while the app is open
+      // (PAR-H10): the status that greys out the tab is asked for again.
+      if (event.phase === 'failed') {
+        queryClient.invalidateQueries({ queryKey: queryKeys.saves.status });
+      }
+      if (event.phase === 'done' || event.phase === 'skipped') {
         // El "hecho" se retira solo: es un acuse de recibo, no un estado.
         // Dejarlo fijo obligaría a cerrar la ficha para quitarlo de en medio.
         flashTimer = setTimeout(() => setActivity(null), DONE_FLASH_MS);

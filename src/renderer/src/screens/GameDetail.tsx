@@ -370,7 +370,13 @@ const GameDetailView = ({
 
       {/* PARTIDAS-GUARDADAS.md §10.4 — el único sitio de la app desde el que
           se restaura una partida. No hay restauración automática. */}
-      {tab === 'saves' && <SavesSection gameId={gameId} gameTitle={game.title} />}
+      {tab === 'saves' && (
+        <SavesSection
+          gameId={gameId}
+          gameTitle={game.title}
+          runningHere={ownLiveSession !== null}
+        />
+      )}
 
       {tab === 'notes' && (
         <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_400px]">

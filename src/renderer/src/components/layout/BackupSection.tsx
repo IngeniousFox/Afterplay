@@ -8,6 +8,7 @@ import {
   useSetBackupCount,
   useSetBackupIntervalHours,
 } from '../../hooks/settings';
+import { plainIpcError } from '../../lib/ipcError';
 import { Dropdown } from '../library/add-game/Dropdown';
 import { buttonSize, primaryButtonClass } from '../shell/controls';
 import { SettingsCard, SettingsRow, StatusLine } from './SettingsCard';
@@ -117,7 +118,7 @@ export const BackupSection = (): React.JSX.Element => {
           )}
           {createManualBackup.isError && (
             <StatusLine tone="error">
-              Couldn&apos;t create the backup: {createManualBackup.error.message}
+              Couldn&apos;t create the backup: {plainIpcError(createManualBackup.error)}
             </StatusLine>
           )}
         </>
@@ -140,20 +141,27 @@ export const BackupSection = (): React.JSX.Element => {
       />
       <SettingsRow
         label="How often"
-        description="A new copy replaces the oldest one each time."
+        description={
+          // AJU-H9: with the copies off, the reason is said in text, next to
+          // a control that is really disabled (attribute, look, tab order).
+          backupsOff ? (
+            <span id="settings-backup-interval-off">
+              Automatic backups are turned off, so there&apos;s nothing to schedule. Choose how many
+              copies to keep above to turn them on.
+            </span>
+          ) : (
+            'A new copy replaces the oldest one each time.'
+          )
+        }
         control={
-          // Sin prop `disabled` propia: Dropdown no la tiene. Con las copias
-          // apagadas el intervalo no significa nada, así que basta con
-          // apagarlo a la vista.
-          <div
-            aria-disabled={backupsOff}
-            className={cn('w-44 flex-none', backupsOff && 'pointer-events-none opacity-45')}
-          >
+          <div className="w-44 flex-none" data-backup-interval>
             <Dropdown
               value={intervalValue}
               options={[...INTERVAL_OPTIONS]}
               onChange={(next) => setIntervalHours.mutate(Number(next))}
               renderOption={(option) => INTERVAL_LABELS[option]}
+              disabled={backupsOff}
+              describedBy={backupsOff ? 'settings-backup-interval-off' : undefined}
             />
           </div>
         }

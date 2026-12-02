@@ -32,7 +32,7 @@ const useHltbRefresh = (gameId: GameId, found: boolean): { run: () => void; pend
                 : 'HowLongToBeat still has no confident match for this game.',
             );
         },
-        onError: () => toast.error('Could not reach HowLongToBeat.'),
+        onError: () => toast.error("Couldn't reach HowLongToBeat."),
       }),
   };
 };

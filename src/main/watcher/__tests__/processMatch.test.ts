@@ -11,6 +11,7 @@ import {
   makeFileIdentity,
   matchCandidates,
   normalizeExePath,
+  onePerProcess,
   type FileIdentity,
 } from '../processMatch';
 import { parseCimOutput, parseResumeTimes } from '../processPaths';
@@ -37,6 +38,39 @@ const fakeDisk = (files: Record<string, string>): FileIdentity => {
 };
 
 const neverBusy = (): boolean => false;
+
+// EMU-H3: the same process seen as a game and as an emulator (the same .exe
+// registered as both) is the game's only — never two sessions for one pid.
+describe('onePerProcess', () => {
+  const exe = 'C:\\Juegos\\Tidewatch\\Tidewatch.exe';
+  const emu: WatchTarget = { ...target(exe, 'emu:9'), kind: 'emulator', refId: '9' };
+
+  it('a game and an emulator on the same pid: the game keeps it', () => {
+    for (const order of [
+      [
+        ['emu:9', { pid: 9496, target: emu }],
+        ['game:1', { pid: 9496, target: target(exe) }],
+      ],
+      [
+        ['game:1', { pid: 9496, target: target(exe) }],
+        ['emu:9', { pid: 9496, target: emu }],
+      ],
+    ] as const) {
+      const kept = onePerProcess(new Map(order));
+      assert.deepEqual([...kept.keys()], ['game:1']);
+    }
+  });
+
+  it('different pids are untouched', () => {
+    const kept = onePerProcess(
+      new Map([
+        ['game:1', { pid: 1, target: target(exe) }],
+        ['emu:9', { pid: 2, target: emu }],
+      ]),
+    );
+    assert.deepEqual([...kept.keys()].sort(), ['emu:9', 'game:1']);
+  });
+});
 
 describe('normalizeExePath', () => {
   it('iguala barras, mayusculas, "." y ".." y separadores repetidos', () => {
