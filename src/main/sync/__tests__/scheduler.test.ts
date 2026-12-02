@@ -86,7 +86,23 @@ interface Rig {
   concurrent: { max: number };
 }
 
-function rig(options: { debounceMs?: number; intervalMs?: number } = {}): Rig {
+/**
+ * Temporizadores que saltan 1 ms ANTES de lo pedido respecto a la hora de
+ * pared, como los de Node (la hora del bucle va cacheada y truncada): es lo
+ * que dejaba al planificador sin ningún intento armado tras un fallo (SYN-H5).
+ */
+const earlyBy1ms = (clock: FakeClock): SchedulerTimers => ({
+  setTimeout: (callback, ms) => clock.setTimeout(callback, Math.max(0, ms - 1)),
+  clearTimeout: (handle) => clock.clearTimeout(handle),
+});
+
+function rig(
+  options: {
+    debounceMs?: number;
+    intervalMs?: number;
+    timers?: (clock: FakeClock) => SchedulerTimers;
+  } = {},
+): Rig {
   const clock = new FakeClock();
   const starts: number[] = [];
   const pending: ((value: CycleResult) => void)[] = [];
@@ -94,10 +110,11 @@ function rig(options: { debounceMs?: number; intervalMs?: number } = {}): Rig {
   const queue: CycleResult[] = [];
   const concurrent = { max: 0 };
   let active = 0;
+  const { timers, ...rest } = options;
   const scheduler = new SyncScheduler({
-    timers: clock,
+    timers: timers ? timers(clock) : clock,
     now: () => clock.now,
-    ...options,
+    ...rest,
     onResult: (value) => results.push(value),
     runCycle: async () => {
       starts.push(clock.now);
@@ -383,5 +400,109 @@ describe('planificador', () => {
     await settle();
     assert.equal(returned, true);
     assert.equal(r.concurrent.max, 1);
+  });
+});
+
+// SYN-H5: tras un fallo, el planificador SIEMPRE tiene un siguiente intento
+// armado y lo hace solo, con temporizadores que saltan 1 ms antes de tiempo.
+describe('planificador: siempre hay un siguiente intento (SYN-H5)', () => {
+  /** Avanza hasta que arranque otro ciclo o pase `limitMs`. Devuelve lo esperado o null. */
+  const untilNextStart = async (r: Rig, limitMs: number): Promise<number | null> => {
+    const before = r.starts.length;
+    const from = r.clock.now;
+    while (r.starts.length === before && r.clock.now - from < limitMs) {
+      await r.clock.advance(250);
+    }
+    return r.starts.length === before ? null : r.starts[r.starts.length - 1] - from;
+  };
+
+  it('un fallo con cambios pendientes reintenta solo, sin otro cambio local', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    r.queue.push(result());
+    await r.scheduler.start();
+
+    // El hub deja de contestar; se edita durante el corte.
+    r.queue.push(failure(), failure(), failure());
+    r.scheduler.notifyLocalChange();
+    assert.notEqual(await untilNextStart(r, 3000), null, 'la subida 2 s después del cambio');
+    r.scheduler.notifyLocalChange(); // otra edición durante la espera
+    assert.notEqual(await untilNextStart(r, 6000), null, 'reintento a los 5 s');
+    assert.notEqual(await untilNextStart(r, 11_000), null, 'reintento a los 10 s');
+
+    // El hub vuelve. Nadie toca nada: el siguiente intento llega solo.
+    r.queue.push(result(), result());
+    assert.notEqual(await untilNextStart(r, 21_000), null, 'reintento a los 20 s');
+    assert.equal(r.results[r.results.length - 1].status, 'ok');
+    assert.equal(r.scheduler.consecutiveFailures, 0);
+    assert.ok(r.scheduler.nextAttemptAt !== null, 'y queda armado el periódico');
+  });
+
+  it('un fallo sin cambios pendientes también reintenta solo', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    r.queue.push(failure());
+    await r.scheduler.start();
+    assert.equal(r.scheduler.nextAttemptAt, r.clock.now + 5000);
+
+    r.queue.push(failure(), result());
+    assert.notEqual(await untilNextStart(r, 6000), null);
+    assert.notEqual(await untilNextStart(r, 11_000), null);
+    assert.equal(r.scheduler.consecutiveFailures, 0);
+  });
+
+  it('con el hub caído mucho rato, la espera se queda en 5 min y nunca deja de intentarlo', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    for (let i = 0; i < 12; i++) r.queue.push(failure());
+    await r.scheduler.start();
+    const waits: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const wait = await untilNextStart(r, 6 * 60_000);
+      assert.notEqual(wait, null, `intento ${i + 2}`);
+      waits.push(Math.round((wait ?? 0) / 1000));
+    }
+    // 5, 10, 20, 40, 80, 160 s y luego el tope de 5 min (con la rejilla de 250 ms del test).
+    assert.deepEqual(waits, [5, 10, 20, 40, 80, 160, 300, 300, 300, 300]);
+  });
+
+  it('tras un ciclo correcto sigue la cadencia normal de 60 s', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    r.queue.push(result(), result(), result());
+    await r.scheduler.start();
+    const first = await untilNextStart(r, 61_000);
+    const second = await untilNextStart(r, 61_000);
+    assert.ok(first !== null && Math.abs(first - 60_000) <= 250, `${first}`);
+    assert.ok(second !== null && Math.abs(second - 60_000) <= 250, `${second}`);
+  });
+
+  it('al volver de la suspensión (wake) intenta al instante aunque esté en plena espera', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    for (let i = 0; i < 7; i++) r.queue.push(failure());
+    await r.scheduler.start();
+    for (let i = 0; i < 6; i++) await untilNextStart(r, 6 * 60_000);
+    assert.equal(r.scheduler.consecutiveFailures, 7);
+    const starts = r.starts.length;
+
+    r.queue.push(result());
+    r.scheduler.wake();
+    await settle();
+    assert.equal(r.starts.length, starts + 1, 'sin esperar a los 5 min');
+    assert.equal(r.scheduler.consecutiveFailures, 0);
+  });
+
+  it('al volver la ventana al frente (nudge) intenta ya, pero no más de una vez cada 15 s', async () => {
+    const r = rig({ timers: earlyBy1ms });
+    for (let i = 0; i < 8; i++) r.queue.push(failure());
+    await r.scheduler.start();
+    for (let i = 0; i < 5; i++) await untilNextStart(r, 6 * 60_000);
+    await r.clock.advance(20_000);
+    const starts = r.starts.length;
+
+    r.scheduler.nudge();
+    await settle();
+    assert.equal(r.starts.length, starts + 1);
+    assert.equal(r.scheduler.consecutiveFailures, 7, 'un foco no borra la espera acumulada');
+    r.scheduler.nudge();
+    await settle();
+    assert.equal(r.starts.length, starts + 1, 'un segundo foco enseguida no repite');
+    assert.ok(r.scheduler.nextAttemptAt !== null);
   });
 });

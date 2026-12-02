@@ -28,19 +28,29 @@ import type {
   PushResponse,
   StatusResponse,
 } from '../../../src/shared/sync/protocol';
+import {
+  ENROLL_LOCK_MS,
+  ENROLL_MAX_FAILURES,
+  ENROLL_WINDOW_MS,
+} from '../../../src/shared/sync/protocol';
 import type { EnrollmentCode, EnrollmentSecret } from '../../core/hub';
 import { CredentialBundleStore } from './credentialBundle';
 import { IgdbClient, type IgdbKeys } from './web/igdbClient';
+import { METHOD_NOT_ALLOWED_MESSAGE, UNKNOWN_ROUTE_MESSAGE } from './errors';
 import { ok, type Outcome } from './outcome';
 import { WEB_ROUTES, matchRoute } from './web/routes';
 import type { WebRequest } from './web/types';
 
 // ---------- Fuerza bruta sobre el emparejado ----------
 
-/** Fallos tolerados dentro de una ventana antes de bloquear. */
-export const ENROLL_MAX_FAILURES = 5;
-export const ENROLL_WINDOW_MS = 10 * 60_000;
-export const ENROLL_LOCK_MS = 15 * 60_000;
+/** Fallos tolerados dentro de una ventana antes de bloquear (compartidos con el PC, que avisa antes). */
+export { ENROLL_LOCK_MS, ENROLL_MAX_FAILURES, ENROLL_WINDOW_MS };
+
+/** La frase del bloqueo: en inglés, llana, y con cuándo se puede volver a probar (SYN-H7). */
+export function enrollLockedMessage(lockedForSec: number): string {
+  const minutes = Math.max(1, Math.ceil(lockedForSec / 60));
+  return `Too many wrong pairing codes. Pairing is paused for safety: try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+}
 
 /**
  * Contador de intentos fallidos de `enroll` de UN inquilino (vive en su DO).
@@ -235,10 +245,10 @@ export class TenantService {
   async web(request: WebRequest): Promise<Outcome<unknown>> {
     const match = matchRoute(WEB_ROUTES, request.method, request.path);
     if (match.kind === 'none') {
-      return { ok: false, error: { error: 'not_found', message: 'ruta desconocida' } };
+      return { ok: false, error: { error: 'not_found', message: UNKNOWN_ROUTE_MESSAGE } };
     }
     if (match.kind === 'method') {
-      return { ok: false, error: { error: 'not_found', message: 'método no permitido' } };
+      return { ok: false, error: { error: 'not_found', message: METHOD_NOT_ALLOWED_MESSAGE } };
     }
     const outcome = await this.run(() => match.route.handler(this, request, match.params));
     return outcome.ok ? outcome.value : outcome;
@@ -310,7 +320,8 @@ export class TenantService {
         ok: false,
         error: {
           error: 'rate_limited',
-          message: `demasiados intentos fallidos: espera ${Math.ceil(lockedFor / 60)} min`,
+          message: enrollLockedMessage(lockedFor),
+          retryAfterSec: lockedFor,
         },
         retryAfterSec: lockedFor,
       };

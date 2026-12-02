@@ -1,3 +1,4 @@
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { CloudOff, Loader2, Lock, LockKeyhole, SearchX, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ApiFailure } from '../api';
@@ -25,13 +26,62 @@ const Skeleton = ({ className }: { className: string }): React.JSX.Element => (
 // Carga: spinner ámbar con su frase y, debajo, filas esqueleto con un brillo
 // que barre de izquierda a derecha (quieto con movimiento reducido). Las filas
 // imitan la lista que va a llegar, así que el salto al pintar es mínimo.
+//
+// Sin red (SYN-H8), una pantalla que aún no tenía datos NO está cargando:
+// React Query deja la consulta en pausa hasta que vuelva la red, y el spinner
+// prometía algo que no iba a pasar. Se dice lo que hay y se ofrece reintentar.
 export const Loading = ({
   label = 'Loading',
   rows = 6,
 }: {
   label?: string;
   rows?: number;
-}): React.JSX.Element => (
+}): React.JSX.Element => {
+  const online = useOnline();
+  return <LoadingView label={label} rows={rows} online={online} />;
+};
+
+export const LoadingView = ({
+  label,
+  rows,
+  online,
+}: {
+  label: string;
+  rows: number;
+  online: boolean;
+}): React.JSX.Element =>
+  online ? <LoadingRows label={label} rows={rows} /> : <OfflineWhileLoading />;
+
+// El reintento fuerza un intento de verdad aunque el navegador crea que sigue
+// sin red: si falla, la pantalla pasa al error de siempre («No connection»,
+// con su «Try again»); si había red, carga.
+const OfflineWhileLoading = (): React.JSX.Element => {
+  const queryClient = useQueryClient();
+  return (
+    <StateMessage
+      Icon={WifiOff}
+      title="No connection"
+      hint={NO_CONNECTION_HINT}
+      action={
+        <button
+          type="button"
+          onClick={() => {
+            onlineManager.setOnline(true);
+            void queryClient.refetchQueries({ type: 'active' });
+          }}
+          className={secondaryButtonClass}
+        >
+          Try again
+        </button>
+      }
+    />
+  );
+};
+
+const NO_CONNECTION_HINT =
+  'Afterplay on the web needs a connection to read and write your library. It loads by itself when you are back.';
+
+const LoadingRows = ({ label, rows }: { label: string; rows: number }): React.JSX.Element => (
   <div aria-busy="true" className="animate-fade-in">
     <div className="flex flex-col items-center gap-2 pt-6 pb-4 text-dust" role="status">
       <Loader2
@@ -148,7 +198,7 @@ export const ErrorState = ({
       ? {
           ...described,
           title: 'No connection',
-          hint: 'Afterplay on the web needs a connection to read and write your library. It reloads by itself when you are back.',
+          hint: NO_CONNECTION_HINT,
           Icon: WifiOff,
         }
       : described;

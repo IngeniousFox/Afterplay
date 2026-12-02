@@ -68,6 +68,29 @@ export const getSessionGroup = (
   datePrecision?: string | null,
 ): SessionBucket => createBucketReader(now)(date, datePrecision);
 
+/**
+ * El total (en segundos) de cada grupo con TODAS las sesiones, no las de una
+ * página (SYN-H1): el hub lo calcula sobre la lista entera para los grupos que
+ * salen en la página pedida, con las mismas etiquetas que `groupPageByDate`.
+ * `labels` limita qué grupos se suman (los de la página); sin él, todos.
+ */
+export const totalsByGroup = <
+  T extends { startedAt: DateValue; datePrecision?: string | null; durationSec: number | null },
+>(
+  sessions: Iterable<T>,
+  now: Date,
+  labels?: ReadonlySet<string>,
+): Map<string, number> => {
+  const bucketFor = createBucketReader(now);
+  const totals = new Map<string, number>();
+  for (const session of sessions) {
+    const { label } = bucketFor(session.startedAt, session.datePrecision);
+    if (labels && !labels.has(label)) continue;
+    totals.set(label, (totals.get(label) ?? 0) + (session.durationSec ?? 0));
+  }
+  return totals;
+};
+
 // Group only consecutive rows of this page: a page always starts with its
 // own heading, even when the previous page ended in the same bucket.
 export const groupPageByDate = <T extends { startedAt: DateValue; datePrecision?: string | null }>(

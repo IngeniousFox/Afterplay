@@ -5,6 +5,9 @@ import {
 } from '../../shared/sync/credentialsBundle';
 import { checkHubUrl } from '../../shared/sync/hubUrl';
 import {
+  ENROLL_LOCK_MS,
+  ENROLL_MAX_FAILURES,
+  ENROLL_WINDOW_MS,
   PROTOCOL_VERSION,
   SyncRequestError,
   type EnrollResponse,
@@ -14,6 +17,8 @@ import {
 import {
   describePairError,
   describeSyncProblem,
+  pairAttemptsWarning,
+  type PairErrorDetail,
   type PairRequest,
   type SyncStatus,
 } from '../../shared/sync/status';
@@ -32,8 +37,9 @@ import {
   exchangeCredentials as httpExchangeCredentials,
   requestEnrollSecret as httpRequestEnrollSecret,
 } from './httpTransport';
-import { SyncScheduler, type FlushOutcome, type SchedulerTimers } from './scheduler';
+import { SyncScheduler, realTimers, type FlushOutcome, type SchedulerTimers } from './scheduler';
 import { applyEnrollment, readSyncState } from './state';
+import { syncTables } from './tables';
 
 // El sync dentro de la app (AFTERPLAY-2.0.md §8.5, §9.3): une el motor, el
 // planificador y las credenciales con lo que de verdad hay en el PC. No sabe
@@ -101,6 +107,8 @@ export interface SyncRuntimeDeps {
   readonly createTransport?: (options: { baseUrl: string; token: string }) => SyncTransport;
   readonly timers?: SchedulerTimers;
   readonly schedulerOptions?: { debounceMs?: number; intervalMs?: number };
+  /** Lo mínimo que se enseña «Syncing» (por defecto `MIN_BUSY_MS`). */
+  readonly minBusyMs?: number;
 }
 
 /** Lo que el PC migrador deja para los demás (§19.3.1). El secreto jamás va al log. */
@@ -122,6 +130,14 @@ export type PairResult =
 export const START_LIMIT_MS = 10_000;
 /** Tope de la subida final al cerrar (§10.6). */
 export const QUIT_FLUSH_MS = 5000;
+/**
+ * Lo mínimo que la interfaz enseña «Syncing» por un ciclo visible (SYN-H2): un
+ * ciclo contra un hub cercano dura decenas de milisegundos, menos que lo que
+ * tarda la ventana en pedir el estado, y la pastilla nunca llegaba a verlo.
+ */
+export const MIN_BUSY_MS = 1500;
+/** Avisos a la ventana por cambios locales: como mucho uno por este intervalo. */
+const STATUS_THROTTLE_MS = 1000;
 
 interface Active {
   readonly hubUrl: string;
@@ -139,6 +155,17 @@ export class SyncRuntime {
   private lastCredentialsSyncAt = 0;
   /** Para no repetir en el log el mismo fallo cada reintento. */
   private lastLogged = '';
+  /** Códigos de emparejado fallidos seguidos de este PC, para avisar antes del bloqueo. */
+  private pairFailures = { count: 0, since: 0 };
+  /** La persona pidió un ciclo (Sync now, emparejar): el siguiente se enseña. */
+  private userAsked = false;
+  /** Un ciclo visible (sube cambios o lo pidió la persona) está en marcha. */
+  private busyRun = false;
+  /** El mínimo de `MIN_BUSY_MS` del último ciclo visible aún no ha pasado. */
+  private busyHold: unknown = null;
+  /** Avisos de cambio local a la ventana: como mucho uno por `STATUS_THROTTLE_MS`. */
+  private changeThrottle: unknown = null;
+  private changedSinceAnnounce = false;
 
   constructor(private readonly deps: SyncRuntimeDeps) {}
 
@@ -182,6 +209,9 @@ export class SyncRuntime {
       paired: true,
       hubUrl: credentials.hubUrl,
       running: this.active?.engine.running ?? false,
+      busy: this.active !== null && (this.busyRun || this.busyHold !== null),
+      pendingChanges: countPendingChanges(this.deps.local.db),
+      nextAttemptAt: this.active?.scheduler.nextAttemptAt ?? null,
       lastPushAt: state.lastPushAt,
       lastPullAt: state.lastPullAt,
       problem: describeSyncProblem(
@@ -196,6 +226,7 @@ export class SyncRuntime {
   syncNow(): void {
     const scheduler = this.active?.scheduler;
     if (!scheduler) return;
+    this.userAsked = true;
     if (scheduler.isPaused) scheduler.resume();
     else scheduler.wake();
   }
@@ -203,6 +234,11 @@ export class SyncRuntime {
   /** Vuelta de suspensión, desbloqueo o red de vuelta (§8.5). */
   wake(): void {
     this.active?.scheduler.wake();
+  }
+
+  /** La ventana vuelve al frente: un intento ya, si el último no es de hace nada. */
+  nudge(): void {
+    this.active?.scheduler.nudge();
   }
 
   async pair(request: PairRequest): Promise<PairResult> {
@@ -261,7 +297,7 @@ export class SyncRuntime {
       );
       return fail(
         known
-          ? describePairError(error.code, error.message)
+          ? describePairError(error.code, pairErrorDetail(error))
           : "Couldn't ask the hub for an enrollment secret.",
       );
     }
@@ -297,15 +333,32 @@ export class SyncRuntime {
       } catch (error) {
         const known = error instanceof SyncRequestError;
         this.deps.logger.warn(
-          `no se pudo emparejar con ${check.host}: ${known ? error.code : 'error inesperado'}`,
+          `no se pudo emparejar con ${check.host}: ${known ? error.code : 'error inesperado'}` +
+            (known && error.status !== null ? ` (HTTP ${error.status})` : ''),
         );
-        return fail(
-          describePairError(
-            known ? error.code : null,
-            error instanceof Error ? error.message : String(error),
-          ),
+        const message = describePairError(
+          known ? error.code : null,
+          known ? pairErrorDetail(error) : {},
         );
+        if (known && error.code === 'enroll_code_invalid') {
+          // Aviso antes del bloqueo del hub (SYN-H7): este PC cuenta sus fallos
+          // seguidos dentro de la ventana del hub.
+          const now = (this.deps.now ?? Date.now)();
+          if (now - this.pairFailures.since > ENROLL_WINDOW_MS) {
+            this.pairFailures = { count: 0, since: now };
+          }
+          this.pairFailures.count += 1;
+          const warning = pairAttemptsWarning(
+            this.pairFailures.count,
+            ENROLL_MAX_FAILURES,
+            ENROLL_LOCK_MS,
+          );
+          return fail(warning ? `${message} ${warning}` : message);
+        }
+        if (known && error.code === 'rate_limited') this.pairFailures = { count: 0, since: 0 };
+        return fail(message);
       }
+      this.pairFailures = { count: 0, since: 0 };
       if (typeof response.token !== 'string' || !response.token.startsWith('ap1.')) {
         return fail("That hub's reply was not understood. Check the address.");
       }
@@ -328,6 +381,7 @@ export class SyncRuntime {
       this.disabledReason = null;
       this.deps.logger.info(`emparejado con ${check.host} (id corto ${response.shortDeviceId})`);
       if (this.activate(check.url, response.token)) {
+        this.userAsked = true;
         void this.syncCredentials();
         void this.current()?.scheduler.start(0);
       }
@@ -507,12 +561,19 @@ export class SyncRuntime {
       now: this.deps.now,
       logger,
       onResult: (result) => this.onResult(result),
+      onRunStart: () => this.onRunStart(),
       ...this.deps.schedulerOptions,
     });
     // Cada transacción confirmada en una tabla sincronizada (§8.6) arma la
     // subida en 2 s. Las escrituras del propio motor no pasan por la puerta,
     // así que bajar filas no dispara una subida.
-    const unsubscribe = local.store.onChange(() => scheduler.notifyLocalChange());
+    const unsubscribe = local.store.onChange(() => {
+      scheduler.notifyLocalChange();
+      // La pastilla deja de decir «todo enviado» en cuanto hay algo sin subir
+      // (SYN-H2). Como mucho un aviso por segundo: una importación son miles
+      // de transacciones.
+      this.announceLocalChange();
+    });
     this.active = { hubUrl, transport, engine, scheduler, unsubscribe };
     return true;
   }
@@ -523,6 +584,65 @@ export class SyncRuntime {
     this.active = null;
     active.unsubscribe();
     active.scheduler.stop();
+    const timers = this.deps.timers ?? realTimers;
+    if (this.busyHold !== null) timers.clearTimeout(this.busyHold);
+    if (this.changeThrottle !== null) timers.clearTimeout(this.changeThrottle);
+    this.busyHold = null;
+    this.changeThrottle = null;
+    this.changedSinceAnnounce = false;
+    this.busyRun = false;
+    this.userAsked = false;
+  }
+
+  private announceLocalChange(): void {
+    if (this.changeThrottle !== null) {
+      this.changedSinceAnnounce = true;
+      return;
+    }
+    this.deps.onStatus();
+    const timers = this.deps.timers ?? realTimers;
+    const tick = (): void => {
+      if (this.changedSinceAnnounce && this.active) {
+        this.changedSinceAnnounce = false;
+        this.deps.onStatus();
+        this.changeThrottle = timers.setTimeout(tick, STATUS_THROTTLE_MS);
+      } else {
+        this.changeThrottle = null;
+      }
+    };
+    this.changeThrottle = timers.setTimeout(tick, STATUS_THROTTLE_MS);
+  }
+
+  /**
+   * Empieza un ciclo. Se enseña («Syncing», al menos `MIN_BUSY_MS`) si sube
+   * cambios de este PC o si lo pidió la persona; un sondeo periódico sin nada
+   * que subir no hace parpadear la pastilla cada minuto. Durante un corte el
+   * reintento tampoco se enseña: la pastilla sigue diciendo «Offline» con
+   * cuándo será el siguiente intento.
+   */
+  private onRunStart(): void {
+    const asked = this.userAsked;
+    this.userAsked = false;
+    let visible = asked;
+    if (!visible) {
+      try {
+        visible =
+          countPendingChanges(this.deps.local.db) > 0 &&
+          readSyncState(this.deps.local.db).lastErrorCode === null;
+      } catch {
+        visible = false;
+      }
+    }
+    if (!visible) return;
+    this.busyRun = true;
+    const timers = this.deps.timers ?? realTimers;
+    if (this.busyHold !== null) timers.clearTimeout(this.busyHold);
+    this.busyHold = timers.setTimeout(() => {
+      this.busyHold = null;
+      // El ciclo ya terminó: ahora sí se puede decir cómo quedó.
+      if (!this.busyRun) this.deps.onStatus();
+    }, this.deps.minBusyMs ?? MIN_BUSY_MS);
+    this.deps.onStatus();
   }
 
   /** Tras un ciclo correcto: repite el intercambio, pero no más de una vez cada 10 minutos. */
@@ -533,6 +653,7 @@ export class SyncRuntime {
   }
 
   private onResult(result: CycleResult): void {
+    this.busyRun = false;
     // Concisión: un ciclo sin nada que contar no se escribe (pasa cada minuto).
     if (result.status === 'ok') {
       this.lastLogged = '';
@@ -559,6 +680,23 @@ export class SyncRuntime {
 export const IMPORTED_LIBRARY_CONFLICT =
   'This library was imported from Afterplay 1.x on this PC and the hub already has data, so pairing would mix two unrelated libraries. Pair with an empty hub instead.';
 
+/**
+ * Filas de este PC que el hub aún no tiene: la fuente de verdad de «pendiente»
+ * (SYN-H2). Cada tabla tiene un índice parcial sobre `syncDirty = 1`, así que
+ * contar cuesta lo que haya pendiente, no el tamaño de la biblioteca.
+ */
+export function countPendingChanges(db: LocalDb): number {
+  const client = db.$client;
+  let total = 0;
+  for (const table of syncTables) {
+    const row = client
+      .prepare(`SELECT count(*) AS n FROM "${table.name}" WHERE "syncDirty" = 1`)
+      .get() as { n: number } | undefined;
+    total += Number(row?.n ?? 0);
+  }
+  return total;
+}
+
 /** ¿Tiene esta base filas importadas de la 1.x? (dispositivo `legacy` o mapa de ids). */
 function hasImportedLibrary(db: LocalDb): boolean {
   const client = db.$client;
@@ -576,6 +714,9 @@ const EMPTY_STATUS: SyncStatus = {
   paired: false,
   hubUrl: null,
   running: false,
+  busy: false,
+  pendingChanges: 0,
+  nextAttemptAt: null,
   lastPushAt: null,
   lastPullAt: null,
   problem: null,
@@ -604,6 +745,12 @@ function hubWins(local: CredentialsBundle, hub: CredentialsBundle): CredentialsB
   }
   return out;
 }
+
+/** Lo que el error del transporte sabe además del código: si contestó y cuándo reintentar. */
+const pairErrorDetail = (error: SyncRequestError): PairErrorDetail => ({
+  httpStatus: error.status,
+  retryAfterSec: error.body?.retryAfterSec ?? null,
+});
 
 const fail = (message: string): { readonly ok: false; readonly message: string } => ({
   ok: false,

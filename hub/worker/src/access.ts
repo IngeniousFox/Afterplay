@@ -3,6 +3,8 @@
 // sigue en `main`); este fichero es ahora el único en la 2.0 y lo cubre
 // __tests__/errors.test.ts.
 
+import { devModeAllows, isDevelopment } from './devGuard';
+
 // Lo que `authenticate` necesita del entorno. Sin valores por defecto: si falta
 // algo, falla cerrado.
 export type AccessEnv = {
@@ -11,9 +13,9 @@ export type AccessEnv = {
   // Solo desarrollo (hub/worker/.dev.vars, nunca desplegado).
   ENVIRONMENT?: string;
   DEV_EMAIL?: string;
+  DANGEROUSLY_OPEN_DEV_MODE_TO_LAN?: string;
 };
 type Env = AccessEnv;
-const isDevelopment = (env: Env): boolean => env.ENVIRONMENT === 'development';
 
 // §5.2 regla 4 — verificar el JWT de Access, NO fiarse de la cabecera del
 // email.
@@ -166,10 +168,15 @@ const readToken = (request: Request): string | null => {
 // esa es la regla 2 (fallar cerrado) aplicada a la autenticación.
 export const authenticate = async (request: Request, env: Env, now: number): Promise<Identity> => {
   // En desarrollo no hay Access delante: wrangler dev sirve en localhost. El
-  // atajo está atado a ENVIRONMENT, que solo existe en .dev.vars y por tanto
-  // NO PUEDE llegar a producción (ver env.ts). Aun así exige DEV_EMAIL
-  // explícito: ni siquiera en local se entra sin decir quién eres.
+  // atajo está atado a ENVIRONMENT, que solo existe en .dev.vars (wrangler
+  // deploy no lo sube; wrangler.jsonc no declara `vars`). Aun así exige
+  // DEV_EMAIL explícito, y solo vale para la propia máquina salvo
+  // DANGEROUSLY_OPEN_DEV_MODE_TO_LAN=1 (devGuard.ts, SYN-H4): el Worker ya
+  // rechaza lo demás antes de llegar aquí; esto es la segunda puerta.
   if (isDevelopment(env)) {
+    if (!devModeAllows(request, env)) {
+      throw new AccessError('modo desarrollo: solo atiende a esta máquina');
+    }
     if (!env.DEV_EMAIL) {
       throw new AccessError('modo desarrollo sin DEV_EMAIL: añádelo a hub/worker/.dev.vars');
     }

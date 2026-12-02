@@ -25,7 +25,7 @@ function gameForIgdb(
   id: string,
 ): { igdbId: number | null; collectionIds: number[] } {
   const game = service.queries().read((ctx) => readGameRow(ctx, id));
-  if (!game) throw new HubError('not_found', 'ese juego no existe');
+  if (!game) throw new HubError('not_found', "That game isn't in your library.");
   return {
     igdbId: game.igdbId,
     collectionIds: (game.igdbCollections ?? []).map((collection) => collection.id),

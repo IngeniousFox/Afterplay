@@ -39,7 +39,10 @@ describe('error -> HTTP', () => {
 
   it('un error inesperado no filtra su mensaje', () => {
     const body = classifyUnexpected(new Error('SELECT * FROM secretos en C:\\x'));
-    assert.deepEqual(body, { error: 'internal', message: 'error interno del hub' });
+    assert.deepEqual(body, {
+      error: 'internal',
+      message: 'The hub had an unexpected problem. Try again in a moment.',
+    });
     assert.equal(classifyUnexpected('Exceeded allowed rows read').error, 'quota_exceeded');
   });
 });
@@ -73,19 +76,40 @@ describe('Access: falla cerrado', () => {
   });
 
   it('el modo desarrollo exige DEV_EMAIL y solo existe con ENVIRONMENT=development', async () => {
+    const local = new Request('http://localhost:8787/api/v2/devices', {
+      headers: { 'cf-connecting-ip': '127.0.0.1' },
+    });
     await assert.rejects(
-      authenticate(request, { ENVIRONMENT: 'development' }, Date.now()),
+      authenticate(local, { ENVIRONMENT: 'development' }, Date.now()),
       AccessError,
     );
     const identity = await authenticate(
-      request,
+      local,
       { ENVIRONMENT: 'development', DEV_EMAIL: 'Yo@Example.com' },
       Date.now(),
     );
     assert.equal(identity.email, 'yo@example.com');
     await assert.rejects(
-      authenticate(request, { DEV_EMAIL: 'yo@example.com' }, Date.now()),
+      authenticate(local, { DEV_EMAIL: 'yo@example.com' }, Date.now()),
       AccessError,
     );
+  });
+
+  // SYN-H4: el atajo de desarrollo servía a cualquiera de la red.
+  it('el atajo de desarrollo no vale fuera de la propia máquina salvo que se abra a la red a propósito', async () => {
+    const dev = { ENVIRONMENT: 'development', DEV_EMAIL: 'yo@example.com' };
+    const fromLan = new Request('http://192.168.1.20:8787/api/v2/devices', {
+      headers: { 'cf-connecting-ip': '192.168.1.31' },
+    });
+    await assert.rejects(authenticate(fromLan, dev, Date.now()), AccessError);
+    // Sin dirección del cliente no se sabe de dónde viene: tampoco.
+    await assert.rejects(authenticate(request, dev, Date.now()), AccessError);
+
+    const opened = await authenticate(
+      fromLan,
+      { ...dev, DANGEROUSLY_OPEN_DEV_MODE_TO_LAN: '1' },
+      Date.now(),
+    );
+    assert.equal(opened.email, 'yo@example.com');
   });
 });

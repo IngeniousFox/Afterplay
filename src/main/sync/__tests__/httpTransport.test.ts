@@ -144,6 +144,32 @@ describe('transporte HTTP', () => {
     );
   });
 
+  it('el bloqueo por intentos trae cuándo reintentar: del cuerpo o, de un hub anterior, de Retry-After', async () => {
+    const enrollBody = { code: 'x', deviceId: 'd', deviceName: 'PC', ...VERSION };
+    const fresh = fakeFetch(() =>
+      json({ error: 'rate_limited', message: 'Too many…', retryAfterSec: 600 }, 429),
+    );
+    await assert.rejects(enroll('https://h.test', enrollBody, { fetch: fresh.fetch }), (error) => {
+      assert.ok(error instanceof SyncRequestError);
+      assert.equal(error.body?.retryAfterSec, 600);
+      return true;
+    });
+
+    const old = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ error: 'rate_limited', message: 'demasiados intentos' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '840' },
+        }),
+    );
+    await assert.rejects(enroll('https://h.test', enrollBody, { fetch: old.fetch }), (error) => {
+      assert.ok(error instanceof SyncRequestError);
+      assert.equal(error.code, 'rate_limited');
+      assert.equal(error.body?.retryAfterSec, 840);
+      return true;
+    });
+  });
+
   it('un código de error desconocido no se hace pasar por uno del protocolo', async () => {
     const { fetch } = fakeFetch(() => json({ error: 'otra_cosa', message: 'x' }, 400));
     await assert.rejects(

@@ -1,4 +1,4 @@
-import { net, powerMonitor } from 'electron';
+import { app, net, powerMonitor } from 'electron';
 import { appState } from '../bootstrap/appState';
 import { isE2E } from '../lib/e2e';
 import { watchNetworkBack } from '../sync/networkWatch';
@@ -34,5 +34,8 @@ export const registerPowerEvents = (): void => {
       isOnline: () => net.isOnline(),
       onBack: () => appState.syncRuntime?.wake(),
     });
+    // Volver a la ventana: quien la mira quiere ver lo de los otros PCs y saber
+    // si ya hay conexión. Un intento como mucho cada 15 s (scheduler.nudge).
+    app.on('browser-window-focus', () => appState.syncRuntime?.nudge());
   }
 };

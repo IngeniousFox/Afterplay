@@ -4,6 +4,7 @@
 
 import { authenticate } from './access';
 import { authenticateAdminToken } from './adminToken';
+import { devModeRefusal } from './devGuard';
 import { DIRECTORY_OBJECT_NAME } from './do/directory';
 import { handleRequest, type Backend, type DirectoryApi } from './router';
 import { bindTenant, type TenantRpc } from './tenantBinding';
@@ -22,6 +23,8 @@ export interface Env {
   // Solo desarrollo (.dev.vars).
   ENVIRONMENT?: string;
   DEV_EMAIL?: string;
+  // Solo desarrollo: `1` deja entrar a la red local sin Access (devGuard.ts).
+  DANGEROUSLY_OPEN_DEV_MODE_TO_LAN?: string;
   // Secret opcional: segunda puerta de /api/v2 para el anfitrión (adminToken.ts).
   HUB_ADMIN_TOKEN?: string;
   // Secret del hub (`wrangler secret put HUB_SECRETS_KEY`): cifra las claves de IGDB que
@@ -61,6 +64,10 @@ function buildBackend(env: Env): Backend {
 
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
+    // En modo desarrollo, solo la propia máquina (o la red local si se pidió
+    // con DANGEROUSLY_OPEN_DEV_MODE_TO_LAN=1): SYN-H4, ver devGuard.ts.
+    const refusal = devModeRefusal(request, env);
+    if (refusal) return Promise.resolve(refusal);
     return handleRequest(request, buildBackend(env));
   },
 } satisfies ExportedHandler<Env>;

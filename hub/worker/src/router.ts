@@ -11,6 +11,7 @@
 
 import {
   DEFAULT_LIMITS,
+  ENROLL_CODE_INVALID_MESSAGE,
   SYNC_BASE_PATH,
   SYNC_ROUTES,
   parseDeviceToken,
@@ -30,7 +31,7 @@ import {
   type SyncErrorBody,
 } from '../../../src/shared/sync/protocol';
 import type { MeResponse } from '../../../src/shared/api/v2';
-import type { DeviceTokenInfo, EnrollmentSecret } from '../../core/hub';
+import { TOKEN_INVALID_MESSAGE, type DeviceTokenInfo, type EnrollmentSecret } from '../../core/hub';
 import { AccessError } from './access';
 import type { InviteResult } from './directoryStore';
 import { normalizeEmail } from './emailIdentity';
@@ -40,7 +41,14 @@ import {
   splitEnrollCode,
   splitEnrollSecret,
 } from './enrollCode';
-import { apiError, classifyUnexpected, errorResponse, jsonResponse } from './errors';
+import {
+  METHOD_NOT_ALLOWED_MESSAGE,
+  UNKNOWN_ROUTE_MESSAGE,
+  apiError,
+  classifyUnexpected,
+  errorResponse,
+  jsonResponse,
+} from './errors';
 import type { Outcome } from './outcome';
 import type { WebRequest } from './web/types';
 
@@ -124,7 +132,7 @@ const invalid = (message: string): RequestError =>
 export async function readLimitedText(request: Request, maxBytes: number): Promise<string> {
   const declared = request.headers.get('content-length');
   if (declared !== null && Number(declared) > maxBytes) {
-    throw invalid(`el cuerpo supera el máximo de ${maxBytes} bytes`);
+    throw invalid(`The request body is larger than ${maxBytes} bytes.`);
   }
   if (!request.body) return '';
   const reader = request.body.getReader();
@@ -136,7 +144,7 @@ export async function readLimitedText(request: Request, maxBytes: number): Promi
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw invalid(`el cuerpo supera el máximo de ${maxBytes} bytes`);
+      throw invalid(`The request body is larger than ${maxBytes} bytes.`);
     }
     chunks.push(value);
   }
@@ -158,10 +166,10 @@ async function readJsonObject(
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw invalid('el cuerpo no es JSON válido');
+    throw invalid('The request body is not valid JSON.');
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw invalid('el cuerpo debe ser un objeto JSON');
+    throw invalid('The request body must be a JSON object.');
   }
   return parsed as Record<string, unknown>;
 }
@@ -180,14 +188,16 @@ function outcomeResponse<T>(outcome: Outcome<T>, successStatus = 200): Response 
 }
 
 const methodNotAllowed = (allow: string): Response =>
-  errorResponse(apiError('not_found', 'método no permitido'), {
+  errorResponse(apiError('not_found', METHOD_NOT_ALLOWED_MESSAGE), {
     status: 405,
     headers: { Allow: allow },
   });
 
 function intParam(url: URL, name: string): number {
   const raw = url.searchParams.get(name);
-  if (raw === null || !/^\d{1,15}$/.test(raw)) throw invalid(`${name} debe ser un entero >= 0`);
+  if (raw === null || !/^\d{1,15}$/.test(raw)) {
+    throw invalid(`${name} must be a whole number, 0 or more.`);
+  }
   return Number(raw);
 }
 
@@ -224,7 +234,7 @@ const SYNC_METHODS: Record<string, string> = {
 async function handleSync(request: Request, url: URL, backend: Backend): Promise<Response> {
   const path = url.pathname;
   if (!SYNC_PATHS.has(path)) {
-    return errorResponse(apiError('not_found', 'ruta desconocida'));
+    return errorResponse(apiError('not_found', UNKNOWN_ROUTE_MESSAGE));
   }
   if (request.method !== SYNC_METHODS[path]) return methodNotAllowed(SYNC_METHODS[path]);
 
@@ -234,7 +244,7 @@ async function handleSync(request: Request, url: URL, backend: Backend): Promise
   // ningún Durable Object: sin token, un push de 256 KB no cuesta nada.
   const bearer = bearerToken(request);
   if (!bearer || !(await backend.tenantExists(bearer.tenantId))) {
-    return errorResponse(apiError('unauthorized', 'token no válido'));
+    return errorResponse(apiError('unauthorized', TOKEN_INVALID_MESSAGE));
   }
   const tenant = backend.tenant(bearer.tenantId);
   const { token } = bearer;
@@ -291,7 +301,7 @@ async function handleEnroll(request: Request, backend: Backend): Promise<Respons
   const body = await readJsonObject(request, SMALL_BODY_MAX_BYTES);
   const invalidCode = errorResponse({
     error: 'enroll_code_invalid',
-    message: 'código de emparejado desconocido, usado o caducado',
+    message: ENROLL_CODE_INVALID_MESSAGE,
   });
   // Código (un uso, lo teclea la persona) o secreto de alta (varios usos, no se
   // teclea): campos distintos. Si vienen los dos o ninguno, no se canjea nada.
@@ -340,7 +350,7 @@ const isHost = (backend: Backend, email: string): boolean =>
 
 async function handleApi(request: Request, url: URL, backend: Backend): Promise<Response> {
   if (request.method !== 'GET' && !sameOrigin(request, url)) {
-    return errorResponse(apiError('forbidden', 'origen no permitido'));
+    return errorResponse(apiError('forbidden', 'Requests from another site are not allowed.'));
   }
 
   let identity: { email: string };
@@ -348,14 +358,20 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
     identity = await backend.authenticateAccess(request);
   } catch (error) {
     if (error instanceof AccessError) {
-      return errorResponse(apiError('unauthorized', 'sesión de Access no válida'));
+      return errorResponse(
+        apiError('unauthorized', 'Your session has expired. Reload the page to sign in again.'),
+      );
     }
     throw error;
   }
   const email = normalizeEmail(identity.email);
 
   const resolved = await backend.directory.resolve(email, backend.adminEmail);
-  if (!resolved) return errorResponse(apiError('forbidden', 'esta cuenta no tiene acceso'));
+  if (!resolved) {
+    return errorResponse(
+      apiError('forbidden', "This account isn't linked to an Afterplay library."),
+    );
+  }
   const tenant = backend.tenant(resolved.tenantId);
 
   const route = url.pathname.slice(API_PREFIX.length);
@@ -385,10 +401,12 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
   if (revoke) {
     if (request.method !== 'POST') return methodNotAllowed('POST');
     if (!TOKEN_ID_PATTERN.test(revoke[1]))
-      return errorResponse(apiError('not_found', 'token desconocido'));
+      return errorResponse(apiError('not_found', 'That device is not on this hub.'));
     const outcome = await tenant.revokeToken(revoke[1]);
     if (outcome.ok && !outcome.value.revoked) {
-      return errorResponse(apiError('not_found', 'token desconocido o ya revocado'));
+      return errorResponse(
+        apiError('not_found', 'That device is not on this hub or was already removed.'),
+      );
     }
     return outcomeResponse(outcome);
   }
@@ -397,15 +415,15 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
     if (request.method !== 'POST') return methodNotAllowed('POST');
     // Solo el anfitrión. Sin ADMIN_EMAIL configurado nadie lo es.
     if (!isHost(backend, email)) {
-      return errorResponse(apiError('forbidden', 'solo el anfitrión puede invitar'));
+      return errorResponse(apiError('forbidden', 'Only the host of this hub can invite people.'));
     }
     const body = await readJsonObject(request, SMALL_BODY_MAX_BYTES);
-    if (typeof body.email !== 'string') throw invalid('falta email');
+    if (typeof body.email !== 'string') throw invalid('Enter an email address.');
     const result = await backend.directory.invite(body.email, email);
     if (result.ok) return jsonResponse(result.invitation, 201);
     return result.reason === 'invalid_email'
-      ? errorResponse(apiError('invalid_request', 'correo no válido'))
-      : errorResponse(apiError('conflict', 'esa persona ya tiene su propio espacio'));
+      ? errorResponse(apiError('invalid_request', "That email address doesn't look right."))
+      : errorResponse(apiError('conflict', 'That person already has their own library here.'));
   }
 
   // Procedimiento de restauración (§19.9): subir la época de un inquilino o de
@@ -414,7 +432,7 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
   if (route === '/admin/epoch') {
     if (request.method !== 'POST') return methodNotAllowed('POST');
     if (!isHost(backend, email)) {
-      return errorResponse(apiError('forbidden', 'solo el anfitrión puede subir la época'));
+      return errorResponse(apiError('forbidden', 'Only the host of this hub can do this.'));
     }
     const body = await readJsonObject(request, SMALL_BODY_MAX_BYTES);
     const known = await backend.directory.tenantIds();
@@ -422,10 +440,10 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
     if (body.all === true) targets = known;
     else if (typeof body.tenantId === 'string') {
       if (!known.includes(body.tenantId)) {
-        return errorResponse(apiError('not_found', 'inquilino desconocido'));
+        return errorResponse(apiError('not_found', 'There is no library with that id.'));
       }
       targets = [body.tenantId];
-    } else throw invalid('falta tenantId o all: true');
+    } else throw invalid('The request needs tenantId or all: true.');
     const epochs: Record<string, number> = {};
     for (const tenantId of targets) {
       const outcome = await backend.tenant(tenantId).bumpEpoch();
@@ -444,7 +462,7 @@ async function handleApi(request: Request, url: URL, backend: Backend): Promise<
       try {
         body = JSON.parse(text);
       } catch {
-        throw invalid('el cuerpo no es JSON válido');
+        throw invalid('The request body is not valid JSON.');
       }
     }
   }
@@ -464,7 +482,7 @@ export async function handleRequest(request: Request, backend: Backend): Promise
       return await handleApi(request, url, backend);
     }
     // La PWA (fase 5) y el resto no existen todavía.
-    return errorResponse(apiError('not_found', 'ruta desconocida'));
+    return errorResponse(apiError('not_found', UNKNOWN_ROUTE_MESSAGE));
   } catch (error) {
     if (error instanceof RequestError) return errorResponse(error.body);
     // Nunca se devuelve el mensaje ni el stack: solo texto fijo. El detalle va al log.

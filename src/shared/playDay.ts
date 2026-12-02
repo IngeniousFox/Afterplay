@@ -199,6 +199,59 @@ export const playYearIn = (at: Instant, timeZone?: string | null): number => {
     : (year as number);
 };
 
+const wallFormatters = new Map<string, Intl.DateTimeFormat | null>();
+
+const wallFormatter = (timeZone: string): Intl.DateTimeFormat | null => {
+  const cached = wallFormatters.get(timeZone);
+  if (cached !== undefined) return cached;
+  let formatter: Intl.DateTimeFormat | null;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      calendar: 'gregory',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+      hourCycle: 'h23',
+    });
+  } catch {
+    formatter = null;
+  }
+  wallFormatters.set(timeZone, formatter);
+  return formatter;
+};
+
+/**
+ * El reloj de pared de `at` en `timeZone`, como una fecha LOCAL de este proceso
+ * con esa misma hora: sus getters (`getFullYear`, `getDate`, `getHours`…) dan lo
+ * que vería quien está en esa zona. Así las reglas escritas con getters locales
+ * (`playDayOf`, `sessionDayOf`, los grupos de Sesiones) valen tal cual en el
+ * hub, que no tiene zona. Sin zona (o con una desconocida), `at` sin tocar.
+ */
+export const wallClockIn = (at: Instant, timeZone?: string | null): Date => {
+  const date = toDate(at);
+  const formatter = timeZone ? wallFormatter(timeZone) : null;
+  if (!formatter) return date;
+  const parts: Record<string, number> = {};
+  for (const piece of formatter.formatToParts(date)) {
+    if (piece.type !== 'literal') parts[piece.type] = Number(piece.value);
+  }
+  const { year, month, day, hour, minute, second } = parts;
+  if (![year, month, day, hour, minute, second].every(Number.isFinite)) return date;
+  return new Date(
+    year as number,
+    (month as number) - 1,
+    day as number,
+    (hour as number) % 24,
+    minute as number,
+    second as number,
+    date.getMilliseconds(),
+  );
+};
+
 /** El año de una sesión en la zona de quien mira: de juego si lleva hora, su fecha si no. */
 export const sessionYearIn = (session: SessionDateLike, timeZone?: string | null): number => {
   if (!timeZone) return sessionYearOf(session);

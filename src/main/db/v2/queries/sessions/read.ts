@@ -115,6 +115,28 @@ export function countAllSessions(ctx: QueryContext, options: SessionFilters = {}
 }
 
 /**
+ * Lo mínimo de TODAS las sesiones que lista `getAllSessions` (mismos filtros):
+ * cuándo empezaron, con qué precisión y cuánto duraron. Sirve para sumar un
+ * día o un grupo entero cuando la lista va por páginas (el móvil, SYN-H1).
+ */
+export function getSessionSpans(
+  ctx: QueryContext,
+  options: SessionFilters = {},
+): { startedAt: Date; datePrecision: string; durationSec: number | null }[] {
+  return ctx.db
+    .select({
+      startedAt: sessions.startedAt,
+      datePrecision: sessions.datePrecision,
+      durationSec: sessions.durationSec,
+    })
+    .from(sessions)
+    .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
+    .innerJoin(games, eq(games.id, playthroughs.gameId))
+    .where(and(liveSession(), ...sessionFilters(options)))
+    .all();
+}
+
+/**
  * La más larga y la media de duración de las sesiones CERRADAS (una abierta no
  * tiene duración final), con el filtro de juego. Las dos cifras de cabecera de
  * la vista de Sesiones: lo que antes calculaba el renderer sobre la lista

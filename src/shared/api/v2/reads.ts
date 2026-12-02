@@ -249,6 +249,8 @@ export type SessionWithGame = {
   datePrecision: EventDatePrecision;
   note: string | null;
   deviceId: string;
+  /** El nombre del dispositivo donde se jugó (el PC, o el móvil para un cronómetro), SYN-H3. */
+  deviceName: string;
 };
 
 /** Una página de sesiones; `total` viaja con ella para pintar "Page 2 of 7". */
@@ -257,6 +259,14 @@ export type SessionPage = {
   total: number;
   limit: number;
   offset: number;
+  /**
+   * El total de cada grupo de la página («Today», «This Week»…) con TODAS sus
+   * sesiones, también las de otras páginas (SYN-H1). Los grupos se calculan
+   * con el día de juego (06:00) en la zona `tz` de la petición.
+   */
+  groupTotals: { label: string; totalSec: number }[];
+  /** Más de un dispositivo conocido: solo entonces se dice dónde se jugó cada sesión. */
+  severalDevices: boolean;
 };
 
 // ── Estadísticas ───────────────────────────────────────────────────────────

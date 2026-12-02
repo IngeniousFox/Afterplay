@@ -7,6 +7,7 @@ import {
   type CredentialsBundle,
 } from '../../../shared/sync/credentialsBundle';
 import { SyncRequestError } from '../../../shared/sync/protocol';
+import { describeSyncView } from '../../../shared/sync/status';
 import { OTHER, T0 } from '../../db/v2/__tests__/helpers';
 import {
   insertSynced,
@@ -147,6 +148,9 @@ describe('arranque', () => {
       paired: false,
       hubUrl: null,
       running: false,
+      busy: false,
+      pendingChanges: 0,
+      nextAttemptAt: null,
       lastPushAt: null,
       lastPullAt: null,
       problem: null,
@@ -426,6 +430,64 @@ describe('emparejar', () => {
     assert.equal(readSyncState(s.fx.local.db).shortDeviceId === 'abc123', false);
   });
 
+  // SYN-H6: una dirección que contesta pero no es un hub.
+  it('una dirección que contesta sin el protocolo del hub no se cuenta como falta de conexión', async () => {
+    const answered = setup(
+      {},
+      {
+        enroll: () => Promise.reject(new SyncRequestError('network', 'el hub respondió 405', 405)),
+      },
+    );
+    const notAHub = await answered.runtime.pair({ hubUrl: 'https://hub.example', code: 'X' });
+    assert.deepEqual(notAHub, {
+      ok: false,
+      message: "That address doesn't look like an Afterplay hub.",
+    });
+
+    const broken = setup(
+      {},
+      {
+        enroll: () => Promise.reject(new SyncRequestError('network', 'el hub respondió 502', 502)),
+      },
+    );
+    const serverError = await broken.runtime.pair({ hubUrl: 'https://hub.example', code: 'X' });
+    assert.equal(serverError.ok, false);
+    if (!serverError.ok) assert.match(serverError.message, /answered with an error \(HTTP 502\)/);
+  });
+
+  // SYN-H7: aviso antes del bloqueo y el bloqueo en inglés, con cuándo reintentar.
+  it('avisa de los intentos que quedan y el bloqueo dice cuándo reintentar, en inglés', async () => {
+    let next: SyncRequestError = new SyncRequestError('enroll_code_invalid', 'desconocido', 400);
+    const s = setup({}, { enroll: () => Promise.reject(next) });
+    const messages: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const result = await s.runtime.pair({ hubUrl: 'https://hub.example', code: `MALO${i}` });
+      messages.push(result.ok ? 'ok' : result.message);
+    }
+    assert.doesNotMatch(messages[0], /left/);
+    assert.doesNotMatch(messages[1], /left/);
+    assert.match(messages[2], /2 tries left before the hub pauses pairing for 15 minutes\./);
+    assert.match(messages[3], /1 try left/);
+
+    // Un hub anterior: mensaje en español y solo la cabecera Retry-After (aquí ya en el cuerpo).
+    next = new SyncRequestError(
+      'rate_limited',
+      'demasiados intentos fallidos: espera 14 min',
+      429,
+      {
+        error: 'rate_limited',
+        message: 'demasiados intentos fallidos: espera 14 min',
+        retryAfterSec: 840,
+      },
+    );
+    const locked = await s.runtime.pair({ hubUrl: 'https://hub.example', code: 'BUENO' });
+    assert.deepEqual(locked, {
+      ok: false,
+      message:
+        'Too many wrong pairing codes, so the hub has paused pairing for safety. Try again in 14 minutes.',
+    });
+  });
+
   it('un hub caído se cuenta como falta de conexión', async () => {
     const s = setup(
       {},
@@ -517,6 +579,45 @@ describe('estado y ciclos', () => {
     const before = statusCalls(hub);
     s.runtime.syncNow();
     await waitFor(() => statusCalls(hub) > before && s.runtime.status().problem === null);
+  });
+
+  // SYN-H2: la pastilla decía «Synced» con cambios sin subir y nunca «Syncing».
+  it('el estado sale de lo pendiente: cambios sin subir, ciclo visible un mínimo y al día', async () => {
+    const s = setup({ minBusyMs: 150 }, { paired: true });
+    await s.runtime.start(2000);
+    await waitFor(() => !s.runtime.status().busy);
+    const idle = s.runtime.status();
+    assert.equal(idle.pendingChanges, 0);
+    assert.equal(describeSyncView(idle, Date.now()).label, 'Synced');
+    assert.notEqual(idle.nextAttemptAt, null, 'siempre hay un siguiente intento armado');
+
+    const events = s.statusEvents.count;
+    seedGame(s.fx.ctx, { title: 'Recién editado' });
+    // Aún no ha salido la subida (espera de 15 ms): la ventana ya lo sabe.
+    assert.ok(s.statusEvents.count > events, 'un cambio local avisa a la ventana en el acto');
+    const pending = s.runtime.status();
+    assert.ok(pending.pendingChanges > 0);
+    const pendingView = describeSyncView(pending, Date.now());
+    assert.equal(pendingView.label, 'Syncing');
+    assert.doesNotMatch(pendingView.sentence, /Everything on this PC has been sent/);
+
+    // La subida: «Syncing» mientras corre y un mínimo después, aunque dure nada.
+    await waitFor(() => s.runtime.status().pendingChanges === 0);
+    assert.equal(s.runtime.status().busy, true, 'se ve aunque el ciclo ya haya terminado');
+    const before = s.statusEvents.count;
+    await waitFor(() => !s.runtime.status().busy);
+    assert.ok(s.statusEvents.count > before, 'al acabar el mínimo la ventana se entera');
+    assert.equal(describeSyncView(s.runtime.status(), Date.now()).label, 'Synced');
+  });
+
+  it('un sondeo periódico sin nada que subir no enseña «Syncing»', async () => {
+    const s = setup({ minBusyMs: 150 }, { paired: true });
+    await s.runtime.start(2000);
+    await waitFor(() => !s.runtime.status().busy);
+    const before = statusCalls(s.hub);
+    s.runtime.nudge(); // el foco de la ventana, con el último intento hace nada: no hace nada
+    await pause(40);
+    assert.equal(statusCalls(s.hub), before);
   });
 
   it('subida final al cerrar: sin sync no hace nada, con sync sube lo pendiente', async () => {

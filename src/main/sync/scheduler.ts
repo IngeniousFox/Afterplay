@@ -11,10 +11,21 @@ import type { CycleResult, SyncLogger } from './engine';
 //   Despertar       `wake()`: vuelta de suspensión, desbloqueo, red de vuelta.
 //   Cierre          `flushOnQuit()`: subida final con tope de 5 s (§10.6).
 //
+//   Foco            `nudge()`: la ventana vuelve al frente; ciclo ya si el
+//                   último intento empezó hace más de `nudgeMinGapMs`.
+//
 // Reglas: nunca dos ciclos a la vez; tras un fallo con reintento, espera
-// creciente (dobla cada vez hasta un tope); un resultado que no se arregla
-// solo (app vieja, token revocado, reinicio pendiente) PAUSA el planificador
-// hasta `resume()`.
+// creciente (5 s, 10 s, 20 s… dobla cada vez hasta 5 min y se queda ahí); un
+// resultado que no se arregla solo (app vieja, token revocado, reinicio
+// pendiente) PAUSA el planificador hasta `resume()`.
+//
+// INVARIANTE (SYN-H5): mientras no esté pausado ni parado, SIEMPRE hay un
+// siguiente intento armado (`nextAttemptAt`). El temporizador armado ES el
+// intento: no vuelve a comparar con la hora de pared. Antes lo hacía y, como
+// los temporizadores de Node pueden saltar ~1 ms antes de lo que dice
+// `Date.now()` (la hora del bucle va cacheada), el reintento tras un fallo se
+// descartaba a sí mismo "por estar aún en la espera" sin armar otro: el sync
+// quedaba parado, diciendo «will keep trying», hasta el siguiente cambio local.
 
 /** Tope del ciclo rápido antes de crear un playthrough (§10.7, prevención). */
 export const CREATE_SYNC_LIMIT_MS = 3000;
@@ -46,8 +57,12 @@ export interface SyncSchedulerOptions {
   /** Primera espera tras un fallo y su tope. Por defecto 5 s y 5 min. */
   readonly backoffBaseMs?: number;
   readonly backoffMaxMs?: number;
+  /** `nudge()` no lanza otro intento si el último empezó hace menos de esto. Por defecto 15 s. */
+  readonly nudgeMinGapMs?: number;
   /** Cada resultado de ciclo, para que la app avise a la interfaz. */
   readonly onResult?: (result: CycleResult) => void;
+  /** Empieza un ciclo (cada vuelta, también las repeticiones). */
+  readonly onRunStart?: () => void;
   readonly logger?: SyncLogger;
 }
 
@@ -67,11 +82,17 @@ export class SyncScheduler {
   private readonly intervalMs: number;
   private readonly backoffBaseMs: number;
   private readonly backoffMaxMs: number;
+  private readonly nudgeMinGapMs: number;
   private readonly onResult: ((result: CycleResult) => void) | undefined;
+  private readonly onRunStart: (() => void) | undefined;
   private readonly logger: SyncLogger | undefined;
 
   private debounceHandle: unknown = null;
   private nextHandle: unknown = null;
+  /** Hora de pared a la que vence `nextHandle` (null si no hay nada armado). */
+  private nextAt: number | null = null;
+  /** Hora de pared a la que empezó el último ciclo (0: ninguno). */
+  private lastStartAt = 0;
   private running: Promise<void> | null = null;
   /** Se pidió un ciclo mientras corría otro: se repite al terminar. */
   private rerun = false;
@@ -89,7 +110,9 @@ export class SyncScheduler {
     this.intervalMs = options.intervalMs ?? 60_000;
     this.backoffBaseMs = options.backoffBaseMs ?? 5000;
     this.backoffMaxMs = options.backoffMaxMs ?? 5 * 60_000;
+    this.nudgeMinGapMs = options.nudgeMinGapMs ?? 15_000;
     this.onResult = options.onResult;
+    this.onRunStart = options.onRunStart;
     this.logger = options.logger;
   }
 
@@ -106,6 +129,15 @@ export class SyncScheduler {
   /** Fallos seguidos (0 tras un ciclo correcto). */
   get consecutiveFailures(): number {
     return this.failures;
+  }
+
+  /**
+   * Cuándo (hora de pared) está armado el siguiente intento, o null si no hay
+   * ninguno: pausado, parado, aún sin arrancar o con un ciclo en marcha (al
+   * terminar arma el siguiente).
+   */
+  get nextAttemptAt(): number | null {
+    return this.nextAt;
   }
 
   /**
@@ -146,6 +178,18 @@ export class SyncScheduler {
     if (this.stopped) return;
     this.failures = 0;
     this.backoffUntil = 0;
+    void this.requestRun(true);
+  }
+
+  /**
+   * La ventana vuelve al frente: si el último intento empezó hace más de
+   * `nudgeMinGapMs`, ciclo YA (también durante la espera tras un fallo: quien
+   * mira la pantalla quiere saber si ya hay conexión). No olvida los fallos: si
+   * vuelve a fallar, la espera sigue creciendo.
+   */
+  nudge(): void {
+    if (this.stopped || this.paused || !this.started || this.running) return;
+    if (this.now() - this.lastStartAt < this.nudgeMinGapMs) return;
     void this.requestRun(true);
   }
 
@@ -228,16 +272,24 @@ export class SyncScheduler {
     if (this.nextHandle !== null) this.timers.clearTimeout(this.nextHandle);
     this.debounceHandle = null;
     this.nextHandle = null;
+    this.nextAt = null;
   }
 
   /**
    * Pide un ciclo. `force` ignora la espera tras un fallo (arranque, `wake`,
-   * `resume`); el resto (cambio local, periódico) la respeta: con la red caída
-   * cada edición no debe lanzar un intento de 30 s.
+   * `resume`, `nudge` y el propio intento armado); el resto (cambio local,
+   * `runOnceWithin`) la respeta: con la red caída cada edición no debe lanzar
+   * un intento de 30 s. Lo que se descarta por la espera NO se pierde: el
+   * intento armado para el final de la espera lo sube.
    */
   private requestRun(force: boolean): Promise<void> {
     if (this.stopped || this.paused) return Promise.resolve();
-    if (!force && this.now() < this.backoffUntil) return Promise.resolve();
+    if (!force && this.now() < this.backoffUntil) {
+      // Red de seguridad del invariante: si por lo que sea no hay intento
+      // armado, se arma para cuando acaba la espera.
+      if (this.nextHandle === null && !this.running) this.armNext(this.backoffUntil - this.now());
+      return Promise.resolve();
+    }
     if (this.running) {
       this.rerun = true;
       return this.running;
@@ -257,6 +309,12 @@ export class SyncScheduler {
   private async loop(): Promise<void> {
     do {
       this.rerun = false;
+      this.lastStartAt = this.now();
+      try {
+        this.onRunStart?.();
+      } catch (error) {
+        this.logger?.error('onRunStart del planificador falló', error);
+      }
       let result: CycleResult | null = null;
       try {
         result = await this.runCycle();
@@ -299,16 +357,22 @@ export class SyncScheduler {
     this.armNext(result?.status === 'ok' ? this.intervalMs : this.backoffUntil - this.now());
   }
 
+  /**
+   * Arma EL siguiente intento. Cuando vence, corre sin volver a mirar la
+   * espera (`force`): el temporizador ya es la espera, y compararlo con la hora
+   * de pared lo podía descartar por un milisegundo (SYN-H5).
+   */
   private armNext(delayMs: number): void {
     if (this.nextHandle !== null) this.timers.clearTimeout(this.nextHandle);
     this.nextHandle = null;
+    this.nextAt = null;
     if (this.stopped || this.paused) return;
-    this.nextHandle = this.timers.setTimeout(
-      () => {
-        this.nextHandle = null;
-        void this.requestRun(false);
-      },
-      Math.max(0, delayMs),
-    );
+    const wait = Math.max(0, delayMs);
+    this.nextAt = this.now() + wait;
+    this.nextHandle = this.timers.setTimeout(() => {
+      this.nextHandle = null;
+      this.nextAt = null;
+      void this.requestRun(true);
+    }, wait);
   }
 }

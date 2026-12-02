@@ -45,6 +45,13 @@ export const apiError = (error: SyncErrorCode, message: string): SyncErrorBody =
   message,
 });
 
+// Los mensajes van en inglés y en frases llanas: los clientes antiguos los
+// enseñan tal cual cuando no conocen el código (SYN-H7).
+export const UNKNOWN_ROUTE_MESSAGE =
+  "This hub doesn't know that request. Check the address, or update the hub.";
+export const METHOD_NOT_ALLOWED_MESSAGE =
+  "This hub doesn't accept that kind of request. Check the address, or update the hub.";
+
 // Mensajes con los que el runtime avisa de un cupo diario agotado (§9.7).
 const QUOTA_PATTERN = /exceeded allowed|free tier|daily .*limit|quota/i;
 
@@ -59,8 +66,8 @@ export function classifyUnexpected(error: unknown): SyncErrorBody {
   if (QUOTA_PATTERN.test(message)) {
     return apiError(
       'quota_exceeded',
-      'cupo diario de Cloudflare agotado; se reintentará más tarde',
+      "The hub has used up today's Cloudflare quota. Afterplay will try again later.",
     );
   }
-  return apiError('internal', 'error interno del hub');
+  return apiError('internal', 'The hub had an unexpected problem. Try again in a moment.');
 }

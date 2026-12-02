@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { describeSyncView, type SyncTone } from '../../../shared/sync/status';
 import { useSyncStatus } from '../hooks/sync';
 
 // El marco fijo del modo TV en Fósforo: logotipo, las pestañas de las tres
@@ -36,21 +37,23 @@ const roomOf = (pathname: string): string => {
   return '/tv';
 };
 
+const TV_DOT: Record<SyncTone, string> = {
+  ok: 'bg-tube shadow-[0_0_8px_var(--color-tube)]',
+  busy: 'bg-tube',
+  offline: 'border-2 border-dust',
+  off: 'border-2 border-dust',
+  error: 'bg-live',
+};
+
 // Solo lectura del estado que ya publica el main (como SyncLed de escritorio).
 // Sin sync emparejado no se pinta nada.
 const TvSyncStatus = (): React.JSX.Element | null => {
   const { data: status } = useSyncStatus();
   if (status === undefined || !status.available || !status.paired) return null;
-  const tone =
-    status.disabledReason !== null
-      ? { label: 'Sync off', dot: 'border-2 border-dust' }
-      : status.problem
-        ? status.problem.code === 'network'
-          ? { label: 'Offline', dot: 'border-2 border-dust' }
-          : { label: 'Sync error', dot: 'bg-live' }
-        : status.running
-          ? { label: 'Syncing', dot: 'bg-tube' }
-          : { label: 'Synced', dot: 'bg-tube shadow-[0_0_8px_var(--color-tube)]' };
+  // La misma derivación que la pastilla de escritorio (SYN-H2). Solo se usa la
+  // palabra y el tono, que no dependen de la hora (la frase sí): vale cualquiera.
+  const view = describeSyncView(status, 0);
+  const tone = { label: view.label, dot: TV_DOT[view.tone] };
   return (
     <span className="flex items-center gap-[0.45em] text-[0.92em] text-dust">
       <span aria-hidden className={cn('size-[0.45em] flex-none rounded-full', tone.dot)} />

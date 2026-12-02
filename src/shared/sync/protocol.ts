@@ -140,10 +140,37 @@ export type SyncErrorCode =
 
 export interface SyncErrorBody {
   error: SyncErrorCode;
+  /** Una frase en inglés que se puede enseñar tal cual (los clientes prefieren la suya por código). */
   message: string;
   /** Con `schema_too_old`: el mínimo que admite el hub. */
   minSchema?: number;
+  /**
+   * Con `rate_limited`: segundos hasta poder reintentar (lo mismo que la
+   * cabecera `Retry-After`). Opcional: un hub anterior solo manda la cabecera,
+   * y un cliente anterior lo ignora.
+   */
+  retryAfterSec?: number;
 }
+
+// ---------- Bloqueo del emparejado por intentos fallidos ----------
+
+/**
+ * Códigos o secretos de alta fallidos tolerados por inquilino dentro de
+ * `ENROLL_WINDOW_MS` antes de que el hub bloquee el emparejado
+ * `ENROLL_LOCK_MS` (hub/worker/src/tenantService.ts). Aquí para que el PC
+ * pueda avisar ANTES del bloqueo («2 tries left») sin que el hub tenga que
+ * decir cuántos quedan: eso revelaría qué inquilinos existen.
+ */
+export const ENROLL_MAX_FAILURES = 5;
+/**
+ * El texto de `enroll_code_invalid`, IGUAL venga del router (mala forma,
+ * inquilino que no existe) o del inquilino (código desconocido, usado o
+ * caducado): si difirieran, el texto diría qué inquilinos existen.
+ */
+export const ENROLL_CODE_INVALID_MESSAGE =
+  'That pairing code is not valid, was already used or has expired. Create a new one in the web app.';
+export const ENROLL_WINDOW_MS = 10 * 60_000;
+export const ENROLL_LOCK_MS = 15 * 60_000;
 
 // ---------- Cabeceras comunes ----------
 

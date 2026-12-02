@@ -12,7 +12,7 @@ import { Pager } from '../components/Pager';
 import { ErrorState, Loading, StateMessage } from '../components/States';
 import { cn } from '../lib/cn';
 import { formatHours, formatTime, pluralize, sessionEndText } from '../lib/format';
-import { groupPageByDate } from '../lib/sessionGroups';
+import { groupPageByDate, groupTotalHours } from '../lib/sessionGroups';
 import { revealClass, revealDelay, rowLinkClass } from '../lib/styles';
 
 // El mismo tamaño de página que el escritorio.
@@ -80,8 +80,7 @@ export const SessionsScreen = (): React.JSX.Element => {
 
       <div className="flex flex-col gap-5 border-t border-line pt-4">
         {groups.map((group, index) => {
-          const groupHours =
-            group.sessions.reduce((sum, session) => sum + (session.durationSec ?? 0), 0) / 3600;
+          const groupHours = groupTotalHours(group, query.data.groupTotals);
 
           return (
             <section
@@ -121,6 +120,11 @@ export const SessionsScreen = (): React.JSX.Element => {
                           {session.isManual &&
                             session.datePrecision === 'datetime' &&
                             ' · Logged manually'}
+                          {/* Dónde se jugó, como en el escritorio: solo con más
+                              de un dispositivo y no en las manuales (SYN-H3). */}
+                          {query.data.severalDevices &&
+                            !session.isManual &&
+                            ` · ${session.deviceName}`}
                         </div>
                       </div>
                       {session.durationSec !== null ? (

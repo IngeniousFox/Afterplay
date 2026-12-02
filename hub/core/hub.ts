@@ -39,6 +39,7 @@ import { DELETED_COLUMN } from '../../src/shared/sync/fieldClocks';
 import { isDeviceShortId, isReservedDeviceShortId } from '../../src/shared/sync/clock';
 import {
   DEFAULT_LIMITS,
+  ENROLL_CODE_INVALID_MESSAGE,
   ENROLL_SECRET_TTL_MS,
   PROTOCOL_VERSION,
   formatDeviceToken,
@@ -92,6 +93,10 @@ export class HubError extends Error {
 }
 
 // ---------- Constantes y tipos ----------
+
+/** El texto de un token que no vale (desconocido, revocado, de otro inquilino): uno solo. */
+export const TOKEN_INVALID_MESSAGE =
+  'This device is no longer authorized. Unpair it and pair it again with a new code.';
 
 /** Cada cuánto como mucho se escribe el "último uso" de un token (ahorra escrituras, §9.7). */
 export const LAST_USED_WRITE_INTERVAL_MS = 60 * 60 * 1000;
@@ -330,19 +335,22 @@ export class TenantHub {
   private checkVersion(version: ClientVersion, allowNewer = false): void {
     const { protocolVersion, schemaVersion } = (version ?? {}) as Partial<ClientVersion>;
     if (!Number.isInteger(protocolVersion) || !Number.isInteger(schemaVersion)) {
-      throw new HubError('invalid_request', 'faltan protocolVersion o schemaVersion');
+      throw new HubError(
+        'invalid_request',
+        'The request is missing protocolVersion or schemaVersion.',
+      );
     }
     if (protocolVersion !== PROTOCOL_VERSION) {
       throw new HubError(
         'protocol_mismatch',
-        `el hub habla el protocolo ${PROTOCOL_VERSION}, no el ${protocolVersion}`,
+        `This hub speaks sync protocol ${PROTOCOL_VERSION}, not ${protocolVersion}. Update Afterplay.`,
       );
     }
     const { minSchema } = this.readMeta();
     if ((schemaVersion as number) < minSchema) {
       throw new HubError(
         'schema_too_old',
-        `el hub exige el esquema ${minSchema} o superior`,
+        `This hub needs a newer version of Afterplay (data version ${minSchema} or later). Update Afterplay.`,
         minSchema,
       );
     }
@@ -352,7 +360,7 @@ export class TenantHub {
     if (!allowNewer && (schemaVersion as number) > this.maxSchema) {
       throw new HubError(
         'protocol_mismatch',
-        `el cliente usa el esquema ${schemaVersion} y el hub solo llega al ${this.maxSchema}: hay que desplegar el hub primero`,
+        `This version of Afterplay is newer than the hub (data version ${schemaVersion}, the hub knows up to ${this.maxSchema}). Update the hub first.`,
       );
     }
   }
@@ -533,11 +541,11 @@ export class TenantHub {
   push(request: PushRequest): PushResponse {
     this.checkVersion(request);
     const rows: unknown = request?.rows;
-    if (!Array.isArray(rows)) throw new HubError('invalid_request', 'rows debe ser una lista');
+    if (!Array.isArray(rows)) throw new HubError('invalid_request', 'rows must be a list.');
     if (rows.length > this.limits.pushMaxRows) {
       throw new HubError(
         'invalid_request',
-        `un push admite como mucho ${this.limits.pushMaxRows} filas`,
+        `A push can carry at most ${this.limits.pushMaxRows} rows.`,
       );
     }
 
@@ -566,10 +574,10 @@ export class TenantHub {
   pull(since: number, limit: number, version: ClientVersion): PullResponse {
     this.checkVersion(version);
     if (!Number.isInteger(since) || since < 0) {
-      throw new HubError('invalid_request', 'since debe ser un entero >= 0');
+      throw new HubError('invalid_request', 'since must be a whole number, 0 or more.');
     }
     if (!Number.isInteger(limit) || limit < 1) {
-      throw new HubError('invalid_request', 'limit debe ser un entero >= 1');
+      throw new HubError('invalid_request', 'limit must be a whole number, 1 or more.');
     }
     const pageSize = Math.min(limit, this.limits.pullPageRows);
     const meta = this.readMeta();
@@ -797,10 +805,13 @@ export class TenantHub {
       typeof deviceId !== 'string' ||
       typeof deviceName !== 'string'
     ) {
-      throw new HubError('invalid_request', 'faltan code o enrollSecret, deviceId o deviceName');
+      throw new HubError(
+        'invalid_request',
+        'The request needs a code or an enrollment secret, a deviceId and a deviceName.',
+      );
     }
     if (deviceId === '' || deviceId.length > 128 || deviceName.length > 200) {
-      throw new HubError('invalid_request', 'deviceId o deviceName no válidos');
+      throw new HubError('invalid_request', 'The device id or device name is not valid.');
     }
     // Huellas y secreto ANTES de la transacción: SHA-256 es asíncrona.
     const credentialHash =
@@ -857,10 +868,9 @@ export class TenantHub {
       return shortDeviceId;
     });
     if (result === null) {
-      throw new HubError(
-        'enroll_code_invalid',
-        'código de emparejado desconocido, usado o caducado',
-      );
+      // El mismo texto que el router da a un código de otro inquilino o con mala
+      // forma: desde fuera no se distinguen (no es un oráculo de inquilinos).
+      throw new HubError('enroll_code_invalid', ENROLL_CODE_INVALID_MESSAGE);
     }
     return {
       ...this.identity(),
@@ -880,7 +890,7 @@ export class TenantHub {
   async authenticateToken(token: string): Promise<HubDevice> {
     const parsed = parseDeviceToken(token);
     if (!parsed || parsed.tenantId !== this.options.tenantId) {
-      throw new HubError('unauthorized', 'token no válido');
+      throw new HubError('unauthorized', TOKEN_INVALID_MESSAGE);
     }
     return this.authenticate(parsed.secret);
   }
@@ -888,14 +898,14 @@ export class TenantHub {
   /** Comprueba el secreto de un token. Falla con `unauthorized` si es desconocido o está revocado. */
   async authenticate(secret: string): Promise<HubDevice> {
     if (typeof secret !== 'string' || secret.length < 16 || secret.length > 128) {
-      throw new HubError('unauthorized', 'token no válido');
+      throw new HubError('unauthorized', TOKEN_INVALID_MESSAGE);
     }
     const tokenHash = await sha256Hex(secret);
     const row = this.storage.exec(
       `SELECT id, deviceId, deviceName, shortDeviceId, lastUsedAt, revokedAt FROM device_tokens WHERE tokenHash = ?`,
       tokenHash,
     )[0];
-    if (!row || row.revokedAt !== null) throw new HubError('unauthorized', 'token no válido');
+    if (!row || row.revokedAt !== null) throw new HubError('unauthorized', TOKEN_INVALID_MESSAGE);
 
     const now = this.now();
     const lastUsedAt = row.lastUsedAt === null ? null : num(row.lastUsedAt);
@@ -955,16 +965,16 @@ export class TenantHub {
   claimJob(device: HubDevice, request: JobClaimRequest): JobClaimResponse {
     const { kind, key, ttlSec } = request ?? ({} as Partial<JobClaimRequest>);
     if (!JOB_KINDS.includes(kind as JobKind))
-      throw new HubError('invalid_request', 'kind desconocido');
+      throw new HubError('invalid_request', 'Unknown job kind.');
     if (typeof key !== 'string' || key === '' || key.length > 200) {
-      throw new HubError('invalid_request', 'key no válida');
+      throw new HubError('invalid_request', 'The job key is not valid.');
     }
     if (
       !Number.isInteger(ttlSec) ||
       (ttlSec as number) < 1 ||
       (ttlSec as number) > MAX_LEASE_TTL_SEC
     ) {
-      throw new HubError('invalid_request', `ttlSec debe estar entre 1 y ${MAX_LEASE_TTL_SEC}`);
+      throw new HubError('invalid_request', `ttlSec must be between 1 and ${MAX_LEASE_TTL_SEC}.`);
     }
     const now = this.now();
     return this.storage.transactionSync((): JobClaimResponse => {
@@ -1005,7 +1015,7 @@ export class TenantHub {
   doneJob(device: HubDevice, request: JobDoneRequest): JobDoneResponse {
     const { leaseId, outcome, reason } = request ?? ({} as Partial<JobDoneRequest>);
     if (typeof leaseId !== 'string' || (outcome !== 'ok' && outcome !== 'failed')) {
-      throw new HubError('invalid_request', 'faltan leaseId u outcome');
+      throw new HubError('invalid_request', 'The request is missing leaseId or outcome.');
     }
     const closed = this.storage.exec(
       `UPDATE job_leases SET closedAt = ?, outcome = ?, reason = ? WHERE id = ? AND deviceId = ? AND closedAt IS NULL RETURNING id`,

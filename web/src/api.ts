@@ -210,9 +210,12 @@ export const fetchGame = (gameId: string): Promise<GameDetail> =>
   get<GameDetail>(`/games/${id(gameId)}`);
 
 // Paginadas en el servidor: la respuesta trae la página y el total, para poder
-// pintar "Page 2 of 7" sin traerse las siete.
+// pintar "Page 2 of 7" sin traerse las siete. Con la zona del navegador, el hub
+// suma cada grupo («Today», «This Week»…) entero, no solo lo de la página.
 export const fetchSessions = (limit = 20, offset = 0): Promise<SessionPage> =>
-  get<SessionPage>(`/sessions?limit=${limit}&offset=${offset}`);
+  get<SessionPage>(
+    `/sessions?limit=${limit}&offset=${offset}&tz=${encodeURIComponent(browserTimeZone())}`,
+  );
 
 // Los sub-recursos de la ficha van APARTE de ella a propósito: los logros son
 // una lista larga (un juego puede tener 200) y la saga y las capturas salen de

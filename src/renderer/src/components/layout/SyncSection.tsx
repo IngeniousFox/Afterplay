@@ -2,7 +2,7 @@ import { Monitor, RefreshCw, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { checkHubUrl } from '../../../../shared/sync/hubUrl';
-import type { SyncStatus } from '../../../../shared/sync/status';
+import { describeSyncView, type SyncStatus } from '../../../../shared/sync/status';
 import { useDevices } from '../../hooks/devices';
 import { usePairSync, useSyncNow, useSyncStatus, useUnpairSync } from '../../hooks/sync';
 import { describeAgo } from '../../lib/syncText';
@@ -147,19 +147,17 @@ const PairForm = ({ available }: { available: boolean }): React.JSX.Element => {
 // El titular del estado, con las mismas palabras que la pastilla de la barra
 // superior (SyncLed): Tube cuando todo va bien, gris sin conexión o en pausa,
 // Live solo cuando hace falta que hagas algo.
+// Sale de `describeSyncView` (shared/sync/status.ts), como la pastilla.
 const headlineOf = (
   status: SyncStatus,
-): { heading: string; tone: 'ok' | 'busy' | 'off' | 'error' } => {
-  if (status.disabledReason !== null) return { heading: 'Sync paused', tone: 'off' };
-  if (status.problem) {
-    if (status.problem.code === 'network') return { heading: 'Offline', tone: 'off' };
-    const needsYou = !status.problem.retrying || status.problem.code === 'clock_ahead';
-    return needsYou
-      ? { heading: 'Sync stopped', tone: 'error' }
-      : { heading: 'Sync will retry', tone: 'off' };
-  }
-  if (status.running) return { heading: 'Syncing', tone: 'busy' };
-  return { heading: 'Up to date', tone: 'ok' };
+  now: number,
+): { heading: string; tone: 'ok' | 'busy' | 'off' | 'error'; sentence: string } => {
+  const view = describeSyncView(status, now);
+  return {
+    heading: view.heading,
+    tone: view.tone === 'offline' ? 'off' : view.tone,
+    sentence: view.sentence,
+  };
 };
 
 // Al día, el LED Tube late con un anillo que se expande despacio (cada 2.8 s,
@@ -183,7 +181,7 @@ const PairedView = ({ status }: { status: SyncStatus }): React.JSX.Element => {
     return () => clearInterval(timer);
   }, []);
   const lastSync = Math.max(status.lastPushAt ?? 0, status.lastPullAt ?? 0) || null;
-  const { heading, tone } = headlineOf(status);
+  const { heading, tone, sentence } = headlineOf(status, now);
   // El titular se enciende con bloom en el color de su estado: Tube si va
   // bien, Live si necesita algo de ti. Sin conexión o en pausa, apagado.
   const glow = tone === 'error' ? 'live' : tone === 'off' ? null : 'tube';
@@ -222,7 +220,7 @@ const PairedView = ({ status }: { status: SyncStatus }): React.JSX.Element => {
         <>
           Paired with <span className="font-semibold text-bone">{hostOf(status.hubUrl)}</span>
           {' · '}
-          {status.running ? 'syncing…' : `last sync ${describeAgo(lastSync, now)}`}
+          {status.busy ? 'syncing…' : `last sync ${describeAgo(lastSync, now)}`}
         </>
       }
       action={
@@ -251,9 +249,7 @@ const PairedView = ({ status }: { status: SyncStatus }): React.JSX.Element => {
       {(status.problem || status.disabledReason || confirming) && (
         <div className="flex flex-col gap-3">
           {(status.problem || status.disabledReason) && (
-            <SettingsNotice danger={tone === 'error'}>
-              {status.disabledReason ?? status.problem?.message}
-            </SettingsNotice>
+            <SettingsNotice danger={tone === 'error'}>{sentence}</SettingsNotice>
           )}
           {confirming && (
             <div className="flex flex-col gap-3 rounded-sm border border-line-strong bg-inset px-4 py-3.5">

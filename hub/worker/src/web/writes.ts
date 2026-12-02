@@ -67,7 +67,7 @@ const isId = (value: unknown): value is string =>
 
 function idField(body: unknown, field: string): Parsed<string> {
   const value = asObject(body)?.[field];
-  return isId(value) ? { ok: true, value } : bad(`${field} debe ser un texto no vacío`);
+  return isId(value) ? { ok: true, value } : bad(`${field} must be a non-empty text.`);
 }
 
 /** Una URL de carátula: http(s) y de tamaño razonable. */
@@ -83,17 +83,17 @@ function isHttpUrl(value: string): boolean {
 
 function parsePlanAdd(body: unknown): Parsed<PlanAddRequest> {
   const obj = asObject(body);
-  if (!obj) return bad('el cuerpo debe ser un objeto');
+  if (!obj) return bad('The request body must be an object.');
   const { igdbId, title, coverUrl, releaseYear } = obj;
   if (typeof igdbId !== 'number' || !Number.isSafeInteger(igdbId) || igdbId <= 0) {
-    return bad('igdbId debe ser un entero positivo');
+    return bad('igdbId must be a positive whole number.');
   }
   if (typeof title !== 'string' || title.trim() === '' || title.length > MAX_TITLE_LENGTH) {
-    return bad('title debe ser un texto no vacío');
+    return bad('The game needs a title.');
   }
   if (coverUrl !== null && coverUrl !== undefined) {
     if (typeof coverUrl !== 'string' || !isHttpUrl(coverUrl)) {
-      return bad('coverUrl debe ser una URL http(s) o null');
+      return bad('coverUrl must be an http(s) address or null.');
     }
   }
   if (releaseYear !== null && releaseYear !== undefined) {
@@ -103,7 +103,7 @@ function parsePlanAdd(body: unknown): Parsed<PlanAddRequest> {
       releaseYear < 1950 ||
       releaseYear > 2100
     ) {
-      return bad('releaseYear debe ser un año entre 1950 y 2100');
+      return bad('releaseYear must be a year between 1950 and 2100.');
     }
   }
   return {
@@ -178,7 +178,7 @@ export const WRITES_ROUTES: readonly WebRoute[] = [
     handler: (service, request) => {
       const ids = asObject(request.body)?.orderedIds;
       if (!Array.isArray(ids) || ids.length > MAX_REORDER_IDS || !ids.every(isId)) {
-        return fail('invalid_request', 'orderedIds debe ser una lista de ids');
+        return fail('invalid_request', 'orderedIds must be a list of ids.');
       }
       const orderedIds: string[] = ids;
       const { result } = service.queries().write((ctx) => reorderUpNext(ctx, orderedIds));
@@ -212,8 +212,10 @@ export const WRITES_ROUTES: readonly WebRoute[] = [
       } catch (error) {
         if (isGameWriteError(error, 'already_exists'))
           return fail('conflict', 'That game is already in your library.');
+        // El mensaje de estos errores es una nota interna (a veces en español):
+        // a la pantalla va una frase fija (SYN-H7).
         if (isGameWriteError(error) || isStoreError(error)) {
-          return fail('invalid_request', error.message);
+          return fail('invalid_request', "That game couldn't be added to your Plan.");
         }
         throw error;
       }

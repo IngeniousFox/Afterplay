@@ -751,7 +751,10 @@ describe('alta de varios PCs con el secreto de la migración (§9.3, §19.6)', (
     const old = await w.hub.createEnrollmentSecret();
     const fresh = await w.hub.createEnrollmentSecret();
     const late = await w.addClient('late', { enroll: false });
-    await assert.rejects(late.enrollWithSecret(old.secret), /enroll_code_invalid|desconocido/);
+    await assert.rejects(
+      late.enrollWithSecret(old.secret),
+      (error: unknown) => (error as { code?: string }).code === 'enroll_code_invalid',
+    );
     await late.enrollWithSecret(fresh.secret);
     assert.equal(late.enrolled, true);
   });

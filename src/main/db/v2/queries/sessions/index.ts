@@ -20,6 +20,7 @@ export {
   getPendingSessions,
   getSessionClosedInfo,
   getSessionDurationSummary,
+  getSessionSpans,
   type GetAllSessionsOptions,
 } from './read';
 export { reopenSessionClosedAtQuit, type ReopenAfterQuitInput } from './reopen';

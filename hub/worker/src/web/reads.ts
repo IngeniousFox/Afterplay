@@ -20,11 +20,15 @@ import {
   getStatsSummary,
 } from '../../../../src/main/db/v2/queries/library';
 import { getGameCuriosities } from '../../../../src/main/db/v2/queries/loop';
+import { getDevices } from '../../../../src/main/db/v2/queries/devices';
 import {
   countAllSessions,
   getAllSessions,
+  getSessionSpans,
   isGameAlive,
 } from '../../../../src/main/db/v2/queries/sessions';
+import { deviceNameFor, hasSeveralDevices } from '../../../../src/shared/devices';
+import { groupPageByDate, totalsByGroup } from '../../../../src/shared/sessionGroups';
 import {
   SESSIONS_PAGE_DEFAULT,
   SESSIONS_PAGE_MAX,
@@ -47,7 +51,7 @@ import type {
   PlannedGameListItem,
   SessionWithGame as DesktopSession,
 } from '../../../../src/shared/types';
-import { playYearIn } from '../../../../src/shared/playDay';
+import { playDayMsOf, playYearIn, wallClockIn } from '../../../../src/shared/playDay';
 import type { SyncErrorBody } from '../../../../src/shared/sync/protocol';
 import { ok, type Outcome } from '../outcome';
 import type { TenantService } from '../tenantService';
@@ -60,7 +64,11 @@ const fail = (error: SyncErrorBody['error'], message: string): Outcome<never> =>
   ok: false,
   error: { error, message },
 });
-const notFound = (what: string): Outcome<never> => fail('not_found', `${what} no existe`);
+const GAME_MISSING = "That game isn't in your library.";
+const UNKNOWN_TIME_ZONE = 'tz is not a known time zone.';
+
+/** `message`: la frase en inglés que puede llegar a la pantalla (SYN-H7). */
+const notFound = (message: string): Outcome<never> => fail('not_found', message);
 
 // ---------- Caché por inquilino ----------
 
@@ -77,7 +85,7 @@ function cachedRead<T>(
   service: TenantService,
   key: string,
   compute: () => T | null,
-  what: string,
+  missing: string,
 ): Outcome<T> {
   let cache = caches.get(service);
   if (!cache) caches.set(service, (cache = new ReadCache()));
@@ -85,7 +93,7 @@ function cachedRead<T>(
   const hit = cache.get(seq, key);
   if (hit !== undefined) return ok(hit as T);
   const value = compute();
-  if (value === null) return notFound(what);
+  if (value === null) return notFound(missing);
   cache.set(seq, key, value);
   return ok(value);
 }
@@ -289,8 +297,9 @@ function toAchievements(result: DesktopAchievements<string>): GameAchievements {
   };
 }
 
-function toSessionWithGame(session: DesktopSession<string>): SessionWithGame {
+function toSessionWithGame(session: DesktopSession<string>, deviceName: string): SessionWithGame {
   return {
+    deviceName,
     id: session.id,
     iterationId: session.iterationId,
     gameId: session.gameId,
@@ -303,6 +312,45 @@ function toSessionWithGame(session: DesktopSession<string>): SessionWithGame {
     datePrecision: session.datePrecision,
     note: session.note,
     deviceId: session.deviceId,
+  };
+}
+
+/**
+ * El total de cada grupo de la página con TODAS sus sesiones (SYN-H1). Los
+ * grupos se leen en el reloj de pared de `timeZone` (`wallClockIn`), con las
+ * mismas reglas y etiquetas que la pantalla (`shared/sessionGroups.ts`).
+ */
+function groupTotalsFor(
+  page: readonly DesktopSession<string>[],
+  spans: readonly { startedAt: Date; datePrecision: string; durationSec: number | null }[],
+  now: Date,
+  timeZone: string | null,
+): SessionPage['groupTotals'] {
+  const wall = <T extends { startedAt: Date }>(session: T): T => ({
+    ...session,
+    startedAt: wallClockIn(session.startedAt, timeZone),
+  });
+  const labels = groupPageByDate(page.map(wall), now).map((group) => group.label);
+  const totals = totalsByGroup(spans.map(wall), now, new Set(labels));
+  return [...new Set(labels)].map((label) => ({ label, totalSec: totals.get(label) ?? 0 }));
+}
+
+/**
+ * Las sesiones que pueden caer en los mismos grupos que la página: ningún
+ * grupo dura más de un mes (los de solo año están todos el 1 de enero, en el
+ * mismo instante), así que basta con 40 días a cada lado (con margen para la
+ * zona). Así sumar no cuesta lo que la biblioteca entera.
+ */
+function spanWindowAround(page: readonly DesktopSession<string>[]): {
+  startedFrom?: Date;
+  startedBefore?: Date;
+} {
+  if (page.length === 0) return { startedBefore: new Date(0) };
+  const times = page.map((session) => session.startedAt.getTime());
+  const margin = 40 * 86_400_000;
+  return {
+    startedFrom: new Date(Math.min(...times) - margin),
+    startedBefore: new Date(Math.max(...times) + margin),
   };
 }
 
@@ -341,7 +389,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             .queries()
             .read((ctx) => getGames(ctx))
             .map(toLibraryGame),
-        'la biblioteca',
+        "Your library couldn't be read.",
       ),
   },
   {
@@ -356,7 +404,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             const extras = new Map(getPlannedGameExtras(ctx).map((extra) => [extra.id, extra]));
             return getPlannedGames(ctx).map((game) => toPlannedGame(game, extras.get(game.id)));
           }),
-        'el plan',
+        "Your Plan couldn't be read.",
       ),
   },
   {
@@ -376,7 +424,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             }));
             return toGameDetail(game, installedOn);
           }),
-        'el juego',
+        GAME_MISSING,
       ),
   },
   {
@@ -394,7 +442,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
               ? toAchievements(getGameAchievements(ctx, params.id))
               : null,
           ),
-        'el juego',
+        GAME_MISSING,
       ),
   },
   {
@@ -410,7 +458,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             .read((ctx) =>
               isGameAlive(ctx, params.id) ? getGameCuriosities(ctx, params.id) : null,
             ),
-        'el juego',
+        GAME_MISSING,
       ),
   },
   {
@@ -420,20 +468,47 @@ export const READS_ROUTES: readonly WebRoute[] = [
       const limit = parseCount(request.query.limit, SESSIONS_PAGE_DEFAULT);
       const offset = parseCount(request.query.offset, 0);
       if (limit === null || limit < 1 || limit > SESSIONS_PAGE_MAX) {
-        return fail('invalid_request', `limit debe ser un entero entre 1 y ${SESSIONS_PAGE_MAX}`);
+        return fail(
+          'invalid_request',
+          `limit must be a whole number between 1 and ${SESSIONS_PAGE_MAX}.`,
+        );
       }
-      if (offset === null) return fail('invalid_request', 'offset debe ser un entero no negativo');
+      if (offset === null) {
+        return fail('invalid_request', 'offset must be a whole number, 0 or more.');
+      }
+      // Los grupos («Today», «This Week»…) van por el día de juego en el reloj de
+      // quien mira, como en su pantalla (SYN-H1). Sin `tz`, el del hub.
+      const timeZone = request.query.tz ?? null;
+      if (timeZone !== null && !isTimeZone(timeZone)) {
+        return fail('invalid_request', UNKNOWN_TIME_ZONE);
+      }
+      const now = wallClockIn(service.hub.hubNow(), timeZone);
+      // «Today» cambia sin que cambie la secuencia: el día de juego va en la clave.
+      const today = playDayMsOf(now);
       return cachedRead<SessionPage>(
         service,
-        `sessions:${limit}:${offset}`,
+        `sessions:${limit}:${offset}:${timeZone ?? ''}:${today}`,
         () =>
-          service.queries().read((ctx) => ({
-            sessions: getAllSessions(ctx, { limit, offset }).map(toSessionWithGame),
-            total: countAllSessions(ctx),
-            limit,
-            offset,
-          })),
-        'las sesiones',
+          service.queries().read((ctx) => {
+            const devices = getDevices(ctx);
+            const page = getAllSessions(ctx, { limit, offset });
+            return {
+              sessions: page.map((session) =>
+                toSessionWithGame(session, deviceNameFor(devices, session.deviceId)),
+              ),
+              total: countAllSessions(ctx),
+              limit,
+              offset,
+              groupTotals: groupTotalsFor(
+                page,
+                getSessionSpans(ctx, spanWindowAround(page)),
+                now,
+                timeZone,
+              ),
+              severalDevices: hasSeveralDevices(devices),
+            };
+          }),
+        "Your sessions couldn't be read.",
       );
     },
   },
@@ -444,7 +519,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
       // El año se lee en el reloj de quien mira; un Durable Object no tiene zona.
       const timeZone = request.query.tz ?? null;
       if (timeZone !== null && !isTimeZone(timeZone)) {
-        return fail('invalid_request', 'tz no es una zona horaria conocida');
+        return fail('invalid_request', UNKNOWN_TIME_ZONE);
       }
       // El año cambia sin que cambie la secuencia: va en la clave.
       // El año de juego (de 06:00 a 06:00), el mismo que usa el resumen.
@@ -453,7 +528,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
         service,
         `stats:${timeZone ?? ''}:${year}`,
         () => service.queries().read((ctx) => getStatsSummary(ctx, { timeZone })),
-        'las estadísticas',
+        "Your stats couldn't be read.",
       );
     },
   },

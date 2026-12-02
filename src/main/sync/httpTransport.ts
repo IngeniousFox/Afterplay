@@ -122,7 +122,7 @@ async function request<T>(options: RequestOptions): Promise<T> {
   }
 
   if (!response.ok) {
-    const errorBody = asErrorBody(json);
+    const errorBody = asErrorBody(json, response.headers.get('retry-after'));
     if (errorBody) {
       throw new SyncRequestError(errorBody.error, errorBody.message, response.status, errorBody);
     }
@@ -136,14 +136,27 @@ async function request<T>(options: RequestOptions): Promise<T> {
   return json as T;
 }
 
-function asErrorBody(value: unknown): SyncErrorBody | null {
+/**
+ * El cuerpo de error del protocolo, o null si no lo es. `retryAfterSec` sale
+ * del cuerpo o, si no viene (un hub anterior), de la cabecera `Retry-After`.
+ */
+function asErrorBody(value: unknown, retryAfterHeader: string | null): SyncErrorBody | null {
   if (!value || typeof value !== 'object') return null;
-  const { error, message, minSchema } = value as Record<string, unknown>;
+  const { error, message, minSchema, retryAfterSec } = value as Record<string, unknown>;
   if (typeof error !== 'string' || !KNOWN_CODES.has(error)) return null;
+  const header =
+    retryAfterHeader !== null && /^\d{1,9}$/.test(retryAfterHeader.trim())
+      ? Number(retryAfterHeader.trim())
+      : null;
+  const retryAfter =
+    typeof retryAfterSec === 'number' && Number.isFinite(retryAfterSec) && retryAfterSec >= 0
+      ? retryAfterSec
+      : header;
   return {
     error: error as SyncErrorCode,
     message: typeof message === 'string' ? message : error,
     ...(typeof minSchema === 'number' ? { minSchema } : {}),
+    ...(retryAfter !== null ? { retryAfterSec: retryAfter } : {}),
   };
 }
 

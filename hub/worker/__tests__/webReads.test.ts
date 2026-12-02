@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-sqlite';
 import { playthroughs } from '../../../src/main/db/v2/schema';
 import {
+  asOtherDevice,
   seedCatalog,
   seedCuriosities,
   seedGame,
@@ -276,6 +277,80 @@ describe('GET /sessions', () => {
     const past = await value<SessionPage>(service, '/sessions', { offset: '50' });
     assert.deepEqual(past.sessions, []);
     assert.equal(past.total, 3);
+  });
+
+  // SYN-H1: el total de «Today» era la suma de las filas de la página.
+  it('el total de un grupo es el del grupo entero, en cualquier página y en la zona de quien mira', async () => {
+    const { service, time } = makeService();
+    const at = (hours: number): Date => new Date(T0 + hours * HOUR);
+    write(service, (ctx) => {
+      const game = seedGame(ctx, { title: 'Celeste' });
+      const playthroughId = seedPlaythrough(ctx, { gameId: game });
+      // Jueves 1 de enero (UTC): cinco sesiones de una hora de 07:00 a 16:00.
+      for (const hour of [7, 9, 11, 13, 15]) {
+        seedSession(ctx, { playthroughId, startedAt: at(hour) });
+      }
+      // La noche anterior: 20:00–20:30 del 31 y 03:00–04:00 del 1, que antes de
+      // las 06:00 aún es del día 31 (día de juego).
+      seedSession(ctx, { playthroughId, startedAt: at(-4), endedAt: at(-3.5) });
+      seedSession(ctx, { playthroughId, startedAt: at(3) });
+    });
+    time.now = T0 + 20 * HOUR;
+
+    const totalsOn = async (offset: number, tz: string): Promise<Record<string, number>> => {
+      const page = await value<SessionPage>(service, '/sessions', {
+        limit: '2',
+        offset: String(offset),
+        tz,
+      });
+      return Object.fromEntries(page.groupTotals.map((group) => [group.label, group.totalSec]));
+    };
+    assert.deepEqual(await totalsOn(0, 'UTC'), { Today: 5 * 3600 });
+    assert.deepEqual(await totalsOn(2, 'UTC'), { Today: 5 * 3600 });
+    assert.deepEqual(await totalsOn(4, 'UTC'), { Today: 5 * 3600, Yesterday: 1.5 * 3600 });
+    assert.deepEqual(await totalsOn(6, 'UTC'), { Yesterday: 1.5 * 3600 });
+
+    // En Nueva York (UTC−5) son las 15:00 y el día de juego empezó a las 11:00 UTC.
+    assert.deepEqual(await totalsOn(0, 'America/New_York'), { Today: 3 * 3600 });
+    assert.deepEqual(await totalsOn(2, 'America/New_York'), {
+      Today: 3 * 3600,
+      Yesterday: 3.5 * 3600,
+    });
+    assert.deepEqual(await get(service, '/sessions', { tz: 'Mars/Olympus' }), {
+      ok: false,
+      code: 'invalid_request',
+    });
+  });
+
+  // SYN-H3: cada sesión dice dónde se jugó, como el escritorio.
+  it('cada sesión trae el nombre de su dispositivo, y si hay más de uno', async () => {
+    const { service } = makeService();
+    write(service, (ctx) => {
+      const game = seedGame(ctx, { title: 'Celeste' });
+      const playthroughId = seedPlaythrough(ctx, { gameId: game });
+      seedSession(ctx, { playthroughId, startedAt: new Date(T0 - 2 * HOUR) });
+    });
+    const alone = await value<SessionPage>(service, '/sessions');
+    assert.equal(alone.severalDevices, false);
+    assert.equal(alone.sessions[0].deviceName, 'Phone');
+
+    write(service, (ctx) => {
+      const game = seedGame(ctx, { title: 'Hades' });
+      const other = asOtherDevice(ctx, { name: 'PC-B' });
+      other.seedSession({
+        playthroughId: seedPlaythrough(ctx, { gameId: game }),
+        startedAt: new Date(T0 - HOUR),
+      });
+    });
+    const both = await value<SessionPage>(service, '/sessions');
+    assert.equal(both.severalDevices, true);
+    assert.deepEqual(
+      both.sessions.map((session) => [session.gameTitle, session.deviceName]),
+      [
+        ['Hades', 'PC-B'],
+        ['Celeste', 'Phone'],
+      ],
+    );
   });
 
   it('parámetros inválidos son invalid_request', async () => {

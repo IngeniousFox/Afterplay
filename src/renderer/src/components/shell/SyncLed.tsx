@@ -1,7 +1,7 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { SyncStatus } from '../../../../shared/sync/status';
+import { describeSyncView, type SyncTone } from '../../../../shared/sync/status';
 import { useSyncNow, useSyncStatus } from '../../hooks/sync';
 import { useNow } from '../../hooks/useNow';
 import { describeAgo } from '../../lib/syncText';
@@ -16,61 +16,10 @@ import { buttonSize, focusRing, primaryButtonClass, textLinkClass } from './cont
 // Con el sync sin emparejar (o en un test E2E, donde no existe) no se pinta:
 // con un único PC la interfaz se ve como siempre (§15.7, principio común).
 
-type Tone = 'ok' | 'busy' | 'offline' | 'error' | 'off';
-
-type View = {
-  tone: Tone;
-  label: string;
-  heading: string;
-  sentence: string;
-};
-
-const viewOf = (status: SyncStatus): View => {
-  if (status.disabledReason !== null) {
-    return {
-      tone: 'off',
-      label: 'Sync off',
-      heading: 'Sync paused',
-      sentence: status.disabledReason,
-    };
-  }
-  if (status.problem) {
-    // "network" es estar sin conexión: nada va mal en la app, así que no se
-    // pinta en rojo. El resto de fallos que se reintentan solos también se
-    // quedan en gris; solo lo que pide una acción tuya va en rojo.
-    if (status.problem.code === 'network') {
-      return {
-        tone: 'offline',
-        label: 'Offline',
-        heading: 'Offline',
-        sentence: status.problem.message,
-      };
-    }
-    const needsYou = !status.problem.retrying || status.problem.code === 'clock_ahead';
-    return {
-      tone: needsYou ? 'error' : 'offline',
-      label: needsYou ? 'Sync error' : 'Retrying',
-      heading: needsYou ? 'Sync stopped' : 'Sync will retry',
-      sentence: status.problem.message,
-    };
-  }
-  if (status.running) {
-    return {
-      tone: 'busy',
-      label: 'Syncing',
-      heading: 'Syncing',
-      sentence: 'Sending and receiving changes now.',
-    };
-  }
-  return {
-    tone: 'ok',
-    label: 'Synced',
-    heading: 'Up to date',
-    sentence: 'Everything on this PC has been sent.',
-  };
-};
-
-const DOT_CLASS: Record<Tone, string> = {
+// Qué se enseña sale de `describeSyncView` (shared/sync/status.ts), la misma
+// derivación que Ajustes y la tele: cambios sin subir, ciclo visible y último
+// resultado (SYN-H2).
+const DOT_CLASS: Record<SyncTone, string> = {
   ok: 'bg-tube shadow-[0_0_8px_var(--color-tube)]',
   busy: 'bg-tube animate-pulse-soft motion-reduce:animate-none',
   offline: 'border-2 border-dust',
@@ -89,7 +38,7 @@ export const SyncLed = ({
   const now = useNow(visible, 30_000);
   if (!visible) return null;
 
-  const view = viewOf(status);
+  const view = describeSyncView(status, now);
   const lastSync = Math.max(status.lastPushAt ?? 0, status.lastPullAt ?? 0) || null;
 
   return (
@@ -182,7 +131,7 @@ export const SyncLed = ({
 
 // El LED de la barra. Al día: un halo cian que respira despacio (vivo, pero
 // sin reclamar atención); el resto de tonos, como en el popover.
-const SyncDot = ({ tone }: { tone: Tone }): React.JSX.Element => (
+const SyncDot = ({ tone }: { tone: SyncTone }): React.JSX.Element => (
   <span aria-hidden className="relative inline-flex size-2 flex-none">
     {tone === 'ok' && (
       <span className="absolute inset-0 animate-[led-ring_3.2s_var(--ease-out)_infinite] rounded-full bg-tube/70 motion-reduce:hidden" />

@@ -264,6 +264,41 @@ describe('emparejado (/sync/v1/enroll)', () => {
     // 16 min después el código (TTL 10 min) ya caducó: 400, pero ya no 429.
     assert.equal((await world.call(SYNC_ROUTES.enroll, { body: enrollBody(good) })).status, 400);
   });
+
+  // SYN-H7: el bloqueo salía en español («demasiados intentos fallidos…»).
+  it('el bloqueo se dice en inglés, con cuándo reintentar en el cuerpo y en Retry-After', async () => {
+    const world = makeWorld();
+    const { tenantId } = await pairDevice(world);
+    for (let i = 0; i < 5; i++) {
+      await world.call(SYNC_ROUTES.enroll, { body: enrollBody(`${tenantId}-AAAAA-0000${i}`) });
+    }
+    world.time.now += 60_000;
+    const locked = await world.call(SYNC_ROUTES.enroll, {
+      body: enrollBody(`${tenantId}-AAAAA-11111`),
+    });
+    assert.equal(locked.status, 429);
+    const body = (await json(locked)) as { error: string; message: string; retryAfterSec: number };
+    assert.equal(body.error, 'rate_limited');
+    assert.equal(body.retryAfterSec, 14 * 60);
+    assert.equal(Number(locked.headers.get('retry-after')), 14 * 60);
+    assert.equal(
+      body.message,
+      'Too many wrong pairing codes. Pairing is paused for safety: try again in 14 minutes.',
+    );
+  });
+
+  it('un código equivocado de un inquilino que existe se ve igual que uno de un inquilino inventado', async () => {
+    const world = makeWorld();
+    const { tenantId } = await pairDevice(world);
+    const real = await world.call(SYNC_ROUTES.enroll, {
+      body: enrollBody(`${tenantId}-AAAAA-22222`),
+    });
+    const invented = await world.call(SYNC_ROUTES.enroll, {
+      body: enrollBody('zzzzzz-AAAAA-22222'),
+    });
+    assert.equal(real.status, 400);
+    assert.equal(await real.text(), await invented.text());
+  });
 });
 
 describe('rutas de la PWA (/api/v2)', () => {
