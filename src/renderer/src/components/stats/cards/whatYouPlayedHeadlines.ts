@@ -2,6 +2,7 @@ import {
   fillTemplate,
   yearPhrases,
   type DhSentence,
+  type DhYearInput,
   type H4Result,
   type Headline,
 } from '../../../../../shared/domain/insights/dh';
@@ -83,6 +84,8 @@ export const yearPhrasesOf = (
   games: readonly { manualIterations: readonly { iterationId: string; year: number | null }[] }[],
   sessions: readonly SessionLike[],
   year: number,
+  /** Overview's figures per year (`officialYears`): the phrases then say its numbers (P2-H7). */
+  official?: DhYearInput['official'],
 ): H4Result =>
   yearPhrases(
     {
@@ -94,6 +97,7 @@ export const yearPhrasesOf = (
       }),
       sessions: toDhSessions(sessions, insights.devices),
       purchases: toDhPurchases(insights),
+      ...(official ? { official } : {}),
     },
     year,
   );

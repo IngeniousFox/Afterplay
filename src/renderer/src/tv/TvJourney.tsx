@@ -20,7 +20,7 @@ import type { GameListItem } from '../../../shared/types';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
 import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../hooks/stats';
-import { gamesPlayedIn } from '../lib/statsTotals';
+import { playedIn } from '../lib/statsTotals';
 
 // Estable entre pintadas: un `[]` por defecto en cada una rehacía las páginas.
 const NO_GAMES: GameListItem[] = [];
@@ -67,6 +67,10 @@ type TvJourneyPage =
       years: number;
       games: number;
       hours: number;
+      /** Part of `hours` logged by hand (with a date). */
+      handLoggedHours: number;
+      /** Hand-logged hours with no date: in no year, so left out of `hours`. */
+      undatedHours: number;
       firstYear: number;
     }
   | {
@@ -395,38 +399,45 @@ export const TvJourney = (): React.JSX.Element => {
     const list: TvJourneyPage[] = [];
     // La cubierta abre el libro: totales de TODO lo agrupado (los mismos
     // filtros de arriba), con el año más antiguo como "desde".
+    // P2-H15: las cifras de la cubierta y de cada año salen de LA regla de
+    // Overview y del Journey de escritorio (`playedIn`), no de sumar carátulas.
+    // Una carátula es un playthrough colocado en el mes en que ACABÓ, con TODAS
+    // sus horas: uno de 2021 a 2022 ponía 473 h en 2022 y se las quitaba a 2021,
+    // y «Most played» enseñaba las horas de toda la vida del juego. La cubierta
+    // es una línea temporal, como la cabecera del Journey (`dated`).
+    const stats = sessionStats ?? EMPTY_SESSION_STATS;
+    const titleOf = new Map(games.map((game) => [String(game.id), game.title]));
     if (grouped.size > 0) {
-      const everything = [...grouped.values()].flatMap((months) => [...months.values()].flat());
+      const allTime = playedIn(games, stats, 'all', { dated: true });
       list.push({
         kind: 'intro',
         years: grouped.size,
-        // «Games played» con la regla de Overview y del Journey (V13-6).
-        games: gamesPlayedIn(games, sessionStats ?? EMPTY_SESSION_STATS, 'all').size,
-        hours: everything.reduce((sum, entry) => sum + entry.hours, 0),
+        games: allTime.games,
+        hours: allTime.hours,
+        handLoggedHours: allTime.handLoggedHours,
+        undatedHours: allTime.undatedHours,
         firstYear: Math.min(...grouped.keys()),
       });
     }
     for (const [year, months] of [...grouped.entries()].sort(([a], [b]) => b - a)) {
-      const yearEntries = [...months.values()].flat();
       // El juego del año y las veces que te sentaste — las dos cifras que
       // rematan la portada de capítulo sin convertirla en un panel de datos.
-      const topEntry = yearEntries.reduce<JourneyEntrySummary | null>(
-        (best, entry) => (best === null || entry.hours > best.hours ? entry : best),
-        null,
-      );
+      const played = playedIn(games, stats, year);
+      const top = played.mostPlayed;
       list.push({
         kind: 'year',
         year,
-        games: gamesPlayedIn(games, sessionStats ?? EMPTY_SESSION_STATS, year).size,
-        hours: yearEntries.reduce((sum, entry) => sum + entry.hours, 0),
+        games: played.games,
+        hours: played.hours,
         // hasMeasuredDuration y no "endedAt !== null": el predicado de la casa
         // descarta además las sesiones manuales heredadas, que es lo que hacen
         // TODAS las gráficas de sesiones del escritorio. Contándolas, la
         // portada del año anunciaba veces-que-te-sentaste que en Stats no
         // existían.
         sessionCount: sessionStats?.lengthByYear.find((entry) => entry.year === year)?.total ?? 0,
-        topGame:
-          topEntry && topEntry.hours > 0 ? { title: topEntry.title, hours: topEntry.hours } : null,
+        topGame: top
+          ? { title: titleOf.get(String(top.gameId)) ?? 'Untitled game', hours: top.hours }
+          : null,
         recap: recapByScope.get(`year:${year}`) ?? null,
       });
       for (const [month, monthEntries] of [...months.entries()].sort(([a], [b]) => b - a)) {
@@ -637,6 +648,20 @@ export const TvJourney = (): React.JSX.Element => {
               <PageFigure value={page.games} label={page.games === 1 ? 'game' : 'games'} divided />
               <PageFigure value={page.years} label={page.years === 1 ? 'year' : 'years'} divided />
             </div>
+            {(page.handLoggedHours >= 1 || page.undatedHours >= 1) && (
+              // Lo que cuentan las horas, dicho (P2-H6): las mismas que la
+              // cabecera del Journey de escritorio.
+              <p
+                className={cn('max-w-[38em] text-[1em] text-dust', tvRevealClass)}
+                style={tvRevealStyle(3)}
+                data-tv-journey-hours-note
+              >
+                {page.handLoggedHours >= 1 &&
+                  `Includes ${formatHours(page.handLoggedHours)} logged by hand. `}
+                {page.undatedHours >= 1 &&
+                  `${formatHours(page.undatedHours)} logged by hand with no date are left out.`}
+              </p>
+            )}
             {/* EL SECRETO, DICHO UNA VEZ: las motas que flotan detrás de
                 todo el modo TV son el censo de tu biblioteca — una por juego,
                 del color de su estado. */}

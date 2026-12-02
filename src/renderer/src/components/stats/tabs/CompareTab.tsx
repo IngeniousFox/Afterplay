@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { compareYears, yearPhrases } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import { tagFingerprint } from '../../../../../shared/domain/insights/tagFingerprint';
+import { EMPTY_SESSION_STATS } from '../../../../../shared/domain/sessionStats';
 import { useGames } from '../../../hooks/games';
 import { useDayNow } from '../../../hooks/useDayNow';
+import { useSpendEvents } from '../../../hooks/spend';
+import { useStateEvents } from '../../../hooks/stateEvents';
 import { useAllSessions } from '../cards/useAllSessions';
-import { useStatsInsights } from '../../../hooks/stats';
+import { useSessionStats, useStatsInsights } from '../../../hooks/stats';
 import { YearPicker } from '../YearPicker';
 import {
   H1Differences,
@@ -20,6 +23,7 @@ import {
   hoursByGameInYear,
   measuredDaysOfYear,
   measuredGamesOfYear,
+  officialYears,
   topGamesOfYear,
   toYearInput,
   controllerDumbbellRow,
@@ -55,6 +59,9 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
   const { insights } = useStatsInsights();
   const { data: games = [] } = useGames();
   const { data: sessions = EMPTY_SESSIONS } = useAllSessions(pair !== null);
+  const { data: sessionStats = EMPTY_SESSION_STATS } = useSessionStats();
+  const { data: spendEvents = [] } = useSpendEvents();
+  const { data: stateEvents = [] } = useStateEvents();
 
   // El par elegido solo vale si sus años siguen en la lista.
   const valid =
@@ -65,7 +72,11 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
   const yearB = valid?.b ?? pair?.[1] ?? 0;
 
   const base = useMemo(() => {
-    const input = toYearInput(insights, games, sessions);
+    // P2-H7: hours, games, finished and cost per hour are Overview's.
+    const input = {
+      ...toYearInput(insights, games, sessions),
+      official: officialYears(games, sessionStats, spendEvents, stateEvents),
+    };
     const titles = new Map(insights.games.map((game) => [game.gameId, game.title]));
     const covers = new Map(insights.games.map((game) => [game.gameId, game.coverUrl]));
     const firstMeasured = input.sessions
@@ -85,7 +96,7 @@ export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.E
       playthroughs: toInsightPlaythroughs(insights),
       library: toInsightLibrary(insights),
     };
-  }, [insights, games, sessions]);
+  }, [insights, games, sessions, sessionStats, spendEvents, stateEvents]);
 
   const view = useMemo(() => {
     if (!pair) return null;

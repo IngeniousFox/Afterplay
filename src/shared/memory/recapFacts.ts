@@ -17,7 +17,8 @@
 
 import type { Chapter, ChapterStateEvent, ChapterUnlock, ManualBlock } from './chapters';
 import { isMeaningfulStateEvent, scopeRange } from './chapters';
-import { formatHours } from '../format';
+import { formatHours, type MoneyTotals } from '../format';
+import { moneyTotalsOf } from '../domain/spend';
 import { placesInMonth, type EventDatePrecision } from '../dateTypes';
 import type { MemorySession } from './moments';
 import { playDayOf, playMonthKeyOf } from '../playDay';
@@ -41,6 +42,11 @@ export type RecapGameInfo = {
   origin: string | null;
 };
 
+/**
+ * A spend row: what was paid for a game (P2-H14). «Spent» counts every row;
+ * the «Bought …» lines, the purchase counts and what opens a quiet month only
+ * the purchases (`isPurchase`).
+ */
 export type RecapPurchase = {
   gameId: string;
   amount: number;
@@ -48,7 +54,12 @@ export type RecapPurchase = {
   occurredAt: Date;
   /** Absent = day-precise, as before. A «year» purchase goes in no month. */
   datePrecision?: EventDatePrecision;
+  /** Absent = 'purchase' (rows read before in-game spending was included). */
+  type?: 'purchase' | 'ingame_spend';
 };
+
+export const isPurchase = (row: Pick<RecapPurchase, 'type'>): boolean =>
+  row.type !== 'ingame_spend';
 
 // Toda la historia: los momentos, los rankings del año y las comparaciones
 // solo se pueden calcular mirando más allá del periodo.
@@ -151,6 +162,10 @@ export const moneyText = (amount: number, currency: string): string => {
   }
 };
 
+/** «€118.98 + $12.99»: one amount per currency, never one sum (P2-H5). */
+export const moneyTotalsText = (totals: MoneyTotals): string =>
+  totals.map((total) => moneyText(total.amount, total.currency)).join(' + ');
+
 const ordinal = (value: number): string => {
   const mod100 = value % 100;
   if (mod100 >= 11 && mod100 <= 13) return `${value}th`;
@@ -183,8 +198,8 @@ export type MonthMetrics = {
   sessions: number;
   finishes: number;
   achievements: number;
+  /** Purchases only (not in-game spending). Money is never summed here: see `spentOf`. */
   purchases: number;
-  spent: number;
   // Cualquier cambio de estado real (empezar, soltar…) además de finales.
   decisions: number;
 };
@@ -200,7 +215,6 @@ const emptyMetrics = (): MonthMetrics => ({
   finishes: 0,
   achievements: 0,
   purchases: 0,
-  spent: 0,
   decisions: 0,
 });
 
@@ -236,12 +250,18 @@ export const computeMonthMetrics = (world: RecapWorld): Map<number, MonthMetrics
   for (const unlock of world.unlocks) at(monthIndex(unlock.unlockedAt)).achievements += 1;
   for (const purchase of world.purchases) {
     if (!placesInMonth(purchase.datePrecision)) continue;
+    // A month with only in-game spending still exists (its money is shown).
     const entry = at(monthIndex(purchase.occurredAt));
-    entry.purchases += 1;
-    entry.spent += purchase.amount;
+    if (isPurchase(purchase)) entry.purchases += 1;
   }
   return metrics;
 };
+
+/**
+ * «Spent» in a month (P2-H14): every spend row placed in it — purchase, DLC and
+ * in-game — per currency. The Journey's month page and the recap's total.
+ */
+export const spentOf = (rows: readonly RecapPurchase[]): MoneyTotals => moneyTotalsOf(rows);
 
 const hasActivity = (metrics: MonthMetrics | undefined): boolean =>
   metrics !== undefined &&
@@ -287,24 +307,6 @@ const purchasesIn = (world: RecapWorld, start: Date, end: Date): RecapPurchase[]
 // The purchases of a MONTH: one dated only by its year is in no month.
 const monthPurchasesIn = (world: RecapWorld, start: Date, end: Date): RecapPurchase[] =>
   purchasesIn(world, start, end).filter((purchase) => placesInMonth(purchase.datePrecision));
-
-// La moneda dominante (por número de compras) — el gasto se suma en ella y se
-// ignora lo que venga en otra, que en la práctica no ocurre (D-23).
-const mainCurrency = (purchases: RecapPurchase[]): string | null => {
-  const counts = new Map<string, number>();
-  for (const purchase of purchases) {
-    counts.set(purchase.currency, (counts.get(purchase.currency) ?? 0) + 1);
-  }
-  let best: string | null = null;
-  let bestCount = 0;
-  for (const [currency, count] of counts) {
-    if (count > bestCount) {
-      best = currency;
-      bestCount = count;
-    }
-  }
-  return best;
-};
 
 // Logros agrupados por juego, los juegos con más primero.
 type AchievementGroup = {
@@ -414,13 +416,20 @@ const achievementFacts = (
   return facts;
 };
 
+// The money of a period (P2-H14): one «Bought …» line per PURCHASE and one
+// total of EVERYTHING paid — purchases, DLC and in-game spending — per currency
+// (P2-H5; the old total kept the main currency and dropped the rest). The
+// automatic September recap said «€118.98» (its two purchases) for a month
+// that spent €136.97.
 const purchaseFacts = (
   world: RecapWorld,
-  purchases: RecapPurchase[],
+  spendRows: RecapPurchase[],
   periodWord: string,
 ): RecapFact[] => {
-  if (purchases.length === 0) return [];
-  const currency = mainCurrency(purchases);
+  if (spendRows.length === 0) return [];
+  const purchases = spendRows.filter(isPurchase);
+  const inGame = spendRows.length - purchases.length;
+  const spent = spentOf(spendRows);
   const facts: RecapFact[] = [];
   purchases.slice(0, 8).forEach((purchase, index) => {
     facts.push({
@@ -436,15 +445,19 @@ const purchaseFacts = (
       text: `...and ${plural(purchases.length - 8, 'more purchase')}.`,
     });
   }
-  if (currency) {
-    const total = purchases
-      .filter((purchase) => purchase.currency === currency)
-      .reduce((sum, purchase) => sum + purchase.amount, 0);
-    const games = new Set(purchases.map((purchase) => purchase.gameId)).size;
+  if (spent.length > 0) {
+    const games = new Set(spendRows.map((row) => row.gameId)).size;
+    const parts = [
+      ...(purchases.length > 0 ? [plural(purchases.length, 'purchase')] : []),
+      ...(inGame > 0 ? [plural(inGame, 'in-game purchase')] : []),
+    ];
+    const total = moneyTotalsText(spent);
     facts.push({
       id: 'buy.total',
-      text: `Spent this ${periodWord}: ${moneyText(total, currency)} on ${plural(games, 'game')} (${plural(purchases.length, 'purchase')}).`,
-      figure: { value: moneyText(total, currency), label: 'spent' },
+      text: `Spent this ${periodWord}: ${total} on ${plural(games, 'game')} (${parts.join(' and ')})${
+        spent.length > 1 ? '; each currency is its own total, never added together' : ''
+      }.`,
+      figure: { value: total, label: 'spent' },
     });
   }
   return facts;
@@ -525,7 +538,7 @@ const pickFeatured = (
   for (const game of chapter.games) if (game.hours > 0) add(game.gameId);
   for (const completion of chapter.completions) add(completion.gameId);
   for (const group of groupAchievements(unlocks)) add(group.gameId);
-  for (const purchase of purchases) add(purchase.gameId);
+  for (const purchase of purchases) if (isPurchase(purchase)) add(purchase.gameId);
   for (const change of chapter.stateChanges) add(change.gameId);
   return picked;
 };
@@ -756,7 +769,9 @@ export const buildMonthFacts = (
       const saga = sagaFact(key, info, world);
       if (saga) facts.push(saga);
     }
-    const purchase = purchases.find((candidate) => candidate.gameId === gameId);
+    const purchase = purchases.find(
+      (candidate) => isPurchase(candidate) && candidate.gameId === gameId,
+    );
     if (purchase) {
       const origin =
         info?.origin && info.origin !== 'Purchased' && info.origin !== 'Pirate'
@@ -991,7 +1006,9 @@ export const computeYearAwards = (year: number, world: RecapWorld): RecapAwardCa
 
   // Mejor compra: menor coste por hora entre lo comprado este año, con al
   // menos 2 horas registradas en total.
-  const yearPurchases = purchasesIn(world, start, end).filter((purchase) => purchase.amount > 0);
+  const yearPurchases = purchasesIn(world, start, end).filter(
+    (purchase) => isPurchase(purchase) && purchase.amount > 0,
+  );
   let bestBuy: { purchase: RecapPurchase; perHour: number } | null = null;
   for (const purchase of yearPurchases) {
     const hours = gameHoursUntil(world, purchase.gameId, new Date(8.64e15));
@@ -1178,7 +1195,6 @@ export const buildYearFacts = (
     finishes: sum(year, 'finishes'),
     achievements: sum(year, 'achievements'),
     purchases: sum(year, 'purchases'),
-    spent: sum(year, 'spent'),
     decisions: sum(year, 'decisions'),
   };
   const previous: MonthMetrics = {
@@ -1187,7 +1203,6 @@ export const buildYearFacts = (
     finishes: sum(prevYear, 'finishes'),
     achievements: sum(prevYear, 'achievements'),
     purchases: sum(prevYear, 'purchases'),
-    spent: sum(prevYear, 'spent'),
     decisions: sum(prevYear, 'decisions'),
   };
   if (hasActivity(previous)) {
@@ -1270,7 +1285,8 @@ export const listQuietMonths = (
   const keys = new Set<number>();
   for (const unlock of world.unlocks) keys.add(monthIndex(unlock.unlockedAt));
   for (const purchase of world.purchases) {
-    if (placesInMonth(purchase.datePrecision)) keys.add(monthIndex(purchase.occurredAt));
+    if (isPurchase(purchase) && placesInMonth(purchase.datePrecision))
+      keys.add(monthIndex(purchase.occurredAt));
   }
   // Cerrado con la misma vara que los capítulos: el mes de juego de ahora.
   const currentKey = playMonthKeyOf(now);
@@ -1309,7 +1325,10 @@ export const buildQuietFacts = (year: number, month: number, world: RecapWorld):
 // un servidor ajeno como los porcentajes de rareza).
 export const quietSignature = (year: number, month: number, world: RecapWorld): string => {
   const { start, end } = scopeRange({ type: 'month', year, month });
+  // Purchases only, as before in-game spending reached the recaps: a quiet
+  // recap is not redone for it (the stale ones are named in P2-H14).
   const purchases = monthPurchasesIn(world, start, end)
+    .filter(isPurchase)
     .map((purchase) => [
       purchase.gameId,
       localDayKey(purchase.occurredAt),

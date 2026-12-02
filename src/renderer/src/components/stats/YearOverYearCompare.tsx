@@ -1,20 +1,25 @@
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import { formatHours, formatMoney } from '../../lib/format';
+import { formatMoneyIn, type MoneyTotals } from '../../../../shared/format';
+import { formatHours } from '../../lib/format';
 
 export type YearMetrics = {
   totalGames: number;
   totalHours: number;
-  totalSpent: number;
-  costPerHour: number | null;
+  spent: MoneyTotals;
+  costPerHourBy: MoneyTotals | null;
 };
 
 export type YearComparisonBaseline = { year: number; metrics: YearMetrics };
 
+type ComparedMetric = 'totalGames' | 'totalHours' | 'totalSpent' | 'costPerHour';
+
 type YearMetricComparisonProps = {
-  metric: keyof YearMetrics;
+  metric: ComparedMetric;
   current: number | null;
   previous: number | null;
   previousYear: number;
+  /** For money: the one currency both years were paid in. */
+  currency?: string;
 };
 
 // Keep each comparison attached to the value it explains. The caller only
@@ -24,7 +29,9 @@ export const YearMetricComparison = ({
   current,
   previous,
   previousYear,
+  currency = 'EUR',
 }: YearMetricComparisonProps): React.JSX.Element => {
+  const formatMoney = (amount: number): string => formatMoneyIn(amount, currency);
   const delta = current !== null && previous !== null ? current - previous : null;
   const threshold = metric === 'totalGames' ? 1 : metric === 'totalHours' ? 0.05 : 0.005;
   const unchanged = delta !== null && Math.abs(delta) < threshold;

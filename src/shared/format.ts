@@ -51,6 +51,36 @@ export const formatHours = (hours: number): string => formatDuration(hours * 360
 export const formatMoney = (amount: number): string =>
   `€${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// MONEY IN ITS OWN CURRENCY (P2-H5). Each spend row keeps the currency it was
+// paid in and there are no exchange rates, so a total is a list of amounts,
+// one per currency, and never a sum across them: «€9,120.40 + $861.74».
+// Same shape as formatMoney (two decimals, en-US separators); the symbol comes
+// from the currency code («$», «£», «CA$»), or the code itself if Intl does not
+// know it.
+export type MoneyAmount = { currency: string; amount: number };
+/** Amounts per currency, most-used currency first; empty when nothing was spent. */
+export type MoneyTotals = readonly MoneyAmount[];
+
+export const formatMoneyIn = (amount: number, currency: string): string => {
+  if (currency === 'EUR') return formatMoney(amount);
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  }
+};
+
+/** «€9,120.40 + $861.74»; «€0.00» when there is nothing. */
+export const formatMoneyTotals = (totals: MoneyTotals): string =>
+  totals.length === 0
+    ? formatMoney(0)
+    : totals.map((total) => formatMoneyIn(total.amount, total.currency)).join(' + ');
+
 // Un CONTEO grande en un hueco pequeño: "416K reviews" en vez de "415,946
 // reviews". Nació de un recorte real — el tile de Steam de la RatingsCard
 // mide 81px y la muestra de Hollow Knight (415.946 reseñas) se cortaba a la

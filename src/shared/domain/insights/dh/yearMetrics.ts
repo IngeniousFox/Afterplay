@@ -27,6 +27,21 @@ export interface DhYearInput {
   playthroughs: readonly DhPlaythrough[];
   sessions: readonly DhSession[];
   purchases: readonly DhPurchase[];
+  /**
+   * The year's headline figures as Overview gives them (P2-H7, P2-H1): hours,
+   * games played, games finished and everything spent per currency, from
+   * `shared/domain/statsTotals`. With it, Compare and the year phrases show the
+   * same hours, games, finished and cost per hour as Overview instead of
+   * recounting them; without it (tests, the mobile web), they are recounted.
+   */
+  official?: (year: number) => DhOfficialYear;
+}
+
+export interface DhOfficialYear {
+  hours: number;
+  games: number;
+  finished: number;
+  spent: readonly { currency: string; amount: number }[];
 }
 
 export type YearMetricKey =
@@ -124,6 +139,8 @@ export interface YearMetricValue {
   category: string | null;
   available: boolean;
   n: number;
+  /** For money: the currency of `value` (absent = the options' currency). */
+  currency?: string;
 }
 
 export type YearMetrics = Record<YearMetricKey, YearMetricValue>;
@@ -215,7 +232,11 @@ export const yearMetrics = (
   for (const playthrough of input.playthroughs)
     if (playthrough.manualYear === year && playthrough.manualHours > 0)
       played.add(playthrough.gameId);
-  const hasData = active.size > 0 || played.size > 0;
+  const official = input.official?.(year);
+  const hasData =
+    active.size > 0 ||
+    played.size > 0 ||
+    (official !== undefined && (official.hours > 0 || official.games > 0));
 
   // Gasto del año.
   const spend = sum(
@@ -282,11 +303,29 @@ export const yearMetrics = (
     };
   };
 
+  // P2-H7: with Overview's figures, its hours, games, finished and cost per
+  // hour. Cost per hour exists only in ONE currency (P2-H5): a year paid in
+  // two has no single figure to compare.
+  const shownHours = official ? official.hours : totalHours;
+  const shownGames = official ? official.games : played.size;
+  const shownFinished = official ? official.finished : finished;
+  const paid = official ? (official.spent.length === 1 ? official.spent[0] : null) : null;
+  const costPerHour: YearMetricValue = official
+    ? {
+        ...value(
+          'costPerHour',
+          paid && paid.amount > 0 ? Math.max(1, purchaseCount) : 0,
+          paid && paid.amount > 0 ? safeRatio(paid.amount, shownHours) : null,
+        ),
+        ...(paid ? { currency: paid.currency } : {}),
+      }
+    : value('costPerHour', purchaseCount, safeRatio(spend, totalHours));
+
   return {
-    hours: value('hours', totalHours > 0 ? hoursByGame.size : 0, totalHours),
-    games: value('games', played.size, played.size),
+    hours: value('hours', shownHours > 0 ? Math.max(1, hoursByGame.size) : 0, shownHours),
+    games: value('games', shownGames, shownGames),
     // Terminados vale 0 si el año tiene datos: es una cifra, no un hueco.
-    finished: value('finished', hasData ? Math.max(1, finished) : 0, finished),
+    finished: value('finished', hasData ? Math.max(1, shownFinished) : 0, shownFinished),
     dropRate: value('dropRate', finished + dropped, safeRatio(dropped, finished + dropped)),
     medianSession: value(
       'medianSession',
@@ -295,7 +334,7 @@ export const yearMetrics = (
     ),
     nightShare: value('nightShare', timed.length, safeRatio(nightSeconds, timedSeconds)),
     releaseLag: value('releaseLag', lags.length, median(lags)),
-    costPerHour: value('costPerHour', purchaseCount, safeRatio(spend, totalHours)),
+    costPerHour,
     topGenre: value('topGenre', gamesWithGenre, null, topGenre),
     concentration: value('concentration', sortedHours.length, concentration),
     hltbRatio: value('hltbRatio', hltbRatios.length, median(hltbRatios)),
@@ -431,7 +470,7 @@ export const compareYears = (
         ? item.category
         : item.value === null
           ? null
-          : formatYearMetric(def.kind, item.value, currency),
+          : formatYearMetric(def.kind, item.value, item.currency ?? currency),
     available: item.available,
     n: item.n,
   });
@@ -441,7 +480,9 @@ export const compareYears = (
     const b = side(def, mb[def.key]);
     let delta: number | null = null;
     let score: number | null = null;
-    if (a.available && b.available) {
+    // Money in two different currencies is shown, never compared (P2-H5).
+    const sameCurrency = (ma[def.key].currency ?? currency) === (mb[def.key].currency ?? currency);
+    if (a.available && b.available && sameCurrency) {
       if (def.kind === 'category') score = a.category === b.category ? 0 : 0.5;
       else if (a.value !== null && b.value !== null) {
         delta = b.value - a.value;
@@ -599,16 +640,20 @@ export const yearPhrases = (
     if (def.kind === 'category') continue;
     const current = target[def.key];
     if (!current.available || current.value === null) continue;
+    const currentCurrency = current.currency ?? currency;
     const past = history
       .map((metricsOfYear) => metricsOfYear[def.key])
-      .filter((item) => item.available && item.value !== null)
+      .filter(
+        (item) =>
+          item.available && item.value !== null && (item.currency ?? currency) === currentCurrency,
+      )
       .map((item) => item.value as number);
     metrics.push({
       key: def.key,
       label: def.label,
       value: current.value,
       history: past,
-      format: (value) => formatYearMetric(def.kind, value, currency),
+      format: (value) => formatYearMetric(def.kind, value, currentCurrency),
       templates: PHRASE_TEMPLATES[def.key as Exclude<YearMetricKey, 'topGenre'>],
     });
   }

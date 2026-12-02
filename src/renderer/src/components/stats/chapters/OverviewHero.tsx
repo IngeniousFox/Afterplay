@@ -15,11 +15,13 @@ import {
   useInView,
 } from '../../fx';
 import { useImageSrc } from '../../../hooks/useImageSrc';
-import { formatHours, formatMoney } from '../../../lib/format';
+import { formatHours } from '../../../lib/format';
+import { formatMoneyIn, formatMoneyTotals, type MoneyTotals } from '../../../../../shared/format';
+import { comparableMoney, singleCurrencyOf } from '../../../../../shared/domain/spend';
 import type { GameId } from '../../../../../shared/entityIds';
 import { YearMetricComparison, type YearComparisonBaseline } from '../YearOverYearCompare';
 import type { Year } from '../YearPicker';
-import { useYearPhraseHeadlines } from '../cards/whatYouPlayedData';
+import { useYearPhraseHeadlines } from '../cards/yearPhraseData';
 import { useDayNow } from '../../../hooks/useDayNow';
 import { playYearOf } from '../../../../../shared/playDay';
 import { formatMonthYear, useTopHeadlines } from '../kit';
@@ -55,8 +57,9 @@ export type OverviewHeroProps = {
   totalHours: number;
   measuredHours: number;
   finishedCount: number;
-  totalSpent: number;
-  costPerHour: number | null;
+  /** Everything paid in the period, per currency (`spentIn`); never summed across them. */
+  spent: MoneyTotals;
+  costPerHourBy: MoneyTotals | null;
   gamesLabel: string;
   spentLabel: string;
   /** El primer día medido (ms), para decir desde cuándo cubren las gráficas. */
@@ -69,6 +72,22 @@ export type OverviewHeroProps = {
   headlineGame: HeadlineGame | null;
   onOpenGame: (gameId: GameId) => void;
   comparison?: YearComparisonBaseline;
+};
+
+// Money in one currency rolls like the other figures; in several it is the
+// amounts side by side («€1,820.47 + $64.99»), never one invented sum (P2-H5).
+const MoneyFigure = ({ totals }: { totals: MoneyTotals }): React.JSX.Element => {
+  const only = singleCurrencyOf(totals);
+  return only ? (
+    <Ticker
+      value={only.amount}
+      from="previous"
+      duration={900}
+      format={(amount) => formatMoneyIn(amount, only.currency)}
+    />
+  ) : (
+    <span data-money-totals>{formatMoneyTotals(totals)}</span>
+  );
 };
 
 // Una duración "179h 38m" en Big Shoulders con las unidades más pequeñas y
@@ -311,8 +330,8 @@ export const OverviewHero = ({
   totalHours,
   measuredHours,
   finishedCount,
-  totalSpent,
-  costPerHour,
+  spent,
+  costPerHourBy,
   gamesLabel,
   undatedHours,
   spentLabel,
@@ -339,6 +358,11 @@ export const OverviewHero = ({
     : 'Your next chapter starts here.';
   const loggedHours = Math.max(0, totalHours - measuredHours);
   const showSpend = deviceName === null;
+  // P2-H5: a year compares with the one before only in one shared currency.
+  const spentVersus = comparison ? comparableMoney(spent, comparison.metrics.spent) : null;
+  const perHourVersus = comparison
+    ? comparableMoney(costPerHourBy, comparison.metrics.costPerHourBy)
+    : null;
 
   return (
     <section
@@ -432,52 +456,47 @@ export const OverviewHero = ({
             label={finishedCount === 1 ? 'Game finished' : 'Games finished'}
             value={<Ticker value={finishedCount} from="previous" duration={900} />}
           />
-          {showSpend && totalSpent > 0 && (
+          {showSpend && spent.length > 0 && (
             <>
               <HeroFigure
                 label={spentLabel}
-                value={
-                  <Ticker value={totalSpent} from="previous" duration={900} format={formatMoney} />
-                }
+                value={<MoneyFigure totals={spent} />}
                 comparison={
-                  comparison && (
+                  spentVersus ? (
                     <YearMetricComparison
                       metric="totalSpent"
-                      current={totalSpent}
-                      previous={comparison.metrics.totalSpent}
-                      previousYear={comparison.year}
+                      current={spentVersus.current}
+                      previous={spentVersus.previous}
+                      previousYear={(comparison as YearComparisonBaseline).year}
+                      currency={spentVersus.currency}
                     />
+                  ) : (
+                    spent.length > 1 && (
+                      <p className="mt-1.5 text-micro text-dust" data-mixed-currencies>
+                        Paid in {spent.length} currencies, never converted.
+                      </p>
+                    )
                   )
                 }
               />
               <HeroFigure
                 label="Average cost per hour"
-                value={
-                  costPerHour !== null ? (
-                    <Ticker
-                      value={costPerHour}
-                      from="previous"
-                      duration={900}
-                      format={formatMoney}
-                    />
-                  ) : (
-                    '—'
-                  )
-                }
+                value={costPerHourBy !== null ? <MoneyFigure totals={costPerHourBy} /> : '—'}
                 comparison={
-                  comparison && (
+                  perHourVersus && (
                     <YearMetricComparison
                       metric="costPerHour"
-                      current={costPerHour}
-                      previous={comparison.metrics.costPerHour}
-                      previousYear={comparison.year}
+                      current={perHourVersus.current}
+                      previous={perHourVersus.previous}
+                      previousYear={(comparison as YearComparisonBaseline).year}
+                      currency={perHourVersus.currency}
                     />
                   )
                 }
               />
             </>
           )}
-          {showSpend && totalSpent <= 0 && (
+          {showSpend && spent.length === 0 && (
             <p className="afterplay-stats-no-spend self-end text-small text-dust">
               No purchases logged {year === 'all' ? 'yet' : `in ${year}`}.
             </p>

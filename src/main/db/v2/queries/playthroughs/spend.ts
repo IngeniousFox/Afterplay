@@ -117,6 +117,8 @@ export function getAllSpendEvents(ctx: QueryContext): SpendEventSummary<string>[
       gameId: spendEvents.gameId,
       amount: spendEvents.amount,
       occurredAt: spendEvents.occurredAt,
+      currency: spendEvents.currency,
+      type: spendEvents.type,
     })
     .from(spendEvents)
     .where(liveSpendEvent())

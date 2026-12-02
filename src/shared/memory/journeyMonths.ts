@@ -14,7 +14,16 @@ import {
   type StateEventDatePrecision,
 } from '../dateTypes';
 import { isMeaningfulStateEvent, listClosedPeriodsWithActivity } from './chapters';
-import { computeMonthMetrics, groupAchievements, monthIndex, type RecapWorld } from './recapFacts';
+import {
+  computeMonthMetrics,
+  groupAchievements,
+  isPurchase,
+  monthIndex,
+  spentOf,
+  type RecapPurchase,
+  type RecapWorld,
+} from './recapFacts';
+import type { MoneyTotals } from '../format';
 import { playDayOf, playMonthKeyOf } from '../playDay';
 import { measuredSessionStarts, stateEventDayOf, writtenBySession } from '../eventDay';
 
@@ -61,9 +70,10 @@ export type JourneyMonth = {
   sessions: number;
   finishes: number;
   achievements: number;
+  /** Purchases (the «Bought» chips); in-game spending is not one. */
   purchases: number;
-  spent: number;
-  currency: string | null;
+  /** Everything paid in the month — purchases, DLC, in-game — per currency (P2-H14, H5). */
+  spent: MoneyTotals;
   events: JourneyMonthEvent[];
   achievementGroups: JourneyAchievementGroup[];
   games: JourneyMonthGame[];
@@ -194,8 +204,14 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     }
     push(writtenBySession(event, starts) ? playMonthKeyOf(at) : monthIndex(at), entry);
   }
+  const spendByMonth = new Map<number, RecapPurchase[]>();
   for (const purchase of world.purchases) {
     const precision: EventDatePrecision = purchase.datePrecision ?? ('day' satisfies DatePrecision);
+    if (placesInMonth(precision)) {
+      const index = monthIndex(purchase.occurredAt);
+      spendByMonth.set(index, [...(spendByMonth.get(index) ?? []), purchase]);
+    }
+    if (!isPurchase(purchase)) continue;
     const entry: JourneyMonthEvent = {
       kind: 'bought',
       gameId: purchase.gameId,
@@ -291,9 +307,6 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
       (a, b) => b.hours - a.hours || b.weight - a.weight || (a.gameId < b.gameId ? -1 : 1),
     );
 
-    const currencies = events
-      .filter((event) => event.currency)
-      .map((event) => event.currency as string);
     months.push({
       key: keyOf(index),
       year: Math.floor(index / 12),
@@ -304,8 +317,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
       finishes: entry.finishes,
       achievements: entry.achievements,
       purchases: entry.purchases,
-      spent: entry.spent,
-      currency: currencies[0] ?? null,
+      spent: spentOf(spendByMonth.get(index) ?? []),
       events,
       achievementGroups: groups,
       games,

@@ -185,7 +185,7 @@ describe('deleteSpendEvent', () => {
 });
 
 describe('getAllSpendEvents', () => {
-  it('gastos vivos con juego vivo, con la forma {gameId, amount, occurredAt}', () => {
+  it('gastos vivos con juego vivo, con la forma {gameId, amount, occurredAt, currency, type}', () => {
     const tunic = seedGame(fx.ctx, { title: 'Tunic' });
     const borrado = seedGame(fx.ctx, { title: 'Borrado' });
     seedSpendEvent(fx.ctx, {
@@ -198,8 +198,15 @@ describe('getAllSpendEvents', () => {
     seedSpendEvent(fx.ctx, { gameId: borrado, amount: 50 });
     tombstoneOnly(fx.ctx, 'games', borrado);
 
+    // P2-H5/H14: con su moneda y su tipo, para no sumar divisas y contar todo lo pagado.
     assert.deepEqual(getAllSpendEvents(fx.ctx), [
-      { gameId: tunic, amount: 20, occurredAt: new Date('2025-12-22T12:00:00Z') },
+      {
+        gameId: tunic,
+        amount: 20,
+        occurredAt: new Date('2025-12-22T12:00:00Z'),
+        currency: 'EUR',
+        type: 'purchase',
+      },
     ]);
   });
 

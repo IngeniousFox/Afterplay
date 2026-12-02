@@ -85,9 +85,12 @@ export function getRecapContext(ctx: QueryContext): RecapContextRows {
       occurredAt: spendEvents.occurredAt,
       // A «year» purchase goes in no month (2026-12-02, recapFacts).
       datePrecision: spendEvents.datePrecision,
+      // P2-H14: in-game spending too. «Spent» is everything paid for a game;
+      // the «Bought …» lines and purchase counts keep to `isPurchase`.
+      type: spendEvents.type,
     })
     .from(spendEvents)
-    .where(and(liveSpendEvent(), eq(spendEvents.type, 'purchase')))
+    .where(liveSpendEvent())
     .orderBy(asc(spendEvents.occurredAt), asc(spendEvents.id))
     .all();
 

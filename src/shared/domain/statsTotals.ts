@@ -1,5 +1,7 @@
-import { hoursByGameFromTrackedSeconds } from './hours';
+import { countedManualHours, hoursByGameFromTrackedSeconds } from './hours';
 import { trackedSecondsByGameInYear, type SessionStats } from './sessionStats';
+import { costPerHourByCurrency, moneyTotalsOf } from './spend';
+import type { MoneyTotals } from '../format';
 import type { GameListItem, SpendEventSummary, StateEventSummary } from '../types';
 import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 
@@ -39,7 +41,17 @@ export type YearTotals<Id extends EntityIdLike = EntityId> = {
   hoursByGame: Map<GameId<Id>, number>;
   totalGames: number;
   totalHours: number;
+  /** Everything paid in the period, per currency (`spentIn`). */
+  spent: MoneyTotals;
+  /** Cost per hour per currency over the period's hours, or null. */
+  costPerHourBy: MoneyTotals | null;
+  /**
+   * @deprecated Adds amounts across currencies (P2-H5). Kept only for the
+   * playtest generator's cross-check, which sums the SQL rows the same way. No
+   * screen may show it: use `spent`.
+   */
   totalSpent: number;
+  /** @deprecated Same sum across currencies, per hour. Use `costPerHourBy`. */
   costPerHour: number | null;
 };
 
@@ -57,13 +69,30 @@ export type YearTotals<Id extends EntityIdLike = EntityId> = {
 //
 // `sessions.gameYearSeconds` trae una fila por juego y año con CUALQUIER sesión
 // (también de 0 s): es la presencia, no solo el tiempo.
+//
+// `dated` (P2-H6) is for the TIMELINES — the Journey and Sessions — that can
+// only place time that has a date: hand-logged hours with no date at all are
+// in no month and on no floor, so they leave both the hours AND the games of an
+// all-time figure. Overview's All time counts them. A single year never counts
+// them (they belong to no year).
+export type PlayedOptions = { dated?: boolean };
+
+type PlayedGame<Id extends EntityIdLike> = {
+  id: GameId<Id>;
+  manualIterations: readonly { hours: number; year: number | null }[];
+};
+
+const countsManual = (
+  manual: { hours: number; year: number | null },
+  year: StatsYear,
+  options: PlayedOptions,
+): boolean => (year === 'all' ? !options.dated || manual.year !== null : manual.year === year);
+
 export const gamesPlayedIn = <Id extends EntityIdLike = EntityId>(
-  games: readonly {
-    id: GameId<Id>;
-    manualIterations: readonly { hours: number; year: number | null }[];
-  }[],
+  games: readonly PlayedGame<Id>[],
   sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
   year: StatsYear,
+  options: PlayedOptions = {},
 ): Set<GameId<Id>> => {
   const withSessions = new Set<GameId<Id>>();
   for (const entry of sessions.gameYearSeconds) {
@@ -74,7 +103,7 @@ export const gamesPlayedIn = <Id extends EntityIdLike = EntityId>(
     if (
       withSessions.has(game.id) ||
       game.manualIterations.some(
-        (manual) => manual.hours > 0 && (year === 'all' || manual.year === year),
+        (manual) => countedManualHours(manual.hours) > 0 && countsManual(manual, year, options),
       )
     ) {
       played.add(game.id);
@@ -83,41 +112,116 @@ export const gamesPlayedIn = <Id extends EntityIdLike = EntityId>(
   return played;
 };
 
-export const yearTotals = <Id extends EntityIdLike = EntityId>(
+// LO JUGADO EN UN PERIODO, UNA SOLA VEZ (P2-H15, P2-H6): horas, cuánto de eso
+// se escribió a mano, juegos jugados y el más jugado. Overview, el Journey de
+// escritorio (cabecera y años), el Journey de TV (cubierta y años), Talk
+// (`my_numbers`) y la guarda de las cifras llaman aquí. El TV sumaba las horas
+// de cada playthrough en el año en que ACABÓ (un playthrough de 2021 a 2022
+// ponía sus 473 h en 2022 y se las quitaba a 2021) y su «Most played» eran las
+// horas de toda la vida del juego.
+export type PlayedFigures<Id extends EntityIdLike = EntityId> = {
+  /** Hours of every game in the period (0 included), in `games` order. */
+  hoursByGame: Map<GameId<Id>, number>;
+  hours: number;
+  /** The part of `hours` logged by hand (playthrough hours, not sessions). */
+  handLoggedHours: number;
+  /** Hand-logged hours with no date. In `hours` only for all time without `dated`. */
+  undatedHours: number;
+  /** Games played (gamesPlayedIn), with the same options. */
+  games: number;
+  /** The game with the most hours in the period; ties go to the first in `games`. */
+  mostPlayed: { gameId: GameId<Id>; hours: number } | null;
+};
+
+export const playedIn = <Id extends EntityIdLike = EntityId>(
   games: readonly TotalsGame<Id>[],
   sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
-  spendEvents: readonly Pick<SpendEventSummary<Id>, 'occurredAt' | 'amount'>[],
-  year: StatsYear,
-): YearTotals<Id> => {
+  period: StatsYear,
+  options: PlayedOptions = {},
+): PlayedFigures<Id> => {
+  const undatedOf = (game: TotalsGame<Id>): number =>
+    game.manualIterations.reduce(
+      (sum, manual) => sum + (manual.year === null ? countedManualHours(manual.hours) : 0),
+      0,
+    );
   // Las horas de un año salen de la regla compartida (hoursByGameInYear, que
   // hoursByGameFromTrackedSeconds comparte con ella), la misma que usa la
   // portada del móvil en el Worker. Los segundos medidos de cada juego en el
   // año los calcula el main (F-41). Sin zona horaria a propósito: el
-  // escritorio ya corre en el reloj del que mira.
+  // escritorio ya corre en el reloj del que mira. «All time» es game.totalHours,
+  // la misma fuente que Library y la ficha.
   const hoursByGame =
-    year === 'all'
-      ? new Map(games.map((game) => [game.id, game.totalHours]))
+    period === 'all'
+      ? new Map(
+          games.map((game) => [game.id, game.totalHours - (options.dated ? undatedOf(game) : 0)]),
+        )
       : hoursByGameFromTrackedSeconds(
           games.map((game) => game.id),
-          trackedSecondsByGameInYear(sessions, year),
+          trackedSecondsByGameInYear(sessions, period),
           new Map(games.map((game) => [game.id, game.manualIterations])),
-          year,
+          period,
         );
+  let hours = 0;
+  let mostPlayed: PlayedFigures<Id>['mostPlayed'] = null;
+  for (const [gameId, gameHours] of hoursByGame) {
+    hours += gameHours;
+    if (gameHours > 0 && (!mostPlayed || gameHours > mostPlayed.hours))
+      mostPlayed = { gameId, hours: gameHours };
+  }
+  let handLoggedHours = 0;
+  let undatedHours = 0;
+  for (const game of games) {
+    for (const manual of game.manualIterations) {
+      const counted = countedManualHours(manual.hours);
+      if (manual.year === null) undatedHours += counted;
+      if (countsManual(manual, period, options)) handLoggedHours += counted;
+    }
+  }
+  return {
+    hoursByGame,
+    hours,
+    handLoggedHours,
+    undatedHours,
+    games: gamesPlayedIn(games, sessions, period, options).size,
+    mostPlayed,
+  };
+};
+
+/** Spend events of a period (calendar year: the date was typed), every type. */
+const spendOfPeriod = <Row extends { occurredAt: Date }>(
+  events: readonly Row[],
+  period: StatsYear,
+): Row[] => events.filter((event) => period === 'all' || event.occurredAt.getFullYear() === period);
+
+/** «Spent» in a period: everything paid, per currency (`shared/domain/spend`). */
+export const spentIn = (
+  events: readonly Pick<SpendEventSummary<EntityIdLike>, 'occurredAt' | 'amount' | 'currency'>[],
+  period: StatsYear,
+): MoneyTotals => moneyTotalsOf(spendOfPeriod(events, period));
+
+export const yearTotals = <Id extends EntityIdLike = EntityId>(
+  games: readonly TotalsGame<Id>[],
+  sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
+  spendEvents: readonly Pick<SpendEventSummary<Id>, 'occurredAt' | 'amount' | 'currency'>[],
+  year: StatsYear,
+): YearTotals<Id> => {
+  const played = playedIn(games, sessions, year);
 
   // "All Time" cuenta la biblioteca entera; un año concreto, solo los juegos
   // que de verdad se jugaron ese año (de ahí las dos etiquetas distintas del
   // contador: GAMES TRACKED vs GAMES PLAYED), con la regla de gamesPlayedIn.
-  const totalGames = year === 'all' ? games.length : gamesPlayedIn(games, sessions, year).size;
+  const totalGames = year === 'all' ? games.length : played.games;
 
-  const totalHours = [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0);
-  const totalSpent = spendEvents
-    .filter((event) => year === 'all' || event.occurredAt.getFullYear() === year)
-    .reduce((sum, event) => sum + event.amount, 0);
+  const totalHours = played.hours;
+  const spent = spentIn(spendEvents, year);
+  const totalSpent = spendOfPeriod(spendEvents, year).reduce((sum, event) => sum + event.amount, 0);
 
   return {
-    hoursByGame,
+    hoursByGame: played.hoursByGame,
     totalGames,
     totalHours,
+    spent,
+    costPerHourBy: costPerHourByCurrency(spent, totalHours),
     totalSpent,
     costPerHour: totalHours > 0 ? totalSpent / totalHours : null,
   };
@@ -152,6 +256,8 @@ export const deviceYearTotals = <Id extends EntityIdLike = EntityId>(
       year,
     ).size,
     totalHours,
+    spent: [],
+    costPerHourBy: null,
     totalSpent: 0,
     costPerHour: null,
   };
@@ -170,25 +276,43 @@ export const measuredHoursIn = (
     .filter((day) => year === 'all' || new Date(day.dayMs).getFullYear() === year)
     .reduce((sum, day) => sum + day.seconds, 0) / 3600;
 
+type FinishEvent = Pick<
+  StateEventSummary<EntityIdLike>,
+  'type' | 'datePrecision' | 'occurredAt' | 'gameId'
+>;
+
+/** A finish that counts: a `completed` with a real date (not the `unknown` paperwork). */
+const isDatedFinish = (event: Omit<FinishEvent, 'gameId'>): boolean =>
+  event.type === 'completed' && event.datePrecision !== 'unknown';
+
 /**
- * «Games finished» del periodo (STA-H6): cuántos JUEGOS tienen un final
+ * «Games finished» del periodo (STA-H6, P2-H1): cuántos JUEGOS tienen un final
  * fechado en él, no cuántos finales. Un juego terminado tres veces es uno. La
- * fecha del final es de calendario: la eligió el usuario.
+ * fecha del final es de calendario: la eligió el usuario. Un juego endless
+ * marcado Beaten cuenta (es un final que el usuario apuntó); dejarlo (dropped)
+ * no. Es LA regla de «games finished»: la tarjeta de Overview, sus titulares,
+ * Compare, el Journey y el total de Home. Lo que cuenta finales (una caja por
+ * partida terminada, «3 finishes» de un mes) lo dice con esa palabra.
  */
-export const finishedGamesIn = (
-  events: readonly Pick<
-    StateEventSummary<EntityIdLike>,
-    'type' | 'datePrecision' | 'occurredAt' | 'gameId'
-  >[],
-  year: StatsYear,
-): number =>
+export const finishedGamesIn = (events: readonly FinishEvent[], year: StatsYear): number =>
   new Set(
     events
       .filter(
         (event) =>
-          event.type === 'completed' &&
-          event.datePrecision !== 'unknown' &&
-          (year === 'all' || event.occurredAt.getFullYear() === year),
+          isDatedFinish(event) && (year === 'all' || event.occurredAt.getFullYear() === year),
       )
       .map((event) => String(event.gameId)),
   ).size;
+
+/** `finishedGamesIn` for every year with a finish, for «your best year» comparisons. */
+export const finishedGamesByYear = (events: readonly FinishEvent[]): Map<number, number> => {
+  const gamesByYear = new Map<number, Set<string>>();
+  for (const event of events) {
+    if (!isDatedFinish(event)) continue;
+    const year = event.occurredAt.getFullYear();
+    const set = gamesByYear.get(year) ?? new Set<string>();
+    set.add(String(event.gameId));
+    gamesByYear.set(year, set);
+  }
+  return new Map([...gamesByYear].map(([year, set]) => [year, set.size]));
+};

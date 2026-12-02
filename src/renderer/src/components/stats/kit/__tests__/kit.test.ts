@@ -108,12 +108,20 @@ describe('rareza frente a tu historia', () => {
 describe('candidatos a titular', () => {
   const completed = (
     year: number,
-    precision = 'day',
-  ): { type: string; occurredAt: Date; datePrecision: string } => ({
+    precision: 'day' | 'unknown' = 'day',
+    gameId = `g${++gameCounter}`,
+  ): {
+    type: 'completed';
+    occurredAt: Date;
+    datePrecision: 'day' | 'unknown';
+    gameId: string;
+  } => ({
     type: 'completed',
     occurredAt: new Date(year, 3, 1),
     datePrecision: precision,
+    gameId,
   });
+  let gameCounter = 0;
 
   it('terminados del año frente a los demás años, sin el papeleo unknown', () => {
     const events = [
@@ -129,16 +137,37 @@ describe('candidatos a titular', () => {
     assert.equal(finishesHeadline(events, 'all')!.text.emphasis, '2026');
   });
 
+  it('P2-H1: cuenta juegos, como la tarjeta «Games finished»: un juego terminado dos veces es uno', () => {
+    const events = [
+      completed(2025, 'day', 'replayed'),
+      completed(2025, 'day', 'replayed'),
+      completed(2025, 'day', 'other'),
+      completed(2024, 'day', 'a'),
+      completed(2024, 'day', 'b'),
+      completed(2024, 'day', 'c'),
+    ];
+    assert.equal(finishesHeadline(events, 2025)!.text.emphasis, '2 games');
+    // El mejor año por juegos es 2024 (3), no 2025 (3 finales en 2 juegos).
+    assert.equal(finishesHeadline(events, 'all')!.text.emphasis, '2024');
+  });
+
   it('gasto, sesión más larga, mes punta y cuota del líder', () => {
     const spend = [
-      { amount: 100, occurredAt: new Date(2024, 1, 1) },
-      { amount: 80, occurredAt: new Date(2025, 1, 1) },
-      { amount: 10, occurredAt: new Date(2026, 1, 1) },
+      { amount: 100, occurredAt: new Date(2024, 1, 1), currency: 'EUR' },
+      { amount: 80, occurredAt: new Date(2025, 1, 1), currency: 'EUR' },
+      { amount: 10, occurredAt: new Date(2026, 1, 1), currency: 'EUR' },
     ];
     const cheap = spendHeadline(spend, 2026)!;
     assert.equal(cheap.text.emphasis, '€10.00');
     assert.equal(cheap.text.after, ', your least in any year.');
     assert.equal(spendHeadline(spend, 'all'), null);
+    // P2-H5: dos monedas en el año, dos importes y ninguna comparación.
+    const mixed = spendHeadline(
+      [...spend, { amount: 12.99, occurredAt: new Date(2026, 5, 1), currency: 'USD' }],
+      2026,
+    )!;
+    assert.equal(mixed.text.emphasis, '€10.00 + $12.99');
+    assert.equal(mixed.text.after, '.');
 
     const longest = longestSessionHeadline({ durationSec: 4 * 3600, gameTitle: 'Hades' }, 3600)!;
     assert.equal(longest.text.emphasis, '4h');

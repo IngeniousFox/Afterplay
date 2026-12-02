@@ -10,6 +10,7 @@ import {
   deviceYearTotals,
   finishedGamesIn,
   measuredHoursIn,
+  playedIn,
   yearTotals,
 } from '../../../lib/statsTotals';
 import { revealClass, revealStyle } from '../../../lib/styles';
@@ -68,7 +69,7 @@ export const OverviewTab = ({
         : deviceYearTotals(games, sessionStats, year),
     [games, sessionStats, spendEvents, year, deviceId],
   );
-  const { hoursByGame, totalGames, totalHours, totalSpent, costPerHour } = totals;
+  const { hoursByGame, totalGames, totalHours, spent, costPerHourBy } = totals;
   const measuredHours = useMemo(
     () => (deviceId === null ? measuredHoursIn(sessionStats, year) : totalHours),
     [sessionStats, year, deviceId, totalHours],
@@ -124,14 +125,9 @@ export const OverviewTab = ({
   const coverage = measuredCoverageLabel(sessionStats.days);
 
   // Horas a mano sin fecha: no son de ningún año (manualHoursAnchor).
-  const undatedHours = games.reduce(
-    (sum, game) =>
-      sum +
-      game.manualIterations.reduce(
-        (hours, manual) => hours + (manual.year === null ? manual.hours : 0),
-        0,
-      ),
-    0,
+  const undatedHours = useMemo(
+    () => playedIn(games, sessionStats, 'all').undatedHours,
+    [games, sessionStats],
   );
 
   return (
@@ -144,8 +140,8 @@ export const OverviewTab = ({
           totalHours={totalHours}
           measuredHours={measuredHours}
           finishedCount={finishedCount}
-          totalSpent={totalSpent}
-          costPerHour={costPerHour}
+          spent={spent}
+          costPerHourBy={costPerHourBy}
           gamesLabel={year === 'all' ? 'Games tracked' : 'Games played'}
           spentLabel={year === 'all' ? 'Total spent' : `Spent in ${year}`}
           measuredSince={firstMeasuredDay(sessionStats.days)}

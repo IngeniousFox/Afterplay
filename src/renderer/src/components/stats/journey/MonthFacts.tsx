@@ -5,6 +5,7 @@ import type {
   JourneyMonthEvent,
 } from '../../../../../shared/memory/journeyMonths';
 import { formatDayMonth, formatHours } from '../../../lib/format';
+import { formatMoneyTotals } from '../../../../../shared/format';
 import { cn } from '../../../lib/utils';
 import { Tip, TipBody } from '../../ui/tip';
 import { formatMoney, plural } from './format';
@@ -148,10 +149,12 @@ export const MonthStatsRow = ({ month }: { month: JourneyMonth }): React.JSX.Ele
       value: String(month.achievements),
       label: month.achievements === 1 ? 'achievement' : 'achievements',
     });
-  if (month.purchases > 0)
+  // P2-H14: everything paid that month (in-game included), per currency.
+  if (month.spent.length > 0)
     items.push({
-      value: formatMoney(month.spent, month.currency),
-      label: `spent on ${plural(month.purchases, 'purchase')}`,
+      value: formatMoneyTotals(month.spent),
+      label:
+        month.purchases > 0 ? `spent, ${plural(month.purchases, 'purchase')}` : 'spent in-game',
     });
   if (items.length === 0) return null;
   return (

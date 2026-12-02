@@ -11,11 +11,14 @@ import { spendEventsTable } from '../../schema';
 // poder decir su coste por hora. Sale gratis: ya estamos leyendo la tabla.
 export const getAllSpendEvents = async (): Promise<SpendEventSummary<number>[]> => {
   const db = getDb();
-  return db
+  // La 1.x no guardaba moneda: todo era euros.
+  const rows = await db
     .select({
       gameId: spendEventsTable.gameId,
       amount: spendEventsTable.amount,
       occurredAt: spendEventsTable.occurredAt,
+      type: spendEventsTable.type,
     })
     .from(spendEventsTable);
+  return rows.map((row) => ({ ...row, currency: 'EUR' }));
 };

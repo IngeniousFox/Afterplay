@@ -6,7 +6,8 @@ import type { JourneyEntrySummary } from '../../../../shared/domain/journeyEntri
 import { groupEntriesByYearMonth, YEAR_ONLY_MONTH } from '../../../../shared/domain/journeyEntries';
 import { playDayOf } from '../../../../shared/playDay';
 import { EMPTY_SESSION_STATS } from '../../../../shared/domain/sessionStats';
-import type { StatsYear } from '../../../../shared/domain/statsTotals';
+import type { PlayedFigures, StatsYear } from '../../../../shared/domain/statsTotals';
+import { formatMoneyTotals } from '../../../../shared/format';
 import type {
   JourneyMonth,
   JourneyTimeline,
@@ -19,14 +20,16 @@ import { useGames } from '../../hooks/games';
 import { useMemories } from '../../hooks/memories';
 import { useDayNow } from '../../hooks/useDayNow';
 import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../../hooks/stats';
+import { useSpendEvents } from '../../hooks/spend';
+import { useStateEvents } from '../../hooks/stateEvents';
 import { formatHours } from '../../lib/format';
-import { gamesPlayedIn } from '../../lib/statsTotals';
+import { finishedGamesIn, gamesPlayedIn, playedIn, spentIn } from '../../lib/statsTotals';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { navigateJourney } from '../../lib/journeyNavigation';
 import { revealClass, revealStyle } from '../../lib/styles';
 import { cn } from '../../lib/utils';
 import { chartGroup, growX, useInView } from '../fx/chart';
-import { formatMoney, monthLong, monthNodeKey, plural, scopeKeyFor } from './journey/format';
+import { monthLong, monthNodeKey, plural, scopeKeyFor } from './journey/format';
 import { GameFilterChip } from './journey/GameFollow';
 import { JourneyIndex, type IndexYear } from './journey/JourneyIndex';
 import { LiveMonth, MonthPage, QuietMonthRow, YearOnlyRow } from './journey/MonthPages';
@@ -431,36 +434,51 @@ const JourneyLoaded = ({
     setSearchParams(next, { replace: true });
   };
 
-  // STA-H13: las horas a mano sin fecha (la misma regla que Overview) no son de
-  // ningún mes; el Journey no las pinta y lo dice, en vez de dar otro total.
+  // LAS CIFRAS DEL RECORRIDO salen de la regla de Overview (`playedIn`,
+  // P2-H15/H6), no de sumar carátulas: un año dice las horas y los juegos que
+  // Overview da para ese año. La cabecera es la de una LÍNEA TEMPORAL
+  // (`dated`): las horas a mano sin fecha no son de ningún mes, así que no
+  // entran ni en sus horas ni en sus juegos (antes contaba sus juegos: «372
+  // games» con las horas de 352), y se dice cuántas son (STA-H13). Siguiendo a
+  // un juego, sus horas y ese juego o ninguno.
   const { data: games = [] } = useGames();
-  const undatedHours = games.reduce(
-    (sum, game) =>
-      sum +
-      game.manualIterations.reduce(
-        (hours, manual) => hours + (manual.year === null ? manual.hours : 0),
-        0,
-      ),
-    0,
-  );
+  const { data: sessionStats = EMPTY_SESSION_STATS } = useSessionStats();
+  const { data: stateEvents = [] } = useStateEvents();
+  const { data: spendEvents = [] } = useSpendEvents();
+  // Every period the screen shows: all time and each year on it.
+  const playedByPeriod = useMemo(() => {
+    const periods: StatsYear[] = [
+      'all',
+      ...years.map(({ year }) => year),
+      ...(live ? [live.year] : []),
+    ];
+    return new Map<StatsYear, PlayedFigures>(
+      periods.map((period) => [period, playedIn(games, sessionStats, period, { dated: true })]),
+    );
+  }, [games, sessionStats, years, live]);
+  const playedOf = (period: StatsYear): PlayedFigures =>
+    playedByPeriod.get(period) ?? playedIn(games, sessionStats, period, { dated: true });
+  const allTime = playedOf('all');
+  const undatedHours = allTime.undatedHours;
+  const focusPlayed = (period: StatsYear): { hours: number; games: number } => {
+    const figures = playedOf(period);
+    if (!focusGameId) return { hours: figures.hours, games: figures.games };
+    const hours =
+      [...figures.hoursByGame].find(([gameId]) => String(gameId) === focusGameId)?.[1] ?? 0;
+    const played = gamesPlayedIn(games, sessionStats, period, { dated: true });
+    return {
+      hours,
+      games: [...played].some((gameId) => String(gameId) === focusGameId) ? 1 : 0,
+    };
+  };
 
-  // La tira de resumen: sobre lo que de verdad se PINTA.
+  // Las sesiones de la tira: las de lo que de verdad se PINTA.
   const visibleEntries = [
     ...years.flatMap(({ months }) => months.flatMap((block) => block.entries)),
     ...(live?.entries ?? []),
   ];
-  const totalHours = visibleEntries.reduce((sum, entry) => sum + entry.hours, 0);
   const totalSessions = visibleEntries.reduce((sum, entry) => sum + entry.sessionCount, 0);
-  // «Games played», con la regla de Overview (`gamesPlayedIn`, V13-6): una
-  // sesión o unas horas a mano, nunca un cambio de estado solo. Siguiendo a un
-  // juego, ese juego o ninguno.
-  const { data: sessionStats = EMPTY_SESSION_STATS } = useSessionStats();
-  const playedCount = (year: StatsYear): number => {
-    const played = gamesPlayedIn(games, sessionStats, year);
-    if (!focusGameId) return played.size;
-    return [...played].some((gameId) => String(gameId) === focusGameId) ? 1 : 0;
-  };
-  const gamesTouched = playedCount('all');
+  const { hours: totalHours, games: gamesTouched } = focusPlayed('all');
 
   const indexYears: IndexYear[] = years.map(({ year, months }) => ({
     year,
@@ -530,13 +548,33 @@ const JourneyLoaded = ({
 
       <div className="grid grid-cols-[minmax(0,1fr)_12.5rem] items-start gap-8 min-[1300px]:gap-10">
         <div className="flex min-w-0 flex-col gap-4">
-          {undatedHours >= 1 && !focusGameId && (
-            <p className="-mt-1 text-small text-dust" data-undated-hours={Math.round(undatedHours)}>
-              <strong className="font-semibold text-bone tabular-nums">
-                {formatHours(Math.round(undatedHours))}
-              </strong>{' '}
-              of hand-logged time have no date, so no month holds them and the journey leaves them
-              out. Overview&apos;s All time counts them.
+          {!focusGameId && (allTime.handLoggedHours >= 1 || undatedHours >= 1) && (
+            // What the header counts, said once (P2-H6): Sessions and the
+            // Journey give the same dated time; Overview's All time adds the
+            // undated hours.
+            <p
+              className="-mt-1 text-small text-dust"
+              data-undated-hours={Math.round(undatedHours)}
+              data-hand-logged-hours={Math.round(allTime.handLoggedHours)}
+            >
+              {allTime.handLoggedHours >= 1 && (
+                <>
+                  The {formatHours(allTime.hours)} played include{' '}
+                  <strong className="font-semibold text-bone tabular-nums">
+                    {formatHours(allTime.handLoggedHours)}
+                  </strong>{' '}
+                  logged by hand with a date.{' '}
+                </>
+              )}
+              {undatedHours >= 1 && (
+                <>
+                  <strong className="font-semibold text-bone tabular-nums">
+                    {formatHours(Math.round(undatedHours))}
+                  </strong>{' '}
+                  of hand-logged time have no date, so no month holds them and the journey leaves
+                  them out, with their games. Overview&apos;s All time counts them.
+                </>
+              )}
             </p>
           )}
           {live && (
@@ -557,33 +595,36 @@ const JourneyLoaded = ({
             const yearFacts = yearMonths
               .map((block) => block.facts)
               .filter((facts): facts is JourneyMonth => facts !== null);
-            // Mes a mes: los hechos del mes si los hay; si no, sus carátulas.
-            const yearHours =
-              yearMonths.reduce(
-                (sum, block) =>
-                  sum +
-                  (block.facts?.hours ??
-                    block.entries.reduce((total, entry) => total + entry.hours, 0)),
-                0,
-              ) +
-              // What is dated by the year alone still counts in the year.
-              (yearOnly?.facts?.hours ??
-                yearOnly?.entries.reduce((total, entry) => total + entry.hours, 0) ??
-                0);
-            // V13-6: la regla de Overview (gamesPlayedIn), no las carátulas: una
-            // carátula nace también de un cambio de estado sin jugar.
-            const yearGames = playedCount(year);
+            // P2-H15: las horas y los juegos del año son los de Overview
+            // (`playedIn`), lo medido y lo escrito a mano con fecha de ese año.
+            const { hours: yearHours, games: yearGames } = focusPlayed(year);
             const yearRecap = recapByScope.get(`year:${year}`);
-            const finishes =
-              yearFacts.reduce((sum, facts) => sum + facts.finishes, 0) +
-              (yearOnly?.facts?.events.filter((event) => event.kind === 'finished').length ?? 0);
+            // P2-H1: «games finished» con la regla de la tarjeta de Overview
+            // (`finishedGamesIn`): juegos, no finales (un juego rejugado es uno).
+            const finished = focusGameId
+              ? finishedGamesIn(
+                  stateEvents.filter((event) => String(event.gameId) === focusGameId),
+                  year,
+                )
+              : finishedGamesIn(stateEvents, year);
             const achievements = yearFacts.reduce((sum, facts) => sum + facts.achievements, 0);
-            const spent = yearFacts.reduce((sum, facts) => sum + facts.spent, 0);
-            const currency = yearFacts.find((facts) => facts.currency)?.currency ?? null;
+            // P2-H5/H14: todo lo pagado ese año (compras, DLC, dentro del juego),
+            // por moneda, la misma cifra que «Spent in» de Overview.
+            const spent = focusGameId
+              ? spentIn(
+                  spendEvents.filter((event) => String(event.gameId) === focusGameId),
+                  year,
+                )
+              : spentIn(spendEvents, year);
             const figures = [
               ...(yearHours > 0 ? [{ value: formatHours(yearHours), label: 'played' }] : []),
-              ...(finishes > 0
-                ? [{ value: String(finishes), label: finishes === 1 ? 'finish' : 'finishes' }]
+              ...(finished > 0
+                ? [
+                    {
+                      value: String(finished),
+                      label: finished === 1 ? 'game finished' : 'games finished',
+                    },
+                  ]
                 : []),
               ...(yearGames > 0
                 ? [
@@ -594,7 +635,7 @@ const JourneyLoaded = ({
                   ]
                 : []),
               ...(achievements > 0 ? [{ value: String(achievements), label: 'achievements' }] : []),
-              ...(spent > 0 ? [{ value: formatMoney(spent, currency), label: 'spent' }] : []),
+              ...(spent.length > 0 ? [{ value: formatMoneyTotals(spent), label: 'spent' }] : []),
             ].slice(0, 5);
             const closed = year < now.getFullYear();
             return (

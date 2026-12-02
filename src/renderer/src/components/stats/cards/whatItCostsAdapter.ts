@@ -1,4 +1,5 @@
 import type { DhPlaythrough, DhPurchase } from '../../../../../shared/domain/insights/dh/types';
+import { moneyTotalsOf, SPEND_FALLBACK_CURRENCY } from '../../../../../shared/domain/spend';
 import type {
   InsightPlaythrough,
   InsightSession,
@@ -33,13 +34,16 @@ import {
 //     `firstMeasuredAt` por partida, que entra como una sesión sintética con
 //     los segundos medidos de la partida. No sirve para nada horario.
 
-/** Moneda de las frases: la del primer gasto (la biblioteca usa una sola). */
-export const spendCurrencyOf = (insights: StatsInsights): string => {
-  for (const game of insights.games) {
-    for (const spend of game.spend) if (spend.currency) return spend.currency;
-  }
-  return 'EUR';
-};
+/**
+ * La moneda de este capítulo: la más usada (P2-H5). Sus cuentas por juego
+ * (€/h, lo pagado por lo dejado, el calendario) solo pueden hacerse en UNA
+ * moneda sin tipos de cambio, así que `toDhPurchases` deja fuera lo pagado en
+ * otra en vez de sumarlo como si fuera de esta (antes era la moneda del primer
+ * gasto que apareciera, y se sumaban todas).
+ */
+export const spendCurrencyOf = (insights: StatsInsights): string =>
+  moneyTotalsOf(insights.games.flatMap((game) => game.spend))[0]?.currency ??
+  SPEND_FALLBACK_CURRENCY;
 
 /** ¿Hay algún gasto apuntado? Sin él, el capítulo entero se oculta. */
 export const hasSpend = (insights: StatsInsights): boolean =>
@@ -52,18 +56,29 @@ export const purchaseIdOf = (gameId: string, index: number): string => `${gameId
 export const gameIdOfPurchase = (purchaseId: string): string =>
   purchaseId.slice(0, purchaseId.lastIndexOf('#'));
 
-/** Todos los gastos (compras y gasto dentro del juego) de todos los juegos. */
-export const toDhPurchases = (insights: StatsInsights): DhPurchase[] =>
-  insights.games.flatMap((game) =>
-    game.spend.map((spend, index) => ({
-      id: purchaseIdOf(game.gameId, index),
-      gameId: game.gameId,
-      amount: spend.amount,
-      occurredAt: new Date(spend.at),
-      type: spend.type,
-      precision: spend.precision,
-    })),
+/**
+ * Los gastos (compras y gasto dentro del juego) de todos los juegos en la
+ * moneda del capítulo (`spendCurrencyOf`); lo pagado en otra no entra.
+ */
+export const toDhPurchases = (insights: StatsInsights): DhPurchase[] => {
+  const currency = spendCurrencyOf(insights);
+  return insights.games.flatMap((game) =>
+    game.spend.flatMap((spend, index) =>
+      (spend.currency || SPEND_FALLBACK_CURRENCY) === currency
+        ? [
+            {
+              id: purchaseIdOf(game.gameId, index),
+              gameId: game.gameId,
+              amount: spend.amount,
+              occurredAt: new Date(spend.at),
+              type: spend.type,
+              precision: spend.precision,
+            },
+          ]
+        : [],
+    ),
   );
+};
 
 const toDhPlaythrough = (
   game: StatsGameFacts,

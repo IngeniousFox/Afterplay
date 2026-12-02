@@ -4,6 +4,7 @@ import {
   type RealStateEventCandidate,
 } from '../playthroughState';
 import type { EntityId, EntityIdLike, IterationId } from '../entityIds';
+import type { MoneyAmount, MoneyTotals } from '../format';
 import type { StateEvent } from '../types';
 import { compareRowsByCreation } from './creationOrder';
 
@@ -96,3 +97,62 @@ export const totalSpendOf = (spends: readonly { amount: number }[]): number => {
 // pantalla es peor que un guion.
 export const costPerHourOf = (totalSpend: number, totalHours: number): number | null =>
   totalHours > 0 ? totalSpend / totalHours : null;
+
+// ── «SPENT», ONE DEFINITION (P2-H5, P2-H14) ─────────────────────────────────
+//
+// What a period «spent» is EVERYTHING paid for games in it: the purchase, DLC
+// and in-game spending (`type` 'purchase' and 'ingame_spend'), each in the
+// currency it was paid in. A screen that shows a narrower figure (only the
+// purchases) has to say so in its label. Without exchange rates the total is
+// one amount per currency and is never summed across currencies.
+
+/** The currency of a spend row saved before rows carried one (the 1.x schema). */
+export const SPEND_FALLBACK_CURRENCY = 'EUR';
+
+export const moneyTotalsOf = (
+  rows: readonly { amount: number; currency?: string | null }[],
+): MoneyTotals => {
+  // Amounts in different currencies cannot be ranked against each other: the
+  // currency used most often goes first, then by code.
+  const byCurrency = new Map<string, { amount: number; rows: number }>();
+  for (const row of rows) {
+    const currency = row.currency || SPEND_FALLBACK_CURRENCY;
+    const entry = byCurrency.get(currency) ?? { amount: 0, rows: 0 };
+    entry.amount += row.amount;
+    entry.rows += 1;
+    byCurrency.set(currency, entry);
+  }
+  return [...byCurrency]
+    .filter(([, entry]) => Math.abs(entry.amount) >= 0.005)
+    .sort(([codeA, a], [codeB, b]) => b.rows - a.rows || (codeA < codeB ? -1 : 1))
+    .map(([currency, entry]) => ({ currency, amount: entry.amount }));
+};
+
+/**
+ * Cost per hour, per currency: each currency's amount over the SAME hours, so
+ * the parts add up to the honest whole («€0.94 + $0.09 an hour» is exactly
+ * «€9,120.40 + $861.74» over 9,715h). Null without hours or spend.
+ */
+export const costPerHourByCurrency = (spent: MoneyTotals, hours: number): MoneyTotals | null =>
+  hours > 0 && spent.length > 0
+    ? spent.map((total) => ({ currency: total.currency, amount: total.amount / hours }))
+    : null;
+
+/** The one currency of a figure, or null when it mixes several (or has none). */
+export const singleCurrencyOf = (totals: MoneyTotals): MoneyAmount | null =>
+  totals.length === 1 ? (totals[0] as MoneyAmount) : null;
+
+/**
+ * Two money figures can only be compared in one currency (P2-H5): the amounts
+ * of both when each was paid in the same single currency, else null.
+ */
+export const comparableMoney = (
+  current: MoneyTotals | null,
+  previous: MoneyTotals | null,
+): { currency: string; current: number; previous: number } | null => {
+  const now = current ? singleCurrencyOf(current) : null;
+  const before = previous ? singleCurrencyOf(previous) : null;
+  return now && before && now.currency === before.currency
+    ? { currency: now.currency, current: now.amount, previous: before.amount }
+    : null;
+};

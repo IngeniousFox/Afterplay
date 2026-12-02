@@ -1,4 +1,7 @@
-import { formatHours, formatMoney, formatShare, formatLongMonthYear } from './format';
+import { formatMoneyTotals } from '../../../../../shared/format';
+import { singleCurrencyOf } from '../../../../../shared/domain/spend';
+import { finishedGamesByYear, spentIn } from '../../../../../shared/domain/statsTotals';
+import { formatHours, formatShare, formatLongMonthYear } from './format';
 import { rarityOfMultiple, rarityVsHistory, type HeadlineCandidate } from './headlineScore';
 import { plural, versusHistory } from './phrases';
 
@@ -9,31 +12,17 @@ import { plural, versusHistory } from './phrases';
 
 type Year = number | 'all';
 
-const countBy = <T>(
-  items: readonly T[],
-  keyOf: (item: T) => number | null,
-): Map<number, number> => {
-  const counts = new Map<number, number>();
-  for (const item of items) {
-    const key = keyOf(item);
-    if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return counts;
-};
-
 /**
  * Terminados del año frente a tus otros años. Con «All time», tu mejor año.
- * Solo eventos con fecha real (sin el papeleo `unknown`).
+ * Cuenta JUEGOS con la regla de la tarjeta «Games finished»
+ * (`finishedGamesByYear`, P2-H1): antes contaba finales y decía «You finished
+ * 40 games» junto a un «Games finished 35».
  */
 export const finishesHeadline = (
-  events: readonly { type: string; occurredAt: Date; datePrecision?: string }[],
+  events: Parameters<typeof finishedGamesByYear>[0],
   year: Year,
 ): HeadlineCandidate | null => {
-  const byYear = countBy(events, (event) =>
-    event.type === 'completed' && event.datePrecision !== 'unknown'
-      ? event.occurredAt.getFullYear()
-      : null,
-  );
+  const byYear = finishedGamesByYear(events);
   if (byYear.size === 0) return null;
   if (year === 'all') {
     const [bestYear, best] = [...byYear].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
@@ -65,30 +54,41 @@ export const finishesHeadline = (
   };
 };
 
-/** Gasto del año frente a tus otros años con gasto. */
+/**
+ * Gasto del año (`spentIn`: todo lo pagado, P2-H14) frente a tus otros años con
+ * gasto. Sin tipos de cambio (P2-H5), solo se compara en una moneda: con dos
+ * en el año, la frase da los dos importes y no compara.
+ */
 export const spendHeadline = (
-  events: readonly { amount: number; occurredAt: Date }[],
+  events: Parameters<typeof spentIn>[0],
   year: Year,
 ): HeadlineCandidate | null => {
   if (year === 'all') return null;
-  const byYear = new Map<number, number>();
-  for (const event of events) {
-    const key = event.occurredAt.getFullYear();
-    byYear.set(key, (byYear.get(key) ?? 0) + event.amount);
-  }
-  const value = byYear.get(year) ?? 0;
-  if (value <= 0) return null;
-  const history = [...byYear].filter(([other]) => other !== year).map(([, amount]) => amount);
-  const high = rarityVsHistory(value, history);
-  const low = rarityVsHistory(value, history, { direction: 'low' });
-  const comparison = versusHistory(value, history, { higher: 'most', lower: 'least' });
+  const spent = spentIn(events, year);
+  const only = singleCurrencyOf(spent);
+  if (spent.length === 0 || (only && only.amount <= 0)) return null;
+  const history = only
+    ? [...new Set(events.map((event) => event.occurredAt.getFullYear()))]
+        .filter((other) => other !== year)
+        .map(
+          (other) =>
+            spentIn(events, other).find((total) => total.currency === only.currency)?.amount ?? 0,
+        )
+        .filter((amount) => amount > 0)
+    : [];
+  const value = only?.amount ?? 0;
+  const high = only ? rarityVsHistory(value, history) : 0;
+  const low = only ? rarityVsHistory(value, history, { direction: 'low' }) : 0;
+  const comparison = only
+    ? versusHistory(value, history, { higher: 'most', lower: 'least' })
+    : null;
   return {
     id: 'what-it-cost.spend',
     source: 'what-you-played',
     rarity: Math.max(high, low) * 0.9,
     text: {
       before: 'You spent ',
-      emphasis: formatMoney(value),
+      emphasis: formatMoneyTotals(spent),
       after: comparison ? `, ${comparison}.` : '.',
     },
   };

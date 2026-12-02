@@ -11,7 +11,8 @@ import {
 } from '../../db/v2/queries/library';
 import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playthroughs';
 import { getSessionStats, getSessionsSummary } from '../../db/v2/queries/stats';
-import { formatHours, formatMoney } from '../../../shared/format';
+import { formatHours, formatMoneyTotals } from '../../../shared/format';
+import { moneyTotalsOf } from '../../../shared/domain/spend';
 import {
   finishedGamesIn,
   measuredHoursIn,
@@ -438,8 +439,9 @@ function statsFigures(ctx: QueryContext, year: StatsYear): Record<string, unknow
     gamesFinished: finishedGamesIn(events, year),
     finished,
     dropped: named('dropped'),
-    spent: formatMoney(totals.totalSpent),
-    costPerHour: totals.costPerHour === null ? null : formatMoney(totals.costPerHour),
+    // P2-H5/H14: everything paid (purchases, DLC, in-game), per currency.
+    spent: formatMoneyTotals(totals.spent),
+    costPerHour: totals.costPerHourBy === null ? null : formatMoneyTotals(totals.costPerHourBy),
   };
 }
 
@@ -505,10 +507,10 @@ export const myNumbers = defineTool({
       ),
     ];
     const spendRows = getAllSpendEvents(ctx).filter((event) => inPeriod(event.occurredAt));
-    const spent = spendRows.reduce((sum, event) => sum + event.amount, 0);
-    const spendByGame = new Map<string, number>();
+    const spent = moneyTotalsOf(spendRows);
+    const spendByGame = new Map<string, typeof spendRows>();
     for (const event of spendRows) {
-      spendByGame.set(event.gameId, (spendByGame.get(event.gameId) ?? 0) + event.amount);
+      spendByGame.set(event.gameId, [...(spendByGame.get(event.gameId) ?? []), event]);
     }
     const finished = named('completed');
     return {
@@ -529,13 +531,18 @@ export const myNumbers = defineTool({
       gamesFinished: finished.length,
       finished,
       dropped: named('dropped'),
-      spent: formatMoney(spent),
+      spent: formatMoneyTotals(spent),
       spendByGame: [...spendByGame.entries()]
-        .sort((a, b) => b[1] - a[1])
+        .map(([gameId, rows]) => ({ gameId, totals: moneyTotalsOf(rows) }))
+        .sort(
+          (a, b) =>
+            (b.totals[0]?.amount ?? 0) - (a.totals[0]?.amount ?? 0) ||
+            (a.gameId < b.gameId ? -1 : 1),
+        )
         .slice(0, 8)
-        .map(([gameId, amount]) => ({
+        .map(({ gameId, totals }) => ({
           title: titles.get(gameId) ?? null,
-          amount: formatMoney(amount),
+          amount: formatMoneyTotals(totals),
         })),
       costPerHour: 'only by year or all time, as in Stats',
     };

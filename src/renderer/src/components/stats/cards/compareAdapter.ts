@@ -11,7 +11,12 @@ import {
 } from '../../../../../shared/domain/insights/controllerShare';
 import { fmtPercent } from '../../../../../shared/domain/insights/dh/core';
 import type { DhSession, DhPlaythrough } from '../../../../../shared/domain/insights/dh/types';
-import type { DhYearInput, H1Metric } from '../../../../../shared/domain/insights/dh/yearMetrics';
+import type {
+  DhOfficialYear,
+  DhYearInput,
+  H1Metric,
+} from '../../../../../shared/domain/insights/dh/yearMetrics';
+import { finishedGamesIn, playedIn, spentIn } from '../../../../../shared/domain/statsTotals';
 import type { GameListItem } from '../../../../../shared/types';
 import { toDhPlaythroughs, toDhPurchases, type AdapterSession } from './whatsNextAdapter';
 
@@ -50,6 +55,33 @@ export const toDhSessions = (
     deviceKind: session.isManual ? 'legacy' : 'desktop',
     measured: !session.isManual,
   }));
+
+/**
+ * Overview's figures of each year, for `DhYearInput.official` (P2-H7, P2-H1):
+ * Compare and the year phrases give the same hours, games played, games
+ * finished and spend as Overview because they are the same functions.
+ */
+export const officialYears = (
+  games: Parameters<typeof playedIn>[0],
+  sessionStats: Parameters<typeof playedIn>[1],
+  spendEvents: Parameters<typeof spentIn>[0],
+  stateEvents: Parameters<typeof finishedGamesIn>[0],
+): ((year: number) => DhOfficialYear) => {
+  const cache = new Map<number, DhOfficialYear>();
+  return (year) => {
+    const cached = cache.get(year);
+    if (cached) return cached;
+    const played = playedIn(games, sessionStats, year);
+    const figures: DhOfficialYear = {
+      hours: played.hours,
+      games: played.games,
+      finished: finishedGamesIn(stateEvents, year),
+      spent: spentIn(spendEvents, year),
+    };
+    cache.set(year, figures);
+    return figures;
+  };
+};
 
 export const toYearInput = (
   insights: StatsInsights,

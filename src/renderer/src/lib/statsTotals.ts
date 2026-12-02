@@ -6,5 +6,7 @@ export {
   finishedGamesIn,
   gamesPlayedIn,
   measuredHoursIn,
+  playedIn,
+  spentIn,
   yearTotals,
 } from '../../../shared/domain/statsTotals';
