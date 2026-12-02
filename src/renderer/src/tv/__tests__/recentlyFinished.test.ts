@@ -22,7 +22,7 @@ const done = (
 });
 
 describe('TV «Recently finished»', () => {
-  it('puts the past first by recency, then dates still to come, then the undated', () => {
+  it('puts the past first by recency, then the undated; a finish dated after today is left out (V19-M2-3)', () => {
     const shelf = recentlyFinished(
       [game('future'), game('old'), game('recent'), game('undated')],
       [
@@ -35,7 +35,19 @@ describe('TV «Recently finished»', () => {
     );
     assert.deepEqual(
       shelf.map((entry) => entry.id),
-      ['recent', 'old', 'future', 'undated'],
+      ['recent', 'old', 'undated'],
+    );
+  });
+
+  it('a game finished before and retyped as finished in 2030 shows with its past finish', () => {
+    const shelf = recentlyFinished(
+      [game('again')],
+      [done('again', new Date(2030, 0, 1)), done('again', new Date(2025, 5, 1))],
+      NOW,
+    );
+    assert.deepEqual(
+      shelf.map((entry) => entry.id),
+      ['again'],
     );
   });
 });

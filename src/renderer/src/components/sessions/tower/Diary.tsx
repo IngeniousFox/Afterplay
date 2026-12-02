@@ -14,10 +14,10 @@ import type {
 } from '../../../../../shared/types';
 import { queryKeys } from '../../../hooks/queryKeys';
 import { useSessionsJournal } from '../../../hooks/sessions';
-import { useScrollMemory } from '../../../hooks/useScrollMemory';
 import { buttonSize, focusRing, secondaryButtonClass } from '../../shell/controls';
 import { firstPageOnly, shouldLoadMore, type PagedData } from './diaryWindow';
 import { DiaryRow } from './DiaryRow';
+import { diaryAnchor, rememberDiaryAnchor, topDayIndex } from './diaryTop';
 import { lightsFromSessions } from './towerLights';
 import { diaryDays, isBlip, type DiaryDay, type TowerLight } from './towerModel';
 import type { DayKey } from './towerTime';
@@ -155,18 +155,53 @@ export const Diary = ({
   const total = pages?.[0]?.total ?? 0;
 
   const listRef = useRef<HTMLDivElement | null>(null);
-  // El diario recuerda su scroll al volver de una ficha (ARM-H16), igual que
-  // el edificio que lo contiene. Solo al volver con «atrás»: una visita nueva
-  // empieza arriba, con su primer tramo.
-  const scrollMemory = useScrollMemory<HTMLDivElement>('sessions-diary', { restore: returning });
-  const { attachRef: attachScrollMemory, onScroll: rememberScroll } = scrollMemory;
-  const attachList = useCallback(
-    (element: HTMLDivElement | null) => {
-      listRef.current = element;
-      attachScrollMemory(element);
-    },
-    [attachScrollMemory],
-  );
+  // El diario recuerda dónde se quedó al volver de una ficha (ARM-H16), y lo
+  // recuerda por DÍA, no por píxel (V19-M2-5, `diaryTop.ts`): los días de
+  // encima tienen altos estimados y un scrollTop guardado caía seis días más
+  // abajo. Solo al volver con «atrás»: una visita nueva empieza arriba.
+  const [restoreTo] = useState(() => (returning ? diaryAnchor() : null));
+  const restored = useRef(restoreTo === null);
+  const attachList = useCallback((element: HTMLDivElement | null) => {
+    listRef.current = element;
+  }, []);
+  useEffect(() => {
+    if (restored.current || !restoreTo) return;
+    const list = listRef.current;
+    if (!list) return;
+    const find = (): HTMLElement | null =>
+      list.querySelector<HTMLElement>(`[data-diary-day="${restoreTo.key}"]`);
+    if (!find()) {
+      // Aún no está cargado: se piden tramos hasta él (como al elegir un piso).
+      const oldest = days.at(-1)?.key ?? '';
+      if (hasNextPage && !isFetchingNextPage && (oldest === '' || oldest > restoreTo.key)) {
+        void fetchNextPage();
+      } else if (!hasNextPage && days.length > 0) {
+        restored.current = true;
+      }
+      return;
+    }
+    restored.current = true;
+    // Se vuelve a apuntar al día unos fotogramas mientras los de encima pasan
+    // de su alto estimado al real; el primer gesto de la persona lo para.
+    let frames = 0;
+    let stop = false;
+    const gestures = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
+    const halt = (): void => {
+      stop = true;
+      for (const type of gestures) list.removeEventListener(type, halt);
+    };
+    for (const type of gestures) list.addEventListener(type, halt, { passive: true });
+    const apply = (): void => {
+      const day = find();
+      if (stop || !day || !list.isConnected) return halt();
+      const target = day.offsetTop + restoreTo.offset;
+      if (Math.abs(list.scrollTop - target) > 1) list.scrollTop = target;
+      frames += 1;
+      if (frames < 30) requestAnimationFrame(apply);
+      else halt();
+    };
+    apply();
+  }, [restoreTo, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
   // El final del diario, visto por un observador con el propio diario de raíz
   // (el margen tiene que ensanchar SU caja, no la ventana). Arranca en «lejos»:
   // solo un aviso de verdad pide otro tramo (antes arrancaba en «cerca» y cada
@@ -205,23 +240,32 @@ export const Diary = ({
     }
   }, [request, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  // El día de arriba del diario, para marcarlo en el edificio.
+  // El día de arriba del diario, para marcarlo en el edificio, y dónde se
+  // quedó (V19-M2-5). Una vez por fotograma como mucho (rAF), sin lecturas de
+  // posición en el propio aviso de scroll, y con una búsqueda binaria entre
+  // los días (V19-M2-B): `onCurrent` solo se llama cuando el día CAMBIA.
   const frame = useRef(0);
   const current = useRef<string | null>(null);
-  const onScroll = (event: React.UIEvent<HTMLDivElement>): void => {
-    rememberScroll(event);
+  const onScroll = (): void => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const list = listRef.current;
       if (!list) return;
       const top = list.scrollTop;
-      let key: string | null = null;
-      for (const element of list.querySelectorAll<HTMLElement>('[data-diary-day]')) {
-        if (element.offsetTop + element.offsetHeight > top + 4) {
-          key = element.dataset.diaryDay ?? null;
-          break;
-        }
-      }
+      const elements = list.querySelectorAll<HTMLElement>('[data-diary-day]');
+      const index = topDayIndex(
+        elements.length,
+        (at) => {
+          const element = elements[at] as HTMLElement;
+          return element.offsetTop + element.offsetHeight;
+        },
+        top,
+      );
+      const element = index >= 0 ? elements[index] : undefined;
+      const key = element?.dataset.diaryDay ?? null;
+      rememberDiaryAnchor(
+        element && key ? { key, offset: Math.max(0, top - element.offsetTop) } : null,
+      );
       if (key !== current.current) {
         current.current = key;
         onCurrent(key && /^\d{4}-\d\d-\d\d$/.test(key) ? key : null);

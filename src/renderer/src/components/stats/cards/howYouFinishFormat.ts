@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import type { InsightPlaythrough } from '../../../../../shared/domain/insights';
 import { outcomeOf } from '../../../../../shared/domain/insights';
 import type { DrilldownItem } from '../kit';
-import { formatHoursCompact, formatMoney, formatMonthYear } from '../kit';
+import { formatHoursCompact, formatMonthYear } from '../kit';
+import { formatMoneyIn } from '../../../../../shared/format';
 import type { FinishGameRef } from './howYouFinishAdapter';
 
 // AYUDAS SIN COMPONENTES de las tarjetas de «How you finish» (fichero aparte
@@ -78,9 +79,9 @@ export const measuredSinceLabel = (since: number | null): string =>
     ? 'No measured sessions yet'
     : `Measured sessions only, since ${formatMonthYear(since)}`;
 
-/** «Under €5», «€5–15», «Over €30» (la moneda de la app). */
-export const priceBandLabel = (from: number, to: number): string => {
-  const money = (value: number): string => formatMoney(value).replace(/\.00$/, '');
+/** «Under €5», «€5–15», «Over €30», en la moneda del capítulo (V19-M2-1). */
+export const priceBandLabel = (from: number, to: number, currency = 'EUR'): string => {
+  const money = (value: number): string => formatMoneyIn(value, currency).replace(/\.00$/, '');
   if (from === 0) return `Under ${money(to)}`;
   if (!Number.isFinite(to)) return `Over ${money(from)}`;
   return `${money(from)}–${to}`;

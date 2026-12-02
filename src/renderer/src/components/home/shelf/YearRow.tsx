@@ -257,7 +257,11 @@ export const YearRow = ({
         <PlaceLabel
           sub={
             <span className={count === 0 ? whenLoadedClass : undefined}>
-              {count} {count === 1 ? 'game' : 'games'}, {Math.round(finished.hours)} hours
+              {/* V19-M2-3: a finish dated after today stands here with its
+                  date, but is not counted until it comes. */}
+              {finished.finished} {finished.finished === 1 ? 'game' : 'games'},{' '}
+              {Math.round(finished.hours)} hours
+              {count > finished.finished && `, plus ${count - finished.finished} dated later`}
             </span>
           }
         >

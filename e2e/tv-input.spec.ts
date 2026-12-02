@@ -452,20 +452,25 @@ test.describe('TV — a cold start with --bigpicture (P2-H16)', () => {
       expect(window.url()).toContain('#/tv');
       // Until the TV start button is there, sample the page: the desktop bar
       // (its Home link) never shows up.
+      // V19-M2-2: nor the empty-library text while the library is being read.
       let desktopSeen = false;
+      let emptySeen = false;
       const deadline = Date.now() + 30_000;
       while (Date.now() < deadline) {
         const state = await window
           .evaluate(() => ({
             desktop: document.querySelector('a[href="#/home"]') !== null,
+            empty: (document.body?.innerText ?? '').includes('Your shelves are waiting'),
             tv: document.querySelector('[data-tv-start-button]') !== null,
           }))
-          .catch(() => ({ desktop: false, tv: false }));
+          .catch(() => ({ desktop: false, empty: false, tv: false }));
         if (state.desktop) desktopSeen = true;
+        if (state.empty) emptySeen = true;
         if (state.tv) break;
-        await window.waitForTimeout(40);
+        await window.waitForTimeout(20);
       }
       expect(desktopSeen).toBe(false);
+      expect(emptySeen).toBe(false);
       await expect(startButton(window)).toBeVisible({ timeout: 20_000 });
       expect(await window.evaluate(() => globalThis.location.hash)).toMatch(/^#\/tv/);
     } finally {

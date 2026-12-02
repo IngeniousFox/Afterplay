@@ -72,7 +72,11 @@ const HistoryRow = ({ entry }: { entry: Entry }): React.JSX.Element => {
           <div className="text-body font-semibold text-bone">
             {formatSpendAmount(entry.event)}
             <span className="ml-1.5 font-normal text-dust">
-              {entry.event.type === 'purchase' ? 'Purchase' : 'In-game'}
+              {entry.event.amount < 0
+                ? 'Refunded'
+                : entry.event.type === 'purchase'
+                  ? 'Purchase'
+                  : 'In-game'}
             </span>
           </div>
         )}

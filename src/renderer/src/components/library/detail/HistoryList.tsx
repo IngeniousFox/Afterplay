@@ -19,7 +19,7 @@ import { lastPlayedDayOf } from '../../../../../shared/playDay';
 import { AMBER } from '../../../lib/colors';
 import { formatDateOnly } from '../../../lib/format';
 import { formatMoneyIn } from '../../../../../shared/format';
-import { SPEND_FALLBACK_CURRENCY } from '../../../../../shared/domain/spend';
+import { SPEND_FALLBACK_CURRENCY, spendKindLabel } from '../../../../../shared/domain/spend';
 
 // A payment in the currency it was paid in (P2-H5: «€15.00» for 15 USD).
 const spendAmountOf = (event: { amount: number; currency?: string }): string =>
@@ -91,10 +91,9 @@ const rowActionClass = cn(
 );
 
 const SPEND_COLOR = AMBER;
-const SPEND_TYPE_LABEL: Record<SpendEvent['type'], string> = {
-  purchase: 'Purchase',
-  ingame_spend: 'In-game spend',
-};
+// A negative amount is a refund: «−€59.99 refunded» (V19-M2-1).
+const spendLabelOf = (event: Pick<SpendEvent, 'type' | 'amount'>): string =>
+  spendKindLabel(event.type, event.amount);
 
 // Cada entrada lleva su instante (`date`, el que ordena la lista) y el día que
 // se dice (`day`): el de su calendario, salvo lo que escribió la app en vivo
@@ -362,7 +361,7 @@ export const HistoryList = ({
       setDeletingEntry({
         kind: 'spend',
         id: entry.id,
-        label: `${spendAmountOf(entry.event)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+        label: `${spendAmountOf(entry.event)} · ${spendLabelOf(entry.event)} · ${dateLabel}`,
       });
   };
 
@@ -399,9 +398,7 @@ export const HistoryList = ({
             <b className="font-semibold text-bone">{labelOf(entry)}</b>
           )}
           {entry.kind === 'spend' && (
-            <span className="ml-1.5 text-dust">
-              {SPEND_TYPE_LABEL[entry.event.type].toLowerCase()}
-            </span>
+            <span className="ml-1.5 text-dust">{spendLabelOf(entry.event).toLowerCase()}</span>
           )}
         </span>
         <span className="min-w-0 text-[14px] leading-5 text-dust italic [overflow-wrap:anywhere]">
@@ -531,7 +528,7 @@ export const HistoryList = ({
                 </span>
                 {entry.kind === 'spend' && (
                   <span className="text-micro text-muted-foreground">
-                    {SPEND_TYPE_LABEL[entry.event.type]}
+                    {spendLabelOf(entry.event)}
                   </span>
                 )}
               </div>
@@ -689,7 +686,7 @@ export const HistoryList = ({
                             : {
                                 kind: 'spend',
                                 id: entry.id,
-                                label: `${spendAmountOf(entry.event)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+                                label: `${spendAmountOf(entry.event)} · ${spendLabelOf(entry.event)} · ${dateLabel}`,
                               },
                         )
                       }

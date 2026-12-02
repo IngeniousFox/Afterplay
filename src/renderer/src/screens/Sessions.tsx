@@ -20,6 +20,8 @@ import { usePendingActions } from '../components/sessions/PendingActions';
 import { PendingTray } from '../components/sessions/PendingTray';
 import { pendingForDevice } from '../components/sessions/pendingTrayModel';
 import { Diary } from '../components/sessions/tower/Diary';
+import { DiaryTopFloor } from '../components/sessions/tower/DiaryTopFloor';
+import { setDiaryTop } from '../components/sessions/tower/diaryTop';
 import { PENDING_LIGHT } from '../components/sessions/tower/gameLight';
 import { HowLongYouSit, MostPlayed, WhenYouPlay } from '../components/sessions/tower/NumbersRail';
 import { RunningNow, Scoreboard, type ScoreFigure } from '../components/sessions/tower/Scoreboard';
@@ -496,7 +498,7 @@ export const Sessions = (): React.JSX.Element => {
       (light) => !light.written && (gameId === null || light.gameId === gameId),
     ).length;
     return (
-      <FloorRow
+      <DiaryTopFloor
         key={floor.key}
         dayKey={floor.key}
         label={floorLabel(floor.key)}
@@ -514,7 +516,6 @@ export const Sessions = (): React.JSX.Element => {
           .filter((mark) => gameId === null || mark.gameId === gameId)
           .map((mark) => ({ title: titleOf(mark.gameId), color: colorOf(mark.gameId) }))}
         selected={floor.key === picked}
-        marked={floor.key === currentKey && floor.key !== picked}
         dim={!inPeriod(floor.key, scope)}
         dark={own === 0}
         size="tab"
@@ -663,7 +664,10 @@ export const Sessions = (): React.JSX.Element => {
 
   // El diario va al paso del edificio: elegir un piso lo baja hasta ese día;
   // el día de arriba del diario se marca en el edificio.
-  const [currentKey, setCurrentKey] = useState<DayKey | null>(null);
+  // V19-M2-B: the day at the top of the diary lives in a store of its own
+  // (`diaryTop.ts`): only the two floors whose mark changes repaint, not the
+  // whole screen, as the diary scrolls.
+  useEffect(() => () => setDiaryTop(null), []);
   const [diaryRequest, setDiaryRequest] = useState<{ key: DayKey; at: number } | null>(
     day ? { key: dayKeyOf(day), at: 0 } : null,
   );
@@ -1083,7 +1087,7 @@ export const Sessions = (): React.JSX.Element => {
                         request={diaryRequest}
                         coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
                         colorOf={colorOf}
-                        onCurrent={setCurrentKey}
+                        onCurrent={setDiaryTop}
                         onHeading={(key) => go(key)}
                         onOpenGame={(id) => navigate(`/games/${id}`)}
                         onOpenAchievement={(id, achievementId) => {

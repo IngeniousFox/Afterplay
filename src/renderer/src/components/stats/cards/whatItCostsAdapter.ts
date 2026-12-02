@@ -1,5 +1,6 @@
 import type { DhPlaythrough, DhPurchase } from '../../../../../shared/domain/insights/dh/types';
 import { moneyTotalsOf, SPEND_FALLBACK_CURRENCY } from '../../../../../shared/domain/spend';
+import { formatMoneyTotals } from '../../../../../shared/format';
 import type {
   InsightPlaythrough,
   InsightSession,
@@ -44,6 +45,17 @@ import {
 export const spendCurrencyOf = (insights: StatsInsights): string =>
   moneyTotalsOf(insights.games.flatMap((game) => game.spend))[0]?.currency ??
   SPEND_FALLBACK_CURRENCY;
+
+/**
+ * Lo que una tarjeta del capítulo deja fuera por estar en otra moneda, dicho
+ * (V19-M2-1): «In EUR, the currency you used most; $143.97 paid in other
+ * currencies is left out». Null con una sola moneda.
+ */
+export const otherCurrenciesNote = (insights: StatsInsights): string | null => {
+  const totals = moneyTotalsOf(insights.games.flatMap((game) => game.spend));
+  if (totals.length < 2) return null;
+  return `In ${totals[0]!.currency}, the currency you used most; ${formatMoneyTotals(totals.slice(1))} paid in other currencies is left out`;
+};
 
 /** ¿Hay algún gasto apuntado? Sin él, el capítulo entero se oculta. */
 export const hasSpend = (insights: StatsInsights): boolean =>

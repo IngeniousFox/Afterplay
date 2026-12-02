@@ -331,7 +331,7 @@ const RecapDoor = ({
 
 export const TvHome = (): React.JSX.Element => {
   const navigate = useNavigate();
-  const { data: games = [] } = useGames();
+  const { data: games = [], isPending: gamesPending } = useGames();
   // El Play del escritorio (TV-H10): lanzar y abrir la sesión al instante; el
   // motivo de un fallo, con las palabras de la ficha (lib/launchWords).
   const play = usePlay({ onError: (message) => toast.error(message) });
@@ -530,6 +530,16 @@ export const TvHome = (): React.JSX.Element => {
     if (!hero?.executablePath) return;
     void play.play(hero.id);
   };
+
+  // V19-M2-2: while the library is still being read, it is loading, not empty:
+  // «Your shelves are waiting» flashed for ~0.15 s with 420 games.
+  if (games.length === 0 && gamesPending) {
+    return (
+      <div data-tv-home-loading className="flex h-full items-center justify-center" aria-busy>
+        <span className="text-[1em] text-dust">Loading…</span>
+      </div>
+    );
+  }
 
   if (games.length === 0) {
     return (

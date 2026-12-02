@@ -19,8 +19,24 @@ import {
 import { CoverThumb } from '../kit/CoverStrip';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
-import { formatHours, formatMoney, formatNumber } from '../kit/format';
-import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './whatItCostsAdapter';
+import { formatHours, formatNumber } from '../kit/format';
+import { formatMoneyIn } from '../../../../../shared/format';
+import {
+  gamesById,
+  otherCurrenciesNote,
+  spendCurrencyOf,
+  toDhPlaythroughs,
+  toDhPurchases,
+} from './whatItCostsAdapter';
+
+// V19-M2-1: the chapter's figures are in ITS currency (the most used,
+// `spendCurrencyOf`), never written as euros when they are not.
+const moneyIn =
+  (currency: string) =>
+  (amount: number): string =>
+    formatMoneyIn(amount, currency);
+const roundMoney = (amount: number, currency: string): string =>
+  formatMoneyIn(amount, currency).replace(/\.00$/, '');
 
 // D1 «EL VALOR DE CADA COMPRA» (estrella del capítulo): cada juego con gasto y
 // horas es un punto de una dispersión log-log, dinero (x) frente a horas (y),
@@ -32,11 +48,11 @@ import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './w
 const HEIGHT = 280;
 const PAD = { left: 52, right: 18, top: 14, bottom: 34 };
 
-const tickLabelMoney = (power: number): string =>
-  power < 0 ? `€${10 ** power}` : `€${formatNumber(10 ** power)}`;
+const tickLabelMoney = (power: number, currency: string): string =>
+  roundMoney(10 ** power, currency);
 const tickLabelHours = (power: number): string =>
   power < 0 ? `${Math.round(60 * 10 ** power)}m` : `${formatNumber(10 ** power)}h`;
-const diagonalLabel = (rate: number): string => `€${rate}/h`;
+const diagonalLabel = (rate: number, currency: string): string => `${roundMoney(rate, currency)}/h`;
 
 const range = (from: number, to: number): number[] =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
@@ -44,10 +60,13 @@ const range = (from: number, to: number): number[] =>
 const Scatter = ({
   result,
   covers,
+  currency,
 }: {
   result: D1Result;
   covers: ReadonlyMap<string, string | null>;
+  currency: string;
 }): React.JSX.Element => {
+  const formatMoney = moneyIn(currency);
   const [width, setWidth] = useState(640);
   const [hovered, setHovered] = useState<D1Point | null>(null);
   const { observe, inView } = useInView();
@@ -172,7 +191,7 @@ const Scatter = ({
                 textAnchor={power === sx1 ? 'end' : power === sx0 ? 'start' : 'middle'}
                 className="fill-dust text-[12px] tabular-nums"
               >
-                {tickLabelMoney(power)}
+                {tickLabelMoney(power, currency)}
               </text>
             </g>
           ))}
@@ -247,7 +266,7 @@ const Scatter = ({
                   paintOrder="stroke"
                   className="pointer-events-none fill-dust text-[12px] tabular-nums"
                 >
-                  {diagonalLabel(line.rate)}
+                  {diagonalLabel(line.rate, currency)}
                 </text>
               ),
           )}
@@ -276,12 +295,15 @@ const ValuePodium = ({
   points,
   tone,
   covers,
+  currency,
 }: {
   title: string;
   points: readonly D1Point[];
   tone: 'success' | 'live';
   covers: ReadonlyMap<string, string | null>;
+  currency: string;
 }): React.JSX.Element | null => {
+  const formatMoney = moneyIn(currency);
   const [lead, ...rest] = points;
   if (!lead) return null;
   const toneClass = tone === 'success' ? 'text-success' : 'text-live';
@@ -333,6 +355,8 @@ const ValuePodium = ({
 
 export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): React.JSX.Element => {
   const drilldown = useDrilldown();
+  const currency = spendCurrencyOf(insights);
+  const formatMoney = moneyIn(currency);
   const { result, games } = useMemo(
     () => ({
       result: purchaseValue(toDhPurchases(insights), toDhPlaythroughs(insights), {
@@ -402,24 +426,27 @@ export const D1PurchaseValue = ({ insights }: { insights: StatsInsights }): Reac
         exclusions: [
           `Games you paid for but never played (${formatNumber(result.unplayed.gameIds.length)}, ${formatMoney(result.unplayed.spend)}): no cost per hour without hours`,
           'Games with hours but no spending logged',
+          ...(otherCurrenciesNote(insights) ? [otherCurrenciesNote(insights) as string] : []),
         ],
       }}
       onDrilldown={openDrilldown}
     >
       <div className="grid gap-x-10 gap-y-6 min-[1180px]:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
-        <Scatter result={result} covers={covers} />
+        <Scatter result={result} covers={covers} currency={currency} />
         <div className="grid content-start gap-x-8 gap-y-7 min-[700px]:grid-cols-2 min-[1180px]:grid-cols-1">
           <ValuePodium
             title="Best value"
             points={result.bestValue.slice(0, 3)}
             tone="success"
             covers={covers}
+            currency={currency}
           />
           <ValuePodium
             title="Priciest per hour"
             points={result.mostExpensive.slice(0, 3)}
             tone="live"
             covers={covers}
+            currency={currency}
           />
           {result.unplayed.gameIds.length > 0 && (
             <p className="col-span-full text-small text-dust">

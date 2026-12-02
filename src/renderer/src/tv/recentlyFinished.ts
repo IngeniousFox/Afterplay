@@ -2,9 +2,9 @@ import { isAfterToday } from '../../../shared/domain/statsTotals';
 
 // «RECENTLY FINISHED» DEL SALÓN (P3-H12): los juegos terminados, el último
 // final de cada uno, en el orden de la galería de terminados de Stats: lo
-// pasado por su fecha, el más nuevo antes; detrás lo fechado después de hoy (un
-// «Beaten» tecleado en 2030 no se pone el primero); al final lo que no tiene
-// fecha. Puro.
+// pasado por su fecha, el más nuevo antes; al final lo que no tiene fecha. Lo
+// fechado después de hoy (un «Beaten» tecleado en 2030) no sale hasta que
+// llegue su fecha (V19-M2-3). Puro.
 
 type FinishEvent<G> = {
   gameId: G;
@@ -31,6 +31,9 @@ export const recentlyFinished = <G, T extends { id: G; currentState: string | nu
     rankOf(a, now) - rankOf(b, now) || b.occurredAt.getTime() - a.occurredAt.getTime();
   for (const event of events) {
     if (event.type !== 'completed') continue;
+    // V19-M2-3: a finish dated after today has not happened yet: it is not a
+    // «recently finished» until its date arrives (its game page says it).
+    if (rankOf(event, now) === 1) continue;
     const known = best.get(event.gameId);
     if (!known || better(event, known) < 0) best.set(event.gameId, event);
   }

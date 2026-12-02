@@ -152,6 +152,30 @@ export const costPerHourByCurrency = (spent: MoneyTotals, hours: number): MoneyT
     ? spent.map((total) => ({ currency: total.currency, amount: total.amount / hours }))
     : null;
 
+/**
+ * What a spend row is, said: a negative amount is a refund («−€59.99
+ * refunded», V19-M2-1), whatever its type; otherwise its type.
+ */
+export const spendKindLabel = (type: 'purchase' | 'ingame_spend', amount: number): string =>
+  amount < 0 ? 'Refunded' : type === 'purchase' ? 'Purchase' : 'In-game spend';
+
+/**
+ * A chart with ONE money axis (Spent per month / per year, V19-M2-1): it draws
+ * the most-used currency of the range and says the rest apart, never a sum
+ * across currencies. `others` are the totals left out of the bars.
+ */
+export const chartCurrencyOf = (
+  rows: readonly { amount: number; currency?: string | null }[],
+): { currency: string; others: MoneyTotals } => {
+  const totals = moneyTotalsOf(rows);
+  const currency = totals[0]?.currency ?? SPEND_FALLBACK_CURRENCY;
+  return { currency, others: totals.filter((total) => total.currency !== currency) };
+};
+
+/** Whether a spend row is in a chart's currency (`chartCurrencyOf`). */
+export const inCurrency = (row: { currency?: string | null }, currency: string): boolean =>
+  (row.currency || SPEND_FALLBACK_CURRENCY) === currency;
+
 /** The one currency of a figure, or null when it mixes several (or has none). */
 export const singleCurrencyOf = (totals: MoneyTotals): MoneyAmount | null =>
   totals.length === 1 ? (totals[0] as MoneyAmount) : null;

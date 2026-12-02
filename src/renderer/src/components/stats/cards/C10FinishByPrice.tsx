@@ -4,7 +4,8 @@ import {
   type FinishByOriginAndPrice,
   type RateGroup,
 } from '../../../../../shared/domain/insights';
-import { formatMoney, formatShare, InsightCard, plural, useDrilldown } from '../kit';
+import { formatShare, InsightCard, plural, useDrilldown } from '../kit';
+import { formatMoneyIn } from '../../../../../shared/format';
 import { c10Ready, type HowYouFinishModel } from './howYouFinishAdapter';
 import { FigureRow, type FigureItem } from './howYouFinishParts';
 import { outcomeWord, playthroughItems, priceBandLabel } from './howYouFinishFormat';
@@ -14,13 +15,13 @@ import { outcomeWord, playthroughItems, priceBandLabel } from './howYouFinishFor
 // (`variant="bare"`): el capítulo la funde con C7 en una banda de cifras
 // grandes en fila; el precio, a tamaño grande, y el origen, más pequeño.
 
-const conclusionOf = (f: FinishByOriginAndPrice): React.ReactNode => {
+const conclusionOf = (f: FinishByOriginAndPrice, currency: string): React.ReactNode => {
   const prices = f.byPrice.filter((band) => band.enough);
   if (prices.length >= 2) {
     const cheap = prices[0]!;
     const dear = prices[prices.length - 1]!;
-    const cheapLabel = priceBandLabel(cheap.from, cheap.to).toLowerCase();
-    const dearLabel = priceBandLabel(dear.from, dear.to).toLowerCase();
+    const cheapLabel = priceBandLabel(cheap.from, cheap.to, currency).toLowerCase();
+    const dearLabel = priceBandLabel(dear.from, dear.to, currency).toLowerCase();
     const diff = dear.finishRate - cheap.finishRate;
     if (Math.abs(diff) < 0.1)
       return (
@@ -82,7 +83,7 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
         unitPlural: 'finished or dropped games',
         min: C10_MIN_CLOSED,
       }}
-      conclusion={ready ? conclusionOf(f) : undefined}
+      conclusion={ready ? conclusionOf(f, model.currency) : undefined}
       howCalculated={{
         formula:
           'Finished ÷ (finished + dropped), by how the game came to you and by what it cost. The price is the sum of the game’s purchases, so a replay costs the same as the first playthrough.',
@@ -104,9 +105,11 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
               .reduce((sum, other) => sum + other.spend.reduce((s, x) => s + x.amount, 0), 0);
             return {
               value: outcomeWord(pt),
-              detail: [pt.origin ?? 'No origin', paid > 0 ? formatMoney(paid) : 'No purchase'].join(
-                ' · ',
-              ),
+              // V19-M2-1: the chapter's prices are in its currency (`model.currency`).
+              detail: [
+                pt.origin ?? 'No origin',
+                paid > 0 ? formatMoneyIn(paid, model.currency) : 'No purchase',
+              ].join(' · '),
             };
           }),
         });
@@ -116,7 +119,9 @@ export const C10FinishByPrice = ({ model }: { model: HowYouFinishModel }): React
         <section aria-label="By what it cost">
           <FigureRow
             label="Finish rate by price"
-            items={f.byPrice.map((band) => figureOf(band, priceBandLabel(band.from, band.to)))}
+            items={f.byPrice.map((band) =>
+              figureOf(band, priceBandLabel(band.from, band.to, model.currency)),
+            )}
           />
         </section>
         {origins.length > 0 && (

@@ -14,7 +14,16 @@ export type ConcurrentPlaythrough = {
   readonly current: boolean;
   /** El dispositivo del `started` que lo tiene en curso (null: no consta). */
   readonly startedOn: string | null;
+  /**
+   * SYN-H11: no está en curso sino VACÍA, como todas las del juego (el mismo
+   * juego añadido en dos PCs sin conexión). Se ofrece la misma fusión.
+   */
+  readonly empty?: boolean;
 };
+
+/** ¿Son partidas vacías y no en curso (SYN-H11)? */
+export const allEmpty = (active: readonly ConcurrentPlaythrough[]): boolean =>
+  active.length > 0 && active.every((playthrough) => playthrough.empty === true);
 
 /**
  * Por qué hay más de un playthrough en curso, con lo que de verdad se sabe
@@ -24,6 +33,9 @@ export type ConcurrentPlaythrough = {
  * started on two PCs at once», también con un solo PC.
  */
 export const concurrentCause = (active: readonly ConcurrentPlaythrough[]): string => {
+  if (allEmpty(active)) {
+    return `This game was added on ${active.length === 2 ? 'two' : active.length} PCs, so it has ${active.length === 2 ? 'two' : active.length} empty playthroughs. Merge them?`;
+  }
   const devices = new Set(active.map((playthrough) => playthrough.startedOn).filter(Boolean));
   if (devices.size > 1) return 'They were started on different PCs before those PCs synced.';
   return 'Both were left open on the same PC, usually because an ending was removed from one. Merge them if they are one run.';

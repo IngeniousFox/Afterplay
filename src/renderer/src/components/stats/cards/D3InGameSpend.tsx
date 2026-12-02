@@ -1,14 +1,9 @@
 import { useMemo } from 'react';
 import { purchasesVsInGame } from '../../../../../shared/domain/insights/dh';
 import { useStatsInsights } from '../../../hooks/stats';
-import {
-  CoverThumb,
-  formatMoney,
-  formatShare,
-  InsightCard,
-  useDrilldown,
-  type DrilldownItem,
-} from '../kit';
+import { formatMoneyIn } from '../../../../../shared/format';
+import { CoverThumb, formatShare, InsightCard, useDrilldown, type DrilldownItem } from '../kit';
+import { otherCurrenciesNote, spendCurrencyOf } from './whatItCostsAdapter';
 import { gameIndexOf, toDhPurchases } from './whatYouPlayedAdapter';
 import { Legend, StackedYears } from './whatYouPlayedRows';
 
@@ -33,13 +28,20 @@ export const D3InGameSpend = ({
 }): React.JSX.Element | null => {
   const { insights } = useStatsInsights();
   const drilldown = useDrilldown();
-  const { result, index } = useMemo(
-    () => ({
-      result: purchasesVsInGame(toDhPurchases(insights, { year })),
+  // V19-M2-1: shares and totals of ONE currency (the most used), said so;
+  // never dollars added as euros.
+  const currency = spendCurrencyOf(insights);
+  const otherCurrencies = otherCurrenciesNote(insights);
+  const formatMoney = (amount: number): string => formatMoneyIn(amount, currency);
+  const { result, index } = useMemo(() => {
+    const chapterCurrency = spendCurrencyOf(insights);
+    return {
+      result: purchasesVsInGame(toDhPurchases(insights, { year, currency: chapterCurrency }), {
+        currency: chapterCurrency,
+      }),
       index: gameIndexOf(insights),
-    }),
-    [insights, year],
-  );
+    };
+  }, [insights, year]);
 
   // P2-H12: the hero says once that spending is not tied to a device.
   if (deviceId !== null) return null;
@@ -85,7 +87,7 @@ export const D3InGameSpend = ({
       howCalculated={{
         formula:
           'In-game spend ÷ (purchases + in-game spend), from the spending you logged, by the year it happened.',
-        exclusions: ['Entries without an amount'],
+        exclusions: ['Entries without an amount', ...(otherCurrencies ? [otherCurrencies] : [])],
       }}
       onDrilldown={openGames}
     >

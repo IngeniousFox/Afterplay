@@ -122,11 +122,12 @@ describe('buildBookcase', () => {
         }),
       ],
     });
+    // V19-M2-3: it stands in this year's tower but is not counted in it.
     assert.deepEqual(
-      bookcase.years.map((year) => [year.year, year.count]),
+      bookcase.years.map((year) => [year.year, year.count, year.hours]),
       [
-        [2025, 1],
-        [2026, 1],
+        [2025, 1, 3],
+        [2026, 0, 0],
       ],
     );
     const future = bookcase.books.find((book) => book.key === 'future:1');

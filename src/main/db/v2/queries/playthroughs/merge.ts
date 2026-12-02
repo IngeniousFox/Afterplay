@@ -10,6 +10,7 @@ import {
   playthroughPositions,
 } from '../common/labels';
 import { playthroughState, storeErrorFor } from './read';
+import { parseClock, type Clock } from '../../../../../shared/sync/clock';
 
 // Dos playthroughs activos del mismo juego (AFTERPLAY-2.0.md §10.7, F-09, R-10).
 //
@@ -63,6 +64,12 @@ export interface ActivePlaythrough {
    * verdad conoce (REC-H4): dos PCs, o el mismo PC dos veces.
    */
   readonly startedOn: string | null;
+  /**
+   * SYN-H11: no está en curso, está VACÍA (sin sesiones, estados reales,
+   * gastos, logros, horas a mano ni valoración), y todas las del juego lo
+   * están: el mismo juego añadido en dos PCs sin conexión.
+   */
+  readonly empty?: boolean;
 }
 
 /**
@@ -116,10 +123,32 @@ export function findConcurrentActivePlaythroughs(
     const latest = latestRealStateEvent(byPlaythrough.get(row.id) ?? []);
     return latest?.type === 'started' ? [{ row, startedOn: latest.deviceId }] : [];
   });
-  if (active.length < 2) return [];
-
   // Las posiciones cuentan también los borrados (R-03): una consulta aparte.
   const positions = playthroughPositions(ctx, [gameId]);
+  if (active.length < 2) {
+    // SYN-H11: el mismo juego añadido en dos PCs sin conexión deja dos
+    // partidas VACÍAS («#1 0m · #2 0m»). Nada automático: se ofrece la misma
+    // fusión de siempre, que hace la persona.
+    const empty = rows.filter(
+      (row) =>
+        row.customLabel === null &&
+        !latestRealStateEvent(byPlaythrough.get(row.id) ?? []) &&
+        isEmptyPlaythrough(ctx, row.id),
+    );
+    // Y nacidas en PCs DISTINTOS (el id corto de quien la creó va al final de
+    // su `syncCreated`): dos vacías del mismo PC las hizo la persona a propósito.
+    const creators = new Set(empty.map((row) => creatorOf(row.syncCreated)));
+    if (empty.length < 2 || empty.length !== rows.length || creators.size < 2) return [];
+    return empty.map((row, index) => ({
+      id: row.id,
+      label: effectivePlaythroughLabel(row.customLabel, positions.get(row.id) ?? 1),
+      syncCreated: row.syncCreated,
+      current: index === empty.length - 1,
+      startedOn: null,
+      empty: true,
+    }));
+  }
+
   return active.map(({ row, startedOn }, index) => ({
     id: row.id,
     label: effectivePlaythroughLabel(row.customLabel, positions.get(row.id) ?? 1),
@@ -127,6 +156,49 @@ export function findConcurrentActivePlaythroughs(
     current: index === active.length - 1,
     startedOn,
   }));
+}
+
+/** El id corto del dispositivo que creó una fila (el final de su reloj). */
+const creatorOf = (clock: string): string => {
+  try {
+    return parseClock(clock as Clock).dev;
+  } catch {
+    return clock;
+  }
+};
+
+/**
+ * ¿Una partida sin NADA dentro? Sin sesiones, gastos ni logros vivos, sin
+ * horas a mano ni valoración (SYN-H11). Lo que tenga algo nunca se ofrece como
+ * «vacía».
+ */
+function isEmptyPlaythrough(ctx: QueryContext, id: string): boolean {
+  const row = ctx.db.select().from(playthroughs).where(eq(playthroughs.id, id)).get();
+  if (!row || (row.manualHours ?? 0) > 0 || row.rating !== null) return false;
+  const has = (found: unknown): boolean => found !== undefined;
+  return !(
+    has(
+      ctx.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.playthroughId, id), alive(sessions)))
+        .get(),
+    ) ||
+    has(
+      ctx.db
+        .select({ id: spendEvents.id })
+        .from(spendEvents)
+        .where(and(eq(spendEvents.playthroughId, id), alive(spendEvents)))
+        .get(),
+    ) ||
+    has(
+      ctx.db
+        .select({ id: achievementUnlocks.id })
+        .from(achievementUnlocks)
+        .where(and(eq(achievementUnlocks.playthroughId, id), alive(achievementUnlocks)))
+        .get(),
+    )
+  );
 }
 
 // ── Fusión ──────────────────────────────────────────────────────────────────

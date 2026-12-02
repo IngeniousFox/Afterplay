@@ -80,10 +80,14 @@ export const Spine = ({
           {/* P2-H8: dentro del lomo, nunca por encima de la balda de arriba.
               Los renglones que caben, cortados entre palabras con «…»; el
               nombre entero, en su etiqueta y al abrir la caja. */}
+          {/* V19-M2-4: Tailwind's `line-clamp-(--var)` (overflow, the
+              -webkit-box and its orient in one utility); the hand-written
+              arbitrary properties did not reach the stylesheet and a 300-letter
+              title painted fourteen lines over the shelf above. */}
           <span
             data-spine-title
-            className="block overflow-hidden wrap-break-word [-webkit-box-orient:vertical] [display:-webkit-box]"
-            style={{ WebkitLineClamp: spineTitleLines(height, emulated) }}
+            className="line-clamp-(--spine-lines) wrap-break-word"
+            style={{ '--spine-lines': spineTitleLines(height, emulated) } as React.CSSProperties}
           >
             {title}
           </span>

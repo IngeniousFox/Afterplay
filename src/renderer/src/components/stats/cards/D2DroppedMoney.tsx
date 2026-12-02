@@ -13,11 +13,17 @@ import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { chartTipPosition } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
-import { formatHours, formatMoney, formatNumber, formatShare } from '../kit/format';
+import { formatHours, formatNumber, formatShare } from '../kit/format';
 import { SentenceText } from './costsCabinetText';
 import { hoverTransitionHtml } from '../kit/chartHoverMath';
 import { useHoverMarks } from '../kit/useHoverMarks';
-import { gamesById, spendCurrencyOf, toDhPlaythroughs, toDhPurchases } from './whatItCostsAdapter';
+import {
+  gamesById,
+  otherCurrenciesNote,
+  spendCurrencyOf,
+  toDhPlaythroughs,
+  toDhPurchases,
+} from './whatItCostsAdapter';
 
 // D2 «EL DINERO EN JUEGOS QUE DEJASTE»: lo gastado en juegos que abandonaste
 // casi sin jugar (menos de 2 h o del 10 % de su HLTB). Informativo, sin
@@ -34,6 +40,8 @@ const COVERS = 24;
 export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const currency = spendCurrencyOf(insights);
+  // V19-M2-1: in the chapter's currency, never written as euros when it is not.
+  const formatMoney = (amount: number): string => fmtMoney(amount, currency);
   const { result, games } = useMemo(
     () => ({
       result: moneyInBarelyPlayed(toDhPurchases(insights), toDhPlaythroughs(insights), {
@@ -93,6 +101,7 @@ export const D2DroppedMoney = ({ insights }: { insights: StatsInsights }): React
         exclusions: [
           `Endless games (${formatNumber(result.endlessExcluded)}): they are never "dropped"`,
           'Games still in progress, resting or never started',
+          ...(otherCurrenciesNote(insights) ? [otherCurrenciesNote(insights) as string] : []),
         ],
       }}
       onDrilldown={showMosaic ? openDrilldown : undefined}

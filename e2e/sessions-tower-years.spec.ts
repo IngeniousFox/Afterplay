@@ -223,6 +223,105 @@ test('Sessions starts every visit with the same diary, and lets go of what it lo
   }
 });
 
+// V19-M2-5 and V19-M2-B: scrolling the diary marks the building's floor only
+// when the top day changes, and «Back» from a game page puts the diary on the
+// same day at the same offset (not six days lower).
+test('the diary scrolls with few updates and «Back» returns to the same day (V19-M2-5, V19-M2-B)', async () => {
+  test.setTimeout(300_000);
+  const { sandbox } = await yearsSandbox();
+  const { app, window } = await launch(sandbox);
+  try {
+    await openSessions(window);
+    const diary = window.locator('[data-diary]');
+    // Load a few stretches so there is a long diary to scroll.
+    for (let step = 0; step < 3; step++) {
+      await diary.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await window.waitForTimeout(700);
+    }
+    await diary.evaluate((element) => element.scrollTo({ top: 0 }));
+    await window.waitForTimeout(300);
+
+    // A scripted scroll: count the floor marks that move and the frames.
+    const result = await window.evaluate(async () => {
+      const list = document.querySelector<HTMLElement>('[data-diary]')!;
+      let markChanges = 0;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) if (record.attributeName === 'data-marked') markChanges += 1;
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-marked'],
+      });
+      const tops = new Set<string>();
+      const frames: number[] = [];
+      let last = performance.now();
+      for (let step = 0; step < 120; step++) {
+        list.scrollTop += 60;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const now = performance.now();
+        frames.push(now - last);
+        last = now;
+        const marked = document.querySelector<HTMLElement>('[data-floor][data-marked]');
+        if (marked?.dataset.floor) tops.add(marked.dataset.floor);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      observer.disconnect();
+      frames.sort((a, b) => a - b);
+      return {
+        markChanges,
+        distinctTops: tops.size,
+        p95: frames[Math.floor(frames.length * 0.95)] ?? 0,
+      };
+    });
+    console.log(`[V19-M2-B] scripted scroll: ${JSON.stringify(result)}`);
+    // Each new top day moves the mark off one floor and onto another: two
+    // attribute changes per day at most, never one per scroll event.
+    expect(result.markChanges).toBeLessThanOrEqual(result.distinctTops * 2 + 2);
+    expect(result.markChanges).toBeLessThan(120);
+
+    // Where the diary is: its top day and how far into it.
+    await window.waitForTimeout(300);
+    const before = await diary.evaluate((element) => {
+      const days = [...element.querySelectorAll<HTMLElement>('[data-diary-day]')];
+      const top = element.scrollTop;
+      const day = days.find((entry) => entry.offsetTop + entry.offsetHeight > top + 4)!;
+      return { key: day.dataset.diaryDay!, offset: top - day.offsetTop };
+    });
+
+    // Open a game from a row in view and come back with «Back».
+    const rowId = await diary.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const rows = [...element.querySelectorAll<HTMLElement>('[data-session]')];
+      const inView = rows.find((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top >= box.top && rect.bottom <= box.bottom && row.querySelector('button');
+      });
+      return inView?.dataset.session ?? null;
+    });
+    expect(rowId).not.toBeNull();
+    await diary.locator(`[data-session="${rowId}"] button`).first().click();
+    await expect(window.locator('[data-diary]')).toHaveCount(0);
+    await window.goBack();
+    await expect(diary.locator(`[data-diary-day="${before.key}"]`)).toBeAttached({
+      timeout: 30_000,
+    });
+    await window.waitForTimeout(1_000);
+    const after = await diary.evaluate((element) => {
+      const days = [...element.querySelectorAll<HTMLElement>('[data-diary-day]')];
+      const top = element.scrollTop;
+      const day = days.find((entry) => entry.offsetTop + entry.offsetHeight > top + 4)!;
+      return { key: day.dataset.diaryDay!, offset: top - day.offsetTop };
+    });
+    console.log(`[V19-M2-5] before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
+    expect(after.key).toBe(before.key);
+    expect(Math.abs(after.offset - before.offset)).toBeLessThan(40);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
 test('the pending tray stays with this PC and keeps to a few rows (P2-H3, P2-H11)', async () => {
   test.setTimeout(240_000);
   const { sandbox, deviceId } = await yearsSandbox();

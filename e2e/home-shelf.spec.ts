@@ -430,6 +430,42 @@ const skyPoint = async (window: Page): Promise<{ x: number; y: number }> => {
 };
 
 test.describe('Home › the shelf', () => {
+  // V19-M2-4 (P2-H8): a 300-letter title on a wide spine stays inside the box,
+  // in a few lines; the whole title is in its name and its tip.
+  test('a 300-letter title stays inside its spine', async () => {
+    const long = Array.from({ length: 40 }, (_, index) => `Wren${index}`)
+      .join(' ')
+      .slice(0, 300);
+    await withApp(
+      async (launched) => {
+        const { window } = launched;
+        await setSize(launched, 1600, 1000);
+        const spine = window.locator('[data-zone="shelf"] [data-spine="wide"]', {
+          has: window.locator('[data-spine-title]', { hasText: 'Wren0 Wren1' }),
+        });
+        await expect(spine).toHaveCount(1);
+        const box = await spine.boundingBox();
+        const title = await spine.locator('[data-spine-title]').boundingBox();
+        expect(box && title).toBeTruthy();
+        expect(title!.y).toBeGreaterThanOrEqual(box!.y);
+        expect(title!.height).toBeLessThan(box!.height);
+        await expect(spine).toHaveAttribute('aria-label', new RegExp(long.slice(0, 60)));
+      },
+      [
+        {
+          title: long,
+          hltb: { main: 70 },
+          playthroughs: [
+            {
+              events: [{ type: 'completed', at: earlierThisYear(), precision: 'day' }],
+              manualHours: 70,
+            },
+          ],
+        },
+      ],
+    );
+  });
+
   test('front box, pile order, drop on the sky to start with Undo, and Finished it', async () => {
     await withApp(async (launched) => {
       const { window, sandbox } = launched;

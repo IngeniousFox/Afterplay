@@ -8,11 +8,18 @@ import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { chartTipPosition, hoverDim } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown, type DrilldownItem } from '../kit/drilldown';
-import { formatDay, formatMoney, formatNumber, formatShare } from '../kit/format';
+import { formatDay, formatNumber, formatShare } from '../kit/format';
+import { formatMoneyIn } from '../../../../../shared/format';
 import { SentenceText } from './costsCabinetText';
 import { hoverMarkBar, hoverTransitionHtml } from '../kit/chartHoverMath';
 import { useHoverMarks } from '../kit/useHoverMarks';
-import { gameIdOfPurchase, gamesById, spendCurrencyOf, toDhPurchases } from './whatItCostsAdapter';
+import {
+  gameIdOfPurchase,
+  gamesById,
+  otherCurrenciesNote,
+  spendCurrencyOf,
+  toDhPurchases,
+} from './whatItCostsAdapter';
 
 // D4 «TU CALENDARIO DE COMPRAS»: el gasto por mes del AÑO sumando todos los
 // años (doce barras), con los dos meses de más gasto resaltados y el precio
@@ -28,6 +35,10 @@ export const D4PurchaseCalendar = ({
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
   const hover = useHoverMarks('x');
+  // V19-M2-1: the calendar is in the chapter's currency, and says so.
+  const currency = spendCurrencyOf(insights);
+  const formatMoney = (amount: number): string => formatMoneyIn(amount, currency);
+  const otherCurrencies = otherCurrenciesNote(insights);
   const { result, purchases, games } = useMemo(() => {
     const list = toDhPurchases(insights);
     return {
@@ -94,6 +105,7 @@ export const D4PurchaseCalendar = ({
                 `Purchases dated only to the year (${formatNumber(result.undated)}): they can't be placed in a month`,
               ]
             : []),
+          ...(otherCurrencies ? [otherCurrencies] : []),
         ],
       }}
       onDrilldown={result.peakMonths.length > 0 ? openDrilldown : undefined}

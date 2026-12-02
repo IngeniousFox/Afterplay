@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import type { GameId } from '../../../../../shared/entityIds';
-import { concurrentCause } from '../../../../../shared/playthroughMerge';
+import { allEmpty, concurrentCause } from '../../../../../shared/playthroughMerge';
 
 type ConcurrentPlaythroughsNoticeProps = {
   gameId: GameId;
@@ -63,7 +63,8 @@ export const ConcurrentPlaythroughsNotice = ({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-phosphor/35 bg-phosphor/[0.06] px-3.5 py-2.5 text-[13px]">
         <span className="flex items-center gap-2 font-semibold text-foreground">
           <Layers size={14} className="flex-none text-phosphor" />
-          {COUNT_WORDS[active.length] ?? active.length} playthroughs are in progress
+          {COUNT_WORDS[active.length] ?? active.length}{' '}
+          {allEmpty(active) ? 'empty playthroughs' : 'playthroughs are in progress'}
         </span>
         <span data-concurrent-cause className="text-[12.5px] text-muted-foreground">
           {concurrentCause(active)}

@@ -110,7 +110,12 @@ export const H1Differences = ({ result }: { result: H1Result }): React.JSX.Eleme
       howCalculated={{
         formula:
           'Every number is scored by how much it moved: shares in percentage points (50 points = the most), the rest as a change relative to the larger of the two years. The three biggest are written out.',
-        exclusions: ['Numbers without enough data in one of the two years.'],
+        exclusions: [
+          'Numbers without enough data in one of the two years.',
+          // Why «Side by side» counts one more (V19 check): controller time is
+          // measured on some sessions only, so it is shown there, not ranked.
+          'Controller time: it is shown in «Side by side», where it adds one to the count, but not ranked here, since it is only measured on some sessions.',
+        ],
       }}
     >
       <div className="grid gap-x-8 gap-y-5 min-[900px]:grid-cols-3">

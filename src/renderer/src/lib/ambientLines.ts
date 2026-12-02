@@ -3,7 +3,8 @@
 import { playDayOf } from '../../../shared/playDay';
 import type { GameListItem, SessionWithGame, StateEventSummary } from '../../../shared/types';
 import { DAY_MS } from './dateMath';
-import { formatDuration, formatHours, formatMoney } from './format';
+import { formatDuration, formatHours } from './format';
+import { formatMoneyIn } from '../../../shared/format';
 import { entityIdSeed } from '../../../shared/entityIds';
 
 // Lo que el modo ambiente susurra debajo del título.
@@ -118,6 +119,9 @@ export type AmbientContext = {
   libraryHours: number;
   // Lo que te costó este juego (compra + gasto dentro). 0 si nada.
   spend: number;
+  // Su moneda (V19-M2-1). null = pagado en varias: no hay una cifra que
+  // decir, así que las frases de dinero se callan. Sin ella, euros.
+  spendCurrency?: string | null;
   // Cuántos juegos hay en la biblioteca, para situarlo en el conjunto.
   libraryGames: number;
   // El primero que añadiste nunca, y el último. Dos frases que solo puede
@@ -176,6 +180,7 @@ export const ambientLines = (
     rank,
     libraryHours,
     spend,
+    spendCurrency: spendCurrencyOfGame,
     libraryGames,
     isOldestInLibrary,
     isNewestInLibrary,
@@ -708,7 +713,12 @@ export const ambientLines = (
   }
 
   // ── Lo que costó, y lo que rindió ──────────────────────────────────────
-  if (spend > 0) {
+  // En SU moneda; pagado en varias, nada que decir (no se suman).
+  const spendCurrency = spendCurrencyOfGame === undefined ? 'EUR' : spendCurrencyOfGame;
+  const formatMoney = (amount: number): string => formatMoneyIn(amount, spendCurrency ?? 'EUR');
+  if (spendCurrency === null) {
+    // Mixed currencies: no money line.
+  } else if (spend > 0) {
     if (hours >= 2) {
       const perHour = spend / hours;
       // Por debajo de 1€/h la frase se cuenta sola; por encima de 8 también,

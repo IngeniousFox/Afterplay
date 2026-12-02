@@ -348,6 +348,12 @@ export type ShelfSpine = {
 export type ShelfFinished = {
   year: number;
   spines: ShelfSpine[];
+  /**
+   * Partidas terminadas este año que CUENTAN: sin las fechadas después de hoy
+   * (V19-M2-3), que están en la balda con su fecha pero aún no han pasado.
+   */
+  finished: number;
+  /** Sus horas, con la misma regla. */
   hours: number;
   /** Días que quedan de año después de hoy. */
   daysLeft: number;
@@ -925,10 +931,14 @@ const finishedOf = (input: ShelfInput, completions: readonly Completion[]): Shel
   // Lo fechado después de este año (P3-H12: un «Beaten» tecleado en 2030)
   // está en esta balda, con su fecha dicha: no hay balda de un año por venir.
   const spines = completions.filter((item) => item.at >= from).map((item) => item.spine);
+  // V19-M2-3: it stands on the shelf with its date said, but it has not
+  // happened: it counts in no «finished this year» figure until its date.
+  const counted = spines.filter((spine) => !spine.future);
   return {
     year,
     spines,
-    hours: spines.reduce((sum, spine) => sum + spine.hours, 0),
+    finished: counted.length,
+    hours: counted.reduce((sum, spine) => sum + spine.hours, 0),
     daysLeft: calendarDays(input.now, new Date(year, 11, 31).getTime()),
   };
 };
@@ -946,6 +956,8 @@ const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
   const years: ShelfYear[] = [];
   for (let year = start; year <= current; year++) years.push({ year, finished: 0, hours: 0 });
   for (const item of completions) {
+    // V19-M2-3: a finish dated after today counts in no year until it comes.
+    if (item.spine.future) continue;
     const slot = years[Math.min(new Date(item.at).getFullYear(), current) - start];
     if (!slot) continue;
     slot.finished += 1;

@@ -194,7 +194,9 @@ export const buildBookcase = (input: BookcaseInput): Bookcase => {
   const first = books[0];
   if (first) {
     for (let year = first.year; year <= currentYear; year++) {
-      const ofYear = books.filter((book) => book.year === year);
+      // V19-M2-3: a finish dated after today stands in this year's tower with
+      // its date said, but counts in no year's figure until it comes.
+      const ofYear = books.filter((book) => book.year === year && !book.future);
       years.push({
         year,
         count: ofYear.length,

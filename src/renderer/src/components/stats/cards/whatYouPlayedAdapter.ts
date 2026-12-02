@@ -14,6 +14,7 @@ import type {
   DhPurchase,
   DhSession,
 } from '../../../../../shared/domain/insights/dh/types';
+import { SPEND_FALLBACK_CURRENCY } from '../../../../../shared/domain/spend';
 
 // EL ADAPTADOR DEL CAPÍTULO «WHAT YOU PLAYED» (y del hero, H4): del DTO de
 // `stats:getInsights` (más las sesiones sueltas, que el DTO no trae) a las
@@ -166,16 +167,25 @@ export const toDhPlaythroughs = (
   );
 };
 
-/** Los gastos de la biblioteca (compras y dentro del juego); con `year`, solo los de ese año. */
+/**
+ * Los gastos de la biblioteca (compras y dentro del juego); con `year`, solo
+ * los de ese año; con `currency`, solo los pagados en esa moneda (V19-M2-1:
+ * sin tipos de cambio, una cuenta de importes es de UNA moneda).
+ */
 export const toDhPurchases = (
   insights: StatsInsights,
-  options: { year?: Year } = {},
+  options: { year?: Year; currency?: string } = {},
 ): DhPurchase[] => {
   const year = options.year ?? 'all';
+  const currency = options.currency;
   return libraryOf(insights).flatMap((game) =>
     game.spend
       .map((spend, index) => ({ spend, index }))
       .filter(({ spend }) => year === 'all' || new Date(spend.at).getFullYear() === year)
+      .filter(
+        ({ spend }) =>
+          currency === undefined || (spend.currency || SPEND_FALLBACK_CURRENCY) === currency,
+      )
       .map(({ spend, index }): DhPurchase => ({
         id: `${game.gameId}:${index}`,
         gameId: game.gameId,

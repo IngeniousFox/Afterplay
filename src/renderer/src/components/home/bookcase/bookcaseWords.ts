@@ -171,7 +171,11 @@ export const towersCaption = (bookcase: Bookcase): { lead: string; rest: string 
         : `${tallest.year} is the tallest at ${Math.round(tallest.hours)} hours; ${most.year} has the most floors, ${most.count}.`,
     );
   }
-  const gaps = bookcase.years.filter((year) => year.count === 0).map((year) => String(year.year));
+  // A year whose tower holds only a finish dated later (V19-M2-3) is not empty:
+  // that box stands there, it just does not count yet.
+  const gaps = bookcase.years
+    .filter((year) => !bookcase.books.some((book) => book.year === year.year))
+    .map((year) => String(year.year));
   if (gaps.length) parts.push(`Nothing went up in ${listWords(gaps)}.`);
   return { lead, rest: parts.join(' ') };
 };

@@ -1,4 +1,5 @@
 import { Gamepad2, Info } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { floatingPanelClass } from '../../../lib/styles';
 import { focusRing } from '../../shell/controls';
@@ -283,6 +284,50 @@ const HeadlinesHow = (): React.JSX.Element => (
   </Popover>
 );
 
+/**
+ * A headline in three lines at most (V19-M2-4: a 300-letter title made it a
+ * six-line wall). When it is cut, «Show all» opens it in place: the whole
+ * text stays reachable, not only on hover.
+ */
+const ClampedLines = ({ children }: { children: React.ReactNode }): React.JSX.Element => {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || open) return;
+    const check = (): void => setCut(element.scrollHeight > element.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open]);
+  return (
+    <>
+      <span
+        ref={ref}
+        data-clamped={open ? 'open' : 'clamped'}
+        className={cn(!open && 'line-clamp-3')}
+      >
+        {children}
+      </span>
+      {(cut || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            'mt-1 block rounded-xs text-small font-semibold text-dust underline underline-offset-2 hover:text-bone',
+            focusRing,
+          )}
+        >
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </>
+  );
+};
+
 // Los tres titulares del periodo, como los récords de una recreativa: entran
 // escalonados y vuelven a repartirse al cambiar de año.
 const PeriodHeadlines = ({ replayKey }: { replayKey: string }): React.JSX.Element => {
@@ -307,9 +352,11 @@ const PeriodHeadlines = ({ replayKey }: { replayKey: string }): React.JSX.Elemen
               data-headline={headline.id}
               className="afterplay-stats-headline border-t border-line py-2.5 text-lead text-bone"
             >
-              {headline.text.before}
-              <b className="font-semibold text-phosphor">{headline.text.emphasis}</b>
-              {headline.text.after}
+              <ClampedLines>
+                {headline.text.before}
+                <b className="font-semibold text-phosphor">{headline.text.emphasis}</b>
+                {headline.text.after}
+              </ClampedLines>
             </p>
           ))
         )}

@@ -666,7 +666,7 @@ describe('buildShelf: la balda del año', () => {
     ]);
     // El año de hoy cuenta lo mismo que la balda.
     const today = shelf.years.at(-1);
-    assert.equal(today?.finished, shelf.finished.spines.length);
+    assert.equal(today?.finished, shelf.finished.finished);
     assert.equal(today?.hours, shelf.finished.hours);
   });
 
@@ -683,10 +683,13 @@ describe('buildShelf: la balda del año', () => {
       event('later', 'completed', at(1, 0, 0, 0, 2030), { precision: 'day' }),
     ];
     const shelf = buildShelf(input({ games, events }));
+    // V19-M2-3: it stands on the shelf, but «Finished in 2026» counts 1.
     assert.deepEqual(
       shelf.years.map((year) => [year.year, year.finished]),
-      [[2026, 2]],
+      [[2026, 1]],
     );
+    assert.equal(shelf.finished.spines.length, 2, 'both stand on the shelf');
+    assert.equal(shelf.finished.finished, 1, 'only one has happened');
     const later = shelf.finished.spines.find((spine) => spine.gameId === 'later');
     assert.equal(later?.future, true);
     assert.equal(later?.day, dayStart(at(1, 0, 0, 0, 2030)));

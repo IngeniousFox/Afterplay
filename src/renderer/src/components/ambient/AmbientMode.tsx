@@ -21,6 +21,7 @@ import { useTimeFormat } from '../../hooks/settings';
 import { isLiveElsewhere } from '../../../../shared/liveSession';
 import { Glitch, Grain, ScanBeam, useCrtReveal } from '../fx';
 import type { GameId } from '../../../../shared/entityIds';
+import { moneyTotalsOf } from '../../../../shared/domain/spend';
 
 // El modo ambiente: cuando dejas de tocar la app, la biblioteca se pone a
 // desfilar sola.
@@ -356,9 +357,23 @@ const AmbientShow = ({ games }: { games: GameListItem[] }): React.JSX.Element =>
       eventsByGame.set(event.gameId, list);
     }
 
-    const spendByGame = new Map<GameId, number>();
+    // V19-M2-1: per game and per currency, never added across currencies.
+    const spendRowsByGame = new Map<GameId, typeof spendEvents>();
     for (const event of spendEvents) {
-      spendByGame.set(event.gameId, (spendByGame.get(event.gameId) ?? 0) + event.amount);
+      const list = spendRowsByGame.get(event.gameId) ?? [];
+      list.push(event);
+      spendRowsByGame.set(event.gameId, list);
+    }
+    const spendByGame = new Map<GameId, { amount: number; currency: string | null }>();
+    for (const [gameId, rows] of spendRowsByGame) {
+      const totals = moneyTotalsOf(rows);
+      const only = totals.length === 1 ? totals[0]! : null;
+      spendByGame.set(
+        gameId,
+        only
+          ? { amount: only.amount, currency: only.currency }
+          : { amount: totals.length === 0 ? 0 : 1, currency: totals.length === 0 ? 'EUR' : null },
+      );
     }
 
     const curiositiesByGame = new Map<GameId, string[]>();
@@ -519,7 +534,10 @@ const AmbientShow = ({ games }: { games: GameListItem[] }): React.JSX.Element =>
     events: gameEvents,
     rank: indexes.rankByGame.get(game.id) ?? null,
     libraryHours: indexes.libraryHours,
-    spend: indexes.spendByGame.get(game.id) ?? 0,
+    spend: indexes.spendByGame.get(game.id)?.amount ?? 0,
+    spendCurrency: indexes.spendByGame.has(game.id)
+      ? (indexes.spendByGame.get(game.id)?.currency ?? null)
+      : 'EUR',
     libraryGames: allGames.length,
     isOldestInLibrary: indexes.oldestId === game.id,
     isNewestInLibrary: indexes.newestId === game.id,

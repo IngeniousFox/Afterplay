@@ -3,7 +3,7 @@ import type { GameDetail, SpendEvent, StateEvent } from '../../../../shared/type
 import { cn } from '@/lib/utils';
 import { formatDateOnly } from '../../lib/format';
 import { formatMoneyIn } from '../../../../shared/format';
-import { SPEND_FALLBACK_CURRENCY } from '../../../../shared/domain/spend';
+import { SPEND_FALLBACK_CURRENCY, spendKindLabel } from '../../../../shared/domain/spend';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { enteredViaPlan, planMilestones } from '../../lib/planMilestones';
 import { useTvFocusable } from '../focusContext';
@@ -22,11 +22,6 @@ import {
 // Afterplay" al fondo y el paso por el Plan ("Added to Plan", "Left the
 // Plan", lib/planMilestones.ts), con "Added to Afterplay" fuera cuando el
 // juego entró por el Plan.
-
-const SPEND_TYPE_LABEL: Record<SpendEvent['type'], string> = {
-  purchase: 'Purchase',
-  ingame_spend: 'In-game spend',
-};
 
 // La forma plana que necesita el pintado — solo lectura, así que no hace
 // falta arrastrar el evento entero como hace el escritorio (él lo guarda
@@ -198,7 +193,7 @@ const HistoryRowTv = ({
             {/* En los gastos el TÍTULO es la cantidad; el tipo, al lado. */}
             {entry.kind === 'spend' && (
               <span className="text-[0.92em] font-semibold text-dust">
-                {SPEND_TYPE_LABEL[entry.spendType]}
+                {spendKindLabel(entry.spendType, entry.amount)}
               </span>
             )}
           </div>

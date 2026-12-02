@@ -133,6 +133,66 @@ describe('findConcurrentActivePlaythroughs', () => {
     );
   });
 
+  it('SYN-H11: dos partidas vacías del mismo juego (añadido en dos PCs) se ofrecen para fusionar', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Glasswork' });
+    const first = seedPlaythrough(fx.ctx, { gameId });
+    // Two empty ones from the SAME PC were made on purpose: nothing offered.
+    const mine = seedGame(fx.ctx, { title: 'Two by hand' });
+    seedPlaythrough(fx.ctx, { gameId: mine });
+    seedPlaythrough(fx.ctx, { gameId: mine });
+    assert.deepEqual(findConcurrentActivePlaythroughs(fx.ctx, mine), []);
+    // The other PC's, arrived by sync.
+    fx.wall.set(T0 + hours(1));
+    const second = asOtherDevice(fx.ctx).insert('playthroughs', {
+      gameId,
+      playedPlatform: 'PC',
+      origin: 'Steam',
+    });
+    const offered = findConcurrentActivePlaythroughs(fx.ctx, gameId);
+    assert.deepEqual(
+      offered.map((entry) => [entry.id, entry.empty, entry.current]),
+      [
+        [first, true, false],
+        [second, true, true],
+      ],
+    );
+    assert.equal(
+      concurrentCause(
+        offered.map(({ id, label, current, startedOn, empty }) => ({
+          id,
+          label,
+          current,
+          startedOn,
+          empty,
+        })),
+      ),
+      'This game was added on two PCs, so it has two empty playthroughs. Merge them?',
+    );
+
+    // La fusión es la de siempre: una partida, nada perdido.
+    mergePlaythroughs(fx.ctx, { keepId: second, dropId: first });
+    assert.deepEqual(findConcurrentActivePlaythroughs(fx.ctx, gameId), []);
+  });
+
+  it('SYN-H11: una partida con algo dentro nunca se ofrece como vacía', () => {
+    for (const fill of ['session', 'spend', 'hours', 'rating'] as const) {
+      const gameId = seedGame(fx.ctx, { title: `Glasswork ${fill}` });
+      const kept = seedPlaythrough(fx.ctx, {
+        gameId,
+        ...(fill === 'hours' ? { manualHours: 2 } : {}),
+        ...(fill === 'rating' ? { rating: 4 as const } : {}),
+      });
+      asOtherDevice(fx.ctx, { deviceId: `other-${fill}` }).insert('playthroughs', {
+        gameId,
+        playedPlatform: 'PC',
+        origin: 'Steam',
+      });
+      if (fill === 'session') seedSession(fx.ctx, { playthroughId: kept, startedAt: at(1) });
+      if (fill === 'spend') seedSpendEvent(fx.ctx, { gameId, playthroughId: kept, amount: 5 });
+      assert.deepEqual(findConcurrentActivePlaythroughs(fx.ctx, gameId), [], fill);
+    }
+  });
+
   it('los activos de otro juego no se mezclan', () => {
     const gameId = seedGame(fx.ctx, { title: 'Celeste' });
     const other = seedGame(fx.ctx, { title: 'Hades' });
