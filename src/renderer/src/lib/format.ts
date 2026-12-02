@@ -15,6 +15,7 @@ export {
   shortMonthName,
   formatByPrecision,
   formatSessionEndTime,
+  formatSessionStart,
   formatBytes,
   formatElapsed,
 } from '../../../shared/format';

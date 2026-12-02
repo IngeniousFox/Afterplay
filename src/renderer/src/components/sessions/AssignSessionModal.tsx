@@ -5,7 +5,7 @@ import type { PendingSession } from '../../../../shared/types';
 import { useGames } from '../../hooks/games';
 import { useAssignSession } from '../../hooks/sessions';
 import { useTimeFormat } from '../../hooks/settings';
-import { formatByPrecision, formatHours, pluralize } from '../../lib/format';
+import { formatHours, formatSessionStart, pluralize } from '../../lib/format';
 import { filterByTitle } from '../../lib/search';
 import { GameCover } from '../GameCover';
 import { pressClass } from '../fx';
@@ -104,7 +104,11 @@ export const AssignSessionModal = ({
       bodyClassName="min-h-0 flex-1 overflow-y-auto px-5 py-5"
       headerExtra={
         <div className="mt-0.5 text-small text-dust tabular-nums">
-          {session.emulatorName} · {formatByPrecision(session.startedAt, 'datetime', timeFormat)}
+          {session.emulatorName} ·{' '}
+          {formatSessionStart(
+            { startedAt: session.startedAt, datePrecision: 'datetime' },
+            timeFormat,
+          )}
           {session.durationSec !== null && ` · ${formatHours(session.durationSec / 3600)}`}
         </div>
       }

@@ -1,5 +1,5 @@
 import { Gamepad2, Keyboard } from 'lucide-react';
-import { playDayOf } from '../../../../../../shared/playDay';
+import { playDayOf, sessionDayMsOf } from '../../../../../../shared/playDay';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { controllerVerdictOf } from '../../../../../../shared/domain/insights/controllerShare';
@@ -500,8 +500,8 @@ export const GameOverview = ({
                     </p>
                     <p className="text-micro text-dust">
                       {session.datePrecision === 'datetime'
-                        ? `${longDay(session.startedAt.getTime(), now)}, after ${dur(session.durationSec ?? 0)}`
-                        : longDay(session.startedAt.getTime(), now)}
+                        ? `${longDay(sessionDayMsOf(session), now)}, after ${dur(session.durationSec ?? 0)}`
+                        : longDay(sessionDayMsOf(session), now)}
                     </p>
                   </li>
                 ))}

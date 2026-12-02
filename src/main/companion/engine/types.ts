@@ -30,6 +30,8 @@ export interface TurnInput {
   readonly game: { readonly id: string; readonly title: string } | null;
   /** Hoy, en la zona del PC (`YYYY-MM-DD`). */
   readonly today: string;
+  /** El día de juego de ahora (de 06:00 a 06:00): antes de las 06:00, el de ayer. */
+  readonly playDay?: string;
   /** Pronósticos que resultaron fallidos y de los que aún no se habló. */
   readonly followUps?: TurnContext['followUps'];
   /** Solo en el primer turno de una charla: «cómo estás ahora» (`snapshot.ts`). */

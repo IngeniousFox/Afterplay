@@ -4,6 +4,7 @@ import type {
   StateEventDatePrecision,
   TimeFormat,
 } from './dateTypes';
+import { sessionDayOf } from './playDay';
 
 // Lo que se pinta en vez de una fecha cuando el evento no la tiene: 'unknown'
 // es "no consta cuándo pasó" (un alta o una promoción sin fecha). La fecha que
@@ -151,6 +152,19 @@ export const formatByPrecision = (
 ): string => {
   if (precision !== 'datetime') return formatDateOnly(date, precision);
   return `${formatDayMonthYear(date)} · ${formatTime(date, timeFormat)}`;
+};
+
+// El inicio de una SESIÓN con su día de juego (`shared/playDay`): una sentada
+// de las 03:05 del miércoles 2 es «1 Dec 2026 · 03:05», del martes, como la
+// archiva el diario de Sessions. Una sin hora (día, mes o año) va por su fecha,
+// igual que formatByPrecision.
+export const formatSessionStart = (
+  session: { startedAt: Date; datePrecision: EventDatePrecision; isManual?: boolean },
+  timeFormat: TimeFormat,
+): string => {
+  if (session.datePrecision !== 'datetime')
+    return formatDateOnly(session.startedAt, session.datePrecision);
+  return `${formatDayMonthYear(sessionDayOf(session))} · ${formatTime(session.startedAt, timeFormat)}`;
 };
 
 // Hora de fin de una sesión, para pintarla justo debajo de la de inicio en

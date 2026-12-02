@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { playDayMsOf } from '../../../../../shared/playDay';
 import type { GameDetail, IterationDetail } from '../../../../../shared/types';
 import type { IterationId } from '../../../../../shared/entityIds';
 import { useUpdateIteration } from '../../../hooks/iterations';
@@ -69,7 +70,11 @@ const startedWords = (iteration: IterationDetail, now: number): string | null =>
   const precision = iteration.startedBySession
     ? ('datetime' as const)
     : (iteration.startEvent?.datePrecision ?? 'day');
-  const at = iteration.startedAt.getTime();
+  // Empezado por una sesión medida: el día en que se jugó, de 06:00 a 06:00
+  // (`shared/playDay`); la fecha tecleada de un evento va por su calendario.
+  const at = iteration.startedBySession
+    ? playDayMsOf(iteration.startedAt)
+    : iteration.startedAt.getTime();
   const said =
     precision === 'datetime' || precision === 'day'
       ? fullDate(at)

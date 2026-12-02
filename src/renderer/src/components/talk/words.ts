@@ -7,6 +7,20 @@ import {
   type TalkEngine,
   type TalkErrorReason,
 } from '../../../../shared/companion';
+import { formatDayMonth, formatDayMonthYear } from '../../../../shared/format';
+import { lastPlayedDayOf } from '../../../../shared/playDay';
+
+/**
+ * «Last played …» de la fila de un juego en Talk: el día de juego (una noche
+ * que pasa de medianoche es del día en que empezó, como en Sessions; V13-5),
+ * «19 Nov», con el año si no es el de juego de ahora.
+ */
+export const lastPlayedShort = (at: Date, now: Date): string => {
+  const day = lastPlayedDayOf(at);
+  return day.getFullYear() === lastPlayedDayOf(now).getFullYear()
+    ? formatDayMonth(day)
+    : formatDayMonthYear(day);
+};
 
 // Las palabras del compañero en la interfaz (§15.10, fase 3): fechas como las
 // dice una persona, de dónde sale cada nota, cómo acabó cada pronóstico, qué

@@ -5,6 +5,7 @@ import {
   formatByPrecision,
   formatHours,
   formatMoney,
+  formatSessionDay,
   formatTime,
   pluralize,
 } from '../../lib/format';
@@ -150,9 +151,9 @@ export const SessionHistorySection = ({
                     Solo se degrada a 'day' cuando la fila SÍ tiene hora, porque
                     esa hora ya va en la línea de abajo. */}
                 <div className="text-body font-semibold text-bone">
-                  {session.datePrecision === 'datetime'
-                    ? formatByPrecision(session.startedAt, 'day')
-                    : formatByPrecision(session.startedAt, session.datePrecision)}
+                  {/* Con hora, el día de juego (de 06:00 a 06:00), como el diario
+                      de Sessions en el escritorio. */}
+                  {formatSessionDay(session)}
                 </div>
                 <div className="text-small text-dust tabular-nums">
                   {session.datePrecision === 'datetime' && (

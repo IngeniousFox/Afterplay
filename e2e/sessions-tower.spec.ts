@@ -394,13 +394,23 @@ test('one rule for the marker and the diary, hours written by hand, and what lie
     await expect.poll(() => hash(window)).not.toContain('game=');
     expect(await hash(window)).toContain('period=week');
 
-    // SES-H6: lo que no existe en la URL se quita, y la pantalla enseña lo de siempre.
+    // SES-H6: lo que no existe en la URL se quita, la pantalla enseña lo de
+    // siempre y una línea dice por qué (v13: antes, en silencio; y un día sin
+    // ninguna sesión se aceptaba).
+    const notice = window.locator('[data-link-notice]');
     await setHash(window, '/sessions?day=2026-02-31');
     await expect.poll(() => hash(window)).toBe('#/sessions');
+    await expect(notice).toHaveText('That link pointed to a day with no sessions.');
+    await setHash(window, '/sessions?day=2099-01-01');
+    await expect.poll(() => hash(window)).toBe('#/sessions');
+    await expect(notice).toHaveText('That link pointed to a day with no sessions.');
+    await expect(window.locator('[data-day-chip]')).toHaveCount(0);
     await setHash(window, '/sessions?device=no-such-device');
     await expect.poll(() => hash(window)).toBe('#/sessions');
+    await expect(notice).toHaveText('That link pointed to a device that is no longer here.');
     await setHash(window, '/sessions?game=01900000-0000-7000-8000-000000000000');
     await expect.poll(() => hash(window)).toBe('#/sessions');
+    await expect(notice).toHaveText('That link pointed to a game that is no longer here.');
     await expect(window.getByText(/Only .* lights are on/)).toHaveCount(0);
   } finally {
     await app.close().catch(() => {});

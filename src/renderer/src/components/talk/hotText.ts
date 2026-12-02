@@ -20,6 +20,11 @@ const MARK_BASE = 0xe000;
 const MARK_SPAN = 0x1800;
 
 const markOf = (id: number): string => String.fromCharCode(MARK_BASE + (id % MARK_SPAN));
+
+/** El texto sin las marcas de los tramos: lo que decide la forma de un bloque. */
+export const withoutMarks = (text: string): string => text.replace(/[-]/g, '');
+/** Solo las marcas del texto, en su orden. */
+export const marksOf = (text: string): string => text.replace(/[^-]/g, '');
 const idOf = (code: number): number | null =>
   code >= MARK_BASE && code < MARK_BASE + MARK_SPAN ? code - MARK_BASE : null;
 

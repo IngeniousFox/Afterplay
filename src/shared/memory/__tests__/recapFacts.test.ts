@@ -352,6 +352,35 @@ describe('buildJourneyTimeline (J2/J5/J7)', () => {
       [['Iron Nest', 'finished']],
     );
   });
+
+  it('V13-5: el «Started» que escribió una primera sesión va por su día de juego', () => {
+    // La primera sesión de Iron Nest arranca a las 00:32 del 2 de noviembre y
+    // escribe su `started` en ese instante: es la noche del 1. Un `started`
+    // tecleado (con hora, sin sesión que arranque con él) se queda en su fecha.
+    const w = world({
+      sessions: [session('nest', '2026-11-02T00:32', 1)],
+      events: [
+        {
+          gameId: 'nest',
+          type: 'started',
+          occurredAt: new Date('2026-11-02T00:32'),
+          datePrecision: 'datetime',
+        },
+        {
+          gameId: 'pines',
+          type: 'started',
+          occurredAt: new Date('2026-11-03T01:00'),
+          datePrecision: 'datetime',
+        },
+      ],
+    });
+    const november = buildJourneyTimeline(w, NOW).months.find((month) => month.key === '2026-11');
+    const days = new Map(
+      november?.events.map((e) => [e.title, `${e.day.getMonth() + 1}-${e.day.getDate()}`]),
+    );
+    assert.equal(days.get('Iron Nest'), '11-1');
+    assert.equal(days.get('Hollow Pines'), '11-3');
+  });
 });
 
 describe('trimSummary', () => {

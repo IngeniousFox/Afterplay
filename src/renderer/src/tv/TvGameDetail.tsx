@@ -27,6 +27,7 @@ import { applyStatusChange } from '../lib/statusChange';
 import { closedSessions, openSessions } from '../lib/sessions';
 import { useDeviceContext } from '../hooks/devices';
 import { isOwnLiveSession } from '../../../shared/liveSession';
+import { playDayOf } from '../../../shared/playDay';
 import { useNoSignalText } from '../hooks/sessionDevice';
 import { useTvBackdrop } from './backdropContext';
 import { TV_MODAL_SWALLOW, useTvButtons, useTvLegend } from './tvInput';
@@ -909,7 +910,12 @@ export const TvGameDetail = (): React.JSX.Element | null => {
                     ? STATE_TO_STATUS_KEY[iteration.currentState]
                     : 'unplayed';
                   const range = iteration.startedAt
-                    ? `${monthYear(iteration.startedAt)}${
+                    ? `${monthYear(
+                        // Empezado por una sesión medida: su mes de juego (06:00 a 06:00).
+                        iteration.startedBySession
+                          ? playDayOf(iteration.startedAt)
+                          : iteration.startedAt,
+                      )}${
                         iteration.endedAt
                           ? ` to ${monthYear(iteration.endedAt)}`
                           : iteration.currentState === 'started'

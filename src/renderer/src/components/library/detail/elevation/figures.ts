@@ -1,4 +1,4 @@
-import { dur, hrs, num, shortDay } from './words';
+import { dur, hrs, num, playDayOf, shortDay } from './words';
 
 // LAS CIFRAS DEL PANEL: lo que la fila de cifras de antes daba de un vistazo,
 // otra vez como cifras, justo bajo el titular. Ninguna repite el titular (el
@@ -163,7 +163,8 @@ export const gameFigures = (input: {
       key: 'last',
       label: 'Last played',
       value: input.last?.at ?? null,
-      format: (value) => shortDay(value, now).replace(/^\w+ /, ''),
+      // El día de juego (de 06:00 a 06:00): las 03:05 del miércoles son del martes.
+      format: (value) => shortDay(playDayOf(value), now).replace(/^\w+ /, ''),
       goes: input.last === null ? null : 'day',
       sub: input.last ? `for ${hrs(input.last.seconds / 3600)}` : undefined,
     },

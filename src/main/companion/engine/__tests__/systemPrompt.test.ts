@@ -275,6 +275,20 @@ describe('system prompt del compañero', () => {
       `Today is 2026-01-02.\n${LANGUAGE_LINE}`,
     );
   });
+
+  it('V13-5: antes de las 06:00 le dice de qué tarde son los días que dan las herramientas', () => {
+    // A las 02:30 del 2: la tarde sigue siendo la del 1.
+    const night = turnContext({ today: '2026-12-02', playDay: '2026-12-01', game: null });
+    assert.match(
+      night,
+      /^Today is 2026-12-02\. It is before 06:00, so Afterplay still counts this as the evening of 2026-12-01/,
+    );
+    // De día no añade nada.
+    assert.equal(
+      turnContext({ today: '2026-12-02', playDay: '2026-12-02', game: null }),
+      `Today is 2026-12-02.\n${LANGUAGE_LINE}`,
+    );
+  });
 });
 
 describe('TLK-H15 y TLK-H6: lo que el historial le cuenta de antes', () => {

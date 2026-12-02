@@ -6,7 +6,12 @@ import {
   hoursByGameFromTrackedSeconds,
   hoursByGameInYear,
 } from '../../../../../../shared/domain/hours';
-import { buildEntries, summarizeEntry } from '../../../../../../shared/domain/journeyEntries';
+import {
+  buildEntries,
+  groupEntriesByYearMonth,
+  summarizeEntry,
+} from '../../../../../../shared/domain/journeyEntries';
+import { gamesPlayedIn, yearTotals } from '../../../../../../shared/domain/statsTotals';
 import { sessionActivity } from '../../../../../../shared/domain/sessionActivity';
 import {
   hasMeasuredDuration,
@@ -320,6 +325,71 @@ describe('F-41: los agregados del main dan las mismas cifras que el renderer sob
         }
       }
     }
+  });
+
+  it('V13-6: «Games played» de un año es una sola regla para Overview y el Journey', () => {
+    const earlier = new Date(2025, 10, 1, 12);
+    // Jugado en marzo: cuenta.
+    const outer = seedGame(fx.ctx, { title: 'Outer Wilds', addedAt: earlier });
+    seedSession(fx.ctx, {
+      playthroughId: seedPlaythrough(fx.ctx, { gameId: outer }),
+      startedAt: local(2026, 3, 10),
+      endedAt: local(2026, 3, 10, 22),
+    });
+    // Pasado del Plan a Playing sin una sola sesión: un cambio de estado no es jugar.
+    const hike = seedGame(fx.ctx, { title: 'A Short Hike', addedAt: earlier });
+    seedStateEvent(fx.ctx, {
+      playthroughId: seedPlaythrough(fx.ctx, { gameId: hike }),
+      type: 'started',
+      occurredAt: local(2026, 6, 1),
+    });
+    // Su primera sesión sigue abierta ahora mismo: sentarse a jugarlo es jugarlo.
+    const classic = seedGame(fx.ctx, { title: 'Celeste Classic', addedAt: earlier });
+    seedSession(fx.ctx, {
+      playthroughId: seedPlaythrough(fx.ctx, { gameId: classic }),
+      startedAt: local(2026, 6, 15, 10),
+      endedAt: null,
+    });
+    // A las 02:00 del 1 de enero: es la Nochevieja de 2025, no 2026.
+    const tetris = seedGame(fx.ctx, { title: 'Tetris Effect', addedAt: earlier });
+    seedSession(fx.ctx, {
+      playthroughId: seedPlaythrough(fx.ctx, { gameId: tetris }),
+      startedAt: local(2026, 1, 1, 2),
+      endedAt: local(2026, 1, 1, 3),
+    });
+    // Solo horas a mano, de un playthrough terminado en abril: cuentan en 2026.
+    const obra = seedGame(fx.ctx, { title: 'Return of the Obra Dinn', addedAt: earlier });
+    const obra1 = seedPlaythrough(fx.ctx, { gameId: obra, manualHours: 5 });
+    seedStateEvent(fx.ctx, {
+      playthroughId: obra1,
+      type: 'completed',
+      occurredAt: local(2026, 4, 2),
+    });
+
+    const games = getGames(fx.ctx);
+    const stats = getSessionStats(fx.ctx, NOW);
+    const titles = (ids: Iterable<string>): string[] =>
+      [...ids].map((id) => games.find((game) => game.id === id)?.title ?? id).sort();
+
+    // La causa: el Journey contaba sus carátulas, y «A Short Hike» tiene una
+    // (su `started`) sin haberse jugado.
+    const journey2026 = groupEntriesByYearMonth(getJourneyEntries(fx.ctx), NOW).get(2026);
+    const journeyTitles = new Set(
+      [...(journey2026?.values() ?? [])].flat().map((entry) => entry.title),
+    );
+    assert.ok(journeyTitles.has('A Short Hike'));
+
+    // La regla: una sesión con su día de juego en el año, o horas a mano de ese año.
+    const played2026 = gamesPlayedIn(games, stats, 2026);
+    assert.deepEqual(titles(played2026), [
+      'Celeste Classic',
+      'Outer Wilds',
+      'Return of the Obra Dinn',
+    ]);
+    assert.deepEqual(titles(gamesPlayedIn(games, stats, 2025)), ['Tetris Effect']);
+    // Overview dice lo mismo (antes, 2: la sesión abierta no tenía horas).
+    assert.equal(yearTotals(games, stats, [], 2026).totalGames, played2026.size);
+    assert.equal(yearTotals(games, stats, [], 2025).totalGames, 1);
   });
 
   it('Journey: las carátulas son las de buildEntries sin sus sesiones, con el mismo recuento', () => {

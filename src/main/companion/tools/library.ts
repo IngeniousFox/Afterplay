@@ -17,7 +17,9 @@ import {
   dayKey,
   eveningKey,
   dayOrNull,
+  lastPlayedDayOrNull,
   ownPlaythroughName,
+  playthroughStartDay,
   statusOf,
   summariseEvenings,
 } from './shape';
@@ -283,7 +285,8 @@ export const searchLibrary = defineTool({
           status: statusOf(game.currentState),
           finishedAtLeastOnce: finished.has(game.id),
           hours: formatHours(game.totalHours),
-          lastPlayed: dayOrNull(game.lastPlayedAt),
+          // El día de juego (de 06:00 a 06:00), como lo dicen la ficha y Sessions.
+          lastPlayed: lastPlayedDayOrNull(game.lastPlayedAt),
           genres: (game.genres ?? []).slice(0, 3),
           releaseYear: game.releaseYear,
           playingNow: game.isLive,
@@ -318,7 +321,7 @@ export const getGame = defineTool({
       platform: it.playedPlatform,
       store: it.origin,
       hours: formatHours(it.hours),
-      started: dayOrNull(it.startedAt),
+      started: playthroughStartDay(it),
       ended: dayOrNull(it.endedAt),
       // Cómo acabó: el estado actual de ese playthrough.
       outcome: statusOf(it.currentState),
@@ -564,7 +567,7 @@ export const finishedGames = defineTool({
               ? event.occurredAt.getFullYear().toString()
               : dayKey(event.occurredAt),
           playthroughName: ownPlaythroughName(event.iterationLabel),
-          playthroughStarted: dayOrNull(playthrough?.startedAt),
+          playthroughStarted: playthroughStartDay(playthrough),
           // Un playthrough solo de contenido añadido no es haber terminado el juego base.
           extraContentOnly: playthrough?.extraContent ?? false,
           hours: playthrough ? formatHours(playthrough.hours) : null,

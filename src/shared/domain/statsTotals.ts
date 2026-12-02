@@ -43,6 +43,46 @@ export type YearTotals<Id extends EntityIdLike = EntityId> = {
   costPerHour: number | null;
 };
 
+// «GAMES PLAYED» DE UN AÑO, una sola regla para Overview, el Journey (su año y
+// su cabecera), el modo TV y Talk (V13-6: Overview decía 18 y el Journey 19 en
+// el mismo minuto). Un juego se jugó en un año si:
+//   · tiene alguna sesión cuyo día (`sessionDayOf`: el de juego, de 06:00 a
+//     06:00, si lleva hora; su fecha si es manual sin hora) cae en ese año, la
+//     abierta y la de unos segundos incluidas: sentarse a jugarlo es jugarlo; o
+//   · tiene horas escritas a mano atribuidas a ese año (manualHoursAnchor).
+// Un cambio de estado solo (pasarlo del Plan a Playing sin una sesión) NO es
+// haberlo jugado. El Journey contaba sus carátulas, y una carátula nace también
+// de un evento del log: «A Short Hike», movido hoy a Playing sin sesiones,
+// sumaba un juego jugado. Para «all», cualquier sesión o cualquier hora a mano.
+//
+// `sessions.gameYearSeconds` trae una fila por juego y año con CUALQUIER sesión
+// (también de 0 s): es la presencia, no solo el tiempo.
+export const gamesPlayedIn = <Id extends EntityIdLike = EntityId>(
+  games: readonly {
+    id: GameId<Id>;
+    manualIterations: readonly { hours: number; year: number | null }[];
+  }[],
+  sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
+  year: StatsYear,
+): Set<GameId<Id>> => {
+  const withSessions = new Set<GameId<Id>>();
+  for (const entry of sessions.gameYearSeconds) {
+    if (year === 'all' || entry.year === year) withSessions.add(entry.gameId);
+  }
+  const played = new Set<GameId<Id>>();
+  for (const game of games) {
+    if (
+      withSessions.has(game.id) ||
+      game.manualIterations.some(
+        (manual) => manual.hours > 0 && (year === 'all' || manual.year === year),
+      )
+    ) {
+      played.add(game.id);
+    }
+  }
+  return played;
+};
+
 export const yearTotals = <Id extends EntityIdLike = EntityId>(
   games: readonly TotalsGame<Id>[],
   sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
@@ -65,12 +105,9 @@ export const yearTotals = <Id extends EntityIdLike = EntityId>(
         );
 
   // "All Time" cuenta la biblioteca entera; un año concreto, solo los juegos
-  // que de verdad se tocaron ese año (de ahí las dos etiquetas distintas del
-  // contador: GAMES TRACKED vs GAMES PLAYED).
-  const totalGames =
-    year === 'all'
-      ? games.length
-      : games.filter((game) => (hoursByGame.get(game.id) ?? 0) > 0).length;
+  // que de verdad se jugaron ese año (de ahí las dos etiquetas distintas del
+  // contador: GAMES TRACKED vs GAMES PLAYED), con la regla de gamesPlayedIn.
+  const totalGames = year === 'all' ? games.length : gamesPlayedIn(games, sessions, year).size;
 
   const totalHours = [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0);
   const totalSpent = spendEvents
@@ -108,7 +145,12 @@ export const deviceYearTotals = <Id extends EntityIdLike = EntityId>(
   const totalHours = [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0);
   return {
     hoursByGame,
-    totalGames: [...hoursByGame.values()].filter((hours) => hours > 0).length,
+    // La regla de gamesPlayedIn sin las horas a mano (no tienen dispositivo).
+    totalGames: gamesPlayedIn(
+      games.map((game) => ({ id: game.id, manualIterations: [] })),
+      sessions,
+      year,
+    ).size,
     totalHours,
     totalSpent: 0,
     costPerHour: null,

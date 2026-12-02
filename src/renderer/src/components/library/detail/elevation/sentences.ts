@@ -161,7 +161,7 @@ export const gameFacts = (input: FactsInput): Fact[] => {
     facts.push({
       key: 'last',
       label: 'Last sat down',
-      value: `${shortDay(last.start, now)}, ${dur(last.seconds)}`,
+      value: `${shortDay(playDayOf(last.start), now)}, ${dur(last.seconds)}`,
       at: last.start,
     });
   if (input.sessionCount > 0) {

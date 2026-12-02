@@ -344,6 +344,27 @@ describe('buildShelf: en tus manos', () => {
     assert.equal(hand.lastSessionId, sessions[5]?.id);
   });
 
+  it('V13-5: la nota de una sentada de madrugada lleva el día de juego; la de una a mano, su fecha', () => {
+    const [hand] = buildShelf(
+      input({
+        games: [game({ id: 'a', totalHours: 2 })],
+        sessions: [
+          // Martes 24 a las 02:30: la noche del lunes 23.
+          session('a', at(24, 2, 30), 30, { note: 'late' }),
+          session('a', at(22, 0, 0), 60, { note: 'by hand', manual: true }),
+        ],
+      }),
+    ).hands;
+    assert.ok(hand);
+    assert.deepEqual(
+      hand.notes.map((note) => [note.text, note.day]),
+      [
+        ['late', dayStart(at(23))],
+        ['by hand', dayStart(at(22))],
+      ],
+    );
+  });
+
   it('pasados los créditos el progreso pasa de 1 y no faltan horas', () => {
     const [hand] = buildShelf(
       input({ games: [game({ id: 'a', hltbMain: 10, totalHours: 12 })] }),

@@ -1,5 +1,5 @@
 import type { StateEventType } from '../../db/v2/schema';
-import { playDayOf } from '../../../shared/playDay';
+import { lastPlayedDayOf, playDayOf, sessionDayOf } from '../../../shared/playDay';
 
 // Ayudas para que las salidas sean compactas y estables: fechas como día
 // local, textos recortados, estados con palabras y sesiones resumidas por
@@ -21,6 +21,26 @@ export const eveningKey = (date: Date): string => dayKey(playDayOf(date));
 
 export const dayOrNull = (date: Date | null | undefined): string | null =>
   date ? dayKey(date) : null;
+
+/**
+ * El día de un «last played» sin su sesión: de juego si lleva hora, su fecha si
+ * es de solo día (`lastPlayedDayOf`). Lo mismo que dicen la ficha y Sessions.
+ */
+export const lastPlayedDayOrNull = (date: Date | null | undefined): string | null =>
+  date ? dayKey(lastPlayedDayOf(date)) : null;
+
+/**
+ * El día en que empezó un playthrough: si lo marcó una sesión medida, su día
+ * de juego; si es la fecha tecleada de un evento, su calendario.
+ */
+export const playthroughStartDay = (
+  playthrough: { startedAt: Date | null; startedBySession: boolean } | null | undefined,
+): string | null => {
+  if (!playthrough?.startedAt) return null;
+  return playthrough.startedBySession
+    ? eveningKey(playthrough.startedAt)
+    : dayKey(playthrough.startedAt);
+};
 
 /** Recorta un texto largo a `max` caracteres con «…». Null se queda null. */
 export function clip(text: string | null | undefined, max: number): string | null {
@@ -68,6 +88,9 @@ export const statusOf = (state: string | null): LibraryStatus => {
 export interface SessionLike {
   readonly startedAt: Date;
   readonly durationSec: number | null;
+  /** Con ellas, una sesión sin hora va por su fecha (`sessionDayOf`). */
+  readonly datePrecision?: string | null;
+  readonly isManual?: boolean;
 }
 
 export interface EveningsSummary {
@@ -94,7 +117,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function summariseEvenings(sessions: readonly SessionLike[], recent = 8): EveningsSummary {
   const byDay = new Map<string, number>();
   for (const session of sessions) {
-    const key = eveningKey(session.startedAt);
+    // El día de la sesión: de juego si lleva hora, su fecha si solo lleva el día.
+    const key = dayKey(sessionDayOf(session));
     byDay.set(key, (byDay.get(key) ?? 0) + (session.durationSec ?? 0));
   }
   const days = [...byDay.keys()].sort();

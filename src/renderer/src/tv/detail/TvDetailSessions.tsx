@@ -6,10 +6,10 @@ import { useGameAchievements } from '../../hooks/achievements';
 import { useTimeFormat } from '../../hooks/settings';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
 import {
-  formatByPrecision,
   formatElapsed,
   formatHours,
   formatSessionEndTime,
+  formatSessionStart,
 } from '../../lib/format';
 import { allSessions } from '../../lib/sessions';
 import { useTvFocusable } from '../focusContext';
@@ -87,7 +87,7 @@ const DetailSessionRow = ({
     >
       <div className="min-w-0 flex-[1.3]">
         <div className="font-bold text-bone">
-          {formatByPrecision(session.startedAt, session.datePrecision, timeFormat)}
+          {formatSessionStart(session, timeFormat)}
           {/* La hora de FIN: solo existe con endedAt y precisión datetime. */}
           {endTime && (
             <span className="ml-[0.5em] font-semibold text-dust tabular-nums">→ {endTime}</span>

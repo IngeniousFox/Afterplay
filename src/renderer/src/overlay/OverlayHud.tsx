@@ -30,10 +30,10 @@ import {
 } from '../lib/achievements';
 import { daysBetween, humanizeSpan } from '../lib/dateMath';
 import {
-  formatByPrecision,
   formatElapsed,
   formatHours,
   formatSessionEndTime,
+  formatSessionStart,
   formatTime,
 } from '../lib/format';
 import { getGameStatusMeta } from '../lib/gameStatus';
@@ -778,7 +778,7 @@ const SessionRow = memo(
         </div>
         <div className="relative z-1 min-w-0 flex-1">
           <div className="text-small font-semibold text-bone">
-            {formatByPrecision(session.startedAt, session.datePrecision, timeFormat)}
+            {formatSessionStart(session, timeFormat)}
             {endTime && <span className="font-normal text-dust"> → {endTime}</span>}
           </div>
           <div className={cn('mt-0.5 text-micro', isLive ? 'text-phosphor' : 'text-dust')}>

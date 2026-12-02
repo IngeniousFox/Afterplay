@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { CloudMachine, DuplicateResolution, IdentityCheck } from '../../../../shared/types';
 import {
   useAdoptMachine,
+  useBucketInventory,
   useCheckIdentity,
   useInstallIdentity,
   useKeepIdentity,
@@ -120,6 +121,8 @@ const BucketIdentityCheck = (): React.JSX.Element | null => {
   const check = useCheckIdentity();
   const adopt = useAdoptMachine();
   const keep = useKeepIdentity();
+  const { data: lastRead } = useBucketInventory();
+  const inventoryRead = Boolean(lastRead?.inventory);
   const [result, setResult] = useState<IdentityCheck | null>(null);
   const [done, setDone] = useState(false);
 
@@ -144,8 +147,16 @@ const BucketIdentityCheck = (): React.JSX.Element | null => {
   return (
     <SettingsCard
       tone="notice"
+      data-testid="identity-check"
       title="Check this PC's cloud folder"
-      description="Afterplay hasn't looked at this bucket yet. If you've backed up from this PC before, on another install, it can reclaim that folder instead of starting a second one that never gets cleaned up."
+      // V13-4: «What's in the cloud» lee el bucket por su cuenta. Esto es otra
+      // pregunta (¿alguna carpeta es de este PC?), y no puede decir que nadie
+      // ha mirado el bucket cuando su inventario está justo debajo.
+      description={
+        inventoryRead
+          ? "Afterplay has read this bucket, but hasn't checked yet whether one of its folders is this PC's from an earlier install. If it is, it can reclaim that folder instead of starting a second one that never gets cleaned up."
+          : "Afterplay hasn't checked yet whether this bucket has a folder from this PC. If you've backed up from this PC before, on another install, it can reclaim that folder instead of starting a second one that never gets cleaned up."
+      }
       action={
         !result && (
           <button type="button" onClick={handleCheck} disabled={busy} className={buttonClass}>

@@ -110,6 +110,28 @@ export const sessionMonthKeyOf = (session: SessionDateLike): number => {
 };
 
 /**
+ * El día de un «Last played» que llega SIN su fila (`lastPlayedAt` de la
+ * biblioteca, `shared/lastPlayedAt.ts`): el fin de la última sesión o la fecha
+ * propia del último evento, lo más reciente. No se sabe cuál de las dos fue,
+ * pero sí si lleva hora: lo que solo tiene día (un evento con precisión de
+ * día, mes o año, una sesión manual sin hora) se guarda a medianoche local en
+ * punto y va por su fecha, como `sessionDayOf`; un instante con hora (una
+ * sesión medida, un cambio de estado hecho en ese momento) va por su día de
+ * juego. Así el fin de una sentada a las 03:07 del miércoles es del martes.
+ */
+export const lastPlayedDayOf = (at: Instant): Date => {
+  const date = toDate(at);
+  const atMidnight =
+    date.getHours() === 0 &&
+    date.getMinutes() === 0 &&
+    date.getSeconds() === 0 &&
+    date.getMilliseconds() === 0;
+  return atMidnight
+    ? new Date(date.getFullYear(), date.getMonth(), date.getDate())
+    : playDayOf(date);
+};
+
+/**
  * Corta [start, end) por días de juego (de 06:00 a 06:00 locales). Cada trozo
  * lleva la medianoche de su día de juego y lo que dura en ms. Una noche de
  * 23:00 a 02:00 es un trozo; una de 05:00 a 07:00, dos.

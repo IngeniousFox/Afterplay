@@ -413,6 +413,7 @@ export function createApiEngine(options: ApiEngineOptions): CompanionEngine {
               type: 'text',
               text: turnContext({
                 today: input.today,
+                playDay: input.playDay,
                 game: input.game,
                 followUps: input.followUps,
                 snapshot: input.snapshot ?? null,

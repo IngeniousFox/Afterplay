@@ -21,6 +21,7 @@
 
 import { DAY_MS } from '../../dateMath';
 import type { StatusKey } from '../../gameStatus';
+import { sessionDayMsOf } from '../../playDay';
 import { sortUpNext, type PlanShelfReaders } from '../../planShelves';
 import { isUnreleased, type GameRelease } from '../../releaseDate';
 import { C7_BANDS, C7_MIN_BAND } from '../insights/finishRates';
@@ -198,7 +199,11 @@ export type ShelfPace = {
 
 export type ShelfLive = { since: Ms; remote: boolean; deviceName: string | null };
 
-export type ShelfNote = { sessionId: string; at: Ms; text: string };
+/**
+ * `day`: el día que se dice de la nota (medianoche local), el de su sesión: de
+ * juego si es medida (de 06:00 a 06:00, `shared/playDay`), su fecha si es a mano.
+ */
+export type ShelfNote = { sessionId: string; at: Ms; day: Ms; text: string };
 
 export type ShelfHand = {
   id: string;
@@ -647,7 +652,12 @@ const handOf = (
   for (const session of newestFirst) {
     const text = session.note?.trim();
     if (!text) continue;
-    notes.push({ sessionId: session.id, at: session.startedAt, text });
+    notes.push({
+      sessionId: session.id,
+      at: session.startedAt,
+      day: sessionDayMsOf({ startedAt: session.startedAt, isManual: session.manual }),
+      text,
+    });
     if (notes.length >= NOTES_MAX) break;
   }
 

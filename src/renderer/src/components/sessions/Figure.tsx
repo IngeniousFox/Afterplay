@@ -4,12 +4,14 @@ import { cn } from '@/lib/utils';
 // 7): "23h 15m" se pinta como 23 h 15 m. La comparten Sessions (duraciones,
 // cabecera), el Plan (HLTB, deuda), la ficha y el aviso de cierre.
 //
-// UNA proporción para todo: las letras van a 0.55 em de la cifra, en la misma
-// letra y sobre la misma línea de base, pegadas a su número («1m» se lee como
-// una cifra, no como un 1 grande con una m caída). Una palabra que va DELANTE
-// del número («under 1m») es parte de la frase: el mismo tamaño que la unidad y
-// un espacio normal hasta la cifra, para que «under 1m» se lea de un tirón.
-const UNIT_SIZE = 'text-[length:max(12px,0.55em)]';
+// UNA proporción para todo: las letras van a 0.7 em de la cifra (nunca menos
+// de 12 px), en la misma letra y sobre la misma línea de base, pegadas a su
+// número («1m» se lee como una cifra, no como un 1 grande con una m caída).
+// Con 0.55 em la «m» del aviso de cierre y de las cifras de Sessions se leía
+// mal (retoque 7, v13). Una palabra que va DELANTE del número («under 1m») es
+// parte de la frase: el mismo tamaño que la unidad y un espacio normal hasta
+// la cifra, para que «under 1m» se lea de un tirón.
+const UNIT_SIZE = 'text-[length:max(12px,0.7em)]';
 
 /** Las unidades que van pegadas a su cifra; lo demás es una palabra. */
 const TIGHT_UNIT = /^(h|m|s|min|%|×|x)$/;

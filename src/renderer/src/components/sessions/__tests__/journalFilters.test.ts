@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyJournalPatch, parseDayParam } from '../journalFilters';
+import { applyJournalPatch, droppedFilterLine, parseDayParam } from '../journalFilters';
+
+describe('droppedFilterLine (SES-H6, v13)', () => {
+  it('una línea que dice qué filtro del enlace no se pudo aplicar', () => {
+    assert.equal(droppedFilterLine([]), null);
+    assert.equal(droppedFilterLine(['day']), 'That link pointed to a day with no sessions.');
+    assert.equal(
+      droppedFilterLine(['game']),
+      'That link pointed to a game that is no longer here.',
+    );
+    assert.equal(
+      droppedFilterLine(['device', 'day', 'game']),
+      'That link pointed to a day with no sessions, a game that is no longer here and a device that is no longer here.',
+    );
+  });
+});
 
 // Los filtros de Sesiones en la URL: cada cambio deja los demás como estaban,
 // y dos cambios seguidos se encadenan (el segundo parte del primero).

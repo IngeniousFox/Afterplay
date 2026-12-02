@@ -2,6 +2,7 @@ import { ChevronDown, HardDrive, Lightbulb, Newspaper, Tag, ThumbsUp, Users } fr
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import { sessionDayMsOf } from '../../../../src/shared/playDay';
 import type { GameDetail } from '../../api';
 import { cn } from '../../lib/cn';
 import { formatByPrecision, formatCount, formatRelease } from '../../lib/format';
@@ -36,7 +37,8 @@ export const DetailsCard = ({ game }: { game: GameDetail }): React.JSX.Element =
   const lastSession = game.iterations
     .flatMap((iteration) => iteration.sessions)
     .sort((a, b) => b.startedAt - a.startedAt)[0];
-  const recentActivity = lastSession ? formatByPrecision(lastSession.startedAt, 'day') : '—';
+  // El día en que se jugó: de 06:00 a 06:00 si lleva hora (`shared/playDay`).
+  const recentActivity = lastSession ? formatByPrecision(sessionDayMsOf(lastSession), 'day') : '—';
 
   return (
     <DetailCard>

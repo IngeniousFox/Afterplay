@@ -6,8 +6,15 @@ import type { GeneratedMemorySummary } from '../../../shared/types';
 import { isRecapV6 } from '../../../shared/memory/payload';
 import type { JourneyEntrySummary } from '../../../shared/domain/journeyEntries';
 import { groupEntriesByYearMonth } from '../../../shared/domain/journeyEntries';
+import { EMPTY_SESSION_STATS } from '../../../shared/domain/sessionStats';
+import type { GameListItem } from '../../../shared/types';
+import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
 import { useJourneyEntries, useSessionStats } from '../hooks/stats';
+import { gamesPlayedIn } from '../lib/statsTotals';
+
+// Estable entre pintadas: un `[]` por defecto en cada una rehacía las páginas.
+const NO_GAMES: GameListItem[] = [];
 import { formatHours } from '../lib/format';
 import type { StatusKey } from '../lib/gameStatus';
 import { STATE_TO_STATUS_KEY, STATUS_META } from '../lib/gameStatus';
@@ -316,6 +323,7 @@ export const TvJourney = (): React.JSX.Element => {
   // pantalla no recorre sesiones.
   const { data: journeyEntries = [] } = useJourneyEntries();
   const { data: sessionStats } = useSessionStats();
+  const { data: games = NO_GAMES } = useGames();
   const { data: memories = [] } = useMemories();
   // La vuelta de una ficha reabre el libro POR LA MISMA PÁGINA
   // (screenMemory) — sin esto, cada vuelta te devolvía a la cubierta.
@@ -351,7 +359,8 @@ export const TvJourney = (): React.JSX.Element => {
       list.push({
         kind: 'intro',
         years: grouped.size,
-        games: new Set(everything.map((entry) => entry.gameId)).size,
+        // «Games played» con la regla de Overview y del Journey (V13-6).
+        games: gamesPlayedIn(games, sessionStats ?? EMPTY_SESSION_STATS, 'all').size,
         hours: everything.reduce((sum, entry) => sum + entry.hours, 0),
         firstYear: Math.min(...grouped.keys()),
       });
@@ -367,7 +376,7 @@ export const TvJourney = (): React.JSX.Element => {
       list.push({
         kind: 'year',
         year,
-        games: new Set(yearEntries.map((entry) => entry.gameId)).size,
+        games: gamesPlayedIn(games, sessionStats ?? EMPTY_SESSION_STATS, year).size,
         hours: yearEntries.reduce((sum, entry) => sum + entry.hours, 0),
         // hasMeasuredDuration y no "endedAt !== null": el predicado de la casa
         // descarta además las sesiones manuales heredadas, que es lo que hacen
@@ -391,7 +400,7 @@ export const TvJourney = (): React.JSX.Element => {
       }
     }
     return list;
-  }, [journeyEntries, sessionStats, recapByScope]);
+  }, [journeyEntries, sessionStats, recapByScope, games]);
 
   const clamp = (index: number): number => Math.max(0, Math.min(pages.length - 1, index));
   // El paso de página se decide FUERA del updater (los updaters son puros —

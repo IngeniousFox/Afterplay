@@ -72,8 +72,13 @@ import { notesCount } from '../components/talk/shore/stars';
 import { lanternStateOf } from '../components/talk/shore/water';
 import { TalkHeader } from '../components/talk/TalkHeader';
 import { TalkList } from '../components/talk/TalkList';
-import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
-import { activityPhrase, engineLine, picturesBlockedLine } from '../components/talk/words';
+import { runningTalk, useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
+import {
+  activityPhrase,
+  engineLine,
+  lastPlayedShort,
+  picturesBlockedLine,
+} from '../components/talk/words';
 import { ImageViewer } from '../components/talk/TalkImages';
 import { isTalkImageFile, NOT_A_PICTURE, prepareImage } from '../components/talk/prepareImage';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
@@ -129,14 +134,6 @@ const AddGameModal = lazy(() =>
   })),
 );
 
-/** Un día corto, como lo dice la fila de un juego: «19 Nov» (con el año si no es este). */
-const shortDay = (date: Date, now: Date): string =>
-  date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  });
-
 /** La línea de un juego de la biblioteca: su estado, el tiempo jugado y cuándo, en cifras. */
 const libraryLine = (game: GameListItem, now: Date): string => {
   const hours = game.totalHours > 0 ? formatHours(game.totalHours) : null;
@@ -144,7 +141,9 @@ const libraryLine = (game: GameListItem, now: Date): string => {
     game.currentState === null && !hours
       ? 'In your library, not played yet.'
       : `${[getGameStatusMeta(game.currentState).label, hours].filter(Boolean).join(', ')}.`;
-  return game.lastPlayedAt ? `${first} Last played ${shortDay(game.lastPlayedAt, now)}.` : first;
+  return game.lastPlayedAt
+    ? `${first} Last played ${lastPlayedShort(game.lastPlayedAt, now)}.`
+    : first;
 };
 
 /** La línea de un juego del Plan: que está, si va en Up next y lo que dura si se sabe. */
@@ -347,6 +346,22 @@ export const Talk = ({
         .filter((talk) => !gone.has(talk.id) || leaving.has(talk.id)),
     [listData, leaving, gone, listLimit],
   );
+  // Entrar en Talk (`/talk` a secas, desde fuera) con una respuesta en marcha
+  // abre esa charla, con lo que va llegando y su «Stop», no la apertura vacía
+  // (V13-2). Solo al entrar: «New talk» dentro de Talk sigue abriendo una nueva.
+  const reopenOnEnter = useRef(paramId === null && conversationId === null && search.size === 0);
+  useEffect(() => {
+    if (!reopenOnEnter.current) return;
+    if (conversationId !== null || search.size > 0 || pendingBy[NEW_TALK]) {
+      reopenOnEnter.current = false;
+      return;
+    }
+    const id = runningTalk(live, listData && !isRefusal(listData) ? listData : null);
+    if (id === undefined) return;
+    reopenOnEnter.current = false;
+    if (id) void navigate(`/talk/${encodeURIComponent(id)}`, { replace: true });
+  }, [conversationId, search, pendingBy, live, listData, navigate]);
+
   const detail = detailData && !isRefusal(detailData) ? detailData : null;
   const view = viewData && !isRefusal(viewData) ? viewData : EMPTY_VIEW;
   const notes = useMemo(() => new Map(view.notes.map((n) => [n.id, n])), [view.notes]);

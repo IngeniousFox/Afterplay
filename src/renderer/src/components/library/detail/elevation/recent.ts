@@ -3,6 +3,8 @@
 // cerrada sola, casi toda con mando) y hasta qué hora llevó su playthrough
 // («Reached»; nada para una escrita a mano sin hora).
 
+import { sessionDayMsOf } from '../../../../../../shared/playDay';
+
 export const RECENT_ROWS = 5;
 
 export type RecentSessionInput = {
@@ -22,6 +24,12 @@ export type RecentMark = { key: 'hand' | 'untimed' | 'auto' | 'controller'; text
 export type RecentRow = {
   id: string;
   start: number;
+  /**
+   * El día en que se jugó (medianoche local): el día de juego de 06:00 a 06:00
+   * si lleva hora (`shared/playDay`), su fecha si no. Es el que se escribe: una
+   * sentada de las 03:05 del miércoles es del martes, como en Sessions.
+   */
+  day: number;
   seconds: number;
   /** Tiene hora del reloj: se dice de cuándo a cuándo. */
   timed: boolean;
@@ -59,6 +67,7 @@ export function recentRows(
       return {
         id: session.id,
         start: session.startedAt.getTime(),
+        day: sessionDayMsOf(session),
         seconds,
         timed,
         live: session.endedAt === null,

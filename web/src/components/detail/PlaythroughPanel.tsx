@@ -14,6 +14,7 @@ import {
   formatByPrecision,
   formatHours,
   formatMoney,
+  formatSessionStart,
   humanizeSpanByPrecision,
 } from '../../lib/format';
 import { statusOf } from '../../lib/status';
@@ -57,7 +58,10 @@ const JourneyStrip = ({ iteration }: { iteration: IterationDetail }): React.JSX.
         <div className="min-w-0">
           <div className="text-micro text-dust">Started</div>
           <div className="font-semibold text-bone">
-            {formatByPrecision(iteration.startedAt, startedPrecision)}
+            {iteration.startedBySession
+              ? // Una sesión medida: su día de juego (de 06:00 a 06:00), como en Sessions.
+                formatSessionStart({ startedAt: iteration.startedAt, datePrecision: 'datetime' })
+              : formatByPrecision(iteration.startedAt, startedPrecision)}
           </div>
         </div>
         <div className="min-w-0 text-right">

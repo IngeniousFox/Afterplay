@@ -173,6 +173,30 @@ export const useJournalParams = (): JournalParams => {
   return { gameId, deviceId, period, day, invalidDay: dayParam !== null && day === null, update };
 };
 
+/** Un filtro de un enlace que no se puede aplicar (SES-H6). */
+export type DroppedFilter = 'day' | 'game' | 'device';
+
+const DROPPED_WORDS: Record<DroppedFilter, string> = {
+  day: 'a day with no sessions',
+  game: 'a game that is no longer here',
+  device: 'a device that is no longer here',
+};
+
+/**
+ * La línea que lo dice, una sola: «That link pointed to a day with no
+ * sessions.» (y lo demás que no se pudo aplicar, con «and»). La pantalla
+ * quita esos filtros y enseña la vista sin ellos. Null si nada.
+ */
+export const droppedFilterLine = (dropped: readonly DroppedFilter[]): string | null => {
+  const words = (['day', 'game', 'device'] as const)
+    .filter((kind) => dropped.includes(kind))
+    .map((kind) => DROPPED_WORDS[kind]);
+  if (words.length === 0) return null;
+  const list =
+    words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+  return `That link pointed to ${list}.`;
+};
+
 /** El filtro del diario: con día, ese día; si no, el periodo. */
 export const journalFilter = (
   params: Pick<JournalParams, 'gameId' | 'deviceId' | 'period' | 'day'>,

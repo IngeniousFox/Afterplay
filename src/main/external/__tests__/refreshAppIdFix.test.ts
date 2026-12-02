@@ -110,6 +110,7 @@ mock.module('../../steam/reviews', {
     // null = Steam no supo nada de este appid. Es justo el caso del remake sin
     // salir: su pagina existe pero aun no tiene ni una reseña.
     getSteamReviewCounts: async (): Promise<null> => null,
+    readSteamReviews: async (): Promise<{ kind: 'none' }> => ({ kind: 'none' }),
     STEAM_REVIEWS_DELAY_MS: 0,
   },
 });

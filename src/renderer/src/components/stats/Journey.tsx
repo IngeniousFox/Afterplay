@@ -5,14 +5,17 @@ import { useSearchParams } from 'react-router-dom';
 import type { JourneyEntrySummary } from '../../../../shared/domain/journeyEntries';
 import { groupEntriesByYearMonth } from '../../../../shared/domain/journeyEntries';
 import { playDayOf } from '../../../../shared/playDay';
+import { EMPTY_SESSION_STATS } from '../../../../shared/domain/sessionStats';
+import type { StatsYear } from '../../../../shared/domain/statsTotals';
 import type { JourneyMonth, JourneyTimeline } from '../../../../shared/memory/journeyMonths';
 import { isRecapV6 } from '../../../../shared/memory/payload';
 import type { GeneratedMemorySummary } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
 import { useGames } from '../../hooks/games';
 import { useMemories } from '../../hooks/memories';
-import { useJourneyEntries, useJourneyTimeline } from '../../hooks/stats';
+import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../../hooks/stats';
 import { formatHours } from '../../lib/format';
+import { gamesPlayedIn } from '../../lib/statsTotals';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { navigateJourney } from '../../lib/journeyNavigation';
 import { revealClass, revealStyle } from '../../lib/styles';
@@ -411,7 +414,16 @@ const JourneyLoaded = ({
   ];
   const totalHours = visibleEntries.reduce((sum, entry) => sum + entry.hours, 0);
   const totalSessions = visibleEntries.reduce((sum, entry) => sum + entry.sessionCount, 0);
-  const gamesTouched = new Set(visibleEntries.map((entry) => entry.gameId)).size;
+  // «Games played», con la regla de Overview (`gamesPlayedIn`, V13-6): una
+  // sesión o unas horas a mano, nunca un cambio de estado solo. Siguiendo a un
+  // juego, ese juego o ninguno.
+  const { data: sessionStats = EMPTY_SESSION_STATS } = useSessionStats();
+  const playedCount = (year: StatsYear): number => {
+    const played = gamesPlayedIn(games, sessionStats, year);
+    if (!focusGameId) return played.size;
+    return [...played].some((gameId) => String(gameId) === focusGameId) ? 1 : 0;
+  };
+  const gamesTouched = playedCount('all');
 
   const indexYears: IndexYear[] = years.map(({ year, months }) => ({
     year,
@@ -504,7 +516,6 @@ const JourneyLoaded = ({
             // STA-H3: el año cuenta también su mes en curso (la página viva de
             // arriba), así sus cifras son las de Overview para ese año.
             const yearMonths = live && live.year === year ? [live, ...months] : months;
-            const yearEntries = yearMonths.flatMap((block) => block.entries);
             const yearFacts = yearMonths
               .map((block) => block.facts)
               .filter((facts): facts is JourneyMonth => facts !== null);
@@ -516,12 +527,9 @@ const JourneyLoaded = ({
                   block.entries.reduce((total, entry) => total + entry.hours, 0)),
               0,
             );
-            const yearGames = new Set([
-              ...yearEntries.map((entry) => entry.gameId),
-              ...yearFacts.flatMap((facts) =>
-                facts.games.filter((game) => game.hours > 0).map((game) => game.gameId),
-              ),
-            ]).size;
+            // V13-6: la regla de Overview (gamesPlayedIn), no las carátulas: una
+            // carátula nace también de un cambio de estado sin jugar.
+            const yearGames = playedCount(year);
             const yearRecap = recapByScope.get(`year:${year}`);
             const finishes = yearFacts.reduce((sum, facts) => sum + facts.finishes, 0);
             const achievements = yearFacts.reduce((sum, facts) => sum + facts.achievements, 0);

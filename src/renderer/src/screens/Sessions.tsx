@@ -8,7 +8,13 @@ import type { SessionId } from '../../../shared/entityIds';
 import type { SessionUnlock, SessionWithGame } from '../../../shared/types';
 import { DeleteSessionDialog } from '../components/sessions/DeleteSessionDialog';
 import { DayChip, DevicePicker, GamePicker } from '../components/sessions/JournalFilterBar';
-import { PERIODS, periodRange, useJournalParams } from '../components/sessions/journalFilters';
+import {
+  droppedFilterLine,
+  PERIODS,
+  periodRange,
+  useJournalParams,
+  type DroppedFilter,
+} from '../components/sessions/journalFilters';
 import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
 import { usePendingActions } from '../components/sessions/PendingActions';
 import { PendingTray } from '../components/sessions/PendingTray';
@@ -148,8 +154,8 @@ export const Sessions = (): React.JSX.Element => {
     [deviceId],
   );
   const lightsQuery = useSessionLights(lightsFilter);
-  const { data: pending = [] } = usePendingSessions();
-  const { data: stateEvents = [] } = useStateEvents();
+  const { data: pending = [], isSuccess: pendingLoaded } = usePendingSessions();
+  const { data: stateEvents = [], isSuccess: stateEventsLoaded } = useStateEvents();
   const gamesQuery = useGames();
   const library = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
   const { data: memories = [] } = useMemories();
@@ -168,38 +174,6 @@ export const Sessions = (): React.JSX.Element => {
 
   const data = lightsQuery.data;
 
-  // UN FILTRO QUE NO EXISTE (SES-H6): un dispositivo o un juego que no hay, o
-  // un día imposible («2026-02-31»), ya no se aceptan en silencio: se quitan
-  // de la URL y la pantalla enseña lo de siempre. Se mira cuando ya ha llegado
-  // la lista contra la que se comprueba (sin ella, todo parecería inventado).
-  useEffect(() => {
-    const patch: { device?: null; game?: null; day?: null } = {};
-    if (deviceId !== null && thisDeviceId !== null && !devices.some((d) => d.id === deviceId)) {
-      patch.device = null;
-    }
-    if (
-      gameId !== null &&
-      gamesQuery.isSuccess &&
-      lightsQuery.isSuccess &&
-      !gamesQuery.data.some((game) => game.id === gameId) &&
-      !(lightsQuery.data?.games ?? []).some((game) => game.id === gameId)
-    ) {
-      patch.game = null;
-    }
-    if (invalidDay) patch.day = null;
-    if (Object.keys(patch).length > 0) update(patch);
-  }, [
-    deviceId,
-    thisDeviceId,
-    devices,
-    gameId,
-    gamesQuery.isSuccess,
-    gamesQuery.data,
-    lightsQuery.isSuccess,
-    lightsQuery.data,
-    invalidDay,
-    update,
-  ]);
   const hasLive =
     (data?.sessions.some((session) => session.endedAt === null) ?? false) ||
     pending.some((session) => session.endedAt === null);
@@ -274,6 +248,63 @@ export const Sessions = (): React.JSX.Element => {
     [stateEvents],
   );
   const tower = useMemo(() => buildTower(lights, finished, clock), [lights, finished, clock]);
+
+  // UN FILTRO QUE NO SE PUEDE APLICAR (SES-H6): un dispositivo o un juego que
+  // no hay, un día imposible («2026-02-31») o, al llegar por un enlace, un día
+  // sin ninguna sesión («2099-01-01»). Se quitan de la URL, la pantalla enseña
+  // la vista sin ellos y una línea dice por qué (antes se quitaban, o se
+  // aceptaban, en silencio). Se mira cuando ya ha llegado lo que hace falta
+  // para comprobarlo (sin ello, todo parecería inventado). El día solo se mira
+  // el que trae el enlace: un piso vacío elegido en el edificio vale.
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  // Los días elegidos aquí (`pick`) no se comprueban, y uno ya comprobado
+  // tampoco (si luego se borra su única sesión, no es culpa del enlace). Todos
+  // los elegidos, no solo el último: entre elegir uno y que la URL cambie, la
+  // pantalla aún pinta el de antes, y comprobarlo entonces quitaba el nuevo.
+  const [pickedHere, setPickedHere] = useState<ReadonlySet<DayKey>>(() => new Set());
+  const [checkedDay, setCheckedDay] = useState<DayKey | null>(null);
+  const dayKey = day ? dayKeyOf(day) : null;
+  const everythingLoaded =
+    gamesQuery.isSuccess && lightsQuery.isSuccess && stateEventsLoaded && pendingLoaded;
+  const deviceGone =
+    deviceId !== null && thisDeviceId !== null && !devices.some((d) => d.id === deviceId);
+  const gameGone =
+    gameId !== null &&
+    gamesQuery.isSuccess &&
+    lightsQuery.isSuccess &&
+    !gamesQuery.data.some((game) => game.id === gameId) &&
+    !(lightsQuery.data?.games ?? []).some((game) => game.id === gameId);
+  let dayGone = invalidDay;
+  if (
+    !invalidDay &&
+    dayKey !== null &&
+    !pickedHere.has(dayKey) &&
+    dayKey !== checkedDay &&
+    everythingLoaded
+  ) {
+    const floor = tower.floors.get(dayKey);
+    const lit =
+      floor !== undefined && floor.lights.length + floor.hand.length + floor.finished.length > 0;
+    if (lit) setCheckedDay(dayKey);
+    else dayGone = true;
+  }
+  const dropped: DroppedFilter[] = [
+    ...(dayGone ? (['day'] as const) : []),
+    ...(gameGone ? (['game'] as const) : []),
+    ...(deviceGone ? (['device'] as const) : []),
+  ];
+  const droppedLine = droppedFilterLine(dropped);
+  // Se ajusta al pintar (no en un efecto): la línea se queda hasta que se
+  // elige otra cosa, aunque el filtro ya se haya quitado de la URL.
+  if (droppedLine !== null && droppedLine !== linkNotice) setLinkNotice(droppedLine);
+  useEffect(() => {
+    if (!dayGone && !gameGone && !deviceGone) return;
+    update({
+      ...(dayGone ? { day: null } : {}),
+      ...(gameGone ? { game: null } : {}),
+      ...(deviceGone ? { device: null } : {}),
+    });
+  }, [dayGone, gameGone, deviceGone, update]);
 
   // El alcance: el periodo (por pisos) y el juego elegido en la leyenda.
   const scope = useMemo<Scope>(() => {
@@ -371,7 +402,11 @@ export const Sessions = (): React.JSX.Element => {
     if (day && !returning) scrollToFloor(dayKeyOf(day), false);
   }, [hasFloors, day, returning]);
 
-  const pick = (key: DayKey): void => update({ day: new Date(`${key}T00:00:00`) });
+  const pick = (key: DayKey): void => {
+    setLinkNotice(null);
+    setPickedHere((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+    update({ day: new Date(`${key}T00:00:00`) });
+  };
   const go = (key: DayKey): void => {
     const month = monthKeyOf(key);
     if (!isNearMonth(month, tower.today, opened)) setOpened(month);
@@ -803,6 +838,15 @@ export const Sessions = (): React.JSX.Element => {
               )}
             </div>
           </header>
+          {linkNotice && (
+            <p
+              role="status"
+              data-link-notice
+              className="mt-2.5 text-[14px] leading-5 font-semibold text-phosphor"
+            >
+              {linkNotice}
+            </p>
+          )}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
             <p className="max-w-[60ch] text-[15px] leading-6 text-[rgb(217_228_255/0.82)]">
               Your building, one floor per day. A light is on when you were playing.

@@ -8,6 +8,8 @@ import { releaseLine, upNextWords } from '../lot';
 import type { GameListItem } from '../../../../../../../shared/types';
 import { neighboursOf } from '../neighbours';
 import { recentRows, type RecentSessionInput } from '../recent';
+import { lengthSub } from '../lengths';
+import { longDay, shortDay } from '../words';
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
 
@@ -194,6 +196,60 @@ describe('ficha: las últimas sesiones', () => {
       ['Added by hand'],
     );
     assert.equal(by.b!.timed, false);
+  });
+
+  it('V13-5: el día de cada fila es el de juego (de 06:00 a 06:00), como en Sessions', () => {
+    // Miércoles 2 de diciembre de 2026, de 03:05 a 03:07: es la noche del martes 1.
+    const night = new Date(2026, 11, 2, 3, 5);
+    const rows = recentRows(
+      [
+        session('night', 2, {
+          startedAt: night,
+          endedAt: new Date(night.getTime() + 120_000),
+          durationSec: 120,
+        }),
+        // Una a mano con solo el día se queda en su fecha (se guarda a medianoche).
+        session('hand', 1, {
+          startedAt: new Date(2026, 11, 2),
+          isManual: true,
+          datePrecision: 'day',
+        }),
+      ],
+      new Map(),
+    );
+    const by = Object.fromEntries(rows.map((row) => [row.id, row]));
+    assert.equal(shortDay(by.night!.day, NOW), 'Tue 1 Dec');
+    assert.equal(longDay(by.night!.day, NOW), 'Tuesday 1 December');
+    assert.equal(shortDay(by.hand!.day, NOW), 'Wed 2 Dec');
+  });
+
+  it('V13-5: «Last played» del panel dice el día de juego de la sentada', () => {
+    const figures = gameFigures({
+      now: NOW,
+      hours: 1,
+      sessions: 1,
+      days: 1,
+      spells: 1,
+      averageSeconds: null,
+      achievements: null,
+      spent: 0,
+      last: { at: new Date(2026, 11, 2, 3, 5).getTime(), seconds: 120 },
+    });
+    const last = figures.find((figure) => figure.key === 'last')!;
+    assert.equal(last.format(last.value as number), '1 Dec');
+    // Y «passed 1 Dec» bajo una duración que cruzó esa misma sentada.
+    assert.equal(
+      lengthSub({
+        now: NOW,
+        unplayed: false,
+        finished: false,
+        hours: 10,
+        target: 9,
+        crossing: new Date(2026, 11, 2, 3, 5).getTime(),
+        ratio: 1,
+      }),
+      'passed 1 Dec',
+    );
   });
 
   it('«Reached»: solo las sesiones con hora llevan hasta dónde llegaron', () => {

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  lastPlayedDayOf,
   playDayMsOf,
   playDayOf,
   playDaysBetween,
@@ -27,6 +28,14 @@ import { sessionActivity } from '../domain/sessionActivity';
 const at = (y: number, m: number, d: number, h = 0, min = 0): Date => new Date(y, m - 1, d, h, min);
 
 describe('el día de juego', () => {
+  it('V13-5: un «last played» sin fila: con hora, su día de juego; a medianoche en punto, su fecha', () => {
+    // El fin de una sentada a las 03:07 del miércoles 2 es del martes 1.
+    assert.equal(lastPlayedDayOf(at(2026, 12, 2, 3, 7)).getTime(), at(2026, 12, 1).getTime());
+    assert.equal(lastPlayedDayOf(at(2026, 12, 2, 10, 4)).getTime(), at(2026, 12, 2).getTime());
+    // Un evento con solo el día (o una sesión a mano) se guarda a medianoche: su fecha.
+    assert.equal(lastPlayedDayOf(at(2026, 12, 2)).getTime(), at(2026, 12, 2).getTime());
+  });
+
   it('a las 02:00 del primero de un mes la sesión es del último día del mes anterior', () => {
     const night = at(2026, 3, 1, 2);
     assert.equal(playDayMsOf(night), at(2026, 2, 28).getTime());

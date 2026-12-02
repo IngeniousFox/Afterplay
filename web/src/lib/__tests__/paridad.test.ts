@@ -129,6 +129,26 @@ describe('formato: una fecha se pinta con la precisión que de verdad se sabe', 
     // conocida y solo la ve quien lo ha cambiado a mano en su PC.
     assert.equal(pcFormato.formatByPrecision(date, 'datetime', '12h'), '10 Jan 2026 · 6:30 PM');
   });
+
+  it('V13-5: una sesión de madrugada se escribe con su día de juego en las dos pantallas', () => {
+    // Miércoles 2 de diciembre, 03:05: la noche del martes 1, como en Sessions.
+    const { date, ms } = instante('2026-12-02T03:05');
+    mismo(
+      movilFormato.formatSessionStart({ startedAt: ms, datePrecision: 'datetime' }),
+      pcFormato.formatSessionStart({ startedAt: date, datePrecision: 'datetime' }, '24h'),
+      '1 Dec 2026 · 03:05',
+    );
+    assert.equal(
+      movilFormato.formatSessionDay({ startedAt: ms, datePrecision: 'datetime' }),
+      '1 Dec 2026',
+    );
+    // A mano con solo el día: su fecha.
+    const { ms: dayOnly } = instante('2026-12-02T00:00');
+    assert.equal(
+      movilFormato.formatSessionDay({ startedAt: dayOnly, datePrecision: 'day', isManual: true }),
+      '2 Dec 2026',
+    );
+  });
 });
 
 // ══ AGRUPACIÓN DE SESIONES POR DÍA ═════════════════════════════════════════

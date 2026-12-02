@@ -13,7 +13,7 @@ import { NightStars } from './NightSky';
 import type { StreetNeighbour } from './neighbours';
 import { hltbMarks, markText, placeMarks, scaleFor, ticksFor, type HltbTimes } from './scale';
 import type { LengthKey } from './sentences';
-import { dur, hrs, longDay } from './words';
+import { dur, hrs, longDay, playDayOf } from './words';
 import { useWidth } from './useWidth';
 
 // LA CALLE DE NOCHE (columna izquierda del Overview): el edificio del juego
@@ -260,7 +260,7 @@ const BandCard = ({
   const end = new Date(band.start + band.seconds * 1000);
   return (
     <span data-band-card className="flex max-w-[230px] flex-col gap-0.5 py-1">
-      <b className="text-small font-semibold text-bone">{longDay(band.start, now)}</b>
+      <b className="text-small font-semibold text-bone">{longDay(playDayOf(band.start), now)}</b>
       <span className="text-micro text-dust">
         {band.live
           ? `From ${formatTime(start, timeFormat)}, still going`
@@ -500,7 +500,7 @@ export const Scene = ({
                         type="button"
                         data-elevation-band={band.id}
                         data-hot={isHot || undefined}
-                        aria-label={`${longDay(band.start, now)}, ${dur(band.seconds)}. Open that day in Sessions`}
+                        aria-label={`${longDay(playDayOf(band.start), now)}, ${dur(band.seconds)}. Open that day in Sessions`}
                         onPointerEnter={() => onHot(band.id)}
                         onPointerLeave={() => onHot(null)}
                         onFocus={() => onHot(band.id)}

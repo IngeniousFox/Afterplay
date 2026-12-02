@@ -99,6 +99,12 @@ export interface PlayerSnapshot {
 export interface TurnContext {
   /** Hoy, en la zona del PC: «2026-11-26». */
   readonly today: string;
+  /**
+   * El día de juego de ahora (de 06:00 a 06:00, `shared/playDay`): antes de las
+   * 06:00 es el de ayer. Las herramientas dan los días jugados con esa regla;
+   * sin decírselo, una sesión de hace un rato «fue ayer» para el modelo.
+   */
+  readonly playDay?: string;
   /** El juego del que trata la conversación, si trata de uno. */
   readonly game: { readonly id: string; readonly title: string } | null;
   /** Pronósticos que lo jugado dio por fallidos y de los que no se ha hablado (§15.10.4). */
@@ -198,6 +204,11 @@ export const LANGUAGE_LINE =
  */
 export function turnContext(context: TurnContext): string {
   const lines = [`Today is ${context.today}.`];
+  if (context.playDay && context.playDay !== context.today) {
+    lines.push(
+      `It is before 06:00, so Afterplay still counts this as the evening of ${context.playDay}: its days of play run from 06:00 to 06:00, and the days your tools give for sessions follow that rule.`,
+    );
+  }
   if (context.game) {
     lines.push(
       `This talk is about a game in the player's library: "${context.game.title}" (id ${context.game.id}). Use get_game with that id.`,

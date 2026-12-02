@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { parseSteamReviewCounts } from '../reviews';
+import { afterEach, describe, it, mock } from 'node:test';
+import axios from 'axios';
+import { parseSteamReviewCounts, readSteamReviews } from '../reviews';
 
 // La interpretación de lo que contesta IUserReviewsService/GetAppReviews.
 //
@@ -71,5 +72,57 @@ describe('parseSteamReviewCounts', () => {
     ]) {
       assert.equal(parseSteamReviewCounts(payload), null);
     }
+  });
+});
+
+// INT-H3 (v13): el ⟳ de las notas distingue «no tiene reseñas» de «Steam no
+// contestó bien». Antes las dos eran null y el aviso decía «Ratings updated.».
+describe('readSteamReviews', () => {
+  const answering = (reply: () => unknown): void => {
+    mock.method(axios, 'get', async () => reply());
+  };
+  afterEach(() => mock.restoreAll());
+
+  const httpError = (status: number): Error =>
+    Object.assign(new Error(`Request failed with status code ${status}`), {
+      isAxiosError: true,
+      response: { status },
+    });
+
+  it('totales: counts; respuesta vacía: none', async () => {
+    answering(() => ({
+      data: { response: { query_summary: { total_positive: 9, total_negative: 1 } } },
+    }));
+    assert.deepEqual(await readSteamReviews(620), {
+      kind: 'counts',
+      counts: { steamPositive: 9, steamNegative: 1 },
+    });
+    mock.restoreAll();
+    answering(() => ({ data: { response: {} } }));
+    assert.deepEqual(await readSteamReviews(620), { kind: 'none' });
+  });
+
+  it('un 429, un 503 o una forma rara: failed, no none', async () => {
+    answering(() => {
+      throw httpError(429);
+    });
+    assert.deepEqual(await readSteamReviews(620), { kind: 'failed', rateLimited: true });
+    mock.restoreAll();
+    answering(() => {
+      throw httpError(503);
+    });
+    assert.deepEqual(await readSteamReviews(620), { kind: 'failed', rateLimited: false });
+    mock.restoreAll();
+    answering(() => ({ data: '<!DOCTYPE html><html></html>' }));
+    assert.deepEqual(await readSteamReviews(620), { kind: 'failed', rateLimited: false });
+  });
+
+  it('sin red: lanza (el aviso dice que no se pudo refrescar)', async () => {
+    answering(() => {
+      throw Object.assign(new Error('connect ECONNREFUSED 1.2.3.4:443'), {
+        code: 'ECONNREFUSED',
+      });
+    });
+    await assert.rejects(readSteamReviews(620));
   });
 });

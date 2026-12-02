@@ -1,6 +1,6 @@
 import type { LengthKey } from './sentences';
 import type { HltbTimes } from './scale';
-import { dayMonthShort, hrs, roundH } from './words';
+import { dayMonthShort, hrs, playDayOf, roundH } from './words';
 
 // LAS TRES DURACIONES BAJO EL EDIFICIO: cuáles hay (una que falta no tiene ni
 // línea ni botón), cuál se elige de entrada (la habitual, la que ya decía el
@@ -51,7 +51,8 @@ export const lengthSub = (input: {
   if (input.unplayed) return `about ${roundH(input.target * input.ratio)} for you`;
   if (input.hours >= input.target)
     return typeof input.crossing === 'number'
-      ? `passed ${dayMonthShort(input.crossing, input.now)}`
+      ? // La sentada que la cruzó, por su día de juego (de 06:00 a 06:00).
+        `passed ${dayMonthShort(playDayOf(input.crossing), input.now)}`
       : 'passed';
   const gap = hrs(input.target - input.hours);
   return input.finished ? `${gap} short` : `${gap} to go`;

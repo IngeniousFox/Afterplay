@@ -1,6 +1,7 @@
 import { CalendarRange } from 'lucide-react';
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { sessionDayOf } from '../../../../../shared/playDay';
 import type { EventDatePrecision } from '../../../../../shared/types';
 import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEntries';
 import { trailSessions } from '../../../../../shared/domain/journeyEntries';
@@ -47,7 +48,7 @@ const JourneyStatTile = ({
 const shortDate = (date: Date, precision: EventDatePrecision): string => {
   if (precision === 'year') return String(date.getFullYear());
   if (precision === 'month') return formatMonthYear(date);
-  return formatDayMonth(date);
+  return formatDayMonth(sessionDayOf({ startedAt: date, datePrecision: precision }));
 };
 
 // El titular del panel: "3 Mar 2024 - 18 Apr 2024". Con año SIEMPRE (aquí
@@ -55,10 +56,12 @@ const shortDate = (date: Date, precision: EventDatePrecision): string => {
 // dos extremos caen igual — un playthrough de una tarde no debe leerse como
 // "3 de marzo - 3 de marzo".
 const dateRange = (entry: JourneyEntrySummary): string => {
+  // Un extremo con hora (una sesión) se dice por su día de juego, de 06:00 a
+  // 06:00 (`shared/playDay`), el mismo por el que la entrada cae en su mes.
   const formatJourneyDate = (date: Date, precision: EventDatePrecision): string => {
     if (precision === 'year') return String(date.getFullYear());
     if (precision === 'month') return formatMonthYear(date);
-    return formatDayMonthYear(date);
+    return formatDayMonthYear(sessionDayOf({ startedAt: date, datePrecision: precision }));
   };
   const first = formatJourneyDate(entry.firstAt, entry.firstPrecision);
   const last = formatJourneyDate(entry.lastAt, entry.lastPrecision);

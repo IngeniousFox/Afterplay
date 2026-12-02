@@ -5,7 +5,9 @@ import {
   type NotebookCall,
   type NotebookNote,
 } from '../../../../../shared/companion';
-import { parseBlocks, parseInline } from '../markdown';
+import { markHot, splitHot, withoutMarks } from '../hotText';
+import { parseBlocks, parseInline, settleTail } from '../markdown';
+import { cutAtWord } from '../pace';
 import {
   STAR_LANE_ZIGZAG,
   WATER_ZONE_TITLES,
@@ -19,12 +21,13 @@ import {
   waterZones,
 } from '../shore/sky';
 import { callsOf, notesOf } from '../refs';
-import { createLiveStore, reduceLive } from '../useLiveTurns';
+import { createLiveStore, reduceLive, runningTalk } from '../useLiveTurns';
 import {
   ERROR_ACTION_LABELS,
   VERDICT_HEADLINES,
   activityPhrase,
   errorCopy,
+  lastPlayedShort,
   longDay,
   lookedAtLine,
   noteBefore,
@@ -266,6 +269,89 @@ describe('markdown mínimo', () => {
       ['p'],
     );
   });
+
+  // Lo que escribe el modelo de verdad: sin línea en blanco antes, dentro de
+  // una lista, con la separadora alineada y llegando a trozos.
+  const cellText = (cell: readonly { text: string }[]): string =>
+    withoutMarks(cell.map((piece) => piece.text).join(''));
+  const tableOf = (text: string): { header: string[]; rows: string[][] } | null => {
+    const table = parseBlocks(text).find((block) => block.kind === 'table');
+    if (table?.kind !== 'table') return null;
+    return {
+      header: table.header.map(cellText),
+      rows: table.rows.map((row) => row.map(cellText)),
+    };
+  };
+  const MODEL_TABLE =
+    'Here are your three most played games:\n| Game | Hours |\n|:-----|------:|\n| **Gestalt** | 9h 12m |\n| Tetris Effect | 4h 5m |\n| Celeste | 2h 1m |\n\nWant more?';
+  const EXPECTED = {
+    header: ['Game', 'Hours'],
+    rows: [
+      ['Gestalt', '9h 12m'],
+      ['Tetris Effect', '4h 5m'],
+      ['Celeste', '2h 1m'],
+    ],
+  };
+
+  it('TLK-H13: tablas sin línea en blanco, en una lista y con `|:-|-:|`', () => {
+    assert.deepEqual(tableOf(MODEL_TABLE), EXPECTED);
+    assert.deepEqual(
+      tableOf('1. Your top games:\n   | Game | Hours |\n   |:-|-:|\n   | A | 1h |'),
+      { header: ['Game', 'Hours'], rows: [['A', '1h']] },
+    );
+    assert.deepEqual(tableOf('Game | Hours\n:-: | -\nA | 1h'), {
+      header: ['Game', 'Hours'],
+      rows: [['A', '1h']],
+    });
+  });
+
+  it('TLK-H13: con las marcas de los tramos calientes sigue siendo tabla', () => {
+    // Un tramo empieza en cada línea: la marca queda pegada a su «|», también
+    // en la separadora. Así se queda la respuesta en vivo al acabar.
+    const stretches = [...MODEL_TABLE.matchAll(/\n/g)].map((match, id) => ({
+      id: id + 1,
+      from: (match.index ?? 0) + 1,
+      born: 0,
+    }));
+    const marked = markHot(MODEL_TABLE, stretches);
+    assert.notEqual(marked, MODEL_TABLE);
+    assert.deepEqual(tableOf(marked), EXPECTED);
+    // Las marcas siguen en el orden del texto (el tramo de cada celda).
+    const table = parseBlocks(marked).find((block) => block.kind === 'table');
+    assert.ok(table?.kind === 'table');
+    const cursor = { hot: null as number | null };
+    const ids = [...table.header, ...table.rows.flat()]
+      .flatMap((cell) => cell.flatMap((piece) => splitHot(piece.text, cursor)))
+      .map((part) => part.hot);
+    assert.deepEqual(
+      ids,
+      [...ids].sort((a, b) => (a ?? 0) - (b ?? 0)),
+    );
+  });
+
+  it('TLK-H13: una tabla que llega a trozos nunca se ve como texto con barras', () => {
+    // Se pinta como en la app: cortado en palabras enteras (cutAtWord), con un
+    // tramo caliente nuevo en cada corte.
+    for (const size of [1, 2, 3, 5, 8, 13]) {
+      const stretches: { id: number; from: number; born: number }[] = [];
+      let before = 0;
+      for (let painted = size; before < MODEL_TABLE.length; painted += size) {
+        const cut = cutAtWord(MODEL_TABLE, painted);
+        if (cut <= before) continue;
+        stretches.push({ id: stretches.length + 1, from: before, born: 0 });
+        before = cut;
+        const prefix = MODEL_TABLE.slice(0, cut);
+        const shown = settleTail(markHot(prefix, stretches));
+        for (const block of parseBlocks(shown)) {
+          if (block.kind !== 'p') continue;
+          const words = block.lines.map((line) => cellText(line)).join('\n');
+          assert.ok(!words.includes('|'), `trozos de ${size}, «${prefix}»: ${words}`);
+        }
+      }
+      // Ya entera, con las marcas que se quedan: la tabla completa.
+      assert.deepEqual(tableOf(markHot(MODEL_TABLE, stretches)), EXPECTED, `trozos de ${size}`);
+    }
+  });
 });
 
 describe('lo que tocó una respuesta', () => {
@@ -350,5 +436,36 @@ describe('lo que tocó una respuesta', () => {
     turn = reduceLive(turn, { ...base, type: 'note', kind: 'added', noteId: 'n' });
     turn = reduceLive(turn, { ...base, type: 'text', delta: ', it is.' });
     assert.equal(turn?.refsBeforeText, 1);
+  });
+
+  it('V13-5: «Last played» de un juego en Talk va por el día de juego', () => {
+    const now = new Date(2026, 11, 2, 3, 40);
+    // Jugado el miércoles 2 a las 03:07: es la noche del martes 1.
+    assert.equal(lastPlayedShort(new Date(2026, 11, 2, 3, 7), now), '1 Dec');
+    assert.equal(lastPlayedShort(new Date(2026, 11, 2, 10, 5), now), '2 Dec');
+    // Un día sin hora (a medianoche) se queda en su fecha.
+    assert.equal(lastPlayedShort(new Date(2026, 11, 2), now), '2 Dec');
+    // 02:00 del 1 de enero: aún del año anterior, con su año.
+    assert.equal(lastPlayedShort(new Date(2026, 0, 1, 2), now), '31 Dec 2025');
+    assert.equal(lastPlayedShort(new Date(2025, 8, 9, 20), now), '9 Sep 2025');
+  });
+
+  it('V13-2: al entrar en Talk, la charla que está contestando', () => {
+    const store = createLiveStore();
+    store.apply({ conversationId: 'old', turnId: 't0', type: 'started', engine: 'api-key' });
+    store.apply({ conversationId: 'old', turnId: 't0', type: 'done', messageId: 'm', usage: null });
+    store.apply({ conversationId: 'now', turnId: 't1', type: 'started', engine: 'api-key' });
+    const list = [
+      { id: 'old', running: false },
+      { id: 'now', running: true },
+    ];
+    // Lo vivo manda, aunque la lista aún no haya llegado.
+    assert.equal(runningTalk(store.get(), null), 'now');
+    store.apply({ conversationId: 'now', turnId: 't1', type: 'done', messageId: 'n', usage: null });
+    // Sin nada vivo: lo que dice el main (la ventana se recargó)...
+    assert.equal(runningTalk(store.get(), list), 'now');
+    // ...y, sin lista aún, no se sabe; sin nada en marcha, ninguna.
+    assert.equal(runningTalk(store.get(), null), undefined);
+    assert.equal(runningTalk(store.get(), [{ id: 'old', running: false }]), null);
   });
 });

@@ -313,8 +313,14 @@ test('the bucket inventory stays while the app is open and names folders it can'
       globalThis.location.hash = '#/settings/saves';
     });
     const settings = page.getByTestId('settings-page');
+    // V13-4: the identity card (a new bucket) never says nobody has looked at
+    // the bucket next to the inventory read from it.
+    const identity = settings.getByTestId('identity-check');
+    await expect(identity).toBeVisible();
     await settings.getByRole('button', { name: 'Read the bucket' }).click();
     await expect(settings.getByText('Saltmarsh Tales')).toBeVisible();
+    await expect(identity).toContainText('Afterplay has read this bucket');
+    await expect(settings.getByText(/hasn't looked at this bucket/)).toHaveCount(0);
     await expect(settings.getByText("A game this PC doesn't know")).toBeVisible();
     await expect(settings.getByTestId('cloud-read-at')).toContainText('Read ');
     await expect(settings.getByText(/104857|999001/)).toHaveCount(0);

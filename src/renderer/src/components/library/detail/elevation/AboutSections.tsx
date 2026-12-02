@@ -13,6 +13,7 @@ import { Tip } from '../../../ui/tip';
 import { SagaSection } from '../SagaSection';
 import { ScreenshotsCarousel } from '../ScreenshotsCarousel';
 import { SteamAppIdEditor } from '../SteamAppIdEditor';
+import { ratingsRefreshNotice } from './ratingsRefresh';
 import { mostPeopleTake } from './sentences';
 
 // «WHAT IT IS» Y «WHAT PEOPLE SAY», compartidos por la ficha de un juego que
@@ -256,32 +257,8 @@ export const WhatPeopleSay = ({
             onClick={() =>
               refresh.mutate(game.id, {
                 onSuccess: (refreshed) => {
-                  if (!refreshed) {
-                    toast.error("This game isn't in the library anymore.");
-                    return;
-                  }
-                  const { ratings: fresh, steam } = refreshed;
-                  if (fresh === null) {
-                    toast.info(
-                      steam === 'updated'
-                        ? "Steam reviews updated — IGDB doesn't list this game anymore."
-                        : "This game isn't in IGDB's catalog anymore — ratings kept as they were.",
-                    );
-                    return;
-                  }
-                  if (
-                    fresh.ratingCritics === null &&
-                    fresh.ratingUsers === null &&
-                    steam !== 'updated'
-                  ) {
-                    toast.info('No ratings for this game yet.');
-                    return;
-                  }
-                  toast.success(
-                    steam === 'updated'
-                      ? 'Ratings updated from IGDB and Steam.'
-                      : 'Ratings updated.',
-                  );
+                  const notice = ratingsRefreshNotice(refreshed);
+                  toast[notice.tone](notice.text);
                 },
                 onError: () => toast.error("Couldn't refresh — ratings kept as they were."),
               })

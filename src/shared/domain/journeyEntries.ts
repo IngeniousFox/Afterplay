@@ -11,7 +11,7 @@ import type {
 } from '../types';
 import { isAddedAtArtifact, latestRealStateEvent } from '../playthroughState';
 import type { GameId, IterationId } from '../entityIds';
-import { playDayOf, sessionDayOf } from '../playDay';
+import { lastPlayedDayOf, playDayOf, sessionDayOf } from '../playDay';
 
 export type JourneySession = Pick<
   SessionWithGame,
@@ -356,7 +356,7 @@ export const buildEntries = (
     // manual y sin log): se le abre un mes igualmente para que no desaparezca
     // del viaje teniendo horas de verdad.
     if (monthBuckets.size === 0 && game.totalHours > 0) {
-      getMonthBucket(game.lastPlayedAt ? playDayOf(game.lastPlayedAt) : game.addedAt);
+      getMonthBucket(game.lastPlayedAt ? lastPlayedDayOf(game.lastPlayedAt) : game.addedAt);
     }
 
     // El total del juego es el canónico (game.totalHours, el mismo que

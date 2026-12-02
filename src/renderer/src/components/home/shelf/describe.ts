@@ -1,4 +1,5 @@
 import { finishOdds, weeksAtPace, type Shelf } from '../../../../../shared/domain/home/shelf';
+import { playDayMsOf } from '../../../../../shared/playDay';
 import {
   howLong,
   idOfPiece,
@@ -110,7 +111,7 @@ export const describe = (
         );
       }
       if (!hand.canLaunch) out.blurb.push('It is not installed on this PC.');
-      out.quotes = hand.notes.map((note) => ({ text: note.text, day: dayMonth(note.at) }));
+      out.quotes = hand.notes.map((note) => ({ text: note.text, day: dayMonth(note.day) }));
       if (hand.hours > 0) out.specs.push({ label: 'Played', value: hm(hand.hours) });
       out.specs.push(...usualSpec(hand.hltb));
       out.odds = oddsOf(shelf, { hltbMain: hand.hltb, hours: hand.hours });
@@ -147,7 +148,8 @@ export const describe = (
         { label: 'Played', value: hm(cart.hours) },
         {
           label: 'Last time',
-          value: `${dayMonth(cart.lastSessionAt)}, ${daysAgo(cart.daysSinceLast)}`,
+          // El día de juego de la última sesión (de 06:00 a 06:00), como el «ago».
+          value: `${dayMonth(playDayMsOf(cart.lastSessionAt))}, ${daysAgo(cart.daysSinceLast)}`,
         },
       );
       if (cart.canLaunch && !cart.live)

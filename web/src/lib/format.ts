@@ -1,12 +1,17 @@
-import type { DatePrecision, StateEventDatePrecision } from '../../../src/shared/dateTypes';
+import type {
+  DatePrecision,
+  EventDatePrecision,
+  StateEventDatePrecision,
+} from '../../../src/shared/dateTypes';
 import { DAY_MS, startOfDayMs } from '../../../src/shared/dateMath';
 import { pluralize } from '../../../src/shared/format';
-import { playDaysBetween } from '../../../src/shared/playDay';
+import { playDaysBetween, sessionDayOf } from '../../../src/shared/playDay';
 import {
   formatTime as formatDateTime,
   formatDateOnly as formatDateOnlyValue,
   formatByPrecision as formatDateByPrecision,
   formatDayMonthYear,
+  formatSessionStart as formatSessionStartValue,
 } from '../../../src/shared/format';
 
 export {
@@ -35,6 +40,27 @@ export const formatDateOnly = (ms: number, precision: DatePrecision | 'unknown')
 // compartido lo pinta como el escritorio.
 export const formatByPrecision = (ms: number, precision: StateEventDatePrecision): string =>
   formatDateByPrecision(new Date(ms), precision, '24h');
+
+// El DÍA de una sesión, como el escritorio: de 06:00 a 06:00 si lleva hora
+// (`shared/playDay`; una sentada de las 03:05 del miércoles es del martes), y
+// su fecha con su precisión si no la lleva.
+export const formatSessionDay = (session: {
+  startedAt: number;
+  datePrecision: EventDatePrecision;
+  isManual?: boolean;
+}): string =>
+  session.datePrecision === 'datetime'
+    ? formatDayMonthYear(sessionDayOf(session))
+    : formatDateOnly(session.startedAt, session.datePrecision);
+
+// El inicio de una sesión con su hora («1 Dec 2026 · 03:05»), con el día de
+// juego como el escritorio (`formatSessionStart` de shared/format), en 24 h.
+export const formatSessionStart = (session: {
+  startedAt: number;
+  datePrecision: EventDatePrecision;
+  isManual?: boolean;
+}): string =>
+  formatSessionStartValue({ ...session, startedAt: new Date(session.startedAt) }, '24h');
 
 // Escala corta para "hace cuánto" en frases sueltas: redondear sin vergüenza,
 // porque a partir de una semana nadie cuenta los días.

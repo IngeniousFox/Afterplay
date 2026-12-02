@@ -68,7 +68,7 @@ const Row = ({
         )}
       >
         <span className="mr-2 inline-block text-[14px] font-semibold whitespace-nowrap text-bone">
-          {shortDay(row.start, now)}
+          {shortDay(row.day, now)}
         </span>
         {row.timed && (
           <span className="inline-block text-small whitespace-nowrap text-dust tabular-nums">
@@ -246,7 +246,7 @@ export const RecentRows = ({
           pendingDelete
             ? {
                 id: pendingDelete.id as SessionId,
-                label: `${title}, ${longDay(pendingDelete.start, now)}, ${dur(pendingDelete.seconds)}`,
+                label: `${title}, ${longDay(pendingDelete.day, now)}, ${dur(pendingDelete.seconds)}`,
               }
             : null
         }

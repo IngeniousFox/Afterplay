@@ -8,7 +8,7 @@ import {
 import { getGameDetails, resolveAchievementsSteamAppId } from '../igdb/api';
 import type { GameRatings, RatingsRefreshResult } from '../igdb/types';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
-import { getSteamReviewCounts } from '../steam/reviews';
+import { readSteamReviews, type SteamReviewCounts } from '../steam/reviews';
 import { findSteamAppIdFix } from './steamAppIdFix';
 import type { GameId } from '../../shared/entityIds';
 import { describeError } from '../lib/safeLog';
@@ -83,11 +83,15 @@ export const refreshGameRatings = async (gameId: GameId): Promise<RatingsRefresh
     }
   }
 
+  // Steam por su cuenta: «no contestó bien» (un 429, un 5xx) ya no se lee
+  // como «no tiene reseñas», que acababa en «Ratings updated.» con el % de
+  // Steam sin tocar (INT-H3, v13). Un corte de red sigue lanzándose.
   let steam: RatingsRefreshResult['steam'] = 'skipped';
-  let reviews: Awaited<ReturnType<typeof getSteamReviewCounts>> | undefined;
+  let reviews: SteamReviewCounts | undefined;
   if (appId !== null) {
-    reviews = await getSteamReviewCounts(appId, { throwOnNetwork: true });
-    steam = reviews ? 'updated' : 'no-data';
+    const answer = await readSteamReviews(appId);
+    if (answer.kind === 'counts') reviews = answer.counts;
+    steam = answer.kind === 'counts' ? 'updated' : answer.kind === 'failed' ? 'failed' : 'no-data';
   }
 
   const outcome = applyRatingsRefreshResult(appCtx(), game, {

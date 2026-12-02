@@ -171,6 +171,22 @@ export function createLiveStore(): {
   };
 }
 
+/**
+ * La charla que está contestando, para abrirla al entrar en Talk (V13-2): la
+ * de un turno en vivo o, si la ventana se recargó, la que el main dice que
+ * está en marcha. `undefined` mientras no se sabe (la lista aún no llegó);
+ * null si no hay ninguna.
+ */
+export function runningTalk(
+  live: LiveTurns,
+  list: readonly { id: string; running: boolean }[] | null,
+): string | null | undefined {
+  const fromLive = Object.entries(live).find(([, turn]) => turn.status === 'running')?.[0];
+  if (fromLive) return fromLive;
+  if (!list) return undefined;
+  return list.find((talk) => talk.running)?.id ?? null;
+}
+
 const liveStore = createLiveStore();
 let listening = false;
 

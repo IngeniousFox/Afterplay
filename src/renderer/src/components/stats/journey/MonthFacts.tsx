@@ -4,10 +4,10 @@ import type {
   JourneyMonth,
   JourneyMonthEvent,
 } from '../../../../../shared/memory/journeyMonths';
-import { formatHours } from '../../../lib/format';
+import { formatDayMonth, formatHours } from '../../../lib/format';
 import { cn } from '../../../lib/utils';
 import { Tip, TipBody } from '../../ui/tip';
-import { formatMoney, monthShort, plural } from './format';
+import { formatMoney, plural } from './format';
 
 // La línea de eventos del mes (J2) en chips, y sus cifras. Todo sale de los
 // hechos (JourneyMonth), nunca de la IA: es lo que se puede comprobar.
@@ -24,10 +24,12 @@ const KIND_META: Record<JourneyEventKind, { verb: string; icon: typeof Play; col
 const chipClass =
   'inline-flex max-w-full items-center gap-1.5 rounded-sm border bg-panel px-2.5 py-1 text-small text-bone transition-colors duration-150 hover:bg-raised outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor';
 
+// «· 2 Dec», la fecha de la casa (shared/format), con el día que trae el
+// evento: el de juego si lo escribió una sesión, el de calendario si no.
 const eventDay = (event: JourneyMonthEvent): string =>
   event.precision === 'year' || event.precision === 'month'
     ? ''
-    : ` · ${monthShort(event.at.getMonth())} ${event.at.getDate()}`;
+    : ` · ${formatDayMonth(event.day)}`;
 
 export const EventChips = ({
   month,

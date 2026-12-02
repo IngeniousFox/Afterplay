@@ -70,6 +70,7 @@ mock.module('../../steam/tags', {
 mock.module('../../steam/reviews', {
   namedExports: {
     getSteamReviewCounts: async (): Promise<null> => null,
+    readSteamReviews: async (): Promise<{ kind: 'none' }> => ({ kind: 'none' }),
     // Al minimo: los juegos del test no tienen appid, pero si alguno colara,
     // que no meta pausas de verdad en la suite.
     STEAM_REVIEWS_DELAY_MS: 0,

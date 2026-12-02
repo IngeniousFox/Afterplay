@@ -19,7 +19,7 @@ import {
 } from '../../../hooks/useSessionClosedToast';
 import { requestAchievementFlash } from '../../../lib/achievementFlash';
 import { deriveMoments, momentsBySession } from '../../../../../shared/memory/moments';
-import { formatByPrecision, formatMonthYear, pluralize } from '../../../lib/format';
+import { formatMonthYear, formatSessionStart, pluralize } from '../../../lib/format';
 import { playthroughName } from '../../../lib/playthroughName';
 import { DeleteSessionDialog } from '../../sessions/DeleteSessionDialog';
 import type { SessionAchievementEntry } from '../../sessions/SessionAchievements';
@@ -939,7 +939,7 @@ export const SessionsTab = ({
           pendingDelete
             ? {
                 id: pendingDelete.id,
-                label: `${formatByPrecision(pendingDelete.startedAt, pendingDelete.datePrecision, timeFormat)} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
+                label: `${formatSessionStart(pendingDelete, timeFormat)} · ${houseDuration(pendingDelete.durationSec ?? 0)}`,
               }
             : null
         }

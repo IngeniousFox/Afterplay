@@ -287,6 +287,42 @@ test.describe('una conversación', () => {
     await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
   });
 
+  // V13-2: volver con `#/talk` a secas (o el botón Talk de la barra) abre la
+  // charla que está contestando, no la apertura vacía. «New talk» sigue
+  // abriendo una nueva.
+  test('entrar en Talk con una respuesta en marcha abre esa charla', async ({ talkApp }) => {
+    const slow = [
+      { text: 'A first long line that keeps on going for a while. '.repeat(8), every: 120 },
+    ];
+    const { window } = await talkApp(talkOptions({ script: { turns: [slow] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Tell me something long?');
+    const text = window.locator('[data-answer] [data-answer-text]');
+    await expect(text).toContainText('keeps on going');
+    const talkHash = await window.evaluate(() => globalThis.location.hash.slice(1));
+    expect(talkHash).toMatch(/^\/talk\/.+/);
+    await go(window, '/plan');
+    await window.waitForTimeout(600);
+    // Sin `go`: la dirección no se queda en `#/talk`, pasa a la de la charla.
+    await window.evaluate(() => {
+      globalThis.location.hash = '#/talk';
+    });
+    await expect
+      .poll(() => window.evaluate(() => globalThis.location.hash.slice(1)))
+      .toBe(talkHash);
+    await expect(window.getByRole('button', { name: 'Stop' })).toBeVisible();
+    await expect(text).toContainText('keeps on going');
+    await expect(window.getByText('What shall we talk about?')).toHaveCount(0);
+    // El botón Talk de la barra, desde fuera, también.
+    await go(window, '/home');
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect
+      .poll(() => window.evaluate(() => globalThis.location.hash.slice(1)))
+      .toBe(talkHash);
+    await window.getByRole('button', { name: 'Stop' }).click();
+    await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
+  });
+
   // TLK-H16: «Other nights» se quedaba en las 50 más recientes.
   test('«Other nights» llega a todas las charlas', async ({ talkApp }) => {
     const { window } = await talkApp(talkOptions({ manyTalks: 56 }));
@@ -317,6 +353,30 @@ test.describe('una conversación', () => {
     await expect(answer).toContainText('See Invented Lantern (video game).');
     await expect(answer).not.toContainText('))');
     await expect(answer).not.toContainText('|---|');
+  });
+
+  // TLK-H13 (v13): con el modelo de verdad la tabla llega a trozos y la
+  // respuesta en vivo se queda con las marcas de sus tramos calientes, que
+  // rompían la línea separadora. Sin línea en blanco antes y alineada.
+  test('una tabla que llega a trozos se queda en tabla', async ({ talkApp }) => {
+    const table = [
+      {
+        text: 'Your three most played:\n| Game | Hours |\n|:-----|------:|\n| **Invented Lantern** | 9h 12m |\n| Invented Kiln | 4h 5m |\n| Invented Harbor | 2h 1m |\n\nWant more?',
+        chunk: 6,
+        every: 40,
+      },
+    ];
+    const { window } = await talkApp(talkOptions({ script: { turns: [table] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Show my three most played games as a table');
+    await answered(window);
+    const answer = window.locator('[data-answer]').last();
+    await expect(answer.locator('[data-answer-table] th')).toHaveText(['Game', 'Hours']);
+    await expect(answer.locator('[data-answer-table] tbody tr')).toHaveCount(3);
+    await expect(answer.locator('[data-answer-table] tbody tr').first()).toHaveText(
+      /Invented Lantern\s*9h 12m/,
+    );
+    await expect(answer).not.toContainText('|');
   });
 });
 

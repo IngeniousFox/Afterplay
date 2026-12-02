@@ -1,5 +1,6 @@
 import { Folder, HardDrive, Hash, Pencil, Tag } from 'lucide-react';
 import { useState } from 'react';
+import { sessionDayOf } from '../../../../../shared/playDay';
 import type { GameDetail } from '../../../../../shared/types';
 import { useTimeFormat } from '../../../hooks/settings';
 import { formatByPrecision, formatBytes } from '../../../lib/format';
@@ -47,7 +48,8 @@ export const DetailsCard = ({ game }: DetailsCardProps): React.JSX.Element => {
     .flatMap((it) => it.sessions)
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())[0];
   const recentActivity = lastSession
-    ? formatByPrecision(lastSession.startedAt, 'day', timeFormat)
+    ? // El día en que se jugó (de 06:00 a 06:00 si lleva hora, `shared/playDay`).
+      formatByPrecision(sessionDayOf(lastSession), 'day', timeFormat)
     : '—';
 
   return (

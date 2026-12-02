@@ -78,8 +78,9 @@ describe('yearTotals: las cifras de cabecera de Stats', () => {
         ['3', 0],
       ],
     );
-    // GAMES PLAYED: solo los que se tocaron ese año.
-    assert.equal(totales.totalGames, 1);
+    // GAMES PLAYED: solo los que se jugaron ese año (gamesPlayedIn, V13-6): el
+    // 1 y el 3, cuya sesión sigue abierta (sin tiempo aún, pero jugándose).
+    assert.equal(totales.totalGames, 2);
     assert.equal(totales.totalHours, 13.5);
     assert.equal(totales.totalSpent, 20);
     assert.equal(totales.costPerHour, 20 / 13.5);

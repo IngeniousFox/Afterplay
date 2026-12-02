@@ -20,6 +20,12 @@ export type JourneyMonthEvent = {
   gameId: string;
   title: string;
   at: Date;
+  /**
+   * El día que se dice (medianoche local): el de su calendario, salvo el
+   * `started` que escribió una sesión al arrancar, que es de su día de juego
+   * (de 06:00 a 06:00, `shared/playDay`) como la sesión misma.
+   */
+  day: Date;
   precision: EventDatePrecision;
   amount: number | null;
   currency: string | null;
@@ -81,6 +87,9 @@ const KIND_BY_TYPE: Record<string, JourneyEventKind> = {
   on_hold: 'on_hold',
 };
 
+/** Lo que puede separar un `started` escrito por una sesión del arranque de esa sesión. */
+const SESSION_START_SLACK_MS = 60_000;
+
 const keyOf = (index: number): string =>
   `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 
@@ -119,15 +128,35 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     list.push(event);
     eventsByMonth.set(index, list);
   };
+  // Un `started` con hora que cae en el arranque de una sesión del mismo juego
+  // lo escribió esa sesión (`resolvePlaythrough`): no es una fecha tecleada,
+  // es cuándo se jugó, y va por su día de juego. «Started Tetris Effect» de una
+  // primera sesión a las 00:32 del día 2 es del día 1, como la sesión en Sessions.
+  const sessionStarts = new Map<string, number[]>();
+  for (const session of world.sessions) {
+    if (session.isManual) continue;
+    const list = sessionStarts.get(session.gameId) ?? [];
+    list.push(session.startedAt.getTime());
+    sessionStarts.set(session.gameId, list);
+  }
+  const startedBySession = (event: RecapWorld['events'][number]): boolean =>
+    event.type === 'started' &&
+    event.datePrecision === 'datetime' &&
+    (sessionStarts.get(event.gameId) ?? []).some(
+      (start) => Math.abs(start - event.occurredAt.getTime()) <= SESSION_START_SLACK_MS,
+    );
   for (const event of world.events) {
     if (!isMeaningfulStateEvent(event)) continue;
     const kind = KIND_BY_TYPE[event.type];
     if (!kind) continue;
-    push(monthIndex(event.occurredAt), {
+    const played = startedBySession(event);
+    const at = event.occurredAt;
+    push(played ? playMonthKeyOf(at) : monthIndex(at), {
       kind,
       gameId: event.gameId,
       title: titleOf(event.gameId),
-      at: event.occurredAt,
+      at,
+      day: played ? playDayOf(at) : new Date(at.getFullYear(), at.getMonth(), at.getDate()),
       precision: toPrecision(event.datePrecision),
       amount: null,
       currency: null,
@@ -139,6 +168,11 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
       gameId: purchase.gameId,
       title: titleOf(purchase.gameId),
       at: purchase.occurredAt,
+      day: new Date(
+        purchase.occurredAt.getFullYear(),
+        purchase.occurredAt.getMonth(),
+        purchase.occurredAt.getDate(),
+      ),
       precision: 'day' satisfies DatePrecision,
       amount: purchase.amount,
       currency: purchase.currency,

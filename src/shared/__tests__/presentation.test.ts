@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { sortAchievements } from '../achievements';
 import { addDays, calendarDaysBetween, humanizeSpanByPrecision } from '../dateMath';
-import { formatByPrecision, formatSessionEndTime, formatTime } from '../format';
+import { formatByPrecision, formatSessionEndTime, formatSessionStart, formatTime } from '../format';
 import { createStatusMeta, STATE_TO_STATUS_KEY } from '../gameStatus';
 import { countdownLabel, formatRelease, releaseCountdown, releaseSortKey } from '../releaseDate';
 import { groupPageByDate } from '../sessionGroups';
@@ -20,6 +20,32 @@ describe('shared presentation contracts', () => {
     assert.equal(formatSessionEndTime(date, 'day', '24h'), null);
     assert.equal(formatSessionEndTime(null, 'datetime', '24h'), null);
     assert.equal(formatSessionEndTime(date, 'datetime', '12h'), '6:30 PM');
+  });
+
+  it('V13-5: a session start carries its play day (06:00 to 06:00), a date-only one its date', () => {
+    const night = new Date(2026, 11, 2, 3, 5);
+    assert.equal(
+      formatSessionStart({ startedAt: night, datePrecision: 'datetime' }, '24h'),
+      '1 Dec 2026 · 03:05',
+    );
+    assert.equal(
+      formatSessionStart(
+        { startedAt: new Date(2026, 11, 2, 10, 4), datePrecision: 'datetime' },
+        '24h',
+      ),
+      '2 Dec 2026 · 10:04',
+    );
+    assert.equal(
+      formatSessionStart(
+        { startedAt: new Date(2026, 11, 2), datePrecision: 'day', isManual: true },
+        '24h',
+      ),
+      '2 Dec 2026',
+    );
+    assert.equal(
+      formatSessionStart({ startedAt: new Date(2026, 11, 1), datePrecision: 'month' }, '12h'),
+      'Dec 2026',
+    );
   });
 
   it('does not mutate dates while adding days or calculating elapsed spans', () => {

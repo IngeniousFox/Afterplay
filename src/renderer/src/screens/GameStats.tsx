@@ -30,7 +30,7 @@ import {
   topWeekdayIndexOf,
 } from '../../../shared/domain/sessionStats';
 import { sessionActivity } from '../../../shared/domain/sessionActivity';
-import { playYearOf, sessionDayOf } from '../../../shared/playDay';
+import { playDayOf, playYearOf, sessionDayOf } from '../../../shared/playDay';
 import {
   floatingPanelClass,
   primaryButtonClass,
@@ -703,7 +703,15 @@ export const GameStats = ({
               {game.iterations.map((iteration) => {
                 const iterationStatus = getGameStatusMeta(iteration.currentState);
                 const dates = `${
-                  iteration.startedAt ? formatDateOnly(iteration.startedAt, 'day') : '—'
+                  iteration.startedAt
+                    ? formatDateOnly(
+                        // Empezado por una sesión medida: su día de juego (06:00 a 06:00).
+                        iteration.startedBySession
+                          ? playDayOf(iteration.startedAt)
+                          : iteration.startedAt,
+                        'day',
+                      )
+                    : '—'
                 } to ${iteration.endedAt ? formatDateOnly(iteration.endedAt, 'day') : 'ongoing'}`;
                 return (
                   <div

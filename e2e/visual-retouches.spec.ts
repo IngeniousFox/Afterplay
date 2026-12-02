@@ -233,6 +233,138 @@ test('a 150-character title wraps whole at word boundaries, and the header still
   }
 });
 
+// V13-3 y V13-1: un título de 300 letras sin espacios (el tope del campo) en
+// el subtítulo de Edit game baja de línea dentro del diálogo, entero; y
+// «Start over» es el mismo botón que en Add game (borde discontinuo, icono).
+const TITLE_300 = 'A'.repeat(300);
+
+test('Edit game: a 300-character title wraps inside the dialog, and Start over is a real button', async () => {
+  const launched = await launchAfterplay({
+    games: [{ title: TITLE_300, releaseYear: 2019, genres: ['Indie'] }],
+  });
+  const { window, sandbox, app } = launched;
+  try {
+    await goTo(window, `/games/${gameIdOf(sandbox, TITLE_300)}`);
+    for (const [width, height] of SIZES) {
+      await setSize(launched, width, height);
+      await window.getByRole('button', { name: 'Edit', exact: true }).click();
+      const dialog = window.getByRole('dialog');
+      const subtitle = dialog.locator('[data-edit-subtitle]');
+      await expect(subtitle).toHaveText(TITLE_300);
+      const facts = await subtitle.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const shell = el.closest('[data-modal-shell]')!.getBoundingClientRect();
+        const close = el
+          .closest('[data-modal-shell]')!
+          .querySelector('button[aria-label="Close"]')!
+          .getBoundingClientRect();
+        return {
+          inside: rect.left >= shell.left && rect.right <= shell.right,
+          clearOfClose: rect.right <= close.left,
+          cut: el.scrollWidth > el.clientWidth + 1,
+          // Más de una línea: más alto que dos veces su letra.
+          multiline: rect.height > parseFloat(getComputedStyle(el).fontSize) * 2,
+        };
+      });
+      expect(facts.inside, `${width}×${height}`).toBe(true);
+      expect(facts.clearOfClose, `${width}×${height}`).toBe(true);
+      expect(facts.cut, `${width}×${height}`).toBe(false);
+      expect(facts.multiline, `${width}×${height}`).toBe(true);
+      await shot(window, 'edit-game-long-subtitle', width, height);
+
+      // Un cambio sin guardar: «Start over» con borde discontinuo y su icono,
+      // del alto de Cancel.
+      await dialog.getByRole('textbox', { name: 'Title' }).fill('Short title');
+      const startOver = dialog.getByRole('button', { name: 'Start over', exact: true });
+      await expect(startOver).toBeVisible();
+      expect(await startOver.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+      await expect(startOver.locator('svg')).toHaveCount(1);
+      const [startBox, cancelBox] = await Promise.all([
+        box(startOver),
+        box(dialog.getByRole('button', { name: 'Cancel', exact: true })),
+      ]);
+      expect(Math.abs(startBox.h - cancelBox.h)).toBeLessThanOrEqual(2);
+      await shot(window, 'edit-game-start-over', width, height);
+      await startOver.click();
+      await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue(TITLE_300);
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
+// Retoque 7 (v13): la unidad de una cifra («m», «h», «under») se lee: al
+// menos 12 px pintada, al menos dos tercios de su cifra, y sobre la misma línea
+// de base. Las sesiones van a las 20:00 de días fijos: no depende de la hora.
+test('the unit of a duration figure is readable and sits on its baseline', async () => {
+  const launched = await launchAfterplay({
+    games: [
+      {
+        title: 'Units Lantern',
+        releaseYear: 2018,
+        genres: ['Indie'],
+        playthroughs: [
+          {
+            events: [{ type: 'started', at: new Date(2026, 9, 3, 20) }],
+            sessions: [
+              { at: new Date(2026, 9, 3, 20), hours: 2.25 },
+              { at: new Date(2026, 9, 5, 20), hours: 0.4 },
+              { at: new Date(2026, 9, 7, 20), hours: 0.01 },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const { window, sandbox, app } = launched;
+  try {
+    await goTo(window, `/games/${gameIdOf(sandbox, 'Units Lantern')}`);
+    for (const [width, height] of SIZES) {
+      await setSize(launched, width, height);
+      const parts = window.locator('[data-figure-part]:visible');
+      await expect(parts.first()).toBeVisible();
+      const measured = await parts.evaluateAll((els) =>
+        els.map((el) => {
+          const figure = el.parentElement!;
+          const digits = [...figure.children].find((child) => /\d/.test(child.textContent ?? ''));
+          const unitSize = parseFloat(getComputedStyle(el).fontSize);
+          const figureSize = parseFloat(getComputedStyle(figure).fontSize);
+          // La línea de base de cada trozo: un punto de altura cero al final
+          // de su texto se coloca en ella.
+          const baseline = (node: Element): number => {
+            const probe = document.createElement('span');
+            probe.style.display = 'inline-block';
+            probe.style.height = '0';
+            node.appendChild(probe);
+            const y = probe.getBoundingClientRect().bottom;
+            probe.remove();
+            return y;
+          };
+          return {
+            text: `${figure.textContent}`,
+            unitSize,
+            figureSize,
+            offBaseline: digits ? Math.abs(baseline(el) - baseline(digits)) : 0,
+          };
+        }),
+      );
+      expect(measured.length).toBeGreaterThan(0);
+      for (const part of measured) {
+        expect(part.unitSize, part.text).toBeGreaterThanOrEqual(12);
+        expect(part.unitSize / part.figureSize, part.text).toBeGreaterThanOrEqual(0.66);
+        expect(part.offBaseline, part.text).toBeLessThanOrEqual(1);
+      }
+      await shot(window, 'figure-units', width, height);
+    }
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});
+
 test('with three games running, the extra rows stay compact and the band stays short', async ({
   afterplay,
 }) => {

@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { NotesMarkdown } from '../../components/library/detail/NotesMarkdown';
 import type { EventDatePrecision, GameDetail, TimeFormat } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
-import { formatByPrecision } from '../../lib/format';
+import { formatSessionStart } from '../../lib/format';
 import { allSessions } from '../../lib/sessions';
 import { notesProseClass } from '../../lib/styles';
 import { cn } from '@/lib/utils';
@@ -52,7 +52,7 @@ const NoteRowTv = ({
       style={tvRevealStyle(index)}
     >
       <div className="text-[0.92em] font-semibold text-dust tabular-nums">
-        {formatByPrecision(when, datePrecision, timeFormat)}
+        {formatSessionStart({ startedAt: when, datePrecision }, timeFormat)}
       </div>
       <div className="mt-[0.3em] border-l-2 border-phosphor pl-[0.7em] leading-snug text-bone">
         “{note}”

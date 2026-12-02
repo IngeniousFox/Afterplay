@@ -2,7 +2,7 @@ import { NotebookPen, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Session } from '../../../../../shared/types';
 import { useTimeFormat } from '../../../hooks/settings';
-import { formatByPrecision } from '../../../lib/format';
+import { formatSessionStart } from '../../../lib/format';
 import { notesProseClass } from '../../../lib/styles';
 import { secondaryButtonClass, textLinkClass } from '../../shell/controls';
 import { NotesMarkdown } from './NotesMarkdown';
@@ -139,9 +139,7 @@ export const SessionNotesList = ({ sessions }: { sessions: Session[] }): React.J
         <ul className="flex flex-col">
           {withNotes.map((session) => (
             <li key={session.id} className="border-b border-line py-3 first:pt-0 last:border-b-0">
-              <div className="text-small text-dust">
-                {formatByPrecision(session.startedAt, session.datePrecision, timeFormat)}
-              </div>
+              <div className="text-small text-dust">{formatSessionStart(session, timeFormat)}</div>
               <p className="mt-1 flex items-start gap-2 text-body text-bone">
                 <NotebookPen size={14} className="mt-0.75 flex-none text-phosphor" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{session.note}</span>

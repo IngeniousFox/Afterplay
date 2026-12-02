@@ -97,12 +97,37 @@ export const parseSteamReviewCounts = (payload: unknown): SteamReviewCounts | nu
   return { steamPositive, steamNegative };
 };
 
+/**
+ * Lo que dijo Steam de verdad, para un botón de refrescar (INT-H3, v13):
+ * `none` es «este juego no tiene reseñas» (una respuesta), `failed` es que
+ * Steam no contestó bien (un 429, un 5xx, una redirección, una forma que no se
+ * entiende). Antes las dos acababan en null y el ⟳ decía «Ratings updated.»
+ * con el % de Steam sin tocar. Un corte de red se lanza (BIB-H29).
+ */
+export type SteamReviewsAnswer =
+  | { kind: 'counts'; counts: SteamReviewCounts }
+  | { kind: 'none' }
+  | { kind: 'failed'; rateLimited: boolean };
+
+export const readSteamReviews = async (appId: number): Promise<SteamReviewsAnswer> => {
+  const seen: { failed: SteamReviewsAnswer | null } = { failed: null };
+  const counts = await getSteamReviewCounts(appId, {
+    throwOnNetwork: true,
+    onFailure: (rateLimited) => {
+      seen.failed = { kind: 'failed', rateLimited };
+    },
+  });
+  if (counts) return { kind: 'counts', counts };
+  return seen.failed ?? { kind: 'none' };
+};
+
 // null = Steam no supo decir nada de este appid (o no contestó). Como el
 // resto de fuentes externas de la casa, quien llama conserva lo que hubiera:
-// que hoy no conteste no invalida el dato de ayer.
+// que hoy no conteste no invalida el dato de ayer. `onFailure` distingue el
+// «no contestó bien» del «no hay nada» (readSteamReviews).
 export const getSteamReviewCounts = async (
   appId: number,
-  options: { throwOnNetwork?: boolean } = {},
+  options: { throwOnNetwork?: boolean; onFailure?: (rateLimited: boolean) => void } = {},
 ): Promise<SteamReviewCounts | null> => {
   if (!Number.isInteger(appId) || appId <= 0) return null;
 
@@ -128,6 +153,7 @@ export const getSteamReviewCounts = async (
       // Contestó, pero con una forma que no se entiende: no es "este juego no
       // tiene reseñas", es que Steam ha vuelto a cambiar algo. Se dice.
       console.warn(`[steam] respuesta de resenas con forma inesperada para el appid ${appId}`);
+      options.onFailure?.(false);
     }
     return counts;
   } catch (error) {
@@ -137,6 +163,7 @@ export const getSteamReviewCounts = async (
     // Solo ASCII, misma convención que el resto de logs del main: la consola
     // de Windows no siempre usa UTF-8.
     const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    options.onFailure?.(status === 429);
     if (status === 429) {
       console.warn(`[steam] limite de peticiones de resenas alcanzado (appid ${appId})`);
     } else {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PendingSession } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
-import { formatByPrecision } from '../../lib/format';
+import { formatSessionStart } from '../../lib/format';
 import { houseDuration } from './tower/towerWords';
 import { AddGameModal } from '../library/AddGameModal';
 import { AssignSessionModal } from './AssignSessionModal';
@@ -60,9 +60,8 @@ export const usePendingActions = (): PendingActions => {
           discarding
             ? {
                 id: discarding.id,
-                label: `${discarding.emulatorName} — ${formatByPrecision(
-                  discarding.startedAt,
-                  'day',
+                label: `${discarding.emulatorName} — ${formatSessionStart(
+                  { startedAt: discarding.startedAt, datePrecision: 'datetime' },
                   timeFormat,
                 )} · ${houseDuration(discarding.durationSec ?? 0)}`,
               }

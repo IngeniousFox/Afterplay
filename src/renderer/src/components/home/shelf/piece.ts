@@ -7,6 +7,7 @@ import type {
   ShelfSlab,
   ShelfSpine,
 } from '../../../../../shared/domain/home/shelf';
+import { playDayMsOf } from '../../../../../shared/playDay';
 import { aboutSpan, cap, dayMonth, daysAgo, forYou, hm, shortDay, span, usualWord } from './words';
 
 // UNA PIEZA DEL MUEBLE (un juego en su sitio) y lo poco que se dice de ella sin
@@ -87,7 +88,8 @@ export const subOf = (piece: ShelfPiece, shelf: Shelf): string => {
       return hand.heldDays === null ? 'not played yet' : `in your hands for ${hand.heldDays} days`;
     }
     case 'plugged':
-      return `${hm(piece.item.hours)}, last on ${dayMonth(piece.item.lastSessionAt)}`;
+      // El día de juego de su última sesión (de 06:00 a 06:00, `shared/playDay`).
+      return `${hm(piece.item.hours)}, last on ${dayMonth(playDayMsOf(piece.item.lastSessionAt))}`;
     case 'pile': {
       const slab = piece.item;
       if (slab.kind === 'unreleased') {

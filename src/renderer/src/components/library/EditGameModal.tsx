@@ -34,10 +34,9 @@ import {
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
 import { createDraftStore, differsFrom } from '../../lib/formDrafts';
-import { ghostButtonClass } from '../shell/controls';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
-import { ModalShell } from '../ui/modal-shell';
+import { ModalShell, StartOverButton } from '../ui/modal-shell';
 import { Cell } from './detail/DetailsCard';
 import { NotesEditor } from './detail/NotesEditor';
 import { CheckboxRow } from './add-game/CheckboxRow';
@@ -347,7 +346,13 @@ export const EditGameModal = ({
       color={GREEN}
       widthClass="w-[1180px]"
       maxHClass="max-h-[88vh]"
-      headerExtra={<div className="mt-0.5 text-small text-dust">{game.title}</div>}
+      // V13-3: el título entero, bajando de línea (aunque sea una sola palabra
+      // de 300 letras); nunca recortado por el borde del diálogo.
+      headerExtra={
+        <div data-edit-subtitle className="mt-0.5 text-small [overflow-wrap:anywhere] text-dust">
+          {game.title}
+        </div>
+      }
       // El pie de ModalFooter, con la física de PressButton: los dos botones
       // se hunden al pulsar y rebotan al soltar.
       footer={
@@ -372,14 +377,12 @@ export const EditGameModal = ({
           {/* Los cambios sin guardar sobreviven a cerrar (borrador); esto es
               lo que los tira. A la vista siempre que haya algo que tirar. */}
           {hasChanges && (
-            <button
-              type="button"
+            <StartOverButton
               onClick={startOver}
               disabled={isSaving}
-              className={cn(ghostButtonClass, pressClass, !running && 'mr-auto')}
-            >
-              Start over
-            </button>
+              // Con el aviso de la sesión en marcha, el aviso es el que empuja.
+              className={cn(pressClass, running && 'mr-0')}
+            />
           )}
           <button
             type="button"

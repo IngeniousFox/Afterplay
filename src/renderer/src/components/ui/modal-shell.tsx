@@ -124,9 +124,11 @@ export const ModalShell = ({
         {/* Sin lavado de color: en Fósforo el brillo es solo de las zonas
             héroe; la identidad del modal la lleva el chip del icono. */}
         <div className="relative flex-none border-b border-line">
-          <div className="relative flex items-center justify-between px-5.5 py-4.5">
+          <div className="relative flex items-center justify-between gap-3 px-5.5 py-4.5">
             {headerExtra ? (
-              <div>
+              // min-w-0: un subtítulo largo baja de línea dentro del diálogo
+              // en vez de empujar la X y salirse por el borde (V13-3).
+              <div className="min-w-0">
                 {titleRow}
                 {headerExtra}
               </div>

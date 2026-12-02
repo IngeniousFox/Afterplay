@@ -178,7 +178,7 @@ const Slip = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
               className="whitespace-pre-line italic [overflow-wrap:anywhere]"
             >
               <time className="mr-1.75 text-[12px] font-semibold not-italic opacity-62">
-                {shortDay(note.at)}
+                {shortDay(note.day)}
               </time>
               {note.text}
             </li>

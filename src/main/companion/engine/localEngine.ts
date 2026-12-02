@@ -306,7 +306,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
         // El idioma, dicho otra vez junto al mensaje: con Claude Code (visto con
         // Sonnet 5.5 de serie) una pregunta en inglés salía a veces en español,
         // el idioma de las notas y de la biblioteca. Con la API no pasa.
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, playDay: input.playDay, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
         const images = input.images ?? [];
         return await runCli(
           cli,

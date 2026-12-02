@@ -179,7 +179,9 @@ export type RatingsRefreshResult = {
   ratings: GameRatings | null;
   // 'skipped' = este juego no está en Steam, así que no hay a quién preguntar
   // por el %. No es un fallo: es lo normal en media biblioteca.
-  steam: 'updated' | 'no-data' | 'skipped';
+  // 'failed' = Steam contestó mal (un 429, un 5xx): el % se queda como estaba
+  // y la card lo dice (INT-H3).
+  steam: 'updated' | 'no-data' | 'skipped' | 'failed';
 };
 
 // El parte de un "actualizar este juego entero" (external/refreshGame.ts).
