@@ -3,6 +3,9 @@ import { BoxDialog } from './BoxDialog';
 import { describe } from './describe';
 import { idOfPiece, type ShelfPiece, type ShelfVerb } from './piece';
 import type { PlayState } from './usePlay';
+import { remoteLiveWords } from './words';
+import { useNow } from '../../../hooks/useNow';
+import { useTimeFormat } from '../../../hooks/settings';
 
 // LA CAJA DE UNA PIEZA DE LA ESTANTERÍA, dada la vuelta: lo que dice
 // `describe` según su sitio, en el diálogo reutilizable (BoxDialog). Se carga
@@ -28,7 +31,10 @@ const ShelfBox = ({
   busy: boolean;
   onAct: (verb: ShelfVerb, piece: ShelfPiece) => void;
 }): React.JSX.Element => {
-  const told = describe(piece, shelf, heroId);
+  const live = piece.place === 'hands' ? piece.item.live : null;
+  const now = useNow(live?.remote ?? false);
+  const { data: timeFormat = '24h' } = useTimeFormat();
+  const told = describe(piece, shelf, heroId, live ? remoteLiveWords(live, now, timeFormat) : null);
   const id = idOfPiece(piece);
   const item = piece.item;
   return (

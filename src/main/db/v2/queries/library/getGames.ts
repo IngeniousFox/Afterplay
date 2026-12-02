@@ -103,6 +103,7 @@ export function getGames(ctx: QueryContext): GameListItem<string>[] {
   // Con una propia abierta gana la propia (es la que se puede parar desde
   // aquí); si no, la ajena más reciente. `liveSince` sale de esa misma sesión.
   const liveDeviceByGame = new Map<string, string>();
+  const liveLastSeenByGame = new Map<string, Date | null>();
   const liveSessions: LibraryLiveSession<string>[] = [];
   const livePlaythroughIds = iterations
     .filter((row) => row.liveSince !== null)
@@ -113,6 +114,7 @@ export function getGames(ctx: QueryContext): GameListItem<string>[] {
         gameId: playthroughs.gameId,
         deviceId: sessions.deviceId,
         startedAt: sessions.startedAt,
+        lastSeenAt: sessions.lastSeenAt,
       })
       .from(sessions)
       .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
@@ -138,6 +140,7 @@ export function getGames(ctx: QueryContext): GameListItem<string>[] {
     for (const [gameId, session] of chosen) {
       liveSessions.push({ gameId, startedAt: session.startedAt });
       liveDeviceByGame.set(gameId, session.deviceId);
+      liveLastSeenByGame.set(gameId, session.lastSeenAt);
     }
   }
 
@@ -179,6 +182,7 @@ export function getGames(ctx: QueryContext): GameListItem<string>[] {
         liveSince: summary.liveSince,
         sessionCount: summary.sessionCount,
         liveDeviceId: liveDeviceByGame.get(game.id) ?? null,
+        liveLastSeenAt: liveLastSeenByGame.get(game.id) ?? null,
       };
     })
     .sort((a, b) => compareTitlesNocase(a.title, b.title));

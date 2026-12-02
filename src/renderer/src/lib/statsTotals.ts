@@ -6,6 +6,7 @@ export {
   finishedGamesIn,
   gamesPlayedIn,
   measuredHoursIn,
+  notLinkedNote,
   playedIn,
   spentIn,
   yearTotals,

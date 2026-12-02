@@ -18,6 +18,7 @@ import { useImageSrc } from '../../../hooks/useImageSrc';
 import { formatHours } from '../../../lib/format';
 import { formatMoneyIn, formatMoneyTotals, type MoneyTotals } from '../../../../../shared/format';
 import { comparableMoney, singleCurrencyOf } from '../../../../../shared/domain/spend';
+import { notLinkedNote } from '../../../../../shared/domain/statsTotals';
 import type { GameId } from '../../../../../shared/entityIds';
 import { YearMetricComparison, type YearComparisonBaseline } from '../YearOverYearCompare';
 import type { Year } from '../YearPicker';
@@ -55,6 +56,8 @@ export type OverviewHeroProps = {
   deviceName: string | null;
   totalGames: number;
   totalHours: number;
+  /** The part of `totalHours` from emulator sessions not linked to a game yet (P3-H4). */
+  pendingHours?: number;
   measuredHours: number;
   finishedCount: number;
   /** Everything paid in the period, per currency (`spentIn`); never summed across them. */
@@ -142,13 +145,16 @@ const HoursOriginBar = ({
   measuredSince,
   deviceName,
   undatedHours,
+  pendingHours,
 }: {
   measuredHours: number;
   loggedHours: number;
   measuredSince: number | null;
   deviceName: string | null;
   undatedHours: number;
+  pendingHours: number;
 }): React.JSX.Element | null => {
+  const notLinked = notLinkedNote(pendingHours);
   const total = measuredHours + loggedHours;
   if (total <= 0) return null;
   const measuredShare = (measuredHours / total) * 100;
@@ -172,6 +178,8 @@ const HoursOriginBar = ({
             {formatHours(measuredHours)}
           </strong>
           {deviceName ? `measured on ${deviceName}` : 'measured by Afterplay'}
+          {/* P3-H4: lo de emulador sin juego se midió y está dentro: se dice. */}
+          {notLinked && <span data-not-linked>({notLinked})</span>}
         </span>
         {loggedHours > 0 && (
           <span className="afterplay-stats-origin-logged flex items-center gap-1.5">
@@ -328,6 +336,7 @@ export const OverviewHero = ({
   deviceName,
   totalGames,
   totalHours,
+  pendingHours,
   measuredHours,
   finishedCount,
   spent,
@@ -434,6 +443,7 @@ export const OverviewHero = ({
           measuredSince={measuredSince}
           deviceName={deviceName}
           undatedHours={year === 'all' && deviceName === null ? (undatedHours ?? 0) : 0}
+          pendingHours={pendingHours ?? 0}
         />
         <h2 className="mt-4 text-[26px] leading-tight font-semibold text-bone">{headline}</h2>
 

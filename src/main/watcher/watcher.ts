@@ -108,6 +108,43 @@ const CLOCK_AGREEMENT_MS = 5_000;
 
 const defaultMonotonicNow = (): number => performance.now();
 
+// EL INICIO JUSTO DESPUÉS DE CAMBIAR LA HORA (SYN-H12). La hora de Node en
+// Windows no sigue al momento un ADELANTO del reloj del sistema: V8 la saca de
+// un contador que solo vuelve a mirar el reloj de Windows cada minuto (un
+// retraso, en cambio, lo ve al instante). Durante ese minuto `Date.now()` va
+// atrasada justo lo que se adelantó el reloj, y una sesión abierta entonces se
+// apuntaba con ese atraso (11 min antes de cuando se jugó; la duración, bien,
+// porque la mide el reloj monótono).
+//
+// Lo que sí llega fresco es la hora de nacimiento del proceso, que la da
+// Windows. Un proceso no nace en el futuro: si nació DESPUÉS del `Date.now()`
+// de Node (más allá de CLOCK_AGREEMENT_MS), la hora de Node va atrasada y la
+// buena es, como poco, su nacimiento. La sesión empieza entonces en ese
+// nacimiento, con esa hora como "ahora" (techo del inicio y primer latido), y
+// lo jugado lo cuenta el monótono desde ahí. Nunca con un desfase guardado:
+// cada apertura lo vuelve a comprobar. Un salto mayor que esto no es un reloj
+// que se corrige y se deja como antes.
+const FRESH_CLOCK_MAX_AHEAD_MS = 48 * 3_600_000;
+
+/** Cuándo empieza una sesión que el watcher va a abrir, y con qué "ahora". */
+type SessionStart = {
+  /** Undefined = ahora. */
+  readonly startedAt?: Date;
+  /** La hora de pared buena si la de Node va atrasada (SYN-H12); si no, undefined. */
+  readonly now?: Date;
+};
+
+/**
+ * La hora de pared buena según el nacimiento de un proceso recién visto, si la
+ * de Node va atrasada respecto a la de Windows; si no, null (SYN-H12).
+ */
+export const freshWallFromBirth = (createdMs: number | null, nodeNowMs: number): number | null =>
+  createdMs !== null &&
+  createdMs - nodeNowMs > CLOCK_AGREEMENT_MS &&
+  createdMs - nodeNowMs <= FRESH_CLOCK_MAX_AHEAD_MS
+    ? createdMs
+    : null;
+
 // ¿Sigue la sesión de Windows detrás de la pantalla de bloqueo AHORA MISMO?
 //
 // Se le pregunta AL SISTEMA en vez de llevar la cuenta de los eventos de
@@ -256,12 +293,15 @@ const gameIdToBackUp = (key: string, session: ActiveSession): GameId | null => {
 // Abrir la sesión de un objetivo recién visto: la ÚNICA bifurcación
 // juego/emulador del watcher (ver el bucle de arranques). `startedAt` solo
 // llega para un juego (sessionStartFor): un emulador empieza al verlo.
-const openSessionFor = (target: WatchTarget, startedAt?: Date): Session<string> | null => {
+const openSessionFor = (target: WatchTarget, start: SessionStart): Session<string> | null => {
   const result = captureStoreError(() =>
     withChangeOrigin('watcher', () =>
       target.kind === 'game'
-        ? startGameSession(appCtx(), target.refId, 'watcher', { startedAt })
-        : createEmulatorSession(appCtx(), target.refId),
+        ? startGameSession(appCtx(), target.refId, 'watcher', {
+            startedAt: start.startedAt,
+            now: start.now,
+          })
+        : createEmulatorSession(appCtx(), target.refId, { now: start.now }),
     ),
   );
   if (result.ok) return result.value;
@@ -1014,6 +1054,7 @@ export class ProcessWatcher {
             if (this.opening.has(key)) continue;
             this.opening.add(key);
             let session: Session<string> | null;
+            let start: SessionStart;
             try {
               if (info.target.kind === 'game' && this.syncBeforeCreate && !syncedThisCycle) {
                 syncedThisCycle = true;
@@ -1032,15 +1073,18 @@ export class ProcessWatcher {
               // Desde cuándo se está jugando de verdad (H-008). Puede
               // preguntarle a Windows, y esa espera es otro hueco: lo que
               // sigue escribe.
-              const startedAt = await this.sessionStartFor(key, info);
+              start = await this.sessionStartFor(key, info);
               if (this.isStale(generation)) break;
-              session = openSessionFor(info.target, startedAt);
+              session = openSessionFor(info.target, start);
             } finally {
               this.opening.delete(key);
             }
             if (session) {
               // Lo fechado hacia atrás (H-008) entra en lo que ya llevaba: la
-              // pared de AHORA menos el inicio que acaba de fijar la base.
+              // pared de AHORA menos el inicio que acaba de fijar la base. Con
+              // la hora de Node atrasada (SYN-H12), la pared buena es la del
+              // nacimiento, no `Date.now()`.
+              const sessionStartMs = new Date(session.startedAt).getTime();
               this.track(
                 key,
                 {
@@ -1053,7 +1097,9 @@ export class ProcessWatcher {
                   // cuanto lo haya.
                   gameId: info.target.kind === 'game' ? info.target.refId : null,
                 },
-                new Date(session.startedAt),
+                new Date(sessionStartMs),
+                0,
+                start.now ? Math.max(0, start.now.getTime() - sessionStartMs) : undefined,
               );
               console.log(
                 `[watcher] [start] "${info.target.title}" (pid ${info.pid}) -> sesion ${session.id}`,
@@ -1736,9 +1782,28 @@ export class ProcessWatcher {
   // El suelo de la última sesión y el del último evento de estado los vuelve
   // a aplicar startGameSession dentro de su transacción. undefined = ahora.
   // Solo para juegos: un emulador empieza cuando se ve, como siempre.
-  private async sessionStartFor(key: string, info: RunningTarget): Promise<Date | undefined> {
+  private async sessionStartFor(key: string, info: RunningTarget): Promise<SessionStart> {
     const created = info.startedAtMs ?? null;
     const nowMs = Date.now();
+    // SYN-H12: la hora de Node va atrasada (el reloj se acaba de adelantar).
+    // El inicio es el nacimiento que da Windows, y ese es el "ahora" bueno.
+    const fresh = freshWallFromBirth(created, nowMs);
+    if (fresh !== null) {
+      this.resumeFloor.delete(key);
+      console.log(
+        `[watcher] [reloj] "${info.target.title}" nacio ${Math.round((fresh - nowMs) / 1000)}s despues de la hora de este proceso: la hora del sistema se acaba de adelantar - la sesion empieza en su nacimiento`,
+      );
+      return { startedAt: new Date(fresh), now: new Date(fresh) };
+    }
+    return { startedAt: await this.backdatedStartFor(key, info, created, nowMs) };
+  }
+
+  private async backdatedStartFor(
+    key: string,
+    info: RunningTarget,
+    created: number | null,
+    nowMs: number,
+  ): Promise<Date | undefined> {
     // El proceso siguió vivo con Afterplay cerrada y el PC durmió por medio
     // (sessionHandoff.ts): lo jugado desde que despertó sí cuenta, lo de
     // antes no. Una ejecución nacida después del despertar empieza al nacer.

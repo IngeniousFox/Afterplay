@@ -1,12 +1,4 @@
-import {
-  Flame,
-  Gamepad2,
-  NotebookPen,
-  PencilLine,
-  Timer,
-  Trash2,
-  TriangleAlert,
-} from 'lucide-react';
+import { Flame, Gamepad2, NotebookPen, PencilLine, Timer, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../shared/dateTypes';
@@ -272,14 +264,6 @@ const DiaryRowBody = ({
     marks.push(
       <span key="undeletable" data-live-undeletable>
         Can be deleted once it ends
-      </span>,
-    );
-  }
-  if (device.noSignal) {
-    marks.push(
-      <span key="signal" className={markClass}>
-        <TriangleAlert aria-hidden size={12} className="flex-none" />
-        {device.noSignal}
       </span>,
     );
   }

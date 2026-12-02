@@ -6,7 +6,8 @@ import { useDayNow } from '../hooks/useDayNow';
 import type { StateType, StatsSummary } from '../api';
 import { Cover } from '../components/Cover';
 import { Figure, Led } from '../components/Figure';
-import { LiveBadge, LiveTimer } from '../components/LiveBadge';
+import { LiveBadge, LiveTimer, RemoteOpenBadge, RemoteOpenFigure } from '../components/LiveBadge';
+import { useRemoteOpen } from '../hooks/useRemoteOpen';
 import { PageHeader, SectionTitle } from '../components/PageHeader';
 import { useCrtReveal } from '../components/fx/crt';
 import { CrtFlash } from '../components/fx/CrtReveal';
@@ -42,6 +43,8 @@ const todayLabel = (): string =>
 const LiveCard = ({ live }: { live: NonNullable<StatsSummary['live']> }): React.JSX.Element => {
   // La tarjeta «se enciende» como un tubo (scaleY y opacidad) con su destello.
   const ref = useCrtReveal<HTMLElement>('panel');
+  // La de un PC se dice como en el escritorio y no corre con este reloj (SYN-H10).
+  const remote = useRemoteOpen(live);
   return (
     <section
       ref={ref}
@@ -68,8 +71,14 @@ const LiveCard = ({ live }: { live: NonNullable<StatsSummary['live']> }): React.
           <Cover url={live.coverUrl} title={live.gameTitle} className="w-16 shadow-lift" />
           <div className="min-w-0 flex-1 pb-0.5">
             <span className="flex items-center gap-2">
-              <LiveBadge label="Session running" />
-              <VuMeter bars={5} />
+              {remote ? (
+                <RemoteOpenBadge open={remote} />
+              ) : (
+                <>
+                  <LiveBadge label="Session running" />
+                  <VuMeter bars={5} />
+                </>
+              )}
             </span>
             <GlowText
               as="h2"
@@ -82,7 +91,7 @@ const LiveCard = ({ live }: { live: NonNullable<StatsSummary['live']> }): React.
         </div>
       </div>
       <div className="flex items-center justify-between gap-3 p-4">
-        <LiveTimer since={live.since} />
+        {remote ? <RemoteOpenFigure open={remote} /> : <LiveTimer since={live.since} />}
         <Link to={`/game/${live.gameId}`} className={primaryButtonClass}>
           Open game
         </Link>

@@ -68,9 +68,8 @@ const StartConfirm = ({
             </>
           ) : what.remote ? (
             <>
-              It is being played on {what.deviceName ?? 'another device'} right now. It goes on the
-              shelf as finished.{' '}
-              <span className="text-dust">That device keeps its session going.</span>
+              It has a session open on {what.deviceName ?? 'another device'}. It goes on the shelf
+              as finished. <span className="text-dust">That device keeps its session going.</span>
             </>
           ) : (
             <>

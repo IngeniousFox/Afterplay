@@ -91,6 +91,13 @@ export type SessionStats<Id extends EntityIdLike = EntityId> = {
   pace: { firstSessionAt: number | null; recentSeconds: number };
   /** Qué se jugaba justo antes de estrenar cada juego (modo ambiente). */
   playedJustBefore: { gameId: GameId<Id>; title: string }[];
+  /**
+   * Segundos de sesiones de emulador aún sin juego (cerradas) por día de juego,
+   * del más reciente al más antiguo (P3-H4). Ya van dentro de `days`; aquí,
+   * para decir cuánto de un total no es de ningún juego. Opcional: un resumen
+   * de un solo juego no las lleva.
+   */
+  pendingDays?: { dayMs: number; seconds: number }[];
 };
 
 const median = (sorted: readonly number[]): number => {
@@ -112,10 +119,27 @@ const summarizeLengths = (durations: number[]): SessionLengthSummary => {
   };
 };
 
-/** Reduce las sesiones (más reciente primero) al resumen de las estadísticas. */
+/**
+ * Una sesión de emulador todavía sin juego (la bandeja «Pending», P3-H4): se
+ * jugó, así que su tiempo cuenta en lo jugado de un día, un mes y un año, pero
+ * no es de ningún juego ni de ninguna partida.
+ */
+export type StatsPendingRow = {
+  startedAt: Date;
+  endedAt: Date | null;
+  durationSec: number | null;
+};
+
+/**
+ * Reduce las sesiones (más reciente primero) al resumen de las estadísticas.
+ * `pending`: las de emulador sin asignar; entran en `days` (son sesiones
+ * medidas, el edificio de Sessions las enciende) y aparte en `pendingDays`,
+ * para que cada total que las incluye lo diga. Nunca en las cifras de un juego.
+ */
 export const buildSessionStats = <Id extends EntityIdLike>(
   rows: readonly StatsSessionRow<Id>[],
   now: Date,
+  pending: readonly StatsPendingRow[] = [],
 ): SessionStats<Id> => {
   const years = new Set<number>();
   const days = new Map<number, StatsDay>();
@@ -179,6 +203,23 @@ export const buildSessionStats = <Id extends EntityIdLike>(
     }
   }
 
+  // Las de emulador sin juego: al día (y al año) en que se jugaron, nada más.
+  const pendingDays = new Map<number, number>();
+  for (const row of pending) {
+    const playDay = sessionDayOf({ startedAt: row.startedAt, datePrecision: 'datetime' });
+    years.add(playDay.getFullYear());
+    const dayMs = playDay.getTime();
+    const day = days.get(dayMs) ?? { dayMs, opened: 0, closed: 0, seconds: 0 };
+    day.opened += 1;
+    if (row.endedAt !== null) {
+      const seconds = Math.max(0, row.durationSec ?? 0);
+      day.closed += 1;
+      day.seconds += seconds;
+      pendingDays.set(dayMs, (pendingDays.get(dayMs) ?? 0) + seconds);
+    }
+    days.set(dayMs, day);
+  }
+
   // Qué jugabas justo antes de estrenar cada juego: la línea temporal medida
   // en orden cronológico (estable: a igual inicio, el orden de entrada) y, en
   // la primera sesión de cada juego, la última de OTRO juego anterior.
@@ -218,7 +259,35 @@ export const buildSessionStats = <Id extends EntityIdLike>(
     library: { sessionCount: rows.length, closedCount, closedSeconds },
     pace: { firstSessionAt, recentSeconds },
     playedJustBefore,
+    pendingDays: [...pendingDays]
+      .filter(([, seconds]) => seconds > 0)
+      .map(([dayMs, seconds]) => ({ dayMs, seconds }))
+      .sort((a, b) => b.dayMs - a.dayMs),
   };
+};
+
+/** El periodo de Stats: un año concreto o toda la historia. */
+type StatsPeriod = number | 'all';
+
+/** Segundos de emulador sin juego de un periodo (`pendingDays`, P3-H4). */
+export const pendingSecondsIn = (
+  stats: { readonly pendingDays?: readonly { dayMs: number; seconds: number }[] },
+  period: StatsPeriod,
+): number =>
+  (stats.pendingDays ?? [])
+    .filter((day) => period === 'all' || new Date(day.dayMs).getFullYear() === period)
+    .reduce((sum, day) => sum + day.seconds, 0);
+
+/** Segundos de emulador sin juego por mes (`monthKey`), para decirlo en cada mes. */
+export const pendingSecondsByMonthOf = (stats: {
+  readonly pendingDays?: readonly { dayMs: number; seconds: number }[];
+}): Map<number, number> => {
+  const byMonth = new Map<number, number>();
+  for (const day of stats.pendingDays ?? []) {
+    const key = monthKey(new Date(day.dayMs));
+    byMonth.set(key, (byMonth.get(key) ?? 0) + day.seconds);
+  }
+  return byMonth;
 };
 
 /** El resumen de una biblioteca sin sesiones: lo que se pinta mientras llega el del main. */

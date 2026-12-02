@@ -20,7 +20,7 @@ import type { GameListItem } from '../../../shared/types';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
 import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../hooks/stats';
-import { playedIn } from '../lib/statsTotals';
+import { notLinkedNote, playedIn } from '../lib/statsTotals';
 
 // Estable entre pintadas: un `[]` por defecto en cada una rehacía las páginas.
 const NO_GAMES: GameListItem[] = [];
@@ -71,6 +71,8 @@ type TvJourneyPage =
       handLoggedHours: number;
       /** Hand-logged hours with no date: in no year, so left out of `hours`. */
       undatedHours: number;
+      /** Part of `hours` from emulator sessions not linked to a game yet (P3-H4). */
+      pendingHours: number;
       firstYear: number;
     }
   | {
@@ -416,6 +418,7 @@ export const TvJourney = (): React.JSX.Element => {
         hours: allTime.hours,
         handLoggedHours: allTime.handLoggedHours,
         undatedHours: allTime.undatedHours,
+        pendingHours: allTime.pendingHours,
         firstYear: Math.min(...grouped.keys()),
       });
     }
@@ -648,7 +651,9 @@ export const TvJourney = (): React.JSX.Element => {
               <PageFigure value={page.games} label={page.games === 1 ? 'game' : 'games'} divided />
               <PageFigure value={page.years} label={page.years === 1 ? 'year' : 'years'} divided />
             </div>
-            {(page.handLoggedHours >= 1 || page.undatedHours >= 1) && (
+            {(page.handLoggedHours >= 1 ||
+              page.undatedHours >= 1 ||
+              notLinkedNote(page.pendingHours) !== null) && (
               // Lo que cuentan las horas, dicho (P2-H6): las mismas que la
               // cabecera del Journey de escritorio.
               <p
@@ -658,6 +663,9 @@ export const TvJourney = (): React.JSX.Element => {
               >
                 {page.handLoggedHours >= 1 &&
                   `Includes ${formatHours(page.handLoggedHours)} logged by hand. `}
+                {/* P3-H4: lo de emulador sin juego también va dentro. */}
+                {notLinkedNote(page.pendingHours) !== null &&
+                  `Includes ${formatHours(page.pendingHours)} of emulator time not linked to a game yet. `}
                 {page.undatedHours >= 1 &&
                   `${formatHours(page.undatedHours)} logged by hand with no date are left out.`}
               </p>

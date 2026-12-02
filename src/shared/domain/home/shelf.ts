@@ -132,7 +132,7 @@ export type ShelfGame = {
   /** Tiene ejecutable que lanzar desde aquí. */
   canLaunch: boolean;
   /** Sesión abierta: la de este PC si hay una; si no, la de otro (remote). */
-  live: { since: Ms; remote: boolean; deviceName: string | null } | null;
+  live: ShelfLive | null;
   /** Horas tecleadas a mano, por partida (las suma a las de sus sesiones). */
   manualHours: readonly { playthroughId: string; hours: number }[];
   /** Cuándo entró en la biblioteca (para nombrar el que espera, VAC-H7). */
@@ -200,7 +200,17 @@ export type ShelfPace = {
   weekSample: number;
 };
 
-export type ShelfLive = { since: Ms; remote: boolean; deviceName: string | null };
+export type ShelfLive = {
+  since: Ms;
+  remote: boolean;
+  deviceName: string | null;
+  /**
+   * La de otro dispositivo: su última señal sincronizada (o su arranque si no
+   * latió), para decir si sigue en marcha o calla (SYN-H10). Sin ella, cuenta
+   * el arranque.
+   */
+  lastSignal?: Ms | null;
+};
 
 /**
  * `day`: el día que se dice de la nota (medianoche local), el de su sesión: de

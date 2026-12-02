@@ -419,6 +419,10 @@ export type GameListItem<Id extends EntityIdLike = EntityId> = {
   // startedAt de la sesión abierta, para el contador en vivo de la card
   // (SPEC 10.7) — null si isLive es false.
   liveSince: Date | null;
+  // La última señal sincronizada de esa misma sesión (`lastSeenAt`): con una
+  // de otro dispositivo, dice si sigue en marcha o calla (SYN-H10). Opcional,
+  // como `liveDeviceId`.
+  liveLastSeenAt?: Date | null;
   sessionCount: number;
 } & SchemaFields<
   Id,

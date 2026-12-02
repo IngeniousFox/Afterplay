@@ -47,9 +47,10 @@ export const GameCard = ({
   const { observe: observeCard, near: cardNear } = useNearViewport();
   // El pulso del LED en marcha se pausa fuera de la vista.
   const { observe: observeLive, playState: livePlayState } = useOffscreenAnimation();
-  const elapsedSeconds = useLiveTimer(game.isLive ? game.liveSince : null);
   const { thisDeviceId, nameOf } = useDeviceContext();
   const remote = game.isLive && isLiveElsewhere(game, thisDeviceId);
+  // Solo corre la de este PC: la de otro dice dónde y no lleva cronómetro.
+  const elapsedSeconds = useLiveTimer(game.isLive && !remote ? game.liveSince : null);
   const status = gameStatusKey(game);
 
   const strip = game.isLive

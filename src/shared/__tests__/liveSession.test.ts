@@ -9,6 +9,10 @@ import {
   isOwnLiveSession,
   lastSignalAt,
   type LiveSessionSignal,
+  openSessionEndMs,
+  remoteLastSeenMs,
+  remoteOpenOf,
+  remoteOpenWords,
   signalAgeMs,
 } from '../liveSession';
 
@@ -108,6 +112,54 @@ describe('isOwnLiveSession / canStopLiveSession', () => {
   it('sin saber cuál es este PC (lista aún sin cargar) se trata como propia', () => {
     assert.equal(isOwnLiveSession(remoteWatcher, null), true);
     assert.equal(canStopLiveSession(remoteWatcher, null), true);
+  });
+});
+
+describe('SYN-H10: una sesión de otro PC, una regla y una frase', () => {
+  // Horas locales: la frase lleva el reloj de quien mira.
+  const at = (hour: number, minute: number): number =>
+    new Date(2026, 11, 2, hour, minute).getTime();
+  const open = (lastSeenMinute: number | null): LiveSessionSignal => ({
+    startedAt: new Date(at(20, 0)),
+    lastHeartbeatAt: lastSeenMinute === null ? null : new Date(at(20, lastSeenMinute)),
+  });
+
+  it('con señal fresca dice que se juega allí ahora, y cuenta hasta su última señal', () => {
+    const now = at(20, 31);
+    const said = remoteOpenOf(open(30), 'AP-PLAYTEST', now, '24h');
+    assert.equal(said.stale, false);
+    assert.equal(said.words, 'Playing on AP-PLAYTEST now, since 20:00');
+    assert.equal(said.seconds, 30 * 60, 'hasta su señal, no hasta ahora');
+  });
+
+  it('callada 4 minutos dice «Still open…, last seen…» y su tiempo no corre', () => {
+    const later = remoteOpenOf(open(30), 'AP-PLAYTEST', at(20, 34), '24h');
+    assert.equal(later.stale, true);
+    assert.equal(later.words, 'Still open on AP-PLAYTEST, last seen at 20:30');
+    assert.equal(later.seconds, 30 * 60);
+    const muchLater = remoteOpenOf(open(30), 'AP-PLAYTEST', at(23, 0), '24h');
+    assert.equal(muchLater.seconds, later.seconds, 'tres horas después, el mismo tiempo');
+  });
+
+  it('otro día lo dice con la fecha de la casa', () => {
+    const nextDay = new Date(2026, 11, 3, 12, 0).getTime();
+    assert.equal(
+      remoteOpenOf(open(30), 'PC', nextDay, '12h').words,
+      'Still open on PC, last seen on 2 Dec 2026 at 8:30 PM',
+    );
+  });
+
+  it('`openSessionEndMs` cuenta lo mismo: la propia hasta ahora, la ajena hasta su señal', () => {
+    const session = { ...open(30), deviceId: 'pc-b' };
+    assert.equal(
+      openSessionEndMs(session, 'pc-a', at(21, 0)),
+      remoteLastSeenMs(session, at(21, 0)),
+    );
+    assert.equal(openSessionEndMs(session, 'pc-b', at(21, 0)), at(21, 0));
+    assert.equal(
+      remoteOpenWords('PC', at(20, 0), at(20, 30), at(20, 33), '24h'),
+      'Playing on PC now, since 20:00',
+    );
   });
 });
 

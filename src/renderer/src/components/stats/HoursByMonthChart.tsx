@@ -2,12 +2,17 @@ import { useMemo } from 'react';
 import { monthKey, twelveMonthWindow } from '../../lib/dateMath';
 import { formatHours, formatMonthYear } from '../../lib/format';
 import { useDayNow } from '../../hooks/useDayNow';
-import { secondsByMonthOf, type SessionStats } from '../../../../shared/domain/sessionStats';
+import {
+  pendingSecondsByMonthOf,
+  secondsByMonthOf,
+  type SessionStats,
+} from '../../../../shared/domain/sessionStats';
+import { notLinkedNote } from '../../../../shared/domain/statsTotals';
 import { CategoryBarChart } from './CategoryBarChart';
 import type { Year } from './YearPicker';
 
 type HoursByMonthChartProps = {
-  stats: Pick<SessionStats, 'days'>;
+  stats: Pick<SessionStats, 'days' | 'pendingDays'>;
   year: Year;
   /** Qué cubre («Measured sessions only, since Jul 2026»). */
   coverage?: string;
@@ -26,11 +31,14 @@ export const HoursByMonthChart = ({
   const dayNow = useDayNow('play');
   const { bars, totalSeconds } = useMemo(() => {
     const secondsByKey = secondsByMonthOf(stats);
+    // P3-H4: un mes con tiempo de emulador sin juego lo lleva dentro, y lo dice.
+    const pendingByKey = pendingSecondsByMonthOf(stats);
 
     const bars = twelveMonthWindow(year, new Date(dayNow)).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
       title: formatMonthYear(date),
       value: secondsByKey.get(monthKey(date)) ?? 0,
+      note: notLinkedNote((pendingByKey.get(monthKey(date)) ?? 0) / 3600) ?? undefined,
     }));
 
     const totalSeconds = bars.reduce((sum, bar) => sum + bar.value, 0);

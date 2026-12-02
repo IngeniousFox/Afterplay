@@ -30,9 +30,11 @@ import { ScanBeam } from '../components/fx/Backdrop';
 import { GlowText } from '../components/fx/GlowText';
 import { loopPlayClass } from '../components/fx/motion';
 import { Led, LiveDot } from '../components/Figure';
-import { LiveBadge, LiveTimer } from '../components/LiveBadge';
+import { LiveBadge, LiveTimer, RemoteOpenBadge, RemoteOpenFigure } from '../components/LiveBadge';
 import { ErrorState, Loading } from '../components/States';
 import { useLiveSeconds } from '../hooks/useLiveSeconds';
+import { useRemoteOpen } from '../hooks/useRemoteOpen';
+import { liveInfoOf } from '../lib/liveSession';
 import { useDayNow } from '../hooks/useDayNow';
 import { cn } from '../lib/cn';
 import { formatHours, moneyCell, relativeDay } from '../lib/format';
@@ -104,7 +106,10 @@ const TopBar = ({
 // La fila de cifras: Played, Sessions, Spent y Per hour, separadas por líneas
 // finas. Mientras hay sesión en vivo, las horas dicen cuánto lleva esta.
 const FiguresRow = ({ game }: { game: GameDetail }): React.JSX.Element => {
-  const liveSeconds = useLiveSeconds(game.isLive ? game.liveSince : null);
+  // La de un PC cuenta hasta su última señal, no con este reloj (SYN-H10).
+  const remote = useRemoteOpen(liveInfoOf(game));
+  const ticking = useLiveSeconds(game.isLive && !remote ? game.liveSince : null);
+  const liveSeconds = remote ? remote.seconds : ticking;
   const sessionCount = game.iterations.reduce(
     (sum, iteration) => sum + iteration.sessions.length,
     0,
@@ -196,6 +201,9 @@ export const GameDetailScreen = (): React.JSX.Element => {
     setSeenNewestId(newestId);
     setSelectedId(newestId);
   }
+
+  // La sesión abierta en un PC, con la frase del escritorio (SYN-H10).
+  const remoteLive = useRemoteOpen(game.data ? liveInfoOf(game.data) : null);
 
   // Un :id vacío deja las cinco queries desactivadas, y en react-query v5 una
   // query desactivada se queda en `pending` PARA SIEMPRE: el `isPending` de
@@ -326,11 +334,19 @@ export const GameDetailScreen = (): React.JSX.Element => {
           {detail.isLive && detail.liveSince !== null && (
             <div className="relative mt-4 flex items-center justify-between gap-3 overflow-hidden rounded-md border border-line-strong bg-panel px-4 py-3">
               <div aria-hidden="true" className="absolute inset-0 bg-(image:--scan) opacity-60" />
-              <span className="relative">
-                <LiveBadge label="Session running" />
+              <span className="relative min-w-0">
+                {remoteLive ? (
+                  <RemoteOpenBadge open={remoteLive} />
+                ) : (
+                  <LiveBadge label="Session running" />
+                )}
               </span>
-              <span className="relative">
-                <LiveTimer since={detail.liveSince} />
+              <span className="relative flex-none">
+                {remoteLive ? (
+                  <RemoteOpenFigure open={remoteLive} />
+                ) : (
+                  <LiveTimer since={detail.liveSince} />
+                )}
               </span>
             </div>
           )}

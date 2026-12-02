@@ -67,8 +67,17 @@ export const useShelf = (now: number): ShelfData => {
   // por minutos: basta con rehacer la estantería una vez por minuto.
   const minute = Math.floor(now / 60_000) * 60_000;
 
-  const input = useMemo(
-    (): ShelfInput => ({
+  const input = useMemo((): ShelfInput => {
+    // La última señal de la sesión abierta de otro dispositivo, por juego: Home
+    // dice si sigue en marcha o calla con la frase de todas partes (SYN-H10).
+    const remoteSignal = new Map<string, number>();
+    for (const session of sessions ?? []) {
+      if (session.endedAt !== null || isOwnLiveSession(session, thisDeviceId)) continue;
+      const signal = (session.lastHeartbeatAt ?? session.startedAt).getTime();
+      const known = remoteSignal.get(session.gameId);
+      if (known === undefined || signal > known) remoteSignal.set(session.gameId, signal);
+    }
+    return {
       now: minute,
       games: games.map((game) => {
         const remote = isLiveElsewhere(game, thisDeviceId);
@@ -97,6 +106,7 @@ export const useShelf = (now: number): ShelfData => {
                     : thisDeviceId
                       ? nameOf(thisDeviceId)
                       : null,
+                  lastSignal: remote ? (remoteSignal.get(game.id) ?? null) : null,
                 }
               : null,
           manualHours: game.manualIterations.map((manual) => ({
@@ -152,9 +162,8 @@ export const useShelf = (now: number): ShelfData => {
         at: unlock.unlockedAt.getTime(),
       })),
       thisDeviceId,
-    }),
-    [minute, games, planned, sessions, stateEvents, unlocks, thisDeviceId, nameOf],
-  );
+    };
+  }, [minute, games, planned, sessions, stateEvents, unlocks, thisDeviceId, nameOf]);
 
   const shelf = useMemo(() => buildShelf(input), [input]);
   return { shelf, games, plannedCount: planned.length, isLoading, pending };

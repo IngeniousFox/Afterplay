@@ -1,7 +1,7 @@
 import { countedManualHours, hoursByGameFromTrackedSeconds } from './hours';
-import { trackedSecondsByGameInYear, type SessionStats } from './sessionStats';
+import { pendingSecondsIn, trackedSecondsByGameInYear, type SessionStats } from './sessionStats';
 import { costPerHourByCurrency, moneyTotalsOf } from './spend';
-import type { MoneyTotals } from '../format';
+import { formatHours, type MoneyTotals } from '../format';
 import type { StateEventDatePrecision } from '../dateTypes';
 import { playDayOf, playYearOf } from '../playDay';
 import type { GameListItem, SpendEventSummary, StateEventSummary } from '../types';
@@ -43,6 +43,8 @@ export type YearTotals<Id extends EntityIdLike = EntityId> = {
   hoursByGame: Map<GameId<Id>, number>;
   totalGames: number;
   totalHours: number;
+  /** The part of `totalHours` not linked to a game yet (`PlayedFigures.pendingHours`). */
+  pendingHours: number;
   /** Everything paid in the period, per currency (`spentIn`). */
   spent: MoneyTotals;
   /** Cost per hour per currency over the period's hours, or null. */
@@ -129,15 +131,30 @@ export type PlayedFigures<Id extends EntityIdLike = EntityId> = {
   handLoggedHours: number;
   /** Hand-logged hours with no date. In `hours` only for all time without `dated`. */
   undatedHours: number;
+  /**
+   * The part of `hours` from emulator sessions not linked to a game yet (P3-H4):
+   * it was played, so it counts in the period's time, but in no game's
+   * (`hoursByGame`, `mostPlayed` and `games` leave it out). Say it where a
+   * total includes it (`notLinkedNote`).
+   */
+  pendingHours: number;
   /** Games played (gamesPlayedIn), with the same options. */
   games: number;
   /** The game with the most hours in the period; ties go to the first in `games`. */
   mostPlayed: { gameId: GameId<Id>; hours: number } | null;
 };
 
+/** The session summary the period figures read: per game, and the not-linked time. */
+type PlayedSessions<Id extends EntityIdLike> = Pick<SessionStats<Id>, 'gameYearSeconds'> &
+  Partial<Pick<SessionStats<Id>, 'pendingDays'>>;
+
+/** «incl. 45m not linked to a game yet» when a total holds such time; else null. */
+export const notLinkedNote = (pendingHours: number): string | null =>
+  pendingHours * 3600 >= 1 ? `incl. ${formatHours(pendingHours)} not linked to a game yet` : null;
+
 export const playedIn = <Id extends EntityIdLike = EntityId>(
   games: readonly TotalsGame<Id>[],
-  sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
+  sessions: PlayedSessions<Id>,
   period: StatsYear,
   options: PlayedOptions = {},
 ): PlayedFigures<Id> => {
@@ -179,11 +196,16 @@ export const playedIn = <Id extends EntityIdLike = EntityId>(
       if (countsManual(manual, period, options)) handLoggedHours += counted;
     }
   }
+  // P3-H4: an emulator session not linked to a game yet was played; its time is
+  // in the period's hours (as Sessions counts it), in no game's.
+  const pendingHours = pendingSecondsIn(sessions, period) / 3600;
+  hours += pendingHours;
   return {
     hoursByGame,
     hours,
     handLoggedHours,
     undatedHours,
+    pendingHours,
     games: gamesPlayedIn(games, sessions, period, options).size,
     mostPlayed,
   };
@@ -203,7 +225,7 @@ export const spentIn = (
 
 export const yearTotals = <Id extends EntityIdLike = EntityId>(
   games: readonly TotalsGame<Id>[],
-  sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
+  sessions: PlayedSessions<Id>,
   spendEvents: readonly Pick<SpendEventSummary<Id>, 'occurredAt' | 'amount' | 'currency'>[],
   year: StatsYear,
 ): YearTotals<Id> => {
@@ -222,6 +244,7 @@ export const yearTotals = <Id extends EntityIdLike = EntityId>(
     hoursByGame: played.hoursByGame,
     totalGames,
     totalHours,
+    pendingHours: played.pendingHours,
     spent,
     costPerHourBy: costPerHourByCurrency(spent, totalHours),
     totalSpent,
@@ -237,7 +260,7 @@ export const yearTotals = <Id extends EntityIdLike = EntityId>(
  */
 export const deviceYearTotals = <Id extends EntityIdLike = EntityId>(
   games: readonly TotalsGame<Id>[],
-  sessions: Pick<SessionStats<Id>, 'gameYearSeconds'>,
+  sessions: PlayedSessions<Id>,
   year: StatsYear,
 ): YearTotals<Id> => {
   const secondsByGame = new Map<GameId<Id>, number>();
@@ -248,7 +271,10 @@ export const deviceYearTotals = <Id extends EntityIdLike = EntityId>(
   const hoursByGame = new Map(
     games.map((game) => [game.id, (secondsByGame.get(game.id) ?? 0) / 3600]),
   );
-  const totalHours = [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0);
+  // Lo de emulador sin juego medido en ese dispositivo también se jugó allí (P3-H4).
+  const pendingHours = pendingSecondsIn(sessions, year) / 3600;
+  const totalHours =
+    [...hoursByGame.values()].reduce((sum, hours) => sum + hours, 0) + pendingHours;
   return {
     hoursByGame,
     // La regla de gamesPlayedIn sin las horas a mano (no tienen dispositivo).
@@ -258,6 +284,7 @@ export const deviceYearTotals = <Id extends EntityIdLike = EntityId>(
       year,
     ).size,
     totalHours,
+    pendingHours,
     spent: [],
     costPerHourBy: null,
     totalSpent: 0,

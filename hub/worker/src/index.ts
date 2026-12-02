@@ -4,9 +4,9 @@
 
 import { authenticate } from './access';
 import { authenticateAdminToken } from './adminToken';
-import { devModeRefusal } from './devGuard';
 import { DIRECTORY_OBJECT_NAME } from './do/directory';
-import { handleRequest, type Backend, type DirectoryApi } from './router';
+import { handleWorkerRequest } from './entry';
+import { type Backend, type DirectoryApi } from './router';
 import { bindTenant, type TenantRpc } from './tenantBinding';
 import type { TenantHubObject } from './do/tenantHub';
 import type { DirectoryObject } from './do/directory';
@@ -65,9 +65,7 @@ function buildBackend(env: Env): Backend {
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     // En modo desarrollo, solo la propia máquina (o la red local si se pidió
-    // con DANGEROUSLY_OPEN_DEV_MODE_TO_LAN=1): SYN-H4, ver devGuard.ts.
-    const refusal = devModeRefusal(request, env);
-    if (refusal) return Promise.resolve(refusal);
-    return handleRequest(request, buildBackend(env));
+    // con DANGEROUSLY_OPEN_DEV_MODE_TO_LAN=1): SYN-H4, ver devGuard.ts y entry.ts.
+    return handleWorkerRequest(request, env, () => buildBackend(env));
   },
 } satisfies ExportedHandler<Env>;

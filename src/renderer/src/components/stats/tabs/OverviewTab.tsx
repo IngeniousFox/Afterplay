@@ -69,7 +69,7 @@ export const OverviewTab = ({
         : deviceYearTotals(games, sessionStats, year),
     [games, sessionStats, spendEvents, year, deviceId],
   );
-  const { hoursByGame, totalGames, totalHours, spent, costPerHourBy } = totals;
+  const { hoursByGame, totalGames, totalHours, pendingHours, spent, costPerHourBy } = totals;
   const measuredHours = useMemo(
     () => (deviceId === null ? measuredHoursIn(sessionStats, year) : totalHours),
     [sessionStats, year, deviceId, totalHours],
@@ -138,6 +138,7 @@ export const OverviewTab = ({
           deviceName={deviceName}
           totalGames={totalGames}
           totalHours={totalHours}
+          pendingHours={pendingHours}
           measuredHours={measuredHours}
           finishedCount={finishedCount}
           spent={spent}

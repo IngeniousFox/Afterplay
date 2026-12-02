@@ -87,7 +87,7 @@ describe('describePairError', () => {
 });
 
 describe('pairAttemptsWarning (SYN-H7)', () => {
-  it('avisa cuando quedan dos intentos o uno, no antes ni después', () => {
+  it('avisa cuando quedan dos intentos o uno, no antes', () => {
     const lock = 15 * 60_000;
     assert.equal(pairAttemptsWarning(1, 5, lock), null);
     assert.equal(pairAttemptsWarning(2, 5, lock), null);
@@ -99,7 +99,14 @@ describe('pairAttemptsWarning (SYN-H7)', () => {
       pairAttemptsWarning(4, 5, lock),
       '1 try left before the hub pauses pairing for 15 minutes.',
     );
-    assert.equal(pairAttemptsWarning(5, 5, lock), null);
+    assert.equal(pairAttemptsWarning(6, 5, lock), null);
+  });
+
+  it('el 5.º fallo, el que dispara el bloqueo, dice que el emparejado ya está parado y cuánto', () => {
+    assert.equal(
+      pairAttemptsWarning(5, 5, 15 * 60_000),
+      'That was the last try: the hub has paused pairing for 15 minutes.',
+    );
   });
 });
 

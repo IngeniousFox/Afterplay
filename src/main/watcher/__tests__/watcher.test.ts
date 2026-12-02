@@ -2536,6 +2536,88 @@ describe('un salto del reloj del sistema no inventa ni pierde tiempo jugado', ()
     assertMeasured(session, 665);
   });
 
+  // SYN-H12: la hora de Windows y la de Node no son la misma. Un ADELANTO del
+  // reloj del sistema Node lo ve hasta un minuto tarde; un RETRASO, al momento.
+  // La hora de Windows es la del nacimiento del proceso (`createdAtMs`); la de
+  // Node, `Date` (aquí, la del mock).
+  const ELEVEN_MIN = 11 * 60_000;
+
+  it('SYN-H12: con el reloj recién adelantado 11 min y Node aún atrasado, la sesión empieza cuando nació el juego', async () => {
+    await makeGame({ title: 'Glasswork', executablePath: EXE_CELESTE });
+    // Windows ya va 11 min por delante de lo que cree Node.
+    const born = Date.now() + ELEVEN_MIN;
+    launch(7100, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    assert.equal((await onlySession()).startedAt.getTime(), born, 'el inicio es su nacimiento');
+
+    // Node se pone en hora a los 40 s; el juego se cierra a los 60.
+    play(40_000);
+    await cycle();
+    jumpWall(ELEVEN_MIN);
+    play(20_000);
+    quit(7100);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 60);
+    assert.equal(session.startedAt.getTime(), born, 'el inicio no se toca');
+    assert.ok(logged.some((line) => line.includes('[reloj]') && line.includes('nacio')));
+  });
+
+  it('SYN-H12: si el juego se cierra antes de que Node se ponga en hora, cuenta lo jugado desde su nacimiento', async () => {
+    await makeGame({ title: 'Glasswork', executablePath: EXE_CELESTE });
+    const born = Date.now() + ELEVEN_MIN;
+    launch(7110, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    play(20_000);
+    quit(7110);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 20);
+    assert.equal(session.startedAt.getTime(), born);
+    assert.equal(session.endedAt?.getTime(), born + 20_000, 'el fin, en la hora buena');
+  });
+
+  it('SYN-H12: con el reloj recién atrasado 11 min (Node lo sigue al momento), la sesión empieza al nacer y mide lo jugado', async () => {
+    await makeGame({ title: 'Glasswork', executablePath: EXE_CELESTE });
+    jumpWall(-ELEVEN_MIN);
+    const born = Date.now();
+    launch(7120, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    assert.equal((await onlySession()).startedAt.getTime(), born);
+    play(20_000);
+    quit(7120);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 20);
+    assert.equal(session.startedAt.getTime(), born);
+  });
+
+  it('SYN-H12: el reloj adelantado y atrasado 11 min con la sesión en marcha no mueve su inicio ni su duración', async () => {
+    await makeGame({ title: 'Glasswork', executablePath: EXE_CELESTE });
+    const born = Date.now();
+    launch(7130, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    play(30_000);
+    await cycle();
+    // Adelanto: Node lo ve un rato después.
+    play(30_000);
+    jumpWall(ELEVEN_MIN);
+    play(20_000);
+    await cycle();
+    // Y vuelta atrás, que Node ve al momento.
+    jumpWall(-ELEVEN_MIN);
+    play(20_000);
+    quit(7130);
+    await cycle();
+
+    const session = await onlySession();
+    assertMeasured(session, 100);
+    assert.equal(session.startedAt.getTime(), born);
+  });
+
   it('una sesion fechada al nacer el proceso conserva ese tiempo y no se lleva el salto', async () => {
     await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
     launch(7050, EXE_CELESTE, { createdAtMs: Date.now() - 300_000 });

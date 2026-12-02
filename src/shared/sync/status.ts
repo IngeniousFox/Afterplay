@@ -220,8 +220,11 @@ export function describePairError(code: string | null, detail: PairErrorDetail =
 /**
  * El aviso ANTES del bloqueo (SYN-H7): tras `failures` códigos fallidos
  * seguidos, cuántos quedan antes de que el hub pare el emparejado. Solo a
- * partir de que queden dos; null antes. El hub cuenta por biblioteca y este PC
- * solo ve los suyos, así que es un aviso, no una cuenta exacta.
+ * partir de que queden dos; null antes. El fallo que agota los intentos dice
+ * que el emparejado ya está parado y cuánto (antes solo lo sabía el intento
+ * siguiente). El hub cuenta por biblioteca y este PC solo ve los suyos, así que
+ * es un aviso, no una cuenta exacta; el hub no lo dice él para no revelar qué
+ * bibliotecas existen.
  */
 export function pairAttemptsWarning(
   failures: number,
@@ -229,6 +232,9 @@ export function pairAttemptsWarning(
   lockMs: number,
 ): string | null {
   const left = maxFailures - failures;
+  if (left === 0) {
+    return `That was the last try: the hub has paused pairing for ${minutesText(lockMs / 1000)}.`;
+  }
   if (left > 2 || left < 1) return null;
   return `${left === 1 ? '1 try' : `${left} tries`} left before the hub pauses pairing for ${minutesText(lockMs / 1000)}.`;
 }

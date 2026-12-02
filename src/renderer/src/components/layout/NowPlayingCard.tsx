@@ -47,7 +47,9 @@ import {
 //   · Sesión de este PC: pulso rojo, cronómetro, Stop.
 //   · Sesión de otro PC: anillo cian y "on PC-A"; sin Stop (salvo que sea un
 //     cronómetro, que cualquier PC puede parar) y dicho con palabras.
-//   · Más de 3 min sin señal: todo apagado y "No signal for X".
+//   · La de otro PC no corre con el reloj de aquí: cuenta hasta su última
+//     señal y se dice «Playing on X now, since…»; con más de 3 min sin señal,
+//     todo apagado y «Still open on X, last seen…» (shared/liveSession).
 //   · Emulador sin asignar: tinte ámbar y Assign en lugar de Stop.
 //   · Dos a la vez: la de este PC arriba, la otra en una tira de 40 px; con
 //     tres o más, la tira suma "+N more".
@@ -179,7 +181,8 @@ const useEntryDevice = (entry: Extract<LiveEntry, { kind: 'game' }>): SessionDev
       deviceId: entry.game.liveDeviceId ?? thisDeviceId ?? '',
       startedAt: entry.startedAt,
       endedAt: null,
-      lastHeartbeatAt: null,
+      // La última señal de esa sesión viene con el juego (SYN-H10).
+      lastHeartbeatAt: entry.game.liveLastSeenAt ?? null,
       isManual: false,
     },
   );
@@ -216,13 +219,16 @@ const coverButtonClass = cn(
 const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): React.JSX.Element => {
   const navigate = useNavigate();
   const closeSession = useCloseSession();
-  const elapsed = useLiveTimer(entry.startedAt);
   const device = useEntryDevice(entry);
+  // La de otro dispositivo no corre con el reloj de este PC (SYN-H10): cuenta
+  // hasta su última señal y se dice con la frase de `shared/liveSession`.
+  const ticking = useLiveTimer(device.open ? null : entry.startedAt);
+  const elapsed = device.open ? device.open.seconds : ticking;
   const { thisDeviceId } = useDeviceContext();
   const since = useSince(entry.startedAt);
   const session = entry.session;
   const canStop = session !== null && canStopLiveSession(session, thisDeviceId);
-  const silent = device.noSignal !== null;
+  const silent = device.open?.stale ?? false;
   const open = (): void => {
     navigate(`/games/${entry.game.id}`);
   };
@@ -272,33 +278,43 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
           {entry.game.title}
         </button>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-small text-dust">
-          <LiveLed tone={silent ? 'silent' : device.remote ? 'remote' : 'here'} />
-          {device.remote ? (
-            <span className={cn('inline-flex items-center gap-1', !silent && 'text-tube')}>
-              <Monitor aria-hidden size={13} />
-              on {device.deviceName}
+          <LiveLed tone={silent ? 'silent' : device.open ? 'remote' : 'here'} />
+          {device.open ? (
+            <span
+              data-remote-open={silent ? 'stale' : 'fresh'}
+              className={cn('inline-flex items-center gap-1', silent ? 'text-bone' : 'text-tube')}
+            >
+              {silent ? (
+                <TriangleAlert aria-hidden size={13} className="text-phosphor" />
+              ) : (
+                <Monitor aria-hidden size={13} />
+              )}
+              {device.open.words}
             </span>
           ) : (
-            <span>{thisDeviceId ? `Playing on ${device.deviceName}` : 'Playing on this PC'}</span>
-          )}
-          <span>· since {since}</span>
-          {silent && (
-            <span className="inline-flex items-center gap-1 text-bone">
-              · <TriangleAlert aria-hidden size={13} className="text-phosphor" />
-              {device.noSignal}
-            </span>
+            <>
+              <span>{thisDeviceId ? `Playing on ${device.deviceName}` : 'Playing on this PC'}</span>
+              <span>· since {since}</span>
+            </>
           )}
         </div>
       </div>
 
       <VuMeter
         bars={6}
-        tone={device.remote ? 'tube' : 'phosphor'}
+        tone={device.open ? 'tube' : 'phosphor'}
         active={!silent}
         className={cn('h-7', silent && 'opacity-40')}
       />
-      {silent ? (
-        <span className="flex-none font-display text-[44px] leading-none font-bold text-dust tabular-nums">
+      {device.open ? (
+        // Sin cronómetro que respire: lo de otro PC no corre aquí.
+        <span
+          data-testid="now-playing-remote-time"
+          className={cn(
+            'flex-none font-display text-[44px] leading-none font-bold tabular-nums',
+            silent ? 'text-dust' : 'text-bone',
+          )}
+        >
           {formatElapsed(elapsed)}
         </span>
       ) : (
@@ -445,10 +461,11 @@ const GameStripBody = ({
 }): React.JSX.Element => {
   const navigate = useNavigate();
   const closeSession = useCloseSession();
-  const elapsed = useLiveTimer(entry.startedAt);
   const device = useEntryDevice(entry);
+  const ticking = useLiveTimer(device.open ? null : entry.startedAt);
+  const elapsed = device.open ? device.open.seconds : ticking;
   const { thisDeviceId } = useDeviceContext();
-  const silent = device.noSignal !== null;
+  const silent = device.open?.stale ?? false;
   // También desde la tira se para (ARM-H6): con la misma regla que la barra.
   const session = entry.session;
   const canStop = session !== null && canStopLiveSession(session, thisDeviceId);
@@ -462,16 +479,18 @@ const GameStripBody = ({
         )}
         iconSize={10}
       />
-      <LiveLed tone={silent ? 'silent' : device.remote ? 'remote' : 'here'} />
+      <LiveLed tone={silent ? 'silent' : device.open ? 'remote' : 'here'} />
       <span className="flex-none text-dust">Also playing</span>
       <span className="min-w-0 font-semibold text-bone">{entry.game.title}</span>
-      {device.remote && (
-        <span className="inline-flex flex-none items-center gap-1 text-dust">
-          <Monitor aria-hidden size={13} />
-          on {device.deviceName}
+      {device.open && (
+        <span
+          data-remote-open={silent ? 'stale' : 'fresh'}
+          className="inline-flex min-w-0 items-center gap-1 text-dust"
+        >
+          <Monitor aria-hidden size={13} className="flex-none" />
+          {device.open.words}
         </span>
       )}
-      {silent && <span className="flex-none text-dust">· {device.noSignal}</span>}
       <span className="flex-none font-display text-[18px] leading-none font-bold text-bone tabular-nums">
         {formatElapsed(elapsed)}
       </span>

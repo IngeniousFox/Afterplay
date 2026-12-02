@@ -33,7 +33,7 @@ import { allSessions, closedSessions, openSessions } from '../lib/sessions';
 import { useDeviceContext } from '../hooks/devices';
 import { isOwnLiveSession } from '../../../shared/liveSession';
 import { playDayOf } from '../../../shared/playDay';
-import { useNoSignalText } from '../hooks/sessionDevice';
+import { useRemoteOpen } from '../hooks/sessionDevice';
 import { useTvBackdrop } from './backdropContext';
 import { TV_MODAL_SWALLOW, useTvButtons, useTvLegend } from './tvInput';
 import { TvFocusLayer } from './focus';
@@ -349,7 +349,7 @@ export const TvGameDetail = (): React.JSX.Element | null => {
   }, [game, thisDeviceId]);
   const liveSince = ownLive?.startedAt ?? null;
   const liveSeconds = useLiveTimer(liveSince);
-  const remoteNoSignal = useNoSignalText(remoteLive);
+  const remoteOpen = useRemoteOpen(remoteLive);
   const lastNote = useMemo(
     () => sessions.find((session) => (session.note?.trim().length ?? 0) > 0)?.note?.trim() ?? null,
     [sessions],
@@ -612,20 +612,20 @@ export const TvGameDetail = (): React.JSX.Element | null => {
           />
         )
       )}
-      {/* Jugándose en OTRO PC (§10.8): el aviso, sin Stop y sin quitar Play.
-          Con "No signal for X" (punto hueco ámbar) si lleva rato callada. */}
+      {/* Jugándose en OTRO PC (§10.8): el aviso, sin Stop y sin quitar Play,
+          con la frase de shared/liveSession (SYN-H10); sin señal, «Still open
+          on…, last seen…» con el punto hueco ámbar. */}
       {remoteLive !== null && (
-        <div className="flex h-[2.6em] items-center gap-[0.55em] rounded-md border border-line-strong bg-panel px-[1.1em] text-[1.08em] font-semibold text-bone">
+        <div className="flex min-h-[2.6em] items-center gap-[0.55em] rounded-md border border-line-strong bg-panel px-[1.1em] py-[0.3em] text-[1.08em] font-semibold text-bone">
           <span
             className={cn(
               'size-[0.55em] flex-none rounded-full',
-              remoteNoSignal === null ? 'bg-live' : 'border-[0.13em] border-phosphor',
+              remoteOpen?.stale ? 'border-[0.13em] border-phosphor' : 'bg-live',
             )}
           />
-          Playing on {nameOf(remoteLive.deviceId)}
-          {remoteNoSignal !== null && (
-            <span className="text-[0.92em] text-phosphor">· {remoteNoSignal}</span>
-          )}
+          <span className={cn(remoteOpen?.stale && 'text-phosphor')}>
+            {remoteOpen?.words ?? `Playing on ${nameOf(remoteLive.deviceId)}`}
+          </span>
         </div>
       )}
       {ownLive === null && !game.executablePath && !game.isEmulated && (

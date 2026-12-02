@@ -17,11 +17,13 @@
 
 import type { Chapter, ChapterStateEvent, ChapterUnlock, ManualBlock } from './chapters';
 import { isMeaningfulStateEvent, scopeRange } from './chapters';
-import { formatHours, type MoneyTotals } from '../format';
+import { formatDayMonthYear, formatHours, type MoneyTotals } from '../format';
+import { measuredSessionStarts, stateEventDayOf } from '../eventDay';
 import { moneyTotalsOf } from '../domain/spend';
 import { placesInMonth, type EventDatePrecision } from '../dateTypes';
 import type { MemorySession } from './moments';
 import type { RecapAward, RecapNumber } from './payload';
+import type { StatsPendingRow } from '../domain/sessionStats';
 import { playDayOf, playMonthKeyOf } from '../playDay';
 
 // ── Entrada ─────────────────────────────────────────────────────────────────
@@ -72,6 +74,11 @@ export type RecapWorld = {
   unlocks: ChapterUnlock<string>[];
   games: ReadonlyMap<string, RecapGameInfo>;
   purchases: RecapPurchase[];
+  /**
+   * Emulator sessions not linked to a game yet (P3-H4): their time is in a
+   * month's hours, said apart, and in no game's. Absent = none (the recaps).
+   */
+  pendingSessions?: readonly StatsPendingRow[];
 };
 
 // ── Salida ──────────────────────────────────────────────────────────────────
@@ -144,9 +151,36 @@ export const hoursFigure = (hours: number): string => formatHours(hours);
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
-export const dayText = (date: Date): string => `${monthName(date.getMonth())} ${date.getDate()}`;
+/**
+ * A day in the facts given to the model, in the house date («25 Oct 2026»,
+ * `formatDayMonthYear`), the one the Journey's chips and the game page show
+ * (P3-H5): «October 25» invited the model to write a second date format.
+ */
+export const dayText = (date: Date): string => formatDayMonthYear(date);
 
-const fullDayText = (date: Date): string => `${dayText(date)}, ${date.getFullYear()}`;
+/**
+ * The day said of a state event (P3-H5): a `started` written by a session at
+ * 01:30 is of the play day before, as its chip says (`shared/eventDay`).
+ */
+const eventDayIn = (
+  world: RecapWorld,
+  change: { gameId: string; type?: string; occurredAt: Date },
+): Date => {
+  const type = change.type ?? 'completed';
+  const stored = world.events.find(
+    (event) =>
+      event.gameId === change.gameId &&
+      event.type === type &&
+      event.occurredAt.getTime() === change.occurredAt.getTime(),
+  );
+  const starts = measuredSessionStarts(
+    world.sessions.filter((session) => session.gameId === change.gameId),
+  );
+  return stateEventDayOf(
+    { type, occurredAt: change.occurredAt, datePrecision: stored?.datePrecision ?? null },
+    starts,
+  );
+};
 
 export const monthLabel = (year: number, month: number): string => `${monthName(month)} ${year}`;
 
@@ -196,6 +230,8 @@ export const trimSummary = (summary: string, max = 320): string => {
 
 export type MonthMetrics = {
   hours: number;
+  /** The part of `hours` from emulator sessions not linked to a game yet (P3-H4). */
+  pendingHours: number;
   sessions: number;
   finishes: number;
   achievements: number;
@@ -212,6 +248,7 @@ const isMeasured = (session: MemorySession<string>): boolean =>
 
 const emptyMetrics = (): MonthMetrics => ({
   hours: 0,
+  pendingHours: 0,
   sessions: 0,
   finishes: 0,
   achievements: 0,
@@ -234,6 +271,15 @@ export const computeMonthMetrics = (world: RecapWorld): Map<number, MonthMetrics
     const entry = at(playMonthKeyOf(session.startedAt));
     entry.hours += (session.durationSec ?? 0) / 3600;
     entry.sessions += 1;
+  }
+  // P3-H4: played, in the month's time (as Sessions counts it), in no game's
+  // and in no session count (the building does not count it as one either).
+  for (const pending of world.pendingSessions ?? []) {
+    if (pending.endedAt === null || (pending.durationSec ?? 0) <= 0) continue;
+    const entry = at(playMonthKeyOf(pending.startedAt));
+    const hours = (pending.durationSec ?? 0) / 3600;
+    entry.hours += hours;
+    entry.pendingHours += hours;
   }
   // A date that says only its year goes in no month (decision of
   // 2026-12-02): the Journey shows it at year level (buildJourneyTimeline).
@@ -489,7 +535,7 @@ const releaseFact = (key: string, info: RecapGameInfo, playedAt: Date): RecapFac
       ? `Released in ${release.getFullYear()}`
       : info.releasePrecision === 'month'
         ? `Released in ${monthLabel(release.getFullYear(), release.getMonth())}`
-        : `Released on ${fullDayText(release)}`;
+        : `Released on ${dayText(release)}`;
   const months = monthIndex(playedAt) - monthIndex(release);
   let relation = '';
   if (info.releasePrecision !== 'year') {
@@ -547,7 +593,8 @@ const pickFeatured = (
 const momentLine = (chapter: Chapter<string>, world: RecapWorld): RecapFact[] =>
   chapter.moments.map((moment, index) => {
     const title = titleOf(world, moment.gameId);
-    const when = dayText(moment.occurredAt);
+    // A moment is a session: its day is the play day (06:00 to 06:00).
+    const when = dayText(playDayOf(moment.occurredAt));
     const id = `moment.${index + 1}`;
     switch (moment.type) {
       case 'first_session':
@@ -702,7 +749,7 @@ export const buildMonthFacts = (
       const last = index === chapter.completions.length - 1 && chapter.completions.length > 1;
       finishes.push({
         id: `finish.${index + 1}`,
-        text: `Finished ${completion.title} on ${dayText(completion.occurredAt)}${
+        text: `Finished ${completion.title} on ${dayText(eventDayIn(world, completion))}${
           position > 0 ? `, your ${ordinal(position)} finish of ${year}` : ''
         }${last ? " (the month's last finish)" : ''}.`,
       });
@@ -711,7 +758,7 @@ export const buildMonthFacts = (
   chapter.stateChanges.slice(0, 12).forEach((change, index) => {
     finishes.push({
       id: `decision.${index + 1}`,
-      text: `${(DECISION_VERBS[change.type] ?? change.type).replace(/^./, (c) => c.toUpperCase())} ${change.title} (${dayText(change.occurredAt)}).`,
+      text: `${(DECISION_VERBS[change.type] ?? change.type).replace(/^./, (c) => c.toUpperCase())} ${change.title} (${dayText(eventDayIn(world, change))}).`,
     });
   });
 
@@ -816,9 +863,7 @@ export const buildMonthFacts = (
       facts.push({
         id: `${key}.outcome`,
         text: `Where it stood at the end of the month: ${outcome}${
-          lastEvent.type !== 'started'
-            ? ` (since ${dayText(lastEvent.occurredAt)}${lastEvent.occurredAt.getFullYear() !== year ? `, ${lastEvent.occurredAt.getFullYear()}` : ''})`
-            : ''
+          lastEvent.type !== 'started' ? ` (since ${dayText(eventDayIn(world, lastEvent))})` : ''
         }.`,
       });
     }
@@ -1126,7 +1171,7 @@ export const buildYearFacts = (
 
   const finishes: RecapFact[] = chapter.completions.map((completion, index) => ({
     id: `finish.${index + 1}`,
-    text: `${completion.title} (${dayText(completion.occurredAt)})${
+    text: `${completion.title} (${dayText(eventDayIn(world, completion))})${
       index === chapter.completions.length - 1 && chapter.completions.length > 1
         ? " — the year's last finish"
         : ''
@@ -1192,6 +1237,7 @@ export const buildYearFacts = (
   const prevYear = year - 1;
   const current: MonthMetrics = {
     hours: sum(year, 'hours'),
+    pendingHours: sum(year, 'pendingHours'),
     sessions: sum(year, 'sessions'),
     finishes: sum(year, 'finishes'),
     achievements: sum(year, 'achievements'),
@@ -1200,6 +1246,7 @@ export const buildYearFacts = (
   };
   const previous: MonthMetrics = {
     hours: sum(prevYear, 'hours'),
+    pendingHours: sum(prevYear, 'pendingHours'),
     sessions: sum(prevYear, 'sessions'),
     finishes: sum(prevYear, 'finishes'),
     achievements: sum(prevYear, 'achievements'),

@@ -67,6 +67,11 @@ export type JourneyMonth = {
   month: number; // 0-11
   hours: number;
   measuredHours: number;
+  /**
+   * The part of `hours` (and of `measuredHours`) from emulator sessions not
+   * linked to a game yet (P3-H4): said where the month's time is shown.
+   */
+  pendingHours: number;
   sessions: number;
   finishes: number;
   achievements: number;
@@ -278,7 +283,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
           ? { name: group.rarest.name, percent: group.rarest.globalPercent }
           : null,
     }));
-    const measured = [...world.sessions]
+    const measuredOfGames = [...world.sessions]
       .filter(
         (session) =>
           !session.isManual &&
@@ -287,6 +292,8 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
           playMonthKeyOf(session.startedAt) === index,
       )
       .reduce((sum, session) => sum + (session.durationSec ?? 0) / 3600, 0);
+    // Lo de emulador sin juego también se midió (P3-H4): va en las dos cifras.
+    const measured = measuredOfGames + entry.pendingHours;
 
     const gameWeights = new Map<string, JourneyMonthGame>();
     const touch = (gameId: string, hours: number, weight: number): void => {
@@ -313,6 +320,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
       month: index % 12,
       hours: entry.hours,
       measuredHours: measured,
+      pendingHours: entry.pendingHours,
       sessions: entry.sessions,
       finishes: entry.finishes,
       achievements: entry.achievements,

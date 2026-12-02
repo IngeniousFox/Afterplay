@@ -7,11 +7,13 @@ import type { SessionId } from '../../../../../shared/entityIds';
 import { useSetSessionNote } from '../../../hooks/sessions';
 import { initialsOf } from '../../../lib/initials';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
+import { useNow } from '../../../hooks/useNow';
+import { useTimeFormat } from '../../../hooks/settings';
 import { lastEveningLine, progressLine } from './piece';
 import { PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, type PieceHandlers } from './pieces';
 import type { PlayState } from './usePlay';
-import { handsSub, shortDay } from './words';
+import { handsSub, remoteLiveWords, shortDay } from './words';
 
 // EN TUS MANOS, sobre el alféizar de la ventana: la caja del juego de delante
 // y, a su lado, su nombre en grande, dónde estás en palabras llanas, la barra y
@@ -95,14 +97,17 @@ const Ambient = ({ hand }: { hand: ShelfHand }): React.JSX.Element => {
 
 const LiveLine = ({ hand }: { hand: ShelfHand }): React.JSX.Element | null => {
   const since = useMemo(() => (hand.live ? new Date(hand.live.since) : null), [hand.live]);
-  const seconds = useLiveTimer(since && !hand.live?.remote ? since : null);
+  const remote = hand.live?.remote ?? false;
+  const seconds = useLiveTimer(since && !remote ? since : null);
+  // La de otro PC no corre aquí: se dice con la frase de todas partes (SYN-H10).
+  const now = useNow(remote);
+  const { data: timeFormat = '24h' } = useTimeFormat();
   if (!hand.live) return null;
+  const elsewhere = remoteLiveWords(hand.live, now, timeFormat);
   return (
-    <p className="text-[12.5px] leading-6 font-semibold opacity-76">
-      {hand.live.remote
-        ? `Playing elsewhere: on ${hand.live.deviceName ?? 'another device'}, right now.`
-        : 'Playing now: '}
-      {!hand.live.remote && (
+    <p className="text-[12.5px] leading-6 font-semibold opacity-76" data-live-line>
+      {elsewhere !== null ? `${elsewhere}.` : 'Playing now: '}
+      {elsewhere === null && (
         <span className="tabular-nums">{formatElapsed(seconds)} this session</span>
       )}
     </p>

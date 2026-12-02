@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { GameDetail, Session } from '../../../../../shared/types';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
-import { useNoSignalText } from '../../../hooks/sessionDevice';
+import { useRemoteOpen } from '../../../hooks/sessionDevice';
 import { formatElapsed } from '../../../lib/format';
 import { STOP_TIMING_LABEL } from '../../../lib/launchWords';
 import { liveButtonClass, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
@@ -187,8 +187,11 @@ export const GameUtilities = ({
   </>
 );
 
-// "Playing on Living room PC · 0:42:10" (§10.8): la sesión abierta en OTRO PC.
-// No es un botón; solo un cronómetro se puede parar desde aquí ("Stop timer").
+// «Playing on Living room PC now, since 18:01 · 0:42:10» (§10.8): la sesión
+// abierta en OTRO PC, con la frase y el tiempo de shared/liveSession (SYN-H10):
+// cuenta hasta su última señal, no con el reloj de este PC; sin señal, «Still
+// open on…, last seen…». No es un botón; solo un cronómetro se puede parar
+// desde aquí ("Stop timer").
 export const RemoteLivePill = ({
   session,
   deviceName,
@@ -202,8 +205,8 @@ export const RemoteLivePill = ({
   onStop?: () => void;
   stopping: boolean;
 }): React.JSX.Element => {
-  const elapsed = useLiveTimer(session.startedAt);
-  const noSignal = useNoSignalText(session);
+  const open = useRemoteOpen(session, deviceName);
+  const stale = open?.stale ?? false;
   return (
     <div
       className={cn(
@@ -216,22 +219,22 @@ export const RemoteLivePill = ({
           aria-hidden
           className={cn(
             'size-2 flex-none rounded-full',
-            noSignal === null
-              ? 'animate-led-live bg-live motion-reduce:animate-none'
-              : 'bg-st-dropped',
+            stale ? 'bg-st-dropped' : 'animate-led-live bg-live motion-reduce:animate-none',
           )}
         />
-        Playing on {deviceName}
+        <span data-remote-open={stale ? 'stale' : 'fresh'}>
+          {open?.words ?? `Playing on ${deviceName}`}
+        </span>
       </span>
       <span
         className={cn(
-          'font-display leading-none font-bold text-live tabular-nums',
+          'font-display leading-none font-bold tabular-nums',
+          stale ? 'text-dust' : 'text-live',
           compact ? 'text-[20px]' : 'text-[24px]',
         )}
       >
-        {formatElapsed(elapsed)}
+        {formatElapsed(open?.seconds ?? 0)}
       </span>
-      {noSignal !== null && <span className="text-small text-dust">{noSignal}</span>}
       {onStop && (
         <Tip label="Stop this timer">
           <button

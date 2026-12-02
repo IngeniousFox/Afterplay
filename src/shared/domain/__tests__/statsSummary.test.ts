@@ -72,7 +72,29 @@ describe('deriveStatsSummary', () => {
       game(2, { isLive: true, liveSince: new Date(5000), title: 'Nuevo', totalHours: 1 }),
     ];
     const summary = deriveStatsSummary({ games, sessions: [], now: NOW });
-    assert.deepEqual(summary.live, { gameId: 2, gameTitle: 'Nuevo', coverUrl: null, since: 5000 });
+    assert.deepEqual(summary.live, {
+      gameId: 2,
+      gameTitle: 'Nuevo',
+      coverUrl: null,
+      since: 5000,
+      deviceId: null,
+      lastSeenAt: null,
+    });
+    // SYN-H10: de qué dispositivo es y su última señal, para decirla como el escritorio.
+    const remote = deriveStatsSummary({
+      games: [
+        game(3, {
+          isLive: true,
+          liveSince: new Date(1000),
+          liveDeviceId: 'pc-a',
+          liveLastSeenAt: new Date(4000),
+        }),
+      ],
+      sessions: [],
+      now: NOW,
+    });
+    assert.equal(remote.live?.deviceId, 'pc-a');
+    assert.equal(remote.live?.lastSeenAt, 4000);
     assert.equal(summary.playedGames, 2);
     assert.equal(summary.totalHours, 4);
     assert.equal(summary.totalSessions, 2);

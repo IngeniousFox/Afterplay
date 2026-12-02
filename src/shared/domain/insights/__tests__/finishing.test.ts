@@ -129,6 +129,29 @@ describe('C8 finishChances', () => {
     );
   });
 
+  it('cuenta JUEGOS: uno con dos partidas abiertas es un juego, con la más avanzada', () => {
+    const first = pt({
+      gameId: 'twin',
+      title: 'Twin Harbor',
+      hours: 2,
+      hltbMain: 10,
+      events: [ev('started', at(2026, 8, 1))],
+    });
+    const second = pt({
+      gameId: 'twin',
+      title: 'Twin Harbor',
+      hours: 5,
+      hltbMain: 10,
+      events: [ev('started', at(2026, 9, 1))],
+    });
+    const other = pt({ hours: 1, hltbMain: 10, events: [ev('started', at(2026, 9, 1))] });
+    const f = finishChances([...history, first, second, other], [], null, now);
+    assert.equal(f.items.length, 2, 'dos juegos, no tres partidas');
+    assert.equal(f.sample.n, 2);
+    const twin = f.items.find((item) => item.gameId === 'twin');
+    assert.equal(twin?.playthroughId, second.playthroughId, 'la partida más avanzada');
+  });
+
   it('con un parón medido largo, multiplica por la probabilidad de volver (A4)', () => {
     const playing = pt({
       gameId: 'tide',

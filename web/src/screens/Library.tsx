@@ -3,10 +3,12 @@ import { Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchLibrary } from '../api';
-import type { LibraryGame, StateType } from '../api';
+import type { LibraryGame } from '../api';
 import { Cover } from '../components/Cover';
 import { Figure, Led } from '../components/Figure';
-import { LiveBadge } from '../components/LiveBadge';
+import { LiveBadge, RemoteOpenBadge } from '../components/LiveBadge';
+import { useRemoteOpen } from '../hooks/useRemoteOpen';
+import { inFilter, LIBRARY_FILTERS, type FilterKey } from '../lib/libraryFilters';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorState, Loading } from '../components/States';
 import { cn } from '../lib/cn';
@@ -32,24 +34,22 @@ import {
 const matches = (game: LibraryGame, query: string): boolean =>
   game.title.toLowerCase().includes(query);
 
-type FilterKey = 'all' | 'playing' | 'beaten' | 'unplayed' | 'resting' | 'dropped';
-
-const FILTERS: {
-  key: FilterKey;
-  label: string;
-  led: StateType | null;
-  states?: (StateType | null)[];
-}[] = [
-  { key: 'all', label: 'All', led: null },
-  { key: 'playing', label: 'Playing', led: 'started', states: ['started'] },
-  { key: 'beaten', label: 'Beaten', led: 'completed', states: ['completed'] },
-  { key: 'unplayed', label: 'Unplayed', led: null, states: [null, 'plan_to_play'] },
-  { key: 'resting', label: 'Resting', led: 'resting', states: ['resting', 'on_hold'] },
-  { key: 'dropped', label: 'Dropped', led: 'dropped', states: ['dropped'] },
-];
+// SYN-H9: On Hold y Resting por separado, con los nombres del escritorio.
+const FILTERS = LIBRARY_FILTERS;
 
 const GameRow = ({ game, order }: { game: LibraryGame; order: number }): React.JSX.Element => {
   const status = statusOf(game.currentState);
+  // La de un PC, con la frase del escritorio (SYN-H10).
+  const remote = useRemoteOpen(
+    game.isLive && game.liveSince !== null
+      ? {
+          since: game.liveSince,
+          deviceId: game.liveDeviceId,
+          deviceName: game.liveDeviceName,
+          lastSeenAt: game.liveLastSeenAt,
+        }
+      : null,
+  );
 
   return (
     <li className="border-b border-line">
@@ -64,7 +64,9 @@ const GameRow = ({ game, order }: { game: LibraryGame; order: number }): React.J
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-body font-semibold text-bone">{game.title}</div>
           <div className="mt-0.5 flex items-center gap-1.5 text-small">
-            {game.isLive ? (
+            {remote ? (
+              <RemoteOpenBadge open={remote} />
+            ) : game.isLive ? (
               <LiveBadge label="Playing now" />
             ) : (
               <>
@@ -93,9 +95,9 @@ export const Library = (): React.JSX.Element => {
   const counts = useMemo(() => {
     const result = {} as Record<FilterKey, number>;
     for (const option of FILTERS) {
-      result[option.key] = option.states
-        ? (library.data ?? []).filter((game) => option.states?.includes(game.currentState)).length
-        : (library.data?.length ?? 0);
+      result[option.key] = (library.data ?? []).filter((game) =>
+        inFilter(option, game.currentState),
+      ).length;
     }
     return result;
   }, [library.data]);
@@ -103,10 +105,10 @@ export const Library = (): React.JSX.Element => {
   const filtered = useMemo(() => {
     if (!library.data) return [];
     const needle = query.trim().toLowerCase();
-    const states = FILTERS.find((option) => option.key === filter)?.states;
+    const chosen = FILTERS.find((option) => option.key === filter);
     return library.data.filter(
       (game) =>
-        (!states || states.includes(game.currentState)) && (!needle || matches(game, needle)),
+        (!chosen || inFilter(chosen, game.currentState)) && (!needle || matches(game, needle)),
     );
   }, [library.data, query, filter]);
 

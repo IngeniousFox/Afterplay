@@ -148,6 +148,13 @@ export interface StartGameSessionOptions {
    * el tope de horas) son del watcher, que es quien sabe de ellas.
    */
   readonly startedAt?: Date;
+  /**
+   * La hora de pared buena cuando el watcher sabe que la del proceso va
+   * atrasada (SYN-H12: tras adelantar el reloj de Windows, la de Node tarda
+   * hasta un minuto en seguirlo). Sustituye a `ctx.now()` como techo del inicio
+   * y como `lastSeenAt`. Sin ella, `ctx.now()`.
+   */
+  readonly now?: Date;
 }
 
 /**
@@ -174,7 +181,7 @@ export function startGameSession(
   const sessionId = ctx.store.transaction((): string | null => {
     if (!isGameAlive(ctx, gameId)) return null;
     if (ownOpenSessionForGame(ctx, gameId)) return null;
-    const now = ctx.now();
+    const now = options.now ?? ctx.now();
     if (freshTimerForGame(ctx, gameId, now)) return null;
 
     const startedAt = clampStart(ctx, gameId, options.startedAt, now);
@@ -248,6 +255,8 @@ export function isEmulatorAlive(ctx: QueryContext, emulatorId: string): boolean 
 export function createEmulatorSession(
   ctx: QueryContext,
   emulatorId: string,
+  /** `now`: la hora de pared buena si la del proceso va atrasada (SYN-H12). */
+  options: { readonly now?: Date } = {},
 ): Session<string> | null {
   const sessionId = ctx.store.transaction((): string | null => {
     if (!isEmulatorAlive(ctx, emulatorId)) return null;
@@ -265,7 +274,7 @@ export function createEmulatorSession(
       .get();
     if (open) return null;
 
-    const now = ctx.now();
+    const now = options.now ?? ctx.now();
     return ctx.store.create('sessions', {
       emulatorId,
       deviceId: ctx.deviceId,

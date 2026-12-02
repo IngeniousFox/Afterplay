@@ -163,13 +163,13 @@ describe('buildMonthFacts (J1)', () => {
     );
     assert.match(
       facts.get('g1.release')?.text ?? '',
-      /Released on March 1, 2019; you played it 7 years after release/,
+      /Released on 1 Mar 2019; you played it 7 years after release/,
     );
     assert.match(facts.get('g1.saga')?.text ?? '', /the 1st of the 2 games/);
-    assert.match(facts.get('g1.bought')?.text ?? '', /on August 1, for €19\.99/);
+    assert.match(facts.get('g1.bought')?.text ?? '', /on 1 Aug 2026, for €19\.99/);
     // 9 h registradas frente a 12 de HLTB: 75 %.
     assert.equal(facts.get('g1.hltb')?.figure?.value, '75%');
-    assert.match(facts.get('g1.outcome')?.text ?? '', /finished \(since August 9\)/);
+    assert.match(facts.get('g1.outcome')?.text ?? '', /finished \(since 9 Aug 2026\)/);
     assert.match(facts.get('g2.outcome')?.text ?? '', /still in progress/);
   });
 
@@ -179,7 +179,7 @@ describe('buildMonthFacts (J1)', () => {
     assert.match(facts.get('ach.total')?.text ?? '', /4 total, 1 of them rare/);
     assert.match(
       facts.get('ach.1')?.text ?? '',
-      /In Hollow Pines: 4 achievements over 2 days; 3 of them on August 4/,
+      /In Hollow Pines: 4 achievements over 2 days; 3 of them on 4 Aug 2026/,
     );
     assert.equal(facts.get('ach.1.rarest')?.figure?.value, '6%');
   });
@@ -216,6 +216,35 @@ describe('buildMonthFacts (J1)', () => {
     });
     const ids = allFacts(buildMonthFacts(monthChapter(w, 2026, 7), w)).map((fact) => fact.id);
     assert.equal(ids.includes('g1.hltb'), false);
+  });
+
+  it('P3-H5: el día de un hecho es el de su chip, con la fecha de la casa', () => {
+    // Twin Harbor: la primera sesión arranca a la 01:30 del 25 de octubre y
+    // escribe su `started` en ese instante: es la noche del 24, como dice el
+    // chip «Started Twin Harbor · 24 Oct». Nunca «October 25».
+    const w = world({
+      sessions: [session('nest', '2026-10-25T01:30', 2)],
+      events: [
+        {
+          gameId: 'nest',
+          type: 'started',
+          occurredAt: new Date('2026-10-25T01:30'),
+          datePrecision: 'datetime',
+        },
+        // Uno tecleado con hora y sin sesión que arranque con él: su fecha.
+        {
+          gameId: 'pines',
+          type: 'dropped',
+          occurredAt: new Date('2026-10-26T01:00'),
+          datePrecision: 'datetime',
+        },
+      ],
+    });
+    const text = renderFactSheet(buildMonthFacts(monthChapter(w, 2026, 9), w));
+    assert.match(text, /Started Iron Nest \(24 Oct 2026\)/);
+    assert.match(text, /Dropped Hollow Pines \(26 Oct 2026\)/);
+    // «October 2026» is the period's name; a day is never «October 25».
+    assert.doesNotMatch(text, /October \d{1,2}(?!\d)/);
   });
 
   it('elige cifras por defecto que tienen figura', () => {

@@ -468,6 +468,11 @@ describe('emparejar', () => {
     assert.doesNotMatch(messages[1], /left/);
     assert.match(messages[2], /2 tries left before the hub pauses pairing for 15 minutes\./);
     assert.match(messages[3], /1 try left/);
+    // El 5.º, el que dispara el bloqueo, ya lo dice (matiz de SYN-H7).
+    assert.equal(
+      messages[4],
+      'That code is not valid or has expired. That was the last try: the hub has paused pairing for 15 minutes.',
+    );
 
     // Un hub anterior: mensaje en español y solo la cabecera Retry-After (aquí ya en el cuerpo).
     next = new SyncRequestError(

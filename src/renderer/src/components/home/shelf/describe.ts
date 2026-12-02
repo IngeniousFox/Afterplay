@@ -76,6 +76,8 @@ export const describe = (
   piece: ShelfPiece,
   shelf: Shelf,
   heroId: string | null,
+  /** La frase de una sesión abierta en otro dispositivo (`remoteLiveWords`), si la hay. */
+  remoteWords: string | null = null,
 ): BoxDescription => {
   const { pace } = shelf;
   const out: BoxDescription = {
@@ -93,9 +95,11 @@ export const describe = (
       const hand = piece.item;
       out.where = 'In your hands';
       if (hand.live) {
+        // La de otro PC, con la frase de todas partes (SYN-H10): `remoteWords`
+        // la trae hecha con la hora y el formato de quien mira.
         out.blurb.push(
           hand.live.remote
-            ? `Playing on ${hand.live.deviceName ?? 'another device'} right now.`
+            ? `${remoteWords ?? `Open on ${hand.live.deviceName ?? 'another device'}`}.`
             : 'Playing right now.',
         );
       } else if (hand.lastEvening) {

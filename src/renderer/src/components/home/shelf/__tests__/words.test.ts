@@ -20,11 +20,60 @@ import {
   longWord,
   oddsSentence,
   ordinal,
+  remoteLiveWords,
   setDownSay,
   span,
   weekRateWord,
   weeksWord,
 } from '../words';
+
+describe('SYN-H10: Home dice lo mismo que la ficha de una sesión de otro PC', () => {
+  const at = (hour: number, minute: number): number =>
+    new Date(2026, 11, 2, hour, minute).getTime();
+  const live = {
+    since: at(14, 0),
+    remote: true,
+    deviceName: 'AP-PLAYTEST',
+    lastSignal: at(14, 30),
+  };
+
+  it('con señal fresca, «Playing on X now»', () => {
+    assert.equal(
+      remoteLiveWords(live, at(14, 31), '24h'),
+      'Playing on AP-PLAYTEST now, since 14:00',
+    );
+  });
+
+  it('callada 4 minutos, nunca «right now»: «Still open…, last seen…»', () => {
+    const words = remoteLiveWords(live, at(14, 34), '24h');
+    assert.equal(words, 'Still open on AP-PLAYTEST, last seen at 14:30');
+  });
+
+  it('la de este PC no lleva esa frase', () => {
+    assert.equal(remoteLiveWords({ ...live, remote: false }, at(14, 34), '24h'), null);
+  });
+
+  it('la caja dada la vuelta lleva la frase que le pasan, no «right now»', () => {
+    const words = remoteLiveWords(live, at(14, 34), '24h');
+    const hand = {
+      ...({} as ShelfHand),
+      live,
+      notes: [],
+      lastEvening: null,
+      hltb: null,
+      progress: null,
+      hours: 0,
+      canLaunch: false,
+    } as ShelfHand;
+    const box = describeBox(
+      { place: 'hands', item: hand },
+      { pace: null } as unknown as Shelf,
+      null,
+      words,
+    );
+    assert.ok(box.blurb.includes('Still open on AP-PLAYTEST, last seen at 14:30.'));
+  });
+});
 
 describe('estantería: las palabras', () => {
   it('horas en «1h 33m»', () => {

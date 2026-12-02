@@ -105,7 +105,10 @@ function cachedRead<T>(
 const ms = (date: Date): number => date.getTime();
 const msOrNull = (date: Date | null): number | null => (date === null ? null : date.getTime());
 
-function toLibraryGame(game: GameListItem<string>): LibraryGame {
+function toLibraryGame(
+  game: GameListItem<string>,
+  nameOf: (deviceId: string) => string,
+): LibraryGame {
   return {
     id: game.id,
     title: game.title,
@@ -118,6 +121,9 @@ function toLibraryGame(game: GameListItem<string>): LibraryGame {
     isLive: game.isLive,
     liveSince: msOrNull(game.liveSince),
     liveDeviceId: game.liveDeviceId ?? null,
+    // SYN-H10 (additive): the web tells a fresh session from a silent one.
+    liveDeviceName: game.liveDeviceId ? nameOf(game.liveDeviceId) : null,
+    liveLastSeenAt: msOrNull(game.liveLastSeenAt ?? null),
   };
 }
 
@@ -194,14 +200,19 @@ function toIteration(iteration: DesktopGameDetail<string>['iterations'][number])
 function toGameDetail(
   game: DesktopGameDetail<string>,
   installedOn: GameDetail['installedOn'],
+  nameOf: (deviceId: string) => string,
 ): GameDetail {
   // La sesión abierta más reciente de cualquier playthrough.
   let liveSince: number | null = null;
+  let liveSession: Session<string> | null = null;
   for (const iteration of game.iterations) {
     for (const session of iteration.sessions) {
       if (session.endedAt !== null) continue;
       const startedAt = ms(session.startedAt);
-      if (liveSince === null || startedAt > liveSince) liveSince = startedAt;
+      if (liveSince === null || startedAt > liveSince) {
+        liveSince = startedAt;
+        liveSession = session;
+      }
     }
   }
   return {
@@ -248,6 +259,10 @@ function toGameDetail(
     currentState: game.currentState,
     isLive: game.isLive,
     liveSince,
+    // SYN-H10 (additive): whose open session it is and when it last spoke.
+    liveDeviceId: liveSession?.deviceId ?? null,
+    liveDeviceName: liveSession ? nameOf(liveSession.deviceId) : null,
+    liveLastSeenAt: msOrNull(liveSession?.lastHeartbeatAt ?? null),
     totalSpend: game.totalSpend,
     costPerHour: game.costPerHour,
     // P2-H5: per currency (additive: an older web ignores them).
@@ -401,10 +416,14 @@ export const READS_ROUTES: readonly WebRoute[] = [
         service,
         'library',
         () =>
-          service
-            .queries()
-            .read((ctx) => getGames(ctx))
-            .map(toLibraryGame),
+          service.queries().read((ctx) => {
+            const games = getGames(ctx);
+            // Los nombres solo hacen falta con algo en marcha (SYN-H10).
+            const devices = games.some((game) => game.isLive) ? getDevices(ctx) : [];
+            return games.map((game) =>
+              toLibraryGame(game, (deviceId) => deviceNameFor(devices, deviceId)),
+            );
+          }),
         "Your library couldn't be read.",
       ),
   },
@@ -438,7 +457,8 @@ export const READS_ROUTES: readonly WebRoute[] = [
               deviceId: install.deviceId,
               deviceName: install.deviceName,
             }));
-            return toGameDetail(game, installedOn);
+            const devices = game.isLive ? getDevices(ctx) : [];
+            return toGameDetail(game, installedOn, (deviceId) => deviceNameFor(devices, deviceId));
           }),
         GAME_MISSING,
       ),
@@ -544,7 +564,20 @@ export const READS_ROUTES: readonly WebRoute[] = [
       return cachedRead<StatsSummary>(
         service,
         `stats:${timeZone ?? ''}:${year}`,
-        () => service.queries().read((ctx) => getStatsSummary(ctx, { timeZone })),
+        () =>
+          service.queries().read((ctx): StatsSummary => {
+            const summary = getStatsSummary(ctx, { timeZone });
+            if (summary.live === null) return summary;
+            // SYN-H10 (additive): the device's name, to say it the desktop's way.
+            const deviceId = summary.live.deviceId;
+            return {
+              ...summary,
+              live: {
+                ...summary.live,
+                deviceName: deviceId === null ? null : deviceNameFor(getDevices(ctx), deviceId),
+              },
+            };
+          }),
         "Your stats couldn't be read.",
       );
     },

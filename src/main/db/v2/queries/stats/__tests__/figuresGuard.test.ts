@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   asOtherDevice,
   openQueryDb,
+  seedEmulator,
   seedGame,
   seedPlaythrough,
   seedSession,
@@ -10,6 +11,9 @@ import {
   seedStateEvent,
   type QueryFixture,
 } from '../../common/__tests__/fixtures';
+import { getDeviceSessionStats } from '../sessionStats';
+import { pendingSecondsIn, secondsByMonthOf } from '../../../../../../shared/domain/sessionStats';
+import { handLoggedNote, monthFigures } from '../../../../../../shared/memory/monthFigures';
 import { getGameById, getGames } from '../../library';
 import { getAllSpendEvents, getAllStateEvents } from '../../playthroughs';
 import { getMemoryFacts, getRecapContext } from '../../loop';
@@ -20,11 +24,14 @@ import { getSessionsSummary } from '../sessionsJournal';
 import { runCompanionTool } from '../../../../../companion/tools/registry';
 import { buildPlayerDnaSummary } from '../../../../../playerDna/summary';
 import {
+  deviceYearTotals,
   eventInPeriod,
   finishedGamesIn,
   gamesPlayedIn,
   isAfterToday,
   latestStatsYear,
+  measuredHoursIn,
+  notLinkedNote,
   playedIn,
   spentIn,
   statsYearsOf,
@@ -616,5 +623,73 @@ describe('la guarda de las cifras: los bordes de la persona P3', () => {
     );
     const current = refreshRecapFigures({ numbers: refreshed.numbers }, sheet);
     assert.deepEqual(current.changed, [], 'a current recap stays current');
+  });
+});
+
+describe('la guarda de las cifras: una sesión de emulador sin juego (P3-H4)', () => {
+  // Julio de 2025: 2 h de un juego y 45 m de un emulador aún sin juego. Sessions
+  // contaba 2h 45m y Stats 2 h. Lo jugado es 2h 45m en todas partes, dicho;
+  // las cifras de un juego no cambian.
+  const seedJuly = (): { gameId: string } => {
+    const ctx = fx.ctx;
+    const gameId = seedGame(ctx, { title: 'Known' });
+    const playthroughId = seedPlaythrough(ctx, { gameId });
+    seedSession(ctx, { playthroughId, startedAt: at(2025, 7, 5), endedAt: at(2025, 7, 5, 22) });
+    const emulatorId = seedEmulator(ctx, { name: 'EmuFalso A' });
+    const start = at(2025, 7, 9);
+    seedSession(ctx, { emulatorId, startedAt: start, endedAt: plusHours(start, 0.75) });
+    return { gameId };
+  };
+
+  it('Overview, el Journey (años y meses), Compare, el TV y los meses cuentan los 45 m', () => {
+    const { gameId } = seedJuly();
+    const ctx = fx.ctx;
+    const games = getGames(ctx);
+    const stats = getSessionStats(ctx, NOW);
+
+    for (const period of [2025, 'all'] as const) {
+      const played = playedIn(games, stats, period);
+      close(played.hours, 2.75, `playedIn ${period}`);
+      close(played.pendingHours, 0.75, `playedIn ${period}: lo que no es de ningún juego`);
+      assert.equal(played.games, 1, `${period}: no es un juego`);
+      close(played.mostPlayed?.hours ?? 0, 2, `${period}: el más jugado es el juego`);
+      close(played.hoursByGame.get(gameId) ?? 0, 2, `${period}: las horas del juego`);
+      const dated = playedIn(games, stats, period, { dated: true });
+      close(dated.hours, 2.75, `Journey ${period}`);
+      const totals = yearTotals(games, stats, [], period);
+      close(totals.totalHours, 2.75, `Overview ${period}`);
+      close(totals.pendingHours, 0.75, `Overview ${period}: dicho`);
+    }
+    // La columna de julio de «Hours per month» y lo medido del hero.
+    const july = secondsByMonthOf(stats).get(2025 * 12 + 6) ?? 0;
+    close(july / 3600, 2.75, 'Hours per month, julio');
+    close(measuredHoursIn(stats, 2025), 2.75, 'lo medido de 2025');
+    close(pendingSecondsIn(stats, 2025) / 3600, 0.75, 'los 45 m');
+    assert.equal(notLinkedNote(0.75), 'incl. 45m not linked to a game yet');
+
+    // El mes del Journey (y del TV: `monthFigures`).
+    const month = getJourneyTimeline(ctx, NOW).months.find(
+      (entry) => entry.year === 2025 && entry.month === 6,
+    );
+    close(month?.hours ?? 0, 2.75, 'el mes del Journey');
+    close(month?.pendingHours ?? 0, 0.75, 'el mes del Journey: dicho');
+    assert.equal(month?.sessions, 1, 'no es una sesión de un juego');
+    const figures = monthFigures(month!);
+    assert.equal(figures.handLoggedHours, 0, 'no es tiempo escrito a mano');
+    assert.equal(handLoggedNote(figures), 'incl. 45m not linked to a game yet');
+
+    // La ficha del juego, como siempre.
+    close(getGameById(ctx, gameId)?.totalHours ?? 0, 2, 'la ficha');
+  });
+
+  it('el filtro de dispositivo lo deja en el PC que lo midió', () => {
+    seedJuly();
+    const ctx = fx.ctx;
+    const games = getGames(ctx);
+    const here = deviceYearTotals(games, getDeviceSessionStats(ctx, ctx.deviceId, NOW), 2025);
+    close(here.totalHours, 2.75, 'este PC');
+    close(here.pendingHours, 0.75, 'este PC: dicho');
+    const elsewhere = deviceYearTotals(games, getDeviceSessionStats(ctx, 'otro-pc', NOW), 2025);
+    close(elsewhere.totalHours, 0, 'otro PC');
   });
 });

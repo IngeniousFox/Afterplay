@@ -35,6 +35,12 @@ export type LibraryGame = {
   liveSince: number | null;
   /** El dispositivo de la sesión abierta (§10.8, "Jugando en PC-A"); null sin sesión en vivo. */
   liveDeviceId: string | null;
+  /**
+   * That device's name and its last synced signal (SYN-H10). Added after
+   * 2.0.0-playtest.18: absent from an older hub.
+   */
+  liveDeviceName?: string | null;
+  liveLastSeenAt?: number | null;
 };
 
 // ── Plan ───────────────────────────────────────────────────────────────────
@@ -197,6 +203,13 @@ export type GameDetail = {
   isLive: boolean;
   /** Inicio de la sesión abierta más reciente, si la hay. */
   liveSince: number | null;
+  /**
+   * That open session's device, its name and its last synced signal (SYN-H10).
+   * Added after 2.0.0-playtest.18: absent from an older hub.
+   */
+  liveDeviceId?: string | null;
+  liveDeviceName?: string | null;
+  liveLastSeenAt?: number | null;
   /** Adds currencies together (P2-H5): show `spentBy` when present. */
   totalSpend: number;
   costPerHour: number | null;
@@ -309,7 +322,20 @@ export type StatsSummary = {
   resting: number;
   unplayed: number;
   /** La sesión abierta ahora mismo, si la hay. */
-  live: { gameId: string; gameTitle: string; coverUrl: string | null; since: number } | null;
+  live: {
+    gameId: string;
+    gameTitle: string;
+    coverUrl: string | null;
+    since: number;
+    /**
+     * Its device, that device's name and its last synced signal (SYN-H10): the
+     * web says it the desktop's way. Added after 2.0.0-playtest.18: absent from
+     * an older hub.
+     */
+    deviceId?: string | null;
+    deviceName?: string | null;
+    lastSeenAt?: number | null;
+  } | null;
 };
 
 /** Tope y valor por defecto de `GET /sessions?limit`. */

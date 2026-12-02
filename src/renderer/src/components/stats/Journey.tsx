@@ -23,7 +23,13 @@ import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../../ho
 import { useSpendEvents } from '../../hooks/spend';
 import { useStateEvents } from '../../hooks/stateEvents';
 import { formatHours } from '../../lib/format';
-import { finishedGamesIn, gamesPlayedIn, playedIn, spentIn } from '../../lib/statsTotals';
+import {
+  finishedGamesIn,
+  gamesPlayedIn,
+  notLinkedNote,
+  playedIn,
+  spentIn,
+} from '../../lib/statsTotals';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { navigateJourney } from '../../lib/journeyNavigation';
 import { revealClass, revealStyle } from '../../lib/styles';
@@ -548,35 +554,48 @@ const JourneyLoaded = ({
 
       <div className="grid grid-cols-[minmax(0,1fr)_12.5rem] items-start gap-8 min-[1300px]:gap-10">
         <div className="flex min-w-0 flex-col gap-4">
-          {!focusGameId && (allTime.handLoggedHours >= 1 || undatedHours >= 1) && (
-            // What the header counts, said once (P2-H6): Sessions and the
-            // Journey give the same dated time; Overview's All time adds the
-            // undated hours.
-            <p
-              className="-mt-1 text-small text-dust"
-              data-undated-hours={Math.round(undatedHours)}
-              data-hand-logged-hours={Math.round(allTime.handLoggedHours)}
-            >
-              {allTime.handLoggedHours >= 1 && (
-                <>
-                  The {formatHours(allTime.hours)} played include{' '}
-                  <strong className="font-semibold text-bone tabular-nums">
-                    {formatHours(allTime.handLoggedHours)}
-                  </strong>{' '}
-                  logged by hand with a date.{' '}
-                </>
-              )}
-              {undatedHours >= 1 && (
-                <>
-                  <strong className="font-semibold text-bone tabular-nums">
-                    {formatHours(Math.round(undatedHours))}
-                  </strong>{' '}
-                  of hand-logged time have no date, so no month holds them and the journey leaves
-                  them out, with their games. Overview&apos;s All time counts them.
-                </>
-              )}
-            </p>
-          )}
+          {!focusGameId &&
+            (allTime.handLoggedHours >= 1 ||
+              undatedHours >= 1 ||
+              notLinkedNote(allTime.pendingHours) !== null) && (
+              // What the header counts, said once (P2-H6): Sessions and the
+              // Journey give the same dated time; Overview's All time adds the
+              // undated hours.
+              <p
+                className="-mt-1 text-small text-dust"
+                data-undated-hours={Math.round(undatedHours)}
+                data-hand-logged-hours={Math.round(allTime.handLoggedHours)}
+              >
+                {allTime.handLoggedHours >= 1 && (
+                  <>
+                    The {formatHours(allTime.hours)} played include{' '}
+                    <strong className="font-semibold text-bone tabular-nums">
+                      {formatHours(allTime.handLoggedHours)}
+                    </strong>{' '}
+                    logged by hand with a date.{' '}
+                  </>
+                )}
+                {/* P3-H4: emulator time not linked to a game yet is in them too. */}
+                {notLinkedNote(allTime.pendingHours) !== null && (
+                  <span data-not-linked>
+                    They also include{' '}
+                    <strong className="font-semibold text-bone tabular-nums">
+                      {formatHours(allTime.pendingHours)}
+                    </strong>{' '}
+                    of emulator time not linked to a game yet.{' '}
+                  </span>
+                )}
+                {undatedHours >= 1 && (
+                  <>
+                    <strong className="font-semibold text-bone tabular-nums">
+                      {formatHours(Math.round(undatedHours))}
+                    </strong>{' '}
+                    of hand-logged time have no date, so no month holds them and the journey leaves
+                    them out, with their games. Overview&apos;s All time counts them.
+                  </>
+                )}
+              </p>
+            )}
           {live && (
             <div ref={liveRef} data-live-key={live.nodeKey} className="scroll-mt-4">
               <LiveMonth
@@ -616,8 +635,17 @@ const JourneyLoaded = ({
                   year,
                 )
               : spentIn(spendEvents, year);
+            // P3-H4: lo de emulador sin juego está dentro, y se dice.
+            const yearNotLinked = focusGameId ? null : notLinkedNote(playedOf(year).pendingHours);
             const figures = [
-              ...(yearHours > 0 ? [{ value: formatHours(yearHours), label: 'played' }] : []),
+              ...(yearHours > 0
+                ? [
+                    {
+                      value: formatHours(yearHours),
+                      label: yearNotLinked ? `played, ${yearNotLinked}` : 'played',
+                    },
+                  ]
+                : []),
               ...(finished > 0
                 ? [
                     {
@@ -756,6 +784,12 @@ const JourneyLoaded = ({
                           {monthHours > 0 && (
                             <div className="mt-1 text-small text-dust tabular-nums">
                               {formatHours(monthHours)}
+                            </div>
+                          )}
+                          {/* P3-H4: lo de emulador sin juego va dentro, y se dice. */}
+                          {monthHours > 0 && notLinkedNote(block.facts?.pendingHours ?? 0) && (
+                            <div data-not-linked className="text-micro text-dust">
+                              {notLinkedNote(block.facts?.pendingHours ?? 0)}
                             </div>
                           )}
                           {block.facts && block.facts.finishes > 0 && (

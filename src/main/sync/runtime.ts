@@ -353,7 +353,11 @@ export class SyncRuntime {
             ENROLL_MAX_FAILURES,
             ENROLL_LOCK_MS,
           );
-          return fail(warning ? `${message} ${warning}` : message);
+          // El que agota los intentos no invita a probar otra vez: el
+          // emparejado ya está parado, y se dice cuánto (SYN-H7).
+          const spent = this.pairFailures.count >= ENROLL_MAX_FAILURES;
+          const lead = spent ? 'That code is not valid or has expired.' : message;
+          return fail(warning ? `${lead} ${warning}` : message);
         }
         if (known && error.code === 'rate_limited') this.pairFailures = { count: 0, since: 0 };
         return fail(message);

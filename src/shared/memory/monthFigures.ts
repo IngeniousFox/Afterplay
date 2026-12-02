@@ -15,7 +15,8 @@ import type { JourneyMonth } from './journeyMonths';
 type MonthFacts = Pick<
   JourneyMonth,
   'year' | 'month' | 'hours' | 'measuredHours' | 'sessions' | 'games'
->;
+> &
+  Partial<Pick<JourneyMonth, 'pendingHours'>>;
 
 export type MonthFigures = {
   year: number;
@@ -24,6 +25,8 @@ export type MonthFigures = {
   hours: number;
   measuredHours: number;
   handLoggedHours: number;
+  /** La parte de `hours` de emulador aún sin juego (P3-H4): se dice. */
+  pendingHours: number;
   /** Sesiones medidas. */
   sessions: number;
   /** Juegos distintos con tiempo en el mes. */
@@ -42,6 +45,7 @@ export const monthFigures = (facts: MonthFacts): MonthFigures => {
     hours: facts.hours,
     measuredHours: facts.measuredHours,
     handLoggedHours: handLogged >= HAND_LOGGED_FLOOR_HOURS ? handLogged : 0,
+    pendingHours: facts.pendingHours ?? 0,
     sessions: facts.sessions,
     games: new Set(facts.games.filter((game) => game.hours > 0).map((game) => game.gameId)).size,
   };
@@ -69,8 +73,17 @@ export const currentMonthFigures = (
   return findMonthFigures(months, Math.floor(key / 12), key % 12);
 };
 
-/** «incl. 3h logged by hand» cuando parte de las horas no las midió nadie; si no, null. */
-export const handLoggedNote = (figures: MonthFigures): string | null =>
-  figures.handLoggedHours > 0
-    ? `incl. ${formatHours(figures.handLoggedHours)} logged by hand`
-    : null;
+/**
+ * Lo que van dentro de las horas del mes sin ser de una sesión de un juego:
+ * «incl. 3h logged by hand», «incl. 45m not linked to a game yet» o las dos
+ * («incl. 3h logged by hand and 45m not linked to a game yet»); si nada, null.
+ */
+export const handLoggedNote = (figures: MonthFigures): string | null => {
+  const parts: string[] = [];
+  if (figures.handLoggedHours > 0)
+    parts.push(`${formatHours(figures.handLoggedHours)} logged by hand`);
+  if (figures.pendingHours * 3600 >= 1) {
+    parts.push(`${formatHours(figures.pendingHours)} not linked to a game yet`);
+  }
+  return parts.length > 0 ? `incl. ${parts.join(' and ')}` : null;
+};

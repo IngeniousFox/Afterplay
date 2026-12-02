@@ -48,8 +48,15 @@ export const formatHours = (hours: number): string => formatDuration(hours * 360
 // nunca coma, sin importar el locale del sistema — y con separador de miles,
 // como el resto de cifras de la app («€1,001,072.48»; TRA-H5, DAT-54).
 // 'en-US' fijo por lo mismo que formatInteger.
+// Un importe negativo (una devolución) lleva el signo menos DELANTE del
+// símbolo, con el menos tipográfico: «−€59.99», nunca «€-59.99» (V19-M2-1).
+const MINUS = '−';
+const twoDecimals = (amount: number): string =>
+  amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const isNegativeAmount = (amount: number): boolean => amount < 0 && twoDecimals(-amount) !== '0.00';
+
 export const formatMoney = (amount: number): string =>
-  `€${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  isNegativeAmount(amount) ? `${MINUS}€${twoDecimals(-amount)}` : `€${twoDecimals(Math.abs(amount) < 0.005 ? 0 : amount)}`;
 
 // MONEY IN ITS OWN CURRENCY (P2-H5). Each spend row keeps the currency it was
 // paid in and there are no exchange rates, so a total is a list of amounts,
@@ -63,6 +70,7 @@ export type MoneyTotals = readonly MoneyAmount[];
 
 export const formatMoneyIn = (amount: number, currency: string): string => {
   if (currency === 'EUR') return formatMoney(amount);
+  if (isNegativeAmount(amount)) return `${MINUS}${formatMoneyIn(-amount, currency)}`;
   try {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',

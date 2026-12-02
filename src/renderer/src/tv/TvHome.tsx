@@ -10,6 +10,7 @@ import { isQuietRecap } from '../../../shared/memory/payload';
 import type { GameListItem, GeneratedMemorySummary } from '../../../shared/types';
 import { usePlay } from '../components/home/shelf/usePlay';
 import { useDeviceContext } from '../hooks/devices';
+import { useRemoteOpen } from '../hooks/sessionDevice';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
 import { useGameSessions } from '../hooks/sessions';
@@ -376,6 +377,21 @@ export const TvHome = (): React.JSX.Element => {
   const { thisDeviceId, nameOf } = useDeviceContext();
   const heroElsewhere = hero ? isLiveElsewhere(hero, thisDeviceId) : false;
   const heroOwnLive = hero !== undefined && hero.isLive && !heroElsewhere;
+  // La de otro PC se dice con la frase de shared/liveSession (SYN-H10): con
+  // señal fresca «Playing on X now, since…»; sin ella, «Still open on X…».
+  const heroRemoteSession = useMemo(
+    () =>
+      heroElsewhere && hero
+        ? (heroSessions.find(
+            (session) =>
+              session.gameId === hero.id &&
+              session.endedAt === null &&
+              session.deviceId === hero.liveDeviceId,
+          ) ?? null)
+        : null,
+    [heroElsewhere, hero, heroSessions],
+  );
+  const heroRemoteOpen = useRemoteOpen(heroRemoteSession);
   const heroImage = useImageSrc(hero?.heroUrl ?? null, 'heroes');
   const heroCoverBackdrop = useImageSrc(hero?.coverUrl ?? null, 'covers');
 
@@ -606,13 +622,19 @@ export const TvHome = (): React.JSX.Element => {
                   )}
                   style={tvRevealStyle(1)}
                 >
-                  <span className="relative flex size-[0.55em] flex-none">
-                    <span className="absolute inset-0 animate-led-ring rounded-full bg-live motion-reduce:hidden" />
-                    <span className="relative size-[0.55em] rounded-full bg-live" />
-                  </span>
-                  {heroElsewhere && hero.liveDeviceId
-                    ? `Playing now on ${nameOf(hero.liveDeviceId)}`
-                    : 'Playing now'}
+                  {heroRemoteOpen?.stale ? (
+                    <span className="size-[0.55em] flex-none rounded-full border-[0.13em] border-phosphor" />
+                  ) : (
+                    <span className="relative flex size-[0.55em] flex-none">
+                      <span className="absolute inset-0 animate-led-ring rounded-full bg-live motion-reduce:hidden" />
+                      <span className="relative size-[0.55em] rounded-full bg-live" />
+                    </span>
+                  )}
+                  {heroRemoteOpen
+                    ? heroRemoteOpen.words
+                    : heroElsewhere && hero.liveDeviceId
+                      ? `Playing on ${nameOf(hero.liveDeviceId)}`
+                      : 'Playing now'}
                 </div>
               ) : (
                 <div

@@ -1,8 +1,8 @@
 import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
-import { formatDayMonthYear, formatDuration, formatTime } from '../../../../../shared/format';
-import { NO_SIGNAL_AFTER_MS } from '../../../../../shared/liveSession';
+import { formatDuration, formatTime } from '../../../../../shared/format';
+import { remoteOpenWords } from '../../../../../shared/liveSession';
 import { sessionClockSpan } from '../../../../../shared/sessionClock';
 
 // CÓMO HABLA EL EDIFICIO: duraciones, días y tramos en frases cortas, en
@@ -76,35 +76,11 @@ export const clockOf = (ms: number, timeFormat: TimeFormat): string =>
 export const clockSpan = (start: number, end: number, timeFormat: TimeFormat): string =>
   sessionClockSpan(new Date(start), new Date(end), timeFormat);
 
-/** «at 10:00» si fue hoy (de calendario); si no, «on 10 Dec 2026 at 10:00». */
-export const lastSeenWhen = (at: number, now: number, timeFormat: TimeFormat): string => {
-  const date = new Date(at);
-  const today = new Date(now);
-  const sameDay =
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate();
-  return sameDay
-    ? `at ${clockOf(at, timeFormat)}`
-    : `on ${formatDayMonthYear(date)} at ${clockOf(at, timeFormat)}`;
-};
-
 /**
- * Una sesión abierta en OTRO dispositivo (P3-H2): con señal fresca, «Playing
- * on PC-A now, since 18:01»; sin señal (`shared/liveSession`, más de 3 min),
- * «Still open on PC-A, last seen at 18:40», que es hasta donde cuenta.
- * `lastSeen` es el fin de su luz (su última señal).
+ * Una sesión abierta en OTRO dispositivo (P3-H2, SYN-H10): la frase vive en
+ * `shared/liveSession`, la misma de Home, la barra, la ficha, la TV y la web.
  */
-export const remoteOpenWords = (
-  deviceName: string,
-  start: number,
-  lastSeen: number,
-  now: number,
-  timeFormat: TimeFormat,
-): string =>
-  now - lastSeen > NO_SIGNAL_AFTER_MS
-    ? `Still open on ${deviceName}, last seen ${lastSeenWhen(lastSeen, now, timeFormat)}`
-    : `Playing on ${deviceName} now, since ${clockOf(start, timeFormat)}`;
+export { lastSeenWhen, remoteOpenWords } from '../../../../../shared/liveSession';
 
 /**
  * Lo que dice el tooltip de una luz, en el edificio y en la ficha: en marcha

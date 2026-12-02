@@ -235,7 +235,22 @@ export const finishChances = (
       similarIds: pool.map((s) => s.playthroughId),
     };
   });
-  return { sample: sample(items.length, 1), items };
+  const perGame = oneChancePerGame(items);
+  return { sample: sample(perGame.length, 1), items: perGame };
+};
+
+/**
+ * «Games you are playing» cuenta JUEGOS: uno con dos partidas abiertas es un
+ * juego (decía 17 con 16 en Playing). Se queda la partida más avanzada (sin
+ * HLTB, la primera), en el orden en que llegaron.
+ */
+export const oneChancePerGame = (items: readonly FinishChance[]): FinishChance[] => {
+  const kept = new Map<string, FinishChance>();
+  for (const item of items) {
+    const known = kept.get(item.gameId);
+    if (!known || (item.progress ?? -1) > (known.progress ?? -1)) kept.set(item.gameId, item);
+  }
+  return items.filter((item) => kept.get(item.gameId) === item);
 };
 
 export const describeFinishChance = (c: FinishChance): string => {

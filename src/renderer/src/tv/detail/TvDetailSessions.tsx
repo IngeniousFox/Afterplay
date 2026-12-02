@@ -99,7 +99,13 @@ const DetailSessionRow = ({
           {live ? (
             <span className="inline-flex items-center gap-[0.4em]">
               <span aria-hidden className="inline-block size-[0.55em] rounded-full bg-live" />
-              {device.remote ? `Playing on ${device.deviceName}` : 'Live now'}
+              {device.open ? (
+                <span className={cn(device.open.stale && 'text-phosphor')}>
+                  {device.open.words}
+                </span>
+              ) : (
+                'Live now'
+              )}
             </span>
           ) : session.isManual ? (
             'Manual'
@@ -107,9 +113,6 @@ const DetailSessionRow = ({
             'Tracked'
           )}
           {!live && device.deviceTag !== null && ` · ${device.deviceTag}`}
-          {device.noSignal !== null && (
-            <span className="ml-[0.6em] text-phosphor">{device.noSignal}</span>
-          )}
         </div>
       </div>
       <div className="flex flex-none items-center gap-[0.4em]">

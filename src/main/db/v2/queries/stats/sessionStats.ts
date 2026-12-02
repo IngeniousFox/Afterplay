@@ -1,8 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { buildSessionStats, type SessionStats } from '../../../../../shared/domain/sessionStats';
-import type { StatsSessionRow } from '../../../../../shared/domain/sessionStats';
-import { games, playthroughs, sessions } from '../../schema';
-import { liveSession, type QueryContext } from '../common';
+import type { StatsPendingRow, StatsSessionRow } from '../../../../../shared/domain/sessionStats';
+import { emulators, games, playthroughs, sessions } from '../../schema';
+import { liveEmulator, liveSession, type QueryContext } from '../common';
 
 // El resumen de sesiones de las Estadísticas (AFTERPLAY-2.0.md §15.6, F-41).
 //
@@ -41,9 +41,30 @@ export function readStatsSessionRows(
   return rows.map(({ source, ...row }) => ({ ...row, isManual: source === 'legacy_manual' }));
 }
 
+/**
+ * Las sesiones de emulador aún sin juego (la bandeja «Pending», con su emulador
+ * vivo): cuentan en el tiempo jugado de Stats, no en el de ningún juego (P3-H4).
+ */
+export function readPendingStatsRows(
+  ctx: QueryContext,
+  deviceId: string | null = null,
+): StatsPendingRow[] {
+  const pendingOnly = and(isNull(sessions.playthroughId), liveSession(), liveEmulator());
+  return ctx.db
+    .select({
+      startedAt: sessions.startedAt,
+      endedAt: sessions.endedAt,
+      durationSec: sessions.durationSec,
+    })
+    .from(sessions)
+    .innerJoin(emulators, eq(emulators.id, sessions.emulatorId))
+    .where(deviceId === null ? pendingOnly : and(pendingOnly, eq(sessions.deviceId, deviceId)))
+    .all();
+}
+
 /** El resumen de sesiones de toda la biblioteca. `now` fija la ventana del ritmo reciente. */
 export function getSessionStats(ctx: QueryContext, now: Date = ctx.now()): SessionStats<string> {
-  return buildSessionStats(readStatsSessionRows(ctx), now);
+  return buildSessionStats(readStatsSessionRows(ctx), now, readPendingStatsRows(ctx));
 }
 
 /**
@@ -55,5 +76,9 @@ export function getDeviceSessionStats(
   deviceId: string,
   now: Date = ctx.now(),
 ): SessionStats<string> {
-  return buildSessionStats(readStatsSessionRows(ctx, deviceId), now);
+  return buildSessionStats(
+    readStatsSessionRows(ctx, deviceId),
+    now,
+    readPendingStatsRows(ctx, deviceId),
+  );
 }

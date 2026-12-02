@@ -12,6 +12,8 @@ export type CategoryBar = {
   value: number;
   /** El título de la ficha flotante («March 2026»); por defecto, `label`. */
   title?: string;
+  /** Lo que lleva dentro y se dice («incl. 45m not linked to a game yet», P3-H4). */
+  note?: string;
 };
 
 type CategoryBarChartProps = {
@@ -184,7 +186,7 @@ export const CategoryBarChart = ({
               key={index}
               tabIndex={bar.value > 0 ? 0 : -1}
               role="group"
-              aria-label={`${bar.title ?? bar.label}, ${formatValue(bar.value)}${totalValue > 0 ? `, ${shareOf(bar.value)}% of this view` : ''}`}
+              aria-label={`${bar.title ?? bar.label}, ${formatValue(bar.value)}${bar.note ? `, ${bar.note}` : ''}${totalValue > 0 ? `, ${shareOf(bar.value)}% of this view` : ''}`}
               data-active={isActive}
               style={{ '--bar-height': `${fillPct}%` } as CSSProperties}
               onFocus={(event) => focusColumn(event, index)}
@@ -237,7 +239,9 @@ export const CategoryBarChart = ({
               title={hoveredBar.title ?? hoveredBar.label}
               value={formatValue(hoveredBar.value)}
               detail={
-                hoveredBar.value > 0 ? `${shareOf(hoveredBar.value)}% of this view` : 'Nothing here'
+                hoveredBar.value > 0
+                  ? `${hoveredBar.note ? `${hoveredBar.note}, ` : ''}${shareOf(hoveredBar.value)}% of this view`
+                  : 'Nothing here'
               }
               tone={tone}
             />

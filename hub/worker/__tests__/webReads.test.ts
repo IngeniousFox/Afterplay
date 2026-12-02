@@ -25,6 +25,7 @@ import type {
   SessionPage,
   StatsSummary,
 } from '../../../src/shared/api/v2/reads';
+import { formatHours } from '../../../src/shared/format';
 import { NodeSqlStorage } from '../../core/node/nodeStorage';
 import { TenantService } from '../src/tenantService';
 import type { WebRequest } from '../src/web/types';
@@ -186,6 +187,15 @@ describe('GET /games/:id', () => {
     const game = await value<GameDetail>(service, `/games/${hades}`);
     assert.equal(game.isLive, true);
     assert.equal(game.liveSince, T0 - HOUR);
+    // SYN-H10 (aditivo): de qué dispositivo es y su última señal, para decirla
+    // como el escritorio («Still open on X, last seen…»).
+    assert.ok(game.liveDeviceId);
+    assert.equal(game.liveDeviceName, 'Phone');
+    assert.equal(game.liveLastSeenAt, T0 - HOUR);
+    const library = await value<LibraryGame[]>(service, '/library');
+    const row = library.find((entry) => entry.id === hades);
+    assert.equal(row?.liveDeviceName, 'Phone');
+    assert.equal(row?.liveLastSeenAt, T0 - HOUR);
   });
 
   it('también sirve la ficha de un juego del Plan', async () => {
@@ -322,6 +332,36 @@ describe('GET /sessions', () => {
     });
   });
 
+  // V18-1: la tarjeta del día de la web, con las cifras de la prueba: 13h 45m
+  // de sesiones y 4h 30m apuntadas a mano con ese día son 18h 15m, y se dice.
+  it('el total de un día cuenta las horas apuntadas a mano con ese día, y las dice aparte', async () => {
+    const { service, time } = makeService();
+    const at = (hours: number): Date => new Date(T0 + hours * HOUR);
+    write(service, (ctx) => {
+      const game = seedGame(ctx, { title: 'Celeste' });
+      const playthroughId = seedPlaythrough(ctx, { gameId: game });
+      seedSession(ctx, { playthroughId, startedAt: at(7), endedAt: at(12) });
+      seedSession(ctx, { playthroughId, startedAt: at(12.5), endedAt: at(17.5) });
+      seedSession(ctx, { playthroughId, startedAt: at(18), endedAt: at(21.75) });
+      const logged = seedGame(ctx, { title: 'Logged' });
+      const loggedPt = seedPlaythrough(ctx, { gameId: logged, manualHours: 4.5 });
+      seedStateEvent(ctx, {
+        playthroughId: loggedPt,
+        type: 'completed',
+        occurredAt: at(12),
+        datePrecision: 'day',
+      });
+    });
+    time.now = T0 + 22 * HOUR;
+
+    const page = await value<SessionPage>(service, '/sessions', { tz: 'UTC' });
+    const today = page.groupTotals.find((group) => group.label === 'Today');
+    assert.equal(today?.totalSec, 18.25 * 3600, '13h 45m de sesiones + 4h 30m a mano');
+    assert.equal(today?.handLoggedSec, 4.5 * 3600, 'lo apuntado a mano, dicho aparte');
+    assert.equal(formatHours((today?.totalSec ?? 0) / 3600), '18h 15m');
+    assert.equal(formatHours((today?.handLoggedSec ?? 0) / 3600), '4h 30m');
+  });
+
   // SYN-H3: cada sesión dice dónde se jugó, como el escritorio.
   it('cada sesión trae el nombre de su dispositivo, y si hay más de uno', async () => {
     const { service } = makeService();
@@ -390,6 +430,10 @@ describe('GET /stats/summary', () => {
     assert.equal(stats.hoursThisYear, 0, 'las sesiones de la semilla son de diciembre de 2025');
     assert.equal(stats.live?.gameId, hades);
     assert.equal(stats.live?.since, T0 - HOUR);
+    // SYN-H10 (aditivo): el dispositivo, su nombre y su última señal.
+    assert.ok(stats.live?.deviceId);
+    assert.equal(stats.live?.deviceName, 'Phone');
+    assert.equal(stats.live?.lastSeenAt, T0 - HOUR);
   });
 
   it('las horas del año cuentan las sesiones de este año', async () => {

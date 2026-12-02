@@ -24,8 +24,9 @@ export type StatsGame<Id extends EntityIdLike> = Pick<
   | 'currentState'
   | 'isLive'
   | 'liveSince'
+  | 'liveLastSeenAt'
   | 'manualIterations'
->;
+> & { readonly liveDeviceId?: string | null };
 
 export type StatsSummary<Id extends EntityIdLike> = {
   totalGames: number;
@@ -48,6 +49,12 @@ export type StatsSummary<Id extends EntityIdLike> = {
     gameTitle: string;
     coverUrl: string | null;
     since: number;
+    /**
+     * De qué dispositivo es y su última señal (ms), para decirla con la frase
+     * de todas partes (SYN-H10). Null si no se sabe.
+     */
+    deviceId: string | null;
+    lastSeenAt: number | null;
   } | null;
 };
 
@@ -118,6 +125,8 @@ export function deriveStatsSummary<Id extends EntityIdLike>(input: {
           gameTitle: live.title,
           coverUrl: live.coverUrl,
           since: (live.liveSince as Date).getTime(),
+          deviceId: live.liveDeviceId ?? null,
+          lastSeenAt: live.liveLastSeenAt ? live.liveLastSeenAt.getTime() : null,
         }
       : null,
   };

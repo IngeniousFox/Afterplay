@@ -1,6 +1,7 @@
 import {
   weeksAtPace,
   type FinishOdds,
+  type ShelfLive,
   type ShelfPace,
 } from '../../../../../shared/domain/home/shelf';
 import { formatHours } from '../../../lib/format';
@@ -8,8 +9,35 @@ import {
   placesInMonth,
   placesOnDay,
   type StateEventDatePrecision,
+  type TimeFormat,
 } from '../../../../../shared/dateTypes';
 import { formatDayMonthYear, formatMonthYear } from '../../../../../shared/format';
+import { remoteOpenOf } from '../../../../../shared/liveSession';
+
+/**
+ * Un juego abierto en OTRO dispositivo, con la frase de todas partes
+ * (SYN-H10): «Playing on PC-A now, since 18:01» con señal fresca y «Still open
+ * on PC-A, last seen at 18:40» sin ella. Null si es de este PC.
+ */
+export const remoteLiveWords = (
+  live: ShelfLive,
+  now: number,
+  timeFormat: TimeFormat,
+): string | null =>
+  live.remote
+    ? remoteOpenOf(
+        {
+          startedAt: new Date(live.since),
+          lastHeartbeatAt:
+            live.lastSignal === undefined || live.lastSignal === null
+              ? null
+              : new Date(live.lastSignal),
+        },
+        live.deviceName ?? 'another device',
+        now,
+        timeFormat,
+      ).words
+    : null;
 
 // LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
 // maqueta se puedan probar: horas en «1h 33m», cuánto tarda algo en tus
