@@ -3,6 +3,10 @@
 # No necesitan elevar: basta con pertenecer a «Administradores de Hyper-V».
 
 $script:PlaytestRoot = 'D:\AfterplayPlaytest'
+# Las máquinas virtuales (configuración, discos, puntos de control) viven
+# aparte, en D:\VMs\<nombre>. En PlaytestRoot quedan las compilaciones, la
+# evidencia, el kit, las imágenes ISO (vm\) y los ficheros de trabajo del banco.
+$script:PlaytestVmRoot = 'D:\VMs'
 # Qué máquina maneja el banco. Hay dos de pruebas; la variable de entorno
 # PLAYTEST_VM elige la otra para todo lo que cargue este fichero en esa sesión
 # de PowerShell (los guiones de casos lo cargan ellos mismos).
@@ -68,6 +72,8 @@ function New-PlaytestKit {
     [IO.File]::WriteAllText($tokenFile, (($bytes | ForEach-Object { $_.ToString('x2') }) -join ''))
   }
   Copy-Item $tokenFile "$kit\testigo.txt"
+  # La ISO del kit y la de Windows se quedan en PlaytestRoot\vm: las máquinas y
+  # todos sus puntos de control las tienen montadas por esa ruta.
   New-PlaytestIso -Folder $kit -IsoPath (Join-Path $script:PlaytestRoot 'vm\kit.iso')
 }
 
@@ -75,14 +81,16 @@ function New-PlaytestKit {
 
 function New-PlaytestVm {
   param([Parameter(Mandatory)][string]$WindowsIso)
-  $vmDir = Join-Path $script:PlaytestRoot 'vm'
   $name = $script:PlaytestVm
-  New-VM -Name $name -Generation 2 -MemoryStartupBytes 8GB -Path $vmDir -NewVHDPath "$vmDir\sistema.vhdx" -NewVHDSizeBytes 80GB -SwitchName 'Default Switch' | Out-Null
-  Set-VM -Name $name -ProcessorCount 4 -StaticMemory -AutomaticCheckpointsEnabled $false -CheckpointType Standard -AutomaticStartAction Nothing -AutomaticStopAction Save
+  $vmDir = Join-Path $script:PlaytestVmRoot $name
+  New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
+  New-VM -Name $name -Generation 2 -MemoryStartupBytes 8GB -Path $script:PlaytestVmRoot -NewVHDPath "$vmDir\sistema.vhdx" -NewVHDSizeBytes 80GB -SwitchName 'Default Switch' | Out-Null
+  # No arranca ni guarda estado con el anfitrión: apagada no gasta memoria.
+  Set-VM -Name $name -ProcessorCount 4 -StaticMemory -AutomaticCheckpointsEnabled $false -CheckpointType Standard -AutomaticStartAction Nothing -AutomaticStopAction ShutDown
   New-VHD -Path "$vmDir\juegos.vhdx" -SizeBytes 20GB -Dynamic | Out-Null
   Add-VMHardDiskDrive -VMName $name -Path "$vmDir\juegos.vhdx"
   $windows = Add-VMDvdDrive -VMName $name -Path $WindowsIso -Passthru
-  Add-VMDvdDrive -VMName $name -Path "$vmDir\kit.iso"
+  Add-VMDvdDrive -VMName $name -Path (Join-Path $script:PlaytestRoot 'vm\kit.iso')
   Set-VMFirmware -VMName $name -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows -FirstBootDevice $windows
   try {
     Set-VMKeyProtector -VMName $name -NewLocalKeyProtector -ErrorAction Stop
