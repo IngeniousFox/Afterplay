@@ -4,6 +4,7 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import { launchAfterplay, type LaunchedApp } from './fixtures';
 import type { SandboxOptions } from './sandbox';
 import { dayPhrase } from '../src/renderer/src/components/talk/desk';
+import { playDayOf } from '../src/shared/playDay';
 import { makePng } from '../src/main/companion/__tests__/pngFixture';
 import {
   KILN_FINISHED_DAYS,
@@ -1157,9 +1158,11 @@ test.describe('el escritorio: la apertura', () => {
     await expect(boxes).toHaveCount(2);
     await expect(boxes.nth(0)).toContainText('Stuck in Invented Lantern? Tell me where.');
     await expect(boxes.nth(0)).toContainText('Help with a game');
-    // La frase sale de la misma cuenta que pinta la app («Played yesterday»).
+    // La frase sale de la misma cuenta que pinta la app («Played yesterday»):
+    // por días de juego (de 06:00 a 06:00), así que de madrugada «hoy» aún es
+    // el día anterior.
     await expect(boxes.nth(0)).toContainText(
-      `Played ${dayPhrase(daysAgo(LANTERN_LAST_PLAYED_DAYS))}`,
+      `Played ${dayPhrase(playDayOf(daysAgo(LANTERN_LAST_PLAYED_DAYS)), playDayOf(new Date()))}`,
     );
     await expect(boxes.nth(1)).toContainText('What should I play after Invented Kiln?');
     await expect(boxes.nth(1)).toContainText(`Finished ${dayPhrase(daysAgo(KILN_FINISHED_DAYS))}`);
