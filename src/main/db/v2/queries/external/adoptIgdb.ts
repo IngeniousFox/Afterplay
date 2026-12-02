@@ -1,4 +1,4 @@
-import { and, asc, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { games } from '../../schema';
 import { alive } from '../../store';
 import type { QueryContext } from '../common/context';
@@ -95,41 +95,85 @@ export function applyIgdbAdoption(
       return 'not-found';
     }
 
-    const detail = lookup;
-    ctx.store.patch('games', current.id, {
-      igdbId: detail.igdbId,
-      title: detail.title,
-      // R-01: la adopción pisa lo que se ve, como hoy. Ningún otro refresco
-      // escribe aquí (salvo para borrar un override igual al automático).
-      coverOverride: null,
-      heroOverride: null,
-      developerOverride: null,
-      publisherOverride: null,
-      genresOverride: null,
-    });
-    writeMetadata(
-      ctx,
-      { ...current, igdbId: detail.igdbId, title: detail.title },
-      {
-        coverUrl: detail.covers[0] ?? null,
-        heroUrl: detail.heroes[0] ?? null,
-        developer: detail.developer,
-        publisher: detail.publisher,
-        genres: detail.genres.length > 0 ? [...detail.genres] : null,
-        officialPlatforms: detail.platforms.length > 0 ? [...detail.platforms] : null,
-        summary: detail.summary,
-        igdbCollections: detail.igdbCollections === null ? null : [...detail.igdbCollections],
-        releaseDate: detail.release?.date ?? null,
-        releaseDatePrecision: detail.release?.precision ?? null,
-        ...(detail.releaseYear !== null ? { releaseYear: detail.releaseYear } : {}),
-        ratingCritics: detail.ratingCritics,
-        ratingCriticsCount: detail.ratingCriticsCount,
-        ratingUsers: detail.ratingUsers,
-        ratingUsersCount: detail.ratingUsersCount,
-      },
-    );
-    recordCheck(ctx, current.id, 'igdb', 'ok');
-    recordCheck(ctx, current.id, 'igdb_ratings', 'ok');
+    writeIgdbIdentity(ctx, current, lookup);
     return 'adopted';
   });
+}
+
+export type LinkOutcome =
+  /** The game is now the catalogue's entry, with its data. */
+  | { readonly status: 'linked' }
+  /** Another game of yours already is that catalogue entry. */
+  | { readonly status: 'taken'; readonly title: string }
+  /** Gone, or already linked to the catalogue meanwhile. */
+  | { readonly status: 'skipped' };
+
+/**
+ * «Find it in the catalogue» (decision of 2026-12-02): a game with no IGDB
+ * link (added by hand, imported, emulated) chosen by the person to BE that
+ * IGDB entry. The same write as the adoption above — the identity and all
+ * the catalogue data, overrides cleared — so the game keeps its id, its
+ * sessions, its states and everything of yours. Refused if another live game
+ * already is that entry (two rows of one game would count everything twice).
+ */
+export function applyIgdbLink(
+  ctx: QueryContext,
+  gameId: string,
+  detail: IgdbDetailData,
+): LinkOutcome {
+  return ctx.store.transaction((): LinkOutcome => {
+    const current = readLiveIdentity(ctx, gameId);
+    if (!current || current.igdbId !== null) return { status: 'skipped' };
+    const other = ctx.db
+      .select({ id: games.id, title: games.title })
+      .from(games)
+      .where(and(alive(games), eq(games.igdbId, detail.igdbId), ne(games.id, gameId)))
+      .get();
+    if (other) return { status: 'taken', title: other.title };
+    writeIgdbIdentity(ctx, current, detail);
+    return { status: 'linked' };
+  });
+}
+
+// What adopting or linking writes (R-01): the IGDB identity and title, the
+// catalogue data in game_metadata, the five overrides cleared, and both checks.
+function writeIgdbIdentity(
+  ctx: QueryContext,
+  current: NonNullable<ReturnType<typeof readLiveIdentity>>,
+  detail: IgdbDetailData,
+): void {
+  ctx.store.patch('games', current.id, {
+    igdbId: detail.igdbId,
+    title: detail.title,
+    // R-01: la adopción pisa lo que se ve, como hoy. Ningún otro refresco
+    // escribe aquí (salvo para borrar un override igual al automático).
+    coverOverride: null,
+    heroOverride: null,
+    developerOverride: null,
+    publisherOverride: null,
+    genresOverride: null,
+  });
+  writeMetadata(
+    ctx,
+    { ...current, igdbId: detail.igdbId, title: detail.title },
+    {
+      coverUrl: detail.covers[0] ?? null,
+      heroUrl: detail.heroes[0] ?? null,
+      developer: detail.developer,
+      publisher: detail.publisher,
+      genres: detail.genres.length > 0 ? [...detail.genres] : null,
+      officialPlatforms: detail.platforms.length > 0 ? [...detail.platforms] : null,
+      summary: detail.summary,
+      igdbCollections: detail.igdbCollections === null ? null : [...detail.igdbCollections],
+      releaseDate: detail.release?.date ?? null,
+      releaseDatePrecision: detail.release?.precision ?? null,
+      ...(detail.releaseYear !== null ? { releaseYear: detail.releaseYear } : {}),
+      ratingCritics: detail.ratingCritics,
+      ratingCriticsCount: detail.ratingCriticsCount,
+      ratingUsers: detail.ratingUsers,
+      ratingUsersCount: detail.ratingUsersCount,
+    },
+  );
+  recordCheck(ctx, current.id, 'igdb', 'ok');
+  recordCheck(ctx, current.id, 'igdb_ratings', 'ok');
 }

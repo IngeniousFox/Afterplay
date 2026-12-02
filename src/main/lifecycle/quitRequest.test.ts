@@ -12,7 +12,6 @@ const watcherSpy = (): QuitSessionsWatcher & { calls: string[] } => {
   const calls: string[] = [];
   return {
     calls,
-    stop: () => calls.push('stop'),
     closeAllForQuit: () => {
       calls.push('close');
       return 1;
@@ -34,19 +33,13 @@ describe('quit requests from the installer (INS-H3)', () => {
     assert.equal(quitRequestIn([exe, '--quit']), null);
   });
 
-  it('an update leaves sessions open for the next start to adopt', () => {
+  it('any quit closes the sessions now (the next start reopens them if the game is still running)', () => {
     const watcher = watcherSpy();
-    settleSessionsForQuit(true, watcher, new Date());
-    assert.deepEqual(watcher.calls, ['stop']);
-  });
-
-  it('uninstalling (or Quit) closes them now', () => {
-    const watcher = watcherSpy();
-    settleSessionsForQuit(false, watcher, new Date());
+    settleSessionsForQuit(watcher, new Date());
     assert.deepEqual(watcher.calls, ['close']);
   });
 
   it('without a watcher there is nothing to settle', () => {
-    assert.doesNotThrow(() => settleSessionsForQuit(true, null, new Date()));
+    assert.doesNotThrow(() => settleSessionsForQuit(null, new Date()));
   });
 });

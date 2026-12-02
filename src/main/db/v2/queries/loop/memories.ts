@@ -8,7 +8,7 @@ import type {
 import type { MemorySession } from '../../../../../shared/memory/moments';
 import type { RecapPayload } from '../../../../../shared/memory/payload';
 import { countedManualHours } from '../../../../../shared/domain/hours';
-import { manualHoursAnchor } from '../../../../../shared/playthroughState';
+import { manualHoursAnchorEvent } from '../../../../../shared/playthroughState';
 import {
   games,
   generatedMemories,
@@ -166,21 +166,24 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
     // La regla de todas las sumas (V14-2): negativo, NaN o infinito no cuenta.
     const hours = countedManualHours(row.hours);
     if (hours <= 0) continue;
+    // Regla 'datePrecision': las anclas de alta y promoción no hacen falta
+    // (solo las usaba la heurística 1.x), por eso van `undefined`.
+    // Y las de un juego infinito no tienen ancla nunca (ver deriveLibrary):
+    // sin final, ninguna fecha dice de qué mes son.
+    const anchorEvent = row.endless
+      ? null
+      : manualHoursAnchorEvent(
+          eventsByPlaythrough.get(row.playthroughId) ?? [],
+          undefined,
+          undefined,
+          'datePrecision',
+        );
     manualBlocks.push({
       gameId: row.gameId,
       hours,
-      // Regla 'datePrecision': las anclas de alta y promoción no hacen falta
-      // (solo las usaba la heurística 1.x), por eso van `undefined`.
-      // Y las de un juego infinito no tienen ancla nunca (ver deriveLibrary):
-      // sin final, ninguna fecha dice de qué mes son.
-      anchor: row.endless
-        ? null
-        : manualHoursAnchor(
-            eventsByPlaythrough.get(row.playthroughId) ?? [],
-            undefined,
-            undefined,
-            'datePrecision',
-          ),
+      anchor: anchorEvent?.occurredAt ?? null,
+      // A «year» anchor counts in its year, in no month (2026-12-02).
+      ...(anchorEvent ? { anchorPrecision: anchorEvent.datePrecision } : {}),
     });
     manualHoursByGame.set(row.gameId, (manualHoursByGame.get(row.gameId) ?? 0) + hours);
   }

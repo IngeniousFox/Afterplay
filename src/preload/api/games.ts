@@ -1,5 +1,6 @@
 import { invoke } from '../ipc';
 import type {
+  CatalogLinkResult,
   CreateGameWithDetailsInput,
   CreatePlannedGameInput,
   GameDetail,
@@ -37,6 +38,9 @@ export const gamesApi = {
   getById: (id: GameId): Promise<GameDetail | null> => invoke('games:getById', id),
   createWithDetails: (input: CreateGameWithDetailsInput): Promise<GameRow> =>
     invoke('games:createWithDetails', input),
+  // «Find it in the catalogue»: a game with no IGDB link becomes that entry.
+  linkToCatalog: (id: GameId, igdbId: number): Promise<CatalogLinkResult> =>
+    invoke('games:linkToCatalog', id, igdbId),
   update: (id: GameId, patch: UpdateGamePatch): Promise<GameRow | null> =>
     invoke('games:update', id, patch),
   setSteamAppId: (id: GameId, appId: number | null): Promise<GameRow | null> =>

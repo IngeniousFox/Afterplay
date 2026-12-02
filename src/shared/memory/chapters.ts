@@ -19,7 +19,7 @@
 
 import { compareEntityIds } from '../entityIds';
 import type { EntityId, EntityIdLike, GameId } from '../entityIds';
-import type { StateEventDatePrecision } from '../dateTypes';
+import { placesInMonth, type StateEventDatePrecision } from '../dateTypes';
 import { compareRowsByCreation } from '../domain/creationOrder';
 import { isInitialPaperwork } from '../playthroughState';
 import { playDayOf, playMonthKeyOf, playYearOf } from '../playDay';
@@ -68,6 +68,12 @@ export type ManualBlock<Id extends EntityIdLike = EntityId> = {
   gameId: GameId<Id>;
   hours: number;
   anchor: Date | null;
+  /**
+   * The precision of the date the anchor came from. A «year» anchor counts
+   * in its year but in no month (decision of 2026-12-02): the stored day is
+   * not what was said. Absent = as before (placed by its date).
+   */
+  anchorPrecision?: StateEventDatePrecision;
 };
 
 export type ChapterCompletion<Id extends EntityIdLike = EntityId> = {
@@ -255,6 +261,10 @@ export const buildChapter = <Id extends EntityIdLike>(
 ): Chapter<Id> | null => {
   const { start, end } = scopeRange(scope);
   const titleOf = (gameId: GameId<Id>): string => titlesByGame.get(gameId) ?? 'an untitled game';
+  // A date that says only its year belongs to the year's chapter, never to
+  // the month its stored day happens to fall in (decision of 2026-12-02).
+  const fits = (precision: StateEventDatePrecision | undefined): boolean =>
+    scope.type !== 'month' || placesInMonth(precision);
 
   const perGame = new Map<GameId<Id>, ChapterGameFacts<Id>>();
   let hours = 0;
@@ -285,6 +295,7 @@ export const buildChapter = <Id extends EntityIdLike>(
   // no diga "no playtime" de un mes cuyas carátulas enseñan 30 horas.
   for (const block of manualBlocks) {
     if (block.anchor === null || block.hours <= 0 || !inRange(block.anchor, start, end)) continue;
+    if (!fits(block.anchorPrecision)) continue;
     hours += block.hours;
     manualHours += block.hours;
 
@@ -304,7 +315,9 @@ export const buildChapter = <Id extends EntityIdLike>(
   // capítulo tiene que contar lo mismo que el Journey pinta al lado. Las dos
   // mitades del filtro se aplican de verdad desde que los eventos llegan con
   // su addedAt — el porqué, en isMeaningfulStateEvent.
-  const realEvents = events.filter(isMeaningfulStateEvent);
+  const realEvents = events.filter(
+    (event) => isMeaningfulStateEvent(event) && fits(event.datePrecision),
+  );
 
   const completions: ChapterCompletion<Id>[] = realEvents
     .filter((event) => event.type === 'completed' && inRange(event.occurredAt, start, end))
@@ -423,14 +436,25 @@ export const listClosedPeriodsWithActivity = <Id extends EntityIdLike>(
   // estuvieron: los eventos llegaban sin addedAt, solo caía el 'plan_to_play',
   // y el Loop abría (y cobraba recap de) meses cuyo único contenido era el
   // papeleo de dar juegos de alta.
+  // A date that says only its year opens that year, never a month (decision
+  // of 2026-12-02): its stored day is not what was said.
+  const yearOnly = new Set<number>();
   for (const event of events) {
     if (!isMeaningfulStateEvent(event)) continue;
+    if (!placesInMonth(event.datePrecision)) {
+      yearOnly.add(event.occurredAt.getFullYear());
+      continue;
+    }
     activityKeys.add(event.occurredAt.getFullYear() * 12 + event.occurredAt.getMonth());
   }
   // Un mes cuyo único contenido son horas manuales también tiene historia
   // ("ese mes te pasaste Elden Ring, 90 horas") — misma vara que buildChapter.
   for (const block of manualBlocks) {
     if (block.anchor === null || block.hours <= 0) continue;
+    if (!placesInMonth(block.anchorPrecision)) {
+      yearOnly.add(block.anchor.getFullYear());
+      continue;
+    }
     activityKeys.add(block.anchor.getFullYear() * 12 + block.anchor.getMonth());
   }
 
@@ -449,6 +473,7 @@ export const listClosedPeriodsWithActivity = <Id extends EntityIdLike>(
     const year = Math.floor(key / 12);
     if (year < playYearOf(now)) yearSet.add(year);
   }
+  for (const year of yearOnly) if (year < playYearOf(now)) yearSet.add(year);
   const years: ChapterScope[] = [...yearSet]
     .sort((a, b) => a - b)
     .map((year) => ({

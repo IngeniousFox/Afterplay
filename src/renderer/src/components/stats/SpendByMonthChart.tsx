@@ -1,4 +1,5 @@
 import { formatMonthYear } from '../../../../shared/format';
+import { placesInMonth, type EventDatePrecision } from '../../../../shared/dateTypes';
 import { useMemo } from 'react';
 import { monthKey, twelveMonthWindow } from '../../lib/dateMath';
 import { formatMoney } from '../../lib/format';
@@ -9,6 +10,7 @@ import type { Year } from './YearPicker';
 type ChartSpendEvent = {
   amount: number;
   occurredAt: Date;
+  datePrecision?: EventDatePrecision;
 };
 
 type SpendByMonthChartProps = {
@@ -51,6 +53,8 @@ export const SpendByMonthChart = ({
 
     const amountByKey = new Map<number, number>();
     for (const event of spendEvents) {
+      // A purchase dated by its year alone is in no month (2026-12-02).
+      if (!placesInMonth(event.datePrecision)) continue;
       const key = monthKey(event.occurredAt);
       amountByKey.set(key, (amountByKey.get(key) ?? 0) + event.amount);
     }

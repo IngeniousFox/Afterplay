@@ -41,6 +41,8 @@ const OFFSET = [0, 5, -3, 2, -2, 4, -4, 6, 0, -5, 3, -2, 4, -6, 2, -3, 5, 0, -4,
 const GAP = 4;
 /** El aire de encima de la pila (para «now» y el «from 12 wk» de cada columna). */
 const TOP = 26;
+/** Half the height of a ruler label (12 px text, leading-none) plus a pixel. */
+const RULER_LABEL_HALF = 7;
 /** El hueco de la pila en una columna de página: su propio tramo, con tope. */
 const SINGLE_ROOM = 320;
 /** En dos columnas de página, la pila se ensancha hasta este tanto de la escena. */
@@ -382,8 +384,19 @@ const PileStack = ({
     const first = slabEls[0]?.getBoundingClientRect();
     const nowTick =
       first && entries[0]?.index === 0 ? { y: first.top - w.top, text: 'now', flag: false } : null;
+    // V16-3: a label is centred on its mark, so one on the floor line sank
+    // half under the floor («4 wk» cut by «The pile…»). Every label stays
+    // whole above the floor; one pushed onto another is dropped by the
+    // spacing rule below, as before.
+    const lowest = w.height - RULER_LABEL_HALF;
+    const above = (tick: PileRulerTick): PileRulerTick =>
+      tick.y > lowest ? { ...tick, y: lowest } : tick;
     // Sin montarse: fechas, luego «now», luego las marcas (placePileTicks).
-    const ticks: Layout['ticks'] = placePileTicks(flags, nowTick, marks);
+    const ticks: Layout['ticks'] = placePileTicks(
+      flags.map(above),
+      nowTick && above(nowTick),
+      marks.map(above),
+    );
 
     const rulerTop = Math.round(lr.top - w.top);
     const firstRow = rows[0];
@@ -443,6 +456,7 @@ const PileStack = ({
         {layout.ticks.map((tick) => (
           <span
             key={`${tick.text}-${Math.round(tick.y)}`}
+            data-ruler-tick
             className={cn(
               'absolute right-1.75 -translate-y-1/2 text-[12px] leading-none font-medium whitespace-nowrap tabular-nums',
               'after:absolute after:top-1/2 after:left-[calc(100%+2px)] after:border-t',

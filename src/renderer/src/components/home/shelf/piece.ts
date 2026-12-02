@@ -8,7 +8,18 @@ import type {
   ShelfSpine,
 } from '../../../../../shared/domain/home/shelf';
 import { playDayMsOf } from '../../../../../shared/playDay';
-import { aboutSpan, cap, dayMonth, daysAgo, forYou, hm, shortDay, span, usualWord } from './words';
+import {
+  aboutSpan,
+  cap,
+  dayMonth,
+  daysAgo,
+  finishedWhen,
+  forYou,
+  hm,
+  shortDay,
+  span,
+  usualWord,
+} from './words';
 
 // UNA PIEZA DEL MUEBLE (un juego en su sitio) y lo poco que se dice de ella sin
 // abrir la caja: la línea de su Tip y las de la página de notas. Lo que dice la
@@ -124,6 +135,6 @@ export const subOf = (piece: ShelfPiece, shelf: Shelf): string => {
     case 'order':
       return `${dayMonth(piece.item.releaseDay)}, in ${piece.item.daysLeft} days`;
     case 'shelf':
-      return `${hm(piece.item.hours)}, finished ${dayMonth(piece.item.day)}`;
+      return `${hm(piece.item.hours)}, finished ${finishedWhen(piece.item.day, piece.item.precision)}`;
   }
 };

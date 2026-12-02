@@ -5,7 +5,11 @@ import { cn } from '@/lib/utils';
 import type { GeneratedMemorySummary } from '../../../shared/types';
 import { isRecapV6 } from '../../../shared/memory/payload';
 import type { JourneyEntrySummary } from '../../../shared/domain/journeyEntries';
-import { groupEntriesByYearMonth, oneEntryPerGame } from '../../../shared/domain/journeyEntries';
+import {
+  groupEntriesByYearMonth,
+  oneEntryPerGame,
+  YEAR_ONLY_MONTH,
+} from '../../../shared/domain/journeyEntries';
 import { EMPTY_SESSION_STATS } from '../../../shared/domain/sessionStats';
 import {
   findMonthFigures,
@@ -572,7 +576,11 @@ export const TvJourney = (): React.JSX.Element => {
           >
             <h1 className="flex items-baseline gap-[0.3em] font-display font-bold text-bone">
               <span className="text-[5em] leading-[0.85]">
-                {page.kind === 'year' ? page.year : MONTH_NAMES[page.month]}
+                {page.kind === 'year'
+                  ? page.year
+                  : page.month === YEAR_ONLY_MONTH
+                    ? 'Sometime in'
+                    : MONTH_NAMES[page.month]}
               </span>
               {page.kind === 'month' && (
                 <span className="text-[2.2em] leading-none text-dust">{page.year}</span>
@@ -689,7 +697,11 @@ export const TvJourney = (): React.JSX.Element => {
               <div className={tvRevealClass} style={tvRevealStyle(1)}>
                 <RecapPanel
                   recap={page.recap}
-                  heading={`The story of ${MONTH_NAMES[page.month]}`}
+                  heading={
+                    page.month === YEAR_ONLY_MONTH
+                      ? `Sometime in ${page.year}`
+                      : `The story of ${MONTH_NAMES[page.month]}`
+                  }
                   compact
                 />
               </div>

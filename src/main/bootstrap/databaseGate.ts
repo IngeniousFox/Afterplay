@@ -1,4 +1,5 @@
-import { app, dialog } from 'electron';
+import { app } from 'electron';
+import { showStartupMessageBoxSync } from '../lib/startupDialog';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { lastUsableStamp, listAutomaticBackups } from '../db/dailyBackup';
@@ -46,7 +47,8 @@ const showPrompt = (
   // viva y el reveal, al abrir la copia, volvía a cerrarlo y reventaba.
   closeSplashWindow();
   const cancelIndex = prompt.buttons.length - 1;
-  const index = dialog.showMessageBoxSync({
+  // V15-3: on top, and flashing in the taskbar if Windows keeps the focus.
+  const index = showStartupMessageBoxSync({
     type: prompt.type,
     title: 'Afterplay',
     message: prompt.message,

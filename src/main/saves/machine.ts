@@ -1,4 +1,5 @@
-import { app, dialog } from 'electron';
+import { app } from 'electron';
+import { showStartupMessageBoxSync } from '../lib/startupDialog';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -265,7 +266,7 @@ const nativeCorruptPrompt: CorruptIdentityPrompt = ({ storedDeviceId, reason }) 
     ? [KEEP_LABEL, CREATE_LABEL, QUIT_LABEL]
     : [CREATE_LABEL, QUIT_LABEL];
   console.warn(`[saves] machine-saves.json ilegible: ${reason}`);
-  const choice = dialog.showMessageBoxSync({
+  const choice = showStartupMessageBoxSync({
     type: 'warning',
     title: 'Afterplay',
     message: "This PC's cloud-save identity file is damaged.",

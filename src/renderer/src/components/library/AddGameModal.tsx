@@ -5,7 +5,6 @@ import {
   Hash,
   History,
   Infinity as InfinityIcon,
-  KeyRound,
   NotebookPen,
   Plus,
   Rocket,
@@ -43,7 +42,9 @@ import {
   revealStyle,
   secondaryButtonClass,
 } from '../../lib/styles';
-import { IGDB_KEYS_NEEDED, selectedFromIgdb, type AddDestination } from '../../lib/addGame';
+import { selectedFromIgdb, type AddDestination } from '../../lib/addGame';
+import { BY_HAND_TAB, selectedByHand } from '../../lib/addByHand';
+import { ByHandStep } from './add-game/ByHandStep';
 import { ModalShell, StartOverButton } from '../ui/modal-shell';
 import { useShell } from '../shell/shellContext';
 import { PressButton } from '../fx/PressButton';
@@ -282,7 +283,11 @@ const AddGameModalBody = ({
           genres: promoteGame.genres ?? [],
           summary: null,
         }
-      : (preselected ?? null),
+      : promoteGame && promoteGame.steamAppId === null
+        ? // A planned game with no catalog link at all (added by hand): it is
+          // already fixed, there is nothing to search.
+          selectedByHand(promoteGame.title)
+        : (preselected ?? null),
   );
   const [selected, setSelected] = useState<SelectedGame | null>(() =>
     draft ? draft.selected : pristineSelected,
@@ -292,6 +297,17 @@ const AddGameModalBody = ({
   // paso más: se sale de él eligiendo un juego (que lleva al formulario) o
   // volviendo a la búsqueda.
   const [scanning, setScanning] = useState(false);
+  // «Add it by hand» with the keys in (the catalog does not have it or can't
+  // be reached). Without the keys the by-hand step IS the first step.
+  const [byHandOpen, setByHandOpen] = useState(false);
+  // The scanned folder an «Add it by hand» came from: its folder and .exe go
+  // into the form when the title is confirmed.
+  const [byHandFolder, setByHandFolder] = useState<ScannedFolder | null>(null);
+  const shell = useShell();
+  const openIntegrations = (): void => {
+    handleClose();
+    shell.openSettings({ credentials: true });
+  };
   const pristineNotesOpen = Boolean(promoteGame?.notes);
   const [notesOpen, setNotesOpen] = useState(() => draft?.notesOpen ?? pristineNotesOpen);
   // Sentido de la transición entre "pasos" del modal (buscador -> ficha ->
@@ -377,7 +393,9 @@ const AddGameModalBody = ({
   // Solo bloquea a la vista (ALT-17): el campo no sale en el Plan ni al
   // promocionar, y ahí lo escrito no viaja. Antes un «abc» tecleado antes de
   // pasar al Plan dejaba «Add to Plan» apagado sin ningún motivo visible.
-  const steamAppIdShown = !isPlan && !isPromote;
+  // A game added by hand has no catalog to take images or an app id from.
+  const isByHand = selected !== null && 'byHand' in selected.source;
+  const steamAppIdShown = !isPlan && !isPromote && !isByHand;
   const steamAppIdBlocks = steamAppIdShown && !steamAppIdValid;
   const note = useWatch({ control, name: 'note' });
   const pastStatus = useWatch({ control, name: 'pastStatus' });
@@ -503,6 +521,8 @@ const AddGameModalBody = ({
     // en la caché de queries), así que volver a entrar al escaneo los enseña
     // al instante sin releer el disco.
     setScanning(false);
+    setByHandOpen(false);
+    setByHandFolder(null);
     setNotesOpen(false);
     setPartialSave(null);
     setScanPick(null);
@@ -552,6 +572,8 @@ const AddGameModalBody = ({
     setSelected(pristineSelected);
     setPickerTarget(null);
     setScanning(false);
+    setByHandOpen(false);
+    setByHandFolder(null);
     setNotesOpen(pristineNotesOpen);
     setPartialSave(null);
     setScanPick(null);
@@ -863,7 +885,9 @@ const AddGameModalBody = ({
             : isPlan
               ? 'Find it and add a note if you like — it waits on your Plan'
               : selected === null
-                ? 'Find it in the catalog or on your disk, then fill the details'
+                ? igdbReady
+                  ? 'Find it in the catalog or on your disk, then fill the details'
+                  : 'Give its title or find it on your disk, then fill the details'
                 : 'Fill the details, then add it'}
         </div>
       }
@@ -938,14 +962,50 @@ const AddGameModalBody = ({
         </>
       }
     >
-      {selected === null && !igdbReady ? (
-        <div className="flex flex-col items-center gap-2.5 rounded-md border border-dashed border-border px-6 py-10 text-center">
-          <p className="text-[13.5px] font-semibold text-foreground">{IGDB_KEYS_NEEDED}</p>
-          <p className="max-w-90 text-[12.5px] leading-relaxed text-muted-foreground">
-            Afterplay looks every game up in the IGDB catalog, so until your Twitch/IGDB keys are
-            in, no game can be added or planned. Getting them is free and takes a few minutes.
-          </p>
-          <OpenIntegrationsButton onLeave={() => onOpenChange(false)} />
+      {selected === null && !scanning && (!igdbReady || byHandOpen) ? (
+        // By hand (2026-12-02): without the keys this is the first step; with
+        // them, the way out when the catalog has nothing to offer.
+        <div key="by-hand" className={stepTransitionClass}>
+          <ByHandStep
+            title={query}
+            onTitleChange={setQuery}
+            igdbReady={igdbReady}
+            onContinue={(title) => {
+              const picked = selectedByHand(title);
+              if (byHandFolder) {
+                // The same three disk fields a scan pick writes (ALT-11).
+                methods.setValue('installDirectory', byHandFolder.path);
+                methods.setValue('installSizeBytes', byHandFolder.sizeBytes);
+                methods.setValue('executablePath', byHandFolder.executablePath ?? '');
+                setScanPick({ selected: picked, folder: byHandFolder });
+              }
+              setStepDirection(1);
+              setByHandOpen(false);
+              setByHandFolder(null);
+              setSelected(picked);
+            }}
+            onBackToSearch={
+              igdbReady || byHandFolder
+                ? () => {
+                    setStepDirection(-1);
+                    setByHandOpen(false);
+                    // Back to where the by-hand step was asked from.
+                    if (byHandFolder) setScanning(true);
+                    setByHandFolder(null);
+                  }
+                : undefined
+            }
+            backLabel={byHandFolder ? 'Back to your folders' : 'Back to the catalog'}
+            onOpenIntegrations={igdbReady ? undefined : openIntegrations}
+            onScanFolders={
+              isPlan || igdbReady
+                ? undefined
+                : () => {
+                    setStepDirection(1);
+                    setScanning(true);
+                  }
+            }
+          />
         </div>
       ) : selected === null && scanning ? (
         <div key="scan" className={stepTransitionClass}>
@@ -992,6 +1052,15 @@ const AddGameModalBody = ({
                 : undefined
             }
             ownedByIgdbId={ownedByIgdbId}
+            catalogReady={igdbReady}
+            searchLabel={igdbReady ? undefined : BY_HAND_TAB}
+            onAddByHand={(title, folder) => {
+              setStepDirection(1);
+              setQuery(title);
+              setByHandFolder(folder);
+              setByHandOpen(true);
+              setScanning(false);
+            }}
           />
         </div>
       ) : selected === null ? (
@@ -1018,6 +1087,11 @@ const AddGameModalBody = ({
             onSelectSteam={(result) => {
               setStepDirection(1);
               setSelected(toSelected(result));
+            }}
+            onAddByHand={(title) => {
+              setStepDirection(1);
+              setQuery(title);
+              setByHandOpen(true);
             }}
             ownedByIgdbId={ownedByIgdbId}
             ownedBySteamAppId={ownedBySteamAppId}
@@ -1056,19 +1130,28 @@ const AddGameModalBody = ({
                   ? undefined
                   : () => {
                       setStepDirection(-1);
+                      // By hand: back to its title, as it was typed.
+                      if (isByHand) {
+                        setQuery(selected.title);
+                        if (igdbReady) setByHandOpen(true);
+                      }
                       clearSelection();
                     }
               }
             />
 
             <div className="mt-4.5 flex flex-col gap-5">
-              <AddGameImagesField
-                selected={selected}
-                onPick={(target) => {
-                  setStepDirection(1);
-                  setPickerTarget(target);
-                }}
-              />
+              {/* By hand there is no catalog to take a cover or a banner from:
+                  it is added without them, on purpose. */}
+              {!isByHand && (
+                <AddGameImagesField
+                  selected={selected}
+                  onPick={(target) => {
+                    setStepDirection(1);
+                    setPickerTarget(target);
+                  }}
+                />
+              )}
               {steamAppIdShown && (
                 <FormSection
                   icon={Hash}
@@ -1428,25 +1511,6 @@ const PromotePickedGame = ({
       // de biblioteca en vez de dejarte mirando la lista.
       onPromoted={() => props.onCreated?.(game.id, 'library')}
     />
-  );
-};
-
-// La única puerta a las claves (SCK-H1): cierra el alta y abre Integrations con
-// IGDB desplegado, lo mismo que el primer arranque y Home.
-const OpenIntegrationsButton = ({ onLeave }: { onLeave: () => void }): React.JSX.Element => {
-  const shell = useShell();
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        onLeave();
-        shell.openSettings({ credentials: true });
-      }}
-      className={cn(primaryButtonClass, pressClass, 'mt-1.5')}
-    >
-      <KeyRound aria-hidden size={15} />
-      Open Integrations
-    </button>
   );
 };
 

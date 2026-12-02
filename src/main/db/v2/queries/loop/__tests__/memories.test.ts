@@ -57,7 +57,8 @@ describe('getMemoryFacts: horas manuales con la misma pista que Stats (1.x)', ()
     });
 
     assert.deepEqual(getMemoryFacts(fx.ctx).manualBlocks, [
-      { gameId: juego, hours: 30, anchor: new Date('2026-01-20T18:00:00') },
+      // With the precision of its date, so a «year» anchor goes in no month.
+      { gameId: juego, hours: 30, anchor: new Date('2026-01-20T18:00:00'), anchorPrecision: 'day' },
     ]);
   });
 });

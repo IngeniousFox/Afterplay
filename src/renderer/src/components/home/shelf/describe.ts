@@ -14,6 +14,7 @@ import {
   dayMaybeYear,
   dayMonth,
   daysAgo,
+  finishedWhen,
   forYou,
   hm,
   hoursWord,
@@ -246,10 +247,13 @@ export const describe = (
     case 'shelf': {
       const spine = piece.item;
       out.where = `Finished in ${new Date(spine.day).getFullYear()}`;
+      // Only what the date says (2026-12-02): a «month» finish has no day, a
+      // «year» one no month.
+      const when = finishedWhen(spine.day, spine.precision);
       out.blurb.push(
         spine.hours > 0
-          ? `Finished on ${dayMonth(spine.day)}. It took you ${hm(spine.hours)}${versusUsual(spine.hours, spine.hltb)}.`
-          : `Finished on ${dayMonth(spine.day)}, with no hours recorded for this playthrough.`,
+          ? `Finished ${when}. It took you ${hm(spine.hours)}${versusUsual(spine.hours, spine.hltb)}.`
+          : `Finished ${when}, with no hours recorded for this playthrough.`,
       );
       if (spine.hours > 0) out.specs.push({ label: 'Played', value: hm(spine.hours) });
       out.specs.push(...usualSpec(spine.hltb));

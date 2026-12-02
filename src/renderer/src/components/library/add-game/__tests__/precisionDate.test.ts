@@ -5,7 +5,7 @@
 // QUE ES REAL Y QUE ES DOBLE: todo real (funciones puras).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { finishedBeforeStarted } from '../precisionDate';
+import { finishedBeforeStarted, withPrecision } from '../precisionDate';
 import type { DatePrecision, PrecisionDateValue } from '../precisionDate';
 
 const at = (precision: DatePrecision, isoDate: string): PrecisionDateValue => ({
@@ -45,5 +45,18 @@ describe('finishedBeforeStarted', () => {
   it('says nothing while either date is missing', () => {
     assert.equal(finishedBeforeStarted(null, at('day', '2020-01-01')), false);
     assert.equal(finishedBeforeStarted(at('day', '2020-01-01'), null), false);
+  });
+});
+
+// Decision of 2026-12-02: switching the precision keeps only what it says.
+describe('withPrecision', () => {
+  it('Year is stored on 1 January and Month on the 1st, not on the day picked before', () => {
+    assert.deepEqual(withPrecision(at('day', '2026-07-14'), 'year'), at('year', '2026-01-01'));
+    assert.deepEqual(withPrecision(at('day', '2026-07-14'), 'month'), at('month', '2026-07-01'));
+    assert.deepEqual(withPrecision(at('month', '2026-07-01'), 'year'), at('year', '2026-01-01'));
+  });
+  it('Day keeps the date', () => {
+    assert.deepEqual(withPrecision(at('year', '2026-01-01'), 'day'), at('day', '2026-01-01'));
+    assert.deepEqual(withPrecision(at('day', '2026-07-14'), 'day'), at('day', '2026-07-14'));
   });
 });

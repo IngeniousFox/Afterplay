@@ -1,6 +1,8 @@
 import { appCtx } from '../db/v2/appDb';
+import type { CatalogLinkResult } from '../../shared/types';
 import {
   applyIgdbAdoption,
+  applyIgdbLink,
   failed,
   selectAdoptionCandidates,
   type AdoptionCandidate,
@@ -88,6 +90,26 @@ export const adoptIgdbForGame = async (
     );
     return null;
   }
+};
+
+/**
+ * «Find it in the catalogue» (decision of 2026-12-02), from the page of a
+ * game with no IGDB link: the person picked its entry in the catalogue. The
+ * detail is asked first (network), then written as an adoption
+ * (applyIgdbLink); the game keeps its id and everything of yours. The
+ * caller refreshes the rest (HowLongToBeat, Steam) afterwards.
+ */
+export const linkGameToIgdb = async (
+  gameId: GameId,
+  igdbId: number,
+): Promise<CatalogLinkResult> => {
+  const detail = await getGameDetails(igdbId);
+  if (!detail) return { status: 'not-found' };
+  const outcome = applyIgdbLink(appCtx(), gameId, detail);
+  if (outcome.status === 'linked') {
+    console.log(`[igdb] el juego ${gameId} enlazado a mano con IGDB ${igdbId}`);
+  }
+  return outcome;
 };
 
 // La adopción por lotes (los refrescos de Ajustes, Plan y radar): una sola

@@ -598,13 +598,14 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       let palette = await openPalette(window);
       await palette.getByRole('combobox').fill('quillmoor');
       // SCK-H3: what the person can act on comes first, in one block: the keys,
-      // then the way to put them. No «Nothing matches» or «Add game» that
-      // contradicts it (Add game cannot add anything without the keys).
+      // then the way to put them. Since 2026-12-02 «Add game» adds by hand
+      // without the keys, so it is offered too, after them.
       const title = palette.getByRole('paragraph').filter({ hasText: IGDB_KEYS_NEEDED });
       await expect(title).toBeVisible();
       await expect(palette.getByText('Nothing matches “quillmoor”.')).toHaveCount(0);
       await expect(palette.getByText(/Your library is empty/)).toHaveCount(0);
-      await expect(palette.getByRole('button', { name: 'Add game' })).toHaveCount(0);
+      await expect(palette.getByRole('button', { name: 'Add game' })).toHaveCount(1);
+      await expect(palette).toContainText('Add game takes it by hand');
       const why = (): Locator =>
         palette.getByRole('paragraph').filter({ hasText: 'Add your IGDB keys in' });
       await expect(why()).toBeVisible();
@@ -616,12 +617,16 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       await window.keyboard.press('Escape');
       await expect(palette).toHaveCount(0);
 
-      // Add game says the same, and has the one door to the keys.
+      // Add game offers the game by hand, says what the keys would bring, and
+      // has the one door to them.
       await window.getByRole('button', { name: 'Add game', exact: true }).first().click();
       const addGame = window
         .getByRole('dialog')
         .filter({ has: window.getByRole('radiogroup', { name: 'Where does it go?' }) });
-      await expect(addGame).toContainText(IGDB_KEYS_NEEDED);
+      await expect(addGame.locator('[data-by-hand-step]')).toBeVisible();
+      await expect(addGame.locator('[data-by-hand-line]')).toContainText(
+        'Its cover and catalog details come once the keys are added',
+      );
       await addGame.getByRole('button', { name: 'Open Integrations' }).click();
       await expect(addGame).toHaveCount(0);
       await expect.poll(() => hash(window)).toBe('#/settings/integrations');
@@ -635,6 +640,130 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       await expect(palette).toHaveCount(0);
       await expect.poll(() => hash(window)).toBe('#/settings/integrations');
       expect(await catalogCalls(app)).toEqual([]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // Decision of 2026-12-02: without the IGDB keys a game is added by hand,
+  // and every screen takes a game with no cover and no catalog data.
+  test('without IGDB keys a game is added by hand, and every screen takes it', async () => {
+    const { app, window, sandbox } = await launchAfterplay({
+      games: SEED,
+      credentials: { twitchClientId: '', twitchClientSecret: '' },
+    });
+    const pageErrors: string[] = [];
+    window.on('pageerror', (error) => pageErrors.push(error.message));
+    try {
+      await answerPaletteCatalog(app);
+      await goTo(window, '/home');
+      // From Ctrl K: what was typed is the title.
+      const palette = await openPalette(window);
+      await palette.getByRole('combobox').fill('Lantern Of Hands');
+      await palette.getByRole('button', { name: 'Add game' }).click();
+      const addGame = window
+        .getByRole('dialog')
+        .filter({ has: window.getByRole('radiogroup', { name: 'Where does it go?' }) });
+      const step = addGame.locator('[data-by-hand-step]');
+      await expect(step.getByRole('textbox', { name: 'Title' })).toHaveValue('Lantern Of Hands');
+      await step.getByRole('button', { name: 'Continue' }).click();
+      await expect(addGame.locator('[data-by-hand-summary]')).toContainText(
+        'Added by hand: no cover and no catalog details.',
+      );
+      // No cover to pick, no Steam app id to override: nothing from a catalog.
+      await expect(addGame.getByText('Override Steam app ID')).toHaveCount(0);
+      // The rest of the form, as usual: a past playthrough with its hours.
+      await addGame.getByText('I played this before, outside the app').click();
+      await addGame.getByRole('button', { name: 'Add to library' }).click();
+      await expect(addGame).toHaveCount(0);
+
+      // It is in the library with no catalog link, and its page says so,
+      // with the one door to the keys.
+      const added = await window.evaluate(() =>
+        globalThis.api.games
+          .getAll()
+          .then((games) => games.find((game) => game.title === 'Lantern Of Hands') ?? null),
+      );
+      expect(added).not.toBeNull();
+      expect(added?.igdbId ?? null).toBeNull();
+      expect(added?.steamAppId ?? null).toBeNull();
+      await goTo(window, `/games/${added!.id}`);
+      const notice = window.locator('[data-catalog-link-notice]');
+      await expect(notice).toContainText('Added without the catalog');
+      await expect(notice.getByRole('button', { name: 'Open Integrations' })).toBeVisible();
+
+      // Every screen takes it: no page error anywhere.
+      for (const route of ['/home', '/games', '/plan', '/sessions', '/stats', '/stats?tab=journey'])
+        await goTo(window, route as never);
+      await goTo(window, '/games');
+      await expect(window.locator('main').getByText('Lantern Of Hands').first()).toBeVisible();
+      expect(pageErrors).toEqual([]);
+      // Nothing was asked of the catalog on the way.
+      expect(await catalogCalls(app)).toEqual([]);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  // With the keys, when neither IGDB nor Steam has the game it can still be
+  // added by hand; its page then offers «Find it in the catalog».
+  test('with the keys, a game no catalog has is added by hand and can be found later', async () => {
+    const { app, window, sandbox } = await launchAfterplay({ games: SEED });
+    try {
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('igdb:search');
+        ipcMain.handle('igdb:search', (_event, query: string) =>
+          query.toLowerCase().includes('kiln')
+            ? [
+                {
+                  igdbId: 4242001,
+                  title: 'Kiln Of Echoes',
+                  coverUrl: null,
+                  releaseYear: 2025,
+                  platforms: ['PC (Microsoft Windows)'],
+                  genres: [],
+                  summary: null,
+                },
+              ]
+            : [],
+        );
+        ipcMain.removeHandler('igdb:searchSteam');
+        ipcMain.handle('igdb:searchSteam', () => []);
+      });
+      await window.getByRole('button', { name: 'Add game', exact: true }).first().click();
+      const addGame = window
+        .getByRole('dialog')
+        .filter({ has: window.getByRole('radiogroup', { name: 'Where does it go?' }) });
+      await addGame.getByRole('radio', { name: /I want to play it/ }).click();
+      await addGame.getByRole('textbox', { name: 'Search a game' }).fill('Homebrew Pottery Demo');
+      await expect(addGame).toContainText('Nothing found in IGDB or on Steam');
+      await addGame.getByRole('button', { name: 'Add it by hand' }).click();
+      const step = addGame.locator('[data-by-hand-step]');
+      await expect(step.getByRole('textbox', { name: 'Title' })).toHaveValue(
+        'Homebrew Pottery Demo',
+      );
+      await expect(step.locator('[data-by-hand-line]')).toContainText(
+        'without a cover or catalog details',
+      );
+      await step.getByRole('button', { name: 'Continue' }).click();
+      await addGame.getByRole('button', { name: 'Add to Plan' }).click();
+      await expect(addGame).toHaveCount(0);
+
+      const planned = await window.evaluate(() =>
+        globalThis.api.games
+          .getPlanned()
+          .then((games) => games.find((game) => game.title === 'Homebrew Pottery Demo') ?? null),
+      );
+      expect(planned?.igdbId ?? null).toBeNull();
+      await goTo(window, `/plan/${planned!.id}`);
+      const notice = window.locator('[data-catalog-link-notice]');
+      await notice.getByRole('button', { name: 'Find it in the catalog' }).click();
+      const find = window.getByRole('dialog').filter({ hasText: 'Pick its entry' });
+      await find.getByRole('textbox', { name: 'Search the catalog' }).fill('Kiln');
+      await find.getByRole('radio', { name: /Kiln Of Echoes/ }).click();
+      await expect(find.getByRole('button', { name: 'Use Kiln Of Echoes' })).toBeEnabled();
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

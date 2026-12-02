@@ -18,6 +18,7 @@
 import type { Chapter, ChapterStateEvent, ChapterUnlock, ManualBlock } from './chapters';
 import { isMeaningfulStateEvent, scopeRange } from './chapters';
 import { formatHours } from '../format';
+import { placesInMonth, type EventDatePrecision } from '../dateTypes';
 import type { MemorySession } from './moments';
 import { playDayOf, playMonthKeyOf } from '../playDay';
 
@@ -45,6 +46,8 @@ export type RecapPurchase = {
   amount: number;
   currency: string;
   occurredAt: Date;
+  /** Absent = day-precise, as before. A «year» purchase goes in no month. */
+  datePrecision?: EventDatePrecision;
 };
 
 // Toda la historia: los momentos, los rankings del año y las comparaciones
@@ -217,18 +220,22 @@ export const computeMonthMetrics = (world: RecapWorld): Map<number, MonthMetrics
     entry.hours += (session.durationSec ?? 0) / 3600;
     entry.sessions += 1;
   }
+  // A date that says only its year goes in no month (decision of
+  // 2026-12-02): the Journey shows it at year level (buildJourneyTimeline).
   for (const block of world.manualBlocks) {
     if (block.anchor === null || block.hours <= 0) continue;
+    if (!placesInMonth(block.anchorPrecision)) continue;
     at(monthIndex(block.anchor)).hours += block.hours;
   }
   for (const event of world.events) {
-    if (!isMeaningfulStateEvent(event)) continue;
+    if (!isMeaningfulStateEvent(event) || !placesInMonth(event.datePrecision)) continue;
     const entry = at(monthIndex(event.occurredAt));
     if (event.type === 'completed') entry.finishes += 1;
     else entry.decisions += 1;
   }
   for (const unlock of world.unlocks) at(monthIndex(unlock.unlockedAt)).achievements += 1;
   for (const purchase of world.purchases) {
+    if (!placesInMonth(purchase.datePrecision)) continue;
     const entry = at(monthIndex(purchase.occurredAt));
     entry.purchases += 1;
     entry.spent += purchase.amount;
@@ -276,6 +283,10 @@ const purchasesIn = (world: RecapWorld, start: Date, end: Date): RecapPurchase[]
   world.purchases
     .filter((purchase) => purchase.occurredAt >= start && purchase.occurredAt < end)
     .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+
+// The purchases of a MONTH: one dated only by its year is in no month.
+const monthPurchasesIn = (world: RecapWorld, start: Date, end: Date): RecapPurchase[] =>
+  purchasesIn(world, start, end).filter((purchase) => placesInMonth(purchase.datePrecision));
 
 // La moneda dominante (por número de compras) — el gasto se suma en ella y se
 // ignora lo que venga en otra, que en la práctica no ocurre (D-23).
@@ -610,7 +621,7 @@ export const buildMonthFacts = (
   const { start, end } = scopeRange({ type: 'month', year, month });
   const periodLabel = monthLabel(year, month);
   const unlocks = unlocksIn(world, start, end);
-  const purchases = purchasesIn(world, start, end);
+  const purchases = monthPurchasesIn(world, start, end);
 
   // Periodo
   const period: RecapFact[] = [];
@@ -1258,7 +1269,9 @@ export const listQuietMonths = (
 ): { year: number; month: number; key: string }[] => {
   const keys = new Set<number>();
   for (const unlock of world.unlocks) keys.add(monthIndex(unlock.unlockedAt));
-  for (const purchase of world.purchases) keys.add(monthIndex(purchase.occurredAt));
+  for (const purchase of world.purchases) {
+    if (placesInMonth(purchase.datePrecision)) keys.add(monthIndex(purchase.occurredAt));
+  }
   // Cerrado con la misma vara que los capítulos: el mes de juego de ahora.
   const currentKey = playMonthKeyOf(now);
   return [...keys]
@@ -1275,7 +1288,7 @@ export const listQuietMonths = (
 export const buildQuietFacts = (year: number, month: number, world: RecapWorld): RecapFactSheet => {
   const { start, end } = scopeRange({ type: 'month', year, month });
   const unlocks = unlocksIn(world, start, end);
-  const purchases = purchasesIn(world, start, end);
+  const purchases = monthPurchasesIn(world, start, end);
   const sections: RecapSection[] = [
     { title: 'Achievements, grouped by game', facts: achievementFacts(world, unlocks, 'month', 3) },
     { title: 'Purchases', facts: purchaseFacts(world, purchases, 'month') },
@@ -1296,7 +1309,7 @@ export const buildQuietFacts = (year: number, month: number, world: RecapWorld):
 // un servidor ajeno como los porcentajes de rareza).
 export const quietSignature = (year: number, month: number, world: RecapWorld): string => {
   const { start, end } = scopeRange({ type: 'month', year, month });
-  const purchases = purchasesIn(world, start, end)
+  const purchases = monthPurchasesIn(world, start, end)
     .map((purchase) => [
       purchase.gameId,
       localDayKey(purchase.occurredAt),

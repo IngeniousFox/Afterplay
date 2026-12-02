@@ -6,7 +6,7 @@ import { Calendar } from '../../ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { CalendarDropdown, CalendarDropdownGroup } from './CalendarDropdown';
 import { MonthGrid } from './MonthGrid';
-import { EARLIEST_YEAR, parseIsoDate, today, toIsoDate } from './precisionDate';
+import { EARLIEST_YEAR, parseIsoDate, today, toIsoDate, withPrecision } from './precisionDate';
 import type { DatePrecision, PrecisionDateValue } from './precisionDate';
 import { YearGrid } from './YearGrid';
 
@@ -84,7 +84,7 @@ export const DateWithPrecisionPicker = ({
                 type="button"
                 onClick={() => {
                   setPendingPrecision(option.value);
-                  if (value) onChange({ ...value, precision: option.value });
+                  if (value) onChange(withPrecision(value, option.value));
                 }}
                 className="rounded px-1.5 py-0.5 text-micro font-bold"
                 style={

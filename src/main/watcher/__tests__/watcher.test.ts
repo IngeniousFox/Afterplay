@@ -26,6 +26,7 @@ import {
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import { addStateEvent } from '../../db/v2/queries/playthroughs';
+import { memoryHandoffStore, type HandoffStore } from '../sessionHandoff';
 import { closeSession, stopSession } from '../../db/v2/queries/sessions';
 import type { SessionId } from '../../../shared/entityIds';
 import { assignSession } from '../../db/v2/queries/sessions/edit';
@@ -827,8 +828,9 @@ describe('sesiones que quedaron abiertas de la ejecucion anterior', () => {
   it('se ADOPTAN si su juego sigue corriendo, en vez de cerrarse a lo tonto', async () => {
     const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
     const iterationId = await makeIteration(gameId);
-    const sessionId = await makeOpenSession(iterationId, '2026-01-10T18:00:00Z', {
-      lastHeartbeatAt: new Date('2026-01-10T20:30:00Z'),
+    // A crash an hour ago (within the 12 h hand-off cap), the game still open.
+    const sessionId = await makeOpenSession(iterationId, hoursAgo(3).toISOString(), {
+      lastHeartbeatAt: hoursAgo(1),
     });
     launch(4400, EXE_CELESTE);
 
@@ -1422,8 +1424,9 @@ describe('el arranque limpia los latidos locales que ya no sirven', () => {
   it('no toca el latido de una sesion que sigue viva (adoptada)', async () => {
     const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
     const iterationId = await makeIteration(gameId);
-    const live = await makeOpenSession(iterationId, '2026-01-10T18:00:00Z');
-    insertBeat(live, new Date('2026-01-10T20:30:00Z'));
+    // Within the 12 h hand-off cap: a crash an hour ago, the game still open.
+    const live = await makeOpenSession(iterationId, hoursAgo(3).toISOString());
+    insertBeat(live, hoursAgo(1));
     launch(4800, EXE_CELESTE);
 
     await cycle();
@@ -2880,5 +2883,237 @@ describe('el Play pide vistazos pronto (BIB-H13, V9-1)', () => {
     await settle();
     // Dos ciclos (el que corría y el repetido), uno detrás de otro.
     assert.equal(pathQueries.length - before, 2);
+  });
+});
+
+// ══ Afterplay closed while a game is timed (decision of 2026-12-02) ════════
+//
+// Quit closes the session at the time of quitting and notes which run of the
+// game it was (pid + process creation time, sessionHandoff.ts). When Afterplay
+// starts again and THAT run is still alive, the same row is reopened and the
+// session covers the gap; otherwise it stays ended where it was.
+describe('Afterplay closed and reopened while the game keeps running', () => {
+  let mono = 0;
+  let uptime = 0;
+  let handoff: HandoffStore;
+  // Afterplay open or closed, the game keeps running: every clock moves.
+  const pass = (ms: number): void => {
+    mono += ms;
+    uptime += ms;
+    mock.timers.tick(ms);
+  };
+  const startAfterplay = (): void => {
+    watcher = new ProcessWatcher((titles) => trayUpdates.push(titles), {
+      folderIndex,
+      monotonicNow: () => mono,
+      handoff,
+      uptimeMs: () => uptime,
+    });
+  };
+  const quitAfterplay = (): Date => {
+    const at = new Date();
+    watcher.closeAllForQuit(at);
+    return at;
+  };
+  const closedByOf = (sessionId: string): string | null =>
+    fx.ctx.db
+      .select({ closedBy: sessionsTable.closedBy })
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sessionId))
+      .get()?.closedBy ?? null;
+
+  beforeEach(() => {
+    mono = 1_000_000;
+    uptime = 50_000_000;
+    handoff = memoryHandoffStore();
+    mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    startAfterplay();
+  });
+
+  afterEach(() => {
+    mock.timers.reset();
+  });
+
+  // The game launched a second before Afterplay saw it, played 10 minutes,
+  // then Afterplay quits.
+  const playThenQuit = async (pid: number): Promise<{ born: number; quitAt: Date }> => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const born = Date.now() - 1_000;
+    launch(pid, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    pass(10 * 60_000);
+    await cycle();
+    const quitAt = quitAfterplay();
+    assert.deepEqual(await openSessions(), [], 'quitting closes it now');
+    return { born, quitAt };
+  };
+
+  it('same process still running: ONE continuous session that covers the gap', async () => {
+    const { born, quitAt } = await playThenQuit(9100);
+    const [closed] = await sessions();
+    assert.equal(closed.endedAt?.getTime(), quitAt.getTime());
+
+    pass(20 * 60_000);
+    startAfterplay();
+    await cycle();
+
+    const [reopened, ...others] = await sessions();
+    assert.deepEqual(others, [], 'no second session');
+    assert.equal(reopened.id, closed.id, 'the same row');
+    assert.equal(reopened.endedAt, null, 'timing again');
+    assert.equal(closedByOf(reopened.id), null);
+
+    pass(5 * 60_000);
+    quit(9100);
+    await cycle();
+
+    const [final] = await sessions();
+    assert.equal(final.startedAt.getTime(), born);
+    // 1 s before it was seen + 10 min + 20 min closed + 5 min.
+    assert.equal(final.durationSec, 1 + 35 * 60);
+    assert.equal(closedByOf(final.id), 'owner');
+  });
+
+  it('process gone: the session stays ended at the time of quitting', async () => {
+    const { quitAt } = await playThenQuit(9110);
+    quit(9110);
+    pass(20 * 60_000);
+    startAfterplay();
+    await cycle();
+
+    const rows = await sessions();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].endedAt?.getTime(), quitAt.getTime());
+    assert.equal(rows[0].durationSec, 1 + 10 * 60);
+  });
+
+  it('a different run (same exe and even the same pid, new creation time): old ended, new from its birth', async () => {
+    const { quitAt } = await playThenQuit(9120);
+    quit(9120);
+    pass(15 * 60_000);
+    const reborn = Date.now();
+    launch(9120, EXE_CELESTE, { createdAtMs: reborn });
+    pass(5 * 60_000);
+    startAfterplay();
+    await cycle();
+
+    const [old, fresh] = await sessions();
+    assert.equal(old.endedAt?.getTime(), quitAt.getTime(), 'old one untouched');
+    assert.ok(fresh, 'a new session for the new run');
+    assert.equal(fresh.endedAt, null);
+    // The existing backdating rule: it started when the process was born.
+    assert.equal(fresh.startedAt.getTime(), reborn);
+  });
+
+  it('an explicit Stop before quitting stays ended: reopening never resurrects it', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(9130, EXE_CELESTE, { createdAtMs: Date.now() - 1_000 });
+    await cycle();
+    pass(10 * 60_000);
+    const [open] = await openSessions();
+    const stoppedAt = new Date();
+    assert.ok(stopSession(fx.ctx, open.id, stoppedAt));
+    pass(60_000);
+    quitAfterplay();
+    pass(20 * 60_000);
+    const restartedAt = Date.now();
+    startAfterplay();
+    await cycle();
+
+    const [stopped, ...after] = await sessions();
+    assert.equal(stopped.endedAt?.getTime(), stoppedAt.getTime());
+    assert.equal(closedByOf(stopped.id), 'user');
+    // Whatever follows starts no earlier than this start of Afterplay: the
+    // gap after a Stop never counts.
+    for (const session of after) assert.ok(session.startedAt.getTime() >= restartedAt);
+  });
+
+  it('a gap longer than the 12 h cap is not bridged', async () => {
+    const { quitAt } = await playThenQuit(9140);
+    pass(13 * 3_600_000);
+    const restartedAt = Date.now();
+    startAfterplay();
+    await cycle();
+
+    const [old, fresh] = await sessions();
+    assert.equal(old.endedAt?.getTime(), quitAt.getTime());
+    // The same process keeps running, so it is timed again from now on.
+    assert.equal(fresh?.startedAt.getTime(), restartedAt);
+  });
+
+  it('time the PC slept in the gap does not count: old ended at quit, new from the wake', async () => {
+    const { quitAt } = await playThenQuit(9150);
+    pass(30 * 60_000);
+    // Two hours asleep, then awake again with the game still open.
+    pass(2 * 3_600_000);
+    const wake = Date.now();
+    systemResume = { bootMs: null, wakeMs: wake };
+    pass(10 * 60_000);
+    startAfterplay();
+    await cycle();
+
+    const [old, fresh] = await sessions();
+    assert.equal(old.endedAt?.getTime(), quitAt.getTime(), 'nothing of the gap added');
+    assert.equal(fresh?.startedAt.getTime(), wake);
+    assert.equal(fresh?.endedAt, null);
+  });
+
+  it('a clock moved while Afterplay was closed: the gap is the real time that passed', async () => {
+    const { born } = await playThenQuit(9160);
+    pass(20 * 60_000);
+    // Someone moves the clock two hours ahead.
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    startAfterplay();
+    await cycle();
+    pass(5 * 60_000);
+    quit(9160);
+    await cycle();
+
+    const [final, ...others] = await sessions();
+    assert.deepEqual(others, []);
+    assert.equal(final.startedAt.getTime(), born);
+    assert.equal(final.durationSec, 1 + 35 * 60);
+  });
+
+  it('a crash (no clean quit) with the same process alive continues the session', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    const born = Date.now() - 1_000;
+    launch(9170, EXE_CELESTE, { createdAtMs: born });
+    await cycle();
+    pass(10 * 60_000);
+    await cycle();
+    // Afterplay dies here: no quit, the session is left open with its beat.
+    pass(3 * 60_000);
+    startAfterplay();
+    await cycle();
+    pass(2 * 60_000);
+    quit(9170);
+    await cycle();
+
+    const [final, ...others] = await sessions();
+    assert.deepEqual(others, [], 'one session');
+    assert.equal(final.startedAt.getTime(), born);
+    assert.equal(final.durationSec, 1 + 15 * 60);
+  });
+
+  it('a crash and then a different run of the game: old ended at its last beat, new from its birth', async () => {
+    await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(9180, EXE_CELESTE, { createdAtMs: Date.now() - 1_000 });
+    await cycle();
+    pass(10 * 60_000);
+    await cycle();
+    const lastBeat = Date.now();
+    quit(9180);
+    pass(3 * 60_000);
+    const reborn = Date.now();
+    launch(9181, EXE_CELESTE, { createdAtMs: reborn });
+    pass(60_000);
+    startAfterplay();
+    await cycle();
+
+    const [old, fresh] = await sessions();
+    assert.equal(old.endedAt?.getTime(), lastBeat);
+    assert.equal(fresh?.startedAt.getTime(), reborn);
+    assert.equal(fresh?.endedAt, null);
   });
 });

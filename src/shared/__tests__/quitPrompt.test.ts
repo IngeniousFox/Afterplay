@@ -1,5 +1,6 @@
 // QUÉ BLINDA (TV-H16): salir con un juego cronometrándose en ESTE PC pregunta
-// y dice qué se pierde; sin nada en marcha (o solo un cronómetro del móvil, o
+// y dice lo que pasa (desde el relevo de sesiones, que la misma sesión sigue
+// si el juego sigue abierto al volver); sin nada en marcha (o solo un cronómetro del móvil, o
 // una sesión de otro PC) no hay pregunta y se sale en el acto.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -37,10 +38,13 @@ describe('shared/quitPrompt', () => {
     const prompt = quitPromptFor(['Lantern']);
     assert.ok(prompt);
     assert.equal(prompt.message, 'Lantern is still being timed.');
+    // The truth since the hand-off: the same session carries on if the game
+    // is still running when Afterplay comes back (12 h cap, sleep excluded).
     assert.equal(
       prompt.detail,
-      "Quitting ends its session now. Anything you play after that isn't counted until Afterplay is open again.",
+      'If the game is still running when you start Afterplay again within 12 hours, its session carries on and the time in between counts, except while the PC sleeps. Otherwise the session ends at the moment you quit.',
     );
+    assert.doesNotMatch(prompt.detail, /isn't counted until/);
     assert.deepEqual(prompt.buttons, ['Keep Afterplay open', 'Quit']);
     assert.equal(prompt.buttons[prompt.keepIndex], 'Keep Afterplay open');
     assert.equal(prompt.buttons[prompt.quitIndex], 'Quit');
@@ -49,7 +53,11 @@ describe('shared/quitPrompt', () => {
   it('joins several games and pluralises', () => {
     const prompt = quitPromptFor(['Lantern', 'Quill', 'Marsh']);
     assert.equal(prompt?.message, 'Lantern, Quill and Marsh are still being timed.');
-    assert.match(prompt?.detail ?? '', /^Quitting ends their sessions now\./);
+    assert.match(
+      prompt?.detail ?? '',
+      /^If the games are still running .* their sessions carry on/,
+    );
+    assert.match(prompt?.detail ?? '', /Otherwise the sessions end at the moment you quit\.$/);
     assert.equal(
       quitPromptFor(['Lantern', 'Quill'])?.message,
       'Lantern and Quill are still being timed.',
@@ -60,11 +68,11 @@ describe('shared/quitPrompt', () => {
     assert.deepEqual(tvQuitConfirmText(['Lantern']), {
       title: 'Lantern is still being timed.',
       detail:
-        "Quitting ends its session now. Anything you play after that isn't counted until Afterplay is open again.",
+        'If the game is still running when you start Afterplay again within 12 hours, its session carries on and the time in between counts, except while the PC sleeps. Otherwise the session ends at the moment you quit.',
     });
     assert.match(
       updateRestartDetail(['Lantern']),
-      /Lantern is still being timed\. Restarting ends its session now/,
+      /Lantern is still being timed\. Its session carries on after the restart if the game is still running; otherwise it ends at the moment Afterplay closes\.$/,
     );
   });
 });

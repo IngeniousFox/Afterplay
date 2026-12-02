@@ -33,6 +33,7 @@ import { isUnreleased } from '../lib/releaseDate';
 import { useDayNow } from '../hooks/useDayNow';
 import type { GameDetail as GameDetailData } from '../../../shared/types';
 import type { GameId } from '../../../shared/entityIds';
+import { CatalogLinkNotice } from '../components/library/detail/CatalogLinkNotice';
 
 type PlanGameDetailProps = {
   gameId: GameId;
@@ -242,14 +243,13 @@ const PlanGameDetailView = ({
             game={game}
             open={removeOpen}
             onOpenChange={setRemoveOpen}
-            onRemoved={() => {
-              toast(`${game.title} is off your Plan.`);
-              onBack();
-            }}
+            // The toast (with Undo, V16-4) comes from the held removal itself.
+            onRemoved={onBack}
           />
         </>
       }
     >
+      {tab === 'overview' && <CatalogLinkNotice game={game} />}
       {tab === 'overview' && (
         <PlanOverview
           game={game}

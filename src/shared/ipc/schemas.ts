@@ -81,6 +81,12 @@ const steamGridDbId = z.number().int().positive();
 export const gameSource: z.ZodType<GameSource, GameSource> = z.union([
   z.object({ igdbId: z.number() }),
   z.object({ steamAppId: z.number() }),
+  // Added by hand: a non-empty title, nothing from any catalogue.
+  z.object({
+    byHand: z
+      .string()
+      .refine((title) => title.trim().length > 0 && title.trim().length <= GAME_TITLE_MAX),
+  }),
 ]);
 
 const gameDetailsFields = {

@@ -1,5 +1,8 @@
 import { AlertTriangle, Pencil } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useHeldSessionDeletes } from '../lib/heldSessionDeletes';
+import { withoutHeldSessions } from '../lib/heldSessionView';
+import { CatalogLinkNotice } from '../components/library/detail/CatalogLinkNotice';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AchievementsSection } from '../components/library/detail/AchievementsSection';
@@ -107,7 +110,7 @@ export const GameDetail = ({
 };
 
 const GameDetailView = ({
-  game,
+  game: loadedGame,
   onBack,
   onMovedToPlan,
 }: {
@@ -115,6 +118,13 @@ const GameDetailView = ({
   onBack: () => void;
   onMovedToPlan: () => void;
 }): React.JSX.Element => {
+  // V16-2: a session whose delete is held for its «Undo» is already gone from
+  // every figure of the page, not only from its list; Undo brings it back.
+  const heldDeletes = useHeldSessionDeletes();
+  const game = useMemo(
+    () => withoutHeldSessions(loadedGame, heldDeletes),
+    [loadedGame, heldDeletes],
+  );
   const gameId = game.id;
   const moveToPlan = useMoveToPlan();
   const { thisDeviceId, nameOf } = useDeviceContext();
@@ -347,6 +357,8 @@ const GameDetailView = ({
         </div>
       )}
 
+      {/* No catalog link (added by hand…): said once, with the way to fill it in. */}
+      {tab === 'overview' && <CatalogLinkNotice game={game} />}
       {tab === 'overview' && (
         <GameOverview
           game={game}

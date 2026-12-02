@@ -46,7 +46,7 @@ export const LibraryOnboarding = (): React.JSX.Element => {
   const steps: Step[] = [
     {
       title: 'Add your IGDB keys',
-      text: 'Adding a game needs your own IGDB keys: Afterplay looks every game up in the IGDB catalog, so none can be added until they are in. SteamGridDB keys, for artwork, can come later.',
+      text: 'Your own IGDB keys let Afterplay search the catalog, with covers and details. Without them a game is added by hand, with its title only. SteamGridDB keys, for more artwork, can come later.',
       done: hasKeys,
       doneText: 'Your IGDB keys are in place.',
       action: (
@@ -81,7 +81,7 @@ export const LibraryOnboarding = (): React.JSX.Element => {
       title: 'Add your first game',
       text: hasKeys
         ? 'Search by name, or pick one the scan already found. Time played starts counting the next time you launch it.'
-        : 'Once the IGDB keys from step 1 are in: search by name, or pick one the scan already found. Time played starts counting the next time you launch it.',
+        : 'Without the IGDB keys of step 1: give its title by hand, or pick a folder the scan found. Time played starts counting the next time you launch it.',
       done: false,
       doneText: '',
       action: (

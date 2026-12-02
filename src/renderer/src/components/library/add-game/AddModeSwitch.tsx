@@ -21,10 +21,13 @@ export const AddModeSwitch = ({
   mode,
   onSearch,
   onScan,
+  searchLabel = 'Search the catalog',
 }: {
   mode: 'search' | 'scan';
   onSearch: () => void;
   onScan: () => void;
+  /** Without the IGDB keys the first way is «By hand», not a search. */
+  searchLabel?: string;
 }): React.JSX.Element => {
   const refs = useRef<Record<Mode, HTMLButtonElement | null>>({
     search: null,
@@ -79,7 +82,7 @@ export const AddModeSwitch = ({
         className={item(mode === 'search')}
       >
         <Search size={14} />
-        Search the catalog
+        {searchLabel}
       </button>
       <button
         ref={(element) => {

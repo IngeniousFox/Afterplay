@@ -1,9 +1,9 @@
 import { IGDB_KEYS_NEEDED } from './addGame';
 
 // Lo que el vacío de Ctrl K dice, en el orden en que la persona puede actuar
-// (SCK-H3): sin claves, primero que añadir un juego las necesita y la puerta
-// para ponerlas; nada de «Nothing matches» ni de un «Add game» que no puede
-// añadir nada. Aparte de lib/addGame: solo lo usa la paleta, que se carga sola.
+// (SCK-H3): sin claves, primero que buscar en el catálogo las necesita y la
+// puerta para ponerlas, y luego «Add game», que sin ellas añade a mano
+// (2026-12-02). Aparte de lib/addGame: solo lo usa la paleta, que se carga sola.
 export type PaletteEmptyText = {
   title: string;
   detail: string;
@@ -23,13 +23,14 @@ export const paletteEmptyText = ({
   keysMissing: boolean;
 }): PaletteEmptyText => {
   if (keysMissing) {
+    // Since 2026-12-02 «Add game» works without the keys too, by hand.
     return {
       title: IGDB_KEYS_NEEDED,
       detail: libraryEmpty
-        ? 'Without them the catalog can’t be searched, so no game can be added yet. Screens such as Plan or Settings still open from here.'
-        : `Without them the catalog can’t be searched, and nothing of yours matches “${query}”.`,
+        ? 'Until they are in, Add game takes a game by hand: its title and your details, without a cover. Screens such as Plan or Settings still open from here.'
+        : `Nothing of yours matches “${query}”. Until the keys are in, Add game takes it by hand, without a cover.`,
       keysFirst: true,
-      offerAddGame: false,
+      offerAddGame: true,
     };
   }
   return {

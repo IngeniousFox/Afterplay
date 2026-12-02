@@ -12,10 +12,20 @@ import {
   latestOwnSessionEndForGame,
   pruneSessionBeats,
   readSessionRow,
+  reopenSessionClosedAtQuit,
   startGameSession,
   type OpenSession,
   type WatchTarget,
 } from '../db/v2/queries/sessions';
+import { uptime } from 'node:os';
+import {
+  isSameRun,
+  judgeGap,
+  memoryHandoffStore,
+  type GapVerdict,
+  type HandoffEntry,
+  type HandoffStore,
+} from './sessionHandoff';
 import type { Session } from '../../shared/dto';
 import { getGameById } from '../db/v2/queries/library';
 import { scheduleSaveBackup } from '../saves/sessionHook';
@@ -350,6 +360,23 @@ export class ProcessWatcher {
   private unseenSince = new Map<string, number>();
   // V9-1: lo que el barrido de este ciclo vio irse sin poder leer su ruta.
   private vanishedNow: VanishedSighting[] = [];
+  // EL RELEVO ENTRE EJECUCIONES DE AFTERPLAY (sessionHandoff.ts): qué
+  // ejecución del juego era cada sesión seguida, para saber al volver a abrir
+  // si el proceso que sigue vivo es el mismo. `handoffLoaded` es lo que dejó
+  // la ejecución anterior (se lee en la primera vuelta) y `handoffSaved` lo
+  // último que se escribió, para no reescribir el fichero si no cambia.
+  private readonly handoff: HandoffStore;
+  private readonly uptimeMs: () => number;
+  private handoffLoaded: Map<string, HandoffEntry> | null = null;
+  private handoffSaved = '';
+  // La foto de procesos del último ciclo: el pid y el nacimiento de lo que se
+  // sigue, para apuntarlo al salir (closeAllForQuit no barre).
+  private lastRunning = new Map<string, RunningTarget>();
+  // Desde dónde puede empezar la sesión nueva de un proceso que siguió vivo
+  // con Afterplay cerrada pero cuyo hueco no se cuenta porque el PC durmió por
+  // medio: el despertar (sessionStartFor). Se consume al usarse.
+  private readonly resumeFloor = new Map<string, number>();
+  private resumeTimesOnce: Promise<SystemResumeTimes> | null = null;
 
   constructor(
     onActiveGamesChange?: (titles: string[]) => void,
@@ -358,12 +385,16 @@ export class ProcessWatcher {
       folderIndex?: FolderIndex;
       resumeTimes?: () => Promise<SystemResumeTimes>;
       monotonicNow?: () => number;
+      handoff?: HandoffStore;
+      uptimeMs?: () => number;
     } = {},
   ) {
     this.onActiveGamesChange = onActiveGamesChange;
     this.syncBeforeCreate = deps.syncBeforeCreate;
     this.resumeTimes = deps.resumeTimes ?? readSystemResumeTimes;
     this.monotonicNow = deps.monotonicNow ?? defaultMonotonicNow;
+    this.handoff = deps.handoff ?? memoryHandoffStore();
+    this.uptimeMs = deps.uptimeMs ?? ((): number => uptime() * 1000);
     this.tracker = new ProcessTracker({
       readDetails: readProcessDetails,
       folderIndex: deps.folderIndex ?? new BackgroundFolderIndex(),
@@ -388,12 +419,18 @@ export class ProcessWatcher {
     entry: { pid: number; sessionId: SessionId; title: string; gameId: GameId | null },
     startedAt: Date,
     knownElapsedMs = 0,
+    // Lo que se sabe que llevaba sin preguntar a la pared (el relevo tras un
+    // Quit, que lo midió con el reloj del arranque del PC): manda sobre ella.
+    exactElapsedMs?: number,
   ): void {
     const startedAtMs = startedAt.getTime();
     this.active.set(key, {
       ...entry,
       startedAtMs,
-      elapsedBaseMs: Math.max(0, Date.now() - startedAtMs, knownElapsedMs),
+      elapsedBaseMs:
+        exactElapsedMs !== undefined
+          ? Math.max(0, exactElapsedMs)
+          : Math.max(0, Date.now() - startedAtMs, knownElapsedMs),
       monoAt: this.monotonicNow(),
       clockWarned: false,
     });
@@ -627,15 +664,26 @@ export class ProcessWatcher {
   // el backup de partidas de cada juego cerrado (el paso 2 del cierre lo lanza
   // ya, sin el retardo de 8 s); no notifica a la ventana ni a la bandeja: la
   // app se está yendo.
+  //
+  // Y apunta el relevo (sessionHandoff.ts): de cada sesión seguida cuyo
+  // proceso se conoce, qué ejecución era y a qué hora se cerró, para que la
+  // próxima vez que Afterplay arranque la reabra si ese mismo proceso sigue
+  // vivo. Lo abierto por Play y aún no adoptado no tiene proceso conocido:
+  // se cierra y nada más.
   closeAllForQuit(at: Date): number {
     this.stop();
     let closedCount = 0;
+    const handoff: HandoffEntry[] = [];
     try {
       const ownDeviceId = appCtx().deviceId;
       const gameIds = new Set<GameId>();
+      const keyBySession = new Map(
+        Array.from(this.active, ([key, session]) => [session.sessionId, key]),
+      );
       const tracked = new Map(
         Array.from(this.active.values(), (session) => [session.sessionId, session]),
       );
+      const uptimeAtQuitMs = this.safeUptime();
       for (const session of getOpenSessions(appCtx())) {
         if (session.deviceId !== ownDeviceId || session.startedBy === 'timer') continue;
         // Lo seguido, con su reloj (H-009/H-010). Lo que abrió Play y aún no
@@ -652,14 +700,64 @@ export class ProcessWatcher {
           `[watcher] [quit] sesion ${session.sessionId} cerrada al salir de la app (${closed.durationSec ?? 0}s)`,
         );
         if (session.gameId !== null) gameIds.add(session.gameId);
+        const key = keyBySession.get(session.sessionId);
+        const running = key !== undefined ? this.lastRunning.get(key) : undefined;
+        if (key !== undefined && running?.processCreatedAtMs != null && closed.endedAt) {
+          handoff.push({
+            sessionId: session.sessionId,
+            key,
+            pid: running.pid,
+            processCreatedAtMs: running.processCreatedAtMs,
+            quitAtMs: new Date(closed.endedAt).getTime(),
+            ...(uptimeAtQuitMs !== null ? { uptimeAtQuitMs } : {}),
+          });
+        }
       }
       for (const gameId of gameIds) void scheduleSaveBackup(gameId);
     } catch (error) {
       console.error('[watcher] no se pudieron cerrar las sesiones al salir:', describeError(error));
     }
+    // Sin una primera vuelta todavía, el fichero aún guarda el relevo de la
+    // ejecución anterior y no se ha leído: se deja como está para la próxima.
+    if (this.reconciled) this.saveHandoff(handoff);
     // `active` ya no manda: el sondeo está parado y todo lo suyo está cerrado.
     this.active.clear();
     return closedCount;
+  }
+
+  private safeUptime(): number | null {
+    try {
+      const value = this.uptimeMs();
+      return Number.isFinite(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveHandoff(entries: readonly HandoffEntry[]): void {
+    const serialized = JSON.stringify(entries);
+    if (serialized === this.handoffSaved) return;
+    this.handoffSaved = serialized;
+    this.handoff.save(entries);
+  }
+
+  // La ficha de cada sesión seguida con proceso conocido, sin hora de salida:
+  // si Afterplay muere sin salir, la próxima vez se sabe si el proceso que
+  // sigue vivo es el mismo. Solo escribe si cambió (un arranque, un cierre, el
+  // relevo de un lanzador a su juego).
+  private recordLiveHandoff(running: Map<string, RunningTarget>): void {
+    const entries: HandoffEntry[] = [];
+    for (const [key, session] of this.active) {
+      const info = running.get(key);
+      if (!info || info.processCreatedAtMs == null) continue;
+      entries.push({
+        sessionId: session.sessionId,
+        key,
+        pid: info.pid,
+        processCreatedAtMs: info.processCreatedAtMs,
+      });
+    }
+    this.saveHandoff(entries);
   }
 
   private async closeAllActive(reason: string): Promise<void> {
@@ -730,6 +828,7 @@ export class ProcessWatcher {
       this.vanishedNow = [];
       const running = await this.scan(targets);
       const vanished = this.vanishedNow;
+      this.lastRunning = running;
 
       // scan() puede tardar segundos, y en ese hueco el PC ha podido
       // bloquearse (pause() cerró y vació `active`) o la app apagarse. Sin
@@ -748,7 +847,7 @@ export class ProcessWatcher {
         // ahora sale en cada vuelta porque el barrido la necesita siempre — un
         // SELECT diminuto por índice sobre el SQLite local, del mismo orden que
         // el getWatchTargets que ya se paga cada 5s.
-        const openSessions = getOpenSessions(appCtx());
+        let openSessions = getOpenSessions(appCtx());
 
         // Y otra vez, que este await también es un hueco por el que cabe una
         // pausa: de aquí para abajo todo lo que hace este bloque es ESCRIBIR
@@ -777,7 +876,17 @@ export class ProcessWatcher {
         // de un objetivo QUE SE VIGILA y que lleva un rato sin aparecer.
         if (!this.reconciled) {
           this.reconciled = true;
+          this.handoffLoaded = new Map(
+            this.handoff.load().map((entry) => [entry.sessionId, entry] as const),
+          );
+          // Lo que cerró el último Quit con su proceso todavía vivo sigue
+          // siendo la misma sesión (sessionHandoff.ts).
+          changed = (await this.resumeAfterQuit(openSessions, running, generation)) || changed;
           changed = (await this.reconcileOpenSessions(openSessions, running)) || changed;
+          // La foto de antes ya no vale para los arranques: el relevo ha podido
+          // reabrir una sesión y la reconciliación cerrar la de un proceso que
+          // sigue vivo pero es otra ejecución (que abre la suya más abajo).
+          openSessions = getOpenSessions(appCtx());
           // Los latidos locales de lo que ya no está abierto sobran (§10.3). Va
           // JUSTO después de reconciliar, que es quien los necesita para cerrar
           // en el último instante conocido.
@@ -1026,6 +1135,7 @@ export class ProcessWatcher {
         // inicio ni se lleva el salto. Por sesión, porque cada una tiene su
         // instante; son una o dos.
         if (this.isStale(generation)) return changed;
+        this.recordLiveHandoff(running);
         const wallMs = Date.now();
         for (const activeSession of this.active.values()) {
           const beat = withChangeOrigin('watcher', () =>
@@ -1164,7 +1274,16 @@ export class ProcessWatcher {
 
       const key = openSessionKey(session);
       const runningTarget = key !== null ? running.get(key) : undefined;
-      if (key !== null && runningTarget) {
+      // Tras un cuelgue (o una versión anterior que dejó la sesión abierta al
+      // actualizarse), el proceso que corre puede ser OTRA ejecución del
+      // juego, o el mismo tras un hueco que no se puede contar: en los dos
+      // casos la sesión se cierra en lo último que se sabe de ella, como si no
+      // corriera, y lo que corre abre la suya (sessionStartFor).
+      const split =
+        key !== null && runningTarget
+          ? await this.crashGapSplit(session, key, runningTarget)
+          : null;
+      if (key !== null && runningTarget && split === null) {
         // Lo de antes del reinicio sale de la pared, con el latido de suelo
         // (si el reloj se atrasó con la app cerrada, el latido sabe más).
         this.track(
@@ -1182,7 +1301,7 @@ export class ProcessWatcher {
         const closed = ownerClose(session.sessionId, recoveryEndFor(session), 'if-open');
         if (closed) {
           console.log(
-            `[watcher] [info] sesion ${session.sessionId} (${key ?? 'sin dueno'}) recuperada al arrancar - cerrada en su ultimo latido (${closed.durationSec ?? 0}s)`,
+            `[watcher] [info] sesion ${session.sessionId} (${key ?? 'sin dueno'}) recuperada al arrancar - cerrada en su ultimo latido (${closed.durationSec ?? 0}s)${split ? ` [${split}]` : ''}`,
           );
           changed = true;
         } else {
@@ -1193,6 +1312,130 @@ export class ProcessWatcher {
       }
     }
 
+    return changed;
+  }
+
+  // El hueco entre `fromMs` y ahora (sessionHandoff.ts, judgeGap). Cuándo
+  // despertó o arrancó el PC solo se le pregunta a Windows si el hueco es
+  // mayor que un ciclo, y una sola vez por arranque de Afterplay.
+  private async judgeHandoffGap(
+    fromMs: number,
+    uptimeFromMs: number | null = null,
+  ): Promise<GapVerdict> {
+    const nowMs = Date.now();
+    const base = {
+      fromMs,
+      nowMs,
+      capMs: MAX_BACKDATE_MS,
+      uptimeFromMs,
+      uptimeNowMs: uptimeFromMs === null ? null : this.safeUptime(),
+    };
+    if (nowMs - fromMs <= POLL_INTERVAL_MS && uptimeFromMs === null) {
+      return judgeGap(base);
+    }
+    this.resumeTimesOnce ??= this.resumeTimes().catch((): SystemResumeTimes => ({
+      bootMs: null,
+      wakeMs: null,
+    }));
+    const { bootMs, wakeMs } = await this.resumeTimesOnce;
+    return judgeGap({ ...base, bootMs, wakeMs });
+  }
+
+  // ¿Hay que cerrar la sesión que dejó abierta un cuelgue aunque su objetivo
+  // esté corriendo? Devuelve el motivo, o null para seguirla como siempre.
+  // - Otra ejecución (pid o nacimiento distintos de los apuntados): sí.
+  // - El mismo proceso (o uno sin ficha: una sesión de Play aún sin adoptar,
+  //   una versión anterior) tras un hueco que no se cuenta (judgeGap): sí; si
+  //   el PC durmió, la sesión nueva puede empezar al despertar.
+  private async crashGapSplit(
+    session: OpenSession,
+    key: string,
+    running: RunningTarget,
+  ): Promise<string | null> {
+    const entry = this.handoffLoaded?.get(session.sessionId);
+    if (
+      entry !== undefined &&
+      entry.key === key &&
+      running.processCreatedAtMs != null &&
+      !isSameRun(entry, running)
+    ) {
+      return 'otra ejecucion del juego';
+    }
+    const verdict = await this.judgeHandoffGap(recoveryEndFor(session).getTime());
+    if (verdict.kind === 'bridge') return null;
+    if (verdict.resumeAtMs !== null) this.resumeFloor.set(key, verdict.resumeAtMs);
+    return `hueco sin contar: ${verdict.reason}`;
+  }
+
+  // EL RELEVO TRAS UN QUIT (sessionHandoff.ts). Por cada sesión que el último
+  // Quit cerró con su proceso apuntado: si esa MISMA ejecución sigue viva y el
+  // hueco se puede contar, se reabre la misma fila y se sigue, con lo jugado
+  // antes de salir más el hueco (medido con el reloj del arranque del PC si la
+  // pared se movió). Si no, se queda cerrada a la hora de salir y lo que corra
+  // abre la suya en el bucle de arranques, con las reglas de siempre.
+  private async resumeAfterQuit(
+    openSessions: OpenSession[],
+    running: Map<string, RunningTarget>,
+    generation: number,
+  ): Promise<boolean> {
+    let changed = false;
+    for (const entry of this.handoffLoaded?.values() ?? []) {
+      const quitAtMs = entry.quitAtMs;
+      if (quitAtMs === undefined) continue;
+      if (this.isStale(generation)) break;
+      const info = running.get(entry.key);
+      if (!info || this.active.has(entry.key) || !isSameRun(entry, info)) continue;
+      // Un cronómetro vivo o una sesión ya abierta para el mismo objetivo:
+      // su tiempo ya lo lleva otra cosa.
+      if (openSessions.some((open) => openSessionKey(open) === entry.key)) continue;
+      const verdict = await this.judgeHandoffGap(quitAtMs, entry.uptimeAtQuitMs ?? null);
+      if (this.isStale(generation)) break;
+      if (verdict.kind === 'split') {
+        if (verdict.resumeAtMs !== null) this.resumeFloor.set(entry.key, verdict.resumeAtMs);
+        console.log(
+          `[watcher] [relevo] sesion ${entry.sessionId} sigue cerrada a la hora de salir: ${verdict.reason}`,
+        );
+        continue;
+      }
+      const at = new Date();
+      const result = captureStoreError(() =>
+        withChangeOrigin('watcher', () =>
+          reopenSessionClosedAtQuit(appCtx(), entry.sessionId, {
+            closedAt: new Date(quitAtMs),
+            at,
+          }),
+        ),
+      );
+      const reopened = result.ok ? result.value : null;
+      if (!result.ok) {
+        console.error(
+          `[watcher] la base rechazo reabrir la sesion ${entry.sessionId}:`,
+          describeError(result.error),
+        );
+      }
+      if (!reopened) continue;
+      const startedAt = new Date(reopened.startedAt);
+      const playedBeforeMs = quitAtMs - startedAt.getTime();
+      const open = getOpenSessions(appCtx()).find(
+        (candidate) => candidate.sessionId === entry.sessionId,
+      );
+      this.track(
+        entry.key,
+        {
+          pid: info.pid,
+          sessionId: entry.sessionId,
+          title: info.target.title,
+          gameId: open?.gameId ?? null,
+        },
+        startedAt,
+        0,
+        playedBeforeMs + verdict.gapMs,
+      );
+      console.log(
+        `[watcher] [relevo] "${info.target.title}" (pid ${info.pid}) seguia abierto -> sesion ${entry.sessionId} reabierta (+${Math.round(verdict.gapMs / 1000)}s con Afterplay cerrada)`,
+      );
+      changed = true;
+    }
     return changed;
   }
 
@@ -1495,8 +1738,19 @@ export class ProcessWatcher {
   // Solo para juegos: un emulador empieza cuando se ve, como siempre.
   private async sessionStartFor(key: string, info: RunningTarget): Promise<Date | undefined> {
     const created = info.startedAtMs ?? null;
-    if (info.target.kind !== 'game' || created === null) return undefined;
     const nowMs = Date.now();
+    // El proceso siguió vivo con Afterplay cerrada y el PC durmió por medio
+    // (sessionHandoff.ts): lo jugado desde que despertó sí cuenta, lo de
+    // antes no. Una ejecución nacida después del despertar empieza al nacer.
+    const floor = this.resumeFloor.get(key);
+    if (floor !== undefined) {
+      this.resumeFloor.delete(key);
+      if (info.target.kind === 'game') {
+        const start = Math.max(floor, created ?? floor, nowMs - MAX_BACKDATE_MS);
+        return start < nowMs ? new Date(start) : undefined;
+      }
+    }
+    if (info.target.kind !== 'game' || created === null) return undefined;
     if (created >= nowMs) return undefined;
 
     let lastEnd: number | null;

@@ -1,7 +1,7 @@
 import { ChevronRight, Radio } from 'lucide-react';
 import { useState } from 'react';
 import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEntries';
-import type { JourneyMonth } from '../../../../../shared/memory/journeyMonths';
+import type { JourneyMonth, JourneyYearOnly } from '../../../../../shared/memory/journeyMonths';
 import { isQuietRecap, isRecapV6 } from '../../../../../shared/memory/payload';
 import type { GeneratedMemorySummary } from '../../../../../shared/types';
 import { formatHours } from '../../../lib/format';
@@ -174,6 +174,69 @@ export const QuietMonthRow = ({
         )}
       </div>
     </details>
+  );
+};
+
+// What is dated only by its year (decision of 2026-12-02): shown under the
+// year, never under the month its stored day happens to fall in. The play-
+// throughs (with their hours) and the events, both from the facts.
+export const YearOnlyRow = ({
+  year,
+  facts,
+  entries,
+  onOpenGame,
+  focusGameId,
+}: {
+  year: number;
+  facts: JourneyYearOnly | null;
+  entries: JourneyEntrySummary[];
+  onOpenGame: (gameId: string) => void;
+  focusGameId?: string | null;
+}): React.JSX.Element | null => {
+  if (entries.length === 0 && (facts === null || facts.events.length === 0)) return null;
+  return (
+    <section
+      data-year-only={year}
+      aria-label={`Sometime in ${year}`}
+      className="grid grid-cols-[8.5rem_1fr] gap-x-5 pb-5"
+    >
+      <span className="relative border-r border-dashed border-line-strong pr-5 text-right text-small font-semibold text-dust">
+        Sometime in {year}
+      </span>
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <p className="text-small text-dust">Dated by the year only, so it sits under no month.</p>
+        {entries.length > 0 && (
+          <ul aria-label={`Played sometime in ${year}`} className="flex flex-wrap gap-1.5">
+            {entries.map((entry) => (
+              <li key={entry.key} className="max-w-full">
+                <button
+                  type="button"
+                  onClick={() => onOpenGame(entry.gameId)}
+                  className={cn(
+                    'inline-flex max-w-full items-center gap-1.5 rounded-sm border border-line-strong bg-panel px-2.5 py-1 text-small text-bone transition-colors duration-150 hover:bg-raised',
+                    'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-phosphor',
+                    focusGameId && focusGameId !== entry.gameId && 'opacity-45',
+                  )}
+                >
+                  <span className="min-w-0 font-semibold">{entry.title}</span>
+                  {entry.hours > 0 && (
+                    <span className="text-dust tabular-nums">· {formatHours(entry.hours)}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {facts && (
+          <EventChips
+            month={{ events: facts.events, achievementGroups: [] }}
+            onOpenGame={onOpenGame}
+            focusGameId={focusGameId}
+            label={`What happened sometime in ${year}`}
+          />
+        )}
+      </div>
+    </section>
   );
 };
 

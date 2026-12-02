@@ -22,6 +22,23 @@ export type DatePrecision = 'year' | 'month' | 'day';
 // esas tablas — no es un formato nuevo, es lo mismo con otro envoltorio).
 export type PrecisionDateValue = { precision: DatePrecision; isoDate: string };
 
+/**
+ * The value with another precision, keeping only what that precision says:
+ * Year is stored on 1 January of that year and Month on the 1st of that
+ * month (decision of 2026-12-02). Before, switching Day → Year kept the day
+ * picked earlier, so a «2026» finish was stored on some July day and the
+ * Journey put its hours in July. Day keeps the date as it is.
+ */
+export const withPrecision = (
+  value: PrecisionDateValue,
+  precision: DatePrecision,
+): PrecisionDateValue => {
+  const [year, month] = value.isoDate.split('-');
+  if (precision === 'year') return { precision, isoDate: `${year}-01-01` };
+  if (precision === 'month') return { precision, isoDate: `${year}-${month}-01` };
+  return { precision, isoDate: value.isoDate };
+};
+
 export const toIsoDate = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
@@ -60,8 +77,9 @@ export const todayValue = (): PrecisionDateValue => ({
 // como texto YYYY-MM-DD (se comparan como texto: mismo orden que las fechas).
 // "2023" va del 1 de enero al 31 de diciembre; "marzo de 2023", del 1 al 31
 // (un 31 que no exista da igual: solo sirve de tope para comparar). La parte
-// que la precisión no pinta se ignora, aunque el isoDate la lleve (cambiar de
-// Day a Year en el picker conserva el día de antes).
+// que la precisión no pinta se ignora, aunque el isoDate la lleve (filas
+// guardadas antes del 2026-12-02, cuando cambiar de Day a Year conservaba el
+// día de antes; ver withPrecision).
 const earliestDay = (value: PrecisionDateValue): string => {
   const [year, month] = value.isoDate.split('-');
   if (value.precision === 'year') return `${year}-01-01`;

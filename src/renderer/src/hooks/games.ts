@@ -17,6 +17,7 @@ import type {
 } from '../../../shared/types';
 import { queryKeys } from './queryKeys';
 import type { GameId } from '../../../shared/entityIds';
+import { useHeldPlanRemovals } from '../lib/heldPlanRemovals';
 
 // Infinity y no un número arbitrario: la regla de la casa es que NADIE
 // invalida a mano. Todo lo que cambia la tabla `games` (y las que cuelgan de
@@ -79,8 +80,15 @@ export const plannedGamesQueryOptions = {
   staleTime: Infinity,
 };
 
-export const usePlannedGames = (): UseQueryResult<PlannedGameListItem[], Error> =>
-  useQuery(plannedGamesQueryOptions);
+// V16-4: a game whose «Remove from Plan» is held for its Undo is already off
+// every list of the Plan (planRemovalHold); Undo brings it back as it was.
+export const usePlannedGames = (): UseQueryResult<PlannedGameListItem[], Error> => {
+  const held = useHeldPlanRemovals();
+  return useQuery({
+    ...plannedGamesQueryOptions,
+    select: held.size === 0 ? undefined : (games) => games.filter((game) => !held.has(game.id)),
+  });
+};
 
 export type PlannedGamesWithExtras = {
   data: PlannedGameItem[] | undefined;

@@ -135,7 +135,21 @@ export type UpdateSpendEventPatch = {
 
 // De dónde se da de alta un juego. La segunda forma es para los que existen
 // en Steam y que IGDB todavía no tiene (ver steam/store.ts).
-export type GameSource = { igdbId: number } | { steamAppId: number };
+// `byHand` (decision of 2026-12-02): a game added by hand, with no catalogue
+// at all — the string is its title. It is born with no cover and no catalogue
+// data (igdbId and steamAppId null, like an emulated or imported game), and
+// can be linked to IGDB later from its page («Find it in the catalogue»).
+export type GameSource = { igdbId: number } | { steamAppId: number } | { byHand: string };
+
+/** What «Find it in the catalogue» did (games:linkToCatalog). */
+export type CatalogLinkResult =
+  | { status: 'linked' }
+  /** Another game of yours already is that catalogue entry. */
+  | { status: 'taken'; title: string }
+  /** The catalogue no longer has that entry. */
+  | { status: 'not-found' }
+  /** The game is gone or was linked meanwhile. */
+  | { status: 'skipped' };
 
 // El juego ELEGIDO en el buscador del alta, venga de donde venga. Unifica los
 // dos catálogos que hoy alimentan ese buscador —IGDB y, cuando IGDB no lo

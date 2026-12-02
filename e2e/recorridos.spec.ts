@@ -15,6 +15,7 @@ const STILL = 'Lantern Ridge Untouched';
 const ENDS = 'Quiet Harbor Ending';
 const BY_HAND = 'Inkwell Hours By Hand';
 const MISTAKE = 'Plan Mistake Echoes';
+const UNDONE = 'Plan Undo Lanterns';
 
 const library = (): SeedGame[] => [
   { title: STILL, steamAppId: null, addedAt: PAST },
@@ -26,6 +27,14 @@ const library = (): SeedGame[] => [
     playthroughs: [{ manualHours: 2 }],
   },
   { title: MISTAKE, planned: true, steamAppId: null, addedAt: PAST },
+  {
+    title: UNDONE,
+    planned: true,
+    steamAppId: null,
+    addedAt: PAST,
+    pinnedAt: PAST,
+    playthroughs: [{ events: [{ type: 'plan_to_play', at: PAST, precision: 'datetime' }] }],
+  },
 ];
 
 const hashTo = async (window: Page, hash: string): Promise<void> => {
@@ -139,6 +148,37 @@ test.describe('con biblioteca', () => {
     ).toBeVisible();
     await goTo(window, '/plan');
     await expect(window.locator('main').getByText(MISTAKE, { exact: true })).toHaveCount(0);
+  });
+
+  test('V16-4: «Remove from Plan» offers Undo, and Undo brings the entry back exactly', async () => {
+    const { window } = launched;
+    const entryOf = (): Promise<unknown> =>
+      window.evaluate(
+        (title) =>
+          globalThis.api.games
+            .getPlanned()
+            .then((games) => games.find((game) => game.title === title) ?? null),
+        UNDONE,
+      );
+    const before = await entryOf();
+    expect(before).not.toBeNull();
+    await goTo(window, `/plan/${idOf(UNDONE)}`);
+    await window.getByRole('button', { name: 'Remove from Plan' }).click();
+    const dialog = window.getByRole('alertdialog');
+    await expect(dialog.locator('[data-remove-from-plan-text]')).toContainText(
+      'You can undo it for 10 seconds.',
+    );
+    await dialog.getByRole('button', { name: 'Remove from Plan' }).click();
+    await goTo(window, '/plan');
+    await expect(window.locator('main').getByText(UNDONE, { exact: true })).toHaveCount(0);
+    const toast = window
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: `${UNDONE} is off your Plan.` });
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(window.getByText(`${UNDONE} is back on your Plan.`)).toBeVisible();
+    await expect(window.locator('main').getByText(UNDONE, { exact: true }).first()).toBeVisible();
+    // Nothing was written: the entry (its pin, its date on the Plan) is the same.
+    expect(await entryOf()).toEqual(before);
   });
 });
 

@@ -162,6 +162,13 @@ export class ProcessTracker {
 
   constructor(private readonly deps: TrackerDeps) {}
 
+  // Cuándo nació ESE pid (null = no se sabe). Con el pid, es lo que dice que
+  // un proceso que sigue vivo al volver a abrir Afterplay es la misma partida
+  // (sessionHandoff.ts): Windows reutiliza los pids, no la pareja.
+  private createdAtOf(pid: number): number | null {
+    return this.known.get(pid)?.details.createdAtMs ?? null;
+  }
+
   /**
    * ¿Pide el último barrido repetirse con una lista nueva? Un .exe vinculado ya
    * visto desapareció entre la lista y la consulta y su objetivo se quedó sin
@@ -306,7 +313,11 @@ export class ProcessTracker {
     // La hora de nacimiento del .exe vinculado (H-008): el más antiguo vivo.
     const withStart = new Map<string, RunningTarget>();
     for (const [key, info] of running) {
-      withStart.set(key, { ...info, startedAtMs: earliest(linkedNow.get(key), this.known) });
+      withStart.set(key, {
+        ...info,
+        startedAtMs: earliest(linkedNow.get(key), this.known),
+        processCreatedAtMs: this.createdAtOf(info.pid),
+      });
     }
 
     // El .exe vinculado acaba de aparecer: es justo cuando un lanzador va a
@@ -326,10 +337,12 @@ export class ProcessTracker {
       if (accepted.length === 0) continue;
       const current = withStart.get(scope.target.key);
       const startedAtMs = minDefined(current?.startedAtMs ?? null, earliest(accepted, this.known));
+      const pid = current?.pid ?? accepted[0];
       withStart.set(scope.target.key, {
-        pid: current?.pid ?? accepted[0],
+        pid,
         target: scope.target,
         startedAtMs,
+        processCreatedAtMs: this.createdAtOf(pid),
       });
     }
 

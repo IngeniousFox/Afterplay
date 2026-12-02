@@ -3,11 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import type { JourneyEntrySummary } from '../../../../shared/domain/journeyEntries';
-import { groupEntriesByYearMonth } from '../../../../shared/domain/journeyEntries';
+import { groupEntriesByYearMonth, YEAR_ONLY_MONTH } from '../../../../shared/domain/journeyEntries';
 import { playDayOf } from '../../../../shared/playDay';
 import { EMPTY_SESSION_STATS } from '../../../../shared/domain/sessionStats';
 import type { StatsYear } from '../../../../shared/domain/statsTotals';
-import type { JourneyMonth, JourneyTimeline } from '../../../../shared/memory/journeyMonths';
+import type {
+  JourneyMonth,
+  JourneyTimeline,
+  JourneyYearOnly,
+} from '../../../../shared/memory/journeyMonths';
 import { isRecapV6 } from '../../../../shared/memory/payload';
 import type { GeneratedMemorySummary } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
@@ -25,7 +29,7 @@ import { chartGroup, growX, useInView } from '../fx/chart';
 import { formatMoney, monthLong, monthNodeKey, plural, scopeKeyFor } from './journey/format';
 import { GameFilterChip } from './journey/GameFollow';
 import { JourneyIndex, type IndexYear } from './journey/JourneyIndex';
-import { LiveMonth, MonthPage, QuietMonthRow } from './journey/MonthPages';
+import { LiveMonth, MonthPage, QuietMonthRow, YearOnlyRow } from './journey/MonthPages';
 import { useGameArt } from './journey/useGameArt';
 import { YearCover } from './journey/RecapBlocks';
 import { ShareButton } from './journey/ShareCard';
@@ -110,7 +114,10 @@ type MonthBlock = {
   facts: JourneyMonth | null;
 };
 
-type YearBlock = { year: number; months: MonthBlock[] };
+// What the year holds that is dated by the year alone (2026-12-02).
+type YearOnly = { facts: JourneyYearOnly | null; entries: JourneyEntrySummary[] };
+
+type YearBlock = { year: number; months: MonthBlock[]; yearOnly: YearOnly | null };
 
 // Alto aproximado de una página de mes para el hueco de content-visibility.
 // No tiene que acertar: en cuanto un mes se pinta una vez, `auto` recuerda su
@@ -202,8 +209,14 @@ const JourneyLoaded = ({
       timeline.months.map((month) => [monthNodeKey(month.year, month.month), month]),
     );
     const blocks = new Map<string, MonthBlock>();
+    // Dated by the year only (2026-12-02): under the year, in no month.
+    const yearOnlyEntries = new Map<number, JourneyEntrySummary[]>();
     for (const [year, months] of groupEntriesByYearMonth(entries, now)) {
       for (const [month, monthEntries] of months) {
+        if (month === YEAR_ONLY_MONTH) {
+          yearOnlyEntries.set(year, monthEntries);
+          continue;
+        }
         const nodeKey = monthNodeKey(year, month);
         blocks.set(nodeKey, {
           kind: 'page',
@@ -243,9 +256,29 @@ const JourneyLoaded = ({
       list.push(block);
       byYear.set(block.year, list);
     }
+    const yearOnlyFacts = new Map(timeline.yearOnly.map((facts) => [facts.year, facts]));
+    const yearOnlyOf = (year: number): YearOnly | null => {
+      const facts = yearOnlyFacts.get(year) ?? null;
+      const list = (yearOnlyEntries.get(year) ?? []).filter(
+        (entry) => !focusGameId || entry.gameId === focusGameId,
+      );
+      const followed =
+        !focusGameId ||
+        list.length > 0 ||
+        Boolean(facts?.events.some((event) => event.gameId === focusGameId));
+      if (!followed || (list.length === 0 && (facts?.events.length ?? 0) === 0)) return null;
+      return { facts, entries: list };
+    };
+    for (const year of new Set([...yearOnlyEntries.keys(), ...yearOnlyFacts.keys()])) {
+      if (!byYear.has(year) && yearOnlyOf(year)) byYear.set(year, []);
+    }
     const yearBlocks: YearBlock[] = [...byYear.entries()]
       .sort(([a], [b]) => b - a)
-      .map(([year, months]) => ({ year, months: months.sort((a, b) => b.month - a.month) }));
+      .map(([year, months]) => ({
+        year,
+        months: months.sort((a, b) => b.month - a.month),
+        yearOnly: yearOnlyOf(year),
+      }));
     return { years: yearBlocks, live: liveBlock && follows(liveBlock) ? liveBlock : null };
   }, [entries, timeline, currentKey, focusGameId, now]);
 
@@ -517,7 +550,7 @@ const JourneyLoaded = ({
               />
             </div>
           )}
-          {years.map(({ year, months }, yearIndex) => {
+          {years.map(({ year, months, yearOnly }, yearIndex) => {
             // STA-H3: el año cuenta también su mes en curso (la página viva de
             // arriba), así sus cifras son las de Overview para ese año.
             const yearMonths = live && live.year === year ? [live, ...months] : months;
@@ -525,18 +558,25 @@ const JourneyLoaded = ({
               .map((block) => block.facts)
               .filter((facts): facts is JourneyMonth => facts !== null);
             // Mes a mes: los hechos del mes si los hay; si no, sus carátulas.
-            const yearHours = yearMonths.reduce(
-              (sum, block) =>
-                sum +
-                (block.facts?.hours ??
-                  block.entries.reduce((total, entry) => total + entry.hours, 0)),
-              0,
-            );
+            const yearHours =
+              yearMonths.reduce(
+                (sum, block) =>
+                  sum +
+                  (block.facts?.hours ??
+                    block.entries.reduce((total, entry) => total + entry.hours, 0)),
+                0,
+              ) +
+              // What is dated by the year alone still counts in the year.
+              (yearOnly?.facts?.hours ??
+                yearOnly?.entries.reduce((total, entry) => total + entry.hours, 0) ??
+                0);
             // V13-6: la regla de Overview (gamesPlayedIn), no las carátulas: una
             // carátula nace también de un cambio de estado sin jugar.
             const yearGames = playedCount(year);
             const yearRecap = recapByScope.get(`year:${year}`);
-            const finishes = yearFacts.reduce((sum, facts) => sum + facts.finishes, 0);
+            const finishes =
+              yearFacts.reduce((sum, facts) => sum + facts.finishes, 0) +
+              (yearOnly?.facts?.events.filter((event) => event.kind === 'finished').length ?? 0);
             const achievements = yearFacts.reduce((sum, facts) => sum + facts.achievements, 0);
             const spent = yearFacts.reduce((sum, facts) => sum + facts.spent, 0);
             const currency = yearFacts.find((facts) => facts.currency)?.currency ?? null;
@@ -607,6 +647,15 @@ const JourneyLoaded = ({
                         })}
                       />
                     }
+                  />
+                )}
+                {yearOnly && (
+                  <YearOnlyRow
+                    year={year}
+                    facts={yearOnly.facts}
+                    entries={yearOnly.entries}
+                    onOpenGame={onOpenGame}
+                    focusGameId={focusGameId}
                   />
                 )}
                 {months.map((block, monthIndex) => {

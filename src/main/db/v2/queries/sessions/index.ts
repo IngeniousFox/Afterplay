@@ -22,6 +22,7 @@ export {
   getSessionDurationSummary,
   type GetAllSessionsOptions,
 } from './read';
+export { reopenSessionClosedAtQuit, type ReopenAfterQuitInput } from './reopen';
 export { resolvePlaythroughForSession, type ResolvedPlaythrough } from './resolvePlaythrough';
 export { TIMER_CLOSE_COLUMNS, timerForeignWriteRule } from './timerRule';
 export {

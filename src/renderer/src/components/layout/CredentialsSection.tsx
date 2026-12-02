@@ -110,7 +110,7 @@ const SERVICES: Service[] = [
   {
     id: 'igdb',
     label: 'IGDB',
-    detail: 'Needed to add games · search & metadata',
+    detail: 'Game search, covers & metadata',
     where: 'dev.twitch.tv',
     fields: [
       { key: 'twitchClientId', label: 'Twitch client ID' },
@@ -229,7 +229,7 @@ const transferButtonClass = cn(secondaryButtonClass, buttonSize.md);
 // Lo que desbloquea cada servicio, para el panel lateral (estados-ajustes-
 // integrations.png): la respuesta a "¿necesito esta clave?" sin abrir nada.
 const UNLOCKS: Record<ServiceId, string> = {
-  igdb: 'Adding games at all, plus summaries, ratings and release dates',
+  igdb: 'Searching the catalog to add games, with their covers, summaries, ratings and release dates. Without it games are added by hand, with their title only',
   sgdb: 'Covers and heroes',
   storage: 'Save backups in your own bucket',
   anthropic:
@@ -368,7 +368,7 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <SettingsCard
         title="API keys"
-        description="Each service unlocks one feature. IGDB is the one you need to add games; every other key is optional. Open a service to add its keys: they save encrypted on this PC and apply right away."
+        description="Each service unlocks one feature. IGDB is the one that searches the catalog when you add a game (without it, games are added by hand, without covers); every other key is optional. Open a service to add its keys: they save encrypted on this PC and apply right away."
         action={
           <Tip label={showValues ? 'Hide values' : 'Show values'}>
             <button

@@ -48,6 +48,7 @@ import type {
   AchievementActivityEvent,
   AchievementsOverview,
   AchievementsStatus,
+  CatalogLinkResult,
   CollectionGame,
   CredentialsImportResult,
   CredentialsValues,
@@ -244,6 +245,11 @@ export const contract = {
   'games:createWithDetails': invoke(z.tuple([createGameWithDetailsInput]), type<GameRow>()),
   'games:update': invoke(z.tuple([id, updateGamePatch]), type<GameRow | null>()),
   'games:setSteamAppId': invoke(z.tuple([id, z.number().nullable()]), type<GameRow | null>()),
+  // «Find it in the catalogue»: a game with no IGDB link becomes that entry.
+  'games:linkToCatalog': invoke(
+    z.tuple([id, z.number().int().positive()]),
+    type<CatalogLinkResult>(),
+  ),
   'games:delete': invoke(z.tuple([id]), type<boolean>()),
   'games:resetEndlessState': invoke(z.tuple([id]), type<boolean>()),
   'games:launchExecutable': invoke(z.tuple([id]), type<LaunchExecutableResult>()),

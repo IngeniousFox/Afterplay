@@ -64,8 +64,28 @@ test.describe("Stats — What's next y Compare", () => {
     }
   });
 
-  test('sin datos: una línea por tarjeta', async () => {
+  // Since VAC-H5 (78bf2397) an EMPTY library shows the «Nothing to count yet»
+  // state instead of the cards; the cards' own one-line text needs a library
+  // with something in it but nothing to count: one untouched game.
+  test('biblioteca vacía: el vacío de Stats, sin tarjetas', async () => {
     const launched = await launchAfterplay({ games: [] });
+    try {
+      const { window } = launched;
+      for (const tab of ['you', 'compare'] as const) {
+        await goTo(window, `/stats?tab=${tab}`);
+        const empty = window.locator(`[data-stats-empty="${tab}"]`);
+        await expect(empty).toContainText('Nothing to count yet');
+        await expect(empty.getByRole('button', { name: 'Add game' })).toBeVisible();
+        await expect(window.locator('[data-insight]')).toHaveCount(0);
+      }
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
+  });
+
+  test('sin datos: una línea por tarjeta', async () => {
+    const launched = await launchAfterplay({ games: [{ title: 'Lantern Road' }] });
     try {
       const { window } = launched;
       await goTo(window, '/stats?tab=you');

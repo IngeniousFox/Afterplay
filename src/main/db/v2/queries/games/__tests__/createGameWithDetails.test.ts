@@ -15,7 +15,7 @@ import {
 import { createGameWithDetails } from '../createGameWithDetails';
 import { deleteGame } from '../deleteGame';
 import { isGameWriteError } from '../errors';
-import { findLiveGameIdForIgdb, planEnrichmentRequest } from '../newGame';
+import { byHandEnrichment, findLiveGameIdForIgdb, planEnrichmentRequest } from '../newGame';
 import { EUR, createInput, enrichment, steamEnrichment } from './helpers';
 
 // games:createWithDetails en 2.0 (CONSULTAS.md §1.4). Referencias 1.x:
@@ -88,6 +88,31 @@ describe('createGameWithDetails: el reparto entre games, game_metadata y externa
     // Una sola escritura del juego: nada de crear y luego parchear el saveKey.
     const game = rawRow(fx.local, 'games', row.id);
     assert.equal(game?.syncUpdated, game?.syncCreated);
+  });
+
+  // Decision of 2026-12-02: added by hand, with no catalog at all.
+  it('added by hand: its title, no catalog id, no cover, and the playthrough as usual', () => {
+    const row = createGameWithDetails(
+      fx.ctx,
+      createInput({
+        source: { byHand: '  Lantern Of Hands  ' },
+        hoursPlayed: 3,
+        initialStatus: 'completed',
+        executablePath: 'C:\\Games\\Lantern\\lantern.exe',
+      }),
+      byHandEnrichment('  Lantern Of Hands  '),
+      EUR,
+    );
+    assert.equal(row.title, 'Lantern Of Hands');
+    assert.equal(row.igdbId, null);
+    assert.equal(row.steamAppId, null);
+    assert.equal(row.coverUrl, null);
+    assert.equal(row.executablePath, 'C:\\Games\\Lantern\\lantern.exe');
+    assert.equal(playthroughsOf(row.id).length, 1);
+    assert.deepEqual(
+      eventsOf(row.id).map((event) => event.type),
+      ['completed'],
+    );
   });
 
   it('la carátula elegida va a override y la automática a la caché [S]', () => {

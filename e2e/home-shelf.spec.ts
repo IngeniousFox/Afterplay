@@ -751,10 +751,14 @@ test.describe('Home › the shelf', () => {
           .filter((value, index, all) => value !== all[index - 1]);
 
       // Con la ciudad guardada: sale a oscuras y se enciende con la ola, una vez.
+      // The record samples once per frame: the attribute can read 'done' a
+      // frame before the sampler writes it down. Under the load of the whole
+      // suite that frame was lost (the test failed only then), so the record
+      // is polled instead of read once.
       await recordCityFromLoad(window);
       await window.reload();
       await expect(city(window)).toHaveAttribute('data-city-arrival', 'done');
-      expect(await arrivals()).toEqual(['light+veil', 'done']);
+      await expect.poll(arrivals).toEqual(['light+veil', 'done']);
 
       // Al volver a Home en la misma sesión, ya está encendida.
       await goTo(window, '/games');
@@ -769,7 +773,7 @@ test.describe('Home › the shelf', () => {
       await window.evaluate(() => localStorage.removeItem('afterplay-city-model'));
       await window.reload();
       await expect(city(window)).toHaveAttribute('data-city-arrival', 'done', { timeout: 20_000 });
-      expect(await arrivals()).toEqual(['rise', 'light+veil', 'done']);
+      await expect.poll(arrivals).toEqual(['rise', 'light+veil', 'done']);
 
       // Con movimiento reducido, la ciudad simplemente está.
       await window.emulateMedia({ reducedMotion: 'reduce' });
@@ -2068,5 +2072,49 @@ test.describe('Home › the road home', () => {
           .evaluate((el) => getComputedStyle(el).transitionProperty),
       ).toBe('none');
     });
+  });
+});
+
+test.describe('Home › the pile ruler', () => {
+  // V16-3: with four games pinned the lowest week of the ruler («4 wk») sat
+  // half under the floor. Every label of the ruler is whole above the floor.
+  test('no ruler label sinks under the floor, at the normal size and at 1000×700', async () => {
+    await withApp(
+      async (launched) => {
+        const { window } = launched;
+        for (const [width, height] of [
+          [1600, 1000],
+          [1000, 700],
+        ] as const) {
+          await setSize(launched, width, height);
+          await expect(window.locator('[data-pile] [data-slab]')).toHaveCount(4);
+          await expect(window.locator('[data-ruler-tick]').first()).toBeVisible();
+          const floorTop = await window
+            .locator('[data-pile-foot]')
+            .evaluate((el) => el.getBoundingClientRect().top);
+          const sunk = await window
+            .locator('[data-ruler-tick]')
+            .evaluateAll(
+              (ticks, floor) =>
+                ticks
+                  .filter((tick) => tick.getBoundingClientRect().bottom > floor + 0.5)
+                  .map((tick) => tick.textContent),
+              floorTop,
+            );
+          expect(sunk, `${width}×${height}`).toEqual([]);
+        }
+      },
+      [
+        {
+          title: 'Delta Pinned',
+          planned: true,
+          pinnedAt: daysAgo(5),
+          hltb: { main: 9 },
+          playthroughs: [
+            { events: [{ type: 'plan_to_play', at: daysAgo(90), precision: 'datetime' }] },
+          ],
+        },
+      ],
+    );
   });
 });

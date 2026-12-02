@@ -5,6 +5,25 @@ import { hasMeasuredDuration } from '../sessionMeasure';
 import { baseSession } from './journeyFixtures';
 
 describe('sessionActivity', () => {
+  // Decision of 2026-12-02: a month-dated session is on no day, a year-dated
+  // one in no month.
+  it('does not put a month-dated session on a day nor a year-dated one in a month', () => {
+    const at = new Date(2024, 6, 14, 12);
+    const result = sessionActivity([
+      baseSession({
+        id: 'm',
+        startedAt: at,
+        endedAt: at,
+        durationSec: 100,
+        datePrecision: 'month',
+      }),
+      baseSession({ id: 'y', startedAt: at, endedAt: at, durationSec: 500, datePrecision: 'year' }),
+    ]);
+    assert.equal(result.biggestDay, null);
+    assert.equal(result.daysPlayed, 0);
+    assert.deepEqual(result.busiestMonth, { monthKey: 2024 * 12 + 6, seconds: 100 });
+  });
+
   it('sin sesiones cerradas no inventa récords', () => {
     assert.deepEqual(sessionActivity([baseSession({ durationSec: 999999 })]), {
       longest: null,

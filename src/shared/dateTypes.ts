@@ -10,6 +10,17 @@ export type EventDatePrecision = DatePrecision | 'datetime';
 export type StateEventDatePrecision = EventDatePrecision | 'unknown';
 export type TimeFormat = '12h' | '24h';
 
+// Can this date be placed in a particular MONTH / on a particular DAY?
+// (decision of 2026-12-02). A «year» date says only its year, a «month» date
+// only its month: rows saved before that day keep whatever day the picker
+// had (a «2026» finish stored on 14 July), so readers that bucket by month or
+// day ask these instead of trusting the stored day. Missing precision (old
+// callers, measured sessions) counts as day-precise, as before.
+export const placesInMonth = (precision: StateEventDatePrecision | null | undefined): boolean =>
+  precision !== 'year' && precision !== 'unknown';
+export const placesOnDay = (precision: StateEventDatePrecision | null | undefined): boolean =>
+  precision !== 'year' && precision !== 'month' && precision !== 'unknown';
+
 // Electron sends Dates over IPC; JSON APIs send the same instants as millis.
 export type DateValue = Date | number;
 

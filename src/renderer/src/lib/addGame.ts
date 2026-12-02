@@ -69,7 +69,12 @@ export const selectedFromIgdb = (result: IgdbSearchResult): SelectedGame => ({
 });
 
 /**
- * Sin las claves de IGDB no hay catálogo, y sin catálogo no se puede dar de
- * alta ningún juego (SCK-H1): lo dicen igual el alta, Ctrl K y Home.
+ * Sin las claves de IGDB no hay catálogo (SCK-H1). Desde el 2026-12-02 un
+ * juego se puede dar de alta A MANO igualmente (título y lo demás del
+ * formulario, sin carátula ni datos del catálogo): lo que piden las claves es
+ * buscar, las carátulas y los datos del catálogo. Lo dicen igual el alta,
+ * Ctrl K y Home.
  */
-export const IGDB_KEYS_NEEDED = 'Adding a game needs your IGDB keys.';
+export const IGDB_KEYS_NEEDED = 'Searching the catalog needs your IGDB keys.';
+// The words of adding by hand live in lib/addByHand.ts: only the dialogs that
+// load on demand use them, and this module is part of the start-up bundle.

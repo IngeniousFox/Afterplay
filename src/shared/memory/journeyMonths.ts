@@ -7,7 +7,12 @@
 // índice y las «eras» (partidas largas con inicio y fin). Todo derivado aquí,
 // sin IA y sin DB: el main lo alimenta con los mismos hechos que los recaps.
 
-import type { DatePrecision, EventDatePrecision, StateEventDatePrecision } from '../dateTypes';
+import {
+  placesInMonth,
+  type DatePrecision,
+  type EventDatePrecision,
+  type StateEventDatePrecision,
+} from '../dateTypes';
 import { isMeaningfulStateEvent, listClosedPeriodsWithActivity } from './chapters';
 import { computeMonthMetrics, groupAchievements, monthIndex, type RecapWorld } from './recapFacts';
 import { playDayOf, playMonthKeyOf } from '../playDay';
@@ -78,7 +83,24 @@ export type JourneyEra = {
   outcome: 'finished' | 'dropped';
 };
 
-export type JourneyTimeline = { months: JourneyMonth[]; eras: JourneyEra[] };
+/**
+ * What is dated only by its YEAR (decision of 2026-12-02): a «Beaten · 2026»
+ * saved before that day sits on whatever day the picker had, so it is shown
+ * at year level instead of under that month. Same shapes as a month.
+ */
+export type JourneyYearOnly = {
+  year: number;
+  hours: number;
+  events: JourneyMonthEvent[];
+  games: JourneyMonthGame[];
+};
+
+export type JourneyTimeline = {
+  months: JourneyMonth[];
+  eras: JourneyEra[];
+  /** Newest year first; only years with something dated by year alone. */
+  yearOnly: JourneyYearOnly[];
+};
 
 const KIND_BY_TYPE: Record<string, JourneyEventKind> = {
   started: 'started',
@@ -126,6 +148,15 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     list.push(event);
     eventsByMonth.set(index, list);
   };
+  // Dated by year alone: kept apart, shown at year level (JourneyYearOnly).
+  const yearOnlyEvents = new Map<number, JourneyMonthEvent[]>();
+  const yearOnlyHours = new Map<number, Map<string, number>>();
+  const pushYearOnly = (event: JourneyMonthEvent): void => {
+    const year = event.at.getFullYear();
+    const list = yearOnlyEvents.get(year) ?? [];
+    list.push(event);
+    yearOnlyEvents.set(year, list);
+  };
   // Un `started` con hora que cae en el arranque de una sesión del mismo juego
   // lo escribió esa sesión (`resolvePlaythrough`): no es una fecha tecleada,
   // es cuándo se jugó, y va por su día de juego. «Started Tetris Effect» de una
@@ -147,7 +178,7 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     const starts = startsByGame.get(event.gameId) ?? [];
     const day = stateEventDayOf(event, starts);
     const at = event.occurredAt;
-    push(writtenBySession(event, starts) ? playMonthKeyOf(at) : monthIndex(at), {
+    const entry: JourneyMonthEvent = {
       kind,
       gameId: event.gameId,
       title: titleOf(event.gameId),
@@ -156,10 +187,16 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
       precision: toPrecision(event.datePrecision),
       amount: null,
       currency: null,
-    });
+    };
+    if (!placesInMonth(event.datePrecision)) {
+      pushYearOnly(entry);
+      continue;
+    }
+    push(writtenBySession(event, starts) ? playMonthKeyOf(at) : monthIndex(at), entry);
   }
   for (const purchase of world.purchases) {
-    push(monthIndex(purchase.occurredAt), {
+    const precision: EventDatePrecision = purchase.datePrecision ?? ('day' satisfies DatePrecision);
+    const entry: JourneyMonthEvent = {
       kind: 'bought',
       gameId: purchase.gameId,
       title: titleOf(purchase.gameId),
@@ -169,10 +206,15 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
         purchase.occurredAt.getMonth(),
         purchase.occurredAt.getDate(),
       ),
-      precision: 'day' satisfies DatePrecision,
+      precision,
       amount: purchase.amount,
       currency: purchase.currency,
-    });
+    };
+    if (!placesInMonth(precision)) {
+      pushYearOnly(entry);
+      continue;
+    }
+    push(monthIndex(purchase.occurredAt), entry);
   }
 
   const hoursByMonthGame = new Map<number, Map<string, number>>();
@@ -187,6 +229,13 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
   }
   for (const block of world.manualBlocks) {
     if (block.anchor === null || block.hours <= 0) continue;
+    if (!placesInMonth(block.anchorPrecision)) {
+      const year = block.anchor.getFullYear();
+      const perGame = yearOnlyHours.get(year) ?? new Map<string, number>();
+      perGame.set(block.gameId, (perGame.get(block.gameId) ?? 0) + block.hours);
+      yearOnlyHours.set(year, perGame);
+      continue;
+    }
     addHours(monthIndex(block.anchor), block.gameId, block.hours);
   }
 
@@ -287,7 +336,39 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
     month.heat = value <= 0 ? 0 : value <= q1 ? 1 : value <= q2 ? 2 : value <= q3 ? 3 : 4;
   }
 
-  return { months, eras: buildEras(world, titleOf) };
+  const yearOnly: JourneyYearOnly[] = [];
+  const years = new Set([...yearOnlyEvents.keys(), ...yearOnlyHours.keys()]);
+  for (const year of [...years].sort((a, b) => b - a)) {
+    if (year > today.getFullYear()) continue;
+    const events = (yearOnlyEvents.get(year) ?? []).sort(
+      (a, b) => a.at.getTime() - b.at.getTime() || (a.title < b.title ? -1 : 1),
+    );
+    const perGame = new Map<string, JourneyMonthGame>();
+    const touch = (gameId: string, hours: number, weight: number): void => {
+      const existing = perGame.get(gameId) ?? {
+        gameId,
+        title: titleOf(gameId),
+        hours: 0,
+        weight: 0,
+      };
+      existing.hours += hours;
+      existing.weight += weight;
+      perGame.set(gameId, existing);
+    };
+    for (const [gameId, hours] of yearOnlyHours.get(year) ?? []) touch(gameId, hours, hours);
+    for (const event of events) touch(event.gameId, 0, event.kind === 'finished' ? 3 : 1);
+    const games = [...perGame.values()].sort(
+      (a, b) => b.hours - a.hours || b.weight - a.weight || (a.gameId < b.gameId ? -1 : 1),
+    );
+    yearOnly.push({
+      year,
+      hours: games.reduce((sum, game) => sum + game.hours, 0),
+      events,
+      games,
+    });
+  }
+
+  return { months, eras: buildEras(world, titleOf), yearOnly };
 };
 
 // Las eras: partidas largas (empezadas y terminadas o soltadas, las dos con

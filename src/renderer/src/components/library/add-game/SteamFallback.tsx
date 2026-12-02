@@ -4,6 +4,7 @@ import { useSteamSearch } from '../../../hooks/igdb';
 import { useImageSrc } from '../../../hooks/useImageSrc';
 import { BLUE } from '../../../lib/colors';
 import type { OwnedGameMatch } from './SearchStep';
+import { AddByHandOffer } from './ByHandStep';
 
 type SteamFallbackProps = {
   query: string;
@@ -12,6 +13,8 @@ type SteamFallbackProps = {
   // se seguía ofreciendo como nuevo para siempre: el cruce de arriba va por
   // igdbId, y estos juegos son precisamente los que NO lo tienen.
   ownedBySteamAppId: Map<number, OwnedGameMatch>;
+  // By hand (2026-12-02): the way out when neither catalog has it.
+  onAddByHand?: (title: string) => void;
 };
 
 // Una fila de resultado, con su miniatura de verdad.
@@ -108,8 +111,10 @@ export const SteamFallback = ({
   query,
   onSelect,
   ownedBySteamAppId,
+  onAddByHand,
 }: SteamFallbackProps): React.JSX.Element => {
   const { data: results, isLoading, isError } = useSteamSearch(query);
+  const byHand = onAddByHand ? <AddByHandOffer title={query} onAddByHand={onAddByHand} /> : null;
 
   // Un juego que ya tienes no se da de alta otra vez: o lleva a donde ya vive,
   // o no se puede elegir. Centralizado igual que el `pick` de SearchStep, para
@@ -143,6 +148,7 @@ export const SteamFallback = ({
           IGDB doesn&apos;t have it, and Steam couldn&apos;t be reached to look there — check your
           connection and try again.
         </p>
+        {byHand}
       </div>
     );
   }
@@ -154,8 +160,11 @@ export const SteamFallback = ({
           <Search size={18} strokeWidth={1.5} className="text-muted-foreground/50" />
         </div>
         <p className="text-[13px] text-muted-foreground">
-          Nothing found in IGDB or on Steam — try another title.
+          {onAddByHand
+            ? 'Nothing found in IGDB or on Steam. Try another title, or add it by hand.'
+            : 'Nothing found in IGDB or on Steam — try another title.'}
         </p>
+        {byHand}
       </div>
     );
   }
@@ -180,6 +189,12 @@ export const SteamFallback = ({
           onPick={pick}
         />
       ))}
+      {byHand && (
+        <div className="flex flex-col items-start gap-1 px-3.5 pt-2 pb-3">
+          <p className="text-micro text-muted-foreground">None of these?</p>
+          {byHand}
+        </div>
+      )}
     </div>
   );
 };

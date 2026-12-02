@@ -13,7 +13,15 @@ import type { ExecutablePaths } from './processPaths';
 // `startedAtMs` es cuándo nació el proceso más antiguo de los que lo
 // demuestran (el .exe vinculado o lo que lanzó, processFollow.ts), o null si no
 // se sabe: con ella se fecha el inicio de una sesión nueva (H-008).
-export type RunningTarget = { pid: number; target: WatchTarget; startedAtMs?: number | null };
+// `processCreatedAtMs` es cuándo nació el propio `pid` (null = no se sabe): la
+// pareja pid + nacimiento identifica una ejecución concreta del juego
+// (sessionHandoff.ts).
+export type RunningTarget = {
+  pid: number;
+  target: WatchTarget;
+  startedAtMs?: number | null;
+  processCreatedAtMs?: number | null;
+};
 
 /**
  * One process, one thing (EMU-H3). If the same pid is claimed by a game and by

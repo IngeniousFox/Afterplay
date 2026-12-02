@@ -12,6 +12,7 @@ export { resetEndlessState } from './resetEndlessState';
 export { reorderUpNext, setPlanPinned } from './planPins';
 export { readPlanEntry } from './planEntry';
 export {
+  byHandEnrichment,
   findLiveGameIdForIgdb,
   planEnrichmentRequest,
   type EnrichmentRequest,

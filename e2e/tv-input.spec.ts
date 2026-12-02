@@ -141,6 +141,9 @@ test.describe('TV — salir de Afterplay (TV-H16)', () => {
       await window.keyboard.press('Enter');
       await expect(confirm).toContainText(prompt!.message);
       await expect(confirm).toContainText(prompt!.detail);
+      // The truth since the session hand-off: timing carries on if the game is
+      // still running when Afterplay comes back.
+      await expect(confirm).toContainText('its session carries on');
       // El A distraído no cierra nada: el foco nace en «Keep Afterplay open».
       await expect(focused(window)).toHaveText('Keep Afterplay open');
       await window.keyboard.press('Enter');

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { emit } from '../ipc/contractHandlers';
 import { electronApp, optimizer } from '@electron-toolkit/utils';
 import { app, Menu } from 'electron';
@@ -30,6 +31,7 @@ import {
   setRunningGamesProbe,
   setTrackedSessionClock,
 } from '../watcher/runningGames';
+import { fileHandoffStore } from '../watcher/sessionHandoff';
 import { ProcessWatcher } from '../watcher/watcher';
 import { isBigPictureMode } from '../windows/bigPicture';
 import { announceStoreChanges, announceSyncChange } from '../windows/dataChanged';
@@ -293,6 +295,9 @@ function startWatchers(): void {
     {
       syncBeforeCreate: (limitMs) =>
         appState.syncRuntime?.syncOnceWithin(limitMs) ?? Promise.resolve(),
+      // Qué ejecución del juego se estaba cronometrando al salir, para seguir
+      // la misma sesión si sigue abierta al volver (watcher/sessionHandoff.ts).
+      handoff: fileHandoffStore(join(app.getPath('userData'), 'watcher-handoff.json')),
     },
   );
   appState.watcher = watcher;

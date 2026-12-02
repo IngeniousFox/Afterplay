@@ -1,5 +1,11 @@
 import { DAY_MS, monthKey } from './dateMath';
-import { asDate, type DateValue } from './dateTypes';
+import {
+  asDate,
+  placesInMonth,
+  placesOnDay,
+  type DateValue,
+  type StateEventDatePrecision,
+} from './dateTypes';
 import { playDayOf, sessionDayOf } from './playDay';
 
 // Only whole, closed months carry a scope for the desktop diary recap.
@@ -20,12 +26,20 @@ const createBucketReader = (
 
   return (value, datePrecision) => {
     const date = sessionDayOf({ startedAt: asDate(value), datePrecision });
+    const precision = datePrecision as StateEventDatePrecision | null | undefined;
+    // Dated by the year alone: under its year, in no month; by the month
+    // alone: in its month, on no day (decision of 2026-12-02).
+    if (!placesInMonth(precision)) {
+      return { label: String(date.getFullYear()), monthScopeKey: null };
+    }
     const diffDays = Math.round((today - date.getTime()) / DAY_MS);
 
-    if (diffDays <= 0) return { label: 'Today', monthScopeKey: null };
-    if (diffDays === 1) return { label: 'Yesterday', monthScopeKey: null };
-    if (diffDays <= 7) return { label: 'This Week', monthScopeKey: null };
-    if (diffDays <= 14) return { label: 'Last Week', monthScopeKey: null };
+    if (placesOnDay(precision)) {
+      if (diffDays <= 0) return { label: 'Today', monthScopeKey: null };
+      if (diffDays === 1) return { label: 'Yesterday', monthScopeKey: null };
+      if (diffDays <= 7) return { label: 'This Week', monthScopeKey: null };
+      if (diffDays <= 14) return { label: 'Last Week', monthScopeKey: null };
+    }
 
     const month = monthKey(date);
     if (month === currentMonth) return { label: 'This Month', monthScopeKey: null };

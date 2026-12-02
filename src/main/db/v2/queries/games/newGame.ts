@@ -57,6 +57,39 @@ export interface GameEnrichmentData {
   readonly ratingUsersCount: number | null;
 }
 
+/**
+ * The «enrichment» of a game added by hand (decision of 2026-12-02): its
+ * title and nothing else. No catalogue id, no cover, no dates, no times: the
+ * same shape an emulated or imported game without a catalogue link has. The
+ * game page can link it to IGDB later (queries/external/linkIgdb.ts).
+ */
+export function byHandEnrichment(title: string): GameEnrichmentData {
+  return {
+    title: title.trim(),
+    igdbId: null,
+    steamAppId: null,
+    steamGridDbId: null,
+    coverUrl: null,
+    heroUrl: null,
+    developer: null,
+    publisher: null,
+    genres: null,
+    officialPlatforms: null,
+    releaseYear: null,
+    releaseDate: null,
+    releaseDatePrecision: null,
+    summary: null,
+    igdbCollections: null,
+    hltbMain: null,
+    hltbMainExtras: null,
+    hltbCompletionist: null,
+    ratingCritics: null,
+    ratingCriticsCount: null,
+    ratingUsers: null,
+    ratingUsersCount: null,
+  };
+}
+
 /** Lo que el formulario del alta decide sobre la identidad y el arte. */
 export interface NewGameChoices {
   /** Elegidas en el CoverPicker. null = sin elección propia (automática). */

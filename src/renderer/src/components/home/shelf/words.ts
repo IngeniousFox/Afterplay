@@ -4,6 +4,12 @@ import {
   type ShelfPace,
 } from '../../../../../shared/domain/home/shelf';
 import { formatHours } from '../../../lib/format';
+import {
+  placesInMonth,
+  placesOnDay,
+  type StateEventDatePrecision,
+} from '../../../../../shared/dateTypes';
+import { formatMonthYear } from '../../../../../shared/format';
 
 // LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
 // maqueta se puedan probar: horas en «1h 33m», cuánto tarda algo en tus
@@ -75,6 +81,16 @@ export const usualWord = (hours: number): string => {
 /** «13 November». */
 export const dayMonth = (at: number): string =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+/**
+ * When a playthrough was finished, saying only what its date says (decision
+ * of 2026-12-02): «on 13 November», «in November 2024», «in 2024».
+ */
+export const finishedWhen = (at: number, precision: StateEventDatePrecision): string =>
+  placesOnDay(precision)
+    ? `on ${dayMonth(at)}`
+    : placesInMonth(precision)
+      ? `in ${formatMonthYear(new Date(at))}`
+      : `in ${new Date(at).getFullYear()}`;
 /** «Friday 13 November». */
 export const weekdayDayMonth = (at: number): string =>
   `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })} ${dayMonth(at)}`;

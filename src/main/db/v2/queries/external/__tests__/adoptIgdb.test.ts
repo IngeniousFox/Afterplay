@@ -8,7 +8,7 @@ import {
   type SeedGameOptions,
 } from '../../common/__tests__/fixtures';
 import { readGameRow } from '../../common/gameView';
-import { applyIgdbAdoption, selectAdoptionCandidates } from '../adoptIgdb';
+import { applyIgdbAdoption, applyIgdbLink, selectAdoptionCandidates } from '../adoptIgdb';
 import { failed } from '../types';
 import {
   MANUAL_OVERRIDES,
@@ -201,5 +201,31 @@ describe('applyIgdbAdoption', () => {
       assert.equal(gameRow(fx, gameId)?.igdbId, null);
       assert.equal(mdRow(fx, gameId), undefined);
     });
+  });
+});
+
+// «Find it in the catalog» (decision of 2026-12-02): a game with no catalog
+// link at all (added by hand) becomes the IGDB entry the person picked.
+describe('applyIgdbLink', () => {
+  it('a game added by hand becomes the entry, keeping its id', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Typed By Hand' });
+    assert.deepEqual(applyIgdbLink(fx.ctx, gameId, detail(70_001)), { status: 'linked' });
+    const row = gameRow(fx, gameId);
+    assert.equal(row?.id, gameId);
+    assert.equal(row?.igdbId, 70_001);
+    assert.equal(row?.title, 'Ficha de IGDB 70001');
+    assert.equal(checkOf(fx, gameId, 'igdb')?.status, 'ok');
+  });
+
+  it('refuses an entry another live game already is, and one already linked', () => {
+    seedGame(fx.ctx, { title: 'Already Mine', igdbId: 70_002 });
+    const byHand = seedGame(fx.ctx, { title: 'Typed By Hand' });
+    assert.deepEqual(applyIgdbLink(fx.ctx, byHand, detail(70_002)), {
+      status: 'taken',
+      title: 'Already Mine',
+    });
+    assert.equal(gameRow(fx, byHand)?.igdbId, null);
+    const linked = seedGame(fx.ctx, { title: 'From IGDB', igdbId: 70_003 });
+    assert.deepEqual(applyIgdbLink(fx.ctx, linked, detail(70_004)), { status: 'skipped' });
   });
 });

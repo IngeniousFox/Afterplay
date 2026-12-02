@@ -254,7 +254,21 @@ export const manualHoursAnchor = <
   addedAt?: Date | null,
   promotedAt?: Date | null,
   rule: PaperworkRule = 'addedAt',
-): Date | null => {
+): Date | null => manualHoursAnchorEvent(allEvents, addedAt, promotedAt, rule)?.occurredAt ?? null;
+
+/**
+ * The event `manualHoursAnchor` hangs the hours from, so a reader can also
+ * see its `datePrecision`: hours anchored to a «year» date count in that year
+ * but in no month (decision of 2026-12-02).
+ */
+export const manualHoursAnchorEvent = <
+  T extends { type: StateEventType; occurredAt: Date; datePrecision?: string | null },
+>(
+  allEvents: readonly T[],
+  addedAt?: Date | null,
+  promotedAt?: Date | null,
+  rule: PaperworkRule = 'addedAt',
+): T | null => {
   // Se filtra una sola vez: los dos recorridos de abajo tienen que ver
   // EXACTAMENTE el mismo log, o un artefacto colado en el segundo cambiaría la
   // respuesta cuando el primero no encuentra fin. Con la regla 1.x y sin
@@ -263,20 +277,20 @@ export const manualHoursAnchor = <
     (event) => !isInitialPaperwork(event, { addedAt, promotedAt }, rule),
   );
 
-  let latestEnd: Date | null = null;
+  let latestEnd: T | null = null;
   for (const event of events) {
     if (!leavesEndDate(event.type)) continue;
-    if (latestEnd === null || event.occurredAt.getTime() > latestEnd.getTime()) {
-      latestEnd = event.occurredAt;
+    if (latestEnd === null || event.occurredAt.getTime() > latestEnd.occurredAt.getTime()) {
+      latestEnd = event;
     }
   }
   if (latestEnd !== null) return latestEnd;
 
-  let firstStart: Date | null = null;
+  let firstStart: T | null = null;
   for (const event of events) {
     if (event.type !== 'started') continue;
-    if (firstStart === null || event.occurredAt.getTime() < firstStart.getTime()) {
-      firstStart = event.occurredAt;
+    if (firstStart === null || event.occurredAt.getTime() < firstStart.occurredAt.getTime()) {
+      firstStart = event;
     }
   }
   return firstStart;

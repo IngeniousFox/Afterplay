@@ -5,7 +5,7 @@ import type { ShelfCartridge, ShelfFinished } from '../../../../../shared/domain
 import { EmptyLine, PieceTip, PlaceLabel, whenLoadedClass } from './parts';
 import { artStyle, pieceProps, useArt, zoneClass, type PieceHandlers } from './pieces';
 import { Spine } from './Spine';
-import { dayMonth, hm } from './words';
+import { finishedWhen, hm } from './words';
 
 // LA BALDA DEL AÑO, bajo el alféizar: lo terminado este año, un lomo por
 // partida y en orden, el hueco de los días que quedan y, al final, lo
@@ -171,7 +171,7 @@ export const YearRow = ({
                     coverUrl={spine.coverUrl}
                     hours={spine.hours}
                     height={spineHeight(index)}
-                    aria-label={`${spine.title}, finished ${dayMonth(spine.day)}`}
+                    aria-label={`${spine.title}, finished ${finishedWhen(spine.day, spine.precision)}`}
                     {...pieceProps(piece, handlers)}
                   />
                 </PieceTip>

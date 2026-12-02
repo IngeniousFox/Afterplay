@@ -25,7 +25,9 @@ export const SelectedGameSummary = ({
   heroUrl = null,
   onChangeSelection,
 }: SelectedGameSummaryProps): React.JSX.Element => {
-  const hltb = useHltbTimes(selected.title, selected.releaseYear);
+  // Added by hand: nothing from any catalogue, and nothing is looked up.
+  const byHand = 'byHand' in selected.source;
+  const hltb = useHltbTimes(byHand ? '' : selected.title, selected.releaseYear);
   const hltbMainLabel =
     hltb.data?.hltbMain !== null && hltb.data?.hltbMain !== undefined
       ? formatHours(hltb.data.hltbMain)
@@ -78,14 +80,20 @@ export const SelectedGameSummary = ({
             </div>
           )}
 
-          <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Clock size={12} className="flex-none" />
-            <span>
-              HowLongToBeat ·{' '}
-              <span className="font-semibold text-foreground">{hltbMainLabel ?? '—'}</span> main
-              story
-            </span>
-          </div>
+          {byHand ? (
+            <p data-by-hand-summary className="mt-1.5 text-xs text-muted-foreground">
+              Added by hand: no cover and no catalog details.
+            </p>
+          ) : (
+            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock size={12} className="flex-none" />
+              <span>
+                HowLongToBeat ·{' '}
+                <span className="font-semibold text-foreground">{hltbMainLabel ?? '—'}</span> main
+                story
+              </span>
+            </div>
+          )}
         </div>
 
         {onChangeSelection && (

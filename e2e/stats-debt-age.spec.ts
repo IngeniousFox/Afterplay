@@ -251,8 +251,28 @@ test.describe('Backlog debt and game age readability', () => {
     }
   });
 
+  // An EMPTY library shows the «Nothing to count yet» state (VAC-H5, 78bf2397),
+  // not the cards. The cards' own empty text is checked below with a library
+  // that has something in it but nothing tracked and nothing waiting.
+  test('an empty library shows the Stats empty state instead of the cards', async () => {
+    const launched = await launchAfterplay({ games: [] });
+    try {
+      const { window } = launched;
+      await goTo(window, '/stats');
+      await expect(window.locator('[data-stats-empty="overview"]')).toContainText(
+        'Nothing to count yet',
+      );
+      await expect(window.locator('.afterplay-age-card')).toHaveCount(0);
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
+  });
+
   test('one era fills the ring and an empty archive has no artificial sectors', async () => {
-    for (const games of [[ageGames[0]], []]) {
+    // The empty archive: one endless game, untouched — nothing tracked and,
+    // being endless, never waiting in the backlog.
+    for (const games of [[ageGames[0]], [{ title: 'Hollow Pines', endless: true }]]) {
       const launched = await launchAfterplay({ games });
       try {
         const { window } = launched;
@@ -260,7 +280,7 @@ test.describe('Backlog debt and game age readability', () => {
         const age = window.locator('.afterplay-age-card');
         await goTo(window, '/stats');
         await age.scrollIntoViewIfNeeded();
-        if (games.length === 0) {
+        if (games[0]?.endless) {
           await expect(age.getByText('Nothing tracked yet.', { exact: true })).toBeVisible();
           await expect(age.locator('[data-age-slice]')).toHaveCount(0);
           await expect(age.locator('.afterplay-age-total')).toHaveCount(0);

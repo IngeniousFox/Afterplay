@@ -72,3 +72,38 @@ test('following a game filters Journey to its months and the chip clears it', as
     sandbox.cleanup();
   }
 });
+
+// Decision of 2026-12-02 (V14-2 bis): a finish dated only by its year, stored
+// on a July day by the old picker, is shown under its year, not in July.
+test('a finish dated only by its year sits under the year, in no month', async () => {
+  const {
+    app,
+    window: page,
+    sandbox,
+  } = await launchAfterplay({
+    games: [
+      {
+        title: 'Celeste Witch',
+        playthroughs: [
+          {
+            manualHours: 5,
+            events: [{ type: 'completed', at: new Date(2024, 6, 14), precision: 'year' }],
+          },
+        ],
+      },
+    ],
+  });
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await goTo(page, '/stats');
+    await page.getByRole('button', { name: 'Journey', exact: true }).click();
+    const year = page.locator('[data-year-only="2024"]');
+    await expect(year).toContainText('Sometime in 2024');
+    await expect(year).toContainText('Celeste Witch');
+    // No phantom July (nor any month) for it.
+    await expect(page.locator('[data-month-key]')).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
+    sandbox.cleanup();
+  }
+});

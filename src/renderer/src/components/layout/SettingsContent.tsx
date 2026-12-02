@@ -40,9 +40,10 @@ const KeysWelcome = (): React.JSX.Element | null => {
   if (credentials.twitchClientId && credentials.twitchClientSecret) return null;
   return (
     <SettingsNotice>
-      <span className="font-bold">Welcome!</span> Adding a game needs your own IGDB keys: Afterplay
-      looks every game up in the IGDB catalog, so until they are in, no game can be added or
-      planned. Paste your Twitch client ID and secret into IGDB below. Every other key is optional.
+      <span className="font-bold">Welcome!</span> Searching the catalog needs your own IGDB keys.
+      Until they are in, games are added by hand, with their title only; search, covers and catalog
+      details come with the keys. Paste your Twitch client ID and secret into IGDB below. Every
+      other key is optional.
     </SettingsNotice>
   );
 };

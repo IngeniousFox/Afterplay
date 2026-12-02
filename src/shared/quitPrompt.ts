@@ -1,11 +1,13 @@
 // SALIR CON UN JUEGO EN MARCHA (TV-H16).
 //
 // Cerrar Afterplay cierra las sesiones propias a la hora de salir
-// (watcher.closeAllForQuit), y al volver a abrirla el proceso que siga vivo NO
-// recupera ese hueco: por diseño, lo que siga corriendo después de un Quit
-// empieza a contar cuando se le vuelve a ver (watcher.sessionStartFor). Ese
-// tiempo se pierde de verdad, así que salir con algo cronometrándose lo dice y
-// pregunta antes. Puro (sin Electron) para probar la regla y los textos, y en
+// (watcher.closeAllForQuit). Desde el relevo (watcher/sessionHandoff.ts, 2026-12-02),
+// si al volver a abrirla el MISMO proceso del juego sigue vivo, la misma
+// sesión sigue y cuenta el hueco, salvo que pasen más de 12 h o el PC duerma
+// por medio (lo dormido no cuenta). Si el juego se cerró antes, la sesión
+// acaba donde se salió. Como ese tiempo solo cuenta si Afterplay vuelve a
+// abrirse, salir con algo cronometrándose lo dice y pregunta antes. Puro (sin
+// Electron) para probar la regla y los textos, y en
 // shared/ porque lo dicen igual el diálogo nativo (main/lifecycle/requestQuit)
 // y la confirmación del modo TV (TvQuitConfirm).
 
@@ -42,10 +44,13 @@ const joinTitles = (titles: readonly string[]): string =>
     ? (titles[0] ?? '')
     : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}`;
 
-/** La frase de lo que se pierde, para este diálogo y para el del actualizador. */
+/** La frase de lo que pasa al salir, para este diálogo y para el del modo TV. */
 export function quitConsequence(titles: readonly string[]): string {
-  const sessions = titles.length === 1 ? 'its session' : 'their sessions';
-  return `Quitting ends ${sessions} now. Anything you play after that isn't counted until Afterplay is open again.`;
+  const one = titles.length === 1;
+  const games = one ? 'the game is' : 'the games are';
+  const carry = one ? 'its session carries on' : 'their sessions carry on';
+  const end = one ? 'the session ends' : 'the sessions end';
+  return `If ${games} still running when you start Afterplay again within 12 hours, ${carry} and the time in between counts, except while the PC sleeps. Otherwise ${end} at the moment you quit.`;
 }
 
 export interface QuitPrompt {
@@ -88,8 +93,10 @@ export function tvQuitConfirmText(titles: readonly string[]): {
 export function updateRestartDetail(titles: readonly string[]): string {
   const base = 'It was downloaded in the background. Restart now to apply it?';
   if (titles.length === 0) return base;
-  const verb = titles.length === 1 ? 'is' : 'are';
-  return `${base}\n\n${joinTitles(titles)} ${verb} still being timed. Restarting ${
-    titles.length === 1 ? 'ends its session' : 'ends their sessions'
-  } now, and anything you play until Afterplay is open again isn't counted.`;
+  const one = titles.length === 1;
+  return `${base}\n\n${joinTitles(titles)} ${one ? 'is' : 'are'} still being timed. ${
+    one ? 'Its session carries on' : 'Their sessions carry on'
+  } after the restart if ${one ? 'the game is' : 'the games are'} still running; otherwise ${
+    one ? 'it ends' : 'they end'
+  } at the moment Afterplay closes.`;
 }

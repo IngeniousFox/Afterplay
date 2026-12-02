@@ -19,6 +19,7 @@ import { formatBytes } from '../../../lib/format';
 import { linkedNotice, pendingNotice, unreadableRootsProblem } from '../../../lib/scanNotices';
 import { accentGradientStyle, expandClass, revealClass, revealStyle } from '../../../lib/styles';
 import { AddModeSwitch } from './AddModeSwitch';
+import { AddByHandOffer } from './ByHandStep';
 import { CoverThumb } from './CoverThumb';
 import { ExecutablePicker } from './ExecutablePicker';
 import type { OwnedGameMatch } from './SearchStep';
@@ -54,6 +55,14 @@ type FolderScanStepProps = {
   // hace falta para las fichas ALTERNATIVAS y para el buscador de las
   // carpetas sin match, que no pasan por la comprobación del main.
   ownedByIgdbId: Map<number, OwnedGameMatch>;
+  // By hand (2026-12-02): a folder the catalog did not match (or could not be
+  // asked about, without the IGDB keys) can be added by hand, its title
+  // prefilled from the folder's name and its folder and .exe kept.
+  onAddByHand?: (title: string, folder: ScanCandidate) => void;
+  /** False without the IGDB keys: no catalog to search, by hand only. */
+  catalogReady?: boolean;
+  /** The label of the other way in (AddModeSwitch). */
+  searchLabel?: string;
 };
 
 // Modo "Scan your folders" de Add Game. La idea: señalas dónde tienes los
@@ -65,6 +74,9 @@ export const FolderScanStep = ({
   onSelect,
   onPromotePlanned,
   ownedByIgdbId,
+  onAddByHand,
+  catalogReady = true,
+  searchLabel,
 }: FolderScanStepProps): React.JSX.Element => {
   const { data: folders = [] } = useScanFolders();
   const setFolders = useSetScanFolders();
@@ -95,7 +107,7 @@ export const FolderScanStep = ({
 
   return (
     <>
-      <AddModeSwitch mode="scan" onSearch={onBack} onScan={() => {}} />
+      <AddModeSwitch mode="scan" onSearch={onBack} onScan={() => {}} searchLabel={searchLabel} />
       <div className="text-small text-dust">One level per folder — each subfolder is a game.</div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -206,6 +218,8 @@ export const FolderScanStep = ({
           onSelect={onSelect}
           onPromotePlanned={onPromotePlanned}
           ownedByIgdbId={ownedByIgdbId}
+          onAddByHand={onAddByHand}
+          catalogReady={catalogReady}
         />
       )}
 
@@ -248,11 +262,15 @@ const Results = ({
   onSelect,
   onPromotePlanned,
   ownedByIgdbId,
+  onAddByHand,
+  catalogReady,
 }: {
   results: ScanCandidate[];
   onSelect: (match: IgdbSearchResult, folder: ScanCandidate) => void;
   onPromotePlanned?: (gameId: GameId, folder: ScanCandidate) => void;
   ownedByIgdbId: Map<number, OwnedGameMatch>;
+  onAddByHand?: (title: string, folder: ScanCandidate) => void;
+  catalogReady: boolean;
 }): React.JSX.Element => {
   // Con matches > 0 en los planeados a propósito: la fila se pinta con la
   // ficha propuesta (carátula, año…), así que sin ninguna no habría qué
@@ -338,6 +356,8 @@ const Results = ({
             onSelect={onSelect}
             onPromotePlanned={onPromotePlanned}
             ownedByIgdbId={ownedByIgdbId}
+            onAddByHand={onAddByHand}
+            catalogReady={catalogReady}
           />
         ))}
       </div>
@@ -572,11 +592,15 @@ const FixMatchRow = ({
   onSelect,
   onPromotePlanned,
   ownedByIgdbId,
+  onAddByHand,
+  catalogReady,
 }: {
   entry: ScanCandidate;
   onSelect: (match: IgdbSearchResult, folder: ScanCandidate) => void;
   onPromotePlanned?: (gameId: GameId, folder: ScanCandidate) => void;
   ownedByIgdbId: Map<number, OwnedGameMatch>;
+  onAddByHand?: (title: string, folder: ScanCandidate) => void;
+  catalogReady: boolean;
 }): React.JSX.Element => {
   const [open, setOpen] = useState(false);
   // Vacío hasta abrir: useIgdbSearch dispara en cuanto hay texto, y una
@@ -584,7 +608,45 @@ const FixMatchRow = ({
   // machacar el rate limit de IGDB para resultados que quizá nadie mira.
   const [query, setQuery] = useState('');
   const [executablePath, setExecutablePath] = useChosenExecutable(entry);
-  const search = useIgdbSearch(query);
+  const search = useIgdbSearch(catalogReady ? query : '');
+  // By hand (2026-12-02), with the folder and the .exe chosen here.
+  const byHand = onAddByHand ? (
+    <AddByHandOffer
+      title={entry.folderName}
+      onAddByHand={(title) => onAddByHand(title, { ...entry, executablePath })}
+    />
+  ) : null;
+  if (!catalogReady) {
+    return (
+      <div
+        data-scan-by-hand={entry.folderName}
+        className="overflow-hidden rounded-md border border-dashed border-input"
+      >
+        <div className="flex items-center gap-2.5 px-3 py-2.25">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12.5px] font-semibold break-words text-foreground">
+              {entry.folderName}
+            </span>
+            <span className="block text-micro text-muted-foreground">
+              Not looked up in the catalog: your IGDB keys aren&apos;t in yet.
+            </span>
+          </span>
+          <span className="flex-none text-micro text-muted-foreground tabular-nums">
+            {formatBytes(entry.sizeBytes)}
+          </span>
+        </div>
+        <div className="border-t border-border bg-bone/[0.015]">
+          <ExecutablePicker
+            basePath={entry.path}
+            candidates={entry.executableCandidates}
+            value={executablePath}
+            onChange={setExecutablePath}
+          />
+        </div>
+        {byHand && <div className="border-t border-border px-3 pt-1.5 pb-2.5">{byHand}</div>}
+      </div>
+    );
+  }
   // Lo que el catálogo devolvió y no se parecía lo bastante para proponerlo
   // (ESC-H4): se ofrece como «Did you mean…», sin elegir por ti.
   const suggestions = entry.suggestions ?? [];
@@ -698,6 +760,7 @@ const FixMatchRow = ({
               />
             ) : null}
           </div>
+          {byHand && <div className="mt-1.5">{byHand}</div>}
         </div>
       )}
     </div>

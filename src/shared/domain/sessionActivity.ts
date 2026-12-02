@@ -1,4 +1,5 @@
 import { sessionDayOf } from '../playDay';
+import { placesInMonth, placesOnDay, type StateEventDatePrecision } from '../dateTypes';
 
 type ActivitySession = {
   startedAt: Date;
@@ -26,11 +27,16 @@ export const sessionActivity = <T extends ActivitySession>(
     const seconds = session.durationSec ?? 0;
     if (!longest || seconds > (longest.durationSec ?? 0)) longest = session;
     // El día y el mes de juego (de 06:00 a 06:00, `shared/playDay`).
+    // A session dated by month (or year) alone is on no day; by year alone,
+    // in no month (decision of 2026-12-02): its stored day was not said.
+    const precision = session.datePrecision as StateEventDatePrecision | null | undefined;
     const playDay = sessionDayOf(session);
     const day = playDay.getTime();
     const month = playDay.getFullYear() * 12 + playDay.getMonth();
-    secondsByDay.set(day, (secondsByDay.get(day) ?? 0) + seconds);
-    secondsByMonth.set(month, (secondsByMonth.get(month) ?? 0) + seconds);
+    if (placesOnDay(precision)) secondsByDay.set(day, (secondsByDay.get(day) ?? 0) + seconds);
+    if (placesInMonth(precision)) {
+      secondsByMonth.set(month, (secondsByMonth.get(month) ?? 0) + seconds);
+    }
   }
 
   // Los empates conservan el primer grupo encontrado, como el sort estable

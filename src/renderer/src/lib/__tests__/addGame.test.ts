@@ -15,13 +15,14 @@ import {
 import { paletteEmptyText } from '../paletteEmpty';
 
 describe('Ctrl K with nothing to show (SCK-H1, SCK-H3)', () => {
-  it('without keys says the keys first, and offers no Add game that cannot add', () => {
+  it('without keys says the keys first, and Add game takes it by hand (2026-12-02)', () => {
     for (const libraryEmpty of [true, false]) {
       const text = paletteEmptyText({ query: 'quillmoor', libraryEmpty, keysMissing: true });
       assert.equal(text.title, IGDB_KEYS_NEEDED);
       assert.equal(text.keysFirst, true);
-      assert.equal(text.offerAddGame, false);
-      assert.doesNotMatch(`${text.title} ${text.detail}`, /Nothing matches|library is empty/);
+      assert.equal(text.offerAddGame, true);
+      assert.match(text.detail, /Add game takes (a game|it) by hand/);
+      assert.doesNotMatch(`${text.title} ${text.detail}`, /no game can be added|library is empty/);
     }
   });
 
@@ -34,8 +35,8 @@ describe('Ctrl K with nothing to show (SCK-H1, SCK-H3)', () => {
     });
   });
 
-  it('says plainly that adding a game needs the keys', () => {
-    assert.equal(IGDB_KEYS_NEEDED, 'Adding a game needs your IGDB keys.');
+  it('says plainly what the keys are for: searching the catalog, not adding', () => {
+    assert.equal(IGDB_KEYS_NEEDED, 'Searching the catalog needs your IGDB keys.');
   });
 });
 

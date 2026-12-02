@@ -83,6 +83,8 @@ export function getRecapContext(ctx: QueryContext): RecapContextRows {
       amount: spendEvents.amount,
       currency: spendEvents.currency,
       occurredAt: spendEvents.occurredAt,
+      // A «year» purchase goes in no month (2026-12-02, recapFacts).
+      datePrecision: spendEvents.datePrecision,
     })
     .from(spendEvents)
     .where(and(liveSpendEvent(), eq(spendEvents.type, 'purchase')))

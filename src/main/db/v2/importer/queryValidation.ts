@@ -410,6 +410,32 @@ function multiset<T>(
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+// The 2.0 rule of 2026-12-02 (a date known only by its YEAR goes in no month:
+// chapters, Journey) has no 1.x twin. This check is about the import moving
+// the data faithfully, so the 2.0 side is compared with that rule neutralized
+// (a «year» date placed by its stored day, as 1.x does). After the import the
+// app applies the rule, and a month recap that counted such a date reads as
+// stale, which is the truth.
+const withoutYearOnlyRule = <
+  F extends {
+    readonly events: readonly { readonly datePrecision: string }[];
+    readonly manualBlocks: readonly { readonly anchorPrecision?: string }[];
+  },
+>(
+  facts: F,
+): F => ({
+  ...facts,
+  events: facts.events.map((event) =>
+    event.datePrecision === 'year' ? { ...event, datePrecision: 'day' } : event,
+  ),
+  // The anchor's precision is a 2.0 field the 1.x blocks don't have.
+  manualBlocks: facts.manualBlocks.map((block) => {
+    const legacyShape = { ...block };
+    delete legacyShape.anchorPrecision;
+    return legacyShape;
+  }),
+});
 const ms = (date: Date | null | undefined): string =>
   date ? String(date.getTime()).padStart(15, '0') : 'null';
 
@@ -1120,7 +1146,7 @@ function compareMemories(run: Run, memories: ReadonlyMap<string, ResealedMemory>
 
   // Los hechos crudos, traducidos.
   const legacyFacts = run.legacy.memoryFacts;
-  const facts = getMemoryFacts(run.q);
+  const facts = withoutYearOnlyRule(getMemoryFacts(run.q));
   keyed(
     run.out,
     'recaps (hechos)',
@@ -1199,7 +1225,8 @@ function compareMemories(run: Run, memories: ReadonlyMap<string, ResealedMemory>
   // hechos de cada lado. Con ids 1.x, los hechos canónicos tienen que salir
   // idénticos: es lo que hace que la firma de un recap siga casando.
   const legacyMoments = deriveMoments(legacyFacts.sessions, legacyFacts.manualHoursByGame);
-  const snapshot = loadMemoryFactsSnapshot(run.q);
+  const rawSnapshot = loadMemoryFactsSnapshot(run.q);
+  const snapshot = { ...rawSnapshot, facts: withoutYearOnlyRule(rawSnapshot.facts) };
   const legacyIdsOfGames = new Map([...run.ctx.gameIds].map(([legacy, id]) => [id, legacy]));
   const periods1 = listClosedPeriodsWithActivity(
     legacyFacts.sessions,

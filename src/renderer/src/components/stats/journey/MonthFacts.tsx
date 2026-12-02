@@ -35,14 +35,16 @@ export const EventChips = ({
   month,
   onOpenGame,
   focusGameId,
+  label = 'What happened this month',
 }: {
-  month: JourneyMonth;
+  month: Pick<JourneyMonth, 'events' | 'achievementGroups'>;
   onOpenGame: (gameId: string) => void;
   focusGameId?: string | null;
+  label?: string;
 }): React.JSX.Element | null => {
   if (month.events.length === 0 && month.achievementGroups.length === 0) return null;
   return (
-    <ul aria-label="What happened this month" className="flex flex-wrap gap-1.5">
+    <ul aria-label={label} className="flex flex-wrap gap-1.5">
       {month.events.map((event, index) => {
         const meta = KIND_META[event.kind];
         const Icon = meta.icon;

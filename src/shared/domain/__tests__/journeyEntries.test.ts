@@ -10,7 +10,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { baseGame, baseSession, baseEvent, syntheticJourney } from './journeyFixtures';
-import { buildEntries, groupEntriesByYearMonth, type JourneyEntry } from '../journeyEntries';
+import {
+  buildEntries,
+  groupEntriesByYearMonth,
+  YEAR_ONLY_MONTH,
+  type JourneyEntry,
+} from '../journeyEntries';
 import type { GameId } from '../../entityIds';
 
 // Una entrada del viaje con lo minimo: la agrupacion solo mira lastAt, el
@@ -141,8 +146,11 @@ describe('buildEntries', () => {
     assert.equal(result.sessions[0], first);
     assert.notEqual(result.sessions, sessions);
     const grouped = groupEntriesByYearMonth([result, result], new Date(2025, 0, 1));
-    assert.deepEqual(grouped.get(2024)?.get(2), [result, result]);
-    assert.equal(grouped.get(2024)?.get(2)?.[0], result);
+    // Decision of 2026-12-02: a last date known only by its year goes under
+    // the year, in no month (not in March, where its stored day falls).
+    assert.equal(grouped.get(2024)?.get(2), undefined);
+    assert.deepEqual(grouped.get(2024)?.get(YEAR_ONLY_MONTH), [result, result]);
+    assert.equal(grouped.get(2024)?.get(YEAR_ONLY_MONTH)?.[0], result);
   });
 
   // Hasta el 2026-11-25 cada bloque a mano se colgaba del evento de su vuelta.

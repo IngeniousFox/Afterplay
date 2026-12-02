@@ -30,15 +30,6 @@ export const quitApp = (): void => {
   app.quit();
 };
 
-// INS-H3: the installer is about to replace the app. Same orderly quit, but
-// a session being timed stays open for the new version to adopt (see
-// quitRequest.ts for why that is what loses no time).
-let keepSessionsOpen = false;
-export const quitForUpdate = (): void => {
-  keepSessionsOpen = true;
-  quitApp();
-};
-
 export const registerQuitLifecycle = (): void => {
   // Quit when all windows are closed, except on macOS. There, it's common
   // for applications and their menu bar to stay active until the user quits
@@ -66,7 +57,7 @@ export const registerQuitLifecycle = (): void => {
       event.preventDefault();
       void runQuitSequence({
         closeSessions: () => {
-          settleSessionsForQuit(keepSessionsOpen, appState.watcher, new Date());
+          settleSessionsForQuit(appState.watcher, new Date());
         },
         // Lanza ya los backups de partidas pendientes (también los que acaba de
         // armar el cierre de sesiones), sin el margen de 8 s, y espera hasta 4 s.

@@ -55,9 +55,11 @@ export const finishedStreet = (pair: {
   };
 };
 
+// V16-1 (as REC-H2 on the page itself): a game with a status and no hours
+// says its status («Beaten»), not «Not started».
 const lineOf = (game: GameListItem): string => {
-  if (game.totalHours <= 0) return 'Not started';
   const key = statusKeyOf(game);
+  if (game.totalHours <= 0) return key === 'unplayed' ? 'Not started' : STATUS_META[key].label;
   const label = key === 'unplayed' ? 'Played' : STATUS_META[key].label;
   return `${label}, ${hrs(game.totalHours)}`;
 };

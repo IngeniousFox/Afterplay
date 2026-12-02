@@ -664,9 +664,16 @@ test('the last sessions are rows with their note and delete buttons in sight', a
   await expect(trash).toBeVisible();
   const box = await trash.boundingBox();
   expect(box && box.width >= 36 && box.height >= 36).toBe(true);
+  const sessionsFigure = page.locator(
+    '[data-overview-centre] [data-figure="sessions"] [data-value]',
+  );
+  await expect(sessionsFigure).toHaveAttribute('data-value', '6');
   await trash.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
   await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(0);
+  // V16-2: while the delete is held, the figures above already leave it out,
+  // like the list (well before the 10 s of the toast).
+  await expect(sessionsFigure).toHaveAttribute('data-value', '5', { timeout: 2_000 });
   // REC-H5: the delete is held while its toast offers Undo; Undo brings the
   // very same row back, and nothing was deleted.
   const toastUndo = page
@@ -675,6 +682,7 @@ test('the last sessions are rows with their note and delete buttons in sight', a
     .getByRole('button', { name: 'Undo' });
   await toastUndo.click();
   await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(1);
+  await expect(sessionsFigure).toHaveAttribute('data-value', '6', { timeout: 2_000 });
   await trash.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
   await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(0);

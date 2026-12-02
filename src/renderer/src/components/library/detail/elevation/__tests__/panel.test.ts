@@ -323,4 +323,16 @@ describe('ficha: los vecinos de la calle', () => {
     assert.equal(neighboursOf(games, 'a').prev, null);
     assert.equal(neighboursOf(games, 'c').next, null);
   });
+
+  it('V16-1: a Beaten game with no hours says Beaten, not Not started', () => {
+    const beatenNoHours = {
+      ...game('d', 'Inscryption', 250),
+      currentState: 'completed',
+    } as unknown as GameListItem;
+    const games = [game('a', 'Newest', 300, 12), beatenNoHours, game('b', 'Middle', 200, 4.5)];
+    const line = neighboursOf(games, 'a').next;
+    assert.equal(line?.title, 'Inscryption');
+    assert.equal(line?.line, 'Beaten');
+    assert.equal(line?.played, false);
+  });
 });

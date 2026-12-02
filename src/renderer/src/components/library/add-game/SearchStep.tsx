@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { IgdbSearchResult, SteamSearchResult } from '../../../../../shared/types';
 import { AddModeSwitch } from './AddModeSwitch';
 import { SteamFallback } from './SteamFallback';
+import { AddByHandOffer } from './ByHandStep';
 import { CoverThumb } from './CoverThumb';
 import { Stagger } from '../../fx/Stagger';
 import { TiltCover, TiltGlare } from '../../fx/TiltCover';
@@ -31,6 +32,9 @@ type SearchStepProps = {
   // planeado (mode='plan') no lo ofrece — ahí no hay nada instalado que
   // escanear todavía.
   onScanFolders?: () => void;
+  // By hand (2026-12-02): when neither IGDB nor Steam has it, or the catalog
+  // can't be reached, the game can still be added with its title.
+  onAddByHand?: (title: string) => void;
   // Juegos que YA tienes, por igdbId. El catálogo de IGDB no sabe nada de tu
   // biblioteca ni de tu plan, así que sin esto salían como un resultado más
   // y darlos de alta reventaba contra el UNIQUE de igdbId al guardar.
@@ -97,6 +101,7 @@ export const SearchStep = ({
   onSelect,
   onSelectSteam,
   onScanFolders,
+  onAddByHand,
   ownedByIgdbId,
   ownedBySteamAppId,
 }: SearchStepProps): React.JSX.Element => {
@@ -244,6 +249,9 @@ export const SearchStep = ({
                 <TriangleAlert size={18} strokeWidth={1.5} className="text-destructive/70" />
               </div>
               <p className="text-[13px] text-muted-foreground">{CATALOG_UNREACHABLE}</p>
+              {onAddByHand && trimmed !== '' && (
+                <AddByHandOffer title={trimmed} onAddByHand={onAddByHand} />
+              )}
             </div>
           ) : trimmed === '' ? (
             // Antes esto era un hueco en blanco: el modal abría sin decir nada
@@ -263,6 +271,7 @@ export const SearchStep = ({
               query={trimmed}
               onSelect={onSelectSteam}
               ownedBySteamAppId={ownedBySteamAppId}
+              onAddByHand={onAddByHand}
             />
           ) : (
             // Sin key artificial por búsqueda: cada tecleo trae igdbId

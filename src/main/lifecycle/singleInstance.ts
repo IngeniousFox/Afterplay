@@ -1,10 +1,11 @@
-import { app, dialog } from 'electron';
+import { app } from 'electron';
+import { showStartupMessageBoxSync } from '../lib/startupDialog';
 import { deniedPrompt } from '../bootstrap/databaseGatePlan';
 import { canWriteFolder } from '../db/v2/startupCheck';
 import { describeError } from '../lib/safeLog';
 import { enterBigPicture } from '../windows/bigPicture';
 import { parkSecondInstanceRequest, showMainWindow } from '../windows/mainWindow';
-import { quitApp, quitForUpdate } from './quit';
+import { quitApp } from './quit';
 import { quitRequestIn } from './quitRequest';
 
 // BIG-PICTURE.md §1 — instancia única, ANTES de tocar nada más. Sin esto,
@@ -73,7 +74,7 @@ export const acquireSingleInstance = (): boolean => {
       );
       void app.whenReady().then(() => {
         const prompt = deniedPrompt(userDataDir);
-        dialog.showMessageBoxSync({
+        showStartupMessageBoxSync({
           type: prompt.type,
           title: 'Afterplay',
           message: prompt.message,
@@ -98,12 +99,10 @@ export const acquireSingleInstance = (): boolean => {
     app.on('second-instance', (_event, argv) => {
       // INS-H3: the installer or uninstaller asking to close (quitRequest.ts).
       // Before parking: a request to quit is answered even mid-startup.
-      const quit = quitRequestIn(argv);
-      if (quit === 'quit-for-update') {
-        quitForUpdate();
-        return;
-      }
-      if (quit === 'quit') {
+      // Since the hand-off (watcher/sessionHandoff.ts) both quit the same way:
+      // a session being timed is closed now and reopened by the next start if
+      // the same game process is still running.
+      if (quitRequestIn(argv) !== null) {
         quitApp();
         return;
       }

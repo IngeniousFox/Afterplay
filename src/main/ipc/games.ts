@@ -12,6 +12,8 @@ import { resolveGameEnrichment } from '../external/resolveGameEnrichment';
 import { appCtx } from '../db/v2/appDb';
 import {
   GameWriteError,
+  byHandEnrichment,
+  type GameEnrichmentData,
   createGameWithDetails,
   createPlannedGame,
   deleteGame,
@@ -38,6 +40,9 @@ import { launchProgram, openPathResult } from '../lib/openPath';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { warmImageCache, warmSteamData } from '../external/warmNewGame';
+import { linkGameToIgdb } from '../external/adoptIgdb';
+import { refreshGameEverything } from '../external/refreshGame';
+import { describeError } from '../lib/safeLog';
 import { isGameRunning } from '../watcher/runningGames';
 import type { ExecutableStatus, GameInstallInfo } from '../../shared/devices';
 import type { GameRow } from '../../shared/dto';
@@ -90,12 +95,16 @@ import type { LaunchExecutableResult } from '../../shared/types';
 // gastaría para nada.
 const enrichForNewGame = async (
   input: CreateGameWithDetailsInput | CreatePlannedGameInput,
-): Promise<Awaited<ReturnType<typeof resolveGameEnrichment>>> => {
+): Promise<GameEnrichmentData> => {
+  // Added by hand (2026-12-02): nothing to ask anyone, so no network at all.
+  if ('byHand' in input.source) return byHandEnrichment(input.source.byHand);
   if ('igdbId' in input.source && findLiveGameIdForIgdb(appCtx(), input.source.igdbId) !== null) {
     throw new GameWriteError('already_exists', 'Este juego ya está en tu biblioteca o en el Plan.');
   }
   const request = planEnrichmentRequest(input);
-  return resolveGameEnrichment(request.source, request.overrides);
+  const { source } = request;
+  if ('byHand' in source) return byHandEnrichment(source.byHand);
+  return resolveGameEnrichment(source, request.overrides);
 };
 
 /**
@@ -165,12 +174,36 @@ export const registerGamesHandlers = (): void => {
     warmSteamData(game);
     // Sus curiosidades del modo ambiente, de fondo (mismo espíritu que la
     // caché de imágenes): el guardado no espera a Wikipedia ni a la API.
-    generateCuriositiesInBackground(game);
+    // Not for a game added by hand: with only a title there is nothing to
+    // ground the trivia on (no catalogue entry, no Wikipedia page, no year),
+    // so it would be invented. It comes once the game is linked to the
+    // catalogue (games:linkToCatalog).
+    if (!('byHand' in input.source)) generateCuriositiesInBackground(game);
     // Y sus logros (LOGROS.md): el alta ya trae appid, carpeta y exe, así que
     // el juego puede tener su catálogo —y sus desbloqueos de emulador— sin
     // esperar al próximo arranque.
     void queueAchievementsRefreshForGame(game.id);
     return game;
+  });
+
+  // «Find it in the catalogue» (2026-12-02): a game with no IGDB link (added
+  // by hand, imported, emulated) becomes the entry the person picked, keeping
+  // its sessions and everything of theirs; then the usual refresh fills in
+  // HowLongToBeat, Steam and achievements, and its trivia is asked for (it
+  // has something to ground it on now).
+  handle('games:linkToCatalog', async (_event, id: GameId, igdbId: number) => {
+    const result = await linkGameToIgdb(id, igdbId);
+    if (result.status !== 'linked') return result;
+    await refreshGameEverything(id).catch((error: unknown) => {
+      console.warn('[igdb] enlazado, pero el refresco de despues fallo:', describeError(error));
+    });
+    const game = getGameById(appCtx(), id);
+    if (game) {
+      warmImageCache(game);
+      if (!game.planned) generateCuriositiesInBackground(game);
+      void queueAchievementsRefreshForGame(id, { notify: false });
+    }
+    return result;
   });
 
   // Sección Plan to Play (alta reducida + lista propia + paso a biblioteca).
@@ -205,7 +238,9 @@ export const registerGamesHandlers = (): void => {
     assertExecutableNotEmulator(input.executablePath, input.gameId);
     const game = promotePlannedGame(appCtx(), input);
     warmImageCache(game);
-    generateCuriositiesInBackground(game);
+    // A game with no catalogue identity at all (added by hand) gets no
+    // automatic trivia: with only a title it would be invented.
+    if (game.igdbId !== null || game.steamAppId !== null) generateCuriositiesInBackground(game);
     // Pasar de plan a biblioteca es cuando el juego estrena carpeta y exe —
     // el momento exacto en que su fuente de emuladores empieza a existir.
     void queueAchievementsRefreshForGame(game.id);

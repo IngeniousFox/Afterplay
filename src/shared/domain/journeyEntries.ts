@@ -12,6 +12,7 @@ import type {
 import { isAddedAtArtifact, latestRealStateEvent } from '../playthroughState';
 import type { GameId, IterationId } from '../entityIds';
 import { lastPlayedDayOf, playDayOf, sessionDayOf } from '../playDay';
+import { placesInMonth } from '../dateTypes';
 
 export type JourneySession = Pick<
   SessionWithGame,
@@ -105,6 +106,12 @@ const meaningfulEvents = (events: StateEventSummary[], game: GameListItem): Stat
 // Una fecha con hora cae en su día de juego (de 06:00 a 06:00, `shared/playDay`):
 // una noche que pasa al día 1 se queda en el mes en que empezó; una fecha de
 // solo día, mes o año, por su calendario. «Ahora» es el día de juego de ahora.
+/**
+ * The «month» under which `groupEntriesByYearMonth` files what is dated only
+ * by its year. Sorts after every real month when months go newest first.
+ */
+export const YEAR_ONLY_MONTH = -1;
+
 export const groupEntriesByYearMonth = <
   T extends { lastAt: Date; lastPrecision?: EventDatePrecision | null },
 >(
@@ -119,7 +126,9 @@ export const groupEntriesByYearMonth = <
       datePrecision: entry.lastPrecision ?? 'day',
     });
     const year = day.getFullYear();
-    const month = day.getMonth();
+    // A date that says only its year goes under the year, in no month
+    // (decision of 2026-12-02): YEAR_ONLY_MONTH.
+    const month = placesInMonth(entry.lastPrecision) ? day.getMonth() : YEAR_ONLY_MONTH;
     if (year > today.getFullYear()) continue;
     if (year === today.getFullYear() && month > today.getMonth()) continue;
     const months = grouped.get(year) ?? new Map<number, T[]>();

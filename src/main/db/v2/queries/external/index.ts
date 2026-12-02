@@ -26,10 +26,12 @@ export { igdbDetailToBatch } from './internal';
 export { readExternalSnapshot, type ExternalSnapshot } from './snapshot';
 export {
   applyIgdbAdoption,
+  applyIgdbLink,
   selectAdoptionCandidates,
   type AdoptionCandidate,
   type AdoptionLookup,
   type AdoptionOutcome,
+  type LinkOutcome,
 } from './adoptIgdb';
 export {
   applyRefreshPass,
