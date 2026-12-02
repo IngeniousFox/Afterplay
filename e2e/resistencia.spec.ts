@@ -29,15 +29,22 @@ test.describe('resistencia', () => {
                 w.webContents.getURL().includes('index.html'),
               );
               if (!main || main.webContents.isCrashed()) return null;
-              return (await main.webContents.executeJavaScript(
-                `(async () => {
-                  const home = [...document.querySelectorAll('a')].some(
-                    (a) => a.textContent.trim() === 'Home',
-                  );
-                  if (!home) return null;
-                  return (await globalThis.api.games.getAll()).length;
-                })()`,
-              )) as number | null;
+              // La pregunta puede caer justo mientras la ventana recarga: el
+              // marco viejo desaparece y la consulta se rechaza. Eso es «aún
+              // no», no un fallo: se vuelve a preguntar.
+              try {
+                return (await main.webContents.executeJavaScript(
+                  `(async () => {
+                    const home = [...document.querySelectorAll('a')].some(
+                      (a) => a.textContent.trim() === 'Home',
+                    );
+                    if (!home) return null;
+                    return (await globalThis.api.games.getAll()).length;
+                  })()`,
+                )) as number | null;
+              } catch {
+                return null;
+              }
             }),
           { timeout: 45_000 },
         )
