@@ -102,6 +102,40 @@ describe('buildBookcase', () => {
     ]);
   });
 
+  // P3-H12: un «Beaten» tecleado el 1 de enero de 2030 pintaba 2027, 2028 y
+  // 2029 como años vacíos y una torre de 2030. Los años llegan hasta hoy; el
+  // final futuro está con este año y conserva su fecha tecleada.
+  it('a finish dated in the future stands with this year and adds no empty years', () => {
+    const typed = new Date(2030, 0, 1).getTime();
+    const bookcase = buildBookcase({
+      now: NOW,
+      games: [
+        game({ id: 'past', playthroughs: [playthrough('past:1', at(2025, 5, 1), { hours: 3 })] }),
+        game({
+          id: 'future',
+          playthroughs: [
+            playthrough('future:1', null, {
+              hours: 1,
+              events: [{ type: 'completed', at: typed, precision: 'day' }],
+            }),
+          ],
+        }),
+      ],
+    });
+    assert.deepEqual(
+      bookcase.years.map((year) => [year.year, year.count]),
+      [
+        [2025, 1],
+        [2026, 1],
+      ],
+    );
+    const future = bookcase.books.find((book) => book.key === 'future:1');
+    assert.equal(future?.year, 2026);
+    assert.equal(future?.future, true);
+    assert.equal(future?.day, typed);
+    assert.equal(bookcase.books.find((book) => book.key === 'past:1')?.future, false);
+  });
+
   it('el día y el año son los LOCALES: el cruce de medianoche cambia de año', () => {
     const late = at(2024, 11, 31, 23, 50);
     const early = at(2025, 0, 1, 0, 10);

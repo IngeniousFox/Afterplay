@@ -25,6 +25,12 @@ export type HomeSession = {
   /** Las manuales de la 1.x no son un momento concreto: no cuentan. */
   manual: boolean;
   note: string | null;
+  /**
+   * Abierta en OTRO dispositivo: hasta dónde cuenta (su última señal,
+   * `shared/liveSession` `openSessionEndMs`). Sin él (o null), una abierta es
+   * de este PC y cuenta hasta ahora (P3-H2).
+   */
+  openUntil?: Ms | null;
 };
 
 /** Cerrada, medida y de 5 minutos o más. */
@@ -34,11 +40,16 @@ export const isSitting = (session: HomeSession): boolean =>
   session.durationSec !== null &&
   session.durationSec >= MIN_SITTING_SEC;
 
-/** Segundos medidos de una sesión hasta `now` (una abierta cuenta hasta ahora). */
+/**
+ * Segundos medidos de una sesión hasta `now`. Una abierta de este PC cuenta
+ * hasta ahora; una de otro dispositivo, hasta su última señal (`openUntil`),
+ * así que no crece con el reloj de este PC (P3-H2).
+ */
 export const measuredSeconds = (session: HomeSession, now: Ms): number => {
   if (session.manual) return 0;
   if (session.endedAt !== null) return Math.max(0, session.durationSec ?? 0);
-  return Math.max(0, (now - session.startedAt) / 1000);
+  const end = Math.min(now, session.openUntil ?? now);
+  return Math.max(0, (end - session.startedAt) / 1000);
 };
 
 /** Mediana; 0 con la lista vacía (quien llama decide antes si hay muestra). */
@@ -56,6 +67,21 @@ export const calendarDays = (from: Ms, to: Ms): number =>
 
 /** La medianoche local del día de `at`. Para fechas de calendario (logros, finales). */
 export const localDay = (at: Ms): Ms => startOfDayMs(new Date(at));
+
+/**
+ * ¿Un final con fecha posterior a hoy (P3-H12)? Con su grano: uno «de 2030» o
+ * «de marzo de 2030» lo es; uno «de este año» no, aunque su 1 de enero ya pasó.
+ * `today` es la medianoche local de hoy.
+ */
+export const isFutureFinish = (completed: { at: Ms; precision: string }, today: Ms): boolean => {
+  const date = new Date(completed.at);
+  const now = new Date(today);
+  if (completed.precision === 'year') return date.getFullYear() > now.getFullYear();
+  if (completed.precision === 'month') {
+    return date.getFullYear() * 12 + date.getMonth() > now.getFullYear() * 12 + now.getMonth();
+  }
+  return localDay(completed.at) > today;
+};
 
 // El tiempo JUGADO va por el día de juego (de 06:00 a 06:00, `shared/playDay`):
 // una noche que pasa de medianoche es de la tarde en que empezó.

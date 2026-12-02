@@ -171,4 +171,22 @@ describe('mueble entero: lo que se dice', () => {
     assert.equal(yearStatus(bookcase, 2023), '2023: 1 finished, 8 hours. Cask, 8h.');
     assert.equal(yearStatus(bookcase, 2022), '2022: nothing finished.');
   });
+
+  // P3-H12: un final tecleado en 2030 no dice «today» ni inventa años vacíos.
+  it('a finish dated in the future says its typed date and why it stands with this year', () => {
+    const bookcase = buildBookcase({
+      now: NOW,
+      games: [
+        game('Brine', [{ at: at(2025, 5, 1), hours: 4 }]),
+        game('Later', [{ at: at(2030, 0, 1), hours: 1 }]),
+      ],
+    });
+    const later = bookcase.books.find((book) => book.gameId === 'Later');
+    assert.ok(later);
+    assert.match(
+      describeBook(later, NOW).blurb[0] ?? '',
+      /^Finished on 1 Jan 2030, as it was typed: a date still to come, so it stands with 2026\. /,
+    );
+    assert.doesNotMatch(towersCaption(bookcase).rest, /Nothing went up/);
+  });
 });

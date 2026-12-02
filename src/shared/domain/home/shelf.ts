@@ -23,11 +23,12 @@ import { DAY_MS } from '../../dateMath';
 import type { StatusKey } from '../../gameStatus';
 import { sessionDayMsOf } from '../../playDay';
 import { sortUpNext, type PlanShelfReaders } from '../../planShelves';
-import { isUnreleased, type GameRelease } from '../../releaseDate';
+import { isUnreleased, releaseDaysAway, type GameRelease } from '../../releaseDate';
 import { C7_BANDS, C7_MIN_BAND } from '../insights/finishRates';
 import {
   calendarDays,
   footerOf,
+  isFutureFinish,
   isSitting,
   localDay,
   playDay,
@@ -327,6 +328,11 @@ export type ShelfSpine = {
   /** Medianoche local del día en que se terminó. */
   day: Ms;
   precision: ShelfPrecision;
+  /**
+   * Su fecha es posterior a hoy (P3-H12): está en la balda de este año y se
+   * dice con la fecha tecleada.
+   */
+  future?: boolean;
 };
 
 export type ShelfFinished = {
@@ -838,7 +844,8 @@ const doorAndOrderOf = (
     const releaseDay = releaseDayOf(game.release);
     if (releaseDay === null) continue;
     const art = { id: game.id, title: game.title, coverUrl: game.coverUrl, heroUrl: game.heroUrl };
-    const days = calendarDays(now, releaseDay);
+    // La cuenta de la fila y de la ficha del Plan (P3-H11): días de calendario.
+    const days = releaseDaysAway(game.release, new Date(now)) ?? calendarDays(now, releaseDay);
     // Sale hoy: ya está en la puerta esta mañana.
     if (days <= 0 && -days <= DOOR_WINDOW_DAYS) {
       const usual = usualOf(game.hltbMain, game.endless);
@@ -874,7 +881,9 @@ type Completion = { spine: ShelfSpine; at: Ms };
 const completionsOf = (
   playthroughs: Map<string, Playthrough>,
   gamesById: Map<string, ShelfGame>,
+  now: Ms,
 ): Completion[] => {
+  const today = localDay(now);
   const out: Completion[] = [];
   for (const playthrough of playthroughs.values()) {
     const game = gamesById.get(playthrough.gameId);
@@ -891,6 +900,7 @@ const completionsOf = (
         hltb: usualOf(game.hltbMain, false),
         day: localDay(completed.at),
         precision: completed.precision,
+        future: isFutureFinish(completed, today),
       },
       at: completed.at,
     });
@@ -902,10 +912,9 @@ const completionsOf = (
 const finishedOf = (input: ShelfInput, completions: readonly Completion[]): ShelfFinished => {
   const year = new Date(input.now).getFullYear();
   const from = new Date(year, 0, 1).getTime();
-  const to = new Date(year + 1, 0, 1).getTime();
-  const spines = completions
-    .filter((item) => item.at >= from && item.at < to)
-    .map((item) => item.spine);
+  // Lo fechado después de este año (P3-H12: un «Beaten» tecleado en 2030)
+  // está en esta balda, con su fecha dicha: no hay balda de un año por venir.
+  const spines = completions.filter((item) => item.at >= from).map((item) => item.spine);
   return {
     year,
     spines,
@@ -916,7 +925,8 @@ const finishedOf = (input: ShelfInput, completions: readonly Completion[]): Shel
 
 /**
  * Los años del primer terminado al de `now`, vacíos incluidos. Un terminado
- * con fecha posterior a este año (un reloj adelantado) no alarga la lista.
+ * con fecha posterior a este año (un reloj adelantado, un año mal tecleado) no
+ * alarga la lista: cuenta en este año, como en su balda (P3-H12).
  */
 const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
   const current = new Date(now).getFullYear();
@@ -926,7 +936,7 @@ const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
   const years: ShelfYear[] = [];
   for (let year = start; year <= current; year++) years.push({ year, finished: 0, hours: 0 });
   for (const item of completions) {
-    const slot = years[new Date(item.at).getFullYear() - start];
+    const slot = years[Math.min(new Date(item.at).getFullYear(), current) - start];
     if (!slot) continue;
     slot.finished += 1;
     slot.hours += item.spine.hours;
@@ -1034,7 +1044,7 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   const { door, order, orderTotal } = doorAndOrderOf(input, pace);
 
   // La balda del año.
-  const completions = completionsOf(playthroughs, gamesById);
+  const completions = completionsOf(playthroughs, gamesById, now);
   const finished = finishedOf(input, completions);
 
   // La probabilidad: un juego terminado es Beaten o tiene alguna partida con `completed`.

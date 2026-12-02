@@ -45,6 +45,44 @@ export const formatSignalAge = (ms: number): string => {
   return restHours === 0 ? `${days}d` : `${days}d ${restHours}h`;
 };
 
+// ── Hasta dónde cuenta una sesión abierta (P3-H2) ───────────────────────────
+//
+// Una sola regla para todo lo que suma tiempo con una sesión abierta (el
+// edificio de Sessions, su marcador y su diario, la Home, la ficha):
+//  · la de ESTE PC cuenta hasta ahora: se está jugando aquí y crece;
+//  · la de OTRO dispositivo cuenta hasta su última señal sincronizada
+//    (`lastSeenAt`, o su arranque si nunca latió) y nunca con el reloj de este
+//    PC. Mientras la señal es fresca se dice «Playing on X now»; sin señal,
+//    «Still open on X, last seen…», y su tiempo se queda donde la vio.
+// Antes contaba hasta «ahora» siempre: una sesión de otro PC que se apagó sin
+// cerrarla sumaba horas sin tope (146 h en «Last two weeks» a los seis días).
+
+export type OpenSessionClock = LiveSessionSignal & { readonly deviceId: string };
+
+/**
+ * El instante (ms) hasta el que cuenta una sesión ABIERTA: `now` si es de este
+ * PC; su última señal si es de otro (entre su arranque y `now`: dos relojes no
+ * cuadran). Sin la lista de dispositivos (`thisDeviceId` null) se trata como
+ * propia, como `isOwnLiveSession`.
+ */
+export const openSessionEndMs = (
+  session: OpenSessionClock,
+  thisDeviceId: string | null,
+  now: number,
+): number => {
+  const start = session.startedAt.getTime();
+  const ceiling = Math.max(start, now);
+  if (isOwnLiveSession(session, thisDeviceId)) return ceiling;
+  return Math.min(Math.max(start, lastSignalAt(session).getTime()), ceiling);
+};
+
+/** Los segundos que lleva una sesión abierta con la regla de `openSessionEndMs`. */
+export const openSessionSeconds = (
+  session: OpenSessionClock,
+  thisDeviceId: string | null,
+  now: number,
+): number => (openSessionEndMs(session, thisDeviceId, now) - session.startedAt.getTime()) / 1000;
+
 export type LiveSessionOwner = {
   readonly deviceId: string;
   readonly startedBy: string;

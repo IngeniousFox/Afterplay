@@ -10,8 +10,53 @@ import {
   nextToYours,
   planHeadline,
   plotSign,
+  releaseLine,
   type PlotRelease,
 } from '../lot';
+import { planStanding } from '../head';
+import { countdownLabel, releaseCountdown, releaseDaysAway } from '../../../../../lib/releaseDate';
+
+// P3-H11: el día de la salida, la fila del Plan dice «Out today!» y la ficha
+// decía «On your Plan, not out yet» y «1 day to go» (a las 00:03, por las horas
+// que faltaban hasta el instante guardado). Una cuenta: días de calendario.
+describe('release day on the Plan game page, as on its row', () => {
+  const releaseDay = new Date(2027, 2, 17);
+  const game = { releaseDate: releaseDay, releaseDatePrecision: 'day' as const, releaseYear: 2027 };
+  const release: PlotRelease = {
+    at: releaseDay.getTime(),
+    precision: 'day',
+    year: 2027,
+    unreleased: true,
+  };
+  const late = new Date(2027, 2, 16, 23, 31).getTime();
+  const justAfter = new Date(2027, 2, 17, 0, 3).getTime();
+
+  it('the evening before: «Out tomorrow» and one day to go', () => {
+    assert.equal(countdownLabel(releaseCountdown(game, new Date(late))!), 'Out tomorrow');
+    assert.deepEqual(planHeadline({ now: late, main: null, ratio: 1, release }), [
+      'Out on 17 Mar 2027.',
+      'One day to go.',
+    ]);
+  });
+
+  it('three minutes past midnight: «Out today!» everywhere', () => {
+    assert.equal(countdownLabel(releaseCountdown(game, new Date(justAfter))!), 'Out today!');
+    assert.equal(releaseDaysAway(game, new Date(justAfter)), 0);
+    assert.deepEqual(planHeadline({ now: justAfter, main: null, ratio: 1, release }), [
+      'Out on 17 Mar 2027.',
+      'Out today!',
+    ]);
+    assert.equal(releaseLine(release, justAfter), 'Out on 17 Mar 2027, today');
+    assert.equal(
+      plotSign({ main: null, extras: null, full: null }, release, justAfter)?.sign,
+      'Out today!',
+    );
+    assert.equal(
+      planStanding({ now: justAfter, plannedAt: null, unreleased: true, daysAway: 0 }),
+      'On your Plan, out today',
+    );
+  });
+});
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
 const released: PlotRelease = { at: null, precision: null, year: 2018, unreleased: false };

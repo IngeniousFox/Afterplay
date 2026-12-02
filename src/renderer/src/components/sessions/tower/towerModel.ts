@@ -27,7 +27,10 @@ export type TowerLight = {
   /** El juego; las de emulador sin asignar llevan el id de su emulador. */
   gameId: string;
   start: number;
-  /** Fin, o «ahora» si sigue abierta. */
+  /**
+   * Fin; si sigue abierta, «ahora» la de este PC y su última señal la de otro
+   * (P3-H2, `openSessionEndMs`).
+   */
   end: number;
   /** Lo que lleva o lo que duró. */
   seconds: number;
@@ -61,7 +64,16 @@ export type TowerFloor = {
   lights: TowerLight[];
   /** Con solo el día: cuentan en el total y en la lista, sin sitio en el cristal. */
   hand: TowerLight[];
+  /**
+   * Lo jugado ese día: sesiones (las de emulador sin juego incluidas). Las horas
+   * apuntadas en un playthrough (`written`) NO: no son de ese día, son una cifra
+   * con una fecha (P3-H3); van aparte, en `handSeconds`.
+   */
   seconds: number;
+  /** Horas apuntadas a mano con la fecha de ese día (`written`): la marca rayada. */
+  handSeconds: number;
+  /** La parte de `seconds` de sesiones de emulador aún sin juego (P3-H4). */
+  pendingSeconds: number;
   finished: FinishMark[];
 };
 
@@ -81,7 +93,12 @@ export type TowerMonth = {
   month: number;
   /** El más nuevo arriba. */
   floors: TowerFloor[];
+  /** Lo jugado en sesiones, como el mes de Stats (P3-H3): sin las horas apuntadas a mano. */
   seconds: number;
+  /** Las horas apuntadas a mano con un día de este mes: se dicen aparte. */
+  handSeconds: number;
+  /** La parte de `seconds` de sesiones de emulador aún sin juego: se dice (P3-H4). */
+  pendingSeconds: number;
   litDays: number;
   coarse: CoarseNote[];
 };
@@ -149,14 +166,24 @@ export function buildTower(
     const span = daysApart(start, dateOfKey(top));
     for (let index = 0; index <= span; index++) {
       const key = dayKeyOf(addDaysTo(start, index));
-      byKey.set(key, { key, lights: [], hand: [], seconds: 0, finished: [] });
+      byKey.set(key, {
+        key,
+        lights: [],
+        hand: [],
+        seconds: 0,
+        handSeconds: 0,
+        pendingSeconds: 0,
+        finished: [],
+      });
     }
     for (const light of lights) {
       if (light.precision === 'month' || light.precision === 'year') continue;
       const floor = byKey.get(floorKeyOfLight(light));
       if (!floor) continue;
       (isTimed(light) ? floor.lights : floor.hand).push(light);
-      floor.seconds += light.seconds;
+      if (light.written) floor.handSeconds += light.seconds;
+      else floor.seconds += light.seconds;
+      if (light.pending) floor.pendingSeconds += light.seconds;
     }
     for (const mark of finished) {
       const floor = byKey.get(mark.key);
@@ -178,6 +205,8 @@ export function buildTower(
           month: date.getMonth(),
           floors: [],
           seconds: 0,
+          handSeconds: 0,
+          pendingSeconds: 0,
           litDays: 0,
           coarse: [],
         };
@@ -185,6 +214,8 @@ export function buildTower(
       }
       month.floors.push(floor);
       month.seconds += floor.seconds;
+      month.handSeconds += floor.handSeconds;
+      month.pendingSeconds += floor.pendingSeconds;
       if (floor.seconds > 0) month.litDays += 1;
     }
   }
@@ -259,8 +290,18 @@ export const inPeriod = (key: DayKey, scope: Pick<Scope, 'from' | 'to'>): boolea
 export const lightIsOn = (light: TowerLight, key: DayKey, scope: Scope): boolean =>
   inPeriod(key, scope) && (scope.gameId === null || light.gameId === scope.gameId);
 
-/** Los pisos del alcance, del más antiguo al más nuevo, con lo que suman sus luces encendidas. */
-export type ScopedDay = { key: DayKey; seconds: number; lights: TowerLight[] };
+/**
+ * Los pisos del alcance, del más antiguo al más nuevo, con lo que suman sus
+ * luces encendidas. `seconds` es lo jugado ese día en sesiones; las horas
+ * apuntadas a mano con esa fecha van en `handSeconds` (P3-H3): no encienden el
+ * día ni hacen de él el más cargado.
+ */
+export type ScopedDay = {
+  key: DayKey;
+  seconds: number;
+  handSeconds?: number;
+  lights: TowerLight[];
+};
 
 /**
  * Lo apuntado con solo el mes o el año que pertenece al alcance: lo que cabe
@@ -283,11 +324,13 @@ export function scopedDays(tower: Tower, scope: Scope): ScopedDay[] {
       const lights = [...floor.lights, ...floor.hand].filter(
         (light) => scope.gameId === null || light.gameId === scope.gameId,
       );
-      out.push({
-        key: floor.key,
-        seconds: lights.reduce((sum, light) => sum + light.seconds, 0),
-        lights,
-      });
+      let seconds = 0;
+      let handSeconds = 0;
+      for (const light of lights) {
+        if (light.written) handSeconds += light.seconds;
+        else seconds += light.seconds;
+      }
+      out.push({ key: floor.key, seconds, handSeconds, lights });
     }
   }
   return out;
@@ -321,7 +364,14 @@ export type TowerFacts = {
   sittings: number;
   /** El juego con más luz, y su parte del total (0-1). */
   top: { gameId: string; seconds: number; share: number } | null;
+  /**
+   * Todo el tiempo del alcance: sesiones, horas apuntadas a mano con fecha
+   * dentro (`handSeconds`) y sesiones de emulador aún sin juego
+   * (`pendingSeconds`). El marcador dice esas dos partes (P3-H3, P3-H4).
+   */
   seconds: number;
+  handSeconds: number;
+  pendingSeconds: number;
   sessions: number;
   games: number;
   litDays: number;
@@ -364,6 +414,8 @@ export function towerFacts(
   let longest: TowerFacts['longest'] = null;
   let brightest: TowerFacts['brightest'] = null;
   let seconds = 0;
+  let handSeconds = 0;
+  let pendingSeconds = 0;
   let sessions = 0;
   let litDays = 0;
   const sittings: number[] = [];
@@ -382,8 +434,15 @@ export function towerFacts(
   for (let index = 0; index < days.length; index++) {
     const day = days[index] as ScopedDay;
     for (const light of day.lights) {
-      if (light.pending) continue;
-      if (!light.written) sessions += 1;
+      // Una de emulador sin juego es tiempo jugado (el edificio la enciende):
+      // cuenta en el total, dicho aparte, pero no en juegos ni en récords (P3-H4).
+      if (light.pending) {
+        seconds += light.seconds;
+        pendingSeconds += light.seconds;
+        continue;
+      }
+      if (light.written) handSeconds += light.seconds;
+      else sessions += 1;
       seconds += light.seconds;
       games.set(light.gameId, (games.get(light.gameId) ?? 0) + light.seconds);
       if (!isTimed(light)) continue;
@@ -436,7 +495,8 @@ export function towerFacts(
   }
 
   for (const light of coarse) {
-    if (!light.written) sessions += 1;
+    if (light.written) handSeconds += light.seconds;
+    else sessions += 1;
     seconds += light.seconds;
     games.set(light.gameId, (games.get(light.gameId) ?? 0) + light.seconds);
   }
@@ -465,6 +525,8 @@ export function towerFacts(
     sittings: lengths.reduce((a, b) => a + b, 0),
     top,
     seconds,
+    handSeconds,
+    pendingSeconds,
     sessions,
     games: [...games.values()].filter((value) => value > 0).length,
     litDays,

@@ -89,6 +89,17 @@ export type ReleaseCountdown =
   | { kind: 'tomorrow' }
   | { kind: 'soon'; days: number; imminent: boolean };
 
+/**
+ * Días de CALENDARIO (medianoche local) de hoy a la salida: 0 el mismo día, 1
+ * mañana, negativo si ya salió. Solo con precisión de día; null si no. Es la
+ * cuenta de `releaseCountdown` y la de la ficha del Plan (P3-H11: la fila decía
+ * «Out today!» y la ficha «1 day to go», con tramos de 24 h redondeados arriba).
+ */
+export const releaseDaysAway = (game: GameRelease, now: Date = new Date()): number | null => {
+  if (game.releaseDate === null || game.releaseDatePrecision !== 'day') return null;
+  return Math.round((startOfDayMs(asDate(game.releaseDate)) - startOfDayMs(now)) / DAY_MS);
+};
+
 // SOLO con precisión de día (§11.18): no se cuentan días que no se saben. Un
 // juego de "March 2026" enseña su mes y ya — inventarle una cuenta atrás
 // desde el día 1 sería precisión falsa, justo lo que estas dos columnas
@@ -97,13 +108,12 @@ export const releaseCountdown = (
   game: GameRelease,
   now: Date = new Date(),
 ): ReleaseCountdown | null => {
-  if (game.releaseDate === null || game.releaseDatePrecision !== 'day') return null;
-
   // Días de CALENDARIO (medianoche local), no tramos de 24h: un juego que
   // sale mañana a las 09:00 son "1 día" aunque falten 17 horas — que es como
   // lo cuenta cualquiera, y la misma regla que ya usan las cards de la
   // biblioteca y los cubos de la pantalla de Sesiones.
-  const days = Math.round((startOfDayMs(asDate(game.releaseDate)) - startOfDayMs(now)) / DAY_MS);
+  const days = releaseDaysAway(game, now);
+  if (days === null) return null;
 
   if (days < 0) return days >= -JUST_OUT_DAYS ? { kind: 'out-now' } : null;
   if (days === 0) return { kind: 'today' };

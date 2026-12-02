@@ -14,6 +14,12 @@ export type ScoreFigure = {
   format: (value: number) => string;
   /** Lo que va bajo la etiqueta (el juego de la sentada más larga, la racha viva…). */
   detail?: React.ReactNode;
+  /**
+   * El detalle es una explicación de la cifra («incl. 150h logged by hand and
+   * 45m not linked to a game yet»): se lee entera, en los renglones que pida.
+   * Sin esto se corta a dos (un título de 300 letras, P2-H8).
+   */
+  explains?: boolean;
   /** La cifra principal, en Phosphor y más grande. */
   lead?: boolean;
 };
@@ -34,7 +40,13 @@ export const Scoreboard = ({
           {figure.label}
           {figure.detail && (
             // P2-H8: un título de 300 letras eran catorce renglones bajo la cifra.
-            <span className="line-clamp-2 max-w-[22ch] text-micro wrap-break-word text-dust/85">
+            <span
+              data-figure-detail
+              className={cn(
+                'text-micro wrap-break-word text-dust/85',
+                figure.explains ? 'block max-w-[30ch]' : 'line-clamp-2 max-w-[22ch]',
+              )}
+            >
               {figure.detail}
             </span>
           )}

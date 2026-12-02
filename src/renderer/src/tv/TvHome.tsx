@@ -645,7 +645,9 @@ export const TvHome = (): React.JSX.Element => {
                 className={cn('mt-[0.2em] flex items-baseline gap-[1.1em]', tvRevealClass)}
                 style={tvRevealStyle(2)}
               >
-                {hero.isLive && (
+                {/* El cronómetro es de una sentada AQUÍ: la de otro PC no corre
+                    con este reloj (P3-H2); la línea de arriba ya dice dónde. */}
+                {hero.isLive && !heroElsewhere && (
                   <GlowText
                     breathe
                     className="font-display text-[2.6em] leading-none font-bold text-phosphor"

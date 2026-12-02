@@ -39,7 +39,7 @@ import {
   towerVars,
   type LightTipPayload,
 } from '../../sessions/tower/towerKit';
-import { lightsFromSessions } from '../../sessions/tower/towerLights';
+import { finishKeyOf, lightsFromSessions } from '../../sessions/tower/towerLights';
 import {
   gameDays,
   isBlip,
@@ -52,11 +52,10 @@ import { cameBackRow, saysRows } from '../../sessions/tower/towerSays';
 import { dayKeyOf, floorKeyOf, type DayKey } from '../../sessions/tower/towerTime';
 import {
   blipsSentence,
-  clockOf,
-  clockSpan,
   countFigure,
   daySpan,
   floorLabelWithMonth,
+  lightWhen,
   longDay,
   longDuration,
   plural,
@@ -231,7 +230,7 @@ export const SessionsTab = ({
   const navigate = useNavigate();
   const [pendingDelete, setPendingDelete] = useState<Session | null>(null);
   const { data: timeFormat = '24h' } = useTimeFormat();
-  const { thisDeviceId } = useDeviceContext();
+  const { thisDeviceId, nameOf } = useDeviceContext();
   // Qué sesión resaltar por haber llegado desde el aviso de cierre. Vive
   // fuera de React (el aviso puede llegar en cualquier pantalla). Quien lo
   // consume es la propia fila, en cuanto arranca el parpadeo.
@@ -278,6 +277,7 @@ export const SessionsTab = ({
           hasNote: Boolean(session.note?.trim()),
           isManual: session.isManual,
           deviceId: session.deviceId,
+          lastHeartbeatAt: session.lastHeartbeatAt,
         })),
         unlocks.times,
         now,
@@ -290,9 +290,9 @@ export const SessionsTab = ({
   const finishedOn = useMemo(() => {
     const keys = new Set<DayKey>();
     for (const event of stateEvents) {
-      if (event.gameId !== gameId || event.type !== 'completed') continue;
-      if (event.datePrecision === 'datetime') keys.add(floorKeyOf(event.occurredAt.getTime()));
-      else if (event.datePrecision === 'day') keys.add(dayKeyOf(event.occurredAt));
+      if (event.gameId !== gameId) continue;
+      const key = finishKeyOf(event);
+      if (key !== null) keys.add(key);
     }
     return keys;
   }, [stateEvents, gameId]);
@@ -433,11 +433,8 @@ export const SessionsTab = ({
   }
 
   const tipOf = (light: TowerLight): LightTipPayload => {
-    const parts = [
-      light.live
-        ? `Playing now, since ${clockOf(light.start, timeFormat)}`
-        : `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`,
-    ];
+    // La de otro PC cuenta hasta su última señal y lo dice (P3-H2).
+    const parts = [lightWhen(light, nameOf(light.deviceId), now, timeFormat)];
     if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
     if (light.note) parts.push('With a note');
     return { title: longDay(floorKeyOf(light.start), today), detail: parts.join('. ') };

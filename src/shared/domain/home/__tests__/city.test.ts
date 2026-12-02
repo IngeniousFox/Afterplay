@@ -42,6 +42,7 @@ const book = (key: string, year: number, patch: Partial<BookcaseBook> = {}): Boo
   day: new Date(year, 5, 1).getTime(),
   precision: 'day',
   year,
+  future: false,
   hours: 10,
   hltb: 10,
   emulated: false,

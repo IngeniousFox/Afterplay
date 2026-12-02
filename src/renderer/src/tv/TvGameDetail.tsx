@@ -18,7 +18,8 @@ import { humanizeAgoDays } from './tvFormat';
 import { hltbMarks, hltbRows } from './hltbMarks';
 import { usePlay } from '../components/home/shelf/usePlay';
 import { useNow } from '../hooks/useNow';
-import { formatElapsed, formatHours, formatMoney } from '../lib/format';
+import { formatElapsed, formatHours } from '../lib/format';
+import { formatMoneyIn, formatMoneyTotals } from '../../../shared/format';
 import type { PastStatusKey, StatusKey } from '../lib/gameStatus';
 import {
   getGameStatusMeta,
@@ -547,17 +548,20 @@ export const TvGameDetail = (): React.JSX.Element | null => {
           },
         ]
       : []),
-    ...(game.totalSpend > 0
+    // Per currency, never added across them (P2-H5).
+    ...(game.spentBy.some((total) => total.amount > 0)
       ? [
           {
             key: 'spent',
             node: (
               <span className="font-display leading-none font-bold tabular-nums">
-                {formatMoney(game.totalSpend)}
+                {formatMoneyTotals(game.spentBy)}
               </span>
             ),
             label:
-              game.costPerHour !== null ? `Spent · ${formatMoney(game.costPerHour)}/h` : 'Spent',
+              game.costPerHourBy !== null
+                ? `Spent · ${game.costPerHourBy.map((total) => `${formatMoneyIn(total.amount, total.currency)}/h`).join(' + ')}`
+                : 'Spent',
           },
         ]
       : []),

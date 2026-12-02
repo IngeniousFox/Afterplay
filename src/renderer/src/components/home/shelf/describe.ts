@@ -16,6 +16,7 @@ import {
   daysAgo,
   finishedWhen,
   forYou,
+  futureFinishWhen,
   hm,
   hoursWord,
   listWords,
@@ -248,8 +249,11 @@ export const describe = (
       const spine = piece.item;
       out.where = `Finished in ${new Date(spine.day).getFullYear()}`;
       // Only what the date says (2026-12-02): a «month» finish has no day, a
-      // «year» one no month.
-      const when = finishedWhen(spine.day, spine.precision);
+      // «year» one no month. A date still to come (P3-H12) is said as typed,
+      // with its year, and why it is on this year's shelf.
+      const when = spine.future
+        ? futureFinishWhen(spine.day, spine.precision, new Date(shelf.now).getFullYear())
+        : finishedWhen(spine.day, spine.precision);
       out.blurb.push(
         spine.hours > 0
           ? `Finished ${when}. It took you ${hm(spine.hours)}${versusUsual(spine.hours, spine.hltb)}.`

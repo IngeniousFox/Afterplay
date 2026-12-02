@@ -31,6 +31,14 @@ describe('updateGame: games', () => {
     assert.equal(row?.isEmulated, true);
   });
 
+  // P3-H7: un título con espacios a los lados se ordenaba el primero; se
+  // guarda sin ellos (los ya guardados no se tocan: los ordena titleOrder).
+  it('the title is saved without the spaces around it', () => {
+    const id = seedGame(fx.ctx, { title: 'Celeste' });
+    const row = updateGame(fx.ctx, id, { title: '  Spaced Out  ' });
+    assert.equal(row?.title, 'Spaced Out');
+  });
+
   it('carátula y banner son overrides; null vuelve al automático [S]', () => {
     const id = seedGame(fx.ctx, {
       title: 'Celeste',

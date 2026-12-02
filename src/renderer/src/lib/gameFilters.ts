@@ -1,3 +1,4 @@
+import { compareTitles } from '../../../shared/titleOrder';
 import type { GameListItem } from '../../../shared/types';
 import { formatHours } from './format';
 import { STATE_TO_STATUS_KEY, type StatusKey } from './gameStatus';
@@ -131,10 +132,11 @@ const matchesFlag = (game: GameListItem, flag: FlagKey): boolean =>
 //
 // Mismo resultado, letra por letra: localeCompare con opciones está definido
 // como "crea un Collator con esas opciones y compara". Aquí solo se reutiliza.
-const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+// El colador vive en shared/titleOrder.ts (P3-H7): sin los espacios de los
+// lados y con los números como números, el mismo para el Plan.
 
 const SORTERS: Record<SortKey, (a: GameListItem, b: GameListItem) => number> = {
-  title: (a, b) => titleCollator.compare(a.title, b.title),
+  title: (a, b) => compareTitles(a.title, b.title),
   // Lo más reciente arriba. `lastPlayedAt` ya viene resuelto del backend con
   // la regla "última sesión, y si no hay, último evento de estado" — ver
   // getGames.ts. Los que no se han tocado nunca van al final, no al

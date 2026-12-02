@@ -227,7 +227,8 @@ export function writeNewGame(ctx: QueryContext, input: WriteNewGameInput): Writt
 
   const values: CreateValues<'games'> = {
     id,
-    title: enrichment.title,
+    // Sin los espacios de los lados, venga de donde venga (P3-H7).
+    title: enrichment.title.trim(),
     addedAt,
     ...(igdbId !== null ? { igdbId } : {}),
     ...steamAppIdValues(existing, forced, enrichment.steamAppId),

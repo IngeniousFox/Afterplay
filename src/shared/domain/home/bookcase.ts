@@ -11,7 +11,7 @@
 // alimenta con los hechos de Stats (`stats:getInsights`), que ya traen la
 // plataforma jugada de cada partida, sus eventos y sus horas.
 
-import { localDay, type Ms } from './homeCommon';
+import { isFutureFinish, localDay, type Ms } from './homeCommon';
 import { SHELF_PX_PER_HOUR, type ShelfPrecision } from './shelf';
 
 /**
@@ -66,7 +66,16 @@ export type BookcaseBook = {
   day: Ms;
   /** La precisión de esa fecha (una «de año» no sabe el día). */
   precision: ShelfPrecision;
+  /**
+   * El año en que está en el mueble: el de su fecha, salvo que sea posterior a
+   * hoy (P3-H12: un «Beaten» tecleado en 2030), que está con el año actual.
+   */
   year: number;
+  /**
+   * Su fecha es posterior a hoy: la que se tecleó, que se sigue diciendo tal
+   * cual. No inventa años vacíos entre hoy y ella.
+   */
+  future: boolean;
   hours: number;
   hltb: number | null;
   emulated: boolean;
@@ -131,6 +140,8 @@ const isCompleted = (events: BookcasePlaythrough['events']): boolean =>
   events.some((event) => event.type === 'completed');
 
 export const buildBookcase = (input: BookcaseInput): Bookcase => {
+  const currentYear = new Date(input.now).getFullYear();
+  const today = localDay(input.now);
   const drafts: { book: Omit<BookcaseBook, 'nth'>; at: Ms }[] = [];
   let undated = 0;
   for (const game of input.games) {
@@ -152,7 +163,8 @@ export const buildBookcase = (input: BookcaseInput): Bookcase => {
           coverUrl: game.coverUrl,
           day: localDay(completed.at),
           precision: completed.precision,
-          year: new Date(completed.at).getFullYear(),
+          year: Math.min(new Date(completed.at).getFullYear(), currentYear),
+          future: isFutureFinish(completed, today),
           hours: playthrough.hours,
           hltb,
           emulated: isEmulatedPlatform(playthrough.platform),
@@ -176,11 +188,12 @@ export const buildBookcase = (input: BookcaseInput): Bookcase => {
     return { ...book, nth };
   });
 
+  // Los años llegan hasta el actual y no más (P3-H12): un final con fecha de
+  // 2030 pintaba 2027, 2028 y 2029 como años en que no se terminó nada.
   const years: BookcaseYear[] = [];
   const first = books[0];
   if (first) {
-    const last = Math.max(new Date(input.now).getFullYear(), books[books.length - 1]?.year ?? 0);
-    for (let year = first.year; year <= last; year++) {
+    for (let year = first.year; year <= currentYear; year++) {
       const ofYear = books.filter((book) => book.year === year);
       years.push({
         year,

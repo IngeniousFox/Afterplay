@@ -43,6 +43,7 @@ import {
   type LightTipPayload,
 } from '../components/sessions/tower/towerKit';
 import {
+  finishKeyOf,
   lightsFromManualHours,
   lightsFromPending,
   lightsFromSessions,
@@ -78,7 +79,6 @@ import {
 } from '../components/sessions/tower/towerTime';
 import {
   clockOf,
-  clockSpan,
   countFigure,
   daysFigure,
   fullDate,
@@ -87,8 +87,11 @@ import {
   floorLabel,
   longDay,
   longDuration,
+  monthFigureLine,
   monthName,
   numberWord,
+  playedDetail,
+  lightWhen,
   plural,
   roundHours,
   scaleLabel,
@@ -248,14 +251,8 @@ export const Sessions = (): React.JSX.Element => {
   const finished = useMemo<FinishMark[]>(
     () =>
       stateEvents.flatMap((event) => {
-        if (event.type !== 'completed') return [];
-        if (event.datePrecision === 'datetime') {
-          return [{ gameId: event.gameId, key: floorKeyOf(event.occurredAt.getTime()) }];
-        }
-        if (event.datePrecision === 'day') {
-          return [{ gameId: event.gameId, key: dayKeyOf(event.occurredAt) }];
-        }
-        return [];
+        const key = finishKeyOf(event);
+        return key === null ? [] : [{ gameId: event.gameId, key }];
       }),
     [stateEvents],
   );
@@ -473,22 +470,19 @@ export const Sessions = (): React.JSX.Element => {
     const title = waiting
       ? `${waiting.emulatorName}, not linked to a game yet`
       : titleOf(light.gameId);
-    const parts = [
-      light.live
-        ? light.remote
-          ? `Playing on ${nameOf(light.deviceId)} now, since ${clockOf(light.start, timeFormat)}`
-          : `Playing now, since ${clockOf(light.start, timeFormat)}`
-        : `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`,
-    ];
+    // Una abierta en otro PC dice dónde y hasta cuándo cuenta (P3-H2).
+    const parts = [lightWhen(light, nameOf(light.deviceId), now, timeFormat)];
     if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
     if (light.note) parts.push('With a note');
     return { title, detail: parts.join('. ') };
   };
 
   const floorRow = (floor: TowerFloor): React.JSX.Element => {
+    // Lo jugado ese día en sesiones: las horas apuntadas a mano con esa fecha
+    // dejan su marca rayada pero no encienden el piso ni suman en su cifra (P3-H3).
     const own = gameId
       ? [...floor.lights, ...floor.hand]
-          .filter((light) => light.gameId === gameId)
+          .filter((light) => light.gameId === gameId && !light.written)
           .reduce((sum, light) => sum + light.seconds, 0)
       : floor.seconds;
     const looks: FloorLook[] = floor.lights.map((light) => ({
@@ -557,21 +551,30 @@ export const Sessions = (): React.JSX.Element => {
   const monthTitle = (month: TowerMonth): string =>
     `${monthName(month.month)}${month.year === today.getFullYear() ? '' : ` ${month.year}`}`;
   // Con un juego elegido, la cornisa suma lo de ese juego, como sus pisos (SES-H3).
+  // La cifra del mes es la de Stats (lo jugado en sesiones, P3-H3); lo apuntado
+  // a mano con un día del mes y lo de emulador aún sin juego se dicen aparte.
   const monthDetail = (month: TowerMonth): string => {
     let seconds = month.seconds;
     let litDays = month.litDays;
+    let hand = month.handSeconds;
+    let waiting = month.pendingSeconds;
     if (gameId !== null) {
       seconds = 0;
       litDays = 0;
+      hand = 0;
+      waiting = 0;
       for (const floor of month.floors) {
-        const own = [...floor.lights, ...floor.hand]
-          .filter((light) => light.gameId === gameId)
-          .reduce((sum, light) => sum + light.seconds, 0);
+        let own = 0;
+        for (const light of [...floor.lights, ...floor.hand]) {
+          if (light.gameId !== gameId) continue;
+          if (light.written) hand += light.seconds;
+          else own += light.seconds;
+        }
         seconds += own;
         if (own > 0) litDays += 1;
       }
     }
-    return litDays === 0 ? 'No lights' : `${roundHours(seconds)} across ${plural(litDays, 'day')}`;
+    return monthFigureLine({ seconds, litDays, handSeconds: hand, pendingSeconds: waiting });
   };
 
   const monthBlock = (month: TowerMonth): React.JSX.Element => {
@@ -733,6 +736,7 @@ export const Sessions = (): React.JSX.Element => {
           id: light.id,
           key: floorKeyOfLight(light),
           title: titleOf(light.gameId),
+          state: light.remote ? `still open on ${nameOf(light.deviceId)}` : 'still running',
           since: clockOf(light.start, timeFormat),
         }))}
         picked={pickedOutside ? picked : null}
@@ -758,12 +762,11 @@ export const Sessions = (): React.JSX.Element => {
       value: facts.seconds,
       format: hoursFigure,
       lead: true,
-      // Lo apuntado a mano va dentro de «Played»: se dice, y así se explica
-      // la distancia con lo medido.
-      detail:
-        played && played.handLoggedHours > 0
-          ? `incl. ${roundHours(played.handLoggedHours * 3600)} logged by hand`
-          : undefined,
+      // Lo apuntado a mano y lo de emulador aún sin juego van dentro de
+      // «Played»: se dicen, con las cifras del mismo edificio (P3-H3, P3-H4),
+      // y así se explica la distancia con lo medido de Stats.
+      detail: playedDetail(facts),
+      explains: true,
     },
     { label: 'Sessions', value: facts.sessions, format: countFigure },
     ...(gameId === null
@@ -1157,7 +1160,7 @@ const OutsidePeriodNotes = ({
   today,
   onShow,
 }: {
-  live: readonly { id: string; key: DayKey; title: string; since: string }[];
+  live: readonly { id: string; key: DayKey; title: string; state: string; since: string }[];
   picked: DayKey | null;
   periodName: string;
   today: Date;
@@ -1167,7 +1170,7 @@ const OutsidePeriodNotes = ({
     {live.map((entry) => (
       <p key={entry.id} className={noteClass} data-live-outside={entry.id}>
         <span className="min-w-0">
-          <b className="font-semibold text-bone">{entry.title}</b> is still running, since{' '}
+          <b className="font-semibold text-bone">{entry.title}</b> is {entry.state}, since{' '}
           {entry.since} on {longDay(entry.key, today)}. A session counts on the day it started, so
           it is not in {periodName}.
         </span>

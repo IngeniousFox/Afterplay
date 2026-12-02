@@ -23,6 +23,7 @@ import {
   finishedNeighbours,
   nextToYours,
   planHeadline,
+  plotDaysAway,
   plotSign,
   releaseLine,
   upNextWords,
@@ -72,7 +73,7 @@ export const PlanOverview = ({
   const main = game.hltbMain && game.hltbMain > 0 ? game.hltbMain : null;
   const yours = main ? main * pace.ratio : null;
   const [big, second] = planHeadline({ now, main, ratio: pace.ratio, release });
-  const sign = plotSign(hltb, release);
+  const sign = plotSign(hltb, release, now);
 
   // Las duraciones y cuál se eligió (vista de esta ficha: no se guarda).
   const lengths = lengthsOf(hltb);
@@ -101,7 +102,7 @@ export const PlanOverview = ({
     now,
     plannedAt,
     achievementsToEarn: toEarn,
-    spent: game.totalSpend,
+    spent: game.spentBy,
   }).map((figure) => ({
     key: figure.key,
     label: figure.label,
@@ -196,7 +197,9 @@ export const PlanOverview = ({
             }
             emptyText={
               release.unreleased
-                ? 'It is not out yet, so nobody has timed it and the plot has no lines.'
+                ? plotDaysAway(release, now) === 0
+                  ? 'It comes out today, so nobody has timed it yet and the plot has no lines.'
+                  : 'It is not out yet, so nobody has timed it and the plot has no lines.'
                 : undefined
             }
           />

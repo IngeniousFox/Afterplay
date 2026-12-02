@@ -17,6 +17,7 @@ import type { Moment } from '../../../../../shared/memory/moments';
 import type { Session } from '../../../../../shared/types';
 import { useSessionDevice } from '../../../hooks/sessionDevice';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
+import { useNow } from '../../../hooks/useNow';
 import { formatElapsed } from '../../../lib/format';
 import { celebrate } from '../../fx/sparks';
 import { focusRing, iconButtonClass } from '../../shell/controls';
@@ -26,7 +27,7 @@ import { SessionNote } from '../SessionNote';
 import { LightCover } from './LightCover';
 import { momentBadge } from './towerKit';
 import type { TowerLight } from './towerModel';
-import { clockOf, clockSpan, shortDuration } from './towerWords';
+import { clockOf, clockSpan, remoteOpenWords, shortDuration } from './towerWords';
 
 // UNA FILA DEL DIARIO (pestaña Sessions) y de la tabla de sesiones de un juego:
 // lo que pasó y, a la derecha y SIEMPRE a la vista, sus dos acciones como
@@ -208,11 +209,15 @@ const DiaryRowBody = ({
   );
   const recordRef = useRecordSparks(isRecord, landing, light.live);
   const timed = light.precision === 'datetime';
+  // La de otro dispositivo no corre con el reloj de este PC (P3-H2): su luz
+  // acaba en su última señal; sin señal se dice hasta cuándo se la vio.
+  const remoteOpen = light.live && (device.remote || light.remote);
+  const now = useNow(remoteOpen, 60_000);
   const when = !timed
     ? 'No time recorded'
     : light.live
-      ? device.remote
-        ? `Playing on ${device.deviceName}, since ${clockOf(light.start, timeFormat)}`
+      ? remoteOpen
+        ? remoteOpenWords(device.deviceName, light.start, light.end, now, timeFormat)
         : `Playing now, since ${clockOf(light.start, timeFormat)}`
       : clockSpan(light.start, light.end, timeFormat);
   const note = session?.note ?? null;
@@ -364,10 +369,14 @@ const DiaryRowBody = ({
       <span
         className={cn(
           'pt-0.5 text-right font-display text-[22px] leading-none font-bold tracking-[0.3px] whitespace-nowrap tabular-nums',
-          light.live ? 'text-phosphor' : 'text-bone',
+          light.live && !remoteOpen ? 'text-phosphor' : 'text-bone',
         )}
       >
-        {light.live ? <LiveTime since={light.start} /> : shortDuration(light.seconds)}
+        {light.live && !remoteOpen ? (
+          <LiveTime since={light.start} />
+        ) : (
+          shortDuration(light.seconds)
+        )}
       </span>
       <RowActions
         hasNote={Boolean(note)}

@@ -163,12 +163,15 @@ export const Cornice = ({
   detail: string;
   aside?: React.ReactNode;
 }): React.JSX.Element => (
-  <div id={id} className={cn(towerGridClass, 'h-11 scroll-mt-10 items-end')}>
-    <div className="col-start-2 -mx-[7px] flex h-[34px] items-center justify-between gap-3 rounded-[2px] bg-[linear-gradient(180deg,var(--ledge),var(--wall)_26%,var(--wall-lo))] px-[18px] shadow-[0_7px_10px_-6px_rgb(0_0_0/0.8)]">
+  // La cifra del mes puede llevar lo apuntado a mano y lo de emulador sin juego
+  // (P3-H3, P3-H4): la cornisa crece y la frase pasa al renglón siguiente en
+  // vez de salirse de su piedra.
+  <div id={id} className={cn(towerGridClass, 'min-h-11 scroll-mt-10 items-end')}>
+    <div className="col-start-2 -mx-[7px] flex min-h-[34px] flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-[2px] bg-[linear-gradient(180deg,var(--ledge),var(--wall)_26%,var(--wall-lo))] px-[18px] py-[7px] shadow-[0_7px_10px_-6px_rgb(0_0_0/0.8)]">
       <h2 className="font-display text-[20px] leading-none font-bold tracking-[0.3px] text-[#f1ecdf]">
         {title}
       </h2>
-      <span className="text-[13px] leading-none text-dust tabular-nums">{detail}</span>
+      <span className="text-[13px] leading-[1.25] text-dust tabular-nums">{detail}</span>
     </div>
     {aside && <div className="flex h-[34px] items-center pl-3">{aside}</div>}
   </div>

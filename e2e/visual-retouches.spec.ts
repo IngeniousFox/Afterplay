@@ -186,47 +186,107 @@ test('the not-found page is a street at night, with the focus on its title and n
 const LONG_TITLE =
   'Long title for the header test, a game name that keeps going and going and going until it is a hundred and fifty characters long and then a few more words';
 
-test('a 150-character title wraps whole at word boundaries, and the header still fits at 1000×700', async () => {
+// P2-H8: the game page heading shows three lines at most; a longer title is
+// cut with «Full title», which opens it whole (broken at word boundaries) and
+// «Shorter title» folds it again. The header buttons stay inside the window in
+// both states.
+test('a 150-character title is capped with «Full title», opens whole at word boundaries, and the header still fits at 1000×700', async () => {
   const launched = await launchAfterplay({
     games: [{ title: LONG_TITLE, releaseYear: 2017, genres: ['Indie'] }],
   });
   const { window, sandbox, app } = launched;
   try {
     await goTo(window, `/games/${gameIdOf(sandbox, LONG_TITLE)}`);
-    for (const [width, height] of SIZES) {
-      await setSize(launched, width, height);
-      const title = window.getByRole('heading', { level: 1, name: LONG_TITLE });
-      await expect(title).toBeVisible();
-      const facts = await title.evaluate((el) => {
+    const title = window.getByRole('heading', { level: 1, name: LONG_TITLE });
+    const titleFacts = (): Promise<{
+      text: string | null;
+      clamp: string;
+      cut: boolean;
+      inside: boolean;
+      wrap: string;
+    }> =>
+      title.evaluate((el) => {
         const css = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         return {
           text: el.textContent,
           clamp: css.webkitLineClamp,
-          overflow: css.textOverflow,
           cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
           inside: rect.right <= globalThis.innerWidth && rect.left >= 0,
           wrap: css.overflowWrap,
         };
       });
-      expect(facts).toEqual({
-        text: LONG_TITLE,
-        clamp: 'none',
-        overflow: 'clip',
-        cut: false,
-        inside: true,
-        wrap: 'break-word',
-      });
-      // La vuelta y la fila de acciones siguen dentro de la ventana.
-      const outside = await window.locator('[data-detail-header]').evaluate((header) =>
+    // The back link and the actions row stay inside the window.
+    const outsideHeader = (): Promise<string[]> =>
+      window.locator('[data-detail-header]').evaluate((header) =>
         [...header.querySelectorAll('button, a')]
           .map((el) => ({ name: el.textContent?.trim() ?? '', rect: el.getBoundingClientRect() }))
           .filter(({ rect }) => rect.width > 0 && (rect.right > innerWidth + 0.5 || rect.left < 0))
           .map(({ name }) => name),
       );
-      expect(outside).toEqual([]);
+    const fullTitle = window.getByRole('button', { name: 'Full title' });
+    const shorterTitle = window.getByRole('button', { name: 'Shorter title' });
+    let sawCut = false;
+    for (const [width, height] of SIZES) {
+      await setSize(launched, width, height);
+      await expect(title).toBeVisible();
+      const capped = await titleFacts();
+      expect(capped).toMatchObject({
+        text: LONG_TITLE,
+        clamp: '3',
+        inside: true,
+        wrap: 'break-word',
+      });
+      // Where it needs more than three lines (the big heading of a wide
+      // window) it is cut, and said; where it fits, there is nothing to open.
+      if (capped.cut) sawCut = true;
+      expect(await outsideHeader()).toEqual([]);
+      if (!capped.cut) {
+        await expect(fullTitle).toHaveCount(0);
+        await shot(window, 'long-title', width, height);
+        continue;
+      }
+      await expect(fullTitle).toBeVisible();
+      await fullTitle.click();
+      await expect(shorterTitle).toBeVisible();
+      // Opened: the whole title, broken only at word boundaries.
+      expect(await titleFacts()).toEqual({
+        text: LONG_TITLE,
+        clamp: 'none',
+        cut: false,
+        inside: true,
+        wrap: 'break-word',
+      });
+      const brokenInsideWord = await title.evaluate((el) => {
+        const node = el.firstChild;
+        if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+        const text = node.textContent ?? '';
+        const range = document.createRange();
+        let lastTop: number | null = null;
+        for (let index = 0; index < text.length; index++) {
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const top = range.getBoundingClientRect().top;
+          if (
+            lastTop !== null &&
+            top > lastTop + 2 &&
+            text[index - 1] !== ' ' &&
+            text[index] !== ' '
+          )
+            return text.slice(Math.max(0, index - 10), index + 10);
+          lastTop = top;
+        }
+        return null;
+      });
+      expect(brokenInsideWord).toBeNull();
+      expect(await outsideHeader()).toEqual([]);
       await shot(window, 'long-title', width, height);
+      await shorterTitle.click();
+      await expect(fullTitle).toBeVisible();
+      expect((await titleFacts()).clamp).toBe('3');
+      expect(await outsideHeader()).toEqual([]);
     }
+    expect(sawCut).toBe(true);
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

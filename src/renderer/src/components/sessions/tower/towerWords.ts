@@ -1,7 +1,8 @@
 import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
-import { formatDuration, formatTime } from '../../../../../shared/format';
+import { formatDayMonthYear, formatDuration, formatTime } from '../../../../../shared/format';
+import { NO_SIGNAL_AFTER_MS } from '../../../../../shared/liveSession';
 import { sessionClockSpan } from '../../../../../shared/sessionClock';
 
 // CÓMO HABLA EL EDIFICIO: duraciones, días y tramos en frases cortas, en
@@ -74,6 +75,56 @@ export const clockOf = (ms: number, timeFormat: TimeFormat): string =>
 // ficha, el modo TV, el overlay y el móvil.
 export const clockSpan = (start: number, end: number, timeFormat: TimeFormat): string =>
   sessionClockSpan(new Date(start), new Date(end), timeFormat);
+
+/** «at 10:00» si fue hoy (de calendario); si no, «on 10 Dec 2026 at 10:00». */
+export const lastSeenWhen = (at: number, now: number, timeFormat: TimeFormat): string => {
+  const date = new Date(at);
+  const today = new Date(now);
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  return sameDay
+    ? `at ${clockOf(at, timeFormat)}`
+    : `on ${formatDayMonthYear(date)} at ${clockOf(at, timeFormat)}`;
+};
+
+/**
+ * Una sesión abierta en OTRO dispositivo (P3-H2): con señal fresca, «Playing
+ * on PC-A now, since 18:01»; sin señal (`shared/liveSession`, más de 3 min),
+ * «Still open on PC-A, last seen at 18:40», que es hasta donde cuenta.
+ * `lastSeen` es el fin de su luz (su última señal).
+ */
+export const remoteOpenWords = (
+  deviceName: string,
+  start: number,
+  lastSeen: number,
+  now: number,
+  timeFormat: TimeFormat,
+): string =>
+  now - lastSeen > NO_SIGNAL_AFTER_MS
+    ? `Still open on ${deviceName}, last seen ${lastSeenWhen(lastSeen, now, timeFormat)}`
+    : `Playing on ${deviceName} now, since ${clockOf(start, timeFormat)}`;
+
+/**
+ * Lo que dice el tooltip de una luz, en el edificio y en la ficha: en marcha
+ * aquí, «Playing now, since 18:01»; abierta en otro PC, `remoteOpenWords` y lo
+ * que cuenta; cerrada, «18:01 to 20:10, 2h 9m».
+ */
+export const lightWhen = (
+  light: { start: number; end: number; seconds: number; live: boolean; remote: boolean },
+  deviceName: string,
+  now: number,
+  timeFormat: TimeFormat,
+): string => {
+  if (!light.live) {
+    return `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`;
+  }
+  if (light.remote) {
+    return `${remoteOpenWords(deviceName, light.start, light.end, now, timeFormat)}, ${longDuration(light.seconds)}`;
+  }
+  return `Playing now, since ${clockOf(light.start, timeFormat)}`;
+};
 
 /** «19:00» o «7 PM». */
 export const hourOf = (hour: number, timeFormat: TimeFormat): string =>
@@ -171,6 +222,46 @@ export const weekdayName = (weekday: number): string => WEEKDAYS[weekday] as str
 
 /** El nombre de un mes (0-11). */
 export const monthName = (month: number): string => MONTHS[month] as string;
+
+/** Lo de emulador que aún no tiene juego, con las palabras de la bandeja. */
+const NOT_LINKED = 'not linked to a game yet';
+
+/**
+ * Lo que va dentro de «Played» sin ser una sesión de un juego (P3-H3, P3-H4):
+ * «incl. 150h logged by hand and 45m not linked to a game yet», o nada.
+ */
+export const playedDetail = (facts: {
+  handSeconds: number;
+  pendingSeconds: number;
+}): string | undefined => {
+  const parts: string[] = [];
+  if (facts.handSeconds > 0) parts.push(`${roundHours(facts.handSeconds)} logged by hand`);
+  if (facts.pendingSeconds > 0) parts.push(`${roundHours(facts.pendingSeconds)} ${NOT_LINKED}`);
+  return parts.length > 0 ? `incl. ${listAnd(parts)}` : undefined;
+};
+
+/**
+ * La cornisa de un mes (P3-H3, P3-H4): lo jugado en sesiones, como el mes de
+ * Stats, con lo de emulador sin juego dicho dentro y las horas apuntadas a mano
+ * con un día del mes dichas aparte («71h 53m across 31 days; plus 150h logged
+ * by hand»).
+ */
+export const monthFigureLine = (month: {
+  seconds: number;
+  litDays: number;
+  handSeconds: number;
+  pendingSeconds: number;
+}): string => {
+  let line =
+    month.litDays === 0
+      ? 'No lights'
+      : `${roundHours(month.seconds)} across ${plural(month.litDays, 'day')}`;
+  if (month.litDays > 0 && month.pendingSeconds > 0) {
+    line += `, incl. ${roundHours(month.pendingSeconds)} ${NOT_LINKED}`;
+  }
+  if (month.handSeconds > 0) line += `; plus ${roundHours(month.handSeconds)} logged by hand`;
+  return line;
+};
 
 /** Las cifras del marcador: «340h 49m», «190», «13d». */
 export const hoursFigure = (seconds: number): string => houseDuration(seconds);

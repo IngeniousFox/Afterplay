@@ -61,8 +61,11 @@ export const describeBook = (
   specs: { label: string; value: string }[];
   link: { label: string; to: string };
 } => {
-  const when =
-    book.precision === 'year'
+  // Una fecha posterior a hoy (P3-H12) se dice tal cual se tecleó, y por qué
+  // está con este año; ni «today» ni un año suyo vacío por delante.
+  const when = book.future
+    ? `Finished ${book.precision === 'day' || book.precision === 'datetime' ? 'on' : 'in'} ${bookDay(book)}, as it was typed: a date still to come, so it stands with ${book.year}.`
+    : book.precision === 'year'
       ? `Finished in ${book.year}.`
       : `Finished ${book.precision === 'month' ? 'in' : 'on'} ${bookDay(book)}, ${agoWord(book.day, now)}.`;
   const blurb = [

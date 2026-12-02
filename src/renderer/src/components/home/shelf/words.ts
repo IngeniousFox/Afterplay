@@ -9,7 +9,7 @@ import {
   placesOnDay,
   type StateEventDatePrecision,
 } from '../../../../../shared/dateTypes';
-import { formatMonthYear } from '../../../../../shared/format';
+import { formatDayMonthYear, formatMonthYear } from '../../../../../shared/format';
 
 // LAS PALABRAS DE LA ESTANTERÍA. Puras (sin React), para que las frases de la
 // maqueta se puedan probar: horas en «1h 33m», cuánto tarda algo en tus
@@ -91,6 +91,24 @@ export const finishedWhen = (at: number, precision: StateEventDatePrecision): st
     : placesInMonth(precision)
       ? `in ${formatMonthYear(new Date(at))}`
       : `in ${new Date(at).getFullYear()}`;
+/**
+ * A finish dated after today (P3-H12: a «Beaten» typed for 2030), said as it
+ * was typed, with its year, and why it is on this year's shelf: «on 1 Jan
+ * 2030, as it was typed: a date still to come, so it stands with 2026».
+ */
+export const futureFinishWhen = (
+  at: number,
+  precision: StateEventDatePrecision,
+  year: number,
+): string => {
+  const date = new Date(at);
+  const said = placesOnDay(precision)
+    ? `on ${formatDayMonthYear(date)}`
+    : placesInMonth(precision)
+      ? `in ${formatMonthYear(date)}`
+      : `in ${date.getFullYear()}`;
+  return `${said}, as it was typed: a date still to come, so it stands with ${year}`;
+};
 /** «Friday 13 November». */
 export const weekdayDayMonth = (at: number): string =>
   `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })} ${dayMonth(at)}`;

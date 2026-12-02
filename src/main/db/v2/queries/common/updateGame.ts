@@ -60,7 +60,8 @@ export function updateGame(
 
 function gamePatchOf(patch: UpdateGamePatch): PatchValues<'games'> {
   const changes: PatchValues<'games'> = {};
-  if (patch.title !== undefined) changes.title = patch.title;
+  // Sin los espacios de los lados (P3-H7): «  Spaced Out  » se ordenaba el primero.
+  if (patch.title !== undefined) changes.title = patch.title.trim();
   if (patch.notes !== undefined) changes.notes = patch.notes;
   if (patch.endless !== undefined) changes.endless = patch.endless;
   if (patch.isEmulated !== undefined) changes.isEmulated = patch.isEmulated;

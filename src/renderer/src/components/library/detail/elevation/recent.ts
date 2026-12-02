@@ -3,6 +3,7 @@
 // cerrada sola, casi toda con mando) y hasta qué hora llevó su playthrough
 // («Reached»; nada para una escrita a mano sin hora).
 
+import { isOwnLiveSession, openSessionSeconds } from '../../../../../../shared/liveSession';
 import { sessionDayMsOf } from '../../../../../../shared/playDay';
 
 export const RECENT_ROWS = 5;
@@ -17,7 +18,13 @@ export type RecentSessionInput = {
   note: string | null;
   closedBy?: string | null;
   controllerSec?: number | null;
+  /** Para una abierta: de qué dispositivo y su última señal (P3-H2). */
+  deviceId?: string;
+  lastHeartbeatAt?: Date | null;
 };
+
+/** Quién mira y cuándo: una abierta de otro dispositivo no corre con este reloj. */
+export type RecentClock = { thisDeviceId: string | null; now: number };
 
 export type RecentMark = { key: 'hand' | 'untimed' | 'auto' | 'controller'; text: string };
 
@@ -34,6 +41,11 @@ export type RecentRow = {
   /** Tiene hora del reloj: se dice de cuándo a cuándo. */
   timed: boolean;
   live: boolean;
+  /**
+   * Abierta en OTRO dispositivo, su id: `seconds` es hasta su última señal y
+   * no corre con el reloj de este PC (P3-H2). Null en las demás.
+   */
+  elsewhere: string | null;
   note: string | null;
   marks: RecentMark[];
   achievements: number;
@@ -46,12 +58,32 @@ export function recentRows(
   unlockedBySession: ReadonlyMap<string, number>,
   max = RECENT_ROWS,
   reached: ReadonlyMap<string, number> = new Map(),
+  clock: RecentClock | null = null,
 ): RecentRow[] {
   return [...sessions]
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
     .slice(0, max)
     .map((session) => {
-      const seconds = Math.max(0, session.durationSec ?? 0);
+      const elsewhere =
+        session.endedAt === null &&
+        clock !== null &&
+        session.deviceId !== undefined &&
+        !isOwnLiveSession({ deviceId: session.deviceId }, clock.thisDeviceId);
+      const seconds =
+        elsewhere && clock !== null && session.deviceId !== undefined
+          ? Math.max(
+              0,
+              openSessionSeconds(
+                {
+                  startedAt: session.startedAt,
+                  lastHeartbeatAt: session.lastHeartbeatAt ?? null,
+                  deviceId: session.deviceId,
+                },
+                clock.thisDeviceId,
+                clock.now,
+              ),
+            )
+          : Math.max(0, session.durationSec ?? 0);
       const timed = !session.isManual && session.datePrecision === 'datetime';
       const marks: RecentMark[] = [];
       if (session.isManual) marks.push({ key: 'hand', text: 'Added by hand' });
@@ -71,6 +103,7 @@ export function recentRows(
         seconds,
         timed,
         live: session.endedAt === null,
+        elsewhere: elsewhere ? (session.deviceId as string) : null,
         note: session.note?.trim() ? session.note : null,
         marks,
         achievements: unlockedBySession.get(session.id) ?? 0,

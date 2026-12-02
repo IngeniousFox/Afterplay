@@ -5,10 +5,9 @@ import { onTowerKeyDown, towerGridClass, towerVars } from '../../../sessions/tow
 import type { Spell, TowerLight, gameDays } from '../../../sessions/tower/towerModel';
 import { floorKeyOf, type DayKey } from '../../../sessions/tower/towerTime';
 import {
-  clockOf,
-  clockSpan,
   daySpan,
   floorLabelWithMonth,
+  lightWhen,
   longDay,
   longDuration,
   plural,
@@ -16,6 +15,7 @@ import {
   scaleLabel,
   shortDuration,
 } from '../../../sessions/tower/towerWords';
+import { useDeviceContext } from '../../../../hooks/devices';
 
 import { latestSpellFloors } from './lightsSlot';
 import { HOT } from './Scene';
@@ -39,6 +39,7 @@ export const GameLights = ({
   onPickDay,
   hot = null,
   onHot,
+  now,
 }: {
   /** La sesión encendida (la misma en el edificio y en la tabla). */
   hot?: string | null;
@@ -52,17 +53,17 @@ export const GameLights = ({
   finishedKeys: ReadonlySet<DayKey>;
   title: string;
   onPickDay: (key: DayKey) => void;
+  /** La hora de la ficha: con ella se sabe si una abierta de otro PC sigue con señal. */
+  now: number;
 }): React.JSX.Element | null => {
+  const { nameOf } = useDeviceContext();
   const slot = latestSpellFloors(days, spells);
   if (!slot) return null;
   const { spell, floors } = slot;
 
   const tipOf = (light: TowerLight): { title: string; detail: string } => {
-    const parts = [
-      light.live
-        ? `Playing now, since ${clockOf(light.start, timeFormat)}`
-        : `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`,
-    ];
+    // La de otro PC cuenta hasta su última señal y lo dice (P3-H2).
+    const parts = [lightWhen(light, nameOf(light.deviceId), now, timeFormat)];
     if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
     if (light.note) parts.push('With a note');
     return { title: longDay(floorKeyOf(light.start), today), detail: parts.join('. ') };

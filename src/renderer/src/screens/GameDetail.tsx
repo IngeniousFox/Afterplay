@@ -186,7 +186,6 @@ const GameDetailView = ({
   const openSessions = allSessions.filter((session) => session.endedAt === null);
   const ownLiveSession = openSessions.find((s) => isOwnLiveSession(s, thisDeviceId)) ?? null;
   const remoteLiveSession = openSessions.find((s) => !isOwnLiveSession(s, thisDeviceId)) ?? null;
-  const liveSession = ownLiveSession ?? remoteLiveSession;
   const selectedIteration =
     game.iterations.find((it) => it.id === selectedIterationId) ?? lastIteration(game.iterations);
 
@@ -365,7 +364,9 @@ const GameDetailView = ({
           sessions={allSessions}
           achievements={achievements?.entries}
           pace={pace}
-          liveSince={liveSession?.startedAt ?? null}
+          // «Sitting down now» y su cronómetro son de una sentada AQUÍ: la de
+          // otro PC tiene su aviso «Playing on…» y no corre con este reloj (P3-H2).
+          liveSince={ownLiveSession?.startedAt ?? null}
           selectedIteration={selectedIteration ?? undefined}
           onSelectIteration={setSelectedIterationId}
           onEditNotes={() => setEditNotesOpen(true)}

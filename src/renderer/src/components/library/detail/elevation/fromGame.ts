@@ -1,5 +1,6 @@
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
 import { countedManualHours } from '../../../../../../shared/domain/hours';
+import { openSessionSeconds } from '../../../../../../shared/liveSession';
 import { isUnreleased } from '../../../../lib/releaseDate';
 import type { PlotRelease } from './lot';
 import type { ElevPlaythrough, ElevState, ElevUnlock } from './model';
@@ -32,7 +33,12 @@ export const stateOfGame = (
 const isTimed = (session: GameDetail['iterations'][number]['sessions'][number]): boolean =>
   !session.isManual && session.datePrecision === 'datetime';
 
-export const playthroughsOf = (game: GameDetail, now: number): ElevPlaythrough[] =>
+export const playthroughsOf = (
+  game: GameDetail,
+  now: number,
+  /** Una abierta de otro dispositivo cuenta hasta su última señal (P3-H2). */
+  thisDeviceId: string | null = null,
+): ElevPlaythrough[] =>
   game.iterations.map((iteration) => {
     // Un −10 heredado cuenta como 0, como en el resto de sumas (V14-2).
     let hand = countedManualHours(iteration.manualTotalPlayed);
@@ -40,7 +46,7 @@ export const playthroughsOf = (game: GameDetail, now: number): ElevPlaythrough[]
     for (const session of iteration.sessions) {
       const open = session.endedAt === null;
       const seconds = open
-        ? Math.max(0, (now - session.startedAt.getTime()) / 1000)
+        ? Math.max(0, openSessionSeconds(session, thisDeviceId, now))
         : Math.max(0, session.durationSec ?? 0);
       if (!isTimed(session)) {
         hand += seconds / 3600;
@@ -71,6 +77,22 @@ export const playthroughsOf = (game: GameDetail, now: number): ElevPlaythrough[]
       state: iteration.currentState,
     };
   });
+
+/**
+ * Lo que dice «When you played it» cuando no hay ninguna luz (P3-H8). Sin
+ * ninguna sesión con hora del reloj, es que se escribieron a mano sin hora;
+ * con alguna, es que todas juntas no llegan a un segundo (una medida de 0 s,
+ * «20:00 to 20:00»): no se escribieron a mano, y decirlo era mentir.
+ */
+export const noLightsLine = (
+  sessions: readonly Pick<
+    GameDetail['iterations'][number]['sessions'][number],
+    'isManual' | 'datePrecision'
+  >[],
+): string =>
+  sessions.some((session) => !session.isManual && session.datePrecision === 'datetime')
+    ? 'Its timed sessions add up to less than a second, so no window has lit up.'
+    : 'Its sessions were written down by hand, without a time, so they have no day on the calendar.';
 
 /** Las sesiones con hora (cerradas), para las frases. */
 export const timedSessionsOf = (game: GameDetail): FactSession[] =>

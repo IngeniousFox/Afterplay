@@ -1,6 +1,10 @@
 import { useMemo } from 'react';
 import { buildShelf, type Shelf, type ShelfInput } from '../../../../../shared/domain/home/shelf';
-import { isLiveElsewhere } from '../../../../../shared/liveSession';
+import {
+  isLiveElsewhere,
+  isOwnLiveSession,
+  openSessionEndMs,
+} from '../../../../../shared/liveSession';
 import type { GameListItem, PlannedGameListItem } from '../../../../../shared/types';
 import { useDeviceContext } from '../../../hooks/devices';
 import { useGames, usePlannedGames, usePlannedGamesWithExtras } from '../../../hooks/games';
@@ -127,6 +131,11 @@ export const useShelf = (now: number): ShelfData => {
         durationSec: session.durationSec,
         manual: session.isManual,
         note: session.note,
+        // Abierta en otro dispositivo: cuenta hasta su última señal (P3-H2).
+        openUntil:
+          session.endedAt === null && !isOwnLiveSession(session, thisDeviceId)
+            ? openSessionEndMs(session, thisDeviceId, minute)
+            : null,
       })),
       events: (stateEvents ?? []).map((event) => ({
         gameId: event.gameId,

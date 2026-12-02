@@ -13,7 +13,13 @@ export const planStanding = (input: {
   now: number;
   plannedAt: number | null;
   unreleased: boolean;
+  /**
+   * Días de calendario hasta la salida (`releaseDaysAway`): el día de la
+   * salida, 0, dice «out today» como la fila del Plan, no «not out yet» (P3-H11).
+   */
+  daysAway?: number | null;
 }): string => {
+  if (input.unreleased && input.daysAway === 0) return 'On your Plan, out today';
   if (input.unreleased) return 'On your Plan, not out yet';
   return input.plannedAt === null
     ? 'On your Plan'

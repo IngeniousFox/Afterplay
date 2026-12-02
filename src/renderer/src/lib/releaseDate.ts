@@ -8,5 +8,6 @@ export {
   isUnreleased,
   releaseSortKey,
   releaseCountdown,
+  releaseDaysAway,
   countdownLabel,
 } from '../../../shared/releaseDate';

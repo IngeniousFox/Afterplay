@@ -111,6 +111,35 @@ describe('applyFilters', () => {
       ['2', '3', '1'],
     );
   });
+
+  // P3-H7: «  Spaced Out  » salía el primero de «Title (A–Z)».
+  it('Title (A–Z) ignores the spaces around a title, case and accents, and reads numbers as numbers', () => {
+    const titles = [
+      'Pixel Garden',
+      '  Spaced Out  ',
+      'The Extraordinarily Long',
+      'Part 10',
+      'part 2',
+      'Élan',
+      'Ember',
+    ];
+    const result = applyFilters(
+      titles.map((title, index) => makeGame({ id: String(index), title })),
+      { ...EMPTY_FILTERS, sort: 'title' },
+    );
+    assert.deepEqual(
+      result.map((g) => g.title),
+      [
+        'Élan',
+        'Ember',
+        'part 2',
+        'Part 10',
+        'Pixel Garden',
+        '  Spaced Out  ',
+        'The Extraordinarily Long',
+      ],
+    );
+  });
 });
 
 describe('countActiveFilters', () => {

@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Clock3, History, Sparkles, Star } from 'lucide-react';
 import { filterQueue, sortHorizon, sortUpNext } from '../../../shared/planShelves';
 import type { PlanShelfReaders } from '../../../shared/planShelves';
+import { compareTitles } from '../../../shared/titleOrder';
 import type { PlannedGameItem } from '../../../shared/types';
 import { bestRating } from './ratings';
 import { isUnreleased, releaseSortKey } from './releaseDate';
@@ -43,8 +44,8 @@ const compareBy = (
   return direction === 'asc' ? a - b : b - a;
 };
 
-const byTitle = (a: PlannedGameItem, b: PlannedGameItem): number =>
-  a.title.localeCompare(b.title, 'en', { sensitivity: 'base' });
+// El orden alfabético de la biblioteca (shared/titleOrder, P3-H7).
+const byTitle = (a: PlannedGameItem, b: PlannedGameItem): number => compareTitles(a.title, b.title);
 
 export const sortByLens = (games: PlannedGameItem[], lens: PlanLens): PlannedGameItem[] => {
   const sorted = [...games];

@@ -1,6 +1,8 @@
 import { Flame, Trophy } from 'lucide-react';
 import { useMemo } from 'react';
 import type { AchievementEntry, GameDetail, Session, TimeFormat } from '../../../../shared/types';
+import { openSessionSeconds } from '../../../../shared/liveSession';
+import { useDeviceContext } from '../../hooks/devices';
 import { useSessionDevice } from '../../hooks/sessionDevice';
 import { useGameAchievements } from '../../hooks/achievements';
 import { useTimeFormat } from '../../hooks/settings';
@@ -55,7 +57,9 @@ const DetailSessionRow = ({
 }): React.JSX.Element => {
   const { ref, focused } = useTvFocusable({});
   const live = session.endedAt === null;
-  const liveSeconds = Math.max(0, (nowMs - session.startedAt.getTime()) / 1000);
+  const { thisDeviceId } = useDeviceContext();
+  // La de este PC corre; la de otro, hasta su última señal (P3-H2).
+  const liveSeconds = Math.max(0, openSessionSeconds(session, thisDeviceId, nowMs));
   // §10.8: abierta en otro PC = "Playing on PC-A"; y con más de un dispositivo
   // conocido cada fila dice dónde se jugó.
   const device = useSessionDevice(session);

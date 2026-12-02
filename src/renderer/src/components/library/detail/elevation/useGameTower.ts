@@ -35,6 +35,7 @@ export const useGameTower = (
         hasNote: Boolean(session.note?.trim()),
         isManual: session.isManual,
         deviceId: session.deviceId,
+        lastHeartbeatAt: session.lastHeartbeatAt,
       })),
       unlocks,
       now,

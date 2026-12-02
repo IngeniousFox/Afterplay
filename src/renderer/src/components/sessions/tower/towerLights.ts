@@ -4,15 +4,17 @@ import type {
   SessionLight,
   StateEventSummary,
 } from '../../../../../shared/types';
-import { isOwnLiveSession } from '../../../../../shared/liveSession';
+import { isOwnLiveSession, openSessionEndMs } from '../../../../../shared/liveSession';
 import { manualHoursAnchor } from '../../../../../shared/playthroughState';
+import { countedManualHours, handLoggedHoursOnDays } from '../../../../../shared/domain/hours';
+import { stateEventDayOf } from '../../../../../shared/eventDay';
 import type { LightPrecision, TowerLight } from './towerModel';
-import { dateOfKey, floorKeyOf } from './towerTime';
+import { dateOfKey, dayKeyOf, floorKeyOf, type DayKey } from './towerTime';
 
 // DE LO QUE LLEGA DEL MAIN A LAS LUCES DEL EDIFICIO. Puro.
 //
-// Una sesión abierta llega hasta «ahora» (su luz crece); una de otro PC se
-// marca como ajena; las de emulador sin asignar llegan de la bandeja de
+// Una sesión abierta de este PC llega hasta «ahora» (su luz crece); una de otro
+// PC se marca como ajena y llega hasta su última señal; las de emulador sin asignar llegan de la bandeja de
 // pendientes con el id de su emulador en el sitio del juego.
 
 /** El id de juego con que se pintan las de un emulador sin asignar. */
@@ -30,6 +32,7 @@ export function lightsFromSessions(
     | 'hasNote'
     | 'isManual'
     | 'deviceId'
+    | 'lastHeartbeatAt'
   >[],
   unlocks: readonly { sessionId: string; at: Date }[],
   now: number,
@@ -44,9 +47,13 @@ export function lightsFromSessions(
   return sessions.map((session) => {
     const start = session.startedAt.getTime();
     const live = session.endedAt === null;
-    const end = live ? Math.max(start, now) : (session.endedAt as Date).getTime();
+    // Abierta: la de este PC hasta ahora; la de otro, hasta su última señal
+    // (P3-H2, `openSessionEndMs`): nunca crece con el reloj de este PC.
+    const end = live
+      ? openSessionEndMs(session, thisDeviceId, now)
+      : (session.endedAt as Date).getTime();
     const seconds = live
-      ? Math.max(0, (now - start) / 1000)
+      ? Math.max(0, (end - start) / 1000)
       : (session.durationSec ?? Math.max(0, (end - start) / 1000));
     const times = (bySession.get(session.id) ?? [])
       .map((at) => Math.min(Math.max(at, start), end))
@@ -68,6 +75,21 @@ export function lightsFromSessions(
     };
   });
 }
+
+/**
+ * El piso del cartel «Finished» de un final (P3-H5): el día de su calendario,
+ * con hora o sin ella, con la regla de `shared/eventDay` (solo un `started`
+ * escrito por una sesión va por el día de juego; un final nunca lo es). Así el
+ * cartel de un final a las 02:00 del 1 de septiembre está el 1, como en Stats y
+ * en la ficha. Sin día (mes, año o desconocido), sin cartel.
+ */
+export const finishKeyOf = (
+  event: Pick<StateEventSummary, 'type' | 'occurredAt' | 'datePrecision'>,
+): DayKey | null => {
+  if (event.type !== 'completed') return null;
+  if (event.datePrecision !== 'datetime' && event.datePrecision !== 'day') return null;
+  return dayKeyOf(stateEventDayOf(event, []));
+};
 
 export function lightsFromPending(pending: readonly PendingSession[], now: number): TowerLight[] {
   return pending.map((session) => {
@@ -127,12 +149,52 @@ export function lightsFromManualHours(
     byIteration.set(event.iterationId, list);
   }
   const lights: TowerLight[] = [];
+  const written = (
+    id: string,
+    gameId: string,
+    start: number,
+    seconds: number,
+    precision: 'day' | 'month' | 'year',
+  ): TowerLight => ({
+    id,
+    gameId,
+    start,
+    end: start,
+    seconds,
+    precision,
+    live: false,
+    remote: false,
+    pending: false,
+    note: false,
+    unlocks: [],
+    manual: true,
+    deviceId: '',
+    written: true,
+  });
+
+  // Con día (o con hora): el día que les da la regla compartida con el hub
+  // (`handLoggedHoursOnDays`, shared/domain/hours). Con hora, al piso de esa
+  // hora (la regla de las 06:00), guardado como «solo el día» a mediodía de
+  // ese piso, que es lo que es: sin ventana. Son de ese día, pero no son jugar
+  // ese día: ni encienden el piso ni hacen récords (P3-H3, towerModel).
+  handLoggedHoursOnDays(games, events).forEach((block, index) => {
+    const at = block.startedAt.getTime();
+    const start =
+      block.datePrecision === 'datetime'
+        ? dateOfKey(floorKeyOf(at)).getTime() + 12 * 3_600_000
+        : at;
+    lights.push(written(`hours:${block.gameId}:${index}`, block.gameId, start, block.durationSec, 'day'));
+  });
+
+  // Con solo el mes o el año: la línea «Also in…» al pie de ese mes; sin
+  // fecha (o de un juego sin final): la calle.
   let undatedSeconds = 0;
   const undatedGames = new Set<string>();
   for (const game of games) {
     for (const manual of game.manualIterations) {
-      if (!(manual.hours > 0)) continue;
-      const seconds = manual.hours * 3600;
+      const hours = countedManualHours(manual.hours);
+      if (hours <= 0) continue;
+      const seconds = hours * 3600;
       const own = byIteration.get(manual.iterationId) ?? [];
       const anchor = game.endless
         ? null
@@ -140,33 +202,13 @@ export function lightsFromManualHours(
       const precision = anchor
         ? own.find((event) => event.occurredAt.getTime() === anchor.getTime())?.datePrecision
         : undefined;
-      if (!anchor || !precision || precision === 'unknown') {
+      if (precision === 'day' || precision === 'datetime') continue;
+      if (!anchor || (precision !== 'month' && precision !== 'year')) {
         undatedSeconds += seconds;
         undatedGames.add(game.id);
         continue;
       }
-      // Con hora, al piso de esa hora (la regla de las 06:00); se guarda como
-      // «solo el día» a mediodía de ese piso, que es lo que es: sin ventana.
-      const start =
-        precision === 'datetime'
-          ? dateOfKey(floorKeyOf(anchor.getTime())).getTime() + 12 * 3_600_000
-          : anchor.getTime();
-      lights.push({
-        id: `hours:${manual.iterationId}`,
-        gameId: game.id,
-        start,
-        end: start,
-        seconds,
-        precision: precision === 'datetime' ? 'day' : precision,
-        live: false,
-        remote: false,
-        pending: false,
-        note: false,
-        unlocks: [],
-        manual: true,
-        deviceId: '',
-        written: true,
-      });
+      lights.push(written(`hours:${manual.iterationId}`, game.id, anchor.getTime(), seconds, precision));
     }
   }
   return { lights, undated: { seconds: undatedSeconds, games: undatedGames.size } };

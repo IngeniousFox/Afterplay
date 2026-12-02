@@ -10,6 +10,7 @@ import type {
   Session,
 } from '../../../../../../shared/types';
 import type { IterationId } from '../../../../../../shared/entityIds';
+import { useDeviceContext } from '../../../../hooks/devices';
 import { useGames } from '../../../../hooks/games';
 import { useTimeFormat } from '../../../../hooks/settings';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
@@ -31,6 +32,7 @@ import { GameForYouNote } from './ForYouNote';
 import { useGameForYouLines } from './useGameForYouLines';
 import {
   finishedHoursOf,
+  noLightsLine,
   playthroughsOf,
   rarestOf,
   stateOfGame,
@@ -62,6 +64,7 @@ import { countedManualHours } from '../../../../../../shared/domain/hours';
 import { getGameStatusMeta } from '../../../../lib/gameStatus';
 import type { Pace } from './usePlaceData';
 import { useGameTower } from './useGameTower';
+import { finishKeyOf } from '../../../sessions/tower/towerLights';
 import type { DayKey } from '../../../sessions/tower/towerTime';
 import { useSettledGameLight } from '../../../sessions/tower/useGameLights';
 import { dur, hrs, longDay, plural } from './words';
@@ -179,16 +182,21 @@ export const GameOverview = ({
   const light = useSettledGameLight(game.id, game.coverUrl);
   const floorOf = (day: NamedDay | null | undefined): DayKey | null =>
     floorOfNamedDay(day, tower.days);
+  // El cartel «Finished» va al día de calendario del final, como en Sessions y
+  // en Stats (P3-H5, `finishKeyOf`); y solo si el juego tiene ese piso.
+  const firstDay = tower.days[0]?.key;
+  const lastDay = tower.days.at(-1)?.key;
   const finishedKeys = new Set(
     game.stateHistory
-      .filter((event) => event.type === 'completed')
-      .map((event) =>
-        floorOfNamedDay(
-          { at: event.occurredAt.getTime(), precision: event.datePrecision },
-          tower.days,
-        ),
-      )
-      .filter((key): key is DayKey => key !== null),
+      .map((event) => finishKeyOf(event))
+      .filter(
+        (key): key is DayKey =>
+          key !== null &&
+          firstDay !== undefined &&
+          lastDay !== undefined &&
+          key >= firstDay &&
+          key <= lastDay,
+      ),
   );
   // Las horas escritas a mano (y las sesiones sin hora): la base del edificio.
   // REC-H3: un juego sin sesiones y con horas a mano seguía «Not started yet»
@@ -210,7 +218,11 @@ export const GameOverview = ({
     picked && lengths.some((length) => length.key === picked) ? picked : defaultLength(lengths);
   const chosen = lengths.find((length) => length.key === chosenKey) ?? null;
 
-  const playthroughs = useMemo(() => playthroughsOf(game, now), [game, now]);
+  const { thisDeviceId } = useDeviceContext();
+  const playthroughs = useMemo(
+    () => playthroughsOf(game, now, thisDeviceId),
+    [game, now, thisDeviceId],
+  );
   // Lo que lleva la sentada en marcha: 	otalHours solo suma sesiones cerradas.
   const liveHoursOf = (playthroughId?: string): number =>
     playthroughs
@@ -281,7 +293,7 @@ export const GameOverview = ({
             rarest: rarest ? { name: rarest.name, percent: formatPercent(rarest.percent) } : null,
           }
         : null,
-    spent: game.totalSpend,
+    spent: game.spentBy,
     last: lastSitting ? { at: lastSitting.start, seconds: lastSitting.seconds } : null,
     addedAt: game.addedAt.getTime(),
   }).map((figure) => ({
@@ -311,7 +323,10 @@ export const GameOverview = ({
   const reached = useMemo(() => reachedOf(playthroughs), [playthroughs]);
   const current = lastIteration(game.iterations);
   const currentSessions = game.endless || !current ? sessions : current.sessions;
-  const rows = recentRows(currentSessions, unlockedBySession, undefined, reached);
+  const rows = recentRows(currentSessions, unlockedBySession, undefined, reached, {
+    thisDeviceId,
+    now,
+  });
   const earlierIterations = again ? game.iterations.slice(0, -1) : [];
   const earlierSessions = earlierIterations.reduce((sum, it) => sum + it.sessions.length, 0);
   const earlierHours = earlierIterations.reduce((sum, it) => sum + it.hours, 0);
@@ -441,6 +456,7 @@ export const GameOverview = ({
                 </h3>
                 {tower.spells.length > 0 ? (
                   <GameLights
+                    now={now}
                     days={tower.days}
                     spells={tower.spells}
                     color={light ?? DEFAULT_LIGHT}
@@ -453,10 +469,7 @@ export const GameOverview = ({
                     onHot={setHot}
                   />
                 ) : (
-                  <p className="text-body text-dust">
-                    Its sessions were written down by hand, without a time, so they have no day on
-                    the calendar.
-                  </p>
+                  <p className="text-body text-dust">{noLightsLine(sessions)}</p>
                 )}
               </section>
             </>

@@ -146,6 +146,7 @@ describe('the day and the period of a session', () => {
           hasNote: false,
           isManual: false,
           deviceId: 'pc',
+          lastHeartbeatAt: null,
         },
       ],
       [],
@@ -272,7 +273,7 @@ describe('hours written down by hand in Edit (manualHours)', () => {
     datePrecision: 'datetime' | 'day' | 'month' | 'year' | 'unknown',
   ): ManualEvent => ({ iterationId: `${gameId}-1`, type, occurredAt, datePrecision });
 
-  it('a day-dated finish puts a hatched mark on that floor, counted in its total but not as a session', () => {
+  it('a day-dated finish puts a hatched mark on that floor, counted in the period but not in the day nor as a session', () => {
     const { lights, undated } = lightsFromManualHours(
       [game('salt', 5)],
       [event('salt', 'completed', new Date(2026, 10, 10), 'day')],
@@ -285,10 +286,14 @@ describe('hours written down by hand in Edit (manualHours)', () => {
     const tower = buildTower(lights, [], at(2026, 11, 20, 12));
     const floor = tower.floors.get('2026-11-10');
     assert.equal(floor?.hand.length, 1);
-    assert.equal(floor?.seconds, 5 * 3600);
+    // P3-H3: lo apuntado a mano no es tiempo de ese día; va aparte.
+    assert.equal(floor?.seconds, 0);
+    assert.equal(floor?.handSeconds, 5 * 3600);
     const facts = marker(lights, at(2026, 11, 20, 12), 'month');
     assert.equal(facts.seconds, 5 * 3600);
+    assert.equal(facts.handSeconds, 5 * 3600);
     assert.equal(facts.sessions, 0);
+    assert.equal(facts.litDays, 0);
   });
 
   it('a finish with a time of day goes to the 06:00 floor of that time', () => {

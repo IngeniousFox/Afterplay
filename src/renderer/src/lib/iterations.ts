@@ -2,9 +2,17 @@ import { endsPlaythrough } from '../../../shared/playthroughState';
 import type { IterationDetail } from '../../../shared/types';
 
 // La iteración activa ahora mismo (SPEC 4: como mucho una por juego con
-// currentState 'started').
-export const startedIteration = (iterations: IterationDetail[]): IterationDetail | null =>
-  iterations.find((it) => it.currentState === 'started') ?? null;
+// currentState 'started'). Si hay dos en curso (dos PCs sin red, §10.7), la
+// VIGENTE es la creada más tarde, la misma que el main llama `current` y en la
+// que «Merge» junta las demás (P3-H9): antes se elegía la primera, y la ficha
+// llamaba «#1» a la vigente mientras el botón juntaba en la 2.
+export const startedIteration = (iterations: IterationDetail[]): IterationDetail | null => {
+  for (let index = iterations.length - 1; index >= 0; index--) {
+    const iteration = iterations[index] as IterationDetail;
+    if (iteration.currentState === 'started') return iteration;
+  }
+  return null;
+};
 
 // La última creada — getGameById ordena las iteraciones por id ascendente,
 // así que el final del array es la más reciente.

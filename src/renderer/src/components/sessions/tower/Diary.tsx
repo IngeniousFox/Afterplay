@@ -299,11 +299,15 @@ export const Diary = ({
                 return light ? isBlip(light) : false;
               });
               const hand = day.kind === 'day' ? handOn.get(day.key) : undefined;
-              const seconds =
-                day.sessions.reduce(
-                  (sum, session) => sum + (lights.get(session.id)?.seconds ?? 0),
-                  0,
-                ) + (hand?.seconds ?? 0);
+              // La cifra del día es lo jugado en sesiones, como su piso; las
+              // horas apuntadas a mano con esa fecha se dicen en su línea, no
+              // se suman al día (P3-H3: «155h 13m» en un día de 24 h). Un día
+              // con solo eso enseña esas horas, que es lo único que tiene.
+              const played = day.sessions.reduce(
+                (sum, session) => sum + (lights.get(session.id)?.seconds ?? 0),
+                0,
+              );
+              const seconds = day.sessions.length > 0 ? played : (hand?.seconds ?? 0);
               const games = new Set(day.sessions.map((session) => session.gameId)).size;
               const trophies = day.sessions.reduce(
                 (sum, session) => sum + (unlocks.get(session.id)?.length ?? 0),

@@ -3,7 +3,10 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../../shared/types';
 import type { SessionId } from '../../../../../../shared/entityIds';
+import { useDeviceContext } from '../../../../hooks/devices';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
+import { useNow } from '../../../../hooks/useNow';
+import { remoteOpenWords } from '../../../sessions/tower/towerWords';
 import { formatTime } from '../../../../lib/format';
 import { sessionClockSpan } from '../../../../../../shared/sessionClock';
 import { useHeldSessionDeletes } from '../../../../lib/heldSessionDeletes';
@@ -43,8 +46,12 @@ const Row = ({
   onHot: (id: string | null) => void;
   onDelete: (row: RecentRow) => void;
 }): React.JSX.Element => {
-  const live = useLiveTimer(row.live ? new Date(row.start) : null);
-  const seconds = row.live ? live : row.seconds;
+  // La de otro dispositivo no corre con este reloj (P3-H2): su tiempo es hasta su última señal.
+  const ticking = row.live && row.elsewhere === null;
+  const { nameOf } = useDeviceContext();
+  const clock = useNow(row.live && row.elsewhere !== null, 60_000);
+  const live = useLiveTimer(ticking ? new Date(row.start) : null);
+  const seconds = ticking ? live : row.seconds;
   const [editing, setEditing] = useState(false);
   const cell = cn(
     'border-t border-line py-0.5 pr-3 align-middle',
@@ -73,14 +80,27 @@ const Row = ({
           {shortDay(row.day, now)}
         </span>
         {row.timed && (
-          <span className="inline-block text-small whitespace-nowrap text-dust tabular-nums">
-            {row.live
-              ? `since ${formatTime(new Date(row.start), timeFormat)}`
-              : sessionClockSpan(
-                  new Date(row.start),
-                  new Date(row.start + row.seconds * 1000),
+          <span
+            className={cn(
+              'inline-block text-small text-dust tabular-nums',
+              row.elsewhere === null && 'whitespace-nowrap',
+            )}
+          >
+            {row.live && row.elsewhere !== null
+              ? remoteOpenWords(
+                  nameOf(row.elsewhere),
+                  row.start,
+                  row.start + row.seconds * 1000,
+                  clock,
                   timeFormat,
-                )}
+                )
+              : row.live
+                ? `since ${formatTime(new Date(row.start), timeFormat)}`
+                : sessionClockSpan(
+                    new Date(row.start),
+                    new Date(row.start + row.seconds * 1000),
+                    timeFormat,
+                  )}
           </span>
         )}
       </td>

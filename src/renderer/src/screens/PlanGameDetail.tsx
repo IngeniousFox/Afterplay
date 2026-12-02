@@ -29,7 +29,7 @@ import { Tip } from '../components/ui/tip';
 import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
 import { useRefreshGame } from '../hooks/useRefreshGame';
-import { isUnreleased } from '../lib/releaseDate';
+import { isUnreleased, releaseDaysAway } from '../lib/releaseDate';
 import { useDayNow } from '../hooks/useDayNow';
 import type { GameDetail as GameDetailData } from '../../../shared/types';
 import type { GameId } from '../../../shared/entityIds';
@@ -125,6 +125,7 @@ const PlanGameDetailView = ({
     now: openedAt,
     plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
     unreleased: isUnreleased(game, new Date(openedAt)),
+    daysAway: releaseDaysAway(game, new Date(openedAt)),
   });
 
   return (

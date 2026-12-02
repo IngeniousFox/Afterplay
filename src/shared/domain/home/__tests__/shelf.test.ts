@@ -673,6 +673,25 @@ describe('buildShelf: la balda del año', () => {
   it('sin nada terminado no hay años', () => {
     assert.deepEqual(buildShelf(input({})).years, []);
   });
+
+  // P3-H12: un «Beaten» tecleado en 2030 no crea años por venir; está en la
+  // balda de este año, con su fecha tecleada y marcado como futuro.
+  it('a finish dated after this year stands on this year shelf and adds no years', () => {
+    const games = [game({ id: 'now', status: 'beaten' }), game({ id: 'later', status: 'beaten' })];
+    const events = [
+      event('now', 'completed', at(3, 20, 0, 5)),
+      event('later', 'completed', at(1, 0, 0, 0, 2030), { precision: 'day' }),
+    ];
+    const shelf = buildShelf(input({ games, events }));
+    assert.deepEqual(
+      shelf.years.map((year) => [year.year, year.finished]),
+      [[2026, 2]],
+    );
+    const later = shelf.finished.spines.find((spine) => spine.gameId === 'later');
+    assert.equal(later?.future, true);
+    assert.equal(later?.day, dayStart(at(1, 0, 0, 0, 2030)));
+    assert.equal(shelf.finished.spines.find((spine) => spine.gameId === 'now')?.future, false);
+  });
 });
 
 describe('buildShelf: lo dejado no sale', () => {
