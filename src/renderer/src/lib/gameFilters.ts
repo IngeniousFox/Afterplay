@@ -135,14 +135,27 @@ const matchesFlag = (game: GameListItem, flag: FlagKey): boolean =>
 // El colador vive en shared/titleOrder.ts (P3-H7): sin los espacios de los
 // lados y con los números como números, el mismo para el Plan.
 
+/**
+ * El puesto de «Last played», más alto antes: lo pasado por su fecha; lo
+ * fechado después de hoy, detrás (por su fecha, el más cercano antes); sin
+ * fecha, al final.
+ */
+const lastPlayedRank = (game: GameListItem): number => {
+  const at = game.lastPlayedAt?.getTime();
+  if (at === undefined) return -Infinity;
+  return at <= Date.now() ? at : -at;
+};
+
 const SORTERS: Record<SortKey, (a: GameListItem, b: GameListItem) => number> = {
   title: (a, b) => compareTitles(a.title, b.title),
   // Lo más reciente arriba. `lastPlayedAt` ya viene resuelto del backend con
   // la regla "última sesión, y si no hay, último evento de estado" — ver
   // getGames.ts. Los que no se han tocado nunca van al final, no al
-  // principio como pasaría tratando el null como fecha 0.
-  'last-played': (a, b) =>
-    (b.lastPlayedAt?.getTime() ?? -Infinity) - (a.lastPlayedAt?.getTime() ?? -Infinity),
+  // principio como pasaría tratando el null como fecha 0. Una fecha posterior
+  // a hoy (un «Beaten» tecleado en 2030, P3-H12) no manda: va detrás de lo
+  // jugado de verdad y delante de lo que no tiene fecha, como en la galería de
+  // terminados de Stats.
+  'last-played': (a, b) => lastPlayedRank(b) - lastPlayedRank(a),
   'hours-desc': (a, b) => b.totalHours - a.totalHours,
   'hours-asc': (a, b) => a.totalHours - b.totalHours,
   'added-desc': (a, b) => b.addedAt.getTime() - a.addedAt.getTime(),

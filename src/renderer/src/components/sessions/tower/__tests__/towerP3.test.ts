@@ -96,6 +96,11 @@ describe('P3-H2 · an open session of another PC', () => {
     const [light] = lightsFromSessions([session({ startedAt })], [], at(2026, 12, 10, 12), 'pc');
     assert.equal(light?.seconds, 2 * 3600);
     assert.equal(light?.remote, false);
+    // Stats gives an open session no time until it closes: «Played» says why
+    // it is ahead.
+    const { facts: figures } = facts([light as TowerLight], at(2026, 12, 10, 12));
+    assert.equal(figures.liveSeconds, 2 * 3600);
+    assert.equal(playedDetail(figures), 'incl. 2h still being timed');
   });
 
   it('says where it is: playing there now while the signal is fresh, still open and last seen once it is stale', () => {

@@ -140,6 +140,24 @@ describe('applyFilters', () => {
       ],
     );
   });
+
+  // P3-H12: un «Beaten» tecleado en 2030 ponía su juego el primero de «Last played».
+  it('Last played puts a date still to come after what was really played, and undated last', () => {
+    const day = 86_400_000;
+    const result = applyFilters(
+      [
+        makeGame({ id: 'future', lastPlayedAt: new Date(Date.now() + 3 * 365 * day) }),
+        makeGame({ id: 'never', lastPlayedAt: null }),
+        makeGame({ id: 'old', lastPlayedAt: new Date(Date.now() - 400 * day) }),
+        makeGame({ id: 'recent', lastPlayedAt: new Date(Date.now() - 2 * day) }),
+      ],
+      { ...EMPTY_FILTERS, sort: 'last-played' },
+    );
+    assert.deepEqual(
+      result.map((g) => g.id),
+      ['recent', 'old', 'future', 'never'],
+    );
+  });
 });
 
 describe('countActiveFilters', () => {

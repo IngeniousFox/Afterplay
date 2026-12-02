@@ -183,7 +183,9 @@ export function lightsFromManualHours(
       block.datePrecision === 'datetime'
         ? dateOfKey(floorKeyOf(at)).getTime() + 12 * 3_600_000
         : at;
-    lights.push(written(`hours:${block.gameId}:${index}`, block.gameId, start, block.durationSec, 'day'));
+    lights.push(
+      written(`hours:${block.gameId}:${index}`, block.gameId, start, block.durationSec, 'day'),
+    );
   });
 
   // Con solo el mes o el año: la línea «Also in…» al pie de ese mes; sin
@@ -208,7 +210,9 @@ export function lightsFromManualHours(
         undatedGames.add(game.id);
         continue;
       }
-      lights.push(written(`hours:${manual.iterationId}`, game.id, anchor.getTime(), seconds, precision));
+      lights.push(
+        written(`hours:${manual.iterationId}`, game.id, anchor.getTime(), seconds, precision),
+      );
     }
   }
   return { lights, undated: { seconds: undatedSeconds, games: undatedGames.size } };

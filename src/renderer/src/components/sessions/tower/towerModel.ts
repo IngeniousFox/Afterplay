@@ -372,6 +372,13 @@ export type TowerFacts = {
   seconds: number;
   handSeconds: number;
   pendingSeconds: number;
+  /**
+   * La parte de `seconds` de sesiones aún abiertas (la de este PC hasta ahora,
+   * la de otro hasta su última señal). Stats, el Journey y el TV no les dan
+   * tiempo hasta que se cierran: el marcador lo dice para que la distancia se
+   * entienda («incl. 12m still being timed»).
+   */
+  liveSeconds: number;
   sessions: number;
   games: number;
   litDays: number;
@@ -416,6 +423,7 @@ export function towerFacts(
   let seconds = 0;
   let handSeconds = 0;
   let pendingSeconds = 0;
+  let liveSeconds = 0;
   let sessions = 0;
   let litDays = 0;
   const sittings: number[] = [];
@@ -443,6 +451,7 @@ export function towerFacts(
       }
       if (light.written) handSeconds += light.seconds;
       else sessions += 1;
+      if (light.live) liveSeconds += light.seconds;
       seconds += light.seconds;
       games.set(light.gameId, (games.get(light.gameId) ?? 0) + light.seconds);
       if (!isTimed(light)) continue;
@@ -527,6 +536,7 @@ export function towerFacts(
     seconds,
     handSeconds,
     pendingSeconds,
+    liveSeconds,
     sessions,
     games: [...games.values()].filter((value) => value > 0).length,
     litDays,

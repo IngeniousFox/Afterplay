@@ -228,15 +228,21 @@ const NOT_LINKED = 'not linked to a game yet';
 
 /**
  * Lo que va dentro de «Played» sin ser una sesión de un juego (P3-H3, P3-H4):
- * «incl. 150h logged by hand and 45m not linked to a game yet», o nada.
+ * «incl. 150h logged by hand and 45m not linked to a game yet», o nada. Y lo
+ * de una sesión aún abierta, que Stats no cuenta hasta que se cierra: «12m
+ * still being timed».
  */
 export const playedDetail = (facts: {
   handSeconds: number;
   pendingSeconds: number;
+  liveSeconds?: number;
 }): string | undefined => {
   const parts: string[] = [];
   if (facts.handSeconds > 0) parts.push(`${roundHours(facts.handSeconds)} logged by hand`);
   if (facts.pendingSeconds > 0) parts.push(`${roundHours(facts.pendingSeconds)} ${NOT_LINKED}`);
+  if ((facts.liveSeconds ?? 0) >= 60) {
+    parts.push(`${roundHours(facts.liveSeconds as number)} still being timed`);
+  }
   return parts.length > 0 ? `incl. ${listAnd(parts)}` : undefined;
 };
 

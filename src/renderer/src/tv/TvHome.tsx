@@ -36,6 +36,8 @@ import {
 } from './styles';
 import { TvButton, TvCoverArt, TvFigure, TvLed } from './tvUi';
 import { TvGameTile } from './TvGameTile';
+import { recentlyFinished } from './recentlyFinished';
+import { useDayNow } from '../hooks/useDayNow';
 import type { GameId } from '../../../shared/entityIds';
 
 // La pantalla de aterrizaje del modo TV (BIG-PICTURE.md §5.1): el juego
@@ -422,18 +424,13 @@ export const TvHome = (): React.JSX.Element => {
   // TERMINADOS hace poco: la fecha sale del último evento 'completed' de
   // cada juego — currentState solo dice "está completado", no cuándo.
   const { data: stateEvents = [] } = useStateEvents();
-  const finished = useMemo(() => {
-    const lastCompleted = new Map<GameId, number>();
-    for (const event of stateEvents) {
-      if (event.type !== 'completed') continue;
-      const time = event.occurredAt.getTime();
-      if (time > (lastCompleted.get(event.gameId) ?? 0)) lastCompleted.set(event.gameId, time);
-    }
-    return games
-      .filter((game) => game.currentState === 'completed' && lastCompleted.has(game.id))
-      .sort((a, b) => (lastCompleted.get(b.id) ?? 0) - (lastCompleted.get(a.id) ?? 0))
-      .slice(0, 12);
-  }, [games, stateEvents]);
+  // El orden de la galería de terminados (P3-H12): lo fechado después de hoy
+  // detrás de lo pasado, lo que no tiene fecha al final (recentlyFinished.ts).
+  const finishedDay = useDayNow('play');
+  const finished = useMemo(
+    () => recentlyFinished(games, stateEvents, new Date(finishedDay)),
+    [games, stateEvents, finishedDay],
+  );
 
   // El último recap del Loop como puerta al Journey: la historia que la IA
   // ya escribió, asomando en el salón.
