@@ -7,6 +7,7 @@ import {
   formatMoney,
   formatSessionDay,
   formatTime,
+  sessionEndText,
   pluralize,
 } from '../../lib/format';
 import { statusOf } from '../../lib/status';
@@ -159,7 +160,7 @@ export const SessionHistorySection = ({
                   {session.datePrecision === 'datetime' && (
                     <>
                       {formatTime(session.startedAt)}
-                      {session.endedAt !== null ? ` to ${formatTime(session.endedAt)}` : ' to now'}
+                      {` to ${sessionEndText(session.startedAt, session.endedAt)}`}
                     </>
                   )}
                   {/* Una sesión MANUAL del modelo v1 no tiene horas de verdad

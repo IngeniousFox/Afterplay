@@ -33,6 +33,7 @@ import { Led, LiveDot } from '../components/Figure';
 import { LiveBadge, LiveTimer } from '../components/LiveBadge';
 import { ErrorState, Loading } from '../components/States';
 import { useLiveSeconds } from '../hooks/useLiveSeconds';
+import { useDayNow } from '../hooks/useDayNow';
 import { cn } from '../lib/cn';
 import { formatHours, formatMoney, relativeDay } from '../lib/format';
 import { statusOf } from '../lib/status';
@@ -143,6 +144,8 @@ export const GameDetailScreen = (): React.JSX.Element => {
   // El id es texto (§4): se pasa tal cual, sin convertirlo.
   const { id } = useParams<{ id: string }>();
   const gameId = id ?? '';
+  // «Added today» y las fechas relativas repintan al cambiar el día.
+  useDayNow('calendar');
   const navigate = useNavigate();
   const back = (): void => {
     void navigate(-1);

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { monthKey, twelveMonthWindow } from '../../lib/dateMath';
 import { formatHours, formatMonthYear } from '../../lib/format';
+import { useDayNow } from '../../hooks/useDayNow';
 import { secondsByMonthOf, type SessionStats } from '../../../../shared/domain/sessionStats';
 import { CategoryBarChart } from './CategoryBarChart';
 import type { Year } from './YearPicker';
@@ -21,10 +22,12 @@ export const HoursByMonthChart = ({
   year,
   coverage,
 }: HoursByMonthChartProps): React.JSX.Element => {
+  // El mes en curso cambia con Stats abierta (día de juego, como Spent per month).
+  const dayNow = useDayNow('play');
   const { bars, totalSeconds } = useMemo(() => {
     const secondsByKey = secondsByMonthOf(stats);
 
-    const bars = twelveMonthWindow(year).map((date) => ({
+    const bars = twelveMonthWindow(year, new Date(dayNow)).map((date) => ({
       label: date.toLocaleDateString('en-US', { month: 'short' }),
       title: formatMonthYear(date),
       value: secondsByKey.get(monthKey(date)) ?? 0,
@@ -33,7 +36,7 @@ export const HoursByMonthChart = ({
     const totalSeconds = bars.reduce((sum, bar) => sum + bar.value, 0);
 
     return { bars, totalSeconds };
-  }, [stats, year]);
+  }, [stats, year, dayNow]);
 
   return (
     <CategoryBarChart

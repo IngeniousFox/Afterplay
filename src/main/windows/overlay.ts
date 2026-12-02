@@ -8,6 +8,7 @@ import { emit, handle, on } from '../ipc/contractHandlers';
 import type { Contract } from '../../shared/ipc/contract';
 import type { EventArgs, EventChannelOf } from '../../shared/ipc/define';
 import { describeError } from '../lib/safeLog';
+import { createHeldKeys } from './overlayKeys';
 
 // Overlay in-game (OVERLAY.md) — la capa que se abre SOBRE el juego con la
 // sesión en vivo, sus logros y la nota rápida.
@@ -357,27 +358,30 @@ const showOverlayWhenReady = async (): Promise<void> => {
 // vuelve a pedir (un juego que recupera el foco en cuanto lo pierde). Esc ya
 // está tomado desde presentOverlay, así que cerrarla no depende de esto.
 let focusCheckTimer: ReturnType<typeof setTimeout> | null = null;
-let escapeHeld = false;
 const FOCUS_CHECK_MS = BLUR_GRACE_MS + 50;
 export const OVERLAY_ESCAPE_ACCELERATOR = 'Escape';
+
+// OVL-H3: Esc, Tab y Mayús+Tab mientras la capa está abierta, tenga quien
+// tenga el foco (overlayKeys.ts: por qué ninguna API de Electron puede
+// garantizar el primer plano en Windows).
+const heldKeys = createHeldKeys({
+  register: (accelerator, run) => globalShortcut.register(accelerator, run),
+  unregister: (accelerator) => globalShortcut.unregister(accelerator),
+  close: () => hideOverlay(),
+  move: (direction) => sendToOverlay('overlay:move', direction),
+  warn: (message, error) => console.warn(message, describeError(error)),
+});
 
 const releaseEscape = (): void => {
   if (focusCheckTimer) {
     clearTimeout(focusCheckTimer);
     focusCheckTimer = null;
   }
-  if (!escapeHeld) return;
-  escapeHeld = false;
-  globalShortcut.unregister(OVERLAY_ESCAPE_ACCELERATOR);
+  heldKeys.release();
 };
 
 const holdEscape = (): void => {
-  if (escapeHeld) return;
-  try {
-    escapeHeld = globalShortcut.register(OVERLAY_ESCAPE_ACCELERATOR, () => hideOverlay());
-  } catch (error) {
-    console.warn('[overlay] no pude escuchar Esc:', describeError(error));
-  }
+  heldKeys.hold();
 };
 
 function scheduleFocusCheck(window: BrowserWindow): void {

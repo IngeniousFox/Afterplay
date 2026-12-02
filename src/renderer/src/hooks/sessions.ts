@@ -11,6 +11,8 @@ import type {
   SessionWithGame,
 } from '../../../shared/types';
 import { queryKeys } from './queryKeys';
+import { useNow } from './useNow';
+import { playDayMsOf } from '../../../shared/playDay';
 import type { GameId, SessionId } from '../../../shared/entityIds';
 
 // Ninguna pantalla pide todas las sesiones de la biblioteca (F-41, §15.6): cada
@@ -77,8 +79,16 @@ export const heatmapRange = (
   };
 };
 
-export const useHeatmapSessions = (year: 'all' | number): SessionWithGame[] =>
-  useSessionsInRange(heatmapRange(year)).data ?? EMPTY_SESSIONS;
+// La ventana de 'all' termina mañana a las 06:00: con el día de juego de la
+// pantalla (REL-H2), y no con la hora del primer render, que el compilador
+// guardaba y dejaba fuera las sesiones del día nuevo.
+// (El reloj por minuto de la casa reducido a su día de juego: la ventana, y con
+// ella la consulta, solo cambia al cambiar el día. Este módulo va en el
+// arranque, y useNow ya está en él.)
+export const useHeatmapSessions = (year: 'all' | number): SessionWithGame[] => {
+  const playDay = playDayMsOf(useNow(true, 60_000));
+  return useSessionsInRange(heatmapRange(year, new Date(playDay))).data ?? EMPTY_SESSIONS;
+};
 
 // El diario de la pestaña Sessions, por días y a tramos (carga progresiva): cada
 // tramo trae el día entero de su última sesión y el cursor del siguiente. Al

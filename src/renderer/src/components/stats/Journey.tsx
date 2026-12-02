@@ -13,6 +13,7 @@ import type { GeneratedMemorySummary } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
 import { useGames } from '../../hooks/games';
 import { useMemories } from '../../hooks/memories';
+import { useDayNow } from '../../hooks/useDayNow';
 import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../../hooks/stats';
 import { formatHours } from '../../lib/format';
 import { gamesPlayedIn } from '../../lib/statsTotals';
@@ -185,7 +186,10 @@ const JourneyLoaded = ({
 
   // El mes en curso es el del día de juego (de 06:00 a 06:00, `shared/playDay`):
   // la madrugada del día 1 sigue siendo del mes que acaba.
-  const now = useMemo(() => playDayOf(new Date()), []);
+  // REL-H2: cambia a las 06:00 con la pantalla abierta (antes se quedaba en el
+  // día en que se montó y el mes cerrado seguía «So far, live»).
+  const dayNow = useDayNow('play');
+  const now = useMemo(() => playDayOf(dayNow), [dayNow]);
   const currentKey = monthNodeKey(now.getFullYear(), now.getMonth());
   // STA-H2: la página viva del mes en curso también es un destino de ?month=.
   const liveRef = useRef<HTMLDivElement | null>(null);
@@ -198,7 +202,7 @@ const JourneyLoaded = ({
       timeline.months.map((month) => [monthNodeKey(month.year, month.month), month]),
     );
     const blocks = new Map<string, MonthBlock>();
-    for (const [year, months] of groupEntriesByYearMonth(entries)) {
+    for (const [year, months] of groupEntriesByYearMonth(entries, now)) {
       for (const [month, monthEntries] of months) {
         const nodeKey = monthNodeKey(year, month);
         blocks.set(nodeKey, {
@@ -243,7 +247,7 @@ const JourneyLoaded = ({
       .sort(([a], [b]) => b - a)
       .map(([year, months]) => ({ year, months: months.sort((a, b) => b.month - a.month) }));
     return { years: yearBlocks, live: liveBlock && follows(liveBlock) ? liveBlock : null };
-  }, [entries, timeline, currentKey, focusGameId]);
+  }, [entries, timeline, currentKey, focusGameId, now]);
 
   const pageBlocks = useMemo(
     () => years.flatMap(({ months }) => months.filter((block) => block.kind === 'page')),
@@ -509,6 +513,7 @@ const JourneyLoaded = ({
                 entries={live.entries}
                 art={art}
                 onOpenGame={onOpenGame}
+                now={now}
               />
             </div>
           )}

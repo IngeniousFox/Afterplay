@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../../shared/types';
 import { useImageSrc } from '../../../../hooks/useImageSrc';
 import { formatTime } from '../../../../lib/format';
+import { sessionClockSpan } from '../../../../../../shared/sessionClock';
 import { focusRing } from '../../../shell/controls';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip';
 import { DEFAULT_LIGHT, Mural, slabsClass, Street, Ticks } from './drawing';
@@ -264,7 +265,7 @@ const BandCard = ({
       <span className="text-micro text-dust">
         {band.live
           ? `From ${formatTime(start, timeFormat)}, still going`
-          : `${formatTime(start, timeFormat)} to ${formatTime(end, timeFormat)}`}
+          : sessionClockSpan(start, end, timeFormat)}
         , {dur(band.seconds)}
       </span>
       {band.unlocks > 0 && (

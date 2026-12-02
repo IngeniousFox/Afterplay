@@ -37,6 +37,10 @@ const loadPalette = (): Promise<typeof import('../shell/CommandPalette')> =>
   import('../shell/CommandPalette');
 type PaletteComponent = (typeof import('../shell/CommandPalette'))['CommandPalette'];
 
+// La visita única a Integrations sin claves (ver más abajo): una vez por carga
+// de la página, no por montaje del armazón.
+let keysCheckDone = false;
+
 // EL ARMAZÓN DE ESCRITORIO (Fósforo). De arriba abajo: la barra superior de
 // 56 px, la pantalla de la ruta (cada una dueña de su propio scroll) y la
 // barra "Now playing" acoplada, que solo existe mientras hay algo en marcha.
@@ -180,13 +184,14 @@ export const RootLayout = (): React.JSX.Element => {
   // importar): se va UNA vez a Ajustes → Integrations, con el grupo de IGDB
   // desplegado y el aviso de bienvenida. Sin ellas no hay búsqueda de juegos
   // y el porqué no es obvio. Navegar es un efecto, así que va en useEffect;
-  // la marca de "ya mirado" (un ref, no estado: no pinta nada) evita
-  // repetirlo en la misma sesión.
+  // la marca de "ya mirado" evita repetirlo en la misma sesión. Vive en el
+  // MÓDULO y no en un ref (SCK-H2): el armazón se desmonta al entrar en el modo
+  // TV y se vuelve a montar al salir, y con un ref cada F11 de vuelta te
+  // mandaba otra vez a Integrations en vez de a donde estabas.
   const { data: credentials } = useCredentials();
-  const credentialsChecked = useRef(false);
   useEffect(() => {
-    if (credentials === undefined || credentialsChecked.current) return;
-    credentialsChecked.current = true;
+    if (credentials === undefined || keysCheckDone) return;
+    keysCheckDone = true;
     if (!credentials.twitchClientId || !credentials.twitchClientSecret) {
       navigate(settingsPath('integrations'), {
         state: { credentialsSpotlight: true } satisfies SettingsLocationState,

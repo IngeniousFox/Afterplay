@@ -48,7 +48,8 @@ import {
   toLibraryView,
   toPlanLens,
 } from '../../lib/askLibrary';
-import { CATALOG_UNREACHABLE, IGDB_KEYS_NEEDED, selectedFromIgdb } from '../../lib/addGame';
+import { CATALOG_UNREACHABLE, selectedFromIgdb } from '../../lib/addGame';
+import { paletteEmptyText } from '../../lib/paletteEmpty';
 import { formatHours } from '../../lib/format';
 import {
   activeIndexFor,
@@ -314,6 +315,12 @@ const PaletteBody = ({
   const catalogPending = catalogOn && (!catalogCurrent || catalog.isPending);
   const catalogFailed = catalogCurrent && catalog.isError;
   const catalogResults = catalogCurrent ? catalog.data : undefined;
+  // El vacío, con las claves primero si faltan (SCK-H3).
+  const emptyText = paletteEmptyText({
+    query: trimmed,
+    libraryEmpty: games.length === 0 && planned.length === 0,
+    keysMissing: credentials !== undefined && !igdbReady,
+  });
   // Lo tuyo, por igdbId, con la fila que sería en la lista. Los planeados en
   // Stats y Sessions no se ofrecen: casan (no salen como nuevos) pero no suben.
   const owned = useMemo(() => {
@@ -673,29 +680,27 @@ const PaletteBody = ({
           </div>
         ) : (
           <div className="px-5.5 py-5">
-            <p className="text-body font-semibold text-bone">{`Nothing matches “${trimmed}”.`}</p>
-            <p className="mt-1 text-small text-dust">
-              {games.length === 0 && planned.length === 0
-                ? 'Your library is empty. Add a game, or try a screen such as Plan or Settings.'
-                : 'No game, screen or action by that name. Check the spelling, or add the game.'}
-            </p>
-            {catalogFailed && <CatalogUnreachable />}
-            {credentials !== undefined && !igdbReady && (
+            <p className="text-body font-semibold text-bone">{emptyText.title}</p>
+            <p className="mt-1 text-small text-dust">{emptyText.detail}</p>
+            {emptyText.keysFirst && (
               <KeyHint icon={KeyRound} onOpenSettings={openSettings}>
-                {IGDB_KEYS_NEEDED} Add them in
+                Add your IGDB keys in
               </KeyHint>
             )}
+            {catalogFailed && <CatalogUnreachable />}
             {askStatus?.available === false && !scope && looksLikePhrase(trimmed, 0) && (
               <AskKeyHint onOpenSettings={openSettings} />
             )}
-            <button
-              type="button"
-              onClick={() => onAddGame(trimmed)}
-              className={cn(secondaryButtonClass, buttonSize.md, 'mt-4')}
-            >
-              <Plus aria-hidden size={15} />
-              Add game
-            </button>
+            {emptyText.offerAddGame && (
+              <button
+                type="button"
+                onClick={() => onAddGame(trimmed)}
+                className={cn(secondaryButtonClass, buttonSize.md, 'mt-4')}
+              >
+                <Plus aria-hidden size={15} />
+                Add game
+              </button>
+            )}
           </div>
         )
       ) : (

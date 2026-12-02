@@ -194,6 +194,9 @@ export const contract = {
   'overlay:dismiss': send(none),
   'overlay:getState': invoke(none, type<boolean>()),
   'overlay:state': event(type<boolean>()),
+  // OVL-H3: Tab / Mayús+Tab tomados como atajos globales mientras la capa está
+  // abierta (Windows puede negarle el teclado): el main dice hacia dónde mover.
+  'overlay:move': event(type<'next' | 'previous'>()),
 
   // ── dialog ───────────────────────────────────────────────────────────────
   // Con la carpeta (o el .exe) del juego, si se sabe: ahí abre el selector (REC-H9).

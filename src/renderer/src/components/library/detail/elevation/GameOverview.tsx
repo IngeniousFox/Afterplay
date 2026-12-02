@@ -14,6 +14,7 @@ import { useGames } from '../../../../hooks/games';
 import { useTimeFormat } from '../../../../hooks/settings';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
 import { useNow } from '../../../../hooks/useNow';
+import { useDayNow } from '../../../../hooks/useDayNow';
 import { lastIteration } from '../../../../lib/iterations';
 import { textLinkClass } from '../../../shell/controls';
 import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
@@ -163,7 +164,11 @@ export const GameOverview = ({
   // relativas. Con una sesión en marcha avanza cada 30 s, y con él crecen el
   // edificio, su placa, el titular y «Reached» (BIB-H14: se quedaban en la hora
   // de abrir la ficha mientras el cronómetro corría).
-  const now = useNow(liveSince !== null, LIVE_TICK_MS);
+  // Y sin sesión en marcha, al menos cambia de día de juego a las 06:00 con la
+  // ficha abierta («Played today», «Started …, N days ago»).
+  const liveNow = useNow(liveSince !== null, LIVE_TICK_MS);
+  const dayNow = useDayNow('play');
+  const now = Math.max(liveNow, dayNow);
   // La sesión encendida en las tres vistas (edificio, tabla y calendario).
   const [hot, setHot] = useState<string | null>(null);
 

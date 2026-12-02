@@ -198,3 +198,45 @@ test.describe('Plan > Upcoming', () => {
     await window.waitForFunction(() => globalThis.location.hash === '#/settings/integrations');
   });
 });
+
+// REL-H1: the Plan left open across midnight moves its countdowns on. The
+// renderer's clock is fixed by hand (Playwright clock; timers stay real), so
+// nothing depends on the hour the suite runs at.
+test.describe('Plan left open across midnight (REL-H1)', () => {
+  const TODAY_OUT = 'Midnight Release Today';
+  const LATER_OUT = 'Midnight Release Later';
+  const pinnedRelease = (title: string, day: number, pinnedDay: number): SeedGame => ({
+    title,
+    planned: true,
+    pinnedAt: new Date(2026, 10, pinnedDay, 12),
+    releaseDate: new Date(2026, 11, day, 12),
+    playthroughs: [
+      { events: [{ type: 'plan_to_play', at: new Date(2026, 10, 1, 12), precision: 'day' }] },
+    ],
+  });
+
+  test('«Out today!» becomes «OUT NOW» and «Out in 5 days» «Out in 4 days»', async () => {
+    // The later one is Next up (its card shows the countdown while unreleased);
+    // the one out today is a row of Up next, which keeps «OUT NOW» once out.
+    const { app, window, sandbox } = await launchAfterplay({
+      games: [pinnedRelease(LATER_OUT, 8, 1), pinnedRelease(TODAY_OUT, 3, 2)],
+    });
+    try {
+      await window.clock.setFixedTime(new Date(2026, 11, 3, 23, 59, 58));
+      await goTo(window, '/plan');
+      const todayRow = window.locator('.group', { hasText: TODAY_OUT }).first();
+      await expect(todayRow.getByText('Out today!')).toBeVisible();
+      await expect(window.getByText('Out in 5 days').first()).toBeVisible();
+
+      // Midnight passes with the Plan open, nothing touched.
+      await window.clock.setFixedTime(new Date(2026, 11, 4, 0, 0, 5));
+      await expect(todayRow.getByText('OUT NOW')).toBeVisible({ timeout: 10_000 });
+      await expect(window.getByText('Out in 4 days').first()).toBeVisible();
+      await expect(window.getByText('Out today!')).toHaveCount(0);
+      await expect(window.getByText('Out in 5 days')).toHaveCount(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+});

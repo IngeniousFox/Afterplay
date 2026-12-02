@@ -40,8 +40,9 @@ const KeysWelcome = (): React.JSX.Element | null => {
   if (credentials.twitchClientId && credentials.twitchClientSecret) return null;
   return (
     <SettingsNotice>
-      <span className="font-bold">Welcome!</span> To search games and fetch artwork, Afterplay needs
-      your own API keys. Add them below; everything else already works.
+      <span className="font-bold">Welcome!</span> Adding a game needs your own IGDB keys: Afterplay
+      looks every game up in the IGDB catalog, so until they are in, no game can be added or
+      planned. Paste your Twitch client ID and secret into IGDB below. Every other key is optional.
     </SettingsNotice>
   );
 };

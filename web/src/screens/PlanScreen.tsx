@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useDayNow } from '../hooks/useDayNow';
 import { Link } from 'react-router-dom';
 import {
   computePlanDebt,
@@ -53,12 +54,13 @@ type PlanChange =
 // y esto es solo la traducción a la moneda de la PWA: milisegundos donde allí
 // hay Date. Estaba copiado a mano aquí dentro, con la parte sutil del horizonte
 // no excluyente incluida y sin nada que lo vigilara.
-const READ: PlanShelfReaders<PlannedGame> = {
+// `now`: el «hoy» de la pantalla (hooks/useDayNow), que cambia a medianoche.
+const readersAt = (now: Date): PlanShelfReaders<PlannedGame> => ({
   pinnedAt: (game) => game.pinnedAt,
   title: (game) => game.title,
-  unreleased: (game) => isUnreleased(game),
+  unreleased: (game) => isUnreleased(game, now),
   releaseSortKey: (game) => releaseSortKey(game),
-};
+});
 
 // La línea de datos de un planeado: lanzamiento, nota y cuenta atrás.
 const PlanMeta = ({ game }: { game: PlannedGame }): React.JSX.Element | null => {
@@ -319,7 +321,11 @@ export const PlanScreen = (): React.JSX.Element => {
     },
   });
 
+  // REL-H1: un juego que sale a medianoche pasa del horizonte a la cola, y las
+  // cuentas atrás de las filas (que repintan con esta pantalla) avanzan.
+  const today = useDayNow('calendar');
   const { upNext, upNextAll, queue, horizon, debt } = useMemo(() => {
+    const READ = readersAt(new Date(today));
     const all = plan.data ?? [];
     const needle = query.trim().toLowerCase();
     const games = needle ? all.filter((game) => game.title.toLowerCase().includes(needle)) : all;
@@ -339,7 +345,7 @@ export const PlanScreen = (): React.JSX.Element => {
       // búsqueda: es cuánto debes, no cuánto estás mirando.
       debt: computePlanDebt(all),
     };
-  }, [plan.data, query]);
+  }, [plan.data, query, today]);
 
   const addButton = (
     <button
@@ -388,7 +394,7 @@ export const PlanScreen = (): React.JSX.Element => {
 
   const headline = ((): { title: string; label: string } | null => {
     for (const game of horizon) {
-      const countdown = releaseCountdown(game);
+      const countdown = releaseCountdown(game, new Date(today));
       if (!countdown) continue;
       if (countdown.kind === 'soon' && !countdown.imminent) break;
       return { title: game.title, label: countdownLabel(countdown) };

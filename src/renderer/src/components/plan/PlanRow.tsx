@@ -29,6 +29,7 @@ import { ExpandableText } from '../ui/expandable-text';
 import { Tip, TipBody } from '../ui/tip';
 import { RatingChip } from './RatingChip';
 import { ReleaseBadge } from './ReleaseBadge';
+import { usePlanToday } from './planToday';
 
 // Los manejadores del arrastre viven en UpNextList (que es quien ve la lista
 // entera y puede mover a los vecinos); la fila solo pinta el asa y les pasa
@@ -97,9 +98,11 @@ export const PlanRow = ({
   // Lo que se pinta lo dice el JUEGO, no la sección: un planeado sin salir que
   // has fijado sigue necesitando su cuenta atrás, y uno que ACABA de salir
   // lleva su "Out now" unas semanas.
-  const unreleased = isUnreleased(game);
-  const justOut = !unreleased && releaseCountdown(game)?.kind === 'out-now';
-  const waiting = humanizeSpan(daysBetween(game.addedAt, new Date()));
+  // Con el «hoy» de la pantalla, que cambia a medianoche (REL-H1).
+  const today = usePlanToday();
+  const unreleased = isUnreleased(game, today);
+  const justOut = !unreleased && releaseCountdown(game, today)?.kind === 'out-now';
+  const waiting = humanizeSpan(daysBetween(game.addedAt, today));
   const hasRatings = ratings.critics !== null || ratings.players !== null || ratings.steam !== null;
 
   return (

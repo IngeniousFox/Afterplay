@@ -86,6 +86,7 @@ import { focusRing, textLinkClass } from '../components/shell/controls';
 import { getGameStatusMeta } from '../lib/gameStatus';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteGame, useGame, useGames, usePlannedGames } from '../hooks/games';
+import { useDayNow } from '../hooks/useDayNow';
 import { useTalkSettings, useTimeFormat } from '../hooks/settings';
 import {
   isRefusal,
@@ -338,7 +339,9 @@ export const Talk = ({
   const headRef = useRef<HTMLDivElement | null>(null);
   const openingEndRef = useRef<HTMLDivElement | null>(null);
   const dockFrom = useRef<DOMRect | null>(null);
-  const [now] = useState(() => new Date());
+  // «Today» / «Yesterday» de las charlas: día de juego, cambia a las 06:00 con Talk abierta.
+  const dayNow = useDayNow('play');
+  const now = useMemo(() => new Date(dayNow), [dayNow]);
 
   const listed = listData && !isRefusal(listData) ? listData : [];
   const moreTalks = listed.length > listLimit;

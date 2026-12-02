@@ -1,6 +1,6 @@
 import { cn } from '../../lib/utils';
 import { Hourglass, Info, TrendingDown, TrendingUp } from 'lucide-react';
-import { useState } from 'react';
+import { useDayNow } from '../../hooks/useDayNow';
 import type { GameListItem, StateEventSummary } from '../../../../shared/types';
 import { formatHours, pluralize } from '../../lib/format';
 import { Tip } from '../ui/tip';
@@ -144,9 +144,9 @@ const computeMovement = (
 };
 
 export const BacklogDebtCard = (props: BacklogDebtCardProps): React.JSX.Element => {
-  // El reloj se lee UNA vez al montar — impuro leerlo en cada render, y el
-  // dato no cambia entre repintados (misma razón que abajo).
-  const [now] = useState(() => Date.now());
+  // El reloj se lee al montar y otra vez cuando cambia el día de juego (06:00):
+  // impuro leerlo en cada render, y dentro del día el dato no cambia.
+  const now = useDayNow('play');
 
   return <MovementCard {...props} now={now} />;
 };

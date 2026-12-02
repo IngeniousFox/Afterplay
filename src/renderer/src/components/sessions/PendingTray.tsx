@@ -2,7 +2,8 @@ import { Joystick, Link2, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PendingSession } from '../../../../shared/types';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
-import { formatElapsed, formatSessionStart, formatTime } from '../../lib/format';
+import { formatElapsed, formatSessionStart } from '../../lib/format';
+import { sessionEndClock } from '../../../../shared/sessionClock';
 import { houseDuration } from './tower/towerWords';
 import { buttonSize, iconButtonClass, primaryButtonClass } from '../shell/controls';
 import { Tip, TipBody } from '../ui/tip';
@@ -51,7 +52,8 @@ const PendingRow = ({
             { startedAt: session.startedAt, datePrecision: 'datetime' },
             timeFormat,
           )}
-          {session.endedAt !== null && ` to ${formatTime(session.endedAt, timeFormat)}`}
+          {session.endedAt !== null &&
+            ` to ${sessionEndClock(session.startedAt, session.endedAt, timeFormat)}`}
         </span>
         <span className="text-dust">
           {isLive

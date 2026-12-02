@@ -13,6 +13,7 @@ import {
   formatDayMonthYear,
   formatSessionStart as formatSessionStartValue,
 } from '../../../src/shared/format';
+import { sessionEndClock } from '../../../src/shared/sessionClock';
 
 export {
   formatHours,
@@ -32,6 +33,12 @@ export const formatDate = (ms: number): string => formatDayMonthYear(new Date(ms
 // 24h is deliberate: the desktop clock preference belongs to electron-store
 // on that PC and is not synchronized to the PWA. Match its default here.
 export const formatTime = (ms: number): string => formatDateTime(new Date(ms), '24h');
+
+// El fin de una sesión junto a su inicio, con la misma regla que el escritorio
+// (REL-H3): «02:01 (clocks went back)» si el reloj leía menos al acabar; «now»
+// si sigue abierta.
+export const sessionEndText = (startedMs: number, endedMs: number | null): string =>
+  endedMs === null ? 'now' : sessionEndClock(new Date(startedMs), new Date(endedMs), '24h');
 
 export const formatDateOnly = (ms: number, precision: DatePrecision | 'unknown'): string =>
   formatDateOnlyValue(new Date(ms), precision);

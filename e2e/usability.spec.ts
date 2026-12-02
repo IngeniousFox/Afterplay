@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { IGDB_KEYS_NEEDED } from '../src/renderer/src/lib/addGame';
 import { simulateAskLibrary } from './askLibrary';
 import { giveCovers } from './covers';
 import {
@@ -596,28 +597,38 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       await goTo(window, '/home');
       let palette = await openPalette(window);
       await palette.getByRole('combobox').fill('quillmoor');
-      await expect(palette.getByText('Nothing matches “quillmoor”.')).toBeVisible();
-      // Its own line, with its way to Settings (the Anthropic one may sit below it).
+      // SCK-H3: what the person can act on comes first, in one block: the keys,
+      // then the way to put them. No «Nothing matches» or «Add game» that
+      // contradicts it (Add game cannot add anything without the keys).
+      const title = palette.getByRole('paragraph').filter({ hasText: IGDB_KEYS_NEEDED });
+      await expect(title).toBeVisible();
+      await expect(palette.getByText('Nothing matches “quillmoor”.')).toHaveCount(0);
+      await expect(palette.getByText(/Your library is empty/)).toHaveCount(0);
+      await expect(palette.getByRole('button', { name: 'Add game' })).toHaveCount(0);
       const why = (): Locator =>
-        palette.getByRole('paragraph').filter({ hasText: 'Game search needs your IGDB keys.' });
+        palette.getByRole('paragraph').filter({ hasText: 'Add your IGDB keys in' });
       await expect(why()).toBeVisible();
+      const [titleBox, whyBox] = await Promise.all([title.boundingBox(), why().boundingBox()]);
+      expect(titleBox!.y).toBeLessThan(whyBox!.y);
       // Longer than the catalog's wait: still nothing asked.
       await window.waitForTimeout(800);
       expect(await catalogCalls(app)).toEqual([]);
-      // Add game says the same. Asked of ITS dialog, not of any dialog: the
-      // palette says that sentence too, and Add game is still loading while the
-      // palette goes. Asking any dialog passed on the closing palette, so the
-      // Escape reached nothing, «no dialog» held for the instant before Add game
-      // arrived, and Ctrl K then found Add game open and did nothing.
-      await palette.getByRole('button', { name: 'Add game' }).click();
+      await window.keyboard.press('Escape');
       await expect(palette).toHaveCount(0);
+
+      // Add game says the same, and has the one door to the keys.
+      await window.getByRole('button', { name: 'Add game', exact: true }).first().click();
       const addGame = window
         .getByRole('dialog')
         .filter({ has: window.getByRole('radiogroup', { name: 'Where does it go?' }) });
-      await expect(addGame).toContainText('Game search needs your IGDB keys.');
-      await window.keyboard.press('Escape');
+      await expect(addGame).toContainText(IGDB_KEYS_NEEDED);
+      await addGame.getByRole('button', { name: 'Open Integrations' }).click();
       await expect(addGame).toHaveCount(0);
+      await expect.poll(() => hash(window)).toBe('#/settings/integrations');
+      await expect(window.getByText('Welcome!')).toBeVisible();
+      await expect(window.getByText(/everything else already works/i)).toHaveCount(0);
 
+      await goTo(window, '/home');
       palette = await openPalette(window);
       await palette.getByRole('combobox').fill('quillmoor');
       await why().getByRole('button', { name: 'Settings → Integrations' }).click();

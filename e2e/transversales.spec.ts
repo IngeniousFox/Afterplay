@@ -67,11 +67,20 @@ const beaten = Array.from({ length: 60 }, (_, index): SeedGame => ({
   ],
 }));
 
+// TRA-H1 en la app instalada: con una cola más larga que la pantalla, las
+// filas de abajo (content-visibility: auto, maquetadas solo al verse) no
+// tenían «More». Doce más, todas con sinopsis larga.
+const QUEUE_MORE = Array.from(
+  { length: 12 },
+  (_, index) => `Transversal Deep Queue ${String(index + 1).padStart(2, '0')}`,
+);
+
 const LIBRARY: SeedGame[] = [
   // HLTB 1.45 h: el «1h 27m» del hallazgo.
   planned(NEXT_UP, new Date('2025-04-01T12:00:00.000Z'), 1.45),
   planned(QUEUE_LONG),
   planned(QUEUE_SHORT),
+  ...QUEUE_MORE.map((title) => planned(title)),
   ...beaten,
 ];
 
@@ -85,6 +94,7 @@ const launch = (): Promise<LaunchedApp> =>
       summary(NEXT_UP, LONG_SUMMARY);
       summary(QUEUE_LONG, LONG_SUMMARY);
       summary(QUEUE_SHORT, 'Short and whole.');
+      for (const title of QUEUE_MORE) summary(title, LONG_SUMMARY);
     },
   });
 
@@ -127,6 +137,28 @@ test.describe('TRA-H1. Plan descriptions are never left cut', () => {
       const short = window.locator('.group', { hasText: QUEUE_SHORT }).first();
       await expect(short.getByText('Short and whole.')).toBeVisible();
       await expect(short.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+    } finally {
+      await app.close().catch(() => {});
+      sandbox.cleanup();
+    }
+  });
+
+  test('every cut synopsis in a long queue has More, also below the fold', async () => {
+    const { app, window, sandbox } = await launch();
+    try {
+      await goTo(window, '/plan');
+      for (const title of QUEUE_MORE) {
+        const row = window.locator('.group', { hasText: title }).first();
+        await row.scrollIntoViewIfNeeded();
+        const text = row.locator('[data-expandable-text]');
+        await expect(text).toHaveAttribute('data-expandable-text', 'clamped');
+        // It really is cut where it is seen…
+        await expect
+          .poll(() => text.evaluate((element) => element.scrollHeight > element.clientHeight + 1))
+          .toBe(true);
+        // …so the whole text is one press away.
+        await expect(row.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+      }
     } finally {
       await app.close().catch(() => {});
       sandbox.cleanup();

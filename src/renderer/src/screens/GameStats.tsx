@@ -17,6 +17,7 @@ import { TimeOfDayCard } from '../components/stats/TimeOfDayCard';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { useGame, useGames } from '../hooks/games';
 import { useSessionStats } from '../hooks/stats';
+import { useDayNow } from '../hooks/useDayNow';
 import { useOffscreenAnimation } from '../hooks/useOffscreenAnimation';
 import { chartGroup, chartPaused, GlowText, ScanBeam, Ticker, useInView } from '../components/fx';
 import { useImageSrc } from '../hooks/useImageSrc';
@@ -371,7 +372,8 @@ export const GameStats = ({
     setSeenGameId(gameId);
     setHeatmapYear(null);
   }
-  const effectiveHeatmapYear = heatmapYear ?? heatmapYears[0] ?? playYearOf(new Date());
+  const dayNow = useDayNow('play');
+  const effectiveHeatmapYear = heatmapYear ?? heatmapYears[0] ?? playYearOf(dayNow);
   // Memoizados: los 4 useCountUp de abajo reprintan el componente en cada
   // frame de su animación (~700ms) mientras suben, y sin esto cada frame
   // repetía el filter+reduce de sessionDurationStats y el spread+sort de

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { SessionStats } from '../../../../../shared/domain/sessionStats';
 import type { GameListItem } from '../../../../../shared/types';
 import { returns } from '../../../../../shared/domain/insights/returns';
@@ -7,6 +7,7 @@ import { finishChances } from '../../../../../shared/domain/insights/survival';
 import { waitingPurchases } from '../../../../../shared/domain/insights/dh/library';
 import { whatIf } from '../../../../../shared/domain/insights/dh/whatIf';
 import { usePlannedGames } from '../../../hooks/games';
+import { useDayNow } from '../../../hooks/useDayNow';
 import { useRadarGames } from '../../../hooks/radar';
 import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
@@ -62,8 +63,8 @@ export const WhatsNextChapter = ({
   plannedGames,
   pace,
 }: WhatsNextChapterProps): React.JSX.Element | null => {
-  // El reloj se lee una vez al montar: es una foto de hoy.
-  const [now] = useState(() => Date.now());
+  // Una foto de hoy, que cambia con el día de juego (06:00) si Stats sigue abierta.
+  const now = useDayNow('play');
   const { insights } = useStatsInsights();
   const { data: pinnedPlan = [] } = usePlannedGames();
   const { data: radar = [] } = useRadarGames();

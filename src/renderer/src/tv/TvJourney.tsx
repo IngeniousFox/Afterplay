@@ -24,6 +24,7 @@ import { formatHours } from '../lib/format';
 import type { StatusKey } from '../lib/gameStatus';
 import { STATE_TO_STATUS_KEY, STATUS_META } from '../lib/gameStatus';
 import { useImageSrc } from '../hooks/useImageSrc';
+import { useDayNow } from '../hooks/useDayNow';
 import { useTvBackdrop } from './backdropContext';
 import { useTvButtons, useTvLegend } from './tvInput';
 import { useTvFocusable } from './focusContext';
@@ -359,6 +360,8 @@ export const TvJourney = (): React.JSX.Element => {
   const { data: games = NO_GAMES } = useGames();
   const { data: memories = [] } = useMemories();
   const { data: timeline } = useJourneyTimeline();
+  // El mes de ahora cambia a las 06:00 con la pantalla abierta (REL-H2).
+  const dayNow = useDayNow('play');
   // La vuelta de una ficha reabre el libro POR LA MISMA PÁGINA
   // (screenMemory) — sin esto, cada vuelta te devolvía a la cubierta.
   const [restoredPage] = useState(recallJourneyPage);
@@ -383,7 +386,7 @@ export const TvJourney = (): React.JSX.Element => {
   // (groupEntriesByYearMonth), que es donde vive el recorte — solo que
   // aplanadas en una secuencia de PÁGINAS: [año, sus meses..., año, ...].
   const pages = useMemo<TvJourneyPage[]>(() => {
-    const grouped = groupEntriesByYearMonth(journeyEntries);
+    const grouped = groupEntriesByYearMonth(journeyEntries, new Date(dayNow));
 
     const list: TvJourneyPage[] = [];
     // La cubierta abre el libro: totales de TODO lo agrupado (los mismos
@@ -437,7 +440,7 @@ export const TvJourney = (): React.JSX.Element => {
       }
     }
     return list;
-  }, [journeyEntries, sessionStats, recapByScope, games, timeline]);
+  }, [journeyEntries, sessionStats, recapByScope, games, timeline, dayNow]);
 
   const clamp = (index: number): number => Math.max(0, Math.min(pages.length - 1, index));
   // El paso de página se decide FUERA del updater (los updaters son puros —

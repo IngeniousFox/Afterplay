@@ -2,6 +2,7 @@ import type { TimeFormat } from '../../../../../shared/dateTypes';
 import type { DayKey } from './towerTime';
 import { dateOfKey } from './towerTime';
 import { formatDuration, formatTime } from '../../../../../shared/format';
+import { sessionClockSpan } from '../../../../../shared/sessionClock';
 
 // CÓMO HABLA EL EDIFICIO: duraciones, días y tramos en frases cortas, en
 // inglés llano. Puro: las frases se prueban solas.
@@ -69,12 +70,10 @@ export const clockOf = (ms: number, timeFormat: TimeFormat): string =>
  * «18:01 to 20:10». Si en medio cambió la hora, lo dice (SES-H19): en el
  * cambio de otoño una sesión de tres minutos se leía «02:58 to 02:02».
  */
-export const clockSpan = (start: number, end: number, timeFormat: TimeFormat): string => {
-  const span = `${clockOf(start, timeFormat)} to ${clockOf(end, timeFormat)}`;
-  const shift = new Date(start).getTimezoneOffset() - new Date(end).getTimezoneOffset();
-  if (shift === 0) return span;
-  return `${span} (the clocks went ${shift < 0 ? 'back' : 'forward'})`;
-};
+// La regla vive en shared/sessionClock.ts (sessionClockSpan, REL-H3), la misma de la
+// ficha, el modo TV, el overlay y el móvil.
+export const clockSpan = (start: number, end: number, timeFormat: TimeFormat): string =>
+  sessionClockSpan(new Date(start), new Date(end), timeFormat);
 
 /** «19:00» o «7 PM». */
 export const hourOf = (hour: number, timeFormat: TimeFormat): string =>

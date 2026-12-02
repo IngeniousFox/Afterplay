@@ -20,6 +20,7 @@ import { queryKeys } from '../hooks/queryKeys';
 import { useDataChangedSync } from '../hooks/useDataChangedSync';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { useLiveTimer } from '../hooks/useLiveTimer';
+import { useNow } from '../hooks/useNow';
 import {
   isRare,
   percentLabel,
@@ -29,13 +30,8 @@ import {
   ULTRA_VIOLET,
 } from '../lib/achievements';
 import { daysBetween, humanizeSpan } from '../lib/dateMath';
-import {
-  formatElapsed,
-  formatHours,
-  formatSessionEndTime,
-  formatSessionStart,
-  formatTime,
-} from '../lib/format';
+import { formatElapsed, formatHours, formatSessionStart, formatTime } from '../lib/format';
+import { sessionEndTimeOf } from '../../../shared/sessionClock';
 import { getGameStatusMeta } from '../lib/gameStatus';
 import { cn } from '@/lib/utils';
 import {
@@ -50,6 +46,7 @@ import {
 import { OverlayToaster } from './OverlayToaster';
 import { nextQuickNoteDraft, pendingQuickNote, type QuickNoteDraft } from './quickNoteDrafts';
 import { hudGameOf } from './hudGame';
+import { moveFocusWithin } from './focusMove';
 import type {
   AchievementEntry,
   GameListItem,
@@ -746,7 +743,7 @@ const SessionRow = memo(
     timeFormat: TimeFormat;
   }): React.JSX.Element => {
     const isLive = session.endedAt === null;
-    const endTime = formatSessionEndTime(session.endedAt, session.datePrecision, timeFormat);
+    const endTime = sessionEndTimeOf(session, timeFormat);
     // Igual que en la ficha: el relleno proporcional SOLO en sesiones
     // cerradas — la viva no compite contra sí misma.
     const fillPct =
@@ -1094,6 +1091,40 @@ export const OverlayHud = (): React.JSX.Element | null => {
     }
   }, [phase, openCount]);
 
+  // OVL-H3: ¿llega de verdad el teclado? Windows puede negarle el primer plano
+  // a la capa, y entonces la nota parece lista pero lo tecleado va al juego.
+  // Nada dentro de la app distingue los dos casos (isFocused() y el foco del
+  // documento dicen que sí igual), así que la prueba es una entrada REAL que
+  // llega aquí: una tecla, o un clic (que además le da a Windows el permiso).
+  // Hasta entonces la nota dice «Click here to type». Se vuelve a pedir en
+  // cada apertura.
+  const [typingReady, setTypingReady] = useState(false);
+  const [readyForOpen, setReadyForOpen] = useState(openCount);
+  if (readyForOpen !== openCount) {
+    setReadyForOpen(openCount);
+    setTypingReady(false);
+  }
+  useEffect(() => {
+    if (phase !== 'open' || typingReady) return;
+    const proof = (): void => setTypingReady(true);
+    window.addEventListener('keydown', proof, true);
+    window.addEventListener('pointerdown', proof, true);
+    return () => {
+      window.removeEventListener('keydown', proof, true);
+      window.removeEventListener('pointerdown', proof, true);
+    };
+  }, [phase, typingReady]);
+
+  // Tab / Mayús+Tab llegan como atajos globales mientras la capa está abierta
+  // (main/windows/overlayKeys.ts): el foco se mueve aquí, dentro del panel.
+  useEffect(
+    () =>
+      window.api.overlay.onMove((direction) => {
+        moveFocusWithin(asideRef.current ?? document.body, direction);
+      }),
+    [],
+  );
+
   // Esc cierra (§6.2) — el main devuelve el foco al juego al instante y la
   // salida animada corre por detrás. La B del mando la lee SDL en el main.
   useEffect(() => {
@@ -1249,11 +1280,15 @@ export const OverlayHud = (): React.JSX.Element | null => {
   // siendo el bueno. El tick solo está para que el compilador VEA pasar el
   // segundo. Si se quita "porque no hace nada", el cronómetro se para.
   const elapsed = Math.max(tickSeconds, secondsSince(live?.liveSince ?? null));
+  // La hora de la cabecera y los «hace N días»: un reloj que anda mientras el
+  // telón está abierto. Un `new Date()` en render lo guardaba el compilador en
+  // la primera apertura, y el HUD vive precalentado días enteros.
+  const nowMs = useNow(phase === 'open', 15_000);
 
   if (!live || phase === 'hidden') return null;
   const closing = phase === 'closing';
 
-  const now = new Date();
+  const now = new Date(nowMs);
   // Lo escrito sin guardar en ESTA sesión, también lo de una apertura anterior.
   const pendingNote = pendingQuickNote(draft, openSession ? String(openSession.id) : null);
   const note = pendingNote ?? openSession?.note ?? '';
@@ -1498,7 +1533,9 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   <label htmlFor="overlay-quick-note" className={sectionTitleClass}>
                     Quick note
                   </label>
-                  <span className={sectionMetaClass}>saved to this session</span>
+                  <span className={sectionMetaClass}>
+                    {typingReady ? 'saved to this session' : 'click the note first to type in it'}
+                  </span>
                 </div>
                 <textarea
                   id="overlay-quick-note"
@@ -1523,7 +1560,12 @@ export const OverlayHud = (): React.JSX.Element | null => {
                       saveNote();
                     }
                   }}
-                  placeholder="Jot it down while it's fresh — where you left off, what to do next…"
+                  placeholder={
+                    typingReady
+                      ? "Jot it down while it's fresh — where you left off, what to do next…"
+                      : 'Click here to type'
+                  }
+                  data-typing-ready={typingReady ? 'yes' : 'no'}
                   disabled={!openSession}
                   className={cn(
                     'mt-2 w-full resize-none rounded-sm border border-edge bg-inset px-3 py-2.5 text-body text-bone',
@@ -1566,7 +1608,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   <span className={sectionTitleClass}>Your history</span>
                   <span className={sectionMetaClass}>
                     {previousEndedAt !== null
-                      ? `last played ${humanizeSpan(daysBetween(previousEndedAt, new Date()))} ago`
+                      ? `last played ${humanizeSpan(daysBetween(previousEndedAt, now))} ago`
                       : 'first time here'}
                   </span>
                 </div>
@@ -1581,7 +1623,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   <HistoryStat label="Longest" value={formatHours(longestSec / 3600)} accent />
                   <HistoryStat
                     label="In your library"
-                    value={humanizeSpan(daysBetween(live.addedAt, new Date()))}
+                    value={humanizeSpan(daysBetween(live.addedAt, now))}
                   />
                 </div>
 

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { RouterProvider } from 'react-router-dom';
@@ -104,6 +105,21 @@ const Afterplay = (): React.JSX.Element => {
   // todo lo que el main cambia sin que ninguna mutation del renderer pase por
   // ahí (watcher, bajadas del sync) y con las propias mutaciones.
   useDataChangedSync();
+  // Y al cambiar el día (medianoche y las 06:00) lo que el main calculó con
+  // «hoy» se vuelve a pedir (REL-H1, REL-H2). Cargado aparte, fuera del
+  // presupuesto del arranque: nadie lo necesita en el primer pintado.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let alive = true;
+    void import('./lib/dayChangeRefresh').then(({ startDayChangeRefresh }) => {
+      if (alive) stop = startDayChangeRefresh(queryClient);
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [queryClient]);
   // El tercer reloj del arranque: avisa al main cuando la biblioteca tiene
   // datos y sus primeras carátulas decodificadas, que es cuando de verdad
   // hay algo que enseñar — el splash aguanta hasta entonces (ver el hook).

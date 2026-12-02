@@ -21,6 +21,7 @@ import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/c
 import { ExpandableText } from '../ui/expandable-text';
 import { RatingChip } from './RatingChip';
 import { ReleaseBadge } from './ReleaseBadge';
+import { usePlanToday } from './planToday';
 
 type NextUpCardProps = {
   game: PlannedGameItem;
@@ -51,7 +52,9 @@ export const NextUpCard = ({
   const heroSrc = useImageSrc(game.heroUrl, 'heroes');
   const coverSrc = useImageSrc(game.coverUrl, 'covers');
   const ratings = resolveRatings(game);
-  const unreleased = isUnreleased(game);
+  // Con el «hoy» del Plan, que cambia a medianoche (REL-H1).
+  const today = usePlanToday();
+  const unreleased = isUnreleased(game, today);
 
   return (
     <article
@@ -136,7 +139,7 @@ export const NextUpCard = ({
               <div className="flex flex-col-reverse">
                 <dt className="mt-1 text-small text-dust">waiting</dt>
                 <dd className="font-display text-[30px] leading-none font-bold text-bone">
-                  {humanizeSpan(daysBetween(game.addedAt, new Date()))}
+                  {humanizeSpan(daysBetween(game.addedAt, today))}
                 </dd>
               </div>
             )}

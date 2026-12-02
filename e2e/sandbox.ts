@@ -108,6 +108,8 @@ export type SeedGame = {
   // en cada test). Sin poner, ninguna, como los juegos de Steam o emulados.
   igdbId?: number;
   releaseYear?: number | null;
+  // Fecha de salida exacta (precisión de día), para las cuentas atrás del Plan.
+  releaseDate?: Date;
   genres?: string[];
   // Los tres tramos de HowLongToBeat, que alimentan la Deuda del Backlog.
   hltb?: { main?: number | null; extras?: number | null; completionist?: number | null };
@@ -243,7 +245,10 @@ const seedDatabase = (
         steamAppId,
         ...(seed.igdbId === undefined ? {} : { igdbId: seed.igdbId }),
         metadata: {
-          releaseYear: seed.releaseYear ?? null,
+          releaseYear: seed.releaseYear ?? seed.releaseDate?.getFullYear() ?? null,
+          ...(seed.releaseDate
+            ? { releaseDate: seed.releaseDate, releaseDatePrecision: 'day' as const }
+            : {}),
           genres: seed.genres ?? null,
           hltbMain: seed.hltb?.main ?? null,
           hltbMainExtras: seed.hltb?.extras ?? null,

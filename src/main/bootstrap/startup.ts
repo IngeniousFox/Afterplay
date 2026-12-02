@@ -36,8 +36,8 @@ import { announceStoreChanges, announceSyncChange } from '../windows/dataChanged
 import { forwardToWindow } from '../windows/forward';
 import {
   createWindow,
+  closeSplashWindow,
   getMainWindow,
-  getSplashWindow,
   markDbReady,
   setSplashWindow,
   showMainWindow,
@@ -149,7 +149,7 @@ function openLocalDb(): boolean {
       // el error (que va al log), con dónde están las copias.
       tellOpenFailed(error);
     }
-    getSplashWindow()?.close();
+    closeSplashWindow();
     app.quit();
     return false;
   }
@@ -365,7 +365,7 @@ export const runStartup = async (isPrimaryInstance: boolean): Promise<void> => {
   // corte (RES-H2, H4, H5, H10): si no está bien, pregunta y hace solo lo
   // elegido; si la persona sale, aquí se acaba el arranque.
   if (!runDatabaseGate()) {
-    getSplashWindow()?.close();
+    closeSplashWindow();
     app.quit();
     return;
   }

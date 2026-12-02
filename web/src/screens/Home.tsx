@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { fetchSessions, fetchStats } from '../api';
+import { useDayNow } from '../hooks/useDayNow';
 import type { StateType, StatsSummary } from '../api';
 import { Cover } from '../components/Cover';
 import { Figure, Led } from '../components/Figure';
@@ -186,6 +187,10 @@ const StatusBar = ({ stats }: { stats: StatsSummary }): React.JSX.Element | null
 };
 
 export const Home = (): React.JSX.Element => {
+  // Repinta al cambiar el día: la fecha de la cabecera (calendario) y el
+  // «Today» / «Yesterday» de las sesiones (día de juego, 06:00).
+  useDayNow('calendar');
+  useDayNow('play');
   const stats = useQuery({ queryKey: ['stats'], queryFn: fetchStats });
   const recent = useQuery({ queryKey: ['sessions', 'recent'], queryFn: () => fetchSessions(6) });
 

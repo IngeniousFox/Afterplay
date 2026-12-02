@@ -2,6 +2,7 @@ import { CalendarClock, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { GameRelease } from '../../lib/releaseDate';
 import { countdownLabel, formatRelease, releaseCountdown } from '../../lib/releaseDate';
+import { usePlanToday } from './planToday';
 
 type ReleaseBadgeProps = {
   game: GameRelease;
@@ -19,6 +20,7 @@ type ReleaseBadgeProps = {
 // Y nunca cuenta días que no se saben: un juego de "March 2026" enseña su mes
 // y punto.
 export const ReleaseBadge = ({ game }: ReleaseBadgeProps): React.JSX.Element | null => {
+  const today = usePlanToday();
   const label = formatRelease(game);
   if (label === null) {
     // Sin fecha ninguna: un anunciado en TBD. Se dice, en vez de dejar el
@@ -26,7 +28,8 @@ export const ReleaseBadge = ({ game }: ReleaseBadgeProps): React.JSX.Element | n
     return <span className="flex-none text-micro font-medium text-dust">No date yet</span>;
   }
 
-  const countdown = releaseCountdown(game);
+  // El «hoy» del Plan, que cambia a medianoche (REL-H1).
+  const countdown = releaseCountdown(game, today);
 
   if (countdown === null) {
     return (

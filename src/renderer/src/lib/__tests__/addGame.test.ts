@@ -5,7 +5,39 @@
 // QUE ES REAL Y QUE ES DOBLE: todo real (funciones puras).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CATALOG_UNREACHABLE, DESTINATIONS, defaultDestination, gamePagePath } from '../addGame';
+import {
+  CATALOG_UNREACHABLE,
+  DESTINATIONS,
+  defaultDestination,
+  gamePagePath,
+  IGDB_KEYS_NEEDED,
+} from '../addGame';
+import { paletteEmptyText } from '../paletteEmpty';
+
+describe('Ctrl K with nothing to show (SCK-H1, SCK-H3)', () => {
+  it('without keys says the keys first, and offers no Add game that cannot add', () => {
+    for (const libraryEmpty of [true, false]) {
+      const text = paletteEmptyText({ query: 'quillmoor', libraryEmpty, keysMissing: true });
+      assert.equal(text.title, IGDB_KEYS_NEEDED);
+      assert.equal(text.keysFirst, true);
+      assert.equal(text.offerAddGame, false);
+      assert.doesNotMatch(`${text.title} ${text.detail}`, /Nothing matches|library is empty/);
+    }
+  });
+
+  it('with keys keeps the usual empty list', () => {
+    assert.deepEqual(paletteEmptyText({ query: 'x', libraryEmpty: true, keysMissing: false }), {
+      title: 'Nothing matches “x”.',
+      detail: 'Your library is empty. Add a game, or try a screen such as Plan or Settings.',
+      keysFirst: false,
+      offerAddGame: true,
+    });
+  });
+
+  it('says plainly that adding a game needs the keys', () => {
+    assert.equal(IGDB_KEYS_NEEDED, 'Adding a game needs your IGDB keys.');
+  });
+});
 
 describe('CATALOG_UNREACHABLE (TRA-H5)', () => {
   it('is one sentence with the advice and the curly apostrophe', () => {

@@ -20,6 +20,8 @@ import type { GameId } from '../../../../../shared/entityIds';
 import { YearMetricComparison, type YearComparisonBaseline } from '../YearOverYearCompare';
 import type { Year } from '../YearPicker';
 import { useYearPhraseHeadlines } from '../cards/whatYouPlayedData';
+import { useDayNow } from '../../../hooks/useDayNow';
+import { playYearOf } from '../../../../../shared/playDay';
 import { formatMonthYear, useTopHeadlines } from '../kit';
 
 // CAPÍTULO 0 DE OVERVIEW: EL HERO DEL PERIODO.
@@ -294,8 +296,7 @@ const PeriodHeadlines = ({ replayKey }: { replayKey: string }): React.JSX.Elemen
   );
 };
 
-const periodLabelOf = (year: Year): string => {
-  const currentYear = new Date().getFullYear();
+const periodLabelOf = (year: Year, currentYear: number): string => {
   return year === 'all'
     ? 'All time, every year you have logged'
     : year === currentYear
@@ -322,6 +323,8 @@ export const OverviewHero = ({
 }: OverviewHeroProps): React.JSX.Element => {
   // H4: las métricas más raras del año entran en los titulares del periodo.
   useYearPhraseHeadlines(year, deviceName !== null);
+  // «2026, still being written» deja de serlo el 1 de enero a las 06:00.
+  const currentPlayYear = playYearOf(useDayNow('play'));
   const heroSrc = useImageSrc(headlineGame?.heroUrl ?? null, 'heroes');
   const coverSrc = useImageSrc(headlineGame?.coverUrl ?? null, 'covers');
   const art = heroSrc ?? coverSrc;
@@ -367,7 +370,7 @@ export const OverviewHero = ({
       <div className="afterplay-stats-records flex min-w-0 flex-col">
         <div className="flex items-center gap-2 text-small text-dust">
           <span className="size-2 rounded-full bg-phosphor shadow-glow-bar" aria-hidden="true" />
-          {periodLabelOf(year)}
+          {periodLabelOf(year, currentPlayYear)}
           {deviceName && <span className="text-bone">· {deviceName}</span>}
         </div>
         {/* Las cifras ruedan como un marcador (Ticker from="previous"); el

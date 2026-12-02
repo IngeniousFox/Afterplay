@@ -11,6 +11,9 @@ export const overlayApi = {
   getState: (): Promise<boolean> => invoke('overlay:getState'),
   onState: (callback: (visible: boolean) => void): (() => void) =>
     subscribe('overlay:state', callback),
+  // OVL-H3: Tab y Mayús+Tab que el main recogió con atajos globales.
+  onMove: (callback: (direction: 'next' | 'previous') => void): (() => void) =>
+    subscribe('overlay:move', callback),
   // Esc / clic en el velo / botón de cerrar desde dentro del HUD.
   dismiss: (): void => send('overlay:dismiss'),
 };

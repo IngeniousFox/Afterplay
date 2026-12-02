@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useDayNow } from '../hooks/useDayNow';
 import { Link } from 'react-router-dom';
 import { fetchSessions } from '../api';
 import { CalendarClock } from 'lucide-react';
@@ -10,7 +11,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Pager } from '../components/Pager';
 import { ErrorState, Loading, StateMessage } from '../components/States';
 import { cn } from '../lib/cn';
-import { formatHours, formatTime, pluralize } from '../lib/format';
+import { formatHours, formatTime, pluralize, sessionEndText } from '../lib/format';
 import { groupPageByDate } from '../lib/sessionGroups';
 import { revealClass, revealDelay, rowLinkClass } from '../lib/styles';
 
@@ -19,6 +20,8 @@ const PAGE_SIZE = 20;
 
 export const SessionsScreen = (): React.JSX.Element => {
   const [page, setPage] = useState(1);
+  // «Today» / «Yesterday» de los grupos: día de juego, cambia a las 06:00 (REL-H1).
+  const today = useDayNow('play');
 
   const query = useQuery({
     queryKey: ['sessions', page],
@@ -69,7 +72,7 @@ export const SessionsScreen = (): React.JSX.Element => {
   const totalPages = Math.max(1, Math.ceil(query.data.total / PAGE_SIZE));
   // `now` se calcula UNA vez por render, no una por sesión, para que todas las
   // filas de la misma pasada usen el mismo "hoy".
-  const groups = groupPageByDate(sessions, new Date());
+  const groups = groupPageByDate(sessions, new Date(today));
 
   return (
     <div className="px-4 pb-6">
@@ -110,9 +113,10 @@ export const SessionsScreen = (): React.JSX.Element => {
                           {/* Una sesión manual sin hora (precisión de día,
                               mes o año) no tiene horario que enseñar. */}
                           {session.datePrecision === 'datetime'
-                            ? `${formatTime(session.startedAt)} to ${
-                                session.endedAt !== null ? formatTime(session.endedAt) : 'now'
-                              }`
+                            ? `${formatTime(session.startedAt)} to ${sessionEndText(
+                                session.startedAt,
+                                session.endedAt,
+                              )}`
                             : 'Logged manually'}
                           {session.isManual &&
                             session.datePrecision === 'datetime' &&

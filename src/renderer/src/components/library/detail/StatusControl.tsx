@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../shared/types';
 import { getGameStatusMeta } from '../../../lib/gameStatus';
+import { useDayNow } from '../../../hooks/useDayNow';
 import { StatusIcon } from '../../StatusIcon';
 import { focusRing } from '../../shell/controls';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
@@ -25,7 +26,8 @@ export const StatusControl = ({
   className?: string;
 }): React.JSX.Element => {
   const [open, setOpen] = useState(false);
-  const [now] = useState(() => Date.now());
+  // «Playing since 1 Dec»: el día cambia con la ficha abierta (REL-H1).
+  const now = useDayNow('calendar');
   const status = getGameStatusMeta(game.currentState);
   const since = statusSince(game, now);
   const said = since ? `${status.label}, ${since}` : status.label;

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { compareYears, yearPhrases } from '../../../../../shared/domain/insights/dh/yearMetrics';
 import { tagFingerprint } from '../../../../../shared/domain/insights/tagFingerprint';
 import { useGames } from '../../../hooks/games';
+import { useDayNow } from '../../../hooks/useDayNow';
 import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
 import { YearPicker } from '../YearPicker';
@@ -49,7 +50,8 @@ const hrs = formatHoursCompact;
 export const CompareTab = ({ years }: { years: readonly number[] }): React.JSX.Element => {
   const pair = defaultYearPair(years);
   const [chosen, setChosen] = useState<{ a: number; b: number } | null>(null);
-  const [now] = useState(() => Date.now());
+  // «Este año va a medias» cambia con el día de juego (06:00) con Compare abierta.
+  const now = useDayNow('play');
   const { insights } = useStatsInsights();
   const { data: games = [] } = useGames();
   const { data: sessions = EMPTY_SESSIONS } = useAllSessions(pair !== null);

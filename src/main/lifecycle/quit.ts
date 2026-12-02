@@ -10,6 +10,7 @@ import { closeAchievementOverlay } from '../steam/notifications/overlay';
 import { stopRaLivePoll } from '../ra/livePoll';
 import { runQuitSequence } from '../watcher/quitSequence';
 import { destroyOverlay } from '../windows/overlay';
+import { settleSessionsForQuit } from './quitRequest';
 
 // SPEC 3E — el botón X de la ventana oculta, no cierra: solo "Quit" del tray
 // (o antes de la propia app.quit(), en before-quit) marca esto para dejar
@@ -27,6 +28,15 @@ export const isAppQuitting = (): boolean => isQuitting;
 export const quitApp = (): void => {
   isQuitting = true;
   app.quit();
+};
+
+// INS-H3: the installer is about to replace the app. Same orderly quit, but
+// a session being timed stays open for the new version to adopt (see
+// quitRequest.ts for why that is what loses no time).
+let keepSessionsOpen = false;
+export const quitForUpdate = (): void => {
+  keepSessionsOpen = true;
+  quitApp();
 };
 
 export const registerQuitLifecycle = (): void => {
@@ -56,7 +66,7 @@ export const registerQuitLifecycle = (): void => {
       event.preventDefault();
       void runQuitSequence({
         closeSessions: () => {
-          appState.watcher?.closeAllForQuit(new Date());
+          settleSessionsForQuit(keepSessionsOpen, appState.watcher, new Date());
         },
         // Lanza ya los backups de partidas pendientes (también los que acaba de
         // armar el cierre de sesiones), sin el margen de 8 s, y espera hasta 4 s.

@@ -2,6 +2,7 @@ import { playDayOf, sessionDayOf } from '../../../shared/playDay';
 import { useMemo } from 'react';
 import type { Year } from '../components/stats/YearPicker';
 import { useHeatmapSessions } from '../hooks/sessions';
+import { useDayNow } from '../hooks/useDayNow';
 import { addDays, DAY_MS, startOfDay, startOfDayMs } from '../lib/dateMath';
 import { formatHours } from '../lib/format';
 import { daysPlayedLabel } from './tvFormat';
@@ -44,9 +45,11 @@ const mondayOf = (date: Date): Date => {
 export const TvActivityHeatmap = ({ year }: { year: Year }): React.JSX.Element => {
   // Solo las sesiones de la ventana que pinta (F-41), no toda la historia.
   const sessions = useHeatmapSessions(year);
+  // «Hoy» cambia a las 06:00 con la pantalla abierta (REL-H2).
+  const dayNow = useDayNow('play');
   const { cells, monthLabels, weeks, activeDays, bestHours } = useMemo(() => {
     // El día de juego (de 06:00 a 06:00, `shared/playDay`), como el escritorio.
-    const today = playDayOf(new Date());
+    const today = playDayOf(dayNow);
     let rangeStart: Date;
     let rangeEnd: Date;
     if (year === 'all') {
@@ -134,7 +137,7 @@ export const TvActivityHeatmap = ({ year }: { year: Year }): React.JSX.Element =
       activeDays: played,
       bestHours: maxSeconds / 3600,
     };
-  }, [sessions, year]);
+  }, [sessions, year, dayNow]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[0.5em]">

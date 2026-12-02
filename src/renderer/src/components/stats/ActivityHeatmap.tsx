@@ -11,6 +11,7 @@ import {
 import { isMeasuredSession } from '../../../../shared/domain/sessionMeasure';
 import { playDayOf, sessionDayMsOf } from '../../../../shared/playDay';
 import { useTimeFormat } from '../../hooks/settings';
+import { useDayNow } from '../../hooks/useDayNow';
 import { chartGroup, chartPaused, useInView } from '../fx/chart';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, pointerIn } from './kit/chartHoverMath';
@@ -131,10 +132,12 @@ export const ActivityHeatmap = ({
     return () => observer.disconnect();
   }, []);
 
+  // «Hoy» cambia a las 06:00 con la pantalla abierta (REL-H2).
+  const dayNow = useDayNow('play');
   const { cells, monthLabels, weeks, sessionsByDay, secondsByDay } = useMemo(() => {
     // «Hoy» y el día de cada sesión van por el día de juego (de 06:00 a 06:00,
     // `shared/playDay`), la misma regla que Sessions.
-    const today = playDayOf(new Date());
+    const today = playDayOf(dayNow);
 
     let rangeStart: Date;
     let rangeEnd: Date;
@@ -240,7 +243,7 @@ export const ActivityHeatmap = ({
     }
 
     return { cells, monthLabels, weeks, sessionsByDay, secondsByDay };
-  }, [sessions, year]);
+  }, [sessions, year, dayNow]);
 
   // Celda cuadrada que hace que la rejilla mida EXACTAMENTE el ancho del
   // contenedor: columnas = etiqueta de días + `weeks` semanas, con un hueco

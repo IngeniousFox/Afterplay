@@ -5,12 +5,8 @@ import { useSessionDevice } from '../../hooks/sessionDevice';
 import { useGameAchievements } from '../../hooks/achievements';
 import { useTimeFormat } from '../../hooks/settings';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
-import {
-  formatElapsed,
-  formatHours,
-  formatSessionEndTime,
-  formatSessionStart,
-} from '../../lib/format';
+import { formatElapsed, formatHours, formatSessionStart } from '../../lib/format';
+import { sessionEndTimeOf } from '../../../../shared/sessionClock';
 import { allSessions } from '../../lib/sessions';
 import { useTvFocusable } from '../focusContext';
 import { cn } from '@/lib/utils';
@@ -67,7 +63,7 @@ const DetailSessionRow = ({
   // La llama solo corona una sesión CERRADA que de verdad tocó el techo —
   // con todo a cero no hay récord que celebrar (el clamp a 1 lo garantiza).
   const isRecord = !live && durationSec > 0 && durationSec === maxDurationSec;
-  const endTime = formatSessionEndTime(session.endedAt, session.datePrecision, timeFormat);
+  const endTime = sessionEndTimeOf(session, timeFormat);
   const note = session.note?.trim() ?? '';
   // La cascada de entrada solo para las primeras filas: a partir de ahí los
   // retardos ya no se leen como cascada y solo retrasarían el scroll.

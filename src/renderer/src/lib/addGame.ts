@@ -68,5 +68,8 @@ export const selectedFromIgdb = (result: IgdbSearchResult): SelectedGame => ({
   summary: result.summary,
 });
 
-/** Sin las claves de IGDB no hay catálogo: lo dicen igual el alta y Ctrl K. */
-export const IGDB_KEYS_NEEDED = 'Game search needs your IGDB keys.';
+/**
+ * Sin las claves de IGDB no hay catálogo, y sin catálogo no se puede dar de
+ * alta ningún juego (SCK-H1): lo dicen igual el alta, Ctrl K y Home.
+ */
+export const IGDB_KEYS_NEEDED = 'Adding a game needs your IGDB keys.';

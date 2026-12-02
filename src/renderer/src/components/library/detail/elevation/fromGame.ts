@@ -113,9 +113,9 @@ export const ratingOf = (game: GameDetail): number | null =>
   [...game.iterations].reverse().find((it) => it.rating !== null)?.rating ?? null;
 
 /** La fecha de salida, como la pide el solar. */
-export const releaseOf = (game: GameDetail): PlotRelease => ({
+export const releaseOf = (game: GameDetail, now: Date): PlotRelease => ({
   at: game.releaseDate ? game.releaseDate.getTime() : null,
   precision: game.releaseDatePrecision,
   year: game.releaseYear,
-  unreleased: isUnreleased(game),
+  unreleased: isUnreleased(game, now),
 });

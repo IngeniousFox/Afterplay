@@ -7,6 +7,7 @@ import { pngIcon } from '../lib/appIcon';
 import { maybeShowTrayHint } from './trayHint';
 import { createRendererRecovery, RENDERER_GONE_PROMPT } from './rendererRecovery';
 import { mark } from '../bootstrap/startupClock';
+import { createSplashSlot } from '../splash/splashSlot';
 import icon from '../lib/appIcon';
 import { registerContextMenu } from '../lib/contextMenu';
 import { isDevProfile, withDevProfileSuffix } from '../lib/devProfileRules';
@@ -27,7 +28,9 @@ let mainWindow: BrowserWindow | null = null;
 // que createWindow() (llamada tanto en el arranque como luego desde
 // 'activate'/el tray) pueda cerrarla la primera vez que la ventana real
 // esté lista, sin necesidad de pasársela como parámetro.
-let splashWindow: BrowserWindow | null = null;
+// V15-1: through a slot that forgets it once closed, because more than one path
+// closes it (the database gate before its dialog, the reveal, a failed start).
+const splashSlot = createSplashSlot<BrowserWindow>();
 // Arranque a bandeja con estado guardado "maximizada": la ventana queda
 // oculta SIN maximizar (maximize() sobre una ventana oculta la muestra, ver
 // revealWhenReady) — esta marca lo deja pendiente para la primera apertura
@@ -45,10 +48,12 @@ let dbReady = false;
 let revealPendingWindow: (() => void) | null = null;
 
 export const getMainWindow = (): BrowserWindow | null => mainWindow;
-export const getSplashWindow = (): BrowserWindow | null => splashWindow;
+export const getSplashWindow = (): BrowserWindow | null => splashSlot.get();
 export const setSplashWindow = (window: BrowserWindow | null): void => {
-  splashWindow = window;
+  splashSlot.set(window, (forget) => window?.once('closed', forget));
 };
+/** Closes the splash if it is still open; safe from any path, any number of times. */
+export const closeSplashWindow = (): void => splashSlot.close();
 
 // El final del arranque llama por aquí cuando la base ya está abierta.
 export const markDbReady = (): void => {
@@ -171,6 +176,9 @@ export function createWindow(): void {
   let revealed = false;
   const revealWhenReady = (): void => {
     if (!rendererReady || !dbReady || revealed) return;
+    // V15-1: a late signal (content ready, the safety net) must never touch a
+    // window that is already gone.
+    if (window.isDestroyed()) return;
 
     // El tercer reloj (ver startupContentPainted arriba): con los otros dos
     // cumplidos, se espera a que el renderer tenga contenido de verdad — y se
@@ -232,9 +240,9 @@ export function createWindow(): void {
     // El splash se cierra aquí y no antes: este es el primer momento en que la
     // ventana real tiene algo pintado Y una base que responder. En llamadas
     // posteriores a createWindow() (activate del dock, tray) splashWindow ya
-    // está a null — cerrar null no hace nada.
-    splashWindow?.close();
-    splashWindow = null;
+    // está a null — cerrar null no hace nada. Y si la puerta de la base ya lo
+    // cerró para preguntar (V15-1), tampoco: el hueco lo olvida al cerrarse.
+    closeSplashWindow();
     // maximize() AQUÍ y no nada más crear la ventana: en Windows, maximizar
     // una ventana oculta (show: false) la MUESTRA — con el estado guardado
     // en maximizado, aparecía una ventana blanca a pantalla completa (sin

@@ -10,9 +10,10 @@ import type { Year } from './YearPicker';
 export const hoursByMonthWindowSeconds = (
   stats: Pick<SessionStats, 'days'>,
   year: Year,
+  now?: Date,
 ): number => {
   const secondsByKey = secondsByMonthOf(stats);
-  return twelveMonthWindow(year).reduce(
+  return twelveMonthWindow(year, now).reduce(
     (sum, date) => sum + (secondsByKey.get(monthKey(date)) ?? 0),
     0,
   );

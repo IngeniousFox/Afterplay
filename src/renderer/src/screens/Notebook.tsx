@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -46,6 +47,7 @@ import {
 } from '../components/talk/words';
 import { useReducedMotion } from '../components/fx/motion';
 import { useTalkSettings } from '../hooks/settings';
+import { useDayNow } from '../hooks/useDayNow';
 import {
   isRefusal,
   useAddNote,
@@ -687,7 +689,9 @@ export const Notebook = ({
   const location = useLocation();
   const [writing, setWriting] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [now] = useState(() => new Date());
+  // Las fechas relativas de las notas: día de juego, cambia a las 06:00 con el cuaderno abierto.
+  const dayNow = useDayNow('play');
+  const now = useMemo(() => new Date(dayNow), [dayNow]);
   const scroller = useRef<HTMLDivElement | null>(null);
   const sea = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);

@@ -5,7 +5,7 @@ import {
   BRAND_WORDMARK_TRACKING,
   BRAND_WORDMARK_WEIGHT,
 } from '../../shared/branding';
-import { buildSplashHtml } from './splashHtml';
+import { buildSplashHtml, CABINET, SPLASH_WINDOW_LOOK } from './splashHtml';
 
 const ICON = 'data:image/png;base64,iVBORw0KGgo=';
 
@@ -31,6 +31,12 @@ describe('startup branding', () => {
       assert.ok(html.includes(value), value);
     // Nothing of the 1.x green is left.
     assert.doesNotMatch(html, /#2fdc7e|47,220,126/i);
+  });
+
+  it('INS-H2: the window is born hidden with the card colour, never white', () => {
+    assert.equal(SPLASH_WINDOW_LOOK.show, false);
+    assert.equal(SPLASH_WINDOW_LOOK.backgroundColor, CABINET);
+    assert.ok(buildSplashHtml(ICON).includes(`background-color: ${CABINET}`));
   });
 
   it('is self-contained, never delays startup and supports reduced motion', () => {

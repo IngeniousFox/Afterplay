@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
 import { usePlannedGames } from '../../../../hooks/games';
 import { useTimeFormat } from '../../../../hooks/settings';
+import { useDayNow } from '../../../../hooks/useDayNow';
 import { textLinkClass } from '../../../shell/controls';
 import { LazyTalkGameEntry } from '../../../talk/LazyTalkGameEntry';
 import { NotesSection } from '../NotesSection';
@@ -61,11 +62,12 @@ export const PlanOverview = ({
   onOpenAchievements: () => void;
 }): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
-  const [now] = useState(() => Date.now());
+  // El «hoy» de la fecha de salida: cambia a medianoche con la ficha abierta (REL-H1).
+  const now = useDayNow('calendar');
   const ready = useAfterFirstPaint();
   const finished = useFinishedGames(ready);
   const light = useSettledGameLight(game.id, game.coverUrl);
-  const release = releaseOf(game);
+  const release = releaseOf(game, new Date(now));
   const hltb = { main: game.hltbMain, extras: game.hltbMainExtras, full: game.hltbCompletionist };
   const main = game.hltbMain && game.hltbMain > 0 ? game.hltbMain : null;
   const yours = main ? main * pace.ratio : null;

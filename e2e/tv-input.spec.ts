@@ -4,7 +4,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { quitPromptFor } from '../src/shared/quitPrompt';
 import type { SessionClosedEvent } from '../src/shared/types';
 import { UNSUPPORTED_PAD_MESSAGE } from '../src/renderer/src/tv/padMapping';
-import { expect, gameIdOf, launchAfterplay, test, type LaunchedApp } from './fixtures';
+import { expect, gameIdOf, goTo, launchAfterplay, test, type LaunchedApp } from './fixtures';
 import type { SeedGame } from './sandbox';
 
 // LO QUE ESTA SUITE BLINDA: la entrada del modo TV (Big Picture) y lo que el
@@ -388,5 +388,35 @@ test.describe('TV — los sonidos se pueden apagar (TV-H17)', () => {
         .poll(() => window.evaluate(() => globalThis.api.settings.getTvSounds()))
         .toBe(true);
     });
+  });
+});
+
+test.describe('TV — leaving it without keys (SCK-H2)', () => {
+  test('F11 out goes back to the screen you were on, not to Integrations', async () => {
+    test.setTimeout(120_000);
+    const launched = await launchAfterplay({
+      games: LIBRARY,
+      credentials: { twitchClientId: '', twitchClientSecret: '' },
+    });
+    try {
+      const { window } = launched;
+      // Without keys the first start opens Integrations, once.
+      await expect
+        .poll(() => window.evaluate(() => globalThis.location.hash), { timeout: 20_000 })
+        .toBe('#/settings/integrations');
+      await goTo(window, '/plan');
+      await enterTv(window);
+      await window.evaluate(() => globalThis.api.window.bigPicture.exit());
+      await expect(startButton(window)).toHaveCount(0, { timeout: 20_000 });
+      await expect
+        .poll(() => window.evaluate(() => globalThis.location.hash), { timeout: 5_000 })
+        .toBe('#/plan');
+      // And it stays there: the once-only visit does not come back late.
+      await window.waitForTimeout(1_000);
+      expect(await window.evaluate(() => globalThis.location.hash)).toBe('#/plan');
+    } finally {
+      await launched.app.close().catch(() => {});
+      launched.sandbox.cleanup();
+    }
   });
 });

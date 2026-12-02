@@ -6,6 +6,7 @@ import type { Spell, TowerLight, gameDays } from '../../../sessions/tower/towerM
 import { floorKeyOf, type DayKey } from '../../../sessions/tower/towerTime';
 import {
   clockOf,
+  clockSpan,
   daySpan,
   floorLabelWithMonth,
   longDay,
@@ -60,7 +61,7 @@ export const GameLights = ({
     const parts = [
       light.live
         ? `Playing now, since ${clockOf(light.start, timeFormat)}`
-        : `${clockOf(light.start, timeFormat)} to ${clockOf(light.end, timeFormat)}, ${longDuration(light.seconds)}`,
+        : `${clockSpan(light.start, light.end, timeFormat)}, ${longDuration(light.seconds)}`,
     ];
     if (light.unlocks.length > 0) parts.push(plural(light.unlocks.length, 'achievement'));
     if (light.note) parts.push('With a note');

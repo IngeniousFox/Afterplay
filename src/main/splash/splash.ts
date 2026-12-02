@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { readFileSync } from 'fs';
 import icon, { pngIcon } from '../lib/appIcon';
-import { buildSplashHtml, SPLASH_SIZE } from './splashHtml';
+import { buildSplashHtml, SPLASH_SIZE, SPLASH_WINDOW_LOOK } from './splashHtml';
 
 // Pantalla de arranque (no confundir con los "Loading…" de dentro de la
 // app, que son cosa del renderer/TanStack Query) — cubre el hueco real
@@ -36,14 +36,19 @@ export const createSplashWindow = (): BrowserWindow => {
     ...SPLASH_SIZE,
     title: 'Afterplay',
     icon,
-    backgroundColor: '#0a0b0a',
+    ...SPLASH_WINDOW_LOOK,
     frame: false,
     resizable: false,
     movable: true,
     center: true,
-    show: true,
     skipTaskbar: true,
     webPreferences: { sandbox: true },
+  });
+  // INS-H2: shown with its first frame, never as an empty white square. If
+  // the start is quicker than the page (or the gate closes it first), it is
+  // simply never shown.
+  splash.once('ready-to-show', () => {
+    if (!splash.isDestroyed()) splash.show();
   });
   void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SPLASH_HTML)}`);
   return splash;

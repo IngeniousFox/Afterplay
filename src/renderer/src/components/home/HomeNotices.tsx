@@ -36,8 +36,8 @@ export const HomeNotices = (): React.JSX.Element | null => {
   if (credentials && (!credentials.twitchClientId || !credentials.twitchClientSecret)) {
     notices.push({
       key: 'keys',
-      title: 'Game search needs your IGDB keys',
-      text: 'Without them Afterplay cannot look up games or fetch their artwork.',
+      title: 'Adding a game needs your IGDB keys',
+      text: 'Afterplay looks every game up in the IGDB catalog: until the keys are in, no game can be added or planned.',
       action: 'Open Integrations',
       onAction: () => shell.openSettings({ credentials: true }),
     });

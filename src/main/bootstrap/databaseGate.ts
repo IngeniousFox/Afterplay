@@ -14,7 +14,7 @@ import {
   type KnownMigrations,
 } from '../db/v2/startupCheck';
 import { describeError } from '../lib/safeLog';
-import { getSplashWindow } from '../windows/mainWindow';
+import { closeSplashWindow } from '../windows/mainWindow';
 import {
   deniedPrompt,
   openFailedPrompt,
@@ -42,8 +42,9 @@ const showPrompt = (
   prompt: Omit<GatePrompt, 'defaultIndex' | 'cancelIndex'> | GatePrompt,
 ): GateAction => {
   // El splash se queda encima de todo: se quita antes de preguntar.
-  const splash = getSplashWindow();
-  if (splash && !splash.isDestroyed()) splash.close();
+  // Por el hueco del splash (V15-1): cerrarlo aquí a mano dejaba la referencia
+  // viva y el reveal, al abrir la copia, volvía a cerrarlo y reventaba.
+  closeSplashWindow();
   const cancelIndex = prompt.buttons.length - 1;
   const index = dialog.showMessageBoxSync({
     type: prompt.type,

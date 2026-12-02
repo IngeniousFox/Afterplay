@@ -244,7 +244,7 @@ describe('the end of daylight saving', () => {
     const start = fallBack - 81_000;
     const end = fallBack + 118_000;
     const span = clockSpan(start, end, '24h');
-    assert.match(span, /\(the clocks went back\)$/);
+    assert.match(span, /\(clocks went back\)$/);
     const { w } = placeOnFloor(start, end, dateOfKey(floorKeyOf(start)));
     assert.equal(Math.round(w * 86_400), 199);
   });

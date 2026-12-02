@@ -30,6 +30,7 @@ import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
 import { useRefreshGame } from '../hooks/useRefreshGame';
 import { isUnreleased } from '../lib/releaseDate';
+import { useDayNow } from '../hooks/useDayNow';
 import type { GameDetail as GameDetailData } from '../../../shared/types';
 import type { GameId } from '../../../shared/entityIds';
 
@@ -94,7 +95,8 @@ const PlanGameDetailView = ({
   const removable = planRemoveBlocked(game) === null;
   // Tu ritmo, el mismo de la estantería de Home.
   const pace = usePace();
-  const [openedAt] = useState(() => Date.now());
+  // Días en el Plan y si ya salió: cambian a medianoche con la ficha abierta (REL-H1).
+  const openedAt = useDayNow('calendar');
 
   const unlocked = achievements?.entries.filter((entry) => entry.unlockedAt !== null).length ?? 0;
   const tabs: TabItem<PlanTab>[] = [
@@ -121,7 +123,7 @@ const PlanGameDetailView = ({
   const standing = planStanding({
     now: openedAt,
     plannedAt: (game.planHistory?.plannedAt ?? game.addedAt).getTime(),
-    unreleased: isUnreleased(game),
+    unreleased: isUnreleased(game, new Date(openedAt)),
   });
 
   return (

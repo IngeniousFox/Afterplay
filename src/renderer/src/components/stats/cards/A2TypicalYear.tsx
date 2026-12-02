@@ -11,6 +11,8 @@ import { ChartTip, ChartTipBody } from '../kit/chartHover';
 import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
+import { useDayNow } from '../../../hooks/useDayNow';
+import { playYearOf } from '../../../../../shared/playDay';
 import { formatHours, formatNumber, measuredCoverageLabel } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { type TipAt } from '../kit/chartHoverMath';
@@ -37,7 +39,8 @@ const SCALE_CAP = 2.5;
 export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
-  const year = new Date().getFullYear();
+  // El año de juego de ahora: cambia el 1 de enero a las 06:00 con Stats abierta.
+  const year = playYearOf(useDayNow('play'));
   const result = useMemo(() => {
     const activity = activityMonths(data.playthroughs, data.unlocks);
     return typicalYear(data.sessions, activity, year);

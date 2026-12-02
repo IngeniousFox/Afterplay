@@ -15,7 +15,17 @@ export const SPLASH_SIZE = { width: 380, height: 340 } as const;
 // Por eso la letra es una pila del sistema parecida: Bahnschrift (Windows 10+,
 // estrecha y geométrica como Big Shoulders y Barlow) y, si falta, las
 // condensadas habituales.
-const CABINET = '#101416';
+export const CABINET = '#101416';
+
+// INS-H2: on a cold disk the card was a plain white square for ~1.4 s. The
+// window paints its native background before the page has a frame, so that
+// background is the page's own colour, and the window is created hidden and
+// shown on 'ready-to-show' (see splash.ts): its first visible frame is
+// already the dark card.
+export const SPLASH_WINDOW_LOOK = {
+  backgroundColor: CABINET,
+  show: false,
+} as const;
 const BONE = '#e9e4d8';
 const PHOSPHOR = '#ffb347';
 const SPLASH_BACKGROUND = `radial-gradient(ellipse 60% 45% at 50% 44%, #15201f 0%, ${CABINET} 70%)`;

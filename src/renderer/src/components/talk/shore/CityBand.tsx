@@ -11,6 +11,7 @@ import {
 import { readCityModel } from '../../home/shelf/cityModelStore';
 import { useCity } from '../../home/shelf/useCity';
 import { useShelf } from '../../home/shelf/useShelf';
+import { useDayNow } from '../../../hooks/useDayNow';
 
 // LA CIUDAD AL OTRO LADO DEL AGUA, VISTA DESDE LA ORILLA (Talk «la orilla»). La misma ciudad que Home: los mismos datos y el mismo modelo
 // (`useShelf` + `useCity`, `buildCity`, `layoutCity`) y el mismo dibujo
@@ -80,7 +81,8 @@ const CityBand = ({
   seen: readonly string[];
   onPlaces: (places: ReadonlyMap<string, CityPlace>) => void;
 }): React.JSX.Element | null => {
-  const [now] = useState(() => Date.now());
+  // La ciudad de la orilla, con el día de juego: cambia a las 06:00 con Talk abierta.
+  const now = useDayNow('play');
   const [saved] = useState(readCityModel);
   const { shelf } = useShelf(now);
   const { city: live } = useCity(true, shelf, shelf.hands[0]?.id ?? null);

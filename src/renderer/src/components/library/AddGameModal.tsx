@@ -5,6 +5,7 @@ import {
   Hash,
   History,
   Infinity as InfinityIcon,
+  KeyRound,
   NotebookPen,
   Plus,
   Rocket,
@@ -44,6 +45,7 @@ import {
 } from '../../lib/styles';
 import { IGDB_KEYS_NEEDED, selectedFromIgdb, type AddDestination } from '../../lib/addGame';
 import { ModalShell, StartOverButton } from '../ui/modal-shell';
+import { useShell } from '../shell/shellContext';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
 import { confirmFlash } from '../fx/sparks';
@@ -940,10 +942,10 @@ const AddGameModalBody = ({
         <div className="flex flex-col items-center gap-2.5 rounded-md border border-dashed border-border px-6 py-10 text-center">
           <p className="text-[13.5px] font-semibold text-foreground">{IGDB_KEYS_NEEDED}</p>
           <p className="max-w-90 text-[12.5px] leading-relaxed text-muted-foreground">
-            Add your Twitch/IGDB credentials in Settings (the gear at the top right), under
-            Integrations — takes a minute and it&apos;s free. Until then the catalog can&apos;t be
-            searched.
+            Afterplay looks every game up in the IGDB catalog, so until your Twitch/IGDB keys are
+            in, no game can be added or planned. Getting them is free and takes a few minutes.
           </p>
+          <OpenIntegrationsButton onLeave={() => onOpenChange(false)} />
         </div>
       ) : selected === null && scanning ? (
         <div key="scan" className={stepTransitionClass}>
@@ -1426,6 +1428,25 @@ const PromotePickedGame = ({
       // de biblioteca en vez de dejarte mirando la lista.
       onPromoted={() => props.onCreated?.(game.id, 'library')}
     />
+  );
+};
+
+// La única puerta a las claves (SCK-H1): cierra el alta y abre Integrations con
+// IGDB desplegado, lo mismo que el primer arranque y Home.
+const OpenIntegrationsButton = ({ onLeave }: { onLeave: () => void }): React.JSX.Element => {
+  const shell = useShell();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onLeave();
+        shell.openSettings({ credentials: true });
+      }}
+      className={cn(primaryButtonClass, pressClass, 'mt-1.5')}
+    >
+      <KeyRound aria-hidden size={15} />
+      Open Integrations
+    </button>
   );
 };
 

@@ -14,6 +14,8 @@ import { PlanRow } from '../components/plan/PlanRow';
 import { FlipList } from '../components/plan/FlipList';
 import { PlanSectionHeading } from '../components/plan/PlanSectionHeading';
 import { RadarRow } from '../components/plan/RadarRow';
+import { PlanTodayContext } from '../components/plan/planToday';
+import { useDayNow } from '../hooks/useDayNow';
 import { UpNextList } from '../components/plan/UpNextList';
 import { UpcomingPlanCount, UpcomingTab } from '../components/plan/upcoming/UpcomingTab';
 import { SegmentedControl } from '../components/ui/segmented-control';
@@ -153,6 +155,18 @@ const scheduleIdle = (run: () => void): (() => void) => {
 // Lo que NO cambia (§1.1): la búsqueda, el alta (la de la barra, que aquí abre con «I want to play it» marcado), la
 // ficha del planeado y toda la fontanería. La divergencia es de PRESENTACIÓN.
 export const PlanToPlay = (): React.JSX.Element => {
+  // REL-H1: el «hoy» de las fechas de salida y de los días en el Plan, que
+  // cambia a medianoche con la pantalla abierta (día de calendario). Lo leen
+  // la pantalla y, por el contexto, cada fila, chapa y tarjeta de debajo.
+  const today = useDayNow('calendar');
+  return (
+    <PlanTodayContext value={today}>
+      <PlanToPlayScreen today={today} />
+    </PlanTodayContext>
+  );
+};
+
+const PlanToPlayScreen = ({ today }: { today: number }): React.JSX.Element => {
   const navigate = useNavigate();
   // WithExtras y no usePlannedGames a secas: esta pantalla es LA consumidora
   // del canal de extras (sinopsis, porqué, notas, etiquetas, fecha completa).
@@ -232,7 +246,10 @@ export const PlanToPlay = (): React.JSX.Element => {
   // ordenaciones sobre la lista entera para devolver exactamente lo mismo —
   // con un Plan de cientos, eso es basura que generar y recoger en el mismo
   // hueco de frame en el que se está montando la siguiente tanda.
-  const { upNext, queue, horizon } = useMemo(() => splitPlanSections(games, lens), [games, lens]);
+  const { upNext, queue, horizon } = useMemo(
+    () => splitPlanSections(games, lens, new Date(today)),
+    [games, lens, today],
+  );
   const debt = useMemo(() => computePlanDebt(games), [games]);
 
   // La siguiente tanda, en el primer hueco de tiempo libre tras pintar la
@@ -259,7 +276,7 @@ export const PlanToPlay = (): React.JSX.Element => {
   // urgente ES el titular.
   const horizonHeadline = ((): { title: string; label: string; out: boolean } | null => {
     for (const item of horizonItems) {
-      const countdown = releaseCountdown(item.game);
+      const countdown = releaseCountdown(item.game, new Date(today));
       if (!countdown) continue;
       const urgent = countdown.kind !== 'soon' || countdown.imminent ? countdown : null;
       if (!urgent) break;

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { GameDetail } from '../../../../../shared/types';
 import { useCreateIteration } from '../../../hooks/iterations';
 import { useAddStateEvent } from '../../../hooks/stateEvents';
+import { useDayNow } from '../../../hooks/useDayNow';
 import { celebrate } from '../../fx/sparks';
 import { pressClass } from '../../fx/press';
 import { cn } from '@/lib/utils';
@@ -74,6 +75,8 @@ export const StatusCard = ({
   // nada — y el cambio de estado (con su nota) se perdía en silencio. Es el
   // control principal de la pantalla más visitada de la app.
   const saveError = addIteration.error ?? addStateEvent.error ?? null;
+  // «for 3 days»: cuenta días de calendario y cambia a medianoche (REL-H1).
+  const today = new Date(useDayNow('calendar'));
 
   // Desde cuándo el juego está en este estado — el evento real más reciente
   // ('plan_to_play' no cuenta: es intención, no estado de juego, mismo
@@ -131,9 +134,7 @@ export const StatusCard = ({
     onSaved?.();
   };
 
-  const sinceText = since
-    ? `for ${humanizeSpan(daysBetween(since, new Date()))}`
-    : 'Never played yet';
+  const sinceText = since ? `for ${humanizeSpan(daysBetween(since, today))}` : 'Never played yet';
   const resetTo = (): void => {
     setPending(initial);
     setNote('');
@@ -272,7 +273,7 @@ export const StatusCard = ({
               {status.label}
             </div>
             <div className="mt-0.25 text-[12px] text-muted-foreground">
-              {since ? `for ${humanizeSpan(daysBetween(since, new Date()))}` : 'Never played yet'}
+              {since ? `for ${humanizeSpan(daysBetween(since, today))}` : 'Never played yet'}
             </div>
           </div>
         </div>

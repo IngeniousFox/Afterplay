@@ -100,8 +100,11 @@ export const monthKey = (date: Date): number => date.getFullYear() * 12 + date.g
 // encima de la otra en la misma pantalla, así que sus barras tienen que
 // caer en el mismo mes. Con la ventana calculada por separado en cada una,
 // bastaba tocar solo una para descuadrarlas sin que se notara.
-export const twelveMonthWindow = (year: number | 'all'): Date[] => {
-  const now = new Date();
+//
+// `now`: el «hoy» de la pantalla (hooks/useDayNow, día de juego en las dos
+// gráficas para que sigan cayendo en el mismo mes). Sin él, el momento de la
+// llamada.
+export const twelveMonthWindow = (year: number | 'all', now: Date = new Date()): Date[] => {
   const first =
     year === 'all' ? new Date(now.getFullYear(), now.getMonth() - 11, 1) : new Date(year, 0, 1);
   return Array.from(

@@ -6,6 +6,7 @@ import { DAY_MS, startOfDayMs } from '../../lib/dateMath';
 import { buttonSize, focusRing, ghostButtonClass } from '../shell/controls';
 import { Tip } from '../ui/tip';
 import { ReleaseBadge } from './ReleaseBadge';
+import { usePlanToday } from './planToday';
 
 // Cuánto tiempo un descubrimiento sigue siendo "nuevo". Una semana: el radar
 // corre una vez por semana, así que esto marca exactamente lo que apareció
@@ -27,8 +28,9 @@ type RadarRowProps = {
 // de tus datos de decisión, y el gesto de descartar.
 export const RadarRow = ({ game, onAdd, onDismiss }: RadarRowProps): React.JSX.Element => {
   const coverSrc = useImageSrc(game.coverUrl, 'covers');
-  const isNew =
-    (startOfDayMs(new Date()) - startOfDayMs(game.discoveredAt)) / DAY_MS <= NEW_FOR_DAYS;
+  // Con el «hoy» del Plan, que cambia a medianoche (REL-H1).
+  const today = usePlanToday();
+  const isNew = (startOfDayMs(today) - startOfDayMs(game.discoveredAt)) / DAY_MS <= NEW_FOR_DAYS;
 
   const add = (): void =>
     onAdd({

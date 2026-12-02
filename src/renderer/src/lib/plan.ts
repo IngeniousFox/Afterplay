@@ -91,23 +91,36 @@ export type PlanSections = {
 // usa la PWA. Antes este fichero tenía su propia copia del reparto, con la parte
 // sutil del horizonte no excluyente incluida, y solo un test de paridad
 // vigilaba que no se separasen.
-export const PLAN_SHELF_READERS: PlanShelfReaders<PlannedGameItem> = {
+//
+// `now` es el «hoy» de la pantalla (hooks/useDayNow, día de calendario): un
+// juego que sale a medianoche pasa del horizonte a la cola con el Plan abierto
+// (REL-H1). Sin él, la hora del momento de la llamada.
+export const planShelfReaders = (now?: Date): PlanShelfReaders<PlannedGameItem> => ({
   pinnedAt: (game) => game.planPinnedAt?.getTime() ?? null,
   title: (game) => game.title,
-  unreleased: (game) => isUnreleased(game),
+  unreleased: (game) => isUnreleased(game, now ?? new Date()),
   releaseSortKey: (game) => releaseSortKey(game),
-};
+});
+
+export const PLAN_SHELF_READERS: PlanShelfReaders<PlannedGameItem> = planShelfReaders();
 
 // Lo único que esta pantalla añade al reparto compartido es la LENTE sobre la
 // cola: el reparto devuelve la cola en el orden en que entra, y el orden dentro
 // de ella es una decisión de cada interfaz (la PWA no tiene lentes). Up next y
 // el horizonte salen tal cual de shared — el horizonte incluye también a los
 // fijados sin salir, a propósito (ver sortHorizon).
-export const splitPlanSections = (games: PlannedGameItem[], lens: PlanLens): PlanSections => ({
-  upNext: sortUpNext(games, PLAN_SHELF_READERS),
-  queue: sortByLens(filterQueue(games, PLAN_SHELF_READERS), lens),
-  horizon: sortHorizon(games, PLAN_SHELF_READERS),
-});
+export const splitPlanSections = (
+  games: PlannedGameItem[],
+  lens: PlanLens,
+  now?: Date,
+): PlanSections => {
+  const readers = planShelfReaders(now);
+  return {
+    upNext: sortUpNext(games, readers),
+    queue: sortByLens(filterQueue(games, readers), lens),
+    horizon: sortHorizon(games, readers),
+  };
+};
 
 // La lente que pide quien navega hasta /plan con `state: { lens }` (el «Open in
 // Plan» de la paleta de Ctrl K). Cualquier otra cosa en el estado se ignora.

@@ -7,7 +7,7 @@ import {
   Star,
   Tag,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useDayNow } from '../../hooks/useDayNow';
 import type { GameDetail, IterationDetail } from '../../api';
 import { cn } from '../../lib/cn';
 import {
@@ -26,10 +26,10 @@ import { DetailCard, FigureCell, InfoChip, SectionLabel } from './primitives';
 // un tramo de tiempo, y verlo como tramo dice cosas que dos fechas sueltas no
 // dicen (que te duró tres semanas, o que llevas dos meses enganchado).
 const JourneyStrip = ({ iteration }: { iteration: IterationDetail }): React.JSX.Element | null => {
-  // "Ahora" se congela al montar, no se lee en cada render: el ESLint de la
-  // casa lo prohíbe (`react-hooks/purity`) y un playthrough abierto cambiaba
-  // su duración en cada repintado incidental sin que cambiara ningún dato.
-  const [now] = useState(() => Date.now());
+  // "Ahora" no se lee en cada render: el ESLint de la casa lo prohíbe
+  // (`react-hooks/purity`) y un playthrough abierto cambiaba su duración en
+  // cada repintado incidental. Se fija al montar y avanza con el día (REL-H1).
+  const now = useDayNow('calendar');
 
   if (iteration.startedAt === null) return null;
 

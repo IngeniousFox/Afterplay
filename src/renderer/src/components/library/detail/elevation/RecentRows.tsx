@@ -5,6 +5,7 @@ import type { TimeFormat } from '../../../../../../shared/types';
 import type { SessionId } from '../../../../../../shared/entityIds';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
 import { formatTime } from '../../../../lib/format';
+import { sessionClockSpan } from '../../../../../../shared/sessionClock';
 import { useHeldSessionDeletes } from '../../../../lib/heldSessionDeletes';
 import { DeleteSessionDialog } from '../../../sessions/DeleteSessionDialog';
 import { Figure } from '../../../sessions/Figure';
@@ -75,7 +76,11 @@ const Row = ({
           <span className="inline-block text-small whitespace-nowrap text-dust tabular-nums">
             {row.live
               ? `since ${formatTime(new Date(row.start), timeFormat)}`
-              : `${formatTime(new Date(row.start), timeFormat)} to ${formatTime(new Date(row.start + row.seconds * 1000), timeFormat)}`}
+              : sessionClockSpan(
+                  new Date(row.start),
+                  new Date(row.start + row.seconds * 1000),
+                  timeFormat,
+                )}
           </span>
         )}
       </td>

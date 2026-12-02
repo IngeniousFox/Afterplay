@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { Children, Fragment, useMemo, useState } from 'react';
+import { Children, Fragment, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
@@ -16,6 +16,7 @@ import { controllerShareOf } from '../../../../../shared/domain/insights/control
 import type { SessionWithGame } from '../../../../../shared/types';
 import { useAllSessions } from '../cards/useAllSessions';
 import { useStatsInsights } from '../../../hooks/stats';
+import { useDayNow } from '../../../hooks/useDayNow';
 import { textLinkClass } from '../../shell/controls';
 import { ActivityHeatmap } from '../ActivityHeatmap';
 import { hoursByMonthWindowSeconds } from '../chartWindows';
@@ -124,19 +125,21 @@ export const WhenYouPlayedChapter = ({
   heatmapSessions,
   coverage,
 }: WhenYouPlayedChapterProps): React.JSX.Element => {
+  // El día de juego de ahora: cambia a las 06:00 con Stats abierta (REL-H2).
+  const dayNow = useDayNow('play');
+  const today = useMemo(() => new Date(dayNow), [dayNow]);
   const presence = useMemo(
     () => ({
       heatmap: heatmapSessions.length > 0,
-      months: hoursByMonthWindowSeconds(sessionStats, year) > 0,
+      months: hoursByMonthWindowSeconds(sessionStats, year, today) > 0,
       weekdays: secondsByWeekdayOf(sessionStats, year).some((seconds) => seconds > 0),
       lengths: lengthSummaryFor(sessionStats, year).total > 0,
     }),
-    [sessionStats, heatmapSessions, year],
+    [sessionStats, heatmapSessions, year, today],
   );
 
   // Todas las sesiones (la consulta compartida de la pantalla) y los logros
-  // del DTO compartido. `today` se fija al montar.
-  const [today] = useState(() => new Date());
+  // del DTO compartido.
   const { data: allSessions } = useAllSessions();
   const { insights, isLoading: insightsLoading } = useStatsInsights();
   const periodYear = yearOrNull(year);

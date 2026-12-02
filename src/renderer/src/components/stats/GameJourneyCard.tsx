@@ -3,6 +3,7 @@ import { cn } from '../../lib/utils';
 import type { PlanHistory, StateEvent } from '../../../../shared/types';
 import type { CSSProperties } from 'react';
 import { useTimeFormat } from '../../hooks/settings';
+import { useDayNow } from '../../hooks/useDayNow';
 import { daysBetween, humanizeSpan } from '../../lib/dateMath';
 import { formatByPrecision } from '../../lib/format';
 import { getGameStatusMeta } from '../../lib/gameStatus';
@@ -33,6 +34,8 @@ export const GameJourneyCard = ({
   sessions,
 }: GameJourneyCardProps): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
+  // «Played today» cambia a las 06:00 con la ficha abierta (REL-H2).
+  const dayNow = useDayNow('play');
 
   // Cronológico ascendente. Los eventos sin fecha ('unknown', el papeleo del
   // alta o de la promoción sin fecha, R-07) no son un paso del viaje: no
@@ -106,7 +109,7 @@ export const GameJourneyCard = ({
     // modo TV ya tenían curada; esta card se había quedado con la vieja.
     // Y días de JUEGO (de 06:00 a 06:00, `shared/playDay`): una sesión que
     // acabó a la 01:00 sigue siendo «hoy» hasta las 06:00.
-    const ago = playDaysBetween(lastPlayedAt, new Date());
+    const ago = playDaysBetween(lastPlayedAt, dayNow);
     chips.push(ago < 1 ? 'Played today' : `Last played ${humanizeSpan(ago)} ago`);
   }
 

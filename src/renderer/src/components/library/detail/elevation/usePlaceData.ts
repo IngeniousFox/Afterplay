@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useBookcase } from '../../../home/shelf/useBookcase';
 import { useShelf } from '../../../home/shelf/useShelf';
+import { useDayNow } from '../../../../hooks/useDayNow';
 import type { PlotFinished } from './lot';
 
 // LO QUE LA FICHA TOMA DE HOME. Tu ritmo es el mismo que usa la estantería
@@ -17,8 +18,9 @@ export type Pace = {
 };
 
 export const usePace = (): Pace => {
-  // La estantería se rehace por minuto; aquí basta con el minuto en que se abrió la ficha.
-  const [now] = useState(() => Date.now());
+  // La estantería se rehace por minuto; aquí basta con el día de juego (06:00):
+  // el ritmo cuenta días jugados.
+  const now = useDayNow('play');
   const { shelf } = useShelf(now);
   const { ratio, ratioKnown, eveningMin, weekHours } = shelf.pace;
   return useMemo(

@@ -4,6 +4,8 @@ import { canWriteFolder } from '../db/v2/startupCheck';
 import { describeError } from '../lib/safeLog';
 import { enterBigPicture } from '../windows/bigPicture';
 import { parkSecondInstanceRequest, showMainWindow } from '../windows/mainWindow';
+import { quitApp, quitForUpdate } from './quit';
+import { quitRequestIn } from './quitRequest';
 
 // BIG-PICTURE.md §1 — instancia única, ANTES de tocar nada más. Sin esto,
 // un doble clic con la app viva en la bandeja arrancaba una segunda app
@@ -86,8 +88,25 @@ export const acquireSingleInstance = (): boolean => {
     } else {
       app.quit();
     }
+  } else if (quitRequestIn(process.argv)) {
+    // INS-H3: the installer asked a running app to quit, but it had already
+    // gone, so this launch became the primary one. Starting the app here is
+    // the opposite of what was asked: leave at once, before any window.
+    app.quit();
+    return false;
   } else {
     app.on('second-instance', (_event, argv) => {
+      // INS-H3: the installer or uninstaller asking to close (quitRequest.ts).
+      // Before parking: a request to quit is answered even mid-startup.
+      const quit = quitRequestIn(argv);
+      if (quit === 'quit-for-update') {
+        quitForUpdate();
+        return;
+      }
+      if (quit === 'quit') {
+        quitApp();
+        return;
+      }
       // El caso Moonlight (BIG-PICTURE.md §2): `Afterplay.exe --bigpicture`
       // con la app ya corriendo = la primera instancia se pone en modo TV.
       // Sin el argumento, el clásico "doble clic": traerla delante y ya.

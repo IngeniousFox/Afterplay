@@ -30,6 +30,8 @@ win:
   executableName: Afterplay
   icon: build/icon.ico
 nsis:
+  # Closing a running app cleanly, and what uninstall removes (INS-H3, INS-H4).
+  include: build/installer.nsh
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   artifactName: ${name}-${version}-setup.${ext}
@@ -53,7 +55,7 @@ linux:
     - AppImage
     - snap
     - deb
-  maintainer: electronjs.org
+  maintainer: Afterplay
   category: Utility
 appImage:
   artifactName: ${name}-${version}.${ext}

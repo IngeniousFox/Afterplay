@@ -2,6 +2,7 @@ import { cn } from '../../lib/utils';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { chartGroup, drawLine, spinIn, useInView } from '../fx/chart';
 import { formatHours, pluralize } from '../../lib/format';
+import { useDayNow } from '../../hooks/useDayNow';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
 import { chartTipPosition, hoverDim, pointerIn } from './kit/chartHoverMath';
 import { StatCard } from './StatCard';
@@ -70,7 +71,10 @@ const BUCKETS: Bucket[] = [
 // jugaste) y contra el año actual en All Time. Las horas, no el número de
 // títulos, deciden el tamaño de cada era.
 export const GameAgeDonut = ({ entries, year }: GameAgeDonutProps): React.JSX.Element => {
-  const referenceYear = year === 'all' ? new Date().getFullYear() : year;
+  // La edad de un juego va por el calendario (su salida es una fecha): el año
+  // de referencia cambia a medianoche del 1 de enero con Stats abierta.
+  const thisYear = new Date(useDayNow('calendar')).getFullYear();
+  const referenceYear = year === 'all' ? thisYear : year;
   // La era señalada (anillo o fila) y dónde va su ficha, en px del escenario.
   const [hover, setHover] = useState<{
     key: string;
