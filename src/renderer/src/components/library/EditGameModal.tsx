@@ -352,6 +352,23 @@ export const EditGameModal = ({
       // se hunden al pulsar y rebotan al soltar.
       footer={
         <>
+          {/* V12-1: lo que guardar le hace a la sesión en marcha va en el pie,
+              junto a «Save changes»: al final de la columna quedaba fuera de
+              la vista y se guardaba sin haberlo leído. */}
+          {running && (
+            <p
+              role="status"
+              data-running-notice={running.where}
+              className="m-0 mr-auto flex min-w-0 flex-1 items-start gap-1.75 rounded-sm bg-live/10 px-3 py-2 text-[12px] font-semibold text-live"
+            >
+              <Radio size={13} aria-hidden className="mt-px flex-none" />
+              <span className="min-w-0">
+                {running.where === 'here'
+                  ? `${game.title} is running right now. Saving ends this session.`
+                  : `${game.title} is running on ${nameOf(running.deviceId)}. Saving does not end that session: it ends on that device.`}
+              </span>
+            </p>
+          )}
           {/* Los cambios sin guardar sobreviven a cerrar (borrador); esto es
               lo que los tira. A la vista siempre que haya algo que tirar. */}
           {hasChanges && (
@@ -359,7 +376,7 @@ export const EditGameModal = ({
               type="button"
               onClick={startOver}
               disabled={isSaving}
-              className={cn(ghostButtonClass, pressClass, 'mr-auto')}
+              className={cn(ghostButtonClass, pressClass, !running && 'mr-auto')}
             >
               Start over
             </button>
@@ -462,18 +479,6 @@ export const EditGameModal = ({
                 <div className={expandClass}>
                   <IterationSection game={game} />
                 </div>
-              )}
-              {running && (
-                <p
-                  role="status"
-                  data-running-notice={running.where}
-                  className="mt-3.5 flex items-start gap-1.75 rounded-sm bg-live/10 px-3 py-2 text-[12px] font-semibold text-live"
-                >
-                  <Radio size={13} aria-hidden className="mt-px flex-none" />
-                  {running.where === 'here'
-                    ? `${game.title} is running right now. Saving ends this session.`
-                    : `${game.title} is running on ${nameOf(running.deviceId)}. Saving does not end that session: it ends on that device.`}
-                </p>
               )}
             </div>
           </div>
