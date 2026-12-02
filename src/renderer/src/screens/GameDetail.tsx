@@ -14,6 +14,7 @@ import {
 } from '../components/library/detail/ActionBar';
 import { StatusControl } from '../components/library/detail/StatusControl';
 import { secondaryButtonClass } from '../components/shell/controls';
+import { notLinkedMessage } from '../components/library/detail/notLinked';
 import {
   useGameActions,
   useNotInstalledHere,
@@ -234,6 +235,16 @@ const GameDetailView = ({
       sessionStarts={measuredSessionStarts(game.iterations.flatMap((it) => it.sessions))}
     />
   );
+  const writeHours = (
+    <button
+      type="button"
+      onClick={() => setEditOpen(true)}
+      className={cn(secondaryButtonClass, 'h-9 px-4 text-body')}
+    >
+      <Pencil size={14} />
+      Write down hours played before
+    </button>
+  );
   // Qué es, en una línea callada bajo el título: «Racing and Simulator, by
   // Northwind Garage, 2026».
   const about = aboutLine(game)?.replace(/\.$/, '') ?? null;
@@ -309,6 +320,19 @@ const GameDetailView = ({
     >
       <GameActionErrors state={actions} />
       <ExecutableMissingNotice gameId={gameId} />
+      {/* REC-H14: sin ejecutable vinculado no se cuenta nada (ni Play ni un
+          arranque desde fuera), y la ficha solo lo decía en el tooltip de Play. */}
+      {notInstalledHere && (
+        <p
+          data-not-linked
+          className="mb-5 flex items-start gap-2 rounded-sm border border-phosphor/35 bg-phosphor-tint px-4 py-2.5 text-body text-phosphor"
+        >
+          <AlertTriangle size={15} className="mt-0.5 flex-none" />
+          {/* El arreglo es «Link installation», junto a Play en la cabecera:
+              una sola puerta, nombrada aquí. */}
+          <span>{notLinkedMessage(game.title)}</span>
+        </p>
+      )}
       {/* Con dos sesiones abiertas (aquí y en otro PC) la remota sigue a la
           vista aunque Stop ocupe el sitio de Play. */}
       {ownLiveSession && remoteLiveSession && (
@@ -337,16 +361,10 @@ const GameDetailView = ({
           emptyActions={
             <>
               <PlayButton game={game} state={actions} compact />
-              <button
-                type="button"
-                onClick={() => setEditOpen(true)}
-                className={cn(secondaryButtonClass, 'h-9 px-4 text-body')}
-              >
-                <Pencil size={14} />
-                Write down hours played before
-              </button>
+              {writeHours}
             </>
           }
+          writeHoursAction={writeHours}
           onGoToDay={(key) => {
             setLandOn({ key, at: Date.now() });
             setTab('sessions');

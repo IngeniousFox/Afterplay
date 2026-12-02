@@ -15,7 +15,9 @@ import { useCloseSession, useOpenSessions, usePendingSessions } from '../../hook
 import { useSessionDevice, type SessionDeviceInfo } from '../../hooks/sessionDevice';
 import { useTimeFormat } from '../../hooks/settings';
 import { useLiveTimer } from '../../hooks/useLiveTimer';
+import { toast } from 'sonner';
 import { formatElapsed, formatTime } from '../../lib/format';
+import { STOP_TIMING_LABEL, stoppedTimingMessage } from '../../lib/launchWords';
 import { GameCover } from '../GameCover';
 import { GlowText } from '../fx/GlowText';
 import { PressButton } from '../fx/PressButton';
@@ -235,6 +237,8 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
       {
         onSuccess: () => {
           if (long) celebrate('session', { origin });
+          // REC-H14: lo que hizo Stop, dicho: deja de contar, no cierra el juego.
+          toast(stoppedTimingMessage(entry.game.title));
         },
       },
     );
@@ -307,18 +311,15 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
       )}
 
       {session !== null && canStop ? (
-        <Tip label="Stop session">
-          <PressButton
-            burst="live"
-            onClick={(event) => stop(session, event.currentTarget)}
-            disabled={closeSession.isPending}
-            aria-label="Stop session"
-            className={cn(liveButtonClass, buttonSize.md)}
-          >
-            <Square aria-hidden size={12} fill="currentColor" />
-            Stop
-          </PressButton>
-        </Tip>
+        <PressButton
+          burst="live"
+          onClick={(event) => stop(session, event.currentTarget)}
+          disabled={closeSession.isPending}
+          className={cn(liveButtonClass, buttonSize.md)}
+        >
+          <Square aria-hidden size={12} fill="currentColor" />
+          {STOP_TIMING_LABEL}
+        </PressButton>
       ) : device.remote ? (
         <span className="flex min-w-0 items-center gap-1.5 text-small text-dust">
           <Lock aria-hidden size={13} className="flex-none" />
@@ -485,13 +486,18 @@ const GameStripBody = ({
       {session !== null && canStop && (
         <button
           type="button"
-          onClick={() => closeSession.mutate({ id: session.id, endedAt: new Date() })}
+          onClick={() =>
+            closeSession.mutate(
+              { id: session.id, endedAt: new Date() },
+              { onSuccess: () => toast(stoppedTimingMessage(entry.game.title)) },
+            )
+          }
           disabled={closeSession.isPending}
           aria-label={`Stop ${entry.game.title}`}
           className={cn(liveButtonClass, buttonSize.sm)}
         >
           <Square aria-hidden size={10} fill="currentColor" />
-          Stop
+          {STOP_TIMING_LABEL}
         </button>
       )}
     </>

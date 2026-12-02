@@ -196,8 +196,9 @@ export const contract = {
   'overlay:state': event(type<boolean>()),
 
   // ── dialog ───────────────────────────────────────────────────────────────
-  'dialog:pickExecutable': invoke(none, type<string | null>()),
-  'dialog:pickDirectory': invoke(none, type<DirectoryPickResult | null>()),
+  // Con la carpeta (o el .exe) del juego, si se sabe: ahí abre el selector (REC-H9).
+  'dialog:pickExecutable': invoke(z.tuple([text.nullable()]), type<string | null>()),
+  'dialog:pickDirectory': invoke(z.tuple([text.nullable()]), type<DirectoryPickResult | null>()),
   'dialog:pickFolder': invoke(none, type<string | null>()),
   'dialog:pickFile': invoke(none, type<string | null>()),
   'dialog:checkExecutable': invoke(z.tuple([text]), type<ExecutableCheck>()),

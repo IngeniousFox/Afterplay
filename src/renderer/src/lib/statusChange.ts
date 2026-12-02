@@ -35,6 +35,16 @@ export const defaultPlatformOf = (
 ): string => (game.isEmulated ? 'Emulated' : (game.officialPlatforms?.[0] ?? 'PC'));
 
 /**
+ * La plataforma de un playthrough que sigue a otro: la del anterior (una
+ * segunda vuelta se juega donde la primera), salvo un juego emulado, que
+ * siempre es 'Emulated'. Sin anterior, `defaultPlatformOf`.
+ */
+export const replayPlatformOf = (
+  game: Pick<GameDetail, 'isEmulated' | 'officialPlatforms'>,
+  previous: string | null,
+): string => (game.isEmulated ? 'Emulated' : (previous ?? defaultPlatformOf(game)));
+
+/**
  * El día que dijo la persona (`YYYY-MM-DD`, de calendario: «ayer» es la fecha
  * de ayer, no el día de juego de 06:00 a 06:00) como fecha de un evento con
  * precisión de día; null si no es un día válido (TLK-H18).
@@ -44,6 +54,27 @@ export const statedDay = (day: string | null | undefined): Date | null => {
   if (!match) return null;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return date.getMonth() === Number(match[2]) - 1 ? date : null;
+};
+
+export type StatusUndoMutations = {
+  deleteStateEvent: { mutateAsync: (id: StateEventId) => Promise<unknown> };
+  deleteIteration: { mutateAsync: (id: IterationId) => Promise<unknown> };
+};
+
+/**
+ * Deshace un cambio de estado: borra los eventos que creó (del último al
+ * primero) y, si lo hubo, el playthrough que estrenó. El estado anterior vuelve
+ * solo, porque se deriva del log. Lo comparten la estantería de Home y el aviso
+ * con «Undo» de la ficha (REC-H5).
+ */
+export const undoStatusChange = async (
+  created: Pick<StatusChangeResult, 'eventIds' | 'createdIterationId'>,
+  { deleteStateEvent, deleteIteration }: StatusUndoMutations,
+): Promise<void> => {
+  for (const eventId of [...created.eventIds].reverse()) {
+    await deleteStateEvent.mutateAsync(eventId);
+  }
+  if (created.createdIterationId) await deleteIteration.mutateAsync(created.createdIterationId);
 };
 
 export const applyStatusChange = async (
@@ -87,7 +118,10 @@ export const applyStatusChange = async (
       // 'Emulated' si lo creaba el watcher (resolveIterationForPlay en el
       // main sí mira isEmulated): el chip de plataforma del panel y el
       // filtro de plataforma decían una cosa u otra según la puerta.
-      playedPlatform: defaultPlatformOf(game),
+      // REC-H4: una segunda vuelta se juega donde la anterior. Antes nacía en
+      // la primera plataforma oficial y un juego de Steam pasaba a ser de
+      // «PlayStation 4» por retomarlo (y la fusión se quedaba con esa).
+      playedPlatform: replayPlatformOf(game, lastIt?.playedPlatform ?? null),
       origin: 'Purchased',
       format: 'digital',
     });

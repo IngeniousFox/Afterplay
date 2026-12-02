@@ -5,6 +5,7 @@ import type { TimeFormat } from '../../../../../../shared/types';
 import type { SessionId } from '../../../../../../shared/entityIds';
 import { useLiveTimer } from '../../../../hooks/useLiveTimer';
 import { formatTime } from '../../../../lib/format';
+import { useHeldSessionDeletes } from '../../../../lib/heldSessionDeletes';
 import { DeleteSessionDialog } from '../../../sessions/DeleteSessionDialog';
 import { Figure } from '../../../sessions/Figure';
 import { SessionNote } from '../../../sessions/SessionNote';
@@ -177,6 +178,8 @@ export const RecentRows = ({
   after?: React.ReactNode;
 }): React.JSX.Element | null => {
   const [pendingDelete, setPendingDelete] = useState<RecentRow | null>(null);
+  // Las sesiones cuyo borrado espera a que caduque su «Undo» (REC-H5).
+  const held = useHeldSessionDeletes();
   // Un playthrough nuevo sin sesiones todavía, con las de los anteriores
   // debajo (BIB-H7): la tabla dice que este va vacío y la línea de debajo
   // cuenta dónde están las otras. Antes desaparecía todo y «Sessions: 3»
@@ -226,17 +229,19 @@ export const RecentRows = ({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <Row
-                key={row.id}
-                row={row}
-                timeFormat={timeFormat}
-                now={now}
-                hot={hot === row.id}
-                onHot={onHot}
-                onDelete={setPendingDelete}
-              />
-            ))}
+            {rows
+              .filter((row) => !held.has(row.id as SessionId))
+              .map((row) => (
+                <Row
+                  key={row.id}
+                  row={row}
+                  timeFormat={timeFormat}
+                  now={now}
+                  hot={hot === row.id}
+                  onHot={onHot}
+                  onDelete={setPendingDelete}
+                />
+              ))}
           </tbody>
         </table>
       )}

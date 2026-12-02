@@ -63,11 +63,9 @@ export const registerIterationsHandlers = (): void => {
   handle(
     'iterations:concurrent',
     async (_event, gameId: GameId): Promise<ConcurrentPlaythrough[]> =>
-      findConcurrentActivePlaythroughs(appCtx(), gameId).map(({ id, label, current }) => ({
-        id,
-        label,
-        current,
-      })),
+      findConcurrentActivePlaythroughs(appCtx(), gameId).map(
+        ({ id, label, current, startedOn }) => ({ id, label, current, startedOn }),
+      ),
   );
 
   handle(

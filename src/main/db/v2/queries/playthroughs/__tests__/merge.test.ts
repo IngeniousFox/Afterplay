@@ -23,6 +23,7 @@ import {
   seedUnlock,
   type QueryFixture,
 } from '../../common/__tests__/fixtures';
+import { concurrentCause } from '../../../../../../shared/playthroughMerge';
 import { getGameById } from '../../library/getGameById';
 import { getGames } from '../../library/getGames';
 import { resolvePlaythroughForSession } from '../../sessions/resolvePlaythrough';
@@ -85,6 +86,31 @@ describe('findConcurrentActivePlaythroughs', () => {
         [newer, 'Playthrough 2', true],
       ],
     );
+  });
+
+  it('REC-H4: dice de qué PC salió cada «started», y la ficha solo habla de dos PCs si lo son', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Celeste' });
+    const first = seedPlaythrough(fx.ctx, { gameId });
+    const second = seedPlaythrough(fx.ctx, { gameId });
+    startedAt(first, hours(1));
+    startedAt(second, hours(2));
+    const here = findConcurrentActivePlaythroughs(fx.ctx, gameId);
+    assert.deepEqual(
+      here.map((entry) => entry.startedOn),
+      [fx.ctx.deviceId, fx.ctx.deviceId],
+    );
+    assert.doesNotMatch(concurrentCause(here), /different PCs/);
+
+    const other = asOtherDevice(fx.ctx, { deviceId: 'pc-b-cause' });
+    seedStateEvent(fx.ctx, {
+      playthroughId: first,
+      type: 'started',
+      occurredAt: at(hours(3)),
+      deviceId: other.deviceId,
+    });
+    const split = findConcurrentActivePlaythroughs(fx.ctx, gameId);
+    assert.equal(split.find((entry) => entry.id === first)?.startedOn, other.deviceId);
+    assert.match(concurrentCause(split), /different PCs/);
   });
 
   it('uno completado, borrado o sin eventos no cuenta', () => {

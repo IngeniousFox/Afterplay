@@ -181,7 +181,8 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await row.getByRole('button', { name: 'Delete session' }).click();
     await window.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
     await expect(row).toHaveCount(0);
-    await expect(lateLight).toHaveCount(0);
+    // Held while its toast offers Undo (REC-H5); then deleted for real.
+    await expect(lateLight).toHaveCount(0, { timeout: 20_000 });
 
     // Una sesión en marcha: su luz respira y su fila cuenta el tiempo.
     const live = await window.evaluate(

@@ -5,7 +5,12 @@
 // QUE ES REAL Y QUE ES DOBLE: todo real (función pura); la ficha, a mano.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { planAddUndoBlocked, type PlanUndoCandidate } from '../planUndo';
+import {
+  planAddUndoBlocked,
+  planRemoveBlocked,
+  type PlanRemoveCandidate,
+  type PlanUndoCandidate,
+} from '../planUndo';
 
 const untouched: PlanUndoCandidate = {
   planned: true,
@@ -44,5 +49,30 @@ describe('planAddUndoBlocked', () => {
       'It has spending since.',
     );
     assert.equal(planAddUndoBlocked({ ...untouched, notes: 'Later' }), 'It has notes since.');
+  });
+});
+
+describe('planRemoveBlocked (REC-H5: «Remove from Plan»)', () => {
+  const bare: PlanRemoveCandidate = {
+    planned: true,
+    notes: null,
+    totalHours: 0,
+    iterations: [{ sessions: [] }],
+    spendHistory: [],
+  };
+
+  it('an entry with nothing of yours in it can be removed', () => {
+    assert.equal(planRemoveBlocked(bare), null);
+  });
+
+  it('anything of yours keeps it to «Delete game»', () => {
+    assert.equal(planRemoveBlocked({ ...bare, planned: false }), 'It is in your library.');
+    assert.equal(
+      planRemoveBlocked({ ...bare, iterations: [{ sessions: [{}] }] }),
+      'It has sessions.',
+    );
+    assert.equal(planRemoveBlocked({ ...bare, totalHours: 2 }), 'It has hours written down.');
+    assert.equal(planRemoveBlocked({ ...bare, notes: 'Later' }), 'It has notes.');
+    assert.equal(planRemoveBlocked({ ...bare, spendHistory: [{}] }), 'It has spending.');
   });
 });

@@ -22,7 +22,10 @@ import { fieldLabelClass } from './styles';
 // por el .exe al que apunta, diciéndolo; si no se puede, se dice por qué y el
 // diálogo no guarda (ALT-24, useExecutablePathCheck).
 export const ExecutablePathField = (): React.JSX.Element => {
-  const { control, setValue } = useFormContext<{ executablePath: string }>();
+  const { control, setValue, getValues } = useFormContext<{
+    executablePath: string;
+    installDirectory?: string;
+  }>();
   const path = useWatch({ control, name: 'executablePath' });
   const { problem, warning } = useExecutablePathCheck(path);
   const problemId = useId();
@@ -36,7 +39,10 @@ export const ExecutablePathField = (): React.JSX.Element => {
   });
 
   const handleBrowse = async (): Promise<void> => {
-    const picked = await window.api.dialog.pickExecutable();
+    // REC-H9: abre en lo que ya se sabe del juego (su .exe o su carpeta).
+    const known =
+      (getValues('executablePath') ?? '').trim() || (getValues('installDirectory') ?? '').trim();
+    const picked = await window.api.dialog.pickExecutable(known || null);
     if (picked) setValue('executablePath', picked, { shouldDirty: true });
   };
 

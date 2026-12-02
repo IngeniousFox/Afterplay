@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GameDetail } from '../../../../shared/types';
 import { promoteInputOf } from '../../components/home/shelf/shelfMoves';
-import { applyStatusChange, defaultPlatformOf, statedDay } from '../statusChange';
+import { applyStatusChange, defaultPlatformOf, replayPlatformOf, statedDay } from '../statusChange';
 
 describe('defaultPlatformOf', () => {
   it('emulado, primera oficial o PC', () => {
@@ -66,6 +66,45 @@ describe('TLK-H18: el día que dijo la persona', () => {
     assert.equal(calls[0]!.datePrecision, 'day');
     await applyStatusChange(game, 'beaten', null, mutations);
     assert.equal(calls[1]!.occurredAt, 'now', 'sin día, ahora');
+  });
+});
+
+describe('REC-H4: volver a jugar tras un final', () => {
+  it('el playthrough nuevo se juega donde el anterior, no en la primera oficial', async () => {
+    const created: { playedPlatform?: string }[] = [];
+    const game = {
+      id: 'g1',
+      endless: false,
+      isEmulated: false,
+      officialPlatforms: ['PlayStation 4', 'PC'],
+      iterations: [
+        {
+          id: 'p1',
+          playedPlatform: 'Steam',
+          currentState: 'dropped',
+          stateHistory: [],
+          sessions: [],
+        },
+      ],
+    } as unknown as GameDetail;
+    const mutations = {
+      addIteration: {
+        mutateAsync: async (input: { playedPlatform?: string }) => {
+          created.push(input);
+          return { id: 'p2' };
+        },
+      },
+      addStateEvent: { mutateAsync: async () => ({ id: 'e1' }) },
+    } as unknown as Parameters<typeof applyStatusChange>[3];
+    const result = await applyStatusChange(game, 'playing', null, mutations);
+    assert.equal(result.createdIterationId, 'p2');
+    assert.equal(created[0]!.playedPlatform, 'Steam');
+  });
+
+  it('un emulado sigue siendo Emulated; sin anterior, la regla de siempre', () => {
+    const emulated = { isEmulated: true, officialPlatforms: ['Nintendo 64'] };
+    assert.equal(replayPlatformOf(emulated, 'Steam'), 'Emulated');
+    assert.equal(replayPlatformOf({ isEmulated: false, officialPlatforms: ['PC'] }, null), 'PC');
   });
 });
 

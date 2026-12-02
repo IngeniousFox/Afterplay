@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  effectiveTalkEngine,
   TALK_IMAGES_PER_REQUEST,
   TALK_MESSAGE_MAX,
   TALK_TITLE_MAX,
   type LocalClaudeState,
+  type TalkEngine,
   type StartTurnRequest,
   type StartTurnResult,
   type TalkAction,
@@ -229,6 +231,12 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
 
   const enabled = (): boolean => options.settings().enabled;
 
+  // Lo último que se supo del Claude Code de este PC (Settings y Talk lo miran
+  // al abrirse): con ello, el motor que contesta sin esperar a otra mirada.
+  let lastLocalClaude: LocalClaudeState | null = null;
+  const engineInUseNow = (settings: TalkSettings): TalkEngine =>
+    effectiveTalkEngine(settings.engine, options.apiKeyPresent(), lastLocalClaude);
+
   // Las imágenes: su carpeta, cómo se pintan y las pendientes (aún sin mensaje).
   // Sin la opción (tests que no usan imágenes), una carpeta fija del temporal.
   const imagesDir = (): string => options.images?.dir() ?? join(tmpdir(), 'afterplay-talk-images');
@@ -249,7 +257,12 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
   ): Promise<void> => {
     const ctx = options.ctx();
     const settings = options.settings();
-    const engine = options.engines[settings.engine];
+    // REC-H12: contesta el motor que puede (el elegido, o el otro si el elegido
+    // no está y el otro sí), el mismo que dice Settings.
+    // Sin esperar: el turno arranca en el acto (borrar o cancelar justo
+    // después tiene que encontrar el motor ya en marcha). Lo último sabido del
+    // Claude Code de este PC basta: Talk y Settings lo miran al abrirse.
+    const engine = options.engines[engineInUseNow(settings)];
     // Lo que el motor hizo en este turno, tal como lo fue contando: si el turno
     // se para o falla después de una herramienta, lo hecho se queda (el Plan ya
     // cambió) y su tarjeta con «Undo» también (TLK-H7).
@@ -365,14 +378,18 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
   return {
     async status(fresh = false) {
       const settings = options.settings();
+      const apiKeyPresent = options.apiKeyPresent();
+      // Con Talk apagado no se lanza ni `claude --version`.
+      const localClaude = settings.enabled ? await options.localClaude(fresh) : null;
+      if (localClaude) lastLocalClaude = localClaude;
       return {
         enabled: settings.enabled,
         engine: settings.engine,
+        engineInUse: effectiveTalkEngine(settings.engine, apiKeyPresent, localClaude),
         apiModel: settings.apiModel,
         localModel: settings.localModel,
-        apiKeyPresent: options.apiKeyPresent(),
-        // Con Talk apagado no se lanza ni `claude --version`.
-        localClaude: settings.enabled ? await options.localClaude(fresh) : null,
+        apiKeyPresent,
+        localClaude,
       };
     },
 
@@ -521,10 +538,11 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       } else {
         const settings = options.settings();
         const gameId = request.gameId && getGameById(ctx, request.gameId) ? request.gameId : null;
+        const inUse = engineInUseNow(settings);
         conversation = createConversation(ctx, {
           title: text === '' ? 'A picture' : titleFrom(text),
-          engine: settings.engine,
-          model: settings.engine === 'api-key' ? settings.apiModel : null,
+          engine: inUse,
+          model: inUse === 'api-key' ? settings.apiModel : null,
           gameId,
         });
       }

@@ -1,5 +1,12 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { BrowserWindow, dialog, shell } from 'electron';
+import { getConfigValue, setConfigValue } from '../config/store';
+import {
+  pickerStartFolder,
+  rememberedFolder,
+  windowsGameFallbacks,
+  type PickerKind,
+} from '../lib/pickerStart';
 import { handle } from './contractHandlers';
 import { getDirectorySize } from '../lib/directorySize';
 import { checkExecutablePath } from '../lib/executableShortcut';
@@ -21,27 +28,58 @@ const showPicker = async (
   return result.filePaths[0];
 };
 
+// REC-H9: dónde abre el selector (lib/pickerStart.ts) y qué se recuerda.
+const startFolder = (kind: PickerKind, hint: string | null): string | undefined =>
+  pickerStartFolder({
+    hint,
+    last: getConfigValue('lastPickerFolders')[kind] ?? null,
+    scanFolders: getConfigValue('scanFolders'),
+    fallbacks: process.platform === 'win32' ? windowsGameFallbacks(process.env) : [],
+    exists: (path) => existsSync(path),
+    isFile: (path) => {
+      try {
+        return statSync(path).isFile();
+      } catch {
+        return false;
+      }
+    },
+  });
+
+const remember = (kind: PickerKind, picked: string): void => {
+  setConfigValue('lastPickerFolders', {
+    ...getConfigValue('lastPickerFolders'),
+    [kind]: rememberedFolder(picked),
+  });
+};
+
 export const registerDialogHandlers = (): void => {
   // Bloque 2F — botón "Browse" del campo Executable path. Filtro solo en
   // Windows: en dev el propio Electron.exe también tiene extensión .exe, así
   // que restringir el filtro no cuesta nada y evita que el usuario pique un
   // .dll o un acceso directo por error.
-  handle('dialog:pickExecutable', (event) =>
-    showPicker(event, {
+  handle('dialog:pickExecutable', async (event, hint) => {
+    const path = await showPicker(event, {
       properties: ['openFile'],
+      defaultPath: startFolder('executable', hint ?? null),
       filters: [
         { name: 'Executables', extensions: ['exe'] },
         { name: 'All files', extensions: ['*'] },
       ],
-    }),
-  );
+    });
+    if (path !== null) remember('executable', path);
+    return path;
+  });
 
   // Campo "Install directory" (Add/Edit game) — al elegir la carpeta se
   // calcula su tamaño en el sitio, para no tener que recorrerla de nuevo
   // cada vez que se abre el detalle del juego.
-  handle('dialog:pickDirectory', async (event) => {
-    const path = await showPicker(event, { properties: ['openDirectory'] });
+  handle('dialog:pickDirectory', async (event, hint) => {
+    const path = await showPicker(event, {
+      properties: ['openDirectory'],
+      defaultPath: startFolder('directory', hint ?? null),
+    });
     if (path === null) return null;
+    remember('directory', path);
 
     const sizeBytes = await getDirectorySize(path);
     return { path, sizeBytes };

@@ -2,8 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computePlanDebt, filterQueue } from '../../../../shared/planShelves';
 import type { PlannedGameItem } from '../../../../shared/types';
-import { PLAN_SHELF_READERS, sortByLens, splitPlanSections } from '../plan';
+import { pinnedSay, PLAN_SHELF_READERS, sortByLens, splitPlanSections } from '../plan';
 import type { GameId } from '../../../../shared/entityIds';
+
+describe('REC-H8: fijar dice adónde fue', () => {
+  it('el primero es Next up; los demás, su puesto, y siempre «arriba»', () => {
+    assert.equal(pinnedSay('Hades', 1), 'Hades is Next up, at the top of your Plan.');
+    assert.equal(
+      pinnedSay('Terraria', 3),
+      'Terraria is in Up next, number 3 of 3, at the top of your Plan.',
+    );
+  });
+});
 
 // El reparto del Plan tal y como lo pide la pantalla del escritorio: las
 // estanterías salen de src/shared/planShelves (probadas con valores escritos en

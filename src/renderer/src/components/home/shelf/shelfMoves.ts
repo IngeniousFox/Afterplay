@@ -4,6 +4,7 @@ import { setDownStatus, type PastStatusKey } from '../../../lib/gameStatus';
 import {
   applyStatusChange,
   defaultPlatformOf,
+  undoStatusChange,
   type StatusChangeResult,
 } from '../../../lib/statusChange';
 import { celebrate } from '../../fx/sparks';
@@ -82,12 +83,7 @@ export const perform = async (request: MoveRequest, context: MoveContext): Promi
   const undoStatus = async (created: {
     eventIds: StateEventId[];
     createdIterationId: IterationId | null;
-  }): Promise<void> => {
-    for (const eventId of [...created.eventIds].reverse()) {
-      await deleteStateEvent.mutateAsync(eventId);
-    }
-    if (created.createdIterationId) await deleteIteration.mutateAsync(created.createdIterationId);
-  };
+  }): Promise<void> => undoStatusChange(created, { deleteStateEvent, deleteIteration });
 
   const changeStatus = async (id: string, pending: PastStatusKey): Promise<StatusChangeResult> => {
     const detail = await detailOf(id);

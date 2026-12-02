@@ -74,7 +74,7 @@ describe('iterations:concurrent', () => {
       ],
     );
     assert.ok(list.every((item) => item.label.length > 0));
-    assert.deepEqual(Object.keys(list[0]).sort(), ['current', 'id', 'label']);
+    assert.deepEqual(Object.keys(list[0]).sort(), ['current', 'id', 'label', 'startedOn']);
   });
 });
 

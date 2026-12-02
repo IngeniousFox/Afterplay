@@ -67,7 +67,8 @@ import {
   sectionOrder,
   type PaletteCommand,
 } from '../../lib/paletteCommands';
-import { filterByTitle, normalizeForSearch } from '../../lib/search';
+import { normalizeForSearch } from '../../lib/search';
+import { paletteTitleHits } from '../../lib/searchNear';
 import { SETTINGS_SECTIONS } from '../layout/SettingsSections';
 import { GameCover } from '../GameCover';
 import { availableGenres, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
@@ -240,7 +241,10 @@ const PaletteBody = ({
   const { data: games = [] } = useGames();
   const { data: planned = [] } = usePlannedGames();
   const { data: askStatus } = useAskLibraryStatus();
-  const canAsk = askStatus?.available === true;
+  // VAC-H2: con la biblioteca y el Plan vacíos no hay nada que preguntar; la
+  // primera fila era «Ask your library» y el aviso de biblioteca vacía (con
+  // «Add game») no salía nunca.
+  const canAsk = askStatus?.available === true && games.length + planned.length > 0;
   const [query, setQuery] = useState(initialQuery);
   // Con texto ya escrito (lo tecleado mientras la paleta llegaba), el cursor
   // va al final para seguir escribiendo.
@@ -371,15 +375,16 @@ const PaletteBody = ({
       // «All games» también se encuentra escribiendo (SES-H7): «all», «every
       // game», «clear»… Antes solo salía con la paleta vacía.
       if (scope && matchesAllGames(trimmed)) gameItems.push({ kind: 'all', key: 'all' });
-      for (const game of filterByTitle(games, trimmed)) {
-        gameItems.push({ kind: 'game', key: `g${game.id}`, game });
-      }
       // Los planeados no tienen sesiones ni estadísticas: en Stats y Sessions
       // la paleta no los ofrece, igual que no los ofrecía su columna.
-      if (!scope) {
-        for (const game of filterByTitle(planned, trimmed)) {
-          gameItems.push({ kind: 'plan', key: `p${game.id}`, game });
-        }
+      // REC-H6: si tal cual no casa ninguno, los cercanos (con una errata),
+      // bajo «Did you mean».
+      const hits = paletteTitleHits(games, scope ? [] : planned, trimmed);
+      for (const game of hits.library) {
+        gameItems.push({ kind: 'game', key: `g${game.id}`, game });
+      }
+      for (const game of hits.plan) {
+        gameItems.push({ kind: 'plan', key: `p${game.id}`, game });
       }
       const found = searchCommands(commands, trimmed);
       const listed = gameItems.slice(0, RESULT_LIMIT);
@@ -415,7 +420,7 @@ const PaletteBody = ({
         });
       }
       const byId = {
-        games: { id: 'games', label: 'Games', items: listed },
+        games: { id: 'games', label: hits.near ? 'Did you mean' : 'Games', items: listed },
         actions: { id: 'actions', label: 'Actions', items: commandItems(found.actions) },
         places: { id: 'places', label: 'Go to', items: commandItems(found.places) },
       } satisfies Record<string, Section>;

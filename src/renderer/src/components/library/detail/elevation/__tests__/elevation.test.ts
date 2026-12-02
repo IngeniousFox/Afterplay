@@ -14,7 +14,7 @@ import {
   type ElevationInput,
   type ElevPlaythrough,
 } from '../model';
-import { headline, gameFacts, spellsOf } from '../sentences';
+import { headline, gameFacts, handHoursLine, spellsOf } from '../sentences';
 import { furtherUp, hltbMarks, placeMarks, scaleFor, ticksFor } from '../scale';
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
@@ -348,6 +348,35 @@ describe('ficha: lo que dice', () => {
       headline({ ...base, state: 'dropped', hours: 26.33, main: null })[0],
       '26h 20m in, then put down.',
     );
+  });
+
+  it('REC-H2: un final sin horas se dice con su estado, nunca «Not started yet.»', () => {
+    assert.deepEqual(headline({ ...base, state: 'finished', hours: 0, main: 4 }), [
+      'Finished, with no hours recorded.',
+      'Hours played before Afterplay go in Edit.',
+    ]);
+    assert.equal(
+      headline({ ...base, state: 'dropped', hours: 0, main: null })[0],
+      'Dropped, with no hours recorded.',
+    );
+    assert.equal(
+      headline({ ...base, state: 'resting', hours: 0, main: null })[0],
+      'On hold, with no hours recorded.',
+    );
+    assert.equal(
+      headline({ ...base, state: 'playing', hours: 0, main: null })[0],
+      'No hours in it yet.',
+    );
+    assert.equal(
+      headline({ ...base, state: 'unplayed', hours: 0, main: null })[0],
+      'Not started yet.',
+    );
+  });
+
+  it('REC-H3: las horas escritas a mano se dicen donde se dice el tiempo', () => {
+    assert.equal(handHoursLine(12, 10), '12h in all, 10h of them written down by hand.');
+    assert.equal(handHoursLine(2, 2), '2h, all of it written down by hand.');
+    assert.equal(handHoursLine(5, 0), null);
   });
 
   it('rachas: no más de seis noches a oscuras entre medias, con el día de 06:00', () => {

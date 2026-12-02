@@ -44,6 +44,27 @@ export type BoxDescription = {
 export const idOfPiece = (piece: ShelfPiece): string =>
   piece.place === 'shelf' ? piece.item.gameId : piece.item.id;
 
+/** El juego traído delante a mano, y cuál iba delante solo cuando se trajo. */
+export type HeroPick = { id: string; over: string | null };
+
+/**
+ * El juego de delante en «In your hands»: el de una sesión en vivo; si no, el
+ * traído a mano mientras el de delante siga siendo el mismo que cuando se
+ * trajo; si no, el jugado más recientemente (el primero). REC-H15: lo traído
+ * a mano se quedaba delante para siempre, también después de jugar a otro, y
+ * Home no decía nada de lo que se acababa de jugar.
+ */
+export const heroOf = (
+  hands: readonly Pick<ShelfHand, 'id' | 'live'>[],
+  pick: HeroPick | null,
+): string | null => {
+  const first = hands[0] ?? null;
+  if (!first) return null;
+  if (first.live || !pick) return first.id;
+  if (pick.over !== first.id) return first.id;
+  return hands.some((hand) => hand.id === pick.id) ? pick.id : first.id;
+};
+
 /** «About 4 hours for you: two evenings.» (sin semanas ni tardes, solo las horas). */
 export const howLong = (hours: number, shelf: Shelf, joiner = ': '): string => {
   const time = span(hours, shelf.pace);

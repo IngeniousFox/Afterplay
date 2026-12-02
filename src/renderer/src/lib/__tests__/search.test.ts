@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { filterByTitle } from '../search';
+import { editDistance, findByTitle, paletteTitleHits } from '../searchNear';
 
 const items = (titles: string[]): { title: string }[] => titles.map((title) => ({ title }));
 
@@ -141,5 +142,62 @@ describe('filterByTitle: por palabras, en cualquier orden (decisión G, ALT-12)'
       filterByTitle(list, 'knight').map((i) => i.title),
       ['Hollow Knight', 'Knightfall'],
     );
+  });
+});
+
+describe('REC-H6: números y erratas', () => {
+  const library = items([
+    "Baldur's Gate III",
+    'Hollow Knight',
+    'Stardew Valley',
+    'Celeste 64: Fragments of the Mountain',
+    'Tetris Effect: Connected',
+    'Vampire Survivors',
+  ]);
+  const titles = (found: { title: string }[]): string[] => found.map((i) => i.title);
+
+  it('«3» casa con «III», y lo pegado a una cifra se separa', () => {
+    assert.deepEqual(titles(filterByTitle(library, 'gate 3')), ["Baldur's Gate III"]);
+    assert.deepEqual(titles(filterByTitle(library, 'gate iii')), ["Baldur's Gate III"]);
+    assert.deepEqual(titles(filterByTitle(library, 'celeste64')), [
+      'Celeste 64: Fragments of the Mountain',
+    ]);
+    // Escribir «v» sigue siendo empezar un título, no buscar un 5.
+    assert.deepEqual(titles(filterByTitle(library, 'v')), ['Stardew Valley', 'Vampire Survivors']);
+  });
+
+  it('con erratas, solo si tal cual no hay nada, y marcado', () => {
+    for (const [typed, title] of [
+      ['balder gate', "Baldur's Gate III"],
+      ['hollw kn', 'Hollow Knight'],
+      ['stardw', 'Stardew Valley'],
+      ['tetris efect', 'Tetris Effect: Connected'],
+      ['hlolow', 'Hollow Knight'],
+    ] as const) {
+      const found = findByTitle(library, typed);
+      assert.deepEqual(titles(found.items), [title], typed);
+      assert.equal(found.near, true, typed);
+    }
+    const exact = findByTitle(library, 'hollow');
+    assert.deepEqual(titles(exact.items), ['Hollow Knight']);
+    assert.equal(exact.near, false);
+  });
+
+  it('las palabras cortas no se perdonan, y dos erratas solo desde 8 letras', () => {
+    assert.deepEqual(titles(findByTitle(library, 'hxl').items), []);
+    assert.deepEqual(titles(findByTitle(library, 'hxllxw').items), []);
+    assert.deepEqual(titles(findByTitle(library, 'vampyre survivers').items), [
+      'Vampire Survivors',
+    ]);
+    assert.equal(editDistance('ab', 'ba'), 1);
+    // Ctrl K: los dos grupos tal cual; los cercanos solo si ninguno casa.
+    const plan = items(['Hollow Knight: Silksong']);
+    const exactHit = paletteTitleHits(library, plan, 'stardew');
+    assert.equal(exactHit.near, false);
+    const nearHit = paletteTitleHits(library, plan, 'hollw');
+    assert.equal(nearHit.near, true);
+    assert.deepEqual(titles(nearHit.library), ['Hollow Knight']);
+    assert.deepEqual(titles(nearHit.plan), ['Hollow Knight: Silksong']);
+    assert.equal(editDistance('kitten', 'sitting'), 3);
   });
 });

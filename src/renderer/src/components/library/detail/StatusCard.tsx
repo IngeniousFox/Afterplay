@@ -18,6 +18,7 @@ import type { PastStatusKey } from '../../../lib/gameStatus';
 import { SectionLabel } from './SectionLabel';
 import { alreadyStatusTip } from './statusScope';
 import { applyStatusChange } from '../../../lib/statusChange';
+import { offerStatusUndo } from '../../../lib/statusUndo';
 import { accentGradientStyle } from '../../../lib/styles';
 import { StatusIcon } from '../../StatusIcon';
 import { Dropdown } from '../add-game/Dropdown';
@@ -102,7 +103,18 @@ export const StatusCard = ({
     try {
       // El flujo entero (qué playthrough, el `started` de uno nuevo) vive en
       // lib/statusChange.ts: Home cambia el estado exactamente igual.
-      await applyStatusChange(game, pending, note.trim() || null, { addIteration, addStateEvent });
+      const created = await applyStatusChange(game, pending, note.trim() || null, {
+        addIteration,
+        addStateEvent,
+      });
+      // REC-H5: un estado puesto sin querer se deshace desde el aviso, como en
+      // Home y en el aviso de cierre de sesión.
+      offerStatusUndo({
+        title: game.title,
+        nowLabel: STATUS_META[pending].label,
+        wasLabel: status.label,
+        created,
+      });
     } catch (error) {
       console.error('[status] fallo guardando el cambio de estado:', error);
       return;

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { focusRing } from '../../shell/controls';
 import type { ShelfHand } from '../../../../../shared/domain/home/shelf';
@@ -30,7 +30,7 @@ const caseClass = cn(
 );
 const coldClass = 'brightness-60 saturate-[.55]';
 
-const HandCase = ({
+export const HandCase = ({
   hand,
   handlers,
   className,
@@ -41,6 +41,7 @@ const HandCase = ({
   handlers: PieceHandlers;
   className?: string;
   label: string;
+  ref?: React.Ref<HTMLButtonElement>;
 } & React.HTMLAttributes<HTMLButtonElement>): React.JSX.Element => {
   const art = useArt(hand.coverUrl);
   const piece = { place: 'hands', item: hand } as const;
@@ -286,18 +287,28 @@ const Now = ({
   );
 };
 
+// Las demás cajas (con su «+N») y el juego que espera, aparte del arranque de
+// Home (presupuesto de arranque): se piden en cuanto se carga este módulo.
+const loadExtras = (): Promise<typeof import('./HandsMore')> => import('./HandsMore');
+void loadExtras();
+const OthersStrip = lazy(() => loadExtras().then((module) => ({ default: module.OthersStrip })));
+const Waiting = lazy(() => loadExtras().then((module) => ({ default: module.Waiting })));
+
 export const HandsBay = ({
   hands,
   heroId,
   handlers,
   play,
   onTurn,
+  waiting = null,
 }: {
   hands: ShelfHand[];
   heroId: string | null;
   handlers: PieceHandlers;
   play: PlayState;
   onTurn: (hand: ShelfHand, element: HTMLElement) => void;
+  /** Con las manos vacías, el juego sin empezar que entró el último. */
+  waiting?: { id: string; title: string } | null;
 }): React.JSX.Element => {
   const hero = hands.find((hand) => hand.id === heroId) ?? hands[0] ?? null;
   const others = hands.filter((hand) => hand !== hero);
@@ -337,21 +348,16 @@ export const HandsBay = ({
         </>
       )}
       {others.length > 0 && (
-        <div className="ml-auto flex min-w-0 flex-[0_1_auto] items-end overflow-x-clip">
-          {others.map((hand, index) => (
-            <HandCase
-              key={hand.id}
-              hand={hand}
-              handlers={handlers}
-              label={`${hand.title}, in your hands. Bring it to the front`}
-              className={cn(
-                'w-[clamp(84px,10cqw,118px)] min-w-8 flex-[0_1_auto] origin-bottom',
-                index % 2 === 0 ? '-rotate-3' : 'rotate-[2.5deg]',
-                index > 0 && '-ml-3.5',
-              )}
-            />
-          ))}
-        </div>
+        <Suspense fallback={null}>
+          <OthersStrip others={others} handlers={handlers} />
+        </Suspense>
+      )}
+      {/* VAC-H7: con las manos vacías, el juego que acabas de añadir (sin
+          empezar, así que sin sitio propio en Home) se nombra, con su puerta. */}
+      {!hero && waiting && (
+        <Suspense fallback={null}>
+          <Waiting waiting={waiting} />
+        </Suspense>
       )}
       <PlaceLabel
         sub={

@@ -1,4 +1,6 @@
-import { ArrowRight, ImagePlus, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowRight, ImagePlus, ListX, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
+import { planRemoveBlocked } from '../../../shared/planUndo';
+import { RemoveFromPlanDialog } from '../components/plan/RemoveFromPlanDialog';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -88,6 +90,8 @@ const PlanGameDetailView = ({
   const [changeCoverOpen, setChangeCoverOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editNotesOpen, setEditNotesOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const removable = planRemoveBlocked(game) === null;
   // Tu ritmo, el mismo de la estantería de Home.
   const pace = usePace();
   const [openedAt] = useState(() => Date.now());
@@ -171,6 +175,18 @@ const PlanGameDetailView = ({
               {game.planPinnedAt ? 'Up next' : 'Pin to Up next'}
             </button>
           </Tip>
+          {/* REC-H5: lo apuntado por error sale del Plan sin el «Delete
+              game» de escribir el nombre, si no tiene nada tuyo. */}
+          {removable && (
+            <button
+              type="button"
+              onClick={() => setRemoveOpen(true)}
+              className={cn(secondaryButtonClass, 'h-9 px-4 text-body', pressClass)}
+            >
+              <ListX size={14} />
+              Remove from Plan
+            </button>
+          )}
         </>
       }
       utilities={
@@ -219,6 +235,15 @@ const PlanGameDetailView = ({
             open={deleteOpen}
             onOpenChange={setDeleteOpen}
             onDeleted={onBack}
+          />
+          <RemoveFromPlanDialog
+            game={game}
+            open={removeOpen}
+            onOpenChange={setRemoveOpen}
+            onRemoved={() => {
+              toast(`${game.title} is off your Plan.`);
+              onBack();
+            }}
           />
         </>
       }

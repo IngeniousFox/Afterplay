@@ -13,7 +13,7 @@ import { useCloseSession, useStartGameSession } from '../../../hooks/sessions';
 import { canStopLiveSession } from '../../../../../shared/liveSession';
 import { createPlayClickGuard } from '../../../lib/playClickGuard';
 import type { SessionId } from '../../../../../shared/entityIds';
-import { launchFailureMessage } from '../../../lib/launchWords';
+import { launchFailureMessage, stoppedTimingMessage } from '../../../lib/launchWords';
 
 // LAS ACCIONES DE LA FICHA (SPEC 10.7, AFTERPLAY-2.0.md §10 y §11.4).
 //
@@ -80,6 +80,8 @@ export const useGameActions = (
 
     if (isLive && ownLiveSessionId !== null) {
       await closeSession.mutateAsync({ id: ownLiveSessionId, endedAt: new Date() });
+      // REC-H14: Stop deja de contar; el juego sigue abierto si lo estaba.
+      toast(stoppedTimingMessage(game.title));
       return;
     }
 
@@ -116,7 +118,8 @@ export const useGameActions = (
   // "Link installation" (§11.4): el mismo gesto que elegir el ejecutable en
   // Edit — la ruta que se guarda es la de ESTE PC.
   const linkInstallation = async (): Promise<void> => {
-    const path = await window.api.dialog.pickExecutable();
+    // REC-H9: abre en su carpeta de instalación, si se sabe.
+    const path = await window.api.dialog.pickExecutable(game.installDirectory ?? null);
     if (!path) return;
     try {
       await updateGame.mutateAsync({ id: game.id, patch: { executablePath: path } });

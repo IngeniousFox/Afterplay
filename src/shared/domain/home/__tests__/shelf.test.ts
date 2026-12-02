@@ -116,6 +116,49 @@ const input = (patch: Partial<ShelfInput>): ShelfInput => ({
 
 const ids = (items: readonly { id: string }[]): string[] => items.map((item) => item.id);
 
+describe('REC-H15: lo que acabas de jugar va delante', () => {
+  it('una «última vez» en el futuro (reloj adelantado) no gana al recién jugado', () => {
+    const shelf = buildShelf(
+      input({
+        games: [
+          game({ id: 'Lantern', lastPlayedAt: NOW + 12 * 3_600_000 }),
+          game({ id: 'Stardew', lastPlayedAt: NOW - 5 * 60_000 }),
+        ],
+      }),
+    );
+    assert.deepEqual(ids(shelf.hands), ['Stardew', 'Lantern']);
+  });
+
+  it('VAC-H7: con las manos vacías, nombra el último sin empezar; con algo en ellas, nada', () => {
+    const empty = buildShelf(
+      input({
+        games: [
+          game({ id: 'Old', status: 'unplayed', addedAt: daysAgo(30) }),
+          game({ id: 'New', status: 'unplayed', addedAt: daysAgo(1) }),
+          game({ id: 'Done', status: 'beaten' }),
+        ],
+      }),
+    );
+    assert.deepEqual(empty.waiting, { id: 'New', title: 'New' });
+    const busy = buildShelf(
+      input({ games: [game({ id: 'P' }), game({ id: 'New', status: 'unplayed' })] }),
+    );
+    assert.equal(busy.waiting, null);
+  });
+
+  it('un poco por delante del reloj (el minuto redondeado) sí cuenta', () => {
+    const shelf = buildShelf(
+      input({
+        games: [
+          game({ id: 'Old', lastPlayedAt: NOW - 3_600_000 }),
+          game({ id: 'Now', lastPlayedAt: NOW + 30_000 }),
+        ],
+      }),
+    );
+    assert.deepEqual(ids(shelf.hands), ['Now', 'Old']);
+  });
+});
+
 /** N partidas terminadas con `hours` y HLTB 10, una por juego. */
 const finishedGames = (
   count: number,

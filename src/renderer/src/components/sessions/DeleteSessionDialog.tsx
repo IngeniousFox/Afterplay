@@ -9,6 +9,7 @@ import {
 } from '../ui/alert-dialog';
 import { buttonSize, liveButtonClass, secondaryButtonClass } from '../shell/controls';
 import type { SessionId } from '../../../../shared/entityIds';
+import { sessionDeleteHold } from '../../lib/heldSessionDeletes';
 
 type DeleteSessionDialogProps = {
   // null = cerrado. `label` es la línea que identifica la sesión al usuario
@@ -55,6 +56,18 @@ export const DeleteSessionDialog = ({
 
   const handleDelete = async (): Promise<void> => {
     if (!session) return;
+    if (!pending) {
+      // REC-H5: el borrado se retiene mientras dura el aviso con «Undo»
+      // (lib/heldSessionDeletes): la lápida no tiene vuelta atrás.
+      const { id } = session;
+      sessionDeleteHold.hold({
+        id,
+        label: session.label,
+        run: () => window.api.sessions.delete(id),
+      });
+      onClose();
+      return;
+    }
     await del.mutateAsync(session.id);
     onClose();
   };
@@ -75,14 +88,18 @@ export const DeleteSessionDialog = ({
 
         <div className="px-5.5 py-5">
           <p className="text-body text-bone">
-            This permanently deletes <span className="font-semibold">{session?.label}</span> and its
-            tracked time.{' '}
+            This deletes <span className="font-semibold">{session?.label}</span> and its tracked
+            time.{' '}
             {pending
               ? // Una pendiente nunca se asignó a ningún juego, así que borrarla
                 // no cambia horas ni stats de nada — no prometas lo contrario.
                 'It was never assigned to a game, so nothing else changes.'
               : 'Hours and stats will update; the status history stays untouched.'}{' '}
-            <span className="text-dust">This can&apos;t be undone.</span>
+            <span className="text-dust">
+              {pending
+                ? 'This can’t be undone.'
+                : 'You can undo it for 10 seconds; after that it can’t be undone.'}
+            </span>
           </p>
 
           {del.isError && (

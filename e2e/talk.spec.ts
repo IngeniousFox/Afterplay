@@ -663,7 +663,12 @@ test.describe('fallos según el motor', () => {
     const { window } = await talkApp(
       talkOptions({
         engine: 'local-claude',
-        script: { localClaude: { state: 'signed_out', version: '2.1.300' }, turns: [TALK_TURN] },
+        // Sin clave: con ella, Talk contestaría con la clave (REC-H12).
+        script: {
+          apiKeyPresent: false,
+          localClaude: { state: 'signed_out', version: '2.1.300' },
+          turns: [TALK_TURN],
+        },
       }),
     );
     await go(window, '/settings/talk');
@@ -680,7 +685,7 @@ test.describe('fallos según el motor', () => {
     const { window } = await talkApp(
       talkOptions({
         engine: 'local-claude',
-        script: { localClaude: { state: 'missing' }, turns: [TALK_TURN] },
+        script: { apiKeyPresent: false, localClaude: { state: 'missing' }, turns: [TALK_TURN] },
       }),
     );
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
@@ -693,6 +698,29 @@ test.describe('fallos según el motor', () => {
     await expect(window.locator('[data-engine="local-claude"] [data-engine-state]')).toHaveText(
       'Chosen, not ready yet',
     );
+  });
+
+  test('REC-H12: Claude Code no está y la clave sí: contesta con la clave y Ajustes lo dice', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        engine: 'local-claude',
+        script: { localClaude: { state: 'missing' }, turns: [TALK_TURN] },
+      }),
+    );
+    await go(window, '/settings/talk');
+    await expect(window.locator('[data-engine="api-key"] [data-engine-state]')).toHaveText(
+      'In use',
+    );
+    await expect(window.locator('[data-engine-fallback]')).toContainText(
+      'Claude Code isn’t ready on this PC, so Talk uses your API key',
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await expect(window.getByText(/with your Anthropic API key/)).toBeVisible();
+    await say(window, 'Hello?');
+    await answered(window);
+    await expect(window.locator('[data-talk-error]')).toHaveCount(0);
   });
 
   test('un modelo que la cuenta no tiene: lo dice y lleva a Ajustes de Talk', async ({
@@ -728,7 +756,10 @@ test.describe('fallos según el motor', () => {
 
   test('sin clave de API: lleva a Integrations', async ({ talkApp }) => {
     const { window } = await talkApp(
-      talkOptions({ engine: 'api-key', script: { apiKeyPresent: false, turns: [TALK_TURN] } }),
+      talkOptions({
+        engine: 'api-key',
+        script: { apiKeyPresent: false, localClaude: { state: 'missing' }, turns: [TALK_TURN] },
+      }),
     );
     await go(window, '/settings/talk');
     await expect(window.locator('[data-api-key="missing"]')).toContainText('No API key yet.');

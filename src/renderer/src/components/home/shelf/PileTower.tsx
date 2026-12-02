@@ -7,8 +7,10 @@ import {
   pileColumnCaption,
   pileColumns,
   pileWeekMarks,
+  placePileTicks,
   slabPx,
   type PileColumn,
+  type PileRulerTick,
 } from '../../../../../shared/domain/home/pileColumns';
 import {
   SHELF_PX_PER_HOUR,
@@ -353,35 +355,35 @@ const PileStack = ({
       }
       return null;
     };
-    const ticks: Layout['ticks'] = [];
-    const near = (y: number): boolean => ticks.some((tick) => Math.abs(tick.y - y) < 15);
+    const flags: PileRulerTick[] = [];
     for (const item of order) {
       if (item.depthHours === null) continue;
       // Una fecha justo en el borde va en la columna que empieza ahí.
       if (item.depthHours === to && !last) continue;
       const y = yAt(item.depthHours);
-      if (y !== null && !ticks.some((tick) => tick.flag && Math.abs(tick.y - y) < 1)) {
-        ticks.push({ y, text: shortDay(item.releaseDay), flag: true });
-      }
+      if (y !== null) flags.push({ y, text: shortDay(item.releaseDay), flag: true });
     }
+    const marks: PileRulerTick[] = [];
     if (pace.weekHours !== null && pace.weekHours > 0) {
       // La regla sigue en cada columna, hasta el año: más allá una previsión
       // en semanas ya no dice nada honesto (pileWeekMarks).
       for (const mark of pileWeekMarks(from, to, pace.weekHours)) {
         const y = yAt(mark.hours);
-        if (y !== null && !near(y)) ticks.push({ y, text: mark.text, flag: false });
+        if (y !== null) marks.push({ y, text: mark.text, flag: false });
       }
     } else {
       const firstHours = Math.max(20, Math.ceil(from / 20) * 20);
       for (let hours = firstHours; hours <= firstHours + 20_000; hours += 20) {
         if (hours > to) break;
         const y = yAt(hours);
-        if (y !== null && !near(y)) ticks.push({ y, text: `${hours} h`, flag: false });
+        if (y !== null) marks.push({ y, text: `${hours} h`, flag: false });
       }
     }
     const first = slabEls[0]?.getBoundingClientRect();
-    if (first && entries[0]?.index === 0 && !near(first.top - w.top))
-      ticks.push({ y: first.top - w.top, text: 'now', flag: false });
+    const nowTick =
+      first && entries[0]?.index === 0 ? { y: first.top - w.top, text: 'now', flag: false } : null;
+    // Sin montarse: fechas, luego «now», luego las marcas (placePileTicks).
+    const ticks: Layout['ticks'] = placePileTicks(flags, nowTick, marks);
 
     const rulerTop = Math.round(lr.top - w.top);
     const firstRow = rows[0];

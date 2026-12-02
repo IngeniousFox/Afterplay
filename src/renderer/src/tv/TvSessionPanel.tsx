@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatSessionDuration } from '../../../shared/sessionDuration';
 import type { SessionClosedEvent } from '../../../shared/types';
-import { useAddStateEvent } from '../hooks/stateEvents';
+import type { StateEventId } from '../../../shared/entityIds';
+import { useAddStateEvent, useDeleteStateEvent } from '../hooks/stateEvents';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { celebrate, GlowText, Ticker } from '../components/fx';
 import { formatHours } from '../lib/format';
@@ -42,10 +43,25 @@ export const TvSessionPanel = ({
   // "atrás" de navegación de la pantalla de debajo mientras esté abierto.
   useTvButtons({ ...TV_MODAL_SWALLOW, b: onClose });
 
+  const [undoable, setUndoable] = useState<StateEventId | null>(null);
+  const deleteStateEvent = useDeleteStateEvent();
+  const undoState = async (): Promise<void> => {
+    if (undoable === null || deleteStateEvent.isPending) return;
+    try {
+      await deleteStateEvent.mutateAsync(undoable);
+    } catch {
+      toast.error('Could not undo the status.');
+      return;
+    }
+    setUndoable(null);
+    setMarked(null);
+  };
+
   const markState = async (key: PastStatusKey): Promise<void> => {
     if (marked !== null || addStateEvent.isPending) return;
+    let created: { id: StateEventId };
     try {
-      await addStateEvent.mutateAsync({
+      created = await addStateEvent.mutateAsync({
         iterationId: event.iterationId,
         type: STATUS_TO_STATE_TYPE[key],
         occurredAt: 'now',
@@ -60,6 +76,7 @@ export const TvSessionPanel = ({
       return;
     }
     setMarked(key);
+    setUndoable(created.id);
     if (key === 'beaten') celebrate('beaten');
   };
 
@@ -155,6 +172,9 @@ export const TvSessionPanel = ({
                     <Check className="size-[1em] text-success" />
                     Marked as {STATUS_META[marked].label}
                   </div>
+                  {/* REC-H5: el mismo Deshacer que el aviso de escritorio. El
+                      panel no se va solo, así que no caduca. */}
+                  {undoable !== null && <TvButton label="Undo" onSelect={() => void undoState()} />}
                   <div className="flex-1" />
                   {/* La salida sigue AQUI tras marcar: sin este boton, un
                       usuario de solo raton quedaba encerrado. autoFocus: los

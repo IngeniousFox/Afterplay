@@ -1,7 +1,10 @@
 import { emit } from '../ipc/contractHandlers';
 import { is } from '@electron-toolkit/utils';
-import { BrowserWindow, dialog } from 'electron';
+import { BrowserWindow, dialog, Notification } from 'electron';
 import { join } from 'path';
+import { getConfigValue, setConfigValue } from '../config/store';
+import { pngIcon } from '../lib/appIcon';
+import { maybeShowTrayHint } from './trayHint';
 import { createRendererRecovery, RENDERER_GONE_PROMPT } from './rendererRecovery';
 import { mark } from '../bootstrap/startupClock';
 import icon from '../lib/appIcon';
@@ -315,6 +318,16 @@ export function createWindow(): void {
     if (!isAppQuitting()) {
       event.preventDefault();
       window.hide();
+      // REC-H11: la primera vez, decir que sigue en la bandeja y cómo salir.
+      maybeShowTrayHint({
+        shown: () => getConfigValue('trayHintShown'),
+        markShown: () => setConfigValue('trayHintShown', true),
+        notify: (title, body) => {
+          if (!Notification.isSupported()) return false;
+          new Notification({ icon: pngIcon, title, body }).show();
+          return true;
+        },
+      });
     }
   });
 

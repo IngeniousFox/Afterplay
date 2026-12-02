@@ -119,6 +119,14 @@ export const onOrderSub = (daysLeft: readonly number[]): string | null => {
     ? `1 on its way, ${next}`
     : `${daysLeft.length} on their way, the next ${next}`;
 };
+/**
+ * La calle vacía dice qué va en ella (lectura de Home con 53 juegos): los del
+ * Plan que salen en los próximos 90 días y no están en Up next. Los fijados
+ * siguen en la pila como «not out yet»; antes, con dos así saliendo en 1 y 6
+ * días, la calle decía solo «Nothing on its way.».
+ */
+export const ORDER_EMPTY =
+  'Nothing on order. Plan games that come out in the next 90 days wait here; the ones in Up next stay on the pile.';
 /** El canto del felpudo: «5 out, not on the pile yet». Vacío, nada. */
 export const atDoorSub = (count: number): string | null =>
   count === 0 ? null : `${count} out, not on the pile yet`;

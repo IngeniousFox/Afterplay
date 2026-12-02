@@ -193,6 +193,8 @@ export interface SeedStateEventOptions {
   readonly occurredAt?: Date;
   readonly datePrecision?: StateEventDatePrecision;
   readonly note?: string | null;
+  /** Dónde se registró (por defecto, este PC). */
+  readonly deviceId?: string | null;
 }
 
 /** Un evento de estado de este PC. Por defecto `started`, ahora, precisión de día. */

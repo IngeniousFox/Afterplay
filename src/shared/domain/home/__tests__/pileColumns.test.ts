@@ -13,10 +13,41 @@ import {
   pileColumnCaption,
   pileWeekMarks,
   pileColumns,
+  placePileTicks,
   slabPx,
   type PileColumn,
 } from '../pileColumns';
 import { SHELF_PX_PER_HOUR } from '../shelf';
+
+describe('la regla de una pila corta (v13: «now» y «4 wk» montados)', () => {
+  it('«now» gana a una marca que caería encima; las fechas van primero', () => {
+    const placed = placePileTicks(
+      [{ y: 300, text: '4 Dec', flag: true }],
+      { y: 290, text: 'now', flag: false },
+      [
+        { y: 302, text: '4 wk', flag: false },
+        { y: 340, text: '8 wk', flag: false },
+      ],
+    );
+    assert.deepEqual(
+      placed.map((tick) => tick.text),
+      ['4 Dec', '8 wk'],
+      '«now» a 10 px de la fecha no entra; «4 wk» tampoco',
+    );
+    const short = placePileTicks([], { y: 200, text: 'now', flag: false }, [
+      { y: 212, text: '4 wk', flag: false },
+    ]);
+    assert.deepEqual(
+      short.map((tick) => tick.text),
+      ['now'],
+    );
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length; j += 1) {
+        assert.ok(Math.abs(placed[i]!.y - placed[j]!.y) >= 18);
+      }
+    }
+  });
+});
 
 const indices = (columns: PileColumn[]): number[][] =>
   columns.map((column) => column.slabs.map((slab) => slab.index));

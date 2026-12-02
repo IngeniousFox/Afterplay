@@ -27,6 +27,7 @@ import {
   statusOptionsFor,
 } from '../lib/gameStatus';
 import { applyStatusChange } from '../lib/statusChange';
+import { offerStatusUndo } from '../lib/statusUndo';
 import { allSessions, closedSessions, openSessions } from '../lib/sessions';
 import { useDeviceContext } from '../hooks/devices';
 import { isOwnLiveSession } from '../../../shared/liveSession';
@@ -194,7 +195,14 @@ const StatusPicker = ({
     try {
       // El flujo entero de la ficha (lib/statusChange.ts): qué playthrough,
       // el `started` delante de uno nuevo, el contenedor único de un endless.
-      await applyStatusChange(game, key, null, { addIteration, addStateEvent });
+      const created = await applyStatusChange(game, key, null, { addIteration, addStateEvent });
+      // REC-H5: el mismo aviso con Undo que la ficha de escritorio.
+      offerStatusUndo({
+        title: game.title,
+        nowLabel: STATUS_META[key].label,
+        wasLabel: getGameStatusMeta(game.currentState).label,
+        created,
+      });
       if (key === 'beaten') celebrate('beaten');
     } catch {
       toast.error('Could not save the status.');

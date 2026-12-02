@@ -38,15 +38,45 @@ const LENGTH_WORDS: Record<LengthKey, { to: string; take: string; you: string }>
   full: { to: 'everything', take: ' for everything', you: 'for everything' },
 };
 
+/** El estado de un juego que quedó así sin horas, dicho con su nombre (null: en juego). */
+const endedWithoutHours = (state: ElevState, endless: boolean): string | null => {
+  switch (state) {
+    case 'finished':
+      return 'Finished';
+    case 'dropped':
+      return 'Dropped';
+    case 'resting':
+      return endless ? 'Resting' : 'On hold';
+    default:
+      return null;
+  }
+};
+
+/**
+ * La línea de las horas escritas a mano (REC-H3): «12h in all, 10h of them
+ * written down by hand.», o null si no hay. Va bajo el titular, que es donde
+ * la ficha dice el tiempo.
+ */
+export const handHoursLine = (hours: number, handHours: number): string | null => {
+  if (handHours <= 0 || hours <= 0) return null;
+  if (handHours >= hours - 1 / 120) return `${hrs(hours)}, all of it written down by hand.`;
+  return `${hrs(hours)} in all, ${hrs(handHours)} of them written down by hand.`;
+};
+
 /** [titular, segunda línea]; la segunda puede ir vacía. */
 export const headline = (input: HeadlineInput): [string, string] => {
   const { hours, main, ratio } = input;
   const words = LENGTH_WORDS[input.length ?? 'main'];
-  if (input.state === 'unplayed' || hours <= 0) {
-    return [
-      input.state === 'unplayed' ? 'Not started yet.' : 'No hours in it yet.',
-      main && !input.endless ? `About ${roundH(main * ratio)} ${words.you}, at your pace.` : '',
-    ];
+  const estimate =
+    main && !input.endless ? `About ${roundH(main * ratio)} ${words.you}, at your pace.` : '';
+  if (input.state === 'unplayed') return ['Not started yet.', estimate];
+  if (hours <= 0) {
+    // REC-H2: un juego marcado Beaten, Dropped u On Hold sin horas lo dice con
+    // su estado (shared/gameStatus.ts); antes caía en «Not started yet.».
+    const said = endedWithoutHours(input.state, input.endless);
+    if (said)
+      return [`${said}, with no hours recorded.`, 'Hours played before Afterplay go in Edit.'];
+    return ['No hours in it yet.', estimate];
   }
   const you = hrs(hours);
   const inWord = input.again ? 'in this time' : 'in';

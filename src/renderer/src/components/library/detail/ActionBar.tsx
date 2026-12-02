@@ -15,6 +15,7 @@ import type { GameDetail, Session } from '../../../../../shared/types';
 import { useLiveTimer } from '../../../hooks/useLiveTimer';
 import { useNoSignalText } from '../../../hooks/sessionDevice';
 import { formatElapsed } from '../../../lib/format';
+import { STOP_TIMING_LABEL } from '../../../lib/launchWords';
 import { liveButtonClass, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
 import { GlowText } from '../../fx/GlowText';
 import { PressButton } from '../../fx/PressButton';
@@ -76,7 +77,7 @@ export const PlayButton = ({
       ) : (
         <Play size={compact ? 14 : 16} fill="currentColor" />
       )}
-      <span>{state.isLive ? 'Stop' : state.launching ? 'Launching…' : 'Play'}</span>
+      <span>{state.isLive ? STOP_TIMING_LABEL : state.launching ? 'Launching…' : 'Play'}</span>
     </PressButton>
   );
   // Play y Stop se hunden al pulsar y sueltan un anillo con destello: ámbar al

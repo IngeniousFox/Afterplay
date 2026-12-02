@@ -12,6 +12,33 @@ export type PlanUndoCandidate = {
   spendHistory: readonly unknown[];
 };
 
+/** Lo que mira «Remove from Plan» (REC-H5). */
+export type PlanRemoveCandidate = {
+  planned: boolean;
+  notes: string | null;
+  totalHours: number;
+  iterations: readonly { sessions: readonly unknown[] }[];
+  spendHistory: readonly unknown[];
+};
+
+/**
+ * Si una entrada del Plan se puede QUITAR sin perder nada tuyo (null: sí;
+ * si no, por qué). Quitarla borra el juego, así que solo se ofrece cuando no
+ * tiene sesiones, horas (tampoco a mano), notas ni gasto: lo único que se va
+ * es la propia entrada y su nota del Plan. Con algo de eso, queda «Delete
+ * game», que lo dice todo y pide el nombre (REC-H5).
+ */
+export const planRemoveBlocked = (game: PlanRemoveCandidate): string | null => {
+  if (!game.planned) return 'It is in your library.';
+  if (game.iterations.some((iteration) => iteration.sessions.length > 0)) {
+    return 'It has sessions.';
+  }
+  if (game.totalHours > 0) return 'It has hours written down.';
+  if ((game.notes ?? '').trim() !== '') return 'It has notes.';
+  if (game.spendHistory.length > 0) return 'It has spending.';
+  return null;
+};
+
 /** Por qué ya no se puede quitar (null: se puede). `game` null: ya no existe. */
 export const planAddUndoBlocked = (game: PlanUndoCandidate | null): string | null => {
   if (!game) return 'It is no longer in Afterplay.';

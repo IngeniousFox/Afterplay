@@ -134,6 +134,8 @@ export type ShelfGame = {
   live: { since: Ms; remote: boolean; deviceName: string | null } | null;
   /** Horas tecleadas a mano, por partida (las suma a las de sus sesiones). */
   manualHours: readonly { playthroughId: string; hours: number }[];
+  /** Cuándo entró en la biblioteca (para nombrar el que espera, VAC-H7). */
+  addedAt?: Ms;
 };
 
 export type ShelfPlanned = {
@@ -352,6 +354,13 @@ export type Shelf = {
   footer: HomeFooter;
   /** Lo que hace falta para `finishOdds`, calculado una vez. */
   odds: FinishTable;
+  /**
+   * Con las manos vacías, el juego de la biblioteca sin empezar que entró el
+   * último (VAC-H7): un juego sin estado no tiene sitio en Home (el sitio es
+   * el estado), pero «nothing on the go» lo nombra para que el primero que
+   * añades no desaparezca. Null con algo en las manos o sin ninguno así.
+   */
+  waiting: { id: string; title: string } | null;
 };
 
 // ── Partidas ────────────────────────────────────────────────────────────────
@@ -693,16 +702,27 @@ const handOf = (
   };
 };
 
+/**
+ * Cuánto puede ir por delante del reloj una «última vez» sin dejar de creerse
+ * (`now` llega redondeado al minuto, y un reloj de otro PC puede ir un poco
+ * adelantado).
+ */
+export const FUTURE_SLACK_MS = 60 * 60 * 1000;
+
 // El jugado más recientemente delante; una sesión en vivo (la de este PC antes
-// que la de otro) va delante de todo.
-const handOrder = (a: ShelfGame, b: ShelfGame): number => {
-  const liveRank = (game: ShelfGame): number => (game.live ? (game.live.remote ? 1 : 0) : 2);
-  return (
-    liveRank(a) - liveRank(b) ||
-    (b.lastPlayedAt ?? -Infinity) - (a.lastPlayedAt ?? -Infinity) ||
-    byTitle(a, b)
-  );
-};
+// que la de otro) va delante de todo. REC-H15: una «última vez» en el futuro
+// (sesiones de un reloj adelantado) no cuenta como la más reciente: ganaba
+// siempre, y Home no decía nada del juego que se acababa de jugar.
+const handOrder =
+  (now: Ms) =>
+  (a: ShelfGame, b: ShelfGame): number => {
+    const liveRank = (game: ShelfGame): number => (game.live ? (game.live.remote ? 1 : 0) : 2);
+    const recent = (game: ShelfGame): number =>
+      game.lastPlayedAt !== null && game.lastPlayedAt <= now + FUTURE_SLACK_MS
+        ? game.lastPlayedAt
+        : -Infinity;
+    return liveRank(a) - liveRank(b) || recent(b) - recent(a) || byTitle(a, b);
+  };
 
 /** El último tramo de tardes: días con sesión sin huecos de más de `STRETCH_GAP_DAYS`. */
 const stretchOf = (
@@ -886,6 +906,16 @@ const yearsOf = (now: Ms, completions: readonly Completion[]): ShelfYear[] => {
   return years;
 };
 
+/** El último juego sin empezar que entró en la biblioteca (ver `Shelf.waiting`). */
+const waitingOf = (games: readonly ShelfGame[]): Shelf['waiting'] => {
+  const unplayed = games.filter((game) => game.status === 'unplayed');
+  if (unplayed.length === 0) return null;
+  const newest = [...unplayed].sort(
+    (a, b) => (b.addedAt ?? -Infinity) - (a.addedAt ?? -Infinity) || byTitle(a, b),
+  )[0] as ShelfGame;
+  return { id: newest.id, title: newest.title };
+};
+
 // ── Todo junto ──────────────────────────────────────────────────────────────
 
 export const buildShelf = (input: ShelfInput): Shelf => {
@@ -907,7 +937,7 @@ export const buildShelf = (input: ShelfInput): Shelf => {
   // En tus manos.
   const hands = input.games
     .filter((game) => game.status === 'playing' && !game.endless)
-    .sort(handOrder)
+    .sort(handOrder(now))
     .map((game) => handOf(game, sessions.get(game.id) ?? [], eventsByGame.get(game.id) ?? [], now));
   for (const hand of hands) used.add(hand.id);
 
@@ -976,5 +1006,6 @@ export const buildShelf = (input: ShelfInput): Shelf => {
     years: yearsOf(now, completions),
     footer: footerOf(input.sessions, input.unlocks, now),
     odds,
+    waiting: hands.length > 0 ? null : waitingOf(input.games),
   };
 };

@@ -30,7 +30,7 @@ import {
   type SortKey,
 } from '../lib/gameFilters';
 import type { StatusKey } from '../lib/gameStatus';
-import { filterByTitle } from '../lib/search';
+import { filterByTitle, useNearTitles } from '../lib/search';
 import { Tip } from '../components/ui/tip';
 
 // LIBRARY A PANTALLA COMPLETA (Fósforo, library.png).
@@ -74,7 +74,16 @@ export const Library = (): React.JSX.Element => {
   const { attachRef, onScroll } = useScrollMemory<HTMLDivElement>('library');
   const { search, filters } = library;
 
-  const searched = filterByTitle(games, search);
+  // REC-H6: con una errata, lo cercano, dicho como «Did you mean». La red se
+  // carga solo cuando lo escrito tal cual no encuentra nada (fuera del arranque).
+  const exact = filterByTitle(games, search);
+  const nearHits = useNearTitles(
+    games,
+    search,
+    games.length > 0 && exact.length === 0 && search.trim() !== '',
+  );
+  const near = nearHits !== null && nearHits.length > 0;
+  const searched = near ? nearHits : exact;
   const visible = applyFilters(searched, filters);
   // Recuento por estado con todo lo demás aplicado (búsqueda y el resto de
   // grupos): lo que saldría al marcar ese estado.
@@ -144,7 +153,16 @@ export const Library = (): React.JSX.Element => {
                   data-library-title-filter
                   className="flex flex-wrap items-baseline gap-x-2 text-body text-dust"
                 >
-                  matching <b className="font-semibold text-phosphor">“{search.trim()}”</b>
+                  {near ? (
+                    <span data-library-near>
+                      Did you mean these? Nothing matches{' '}
+                      <b className="font-semibold text-phosphor">“{search.trim()}”</b> exactly.
+                    </span>
+                  ) : (
+                    <>
+                      matching <b className="font-semibold text-phosphor">“{search.trim()}”</b>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => updateLibrary({ search: '' })}
@@ -251,9 +269,10 @@ export const Library = (): React.JSX.Element => {
 
 // Primer arranque, en modo «attract» de recreativa: la rejilla fantasma de
 // borde punteado se desvanece hacia abajo y un testigo ámbar la recorre
-// casilla a casilla; la primera es el "+" que abre el alta, con un «Add
-// game» que parpadea, y un haz barre el conjunto. Encima, los tres pasos.
-// Reduced motion: todo quieto (el "+" sigue resaltado).
+// casilla a casilla UNA vez; la primera es el "+" que abre el alta, con un
+// «Add game» que parpadea cuatro veces, y un haz barre el conjunto una vez.
+// Luego, todo quieto (VAC-H3). Encima, los tres pasos.
+// Reduced motion: todo quieto desde el principio (el "+" sigue resaltado).
 const ATTRACT_TILES = 7;
 const ATTRACT_STEP_MS = 2400 / (ATTRACT_TILES + 1);
 
@@ -288,13 +307,24 @@ const EmptyLibrary = (): React.JSX.Element => {
           <span
             key={index}
             aria-hidden
+            data-attract-tile
             className="aspect-3/4 animate-attract rounded-sm border border-dashed border-line-strong motion-reduce:animate-none"
-            style={{ animationDelay: `${(index + 1) * ATTRACT_STEP_MS}ms` }}
+            // VAC-H3: el testigo recorre las casillas una vez y se queda
+            // quieto; antes pulsaban sin fin (WCAG 2.2.2).
+            style={{
+              animationDelay: `${(index + 1) * ATTRACT_STEP_MS}ms`,
+              animationIterationCount: 1,
+            }}
           />
         ))}
-        <ScanBeam every={6} className="rounded-sm" />
+        <ScanBeam every={6} once className="rounded-sm" />
       </div>
-      <div className="relative -mt-40">
+      {/* VAC-H1: el texto de bienvenida sube sobre la rejilla fantasma, pero no
+          le quita el ratón al «+»: solo sus botones y enlaces lo reciben. */}
+      <div
+        data-library-welcome
+        className="pointer-events-none relative -mt-40 [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
+      >
         <LazyLibraryOnboarding />
       </div>
     </div>

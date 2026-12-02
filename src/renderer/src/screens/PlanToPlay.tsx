@@ -32,7 +32,8 @@ import { useDismissRadarGame, useRadarGames } from '../hooks/radar';
 import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { pluralize } from '../lib/format';
 import type { PlanLens } from '../lib/plan';
-import { lensFromNavigationState, splitPlanSections } from '../lib/plan';
+import { lensFromNavigationState, pinnedSay, splitPlanSections } from '../lib/plan';
+import { prefersReducedMotion } from '../components/fx/motion';
 import { countdownLabel, releaseCountdown, releaseSortKey } from '../lib/releaseDate';
 import { gamePagePath } from '../lib/addGame';
 import { expandClass } from '../lib/styles';
@@ -306,11 +307,32 @@ export const PlanToPlay = (): React.JSX.Element => {
     // Ventana holgada sobre los 750ms de la animación: cubre el viaje por
     // IPC sin arriesgarse a que una segunda pasada la re-dispare.
     justMovedTimer.current = setTimeout(() => setJustMoved(null), 1200);
+    const title = games.find((game) => game.id === id)?.title ?? 'The game';
+    const place = upNext.length + 1;
     setPinned.mutate(
       { id, pinned },
       {
+        // REC-H8: fijar desde la cola deja la lista donde estaba, y Up next
+        // queda arriba, fuera de la vista. Se dice adónde fue, con «Show»; no
+        // se desplaza solo (quitarle a alguien la lista que está leyendo).
+        onSuccess: () => {
+          if (!pinned) return;
+          toast(pinnedSay(title, place), {
+            action: { label: 'Show', onClick: showUpNext },
+          });
+        },
         onError: () => toast.error("Couldn't update Up next."),
       },
+    );
+  };
+
+  // «Show» del aviso de fijar: Up next abierta y a la vista.
+  const showUpNext = (): void => {
+    setUpNextOpen(true);
+    requestAnimationFrame(() =>
+      document
+        .querySelector('[data-up-next-section]')
+        ?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }),
     );
   };
 
@@ -501,7 +523,7 @@ export const PlanToPlay = (): React.JSX.Element => {
                       {
                         key: 'nextup',
                         node: (
-                          <div className={cn('mt-5', expandClass)}>
+                          <div data-up-next-section className={cn('mt-5', expandClass)}>
                             <NextUpCard
                               game={upNext[0]}
                               upNextCount={upNext.length}

@@ -239,9 +239,31 @@ export type LocalClaudeState =
   | { state: 'unsupported'; detail: string }
   | { state: 'signed_out'; version: string };
 
+/**
+ * El motor que contesta de verdad (REC-H12, TLK-H19): el elegido, salvo que no
+ * pueda contestar y el otro sí. Así un perfil nuevo (de serie, Claude Code) con
+ * la clave de la API puesta y sin Claude Code instalado habla con la clave en
+ * vez de quedarse en «Chosen, not ready yet». Sin saber aún cómo está el
+ * Claude Code de este PC (`local` null), el elegido.
+ */
+export const effectiveTalkEngine = (
+  chosen: TalkEngine,
+  apiKeyPresent: boolean,
+  local: LocalClaudeState | null,
+): TalkEngine => {
+  if (local === null) return chosen;
+  const localReady = local.state === 'found';
+  if (chosen === 'local-claude' && !localReady && apiKeyPresent) return 'api-key';
+  if (chosen === 'api-key' && !apiKeyPresent && localReady) return 'local-claude';
+  return chosen;
+};
+
 export type TalkStatus = {
   enabled: boolean;
+  /** El elegido en Settings. */
   engine: TalkEngine;
+  /** El que contesta ahora (`effectiveTalkEngine`): puede no ser el elegido. */
+  engineInUse: TalkEngine;
   apiModel: TalkApiModel;
   localModel: TalkLocalModel;
   apiKeyPresent: boolean;

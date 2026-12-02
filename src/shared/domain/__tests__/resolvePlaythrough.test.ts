@@ -175,6 +175,23 @@ describe('resolvePlaythroughForPlay: cuando el último terminó', () => {
     assert.equal(platformOf(null), 'PC');
   });
 
+  it('REC-H4: una segunda vuelta nace en la plataforma de la anterior; emulado sigue siendo Emulated', () => {
+    const replayOn = (game: PlaythroughGameRow): string | false => {
+      const decision = decide({
+        playthroughs: [{ id: '1', label: 'Playthrough 1', playedPlatform: 'Steam' }],
+        events: [
+          [1, 'started', '2026-01-10T18:00:00Z'],
+          [1, 'dropped', '2026-02-01T23:30:00Z'],
+        ],
+        game,
+        at: '2026-02-10T19:00:00Z',
+      });
+      return decision.kind === 'create' && decision.playthrough.playedPlatform;
+    };
+    assert.equal(replayOn({ ...NORMAL, officialPlatforms: ['PlayStation 4', 'PC'] }), 'Steam');
+    assert.equal(replayOn({ ...NORMAL, isEmulated: true }), 'Emulated');
+  });
+
   it('la etiqueta sale del número más alto usado, con el recuento como suelo', () => {
     const labelOf = (labels: string[]): string | false => {
       const decision = decide({

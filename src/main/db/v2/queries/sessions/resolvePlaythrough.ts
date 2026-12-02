@@ -77,6 +77,7 @@ export function resolvePlaythroughForSession(
         id: playthroughs.id,
         customLabel: playthroughs.customLabel,
         syncCreated: playthroughs.syncCreated,
+        playedPlatform: playthroughs.playedPlatform,
       })
       .from(playthroughs)
       .where(and(eq(playthroughs.gameId, gameId), livePlaythrough()))
@@ -86,6 +87,7 @@ export function resolvePlaythroughForSession(
     const candidates: PlaythroughRow<string>[] = rows.map((row) => ({
       id: row.id,
       syncCreated: row.syncCreated,
+      playedPlatform: row.playedPlatform,
       label: effectivePlaythroughLabel(row.customLabel, positions.get(row.id) ?? 0),
     }));
 

@@ -85,6 +85,13 @@ type AppConfig = {
   // Claude y con cuál. Apagado de serie. Se lee siempre saneado
   // (`companion/settings.ts`), nunca a pelo.
   talk: TalkSettings;
+  // REC-H11: el aviso de «la X deja Afterplay en la bandeja» ya salió una vez
+  // en este PC (solo se da la primera vez que se cierra la ventana).
+  trayHintShown: boolean;
+  // REC-H9: la última carpeta de la que se eligió cada clase de fichero
+  // (ejecutable, carpeta de instalación…), para abrir ahí el selector la
+  // próxima vez. Rutas de ESTE PC: por eso aquí y no en la DB.
+  lastPickerFolders: Record<string, string>;
 };
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -107,6 +114,8 @@ const DEFAULT_CONFIG: AppConfig = {
   backupCount: 5,
   credentialStamps: {},
   talk: { ...TALK_SETTINGS_DEFAULTS },
+  trayHintShown: false,
+  lastPickerFolders: {},
 };
 
 // Lazy por el mismo motivo que getDbPath() en db/index.ts: app.getPath

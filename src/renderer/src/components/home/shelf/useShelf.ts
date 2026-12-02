@@ -25,6 +25,8 @@ const ms = (date: Date | null): number | null => (date === null ? null : date.ge
 export type ShelfData = {
   shelf: Shelf;
   games: GameListItem[];
+  /** Cuántos hay en el Plan: con alguno, Home ya tiene escena (VAC-H6). */
+  plannedCount: number;
   isLoading: boolean;
   /**
    * Falta alguna de las consultas de las que sale la estantería (juegos,
@@ -76,6 +78,7 @@ export const useShelf = (now: number): ShelfData => {
           hltbMain: game.hltbMain,
           totalHours: game.totalHours,
           lastPlayedAt: ms(game.lastPlayedAt),
+          addedAt: game.addedAt.getTime(),
           sessionCount: game.sessionCount,
           canLaunch: game.executablePath !== null,
           live:
@@ -145,5 +148,5 @@ export const useShelf = (now: number): ShelfData => {
   );
 
   const shelf = useMemo(() => buildShelf(input), [input]);
-  return { shelf, games, isLoading, pending };
+  return { shelf, games, plannedCount: planned.length, isLoading, pending };
 };

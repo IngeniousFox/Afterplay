@@ -12,6 +12,21 @@ export type ConcurrentPlaythrough = {
   /** La etiqueta que enseña la app ("Playthrough 2" o la del usuario). */
   readonly label: string;
   readonly current: boolean;
+  /** El dispositivo del `started` que lo tiene en curso (null: no consta). */
+  readonly startedOn: string | null;
+};
+
+/**
+ * Por qué hay más de un playthrough en curso, con lo que de verdad se sabe
+ * (REC-H4). Solo cuando los `started` vienen de dispositivos distintos se
+ * puede decir «dos PCs»; si son del mismo, lo normal es que uno se reabriera
+ * (p. ej. al borrar su final del historial). Antes decía siempre «Probably
+ * started on two PCs at once», también con un solo PC.
+ */
+export const concurrentCause = (active: readonly ConcurrentPlaythrough[]): string => {
+  const devices = new Set(active.map((playthrough) => playthrough.startedOn).filter(Boolean));
+  if (devices.size > 1) return 'They were started on different PCs before those PCs synced.';
+  return 'Both were left open on the same PC, usually because an ending was removed from one. Merge them if they are one run.';
 };
 
 export type MergePlaythroughsRequest = {

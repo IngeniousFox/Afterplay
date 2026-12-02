@@ -634,9 +634,17 @@ export const TvLibrary = (): React.JSX.Element => {
             <div className="mb-[0.9em] flex size-[3.4em] items-center justify-center rounded-md border border-line bg-panel bg-(image:--scan)">
               <Search className="size-[1.4em] text-phosphor" />
             </div>
-            <div className="font-display text-[1.6em] font-bold text-bone">Nothing here</div>
-            <div className="mt-[0.3em] text-[1em] text-dust">
-              {query ? 'No titles match that search.' : 'No games under this filter.'}
+            <div className="font-display text-[1.6em] font-bold text-bone">
+              {games.length === 0 ? 'Your library is empty' : 'Nothing here'}
+            </div>
+            {/* VAC-H8: sin juegos no hay filtro que culpar; se dice por dónde se
+                añaden, como en Home de la TV. */}
+            <div data-tv-library-empty className="mt-[0.3em] max-w-[26em] text-[1em] text-dust">
+              {games.length === 0
+                ? 'Add games from the desktop app — press F11 to switch back.'
+                : query
+                  ? 'No titles match that search.'
+                  : 'No games under this filter.'}
             </div>
           </div>
         )}

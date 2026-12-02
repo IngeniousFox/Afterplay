@@ -6,7 +6,16 @@ import { EmptyLine, PieceTip, PlaceLabel } from './parts';
 import type { ShelfPiece } from './piece';
 import { pieceProps, zoneClass, type PieceHandlers } from './pieces';
 import { ROAD_LAMPS, roadAt, roadLevels, tagAt } from './road';
-import { aboutHours, atDoorSub, dayMonth, inDays, onOrderSub, outWord, shortDay } from './words';
+import {
+  aboutHours,
+  atDoorSub,
+  dayMonth,
+  inDays,
+  onOrderSub,
+  ORDER_EMPTY,
+  outWord,
+  shortDay,
+} from './words';
 
 // LA BALDA DE ABAJO: EL CAMINO A CASA. Un corte de la casa. Fuera, la calle de
 // noche, con una farola cada dos semanas: cada encargo es un paquete en la
@@ -103,7 +112,13 @@ const Road = ({
             </div>
           ))
         ) : (
-          <p className="w-full py-4 text-center text-body text-dust">Nothing on its way.</p>
+          // «On order» son los del Plan que salen en los próximos 90 días y no
+          // están en Up next (los fijados siguen en la pila, «not out yet»).
+          // Vacío, se dice qué va aquí: con dos fijados saliendo en 1 y 6
+          // días, «Nothing on its way.» parecía un fallo.
+          <p data-order-empty className="w-full px-3 py-4 text-center text-body text-dust">
+            {ORDER_EMPTY}
+          </p>
         )}
       </div>
 

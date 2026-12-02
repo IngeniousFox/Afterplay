@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog';
 import type { GameId } from '../../../../../shared/entityIds';
+import { concurrentCause } from '../../../../../shared/playthroughMerge';
 
 type ConcurrentPlaythroughsNoticeProps = {
   gameId: GameId;
@@ -64,8 +65,8 @@ export const ConcurrentPlaythroughsNotice = ({
           <Layers size={14} className="flex-none text-phosphor" />
           {COUNT_WORDS[active.length] ?? active.length} playthroughs are in progress
         </span>
-        <span className="text-[12.5px] text-muted-foreground">
-          Probably started on two PCs at once.
+        <span data-concurrent-cause className="text-[12.5px] text-muted-foreground">
+          {concurrentCause(active)}
         </span>
         <button
           type="button"
@@ -94,8 +95,8 @@ export const ConcurrentPlaythroughsNotice = ({
               {dropLabels} is deleted.
             </p>
             <p className="mt-2.5">
-              “{keep.label}” keeps its own name, rating and format; those of the deleted one are
-              lost. Your total hours don&apos;t change. This can&apos;t be undone.
+              “{keep.label}” keeps its own name, platform, rating and format; those of the deleted
+              one are lost. Your total hours don&apos;t change. This can&apos;t be undone.
             </p>
             {merge.isError && (
               <div className="mt-3 text-[12px] text-destructive">

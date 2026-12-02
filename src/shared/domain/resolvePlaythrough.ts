@@ -41,6 +41,9 @@ export type PlaythroughRow<Id extends EntityIdLike = EntityId> = {
   id: IterationId<Id>;
   label: string;
   syncCreated?: string | null;
+  // Dónde se jugó. Opcional: quien lo trae hace que una segunda vuelta nazca
+  // en la plataforma de la anterior (REC-H4), no en la primera oficial.
+  playedPlatform?: string | null;
 };
 
 // Un evento de estado de cualquiera de esos playthroughs. El id desempata dos
@@ -319,9 +322,13 @@ export const resolvePlaythroughForPlay = <Id extends EntityIdLike>(
       kind: 'create',
       playthrough: {
         label: nextPlaythroughLabel(playthroughs.map((playthrough) => playthrough.label)),
-        // Emulated manda sobre la oficial (EMULADORES.md §5), y sin plataformas
-        // oficiales el respaldo es 'PC': la columna es NOT NULL.
-        playedPlatform: game?.isEmulated ? 'Emulated' : (game?.officialPlatforms?.[0] ?? 'PC'),
+        // Emulated manda sobre la oficial (EMULADORES.md §5). Una segunda
+        // vuelta se juega donde la anterior (REC-H4: Steam no pasa a ser
+        // «PlayStation 4» por volver a jugar); sin anterior, la primera
+        // oficial, y sin plataformas oficiales 'PC': la columna es NOT NULL.
+        playedPlatform: game?.isEmulated
+          ? 'Emulated'
+          : (last?.playedPlatform ?? game?.officialPlatforms?.[0] ?? 'PC'),
         origin: 'Purchased',
         format: 'digital',
       },

@@ -94,6 +94,26 @@ export const STATUS_TO_STATE_TYPE: Record<PastStatusKey, StatusStateType> = {
 };
 
 /**
+ * Cómo se llama la fecha en que un playthrough quedó en su estado de ahora
+ * (la fila de la ficha que antes decía siempre «Finished», también de un juego
+ * dejado: REC-H2). Solo Beaten es «Finished»; Dropped nunca.
+ */
+export const endedRowLabel = (type: string | null | undefined): string | null => {
+  switch (type) {
+    case 'completed':
+      return 'Finished';
+    case 'dropped':
+      return 'Dropped';
+    case 'on_hold':
+      return 'On hold since';
+    case 'resting':
+      return 'Resting since';
+    default:
+      return null;
+  }
+};
+
+/**
  * Por qué un juego no puede tomar este tipo de evento (null: puede). La usa la
  * guarda del main (`addStateEvent`); el mensaje es para quien lo lea en un
  * error, en inglés como el resto de la UI.

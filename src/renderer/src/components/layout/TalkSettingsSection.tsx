@@ -12,7 +12,7 @@ import { buttonSize, focusRing, secondaryButtonClass, textLinkClass } from '../s
 import { SegmentedControl } from '../ui/segmented-control';
 import { Switch } from '../ui/switch';
 import { SettingsCard, SettingsRow } from './SettingsCard';
-import { engineBadge, localClaudeLine } from '../talk/words';
+import { engineBadge, engineFallbackLine, localClaudeLine } from '../talk/words';
 
 // AJUSTES → TALK (fase 3, maqueta «Entry», mitad derecha): el interruptor, con
 // una frase honrada de lo que hace y lo que sale del PC; qué Claude habla, con
@@ -87,7 +87,11 @@ export const TalkSettingsSection = (): React.JSX.Element => {
   const { data: status } = useTalkStatus();
   const checkAgain = useCheckTalkAgain();
   const enabled = settings?.enabled === true;
-  const engine = settings?.engine ?? 'local-claude';
+  const chosen = settings?.engine ?? 'local-claude';
+  // REC-H12: la tarjeta marcada es la del motor que contesta de verdad; si no
+  // es el elegido (el elegido no está y el otro sí), se dice por qué.
+  const engine = status?.engineInUse ?? chosen;
+  const fallback = engineFallbackLine(chosen, engine);
   const model = settings?.apiModel ?? 'claude-opus-5-5';
   const localModel = settings?.localModel ?? 'default';
   // De serie, encendida: solo un `false` guardado la apaga.
@@ -131,6 +135,11 @@ export const TalkSettingsSection = (): React.JSX.Element => {
             </button>
           }
         >
+          {fallback && (
+            <p data-engine-fallback className="m-0 mb-3 text-body text-phosphor">
+              {fallback}
+            </p>
+          )}
           <div className="flex flex-wrap gap-3">
             <EngineCard
               engine="local-claude"

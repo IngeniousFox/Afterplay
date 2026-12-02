@@ -1,4 +1,5 @@
 import {
+  useCredentials,
   useOpenAtLogin,
   useSetOpenAtLogin,
   useSetTimeFormat,
@@ -27,6 +28,23 @@ import { SyncSection } from './SyncSection';
 import { TalkSettingsSection } from './TalkSettingsSection';
 import { TimeFormatSlider } from './TimeFormatSlider';
 import { TriviaSection } from './TriviaSection';
+
+/**
+ * La bienvenida de Integrations, solo si de verdad faltan las claves de IGDB
+ * (VAC-H4: con todas puestas, «Review keys» del primer arranque seguía
+ * diciendo que hacían falta).
+ */
+const KeysWelcome = (): React.JSX.Element | null => {
+  const { data: credentials } = useCredentials();
+  if (credentials === undefined) return null;
+  if (credentials.twitchClientId && credentials.twitchClientSecret) return null;
+  return (
+    <SettingsNotice>
+      <span className="font-bold">Welcome!</span> To search games and fetch artwork, Afterplay needs
+      your own API keys. Add them below; everything else already works.
+    </SettingsNotice>
+  );
+};
 
 // El contenido de cada sección de la página de Ajustes (screens/Settings).
 // Se carga en su propio fragmento: los controles solo se descargan al entrar.
@@ -65,12 +83,7 @@ export const SettingsContent = ({
     case 'integrations':
       return (
         <div className="flex flex-col gap-5">
-          {credentialsSpotlight && (
-            <SettingsNotice>
-              <span className="font-bold">Welcome!</span> To search games and fetch artwork,
-              Afterplay needs your own API keys. Add them below; everything else already works.
-            </SettingsNotice>
-          )}
+          {credentialsSpotlight && <KeysWelcome />}
           <CredentialsSection spotlight={credentialsSpotlight} />
         </div>
       );

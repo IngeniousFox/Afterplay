@@ -56,7 +56,9 @@ import { recentRows } from './recent';
 import { RecentRows } from './RecentRows';
 import { Says } from './Says';
 import { Scene } from './Scene';
-import { headline, spellsOf, type LengthKey } from './sentences';
+import { handHoursLine, headline, spellsOf, type LengthKey } from './sentences';
+import { countedManualHours } from '../../../../../../shared/domain/hours';
+import { getGameStatusMeta } from '../../../../lib/gameStatus';
 import type { Pace } from './usePlaceData';
 import { useGameTower } from './useGameTower';
 import type { DayKey } from '../../../sessions/tower/towerTime';
@@ -135,6 +137,7 @@ export const GameOverview = ({
   onSeeAllSessions,
   onOpenAchievements,
   emptyActions,
+  writeHoursAction,
 }: {
   game: GameDetail;
   /** Todas las sesiones, la más nueva primero. */
@@ -152,6 +155,8 @@ export const GameOverview = ({
   onOpenAchievements: () => void;
   /** Las dos acciones de un juego sin sesiones (Play y apuntar horas a mano). */
   emptyActions: React.ReactNode;
+  /** Solo apuntar horas a mano: lo que se ofrece a un juego ya terminado o dejado. */
+  writeHoursAction?: React.ReactNode;
 }): React.JSX.Element => {
   const { data: timeFormat = '24h' } = useTimeFormat();
   // El instante en que se abrió la ficha (se remonta por juego): las fechas
@@ -180,7 +185,16 @@ export const GameOverview = ({
       )
       .filter((key): key is DayKey => key !== null),
   );
-  const state = stateOfGame(game, hasSessions);
+  // Las horas escritas a mano (y las sesiones sin hora): la base del edificio.
+  // REC-H3: un juego sin sesiones y con horas a mano seguía «Not started yet»
+  // y sin edificio; ahora esas horas cuentan como haber jugado.
+  const handHours = game.iterations.reduce(
+    (sum, iteration) => sum + countedManualHours(iteration.manualTotalPlayed),
+    0,
+  );
+  const state = stateOfGame(game, hasSessions || handHours > 0);
+  const statusMeta = getGameStatusMeta(game.currentState);
+  const ended = state === 'finished' || state === 'dropped' || state === 'resting';
   const unlocked = achievements?.filter((entry) => entry.unlockedAt !== null) ?? [];
 
   // Las duraciones y cuál se eligió (vista de esta ficha: no se guarda).
@@ -221,7 +235,9 @@ export const GameOverview = ({
   const again = !game.endless && game.iterations.length > 1;
   const newest = game.iterations.at(-1);
   const [big, second] = headline({
-    state: drawn ? state : 'unplayed',
+    // Sin horas, el estado tal cual (REC-H2): «Finished, with no hours
+    // recorded.», no «Not started yet.».
+    state,
     endless: game.endless,
     hours: again && newest ? newest.hours + liveHoursOf(newest.id) : totalHours,
     again,
@@ -230,6 +246,7 @@ export const GameOverview = ({
     ratio: pace.ratio,
     length: chosen?.key,
   });
+  const handLine = handHoursLine(totalHours, handHours);
   // «For you» no repite la estimación cuando la segunda línea ya habla de tu ritmo.
   const paceSaid = second.includes('at your pace');
   const forYouSkip = paceSaid ? ['estimate'] : [];
@@ -381,6 +398,11 @@ export const GameOverview = ({
         <div data-overview-centre className="flex min-w-0 flex-col gap-3">
           <div>
             <Says headline={big} second={second} rows={[]} tight>
+              {handLine && (
+                <p data-hand-hours className="text-small text-dust">
+                  {handLine}
+                </p>
+              )}
               {liveSince && <LiveLine since={liveSince} />}
             </Says>
           </div>
@@ -443,13 +465,21 @@ export const GameOverview = ({
                 id="no-sessions"
                 className="font-display text-[22px] leading-[1.1] font-bold text-bone"
               >
-                No sessions yet
+                {ended ? 'No sessions recorded' : 'No sessions yet'}
               </h3>
               <p className="mt-1 max-w-[70ch] text-body text-dust">
-                Its first light goes on the first evening you play it. If you played it before
-                Afterplay, write those hours down in Edit and they become the base of its building.
+                {ended
+                  ? `It is ${statusMeta.label} without any time measured here. `
+                  : 'Its first light goes on the first evening you play it. '}
+                {handHours > 0
+                  ? `The ${hrs(handHours)} you wrote down by hand are the hatched base of its building.`
+                  : 'If you played it before Afterplay, write those hours down in Edit and they become the base of its building.'}
               </p>
-              <div className="mt-3.5 flex flex-wrap items-center gap-2">{emptyActions}</div>
+              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                {/* REC-H2: un juego ya terminado o dejado no ofrece «Play» como si
+                    no hubiera empezado; solo apuntar sus horas. */}
+                {ended ? (writeHoursAction ?? emptyActions) : emptyActions}
+              </div>
             </section>
           )}
         </div>

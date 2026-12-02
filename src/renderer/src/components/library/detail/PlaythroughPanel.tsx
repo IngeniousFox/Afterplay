@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { playDayMsOf } from '../../../../../shared/playDay';
+import { endedRowLabel } from '../../../../../shared/gameStatus';
 import type { GameDetail, IterationDetail } from '../../../../../shared/types';
 import type { IterationId } from '../../../../../shared/entityIds';
 import { useUpdateIteration } from '../../../hooks/iterations';
@@ -23,7 +23,7 @@ import { focusRing } from '../../shell/controls';
 import { dateByPrecision, fullDate, hrs } from './elevation/words';
 import { InfoChip } from './InfoChip';
 import { StatusControl } from './StatusControl';
-import { isStatusTarget } from './statusScope';
+import { isStatusTarget, startedDayOf, statusNoteOf } from './statusScope';
 
 // «THIS PLAYTHROUGH», EN EL PANEL DEL OVERVIEW: cuál (las píldoras, si hay
 // varios), su estado con el mismo control que la cabecera, empezado y
@@ -66,15 +66,15 @@ const Row = ({
 
 /** «22 October 2026, 36 days ago» / «24 November 2026, after 33 days». */
 const startedWords = (iteration: IterationDetail, now: number): string | null => {
-  if (!iteration.startedAt) return null;
-  const precision = iteration.startedBySession
+  const day = startedDayOf(iteration);
+  if (!day || !iteration.startedAt) return null;
+  const precision = day.bySession
     ? ('datetime' as const)
     : (iteration.startEvent?.datePrecision ?? 'day');
-  // Empezado por una sesión medida: el día en que se jugó, de 06:00 a 06:00
-  // (`shared/playDay`); la fecha tecleada de un evento va por su calendario.
-  const at = iteration.startedBySession
-    ? playDayMsOf(iteration.startedAt)
-    : iteration.startedAt.getTime();
+  // Empezado por una sesión medida (o el `started` que escribió ella): el día
+  // en que se jugó, de 06:00 a 06:00 (`shared/playDay`); la fecha tecleada de
+  // un evento va por su calendario (REC-H1, statusScope.startedDayOf).
+  const at = day.at;
   const said =
     precision === 'datetime' || precision === 'day'
       ? fullDate(at)
@@ -186,6 +186,9 @@ export const PlaythroughPanel = ({
     .map((it, index) => ({ iteration: it, index }))
     .slice(currentPage * PER_PAGE, (currentPage + 1) * PER_PAGE);
 
+  // REC-H7: la nota escrita con el estado de ahora, junto a él. Antes solo se
+  // leía en el historial (Sessions › History y el final del Overview).
+  const statusNote = statusNoteOf(game, iteration.id);
   const started = game.endless ? null : startedWords(iteration, now);
   const finished = game.endless ? null : finishedWords(iteration, now);
 
@@ -274,8 +277,17 @@ export const PlaythroughPanel = ({
           />
         )}
       </Row>
+      {statusNote && (
+        <Row label="Its note">
+          <span data-status-note className="text-bone/90 italic">
+            “{statusNote}”
+          </span>
+        </Row>
+      )}
       {started && <Row label="Started">{started}</Row>}
-      {finished && <Row label="Finished">{finished}</Row>}
+      {finished && (
+        <Row label={endedRowLabel(iteration.currentState) ?? 'Finished'}>{finished}</Row>
+      )}
       <Row label="Your rating">
         <Stars
           rating={iteration.rating}

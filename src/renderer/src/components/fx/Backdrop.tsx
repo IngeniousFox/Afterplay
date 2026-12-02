@@ -25,9 +25,12 @@ import { useOffscreenAnimation } from '../../hooks/useOffscreenAnimation';
 // el primer cuarto del ciclo y descansa el resto. `every` = segundos de ciclo.
 export const ScanBeam = ({
   every = 8,
+  once = false,
   className,
 }: {
   every?: number;
+  /** Una pasada y quieto (VAC-H3): movimiento que no para pasa de adorno a barrera. */
+  once?: boolean;
   className?: string;
 }): React.JSX.Element => {
   const { observe, playState } = useOffscreenAnimation();
@@ -43,6 +46,8 @@ export const ScanBeam = ({
           {
             '--beam-period': `${every}s`,
             animationPlayState: playState,
+            // Una pasada y se queda fuera, abajo (donde acaba su recorrido).
+            ...(once ? { animationIterationCount: 1, animationFillMode: 'forwards' } : {}),
           } as React.CSSProperties
         }
       />

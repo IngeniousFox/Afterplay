@@ -201,6 +201,23 @@ export const BackupSection = (): React.JSX.Element => {
       >
         {folderProblem && <StatusLine tone="error">{folderProblem}</StatusLine>}
       </SettingsRow>
+      {/* REC-H10: llevarse la biblioteca a otro PC. Integrations («Moving to
+          another PC?») solo hablaba de las claves, y apunta aquí. */}
+      <SettingsRow
+        labelId="moving-to-another-pc"
+        label="Moving to another PC"
+        description={
+          <span data-backup-move-steps>
+            Your games, sessions, notes and spending live in one file, Afterplay2.db. Back up now,
+            then on the other PC install Afterplay, open it once and quit it from its tray icon. Put
+            your copy in the same data folder there, renamed to Afterplay2.db, delete
+            Afterplay2.db-wal and Afterplay2.db-shm if they are there, and open Afterplay again.
+            Your API keys are not in that file: type them again, or bring them with Export keys in
+            Integrations. Saved games are not in it either: they come back through your cloud
+            storage once you set the same storage provider in Saves.
+          </span>
+        }
+      />
     </SettingsCard>
   );
 };

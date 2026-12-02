@@ -360,6 +360,17 @@ export function localClaudeLine(state: LocalClaudeState | null): {
 export const engineBadge = (ready: boolean): string => (ready ? 'In use' : 'Chosen, not ready yet');
 
 /**
+ * Por qué contesta un motor que no es el elegido (REC-H12): el elegido no está
+ * listo y el otro sí. Null si contesta el elegido.
+ */
+export const engineFallbackLine = (chosen: TalkEngine, inUse: TalkEngine): string | null => {
+  if (chosen === inUse) return null;
+  return inUse === 'api-key'
+    ? 'Claude Code isn’t ready on this PC, so Talk uses your API key. It goes back to Claude Code by itself once that is ready.'
+    : 'There is no API key yet, so Talk uses the Claude Code on this PC. It goes back to the API key by itself once you add one.';
+};
+
+/**
  * La línea bajo la caja: quién contestará AHORA (TLK-H19). El modelo de un
  * turno o de la charla solo vale si fue con el mismo motor que está elegido
  * ahora; si no, el del ajuste (o ninguno: «Claude Code's choice»). Antes

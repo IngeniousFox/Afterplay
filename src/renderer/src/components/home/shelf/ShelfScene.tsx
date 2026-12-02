@@ -15,7 +15,14 @@ import type { CityPick } from './City';
 import { FloorBay } from './FloorBay';
 import { HandsBay } from './HandsBay';
 import { Board } from './parts';
-import { idOfPiece, type ShelfPiece, type ShelfPlace, type ShelfVerb } from './piece';
+import {
+  heroOf,
+  idOfPiece,
+  type HeroPick,
+  type ShelfPiece,
+  type ShelfPlace,
+  type ShelfVerb,
+} from './piece';
 import { keyOfPiece, type PieceHandlers } from './pieces';
 import { ShelfWindow } from './ShelfWindow';
 import type { ConfirmKind } from './StartConfirm';
@@ -39,7 +46,7 @@ import { YearRow } from './YearRow';
 
 // El juego de delante sobrevive a salir de Home y volver, no al reinicio de la
 // app (memoria de sesión, como el canal que recordaba el televisor).
-let rememberedHero: string | null = null;
+let rememberedHero: HeroPick | null = null;
 
 // La caja abierta (y sus frases) se carga al abrir la primera: no cuenta en el
 // arranque de Home. La de un edificio de otro año, igual.
@@ -93,16 +100,19 @@ export const ShelfScene = ({
 
   // El juego de delante: el que se trajo delante (si sigue en tus manos), y si
   // no, el jugado más recientemente. Con una sesión en vivo, esa manda.
-  const [heroPick, setHeroPick] = useState<string | null>(() => rememberedHero);
+  const [heroPick, setHeroPick] = useState<HeroPick | null>(() => rememberedHero);
   const first = shelf.hands[0] ?? null;
-  const heroId =
-    first?.live || !shelf.hands.some((hand) => hand.id === heroPick)
-      ? (first?.id ?? null)
-      : heroPick;
-  const bringToFront = useCallback((id: string | null): void => {
-    rememberedHero = id;
-    setHeroPick(id);
-  }, []);
+  // REC-H15: lo traído delante dura hasta que se juega otra cosa (heroOf).
+  const heroId = heroOf(shelf.hands, heroPick);
+  const firstId = first?.id ?? null;
+  const bringToFront = useCallback(
+    (id: string | null): void => {
+      const pick = id === null ? null : { id, over: firstId };
+      rememberedHero = pick;
+      setHeroPick(pick);
+    },
+    [firstId],
+  );
 
   // La línea de estado: lo último que pasó, y al rato, el pie de siempre.
   const [message, setMessage] = useState<{ text: string; sticky: boolean } | null>(null);
@@ -353,6 +363,7 @@ export const ShelfScene = ({
               handlers={handlers}
               play={play}
               onTurn={(hand: ShelfHand) => openBox({ place: 'hands', item: hand })}
+              waiting={shelf.waiting}
             />
           </div>
           <Board className="col-[1/-1] row-[3/4]" />

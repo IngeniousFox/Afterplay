@@ -84,7 +84,8 @@ import { isTalkImageFile, NOT_A_PICTURE, prepareImage } from '../components/talk
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
 import { focusRing, textLinkClass } from '../components/shell/controls';
 import { getGameStatusMeta } from '../lib/gameStatus';
-import { useGame, useGames, usePlannedGames } from '../hooks/games';
+import { useQueryClient } from '@tanstack/react-query';
+import { useDeleteGame, useGame, useGames, usePlannedGames } from '../hooks/games';
 import { useTalkSettings, useTimeFormat } from '../hooks/settings';
 import {
   isRefusal,
@@ -316,6 +317,8 @@ export const Talk = ({
   // «Add to Plan» de un juego de fuera: el alta del Plan con el juego ya
   // elegido (con su id de catálogo) o buscándolo por su título (sin él).
   const [addFor, setAddFor] = useState<OutsideGame | null>(null);
+  const queryClient = useQueryClient();
+  const deleteGame = useDeleteGame();
   // La ficha corta de un juego de fuera, abierta sin salir de la charla.
   const [sheetFor, setSheetFor] = useState<OutsideGame | null>(null);
   const sandButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -961,7 +964,10 @@ export const Talk = ({
    */
   const addFiles = (files: readonly File[]): void => {
     const key = draftKey;
-    const blocked = picturesBlockedLine(settings?.engine ?? null, talkStatus?.localClaude ?? null);
+    const blocked = picturesBlockedLine(
+      talkStatus?.engineInUse ?? settings?.engine ?? null,
+      talkStatus?.localClaude ?? null,
+    );
     if (blocked) {
       setImageNote(blocked);
       return;
@@ -1204,7 +1210,8 @@ export const Talk = ({
   // lo lee de su línea init) o, si aún no habló, lo que se sabe del ajuste;
   // nunca el modelo de otro motor (TLK-H19).
   const engineNote = engineLine({
-    engine: settings?.engine ?? 'api-key',
+    // El que contesta de verdad (REC-H12), que puede no ser el elegido.
+    engine: talkStatus?.engineInUse ?? settings?.engine ?? 'api-key',
     apiModel: settings?.apiModel ?? 'claude-opus-5-5',
     localModel: settings?.localModel ?? 'default',
     webSearch: settings?.webSearch !== false,
@@ -1893,7 +1900,17 @@ export const Talk = ({
               onOpenChange={(open) => {
                 if (!open) setAddFor(null);
               }}
-              onCreated={() => setAddFor(null)}
+              onCreated={(gameId, where) => {
+                const title = addFor.title;
+                setAddFor(null);
+                // REC-H5: la tarjeta abre el alta en vez de usar las «manos» de
+                // Talk (que sí llevan Undo), y lo apuntado así se quedaba sin
+                // vuelta atrás. El mismo aviso con Undo que Ctrl K.
+                if (where !== 'plan') return;
+                void import('../components/shell/quickPlan').then(({ offerPlanUndo }) =>
+                  offerPlanUndo(gameId, title, { queryClient, deleteGame }),
+                );
+              }}
             />
           </Suspense>
         )}

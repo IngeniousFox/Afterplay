@@ -667,9 +667,21 @@ test('the last sessions are rows with their note and delete buttons in sight', a
   await trash.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
   await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(0);
+  // REC-H5: the delete is held while its toast offers Undo; Undo brings the
+  // very same row back, and nothing was deleted.
+  const toastUndo = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: /^Deleted / })
+    .getByRole('button', { name: 'Undo' });
+  await toastUndo.click();
+  await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(1);
+  await trash.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
+  await expect(page.locator(`[data-recent-session="${id}"]`)).toHaveCount(0);
+  // Once the toast runs out, it is deleted for real and the figures follow.
   await expect(
     page.locator('[data-overview-centre] [data-figure="sessions"] [data-value]'),
-  ).toHaveAttribute('data-value', '5');
+  ).toHaveAttribute('data-value', '5', { timeout: 20_000 });
 });
 
 test('a Plan game: its figures in the centre, its place and notes in the panel, nothing repeated', async () => {

@@ -57,6 +57,12 @@ export interface ActivePlaythrough {
   readonly syncCreated: string;
   /** El vigente: el de `syncCreated` más reciente (§10.7). Solo uno por juego. */
   readonly current: boolean;
+  /**
+   * El dispositivo que escribió el `started` que lo tiene en curso (null: no
+   * consta, lo importado de la 1.x). Con esto la ficha dice la causa que de
+   * verdad conoce (REC-H4): dos PCs, o el mismo PC dos veces.
+   */
+  readonly startedOn: string | null;
 }
 
 /**
@@ -93,6 +99,7 @@ export function findConcurrentActivePlaythroughs(
       playthroughId: stateEvents.playthroughId,
       type: stateEvents.type,
       occurredAt: stateEvents.occurredAt,
+      deviceId: stateEvents.deviceId,
     })
     .from(stateEvents)
     .innerJoin(playthroughs, eq(playthroughs.id, stateEvents.playthroughId))
@@ -105,18 +112,20 @@ export function findConcurrentActivePlaythroughs(
     else byPlaythrough.set(event.playthroughId, [event]);
   }
 
-  const active = rows.filter(
-    (row) => latestRealStateEvent(byPlaythrough.get(row.id) ?? [])?.type === 'started',
-  );
+  const active = rows.flatMap((row) => {
+    const latest = latestRealStateEvent(byPlaythrough.get(row.id) ?? []);
+    return latest?.type === 'started' ? [{ row, startedOn: latest.deviceId }] : [];
+  });
   if (active.length < 2) return [];
 
   // Las posiciones cuentan también los borrados (R-03): una consulta aparte.
   const positions = playthroughPositions(ctx, [gameId]);
-  return active.map((row, index) => ({
+  return active.map(({ row, startedOn }, index) => ({
     id: row.id,
     label: effectivePlaythroughLabel(row.customLabel, positions.get(row.id) ?? 1),
     syncCreated: row.syncCreated,
     current: index === active.length - 1,
+    startedOn,
   }));
 }
 

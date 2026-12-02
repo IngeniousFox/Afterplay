@@ -117,9 +117,28 @@ export const planFromCatalog = async (result: IgdbSearchResult, deps: Deps): Pro
     return;
   }
   clearTimeout(slow);
+  offerPlanUndo(gameId, title, deps, toastId);
+};
 
+/**
+ * El aviso «X is on your Plan» con «Undo» para un juego recién apuntado. Lo usa
+ * también Talk: su «Add to Plan» abre el diálogo de alta y el juego entraba
+ * sin vuelta atrás (REC-H5), a diferencia del `add_to_plan` que hace Talk solo.
+ */
+type UndoDeps = Pick<Deps, 'queryClient' | 'deleteGame'> & {
+  /** El aviso; sonner salvo en las pruebas. */
+  notify?: Pick<typeof toast, 'error'> & ((...args: Parameters<typeof toast>) => unknown);
+};
+
+export const offerPlanUndo = (
+  gameId: GameId,
+  title: string,
+  deps: UndoDeps,
+  toastId: string = `plan-undo-${gameId}`,
+): void => {
   let undone = false;
-  toast(`${title} is on your Plan`, {
+  const notify = deps.notify ?? toast;
+  notify(`${title} is on your Plan`, {
     id: toastId,
     duration: UNDO_MS,
     action: {
@@ -133,7 +152,8 @@ export const planFromCatalog = async (result: IgdbSearchResult, deps: Deps): Pro
   });
 };
 
-const undoPlanned = async (gameId: GameId, title: string, deps: Deps): Promise<void> => {
+const undoPlanned = async (gameId: GameId, title: string, deps: UndoDeps): Promise<void> => {
+  const notify = deps.notify ?? toast;
   try {
     const game = await deps.queryClient.fetchQuery({
       queryKey: queryKeys.games.detail(gameId),
@@ -142,12 +162,12 @@ const undoPlanned = async (gameId: GameId, title: string, deps: Deps): Promise<v
     });
     const blocked = planAddUndoBlocked(game);
     if (blocked) {
-      toast.error(`${title} stays on your Plan.`, { description: blocked });
+      notify.error(`${title} stays on your Plan.`, { description: blocked });
       return;
     }
     await deps.deleteGame.mutateAsync(gameId);
-    toast(`${title} is off your Plan again.`);
+    notify(`${title} is off your Plan again.`);
   } catch (error) {
-    toast.error(`Couldn’t undo: ${(error as Error).message}`);
+    notify.error(`Couldn’t undo: ${(error as Error).message}`);
   }
 };

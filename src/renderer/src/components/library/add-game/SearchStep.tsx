@@ -9,6 +9,7 @@ import { TiltCover, TiltGlare } from '../../fx/TiltCover';
 import { useTiltRegion } from '../../fx/tilt';
 import type { GameId } from '../../../../../shared/entityIds';
 import { CATALOG_UNREACHABLE } from '../../../lib/addGame';
+import { searchEnterIndex } from './searchKeys';
 
 type SearchStepProps = {
   query: string;
@@ -137,9 +138,16 @@ export const SearchStep = ({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setHighlighted((current) => Math.max(0, current - 1));
-    } else if (event.key === 'Enter' && highlighted >= 0) {
+    } else if (event.key === 'Enter') {
+      // REC-H13: Intro sin haber bajado con las flechas elige el primero que se
+      // puede elegir. Antes no hacía nada ni decía qué faltaba.
+      const index = searchEnterIndex(results.length, highlighted, (at) => {
+        const owned = ownedByIgdbId.get(results[at].igdbId);
+        return owned !== undefined && owned.onPick === undefined;
+      });
+      if (index === null) return;
       event.preventDefault();
-      pick(results[highlighted]);
+      pick(results[index]);
     }
   };
 

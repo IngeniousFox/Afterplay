@@ -1,4 +1,8 @@
-import type { IterationDetail } from '../../../../../shared/types';
+import type { IterationId } from '../../../../../shared/entityIds';
+import { measuredSessionStarts, writtenBySession } from '../../../../../shared/eventDay';
+import { playDayMsOf } from '../../../../../shared/playDay';
+import { latestRealStateEvent } from '../../../../../shared/playthroughState';
+import type { GameDetail, IterationDetail } from '../../../../../shared/types';
 import { activeOrLastIteration } from '../../../lib/iterations';
 import { STATUS_META, type PastStatusKey } from '../../../lib/gameStatus';
 
@@ -22,4 +26,49 @@ export const isStatusTarget = (
 ): boolean => {
   const target = activeOrLastIteration(iterations);
   return target === null || target.id === selected.id;
+};
+
+/**
+ * El día con el que la ficha dice «Started» de un playthrough (REC-H1): el de
+ * juego (de 06:00 a 06:00) si lo marcó una sesión medida, ya sea porque la
+ * sesión va antes que el evento o porque el `started` lo escribió la propia
+ * sesión al arrancar (mismo instante: `writtenBySession`); el del calendario si
+ * es una fecha tecleada. Antes solo miraba lo primero, y una primera partida a
+ * las 05:29 del 2 decía «Started 2 Dec» mientras su sesión era del 1.
+ */
+export const startedDayOf = (
+  iteration: Pick<IterationDetail, 'startedAt' | 'startedBySession' | 'startEvent' | 'sessions'>,
+): { at: number; bySession: boolean } | null => {
+  if (!iteration.startedAt) return null;
+  const bySession =
+    iteration.startedBySession ||
+    (iteration.startEvent !== null &&
+      writtenBySession(
+        {
+          type: 'started',
+          occurredAt: iteration.startEvent.occurredAt,
+          datePrecision: iteration.startEvent.datePrecision,
+        },
+        measuredSessionStarts(iteration.sessions),
+      ));
+  return {
+    at: bySession ? playDayMsOf(iteration.startedAt) : iteration.startedAt.getTime(),
+    bySession,
+  };
+};
+
+/**
+ * La nota del evento que dejó un playthrough en su estado de ahora (su último
+ * evento real), o null si no la tiene. REC-H7: la ficha la enseña junto al
+ * estado; antes solo se leía en el historial.
+ */
+export const statusNoteOf = (
+  game: Pick<GameDetail, 'stateHistory'>,
+  iterationId: IterationId,
+): string | null => {
+  const latest = latestRealStateEvent(
+    game.stateHistory.filter((event) => event.iterationId === iterationId),
+  );
+  const note = latest?.note?.trim();
+  return note ? note : null;
 };

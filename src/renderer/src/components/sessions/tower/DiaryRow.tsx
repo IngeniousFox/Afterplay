@@ -10,7 +10,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { TimeFormat } from '../../../../../shared/dateTypes';
-import type { AchievementId } from '../../../../../shared/entityIds';
+import type { AchievementId, SessionId } from '../../../../../shared/entityIds';
+import { useHeldSessionDeletes } from '../../../lib/heldSessionDeletes';
 import { mostlyOnController } from '../../../../../shared/domain/insights/controllerShare';
 import type { Moment } from '../../../../../shared/memory/moments';
 import type { Session } from '../../../../../shared/types';
@@ -166,8 +167,17 @@ export type DiaryRowProps = {
   onHover?: (hovering: boolean) => void;
 };
 
-/** Una sesión con todo lo suyo y sus acciones a la derecha. */
-export const DiaryRow = ({
+/**
+ * Una sesión con todo lo suyo y sus acciones a la derecha. Una cuyo borrado
+ * está retenido (el aviso con «Undo», REC-H5) no se pinta.
+ */
+export const DiaryRow = (props: DiaryRowProps): React.JSX.Element | null => {
+  const held = useHeldSessionDeletes();
+  if (held.has(props.light.id as SessionId)) return null;
+  return <DiaryRowBody {...props} />;
+};
+
+const DiaryRowBody = ({
   light,
   session,
   timeFormat,

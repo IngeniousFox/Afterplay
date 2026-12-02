@@ -33,7 +33,10 @@ import {
   iconButtonClass,
   primaryButtonClass,
   secondaryButtonClass,
+  textLinkClass,
 } from '../shell/controls';
+import { Link } from 'react-router-dom';
+import { settingsPath } from './SettingsSections';
 import { SegmentedControl } from '../ui/segmented-control';
 import { SettingsCard, SettingsNotice, StatusLine } from './SettingsCard';
 
@@ -734,7 +737,11 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
               <span className="font-mono text-bone">afterplay-keys.json</span>. On the other one,
               import it here, or just drop it into the app folder and it loads itself on the next
               start. That file is readable, so keep it somewhere safe and delete it when you&apos;re
-              done.
+              done. Your library itself (games, sessions, notes) moves with a backup:{' '}
+              <Link to={settingsPath('backups')} data-moving-library-link className={textLinkClass}>
+                Moving to another PC, in Backups
+              </Link>
+              .
             </>
           }
           extra={

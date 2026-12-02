@@ -31,7 +31,10 @@ export const InstallDirectoryField = ({
   const handleBrowse = async (): Promise<void> => {
     setCalculating(true);
     try {
-      const result = await window.api.dialog.pickDirectory();
+      // REC-H9: abre en la carpeta ya escrita, si la hay.
+      const result = await window.api.dialog.pickDirectory(
+        watch('installDirectory').trim() || null,
+      );
       if (result) {
         setValue('installDirectory', result.path);
         setValue('installSizeBytes', result.sizeBytes);

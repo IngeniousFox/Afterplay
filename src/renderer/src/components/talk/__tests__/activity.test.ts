@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { effectiveTalkEngine } from '../../../../../shared/companion';
 import {
   WEB_SOURCES_SHOWN,
   activityPhrase,
   engineBadge,
+  engineFallbackLine,
   engineLine,
   lookedAtLine,
   modelName,
@@ -121,6 +123,34 @@ describe('las páginas de la web bajo la respuesta', () => {
       url: `https://e.com/${i}`,
     }));
     assert.equal(webSourcesOf(many).length, WEB_SOURCES_SHOWN);
+  });
+});
+
+describe('REC-H12: el motor que contesta, aunque no sea el elegido', () => {
+  it('Claude Code elegido pero no está, y la clave sí: la clave, y se dice', () => {
+    assert.equal(effectiveTalkEngine('local-claude', true, { state: 'missing' }), 'api-key');
+    assert.equal(
+      effectiveTalkEngine('local-claude', true, { state: 'signed_out', version: '2.1.300' }),
+      'api-key',
+    );
+    assert.match(engineFallbackLine('local-claude', 'api-key') ?? '', /uses your API key/);
+  });
+
+  it('la clave elegida sin clave, y Claude Code listo: Claude Code', () => {
+    assert.equal(
+      effectiveTalkEngine('api-key', false, { state: 'found', version: '2.1.300' }),
+      'local-claude',
+    );
+  });
+
+  it('si el elegido puede, o ninguno puede, o aún no se sabe: el elegido', () => {
+    assert.equal(
+      effectiveTalkEngine('local-claude', true, { state: 'found', version: '2.1.300' }),
+      'local-claude',
+    );
+    assert.equal(effectiveTalkEngine('local-claude', false, { state: 'missing' }), 'local-claude');
+    assert.equal(effectiveTalkEngine('local-claude', true, null), 'local-claude');
+    assert.equal(engineFallbackLine('api-key', 'api-key'), null);
   });
 });
 

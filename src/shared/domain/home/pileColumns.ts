@@ -147,6 +147,33 @@ export const pileWeekMarks = (from: number, to: number, weekHours: number): Pile
   return marks;
 };
 
+/** Un rótulo de la regla de la pila, ya colocado (px desde arriba). */
+export type PileRulerTick = { y: number; text: string; flag: boolean };
+
+/** El hueco mínimo entre dos rótulos de la regla (12 px de letra y aire). */
+export const PILE_TICK_GAP_PX = 18;
+
+/**
+ * Qué rótulos de la regla se pintan sin montarse: primero las fechas (las
+ * banderas), luego «now» (el ancla de la regla) y luego las marcas, cada una
+ * solo si no cae a menos de `gap` de otra ya puesta. Con una pila corta, «now»
+ * y «4 wk» se pintaban uno encima de otro (v13): ahora gana «now».
+ */
+export const placePileTicks = (
+  flags: readonly PileRulerTick[],
+  now: PileRulerTick | null,
+  marks: readonly PileRulerTick[],
+  gap: number = PILE_TICK_GAP_PX,
+): PileRulerTick[] => {
+  const placed: PileRulerTick[] = [];
+  const near = (y: number, within: number): boolean =>
+    placed.some((tick) => Math.abs(tick.y - y) < within);
+  for (const flag of flags) if (!near(flag.y, 1)) placed.push(flag);
+  if (now && !near(now.y, gap)) placed.push(now);
+  for (const mark of marks) if (!near(mark.y, gap)) placed.push(mark);
+  return placed;
+};
+
 /** Lo que dice encima una columna que continúa la anterior, a `at` horas de pila. */
 export const pileColumnCaption = (at: number, weekHours: number | null): string => {
   if (weekHours === null || !(weekHours > 0)) return `from ${Math.round(at)} h`;

@@ -111,6 +111,15 @@ export const splitPlanSections = (games: PlannedGameItem[], lens: PlanLens): Pla
 
 // La lente que pide quien navega hasta /plan con `state: { lens }` (el «Open in
 // Plan» de la paleta de Ctrl K). Cualquier otra cosa en el estado se ignora.
+/**
+ * El aviso de fijar un juego desde la cola (REC-H8): dónde ha ido, porque Up
+ * next queda arriba, fuera de la vista. `place` es su puesto (va el último).
+ */
+export const pinnedSay = (title: string, place: number): string =>
+  place === 1
+    ? `${title} is Next up, at the top of your Plan.`
+    : `${title} is in Up next, number ${place} of ${place}, at the top of your Plan.`;
+
 export const lensFromNavigationState = (state: unknown): PlanLens | null => {
   if (typeof state !== 'object' || state === null || !('lens' in state)) return null;
   const { lens } = state;

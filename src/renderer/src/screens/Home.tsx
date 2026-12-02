@@ -77,7 +77,7 @@ const zoomClass = (zoom: Zoom | null): string | false => {
 
 export const Home = (): React.JSX.Element => {
   const now = useNow(true, 15_000);
-  const { shelf, games, isLoading, pending } = useShelf(now);
+  const { shelf, games, plannedCount, isLoading, pending } = useShelf(now);
   const location = useLocation();
   const asked = distanceFromNavigationState(location.state);
 
@@ -164,7 +164,9 @@ export const Home = (): React.JSX.Element => {
     dialogOpen,
   );
 
-  const emptyLibrary = !isLoading && games.length === 0;
+  // VAC-H6: con un juego en el Plan (en la pila o en la puerta) ya hay escena;
+  // antes solo contaba la biblioteca y Home seguía con el onboarding.
+  const emptyLibrary = !isLoading && !pending && games.length === 0 && plannedCount === 0;
   // Sin partidas terminadas no hay mueble que enseñar; si se llegó a él igual
   // (Ctrl K), el mando sigue ahí para volver.
   const showDial = finishedTotal(shelf.years) > 0 || distance !== 'tonight';

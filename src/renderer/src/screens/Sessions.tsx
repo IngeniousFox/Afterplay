@@ -1,5 +1,5 @@
 import { formatDayMonth, formatDayMonthYear } from '../../../shared/format';
-import { RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { prefersReducedMotion } from '../components/fx/motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
@@ -98,9 +98,11 @@ import { useSessionLights } from '../components/sessions/tower/useSessionLights'
 import {
   buttonSize,
   focusRing,
+  primaryButtonClass,
   secondaryButtonClass,
   textLinkClass,
 } from '../components/shell/controls';
+import { useShell } from '../components/shell/shellContext';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { useSessionUnlocks } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
@@ -145,6 +147,7 @@ const SESSIONS_SCROLL_KEY = 'sessions';
 
 export const Sessions = (): React.JSX.Element => {
   const navigate = useNavigate();
+  const { openAddGame } = useShell();
   const { gameId, deviceId, period, day, invalidDay, update } = useJournalParams();
   const { data: timeFormat = '24h' } = useTimeFormat();
   const { devices, hasSeveral, thisDeviceId, nameOf } = useDeviceContext();
@@ -999,9 +1002,21 @@ export const Sessions = (): React.JSX.Element => {
                       played before Afterplay go on the game&apos;s own page, under Edit: they are
                       kept as written down by hand, without windows.
                     </p>
-                    <Link to="/games" className={cn(textLinkClass, 'self-start text-[15px]')}>
-                      Open your library
-                    </Link>
+                    {/* VAC-H5: el primer paso, en su sitio. */}
+                    <div className="flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        data-sessions-add-game
+                        onClick={() => openAddGame()}
+                        className={cn(primaryButtonClass, buttonSize.md)}
+                      >
+                        <Plus aria-hidden size={15} />
+                        Add game
+                      </button>
+                      <Link to="/games" className={cn(textLinkClass, 'text-[15px]')}>
+                        Open your library
+                      </Link>
+                    </div>
                   </aside>
                 ) : (
                   <>

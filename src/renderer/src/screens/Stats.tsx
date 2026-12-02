@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { DevicePicker } from '../components/sessions/JournalFilterBar';
 import { Journey } from '../components/stats/Journey';
+import { StatsEmpty } from '../components/stats/StatsEmpty';
 import { DrilldownProvider } from '../components/stats/kit';
 import { CompareTab } from '../components/stats/tabs/CompareTab';
 import { OverviewTab } from '../components/stats/tabs/OverviewTab';
@@ -137,7 +138,9 @@ export const Stats = (): React.JSX.Element => {
   // Hueco de la cabecera fija donde el Journey pinta sus tres cifras.
   const [journeySlot, setJourneySlot] = useState<HTMLDivElement | null>(null);
 
-  const { data: games = [] } = useGames();
+  const { data: games = [], isSuccess: gamesLoaded } = useGames();
+  // VAC-H5: sin un juego en la biblioteca, un vacío por pestaña con su primer paso.
+  const nothingYet = gamesLoaded && games.length === 0;
   const { data: sessionStats = EMPTY_SESSION_STATS } = useSessionStats();
   const { data: spendEvents = [] } = useSpendEvents();
   const { data: stateEvents = [] } = useStateEvents();
@@ -282,7 +285,8 @@ export const Stats = (): React.JSX.Element => {
           data-stats-tab-panel={tab}
           className="relative mx-auto max-w-[1600px] px-8 pt-5 pb-16"
         >
-          {tab === 'overview' && (
+          {nothingYet && <StatsEmpty tab={tab} />}
+          {!nothingYet && tab === 'overview' && (
             <OverviewTab
               year={selectedYear}
               deviceId={deviceId}
@@ -291,9 +295,11 @@ export const Stats = (): React.JSX.Element => {
               onOpenGame={openGame}
             />
           )}
-          {tab === 'you' && <YouTab onOpenGame={openGame} />}
-          {tab === 'compare' && <CompareTab years={years} />}
-          {tab === 'journey' && <Journey onOpenGame={openGame} headerSlot={journeySlot} />}
+          {!nothingYet && tab === 'you' && <YouTab onOpenGame={openGame} />}
+          {!nothingYet && tab === 'compare' && <CompareTab years={years} />}
+          {!nothingYet && tab === 'journey' && (
+            <Journey onOpenGame={openGame} headerSlot={journeySlot} />
+          )}
         </div>
       </div>
     </DrilldownProvider>
