@@ -1,4 +1,5 @@
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { countedManualHours } from '../../../../../shared/domain/hours';
 import { deriveLibrary } from '../../../../../shared/domain/library';
 import {
   STATS_FEATS_PER_YEAR,
@@ -356,7 +357,8 @@ export function getStatsInsights(ctx: QueryContext): StatsInsights {
       measuredSecondsByDevice: byDevice,
       measuredSessions,
       importedSeconds,
-      manualHours: iteration.manualTotalPlayed ?? 0,
+      // Un negativo de datos viejos cuenta 0, como en todas las sumas (V14-2).
+      manualHours: countedManualHours(iteration.manualTotalPlayed),
       firstMeasuredAt,
       lastMeasuredAt,
       controllerSeconds,

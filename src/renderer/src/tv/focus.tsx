@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { TvDirection } from './gamepad';
 import type { FocusEntry, TvFocusApi, TvFocusContextValue } from './focusContext';
 import { TvFocusContext, TvLayerContext, useTvFocusContext } from './focusContext';
+import { nearestScrollTop, tallScrollTarget } from './focusScroll';
 import { tvSound } from './sound';
 
 // El motor de foco del modo TV (BIG-PICTURE.md §7.2). En una tele no hay
@@ -160,8 +161,16 @@ const glideIntoView = (element: HTMLElement, snappy: boolean): void => {
     if (canY) {
       const top = elementRect.top - containerRect.top - marginTop - padTop;
       const bottom = elementRect.bottom - containerRect.top + marginBottom + padBottom;
-      if (top < 0) targetTop = node.scrollTop + top;
-      else if (bottom > node.clientHeight) targetTop = node.scrollTop + bottom - node.clientHeight;
+      // 'nearest', salvo lo que no cabe: eso se alinea por su PRINCIPIO
+      // (TV-H6, focusScroll.ts) — y el resto se lee bajando (ver move).
+      targetTop =
+        nearestScrollTop({
+          scrollTop: node.scrollTop,
+          top,
+          bottom,
+          clientHeight: node.clientHeight,
+          span: element.offsetHeight + marginTop + marginBottom + padTop + padBottom,
+        }) ?? targetTop;
       targetTop = clampScroll(targetTop, node.scrollHeight - node.clientHeight);
     }
     if (canX) {
@@ -172,19 +181,65 @@ const glideIntoView = (element: HTMLElement, snappy: boolean): void => {
       targetLeft = clampScroll(targetLeft, node.scrollWidth - node.clientWidth);
     }
 
-    // Manteniendo pulsado el muelle es más rígido: la vista pega el paso al
-    // ritmo de los ecos (130ms) sin quedarse nunca atrás.
-    const stiffness = snappy ? 18 : 12;
-    const existing = glides.get(node);
-    if (existing) {
-      existing.targetTop = targetTop;
-      existing.targetLeft = targetLeft;
-      existing.stiffness = stiffness;
-    } else if (targetTop !== node.scrollTop || targetLeft !== node.scrollLeft) {
-      glides.set(node, { targetTop, targetLeft, stiffness, last: performance.now() });
-      driveGlide(node);
-    }
+    glideTo(node, targetTop, targetLeft, snappy);
   }
+};
+
+// Fija (o actualiza en vuelo) el objetivo del deslizamiento de un contenedor.
+const glideTo = (
+  node: HTMLElement,
+  targetTop: number,
+  targetLeft: number,
+  snappy: boolean,
+): void => {
+  // Manteniendo pulsado el muelle es más rígido: la vista pega el paso al
+  // ritmo de los ecos (130ms) sin quedarse nunca atrás.
+  const stiffness = snappy ? 18 : 12;
+  const existing = glides.get(node);
+  if (existing) {
+    existing.targetTop = targetTop;
+    existing.targetLeft = targetLeft;
+    existing.stiffness = stiffness;
+  } else if (targetTop !== node.scrollTop || targetLeft !== node.scrollLeft) {
+    glides.set(node, { targetTop, targetLeft, stiffness, last: performance.now() });
+    driveGlide(node);
+  }
+};
+
+// TV-H6: arriba/abajo sobre algo más alto que su panel desplaza ese panel un
+// paso mientras quede texto por ver en esa dirección (focusScroll.ts). Mide
+// contra el OBJETIVO del deslizamiento en vuelo, no el scroll de este frame:
+// así una fila normal a medio deslizar nunca parece "asomar" y mantener
+// pulsado sigue recorriendo listas al ritmo de siempre. Solo el panel
+// desplazable más cercano decide. Devuelve si desplazó.
+const scrollTallFocused = (element: HTMLElement, dir: TvDirection, snappy: boolean): boolean => {
+  if (dir !== 'up' && dir !== 'down') return false;
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (!(node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(style.overflowY))) continue;
+    const pendingTop = glides.get(node)?.targetTop ?? node.scrollTop;
+    const containerRect = node.getBoundingClientRect();
+    const elementRect = element.getBoundingClientRect();
+    // Alto de maquetación, sin el escalado del foco (que el rect sí incluye y
+    // haría "no caber" a una carátula en una fila justa); su arriba sale del
+    // centro del rect, que el escalado no mueve.
+    const height = element.offsetHeight;
+    const centerY = elementRect.top + elementRect.height / 2;
+    const target = tallScrollTarget({
+      dir,
+      scrollTop: pendingTop,
+      maxScrollTop: node.scrollHeight - node.clientHeight,
+      clientHeight: node.clientHeight,
+      padTop: parseFloat(style.scrollPaddingTop) || 0,
+      padBottom: parseFloat(style.scrollPaddingBottom) || 0,
+      elementTop: centerY - height / 2 - containerRect.top - (pendingTop - node.scrollTop),
+      elementHeight: height,
+    });
+    if (target === null) return false;
+    glideTo(node, target, glides.get(node)?.targetLeft ?? node.scrollLeft, snappy);
+    return true;
+  }
+  return false;
 };
 
 export const TvFocusProvider = ({ children }: { children: React.ReactNode }): React.JSX.Element => {
@@ -256,9 +311,33 @@ export const TvFocusProvider = ({ children }: { children: React.ReactNode }): Re
         return () => {
           entriesRef.current.delete(entry.id);
           // Si el enfocado desaparece (filtro que vacía la parrilla, panel
-          // que se cierra), el foco queda "suelto" y el siguiente move lo
-          // recoloca en el destino por defecto.
-          if (focusedIdRef.current === entry.id) setFocused(null);
+          // que se cierra, los botones de estado del panel de sesión al
+          // marcar uno), el foco no puede quedarse suelto: en una tele sin
+          // nada resaltado no se sabe dónde se está, y la primera pulsación
+          // se gastaba en aterrizar (TV-H14). Se suelta ahora y, en el
+          // siguiente tick —como popLayer—, si nadie lo tomó entre medias (un
+          // popLayer que restaura, el ratón) y su panel sigue mandando, va al
+          // defecto de ese panel.
+          //
+          // Solo en PANELES, no en la capa raíz: en una pantalla, lo que
+          // desaparece suele ser la pantalla entera (cambio de ruta) y la
+          // nueva coloca su foco con autoFocus cuando llegan sus datos — la
+          // memoria de "vuelve donde estabas" incluida. Tomar ya el defecto
+          // de la raíz le robaría ese aterrizaje (autoFocus solo actúa con el
+          // foco vacío). Ahí sigue valiendo lo de antes: la primera pulsación
+          // aterriza en el defecto.
+          if (focusedIdRef.current === entry.id) {
+            setFocused(null);
+            if (entry.layer === 'root') return;
+            setTimeout(() => {
+              if (focusedIdRef.current !== null || activeLayer() !== entry.layer) return;
+              const target = defaultId(entry.layer);
+              if (target) {
+                setFocused(target);
+                scrollTo(target);
+              }
+            }, 0);
+          }
         };
       },
       focusId: (id, options) => {
@@ -280,6 +359,9 @@ export const TvFocusProvider = ({ children }: { children: React.ReactNode }): Re
         const fromEntry = current ? entriesRef.current.get(current) : undefined;
         const fromRect =
           fromEntry && fromEntry.layer === layer ? visibleRect(fromEntry.element) : null;
+        // Lo enfocado no cabe en su panel y queda texto por ver hacia allí:
+        // esta pulsación lee (desplaza), no salta (TV-H6).
+        if (fromRect && fromEntry && scrollTallFocused(fromEntry.element, dir, repeat)) return true;
         const target = fromRect
           ? (pickInDirection(
               fromRect,

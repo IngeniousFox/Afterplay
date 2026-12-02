@@ -15,7 +15,7 @@ import { tvButtonHalo, tvFocusMotion, tvFocusScale, tvRevealClass, tvRevealStyle
 import { TvGameTile } from './TvGameTile';
 import { TvKeyboard } from './TvKeyboard';
 import { useTvInputDevice } from './inputDevice';
-import { useTvButtons, useTvLegend } from './tvInput';
+import { useTvButtons, useTvLegend, useTvTyping } from './tvInput';
 import { parseEntityId, type GameId } from '../../../shared/entityIds';
 
 // La biblioteca entera a escala TV (BIG-PICTURE.md §5.2): parrilla de
@@ -278,6 +278,9 @@ export const TvLibrary = (): React.JSX.Element => {
   // cicla con LB/RB (mando) y todo lo demás sigue en teclas que no son letras
   // — flechas, Enter, Escape (que además limpia la búsqueda antes de salir).
   const layerActive = useTvLayerIsActive();
+  // Mientras este listener escribe, la leyenda no anuncia letras y enseña el
+  // menú Start con Tab (TV-H1). Con el OSK encima lo declara el OSK.
+  useTvTyping(layerActive && !keyboardOpen);
   const searching = query.length > 0;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {

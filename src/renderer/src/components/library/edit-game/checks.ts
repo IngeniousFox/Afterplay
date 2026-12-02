@@ -3,6 +3,10 @@ import { STATE_TO_STATUS_KEY, STATUS_TO_STATE_TYPE } from '../../../../../shared
 import type { GameDetail } from '../../../../../shared/types';
 import { GAME_TITLE_MAX } from '../../../../../shared/gameTitle';
 import type { IterationId } from '../../../../../shared/entityIds';
+import { countedManualHours } from '../../../../../shared/domain/hours';
+import { measuredSessionStarts, stateEventDayOf } from '../../../../../shared/eventDay';
+import { playDayOf } from '../../../../../shared/playDay';
+import { hoursProblem } from '../add-game/fieldChecks';
 import { finishedBeforeStarted, parseIsoDate, toPickerValue } from '../add-game/precisionDate';
 import type { PrecisionDateValue } from '../add-game/precisionDate';
 import { statusLeavesEndDate, statusToWrite } from './types';
@@ -51,20 +55,52 @@ export const finishedProblem = (
   if (!values.finished || !statusLeavesEndDate(values.status)) return null;
   const iteration = game.iterations.find((it) => it.id === values.selectedIterationId);
   // El inicio tal y como queda: el del formulario o, si sale de una sesión
-  // medida (no está en el formulario), el de esa sesión.
+  // medida (no está en el formulario), el día de juego de esa sesión, el que
+  // enseña el campo.
   const started =
     values.started ??
-    (iteration?.startedAt ? toPickerValue(iteration.startedAt, 'datetime') : null);
+    (iteration?.startedAt
+      ? toPickerValue(
+          iteration.startedBySession ? playDayOf(iteration.startedAt) : iteration.startedAt,
+          'datetime',
+        )
+      : null);
   if (finishedBeforeStarted(started, values.finished)) {
     return '“Finished / left” can’t be before “Started”.';
   }
   if (!iteration) return null;
   const previous = eventBeforeFinish(game, iteration.id);
-  const previousDay = previous ? toPickerValue(previous.occurredAt, previous.datePrecision) : null;
+  // Por el día que se dice de ese evento: un `started` escrito por una sesión,
+  // por su día de juego (`shared/eventDay`). `finishedInstant` pone igualmente
+  // el fin justo después de él.
+  const previousDay = previous
+    ? toPickerValue(
+        stateEventDayOf(previous, measuredSessionStarts(iteration.sessions)),
+        previous.datePrecision,
+      )
+    : null;
   if (previousDay && finishedBeforeStarted(previousDay, values.finished)) {
     return '“Finished / left” can’t be before the playthrough’s last status change.';
   }
   return null;
+};
+
+/**
+ * V14-2: el problema de las horas en Edit game. Igual que en el alta
+ * (`hoursProblem`), salvo cuando el campo sigue con el valor GUARDADO y ese
+ * valor no vale (un -10 de una versión anterior, de antes de que Edit los
+ * rechazara): entonces se dice de dónde sale y que cuenta como 0 hasta que se
+ * cambie. Sigue sin dejar guardar, porque la escritura no acepta negativos.
+ */
+export const editHoursProblem = (raw: string, stored: number | null | undefined): string | null => {
+  if (
+    typeof stored === 'number' &&
+    countedManualHours(stored) !== stored &&
+    raw.trim() === String(stored)
+  ) {
+    return `An earlier version of Afterplay saved ${stored} hours here. They count as 0 until you change them.`;
+  }
+  return hoursProblem(raw);
 };
 
 /**

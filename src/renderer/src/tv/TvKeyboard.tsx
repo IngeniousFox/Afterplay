@@ -1,7 +1,7 @@
 import { Delete, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { TV_MODAL_SWALLOW, useTvButtons, useTvLegend } from './tvInput';
+import { TV_MODAL_SWALLOW, useTvButtons, useTvLegend, useTvTyping } from './tvInput';
 import { TvFocusLayer } from './focus';
 import { useTvFocusable, useTvLayerIsActive } from './focusContext';
 import { useTvInputDevice } from './inputDevice';
@@ -244,6 +244,8 @@ const KeyboardSurface = ({
   useEffect(() => {
     layerActiveRef.current = layerActive;
   });
+  // Aquí las letras escriben: la leyenda enseña Tab para el menú, no M (TV-H1).
+  useTvTyping(layerActive);
 
   useEffect(() => {
     let cancelled = false;

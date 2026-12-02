@@ -1,4 +1,3 @@
-import { playDayOf, sessionDayOf } from '../../../shared/playDay';
 import { formatMonthYear } from '../../../shared/format';
 import { BookOpen, ChevronRight, Gamepad2, Play } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -6,22 +5,25 @@ import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { isLiveElsewhere } from '../../../shared/liveSession';
+import { currentMonthFigures, handLoggedNote } from '../../../shared/memory/monthFigures';
 import { isQuietRecap } from '../../../shared/memory/payload';
 import type { GameListItem, GeneratedMemorySummary } from '../../../shared/types';
+import { usePlay } from '../components/home/shelf/usePlay';
 import { useDeviceContext } from '../hooks/devices';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
-import { useGameSessions, useSessionsInRange } from '../hooks/sessions';
+import { useGameSessions } from '../hooks/sessions';
 import { useStateEvents } from '../hooks/stateEvents';
+import { useJourneyTimeline } from '../hooks/stats';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { useLiveTimer } from '../hooks/useLiveTimer';
+import { useNow } from '../hooks/useNow';
 import { formatElapsed, formatHours } from '../lib/format';
 import { statusKeyOf } from '../lib/gameFilters';
 import { STATUS_META } from '../lib/gameStatus';
-import { hasMeasuredDuration } from '../../../shared/domain/sessionMeasure';
 import { useTvBackdrop } from './backdropContext';
 import { useTvFocusable } from './focusContext';
-import { forgetHome, recallHome, rememberHome } from './screenMemory';
+import { forgetHome, recallHome, rememberHome, type HomeShelfKey } from './screenMemory';
 import { GlowText, Odometer, ScanBeam, Ticker } from '../components/fx';
 import {
   TV_HERO_BEAM_EVERY_S,
@@ -47,31 +49,43 @@ import type { GameId } from '../../../shared/entityIds';
 // sobre su propio charco de luz, y el contenido entra en dos cascadas
 // encadenadas (la sección primero, sus líneas después).
 
+// Dónde cae el foco al montar: una carátula DE UNA ESTANTERÍA. El mismo juego
+// puede estar en varias («Playing» y «Your library»); con solo el id, la
+// vuelta de una ficha abierta abajo enfocaba la primera copia, arriba (TV-H2).
+type ShelfFocus = { shelf: HomeShelfKey; gameId: GameId };
+
 const Shelf = ({
+  shelfKey,
   title,
   subtitle,
   games,
   onOpen,
   revealIndex,
-  autoFocusId = null,
+  autoFocus = null,
   trailing,
   onFocusGame,
 }: {
+  shelfKey: HomeShelfKey;
   title: string;
   subtitle?: string;
   games: GameListItem[];
-  onOpen: (game: GameListItem) => void;
+  onOpen: (game: GameListItem, shelf: HomeShelfKey) => void;
   revealIndex: number;
   // Qué carátula tiene el foco — el Home reparte con ella el fondo del modo.
   onFocusGame?: (game: GameListItem) => void;
   // La carátula que debe heredar el foco al remontar (vuelta de una ficha,
-  // ver screenMemory) — null en una visita normal.
-  autoFocusId?: GameId | null;
+  // ver screenMemory) — null en una visita normal. Solo cuenta en SU balda.
+  autoFocus?: ShelfFocus | null;
   trailing?: React.ReactNode;
 }): React.JSX.Element | null => {
   if (games.length === 0 && !trailing) return null;
+  const autoFocusId = autoFocus?.shelf === shelfKey ? autoFocus.gameId : null;
   return (
-    <section className={cn('min-w-0', tvRevealClass)} style={tvRevealStyle(revealIndex)}>
+    <section
+      data-tv-shelf={shelfKey}
+      className={cn('min-w-0', tvRevealClass)}
+      style={tvRevealStyle(revealIndex)}
+    >
       {/* Cabecera de estantería como en tv.png: título en Barlow semibold y
           un apunte en Dust; el recuento, en cifra. */}
       <div className="flex items-baseline gap-[0.6em]">
@@ -90,7 +104,7 @@ const Shelf = ({
             game={game}
             autoFocus={game.id === autoFocusId}
             revealIndex={index}
-            onOpen={() => onOpen(game)}
+            onOpen={() => onOpen(game, shelfKey)}
             onFocusSpot={onFocusGame ? () => onFocusGame(game) : undefined}
           />
         ))}
@@ -167,6 +181,94 @@ const HeroLiveClock = ({ since }: { since: Date | null }): React.JSX.Element => 
   return <Odometer value={formatElapsed(seconds)} />;
 };
 
+// Los números DEL MES en curso, a la derecha del héroe: la sala también
+// cuenta lo que llevas. Solo aparecen cuando el mes ya cuenta algo.
+//
+// Las cifras son las del mes del Journey (`JourneyMonth` vía
+// shared/memory/monthFigures), las mismas que la página de ese mes en el
+// Journey de TV (TV-H3): horas con lo escrito a mano —y entonces se dice
+// cuánto—, sesiones medidas y juegos distintos con tiempo. Antes el salón solo
+// sumaba lo medido y el Journey sumaba también lo escrito a mano, sin decirlo.
+//
+// El mes es el de juego (de 06:00 a 06:00) y sale de un reloj que avanza
+// (useNow, cada minuto): fijado al montar, «December so far» seguía el 1 de
+// enero pasadas las 06:00 hasta salir y volver (TV-H15). En su propio
+// componente para que ese tick no re-renderice el Home entero.
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const HeroMonthStats = (): React.JSX.Element | null => {
+  const now = useNow(true, 60_000);
+  const { data: timeline } = useJourneyTimeline();
+  const figures = timeline ? currentMonthFigures(timeline.months, now) : null;
+  if (!figures || figures.hours <= 0) return null;
+  const note = handLoggedNote(figures);
+  const stats = [
+    { value: figures.hours, format: formatHours, label: 'played', hot: true },
+    {
+      value: figures.sessions,
+      format: (value: number) => String(Math.round(value)),
+      label: figures.sessions === 1 ? 'session' : 'sessions',
+      hot: false,
+    },
+    {
+      value: figures.games,
+      format: (value: number) => String(Math.round(value)),
+      label: figures.games === 1 ? 'game' : 'games',
+      hot: false,
+    },
+    // Un mes solo con horas escritas a mano no tiene sesiones: «0 sessions»
+    // no dice nada, y la nota de debajo ya explica de dónde salen las horas.
+  ].filter((stat) => stat.hot || stat.value > 0);
+  return (
+    <div
+      data-tv-month
+      className={cn(
+        'ml-auto flex flex-none flex-col items-end gap-[0.5em] self-end',
+        tvRevealClass,
+      )}
+      style={tvRevealStyle(3)}
+    >
+      <span className="text-[0.92em] text-dust">{MONTH_NAMES[figures.month]} so far</span>
+      <div className="flex items-end gap-[1.1em]">
+        {/* Las cifras entran contando, como un marcador; la de horas con el
+            bloom del fósforo. */}
+        {stats.map((stat) => (
+          <div key={stat.label} className="flex flex-col items-end">
+            <Ticker
+              value={stat.value}
+              format={stat.format}
+              duration={TV_TICKER_MS}
+              render={(value) => (
+                <GlowText tone={stat.hot ? 'phosphor' : 'bone'}>
+                  <TvFigure
+                    value={stat.format(value)}
+                    className={cn('text-[1.9em]', stat.hot ? 'text-phosphor' : 'text-bone')}
+                  />
+                </GlowText>
+              )}
+            />
+            <span className="text-[0.88em] text-dust">{stat.label}</span>
+          </div>
+        ))}
+      </div>
+      {note && <span className="text-[0.88em] text-dust">{note}</span>}
+    </div>
+  );
+};
+
 // La puerta al Journey al pie del Home: el recap más reciente del Loop en
 // una tarjeta violeta (violeta = memoria, como en toda la casa) que con A
 // abre el libro entero. La historia generada deja de vivir escondida en su
@@ -227,7 +329,9 @@ const RecapDoor = ({
 export const TvHome = (): React.JSX.Element => {
   const navigate = useNavigate();
   const { data: games = [] } = useGames();
-  const [launching, setLaunching] = useState(false);
+  // El Play del escritorio (TV-H10): lanzar y abrir la sesión al instante; el
+  // motivo de un fallo, con las palabras de la ficha (lib/launchWords).
+  const play = usePlay({ onError: (message) => toast.error(message) });
   // La vuelta de una ficha aterriza donde estabas (screenMemory): scroll
   // restaurado antes del primer paint y el foco en la carátula que abriste
   // (si vive en alguna estantería; desde el hero, el Play de siempre).
@@ -242,7 +346,7 @@ export const TvHome = (): React.JSX.Element => {
   // ¿La carátula restaurada vive en alguna estantería? Si sí, ELLA hereda el
   // foco y los botones del hero no deben reclamarlo antes (se registran
   // primero en el árbol y ganarían la carrera del autoFocus).
-  const restoredFocusId = snapshot?.focusGameId ?? null;
+  const restoredFocus: ShelfFocus | null = snapshot?.focus ?? null;
 
   // El protagonista: el juego vivo ahora mismo, o el último tocado.
   const hero = useMemo(() => {
@@ -331,44 +435,6 @@ export const TvHome = (): React.JSX.Element => {
       .slice(0, 12);
   }, [games, stateEvents]);
 
-  // Los números DEL MES en curso: la sala también cuenta lo que llevas.
-  //
-  // hasMeasuredDuration y no "endedAt !== null" a secas: el predicado de la
-  // casa descarta además las sesiones manuales del modelo antiguo, que pueden
-  // llevar precisión de solo mes o año (ver lib/sessionStats). Sin él, una
-  // fila heredada de 60 h fechada el día 1 hacía que el salón anunciara
-  // "AUGUST SO FAR: 60h" mientras la barra de agosto de Hours per month, en
-  // Stats, seguía a cero — dos pantallas de la misma app dando cifras
-  // distintas del mismo mes.
-  //
-  // Solo las del mes en curso (F-41): el rango se fija al montar el salón.
-  // El mes de juego (de 06:00 a 06:00): el rango pide un día de más al final
-  // (la madrugada del día 1 siguiente) y el filtro de abajo decide por el día
-  // de juego de cada sesión.
-  const [monthRange] = useState(() => {
-    const today = playDayOf(new Date());
-    return {
-      from: new Date(today.getFullYear(), today.getMonth(), 1),
-      to: new Date(today.getFullYear(), today.getMonth() + 1, 2),
-    };
-  });
-  const { data: monthSessions = [] } = useSessionsInRange(monthRange);
-  const monthStats = useMemo(() => {
-    const now = playDayOf(new Date());
-    const rows = monthSessions.filter((session) => {
-      if (!hasMeasuredDuration(session)) return false;
-      const day = sessionDayOf(session);
-      return day.getMonth() === now.getMonth() && day.getFullYear() === now.getFullYear();
-    });
-    const seconds = rows.reduce((sum, session) => sum + (session.durationSec ?? 0), 0);
-    return {
-      hours: seconds / 3600,
-      count: rows.length,
-      games: new Set(rows.map((session) => session.gameId)).size,
-      label: now.toLocaleDateString('en-US', { month: 'long' }),
-    };
-  }, [monthSessions]);
-
   // El último recap del Loop como puerta al Journey: la historia que la IA
   // ya escribió, asomando en el salón.
   const { data: memories = [] } = useMemories();
@@ -386,10 +452,17 @@ export const TvHome = (): React.JSX.Element => {
     return formatMonthYear(new Date(year, month - 1, 1));
   }, [latestRecap]);
 
+  const shelves: [HomeShelfKey, GameListItem[]][] = [
+    ['playing', playing],
+    ['recent', recent],
+    ['finished', finished],
+    ['library', shelf],
+  ];
   const hasRestoredTile =
-    restoredFocusId !== null &&
-    [playing, recent, finished, shelf].some((list) =>
-      list.some((game) => game.id === restoredFocusId),
+    restoredFocus !== null &&
+    shelves.some(
+      ([key, list]) =>
+        key === restoredFocus.shelf && list.some((game) => game.id === restoredFocus.gameId),
     );
 
   // Sin hero (un backlog recién estrenado: nada vivo, nada jugado) los botones
@@ -399,15 +472,13 @@ export const TvHome = (): React.JSX.Element => {
   // mando. Se cae al primer tile de la primera balda no vacía (mismo orden
   // visual que abajo). Solo cuando no hay hero ni tile restaurado: si el hero
   // existe, es él quien reclama el foco inicial y no hay que competir.
-  const fallbackFocusId = useMemo(() => {
-    if (hero || hasRestoredTile) return null;
-    for (const list of [playing, recent, finished, shelf]) {
-      if (list.length > 0) return list[0].id;
-    }
-    return null;
-  }, [hero, hasRestoredTile, playing, recent, finished, shelf]);
+  const firstShelf = shelves.find(([, list]) => list.length > 0);
+  const fallbackFocus: ShelfFocus | null =
+    hero || hasRestoredTile || !firstShelf
+      ? null
+      : { shelf: firstShelf[0], gameId: firstShelf[1][0].id };
 
-  const shelfAutoFocusId = restoredFocusId ?? fallbackFocusId;
+  const shelfAutoFocus = hasRestoredTile ? restoredFocus : fallbackFocus;
 
   // El billete de vuelta: solo el viaje a la ficha guarda el sitio.
   //
@@ -420,48 +491,31 @@ export const TvHome = (): React.JSX.Element => {
   // scroll hasta la estantería, pisando el scrollTop que el useLayoutEffect
   // acababa de restaurar. Volvías a un sitio en el que nunca estuviste.
   //
-  // El "sin pasar nada = el propio juego" se resuelve DENTRO del cuerpo, no
-  // con un valor por defecto en la firma: `focusOnReturn = game.id` (default
-  // que lee otro parámetro) es una MemberExpression no reordenable para el
-  // React Compiler y le hacía saltarse TvHome ENTERO. Con la raíz sin
-  // memoizar, cada cambio de spotId (cada movimiento de foco por las
-  // estanterías) re-renderizaba el árbol otra vez: 50 componentes en ese
-  // commit, 91 por pulsación sumando sus 3 commits. Compilado, la pulsación
-  // baja a 41 — y 39 de esos son el fanout del contexto de foco, que vive en
-  // focusContext.ts (medido con el harness de 994 juegos).
-  const openGame = (game: GameListItem, focusOnReturn?: GameId | null): void => {
-    rememberHome({
-      scrollTop: scrollRef.current?.scrollTop ?? 0,
-      focusGameId: focusOnReturn === undefined ? game.id : focusOnReturn,
-    });
+  // Desde una carátula, la vuelta recuerda el juego Y su estantería (TV-H2):
+  // el mismo juego puede estar en varias, y el foco vuelve a la que abriste.
+  //
+  // Sin valores por defecto que lean otro parámetro en la firma: es una
+  // MemberExpression no reordenable para el React Compiler y le hacía
+  // saltarse TvHome ENTERO. Con la raíz sin memoizar, cada cambio de spotId
+  // (cada movimiento de foco por las estanterías) re-renderizaba el árbol
+  // otra vez: 50 componentes en ese commit, 91 por pulsación sumando sus 3
+  // commits. Compilado, la pulsación baja a 41 — y 39 de esos son el fanout
+  // del contexto de foco, que vive en focusContext.ts (medido con el harness
+  // de 994 juegos).
+  const openGame = (game: GameListItem, focus: ShelfFocus | null): void => {
+    rememberHome({ scrollTop: scrollRef.current?.scrollTop ?? 0, focus });
     void navigate(`/tv/game/${game.id}`);
   };
+  const openFromShelf = (game: GameListItem, shelfKey: HomeShelfKey): void =>
+    openGame(game, { shelf: shelfKey, gameId: game.id });
 
-  const launchHero = async (): Promise<void> => {
-    if (!hero?.executablePath || launching) return;
-    setLaunching(true);
-    const result = await window.api.games.launchExecutable(hero.id);
-    if (!result.ok) {
-      toast.error(
-        result.reason === 'missing'
-          ? 'That executable is gone — set it again from your desk.'
-          : result.reason === 'not_installed'
-            ? 'Not installed on this PC.'
-            : 'Could not launch the game.',
-      );
-      // Al fallo, YA: el toast dice que no arrancó en el mismo instante, y
-      // antes el botón seguía "Launching…" 2.5s más — una contradicción
-      // visible entre lo que el aviso acaba de decir y lo que el botón sigue
-      // afirmando, y de paso tragándose una segunda pulsación durante ese
-      // rato. El retardo solo tiene sentido cuando SÍ arrancó.
-      setLaunching(false);
-      return;
-    }
-    // Ya estaba en marcha (tras un Stop): no se lanzó otra instancia; se vuelve
-    // a contar ese mismo proceso, como el Play del escritorio (BIB-H12).
-    if (result.alreadyRunning) await window.api.sessions.startForGame(hero.id).catch(() => null);
-    // El overlay se disuelve solo: si el juego arrancó, ya está delante.
-    setTimeout(() => setLaunching(false), 2_500);
+  // El mismo Play que el escritorio (usePlay): lanza, abre la sesión al
+  // instante y el hero pasa a «Playing now» sin esperar al watcher; un juego
+  // que vive dos segundos deja su sesión (TV-H10). El botón dice «Launching…»
+  // mientras dura la llamada, no un temporizador.
+  const launchHero = (): void => {
+    if (!hero?.executablePath) return;
+    void play.play(hero.id);
   };
 
   if (games.length === 0) {
@@ -633,12 +687,12 @@ export const TvHome = (): React.JSX.Element => {
                     entero" (el navegador clampa el scroll a 0). */}
                 {hero.executablePath && !heroOwnLive && (
                   <TvButton
-                    label={launching ? 'Launching…' : 'Play'}
+                    label={play.busy ? 'Launching…' : 'Play'}
                     icon={<Play className="size-[0.9em]" fill="currentColor" />}
                     variant="primary"
                     className="scroll-mt-[60em]"
                     autoFocus={!hasRestoredTile}
-                    onSelect={() => void launchHero()}
+                    onSelect={launchHero}
                     onFocusSpot={() => setSpotId(null)}
                   />
                 )}
@@ -648,7 +702,7 @@ export const TvHome = (): React.JSX.Element => {
                   className="scroll-mt-[60em]"
                   autoFocus={(!hero.executablePath || heroOwnLive) && !hasRestoredTile}
                   // Saliste DEL HERO: al volver, el foco es de estos botones
-                  // (HomeSnapshot.focusGameId = null), no de la carátula del
+                  // (HomeSnapshot.focus = null), no de la carátula del
                   // hero repetida en las baldas de abajo.
                   onSelect={() => openGame(hero, null)}
                   onFocusSpot={() => setSpotId(null)}
@@ -656,99 +710,48 @@ export const TvHome = (): React.JSX.Element => {
               </div>
             </div>
 
-            {/* Los números del mes, a la derecha del héroe: solo aparecen
-                cuando el mes ya cuenta algo. */}
-            {monthStats.count > 0 && (
-              <div
-                className={cn(
-                  'ml-auto flex flex-none flex-col items-end gap-[0.5em] self-end',
-                  tvRevealClass,
-                )}
-                style={tvRevealStyle(3)}
-              >
-                <span className="text-[0.92em] text-dust">{monthStats.label} so far</span>
-                <div className="flex items-end gap-[1.1em]">
-                  {/* Las cifras entran contando, como un marcador; la de horas
-                      con el bloom del fósforo. */}
-                  {[
-                    {
-                      value: monthStats.hours,
-                      format: formatHours,
-                      label: 'played',
-                      hot: true,
-                    },
-                    {
-                      value: monthStats.count,
-                      format: (value: number) => String(Math.round(value)),
-                      label: monthStats.count === 1 ? 'session' : 'sessions',
-                      hot: false,
-                    },
-                    {
-                      value: monthStats.games,
-                      format: (value: number) => String(Math.round(value)),
-                      label: monthStats.games === 1 ? 'game' : 'games',
-                      hot: false,
-                    },
-                  ].map((stat) => (
-                    <div key={stat.label} className="flex flex-col items-end">
-                      <Ticker
-                        value={stat.value}
-                        format={stat.format}
-                        duration={TV_TICKER_MS}
-                        render={(value) => (
-                          <GlowText tone={stat.hot ? 'phosphor' : 'bone'}>
-                            <TvFigure
-                              value={stat.format(value)}
-                              className={cn(
-                                'text-[1.9em]',
-                                stat.hot ? 'text-phosphor' : 'text-bone',
-                              )}
-                            />
-                          </GlowText>
-                        )}
-                      />
-                      <span className="text-[0.88em] text-dust">{stat.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Los números del mes (HeroMonthStats, arriba). */}
+            <HeroMonthStats />
           </div>
         </section>
       )}
 
       <Shelf
+        shelfKey="playing"
         title="Playing"
         subtitle="games in progress"
         games={playing}
-        onOpen={openGame}
+        onOpen={openFromShelf}
         onFocusGame={(game) => setSpotId(game.id)}
-        autoFocusId={shelfAutoFocusId}
+        autoFocus={shelfAutoFocus}
         revealIndex={3}
       />
       <Shelf
+        shelfKey="recent"
         title="Recently played"
         games={recent}
-        onOpen={openGame}
+        onOpen={openFromShelf}
         onFocusGame={(game) => setSpotId(game.id)}
-        autoFocusId={shelfAutoFocusId}
+        autoFocus={shelfAutoFocus}
         revealIndex={4}
       />
       <Shelf
+        shelfKey="finished"
         title="Recently finished"
         games={finished}
-        onOpen={openGame}
+        onOpen={openFromShelf}
         onFocusGame={(game) => setSpotId(game.id)}
-        autoFocusId={shelfAutoFocusId}
+        autoFocus={shelfAutoFocus}
         revealIndex={5}
       />
       <Shelf
+        shelfKey="library"
         title="Your library"
         subtitle="most played"
         games={shelf}
-        onOpen={openGame}
+        onOpen={openFromShelf}
         onFocusGame={(game) => setSpotId(game.id)}
-        autoFocusId={shelfAutoFocusId}
+        autoFocus={shelfAutoFocus}
         revealIndex={6}
         trailing={<SeeAllTile count={games.length} onSelect={() => void navigate('/tv/library')} />}
       />

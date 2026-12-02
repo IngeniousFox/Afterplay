@@ -73,6 +73,21 @@ export const useSetTimeFormat = (): UseMutationResult<void, Error, TimeFormat, u
     queryKeys.settings.timeFormat,
   );
 
+// Los sonidos del modo TV, on/off (TV-H17): el interruptor vive en el menú
+// Start de TV, y BigPictureLayout se lo aplica a tv/sound.ts.
+export const useTvSounds = (): UseQueryResult<boolean, Error> =>
+  useQuery({
+    queryKey: queryKeys.settings.tvSounds,
+    queryFn: () => window.api.settings.getTvSounds(),
+    staleTime: Infinity,
+  });
+
+export const useSetTvSounds = (): UseMutationResult<void, Error, boolean, unknown> =>
+  useSettingMutation(
+    (on: boolean) => window.api.settings.setTvSounds(on),
+    queryKeys.settings.tvSounds,
+  );
+
 // La voz del narrador de los recaps (J8), Ajustes > Achievements.
 export const useRecapVoice = (): UseQueryResult<RecapVoice, Error> =>
   useQuery({

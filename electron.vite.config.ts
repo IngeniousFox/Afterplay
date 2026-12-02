@@ -38,7 +38,11 @@ const BUDGETS: { match: RegExp; maxKB: number; what: string }[] = [
 // 998,64 KB antes de cambiar los `title` nativos por el tooltip de la app;
 // 1000,52 KB después (base-ui ya estaba dentro: lo que entra son los <Tip> y
 // sus textos). Tope subido a 1010 por eso, no por una librería nueva.
-const DESKTOP_STARTUP_MAX_KB = 1010;
+// 1011,16 KB con las correcciones de la prueba de playtest.14 (aviso de TV a
+// escala, borrador de Edit que dice qué cambia, horas heredadas inválidas,
+// día de juego de los eventos de sesión, Play de TV por usePlay): código propio
+// pequeño repartido, ninguna librería. Tope a 1015.
+const DESKTOP_STARTUP_MAX_KB = 1015;
 const AFTERPLAY_MODULE = resolve('src/renderer/src/Afterplay.tsx');
 
 const bundleBudget = (): Plugin => ({

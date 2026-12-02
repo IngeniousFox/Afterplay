@@ -387,6 +387,8 @@ export const contract = {
   'settings:setOpenAtLogin': invoke(z.tuple([z.boolean()]), type<void>()),
   'settings:getTimeFormat': invoke(none, type<TimeFormat>()),
   'settings:setTimeFormat': invoke(z.tuple([timeFormat]), type<void>()),
+  'settings:getTvSounds': invoke(none, type<boolean>()),
+  'settings:setTvSounds': invoke(z.tuple([z.boolean()]), type<void>()),
   'settings:getRecapVoice': invoke(none, type<RecapVoice>()),
   'settings:setRecapVoice': invoke(z.tuple([recapVoice]), type<void>()),
   'settings:getLibraryCoverSize': invoke(none, type<number>()),

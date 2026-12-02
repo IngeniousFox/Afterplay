@@ -451,6 +451,26 @@ export const summarizeEntry = ({ sessions, ...entry }: JourneyEntry): JourneyEnt
   sessionCount: sessions.length,
 });
 
+// Una carátula por JUEGO (TV-H3): la página de un mes del Journey de TV pintaba
+// una por playthrough, y un juego con cinco vueltas cerradas ese mes salía
+// cinco veces. Se queda la entrada más reciente de cada juego (su estado es el
+// de ahora) con las horas de todas sumadas; el orden de llegada se conserva.
+export const oneEntryPerGame = <T extends { gameId: string; hours: number; lastAt: Date }>(
+  entries: readonly T[],
+): T[] => {
+  const byGame = new Map<string, { latest: T; hours: number }>();
+  for (const entry of entries) {
+    const seen = byGame.get(entry.gameId);
+    if (!seen) {
+      byGame.set(entry.gameId, { latest: entry, hours: entry.hours });
+      continue;
+    }
+    seen.hours += entry.hours;
+    if (entry.lastAt.getTime() > seen.latest.lastAt.getTime()) seen.latest = entry;
+  }
+  return [...byGame.values()].map(({ latest, hours }) => ({ ...latest, hours }));
+};
+
 // Las sesiones del rastro de una entrada, de vieja a nueva, a partir de las de
 // su juego (en el orden de siempre, de nueva a vieja). Es el mismo reparto que
 // hace buildEntries: un playthrough se queda con las suyas y un tramo de

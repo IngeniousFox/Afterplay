@@ -14,6 +14,8 @@ import { useUpdateStateEvent } from '../../../hooks/stateEvents';
 import { DeleteHistoryEntryDialog } from './DeleteHistoryEntryDialog';
 import type { DeletableHistoryEntry } from './DeleteHistoryEntryDialog';
 import { useUpdateSpendEvent } from '../../../hooks/spend';
+import { stateEventDayOf } from '../../../../../shared/eventDay';
+import { lastPlayedDayOf } from '../../../../../shared/playDay';
 import { AMBER } from '../../../lib/colors';
 import { formatDateOnly, formatMoney } from '../../../lib/format';
 import { getGameStatusMeta } from '../../../lib/gameStatus';
@@ -46,6 +48,10 @@ type HistoryListProps = {
   // El paso por el Plan (R-06): "Added to Plan" y "Left the Plan", también
   // derivadas y de solo lectura (lib/planMilestones.ts).
   planHistory?: PlanHistory | null;
+  // Los arranques de las sesiones MEDIDAS del juego (`measuredSessionStarts`):
+  // con ellos, el `started` que escribió una sesión dice su día de juego
+  // (`shared/eventDay`), en la fila y en su editor.
+  sessionStarts?: readonly number[];
   // Su rótulo pequeño «History»: fuera en el Overview, donde la sección lleva
   // su título grande.
   label?: boolean;
@@ -84,7 +90,10 @@ const SPEND_TYPE_LABEL: Record<SpendEvent['type'], string> = {
   ingame_spend: 'In-game spend',
 };
 
-type Entry =
+// Cada entrada lleva su instante (`date`, el que ordena la lista) y el día que
+// se dice (`day`): el de su calendario, salvo lo que escribió la app en vivo
+// mientras jugabas (ver `entryDay`).
+type Entry = { day: Date } & (
   | {
       key: string;
       kind: 'status';
@@ -120,7 +129,13 @@ type Entry =
       date: Date;
       datePrecision: StateEvent['datePrecision'];
       note: string | null;
-    };
+    }
+);
+
+const NO_STARTS: readonly number[] = [];
+
+const calendarDay = (date: Date): Date =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
 // Las entradas derivadas a igual fecha EXACTA, de abajo arriba: primero
 // "entró en Afterplay", luego "entró en el Plan", luego "salió del Plan"; los
@@ -148,8 +163,11 @@ const newestFirst = (a: Entry, b: Entry): number => {
 // El valor de picker de una entrada existente. 'datetime' (eventos creados
 // en vivo por la app, con hora real) cae a 'day' para el picker — pero solo
 // degrada la precisión guardada si el usuario TOCA la fecha (ver save()).
+// Abre con el día que dice la fila (`day`): un `started` escrito por una
+// sesión a las 00:27 del 2 abre en el 1, y como save() compara con este mismo
+// valor, guardar sin tocar la fecha no la reescribe.
 const entryPickerValue = (entry: Entry): PrecisionDateValue | null =>
-  toPickerValue(entry.date, entry.datePrecision);
+  toPickerValue(entry.day, entry.datePrecision);
 
 // SPEC 4.5/4.6 fusionado — un único "History" con estados y gastos
 // entrelazados por fecha, mismo estilo de timeline para los dos. El lápiz
@@ -175,6 +193,7 @@ export const HistoryList = ({
   spendHistory,
   addedAt,
   planHistory,
+  sessionStarts = NO_STARTS,
   label = true,
   variant = 'card',
 }: HistoryListProps): React.JSX.Element | null => {
@@ -208,6 +227,8 @@ export const HistoryList = ({
       kind: 'status',
       id: event.id,
       date: event.occurredAt,
+      // El `started` que escribió una sesión al arrancar, por su día de juego.
+      day: stateEventDayOf(event, sessionStarts),
       datePrecision: event.datePrecision,
       note: event.note,
       event,
@@ -217,6 +238,7 @@ export const HistoryList = ({
       kind: 'spend',
       id: event.id,
       date: event.occurredAt,
+      day: calendarDay(event.occurredAt),
       datePrecision: event.datePrecision,
       note: event.note,
       event,
@@ -226,17 +248,26 @@ export const HistoryList = ({
       kind: 'plan',
       label: milestone.label,
       date: milestone.date,
+      day: calendarDay(milestone.date),
       datePrecision: 'datetime',
       note: milestone.note,
     })),
     // Sobra si el juego entró en la app por el Plan: "Added to Plan" ya lo
     // cuenta, con su nota, el mismo día.
+    //
+    // Su día: el de juego, como «Last played» (`lastPlayedDayOf`). No lo
+    // tecleó nadie: la app lo apuntó en el momento, y el juego que añades a
+    // las 00:20 y empiezas a las 00:27 entró y empezó la misma noche. Por su
+    // calendario se leería «Playing 1 Dec» encima de «Added to Afterplay 2
+    // Dec». Una fecha a medianoche en punto (importada, sin hora) sigue en su
+    // día, como en `lastPlayedDayOf`.
     ...(addedAt && !enteredViaPlan(addedAt, planHistory)
       ? [
           {
             key: 'added',
             kind: 'added',
             date: addedAt,
+            day: lastPlayedDayOf(addedAt),
             datePrecision: 'datetime',
             note: null,
           } satisfies Entry,
@@ -341,7 +372,7 @@ export const HistoryList = ({
           : null;
     const dot = meta ? meta.color : entry.kind === 'added' ? '#5fd3e0' : SPEND_COLOR;
     const editable = entry.kind === 'status' || entry.kind === 'spend';
-    const dateLabel = shortDate(entry.date, entry.datePrecision);
+    const dateLabel = shortDate(entry.day, entry.datePrecision);
     return (
       <div
         role="listitem"
@@ -425,7 +456,7 @@ export const HistoryList = ({
     // estado no aporta nada ahí — para eso está el Session History, que
     // sí es minuto a minuto. Un evento 'datetime' se pinta como día.
     const dateLabel = formatDateOnly(
-      entry.date,
+      entry.day,
       entry.datePrecision === 'datetime' ? 'day' : entry.datePrecision,
     );
     // Marca de año al cambiar de uno a otro (las entradas van de más
@@ -433,7 +464,7 @@ export const HistoryList = ({
     // referencia sin tener que leer la fecha de cada fila. En la
     // primera no se pinta — su propia fecha ya lo dice.
     const showYearMark =
-      index > 0 && entry.date.getFullYear() !== entries[index - 1].date.getFullYear();
+      index > 0 && entry.day.getFullYear() !== entries[index - 1].day.getFullYear();
 
     return (
       <Fragment key={entry.key}>
@@ -444,7 +475,7 @@ export const HistoryList = ({
             </div>
             <div className="flex flex-1 items-center gap-2 pb-2.5">
               <span className="text-micro font-semibold text-muted-foreground tabular-nums">
-                {entry.date.getFullYear()}
+                {entry.day.getFullYear()}
               </span>
               <span className="h-px flex-1 bg-bone/5" />
             </div>

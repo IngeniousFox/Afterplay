@@ -4,6 +4,7 @@ import type { Year } from '../components/stats/YearPicker';
 import { useHeatmapSessions } from '../hooks/sessions';
 import { addDays, DAY_MS, startOfDay, startOfDayMs } from '../lib/dateMath';
 import { formatHours } from '../lib/format';
+import { daysPlayedLabel } from './tvFormat';
 import { isMeasuredSession } from '../../../shared/domain/sessionMeasure';
 
 // EL MAPA DE ACTIVIDAD, portado tal cual del escritorio (ActivityHeatmap):
@@ -140,7 +141,7 @@ export const TvActivityHeatmap = ({ year }: { year: Year }): React.JSX.Element =
       <div className="flex flex-none items-baseline gap-[0.7em]">
         <span className="text-[1.05em] font-semibold text-dust">Activity</span>
         <span className="text-[1em] font-semibold text-phosphor tabular-nums">
-          {activeDays} days played
+          {daysPlayedLabel(activeDays)}
         </span>
         {bestHours > 0 && (
           <span className="text-[0.92em] text-dust">best day · {formatHours(bestHours)}</span>

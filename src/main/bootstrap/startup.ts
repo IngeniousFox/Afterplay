@@ -20,7 +20,7 @@ import { wasOpenedHiddenAtLogin } from '../lib/loginItem';
 import { applyYoutubeReferer } from '../lib/youtubeReferer';
 import { registerActivate } from '../lifecycle/activate';
 import { registerPowerEvents } from '../lifecycle/power';
-import { quitApp } from '../lifecycle/quit';
+import { requestQuit } from '../lifecycle/requestQuit';
 import { ScanWatcher, setScanWatcher } from '../scan/watcher';
 import { createSplashWindow } from '../splash/splash';
 import { createAppSyncRuntime } from '../sync/appRuntime';
@@ -240,8 +240,10 @@ function createTray(): void {
     // La misma puerta que la segunda instancia y la notificación: traerla
     // delante con el pendingMaximize resuelto (ver showMainWindow).
     onOpen: showMainWindow,
+    // Con un juego cronometrándose pregunta antes de salir (TV-H16): lo que
+    // se juegue con Afterplay cerrada no se cuenta.
     onQuit: () => {
-      quitApp();
+      void requestQuit();
     },
   });
 }

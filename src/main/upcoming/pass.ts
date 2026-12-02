@@ -89,26 +89,65 @@ export const isRateLimited = (error: unknown): boolean => {
 };
 
 /**
- * El mensaje (en inglés, listo para pintar) de una pasada con fuentes caídas.
- * It says only what failed: "showing what was saved …" is added by the screen,
- * once (INT-H5).
+ * How a source failed (V14-4). «Couldn't reach» is only for a call that got no
+ * HTTP answer at all (refused, DNS, timeout, dropped connection). A source
+ * that answered with an HTTP error, or with something we could not read
+ * (schema or JSON), was reachable: saying «couldn't reach» then sent the
+ * person to check a connection that worked. A 429 is rate limiting (INT-H3).
  */
-export const upcomingErrorMessage = (
-  failed: ReadonlySet<Source>,
-  // Whether the store search failed because it was rate limited (a 429), as
-  // opposed to not being reachable at all.
-  searchRateLimited = false,
-): string | null => {
+export type SourceFailure = 'unreachable' | 'limited' | 'error';
+
+export const sourceFailureOf = (error: unknown): SourceFailure => {
+  if (isRateLimited(error)) return 'limited';
+  if (typeof error === 'object' && error !== null) {
+    const candidate = error as {
+      name?: unknown;
+      status?: unknown;
+      response?: { status?: unknown };
+    };
+    // An HTTP answer that is not 2xx (axios puts it in `response`).
+    if (typeof candidate.response?.status === 'number' || typeof candidate.status === 'number')
+      return 'error';
+    // An answer that arrived but could not be read: Zod (the schema) or JSON.
+    if (candidate.name === 'ZodError' || error instanceof SyntaxError) return 'error';
+  }
+  return 'unreachable';
+};
+
+const IGDB_SENTENCE: Record<SourceFailure, string> = {
+  unreachable: "Couldn't reach IGDB.",
+  limited: 'IGDB is limiting requests.',
+  error: 'IGDB answered with an error.',
+};
+
+const STORE_SENTENCE: Record<SourceFailure, string> = {
+  unreachable: "Couldn't reach the Steam store.",
+  limited: 'The Steam store is limiting requests.',
+  error: 'The Steam store answered with an error.',
+};
+
+/**
+ * El mensaje (en inglés, listo para pintar) de una pasada con fuentes caídas.
+ * It names only the sources that failed, each with how it failed: "showing
+ * what was saved …" is added by the screen, once (INT-H5).
+ */
+export const upcomingErrorMessage = (failed: ReadonlyMap<Source, SourceFailure>): string | null => {
   if (failed.size === 0) return null;
-  const steam = failed.has('Steam');
-  const search = failed.has('Steam search');
-  if (failed.has('IGDB') && (steam || (search && !searchRateLimited)))
-    return "Couldn't reach IGDB or the Steam store.";
-  if (failed.has('IGDB')) return "Couldn't reach IGDB.";
-  if (!steam && searchRateLimited)
-    return 'The Steam store is limiting requests. Wishlist ranks may be out of date until the next load.';
-  if (!steam) return "Couldn't reach the Steam store. Wishlist ranks may be out of date.";
-  return "Couldn't reach the Steam store. Steam dates, tags and wishlist ranks may be out of date.";
+  const igdb = failed.get('IGDB');
+  // The store API (dates, tags, demos) matters more than the search (ranks).
+  const api = failed.get('Steam');
+  const search = failed.get('Steam search');
+  const store = api ?? search;
+  if (igdb && store) {
+    if (igdb === 'unreachable' && store === 'unreachable')
+      return "Couldn't reach IGDB or the Steam store.";
+    return `${IGDB_SENTENCE[igdb]} ${STORE_SENTENCE[store]}`;
+  }
+  if (igdb) return IGDB_SENTENCE[igdb];
+  if (api) return `${STORE_SENTENCE[api]} Steam dates, tags and wishlist ranks may be out of date.`;
+  if (search === 'limited')
+    return `${STORE_SENTENCE.limited} Wishlist ranks may be out of date until the next load.`;
+  return `${STORE_SENTENCE[search ?? 'unreachable']} Wishlist ranks may be out of date.`;
 };
 
 /** ¿Toca la pasada automática? Una al día como mucho, y sin insistir tras un fallo. */
@@ -157,10 +196,9 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
     const previous = before.feed;
     const previousById = new Map(previous.releases.map((release) => [release.id, release]));
     const bounds = upcomingWindowBounds(now);
-    const failed = new Set<Source>();
-    // Kept apart at the source (INT-H3): a 429 from the store search is rate
-    // limiting; anything else is the store not being reachable.
-    let searchRateLimited = false;
+    // Each failed source with HOW it failed (V14-4): unreachable, rate limited
+    // (a 429, INT-H3) or an answer that was an error or could not be read.
+    const failed = new Map<Source, SourceFailure>();
 
     // Una llamada (o una tanda) a una fuente: si falla, esa fuente queda
     // caída para el resto de la pasada y se devuelve null.
@@ -170,16 +208,18 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
       fn: () => Promise<T>,
     ): Promise<T | null> => {
       if (failed.has(source)) return null;
+      let value: T;
       try {
-        const value = await fn();
-        await transport.pause();
-        return value;
+        value = await fn();
       } catch (error) {
-        failed.add(source);
-        if (source === 'Steam search' && isRateLimited(error)) searchRateLimited = true;
+        failed.set(source, sourceFailureOf(error));
         log(`[upcoming] ${label} fallo, conservo lo ultimo bueno`, error);
         return null;
       }
+      // The pause between calls is ours, not the source's: it stays outside
+      // the try so it can never be counted against the source that answered.
+      await transport.pause();
+      return value;
     };
 
     // ── IGDB ──
@@ -330,7 +370,7 @@ export const createUpcomingPass = (deps: UpcomingPassDeps): UpcomingPass => {
       steam,
     };
     memory = next;
-    lastError = upcomingErrorMessage(failed, searchRateLimited);
+    lastError = upcomingErrorMessage(failed);
     try {
       deps.writeCache(next);
     } catch (error) {

@@ -15,6 +15,7 @@ import { useStartupContentSignal } from './hooks/useStartupContentSignal';
 import { BLUE, GREEN, RED } from './lib/colors';
 import { router } from './router';
 import { TvModeTransition } from './tv/TvModeTransition';
+import { tvToastLayout, useViewportHeight } from './tv/tvToastLayout';
 
 // Icono con chip de color — mismo lenguaje que el aviso de recap
 // (useMemoryArrivalToast) y las cards de la ficha (SavesSection y
@@ -139,6 +140,7 @@ const Afterplay = (): React.JSX.Element => {
   // escalan para leerse desde el sofá (BIG-PICTURE.md §4).
   const bigPicture = useBigPicture();
   const dockHeight = useNowPlayingDockHeight();
+  const tvToast = tvToastLayout(useViewportHeight());
 
   return (
     <TooltipProvider>
@@ -161,16 +163,20 @@ const Afterplay = (): React.JSX.Element => {
           loading, sin ninguna llamada todavía, se quedan con el icono de
           serie de Sonner en vez de inventarles un color de antemano. */}
       <Toaster
-        position="bottom-right"
+        // En modo TV, arriba al centro bajo la cabecera y escalados a la letra
+        // de la tele (tv/tvToastLayout.ts, TV-H12): abajo a la derecha tapaban
+        // el «Start menu» del pie y se leían a 17 px.
+        position={bigPicture ? 'top-center' : 'bottom-right'}
         // Más ancho que el de serie (356px): el aviso de cierre lleva
         // carátula, título, cifra y un campo de texto — apretado ahí dentro se
-        // veía estrecho y pobre. En modo TV, escalado desde la esquina para
-        // leerse a distancia de sofá.
+        // veía estrecho y pobre.
         // Encima de la barra Now playing acoplada, nunca sobre ella.
-        offset={{ bottom: VIEWPORT_OFFSET_PX + dockHeight }}
+        offset={bigPicture ? { top: tvToast.top } : { bottom: VIEWPORT_OFFSET_PX + dockHeight }}
         style={{
           width: 424,
-          ...(bigPicture ? { transform: 'scale(1.35)', transformOrigin: 'bottom right' } : {}),
+          ...(bigPicture
+            ? { transform: `scale(${tvToast.scale})`, transformOrigin: 'top center' }
+            : {}),
         }}
         toastOptions={{ unstyled: true, classNames: toastClassNames }}
         icons={{

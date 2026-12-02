@@ -81,6 +81,21 @@ export type TvLegendRegistry = {
 
 export const TvLegendContext = createContext<TvLegendRegistry | null>(null);
 
+// ── Aquí las letras escriben ──────────────────────────────────────────────
+// TV-H1: una pantalla o panel que convierte las letras del teclado en texto
+// (la búsqueda de Library, el teclado en pantalla) lo declara mientras lo
+// hace, y la leyenda deja de anunciar teclas que son letras: enseña la salida
+// de verdad (Tab para el menú Start, ver legendKeys.ts). Devuelve su baja.
+export const TvTypingContext = createContext<(() => () => void) | null>(null);
+
+export const useTvTyping = (active: boolean): void => {
+  const register = useContext(TvTypingContext);
+  useEffect(() => {
+    if (!register || !active) return;
+    return register();
+  }, [register, active]);
+};
+
 export const useTvLegend = (hints: TvHint[]): void => {
   const registry = useContext(TvLegendContext);
   // La leyenda es presentación pura: basta la del último render montado.

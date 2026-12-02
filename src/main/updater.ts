@@ -1,5 +1,7 @@
 import { app, dialog } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { updateRestartDetail } from '../shared/quitPrompt';
+import { currentlyTimedTitles } from './lifecycle/requestQuit';
 import { describeError } from './lib/safeLog';
 
 // Auto-actualización vía GitHub Releases (electron-builder.yml, provider
@@ -40,14 +42,18 @@ export const startAutoUpdater = (): void => {
     if (promptShown) return;
     promptShown = true;
 
+    // Reiniciar es salir (TV-H16): con un juego cronometrándose, el mismo
+    // aviso que el «Quit» de la bandeja va en el texto y el botón por defecto
+    // pasa a «Later» — un Intro distraído no corta la sesión.
+    const timed = currentlyTimedTitles();
     void dialog
       .showMessageBox({
-        type: 'info',
+        type: timed.length > 0 ? 'warning' : 'info',
         title: 'Afterplay',
         message: `Update ${info.version} is ready`,
-        detail: 'It was downloaded in the background. Restart now to apply it?',
+        detail: updateRestartDetail(timed),
         buttons: ['Restart now', 'Later'],
-        defaultId: 0,
+        defaultId: timed.length > 0 ? 1 : 0,
         cancelId: 1,
       })
       .then((result) => {

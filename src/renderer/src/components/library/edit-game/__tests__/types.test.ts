@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { IterationDetail } from '../../../../../../shared/types';
 import { ENDLESS_STATUS_OPTIONS, NORMAL_STATUS_OPTIONS } from '../../../../lib/gameStatus';
 import {
+  edgeEventPickerValue,
   editStatusOptions,
   iterationFormValues,
   statusAfterEndlessToggle,
@@ -42,6 +43,43 @@ describe('iterationFormValues', () => {
     assert.equal(iterationFormValues(iteration('completed')).status, 'beaten');
     assert.equal(iterationFormValues(iteration('resting')).status, 'resting');
     assert.equal(iterationFormValues(iteration('started')).status, 'playing');
+  });
+});
+
+// V14-5: el `started` que escribió la primera sesión a las 00:27 del 2 abre en
+// Edit › Started como el 1 (su día de juego), igual que la ficha; una fecha
+// tecleada, en su día. El guardado compara contra este mismo valor.
+describe('Started of a session-written start', () => {
+  const AT = new Date(2026, 11, 2, 0, 27);
+  const withStart = (
+    datePrecision: 'datetime' | 'day',
+    sessions: { startedAt: Date; isManual: boolean }[],
+  ): IterationDetail =>
+    ({
+      ...iteration('started'),
+      startEvent: { id: 'e1', occurredAt: AT, datePrecision },
+      sessions,
+    }) as unknown as IterationDetail;
+
+  it('shows the play day for a started written by a measured session', () => {
+    const it0 = withStart('datetime', [{ startedAt: AT, isManual: false }]);
+    assert.deepEqual(iterationFormValues(it0).started, { precision: 'day', isoDate: '2026-12-01' });
+    assert.deepEqual(edgeEventPickerValue(it0.startEvent, it0.sessions), {
+      precision: 'day',
+      isoDate: '2026-12-01',
+    });
+  });
+
+  it('keeps the calendar day for a typed date or with no session behind it', () => {
+    const typed = withStart('day', [{ startedAt: AT, isManual: false }]);
+    assert.equal(iterationFormValues(typed).started?.isoDate, '2026-12-02');
+    const alone = withStart('datetime', []);
+    assert.equal(iterationFormValues(alone).started?.isoDate, '2026-12-02');
+  });
+
+  it('without start sessions (the end edge) it is the stored calendar day', () => {
+    const it0 = withStart('datetime', [{ startedAt: AT, isManual: false }]);
+    assert.equal(edgeEventPickerValue(it0.startEvent)?.isoDate, '2026-12-02');
   });
 });
 

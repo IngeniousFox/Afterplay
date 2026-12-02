@@ -22,7 +22,7 @@ import {
   seedUnlock,
   type QueryFixture,
 } from '../../common/__tests__/fixtures';
-import { getGames } from '../../library';
+import { getGameById, getGames } from '../../library';
 import { getStatsInsights } from '../insights';
 
 // Los hechos compartidos de Stats: qué viaja, qué no (notas y rutas) y que lo
@@ -68,6 +68,30 @@ describe('getStatsInsights', () => {
     assert.equal(playthrough!.measuredSeconds, 6 * 3600);
     assert.equal(playthrough!.controllerSeconds, 5400);
     assert.equal(playthrough!.controllerMeasuredSeconds, 3 * 3600);
+  });
+
+  it('V14-2: unas horas a mano negativas de datos viejos cuentan 0 en Stats y en la biblioteca', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Outer Wilds' });
+    const playthroughId = seedPlaythrough(fx.ctx, { gameId, manualHours: -10 });
+    seedSession(fx.ctx, {
+      playthroughId,
+      startedAt: day(1),
+      endedAt: new Date(day(1).getTime() + hours(2)),
+    });
+    seedStateEvent(fx.ctx, { playthroughId, type: 'completed', occurredAt: day(2) });
+
+    const [playthrough] = getStatsInsights(fx.ctx).games[0]!.playthroughs;
+    assert.equal(playthrough!.manualHours, 0);
+    const [game] = getGames(fx.ctx);
+    assert.equal(game!.totalHours, 2);
+    assert.deepEqual(
+      game!.manualIterations.map((manual) => manual.hours),
+      [0],
+    );
+    // Lo guardado sigue ahí para que Edit lo enseñe y se pueda corregir.
+    const detail = getGameById(fx.ctx, gameId)!;
+    assert.equal(detail.iterations[0]!.manualTotalPlayed, -10);
+    assert.equal(detail.totalHours, 2);
   });
 
   it('separa horas medidas, importadas y manuales, con los estados y el gasto', () => {

@@ -18,6 +18,9 @@ export const settingsApi = {
   setOpenAtLogin: (enabled: boolean): Promise<void> => invoke('settings:setOpenAtLogin', enabled),
   getTimeFormat: (): Promise<TimeFormat> => invoke('settings:getTimeFormat'),
   setTimeFormat: (format: TimeFormat): Promise<void> => invoke('settings:setTimeFormat', format),
+  // Los sonidos del modo TV (música de fondo y tics), on/off. Por PC.
+  getTvSounds: (): Promise<boolean> => invoke('settings:getTvSounds'),
+  setTvSounds: (on: boolean): Promise<void> => invoke('settings:setTvSounds', on),
   getRecapVoice: (): Promise<RecapVoice> => invoke('settings:getRecapVoice'),
   setRecapVoice: (voice: RecapVoice): Promise<void> => invoke('settings:setRecapVoice', voice),
   getLibraryCoverSize: (): Promise<number> => invoke('settings:getLibraryCoverSize'),

@@ -10,6 +10,11 @@ import type { PrecisionDateValue } from '../add-game/DateWithPrecisionPicker';
 import { toPickerValue } from '../add-game/precisionDate';
 import type { ManualPlaythroughEntry } from '../add-game/types';
 import type { IterationId } from '../../../../../shared/entityIds';
+import {
+  measuredSessionStarts,
+  stateEventDayOf,
+  type SessionStartLike,
+} from '../../../../../shared/eventDay';
 
 // El estado tal y como lo lleva el formulario de Edit: los estados que se
 // pueden escribir MÁS 'unplayed', que no es una elección sino la verdad de un
@@ -101,10 +106,23 @@ export type EditGameFormValues = {
 // 'day' en el picker, que no maneja horas — pero solo degrada la precisión
 // guardada si el usuario TOCA la fecha (EditGameModal solo parchea si
 // cambió).
+//
+// El borde de INICIO (un `started`) que escribió una sesión al arrancar abre en
+// su día de juego (`shared/eventDay`): el de las 00:27 del 2 dice el 1, como la
+// ficha. Para eso se pasan las sesiones de su playthrough en `startSessions`
+// (solo con el borde de inicio: el de fin nunca es un `started`). El guardado
+// compara contra este MISMO valor (`saveExistingIteration`), así que abrir y
+// guardar sin tocarlo no reescribe la fecha guardada.
 export const edgeEventPickerValue = (
   event: IterationEdgeEvent | null,
-): PrecisionDateValue | null =>
-  event ? toPickerValue(event.occurredAt, event.datePrecision) : null;
+  startSessions?: readonly SessionStartLike[],
+): PrecisionDateValue | null => {
+  if (!event) return null;
+  const day = startSessions
+    ? stateEventDayOf({ type: 'started', ...event }, measuredSessionStarts(startSessions))
+    : event.occurredAt;
+  return toPickerValue(day, event.datePrecision);
+};
 
 // La parte del formulario que sale de UNA iteración.
 export type IterationFormValues = Pick<
@@ -135,7 +153,9 @@ export const iterationFormValues = (iteration: IterationDetail | null): Iteratio
   // de una sesión MEDIDA (startedBySession) se queda fuera (null) y su campo
   // se pinta en solo lectura — una medición no se falsea.
   started:
-    iteration && !iteration.startedBySession ? edgeEventPickerValue(iteration.startEvent) : null,
+    iteration && !iteration.startedBySession
+      ? edgeEventPickerValue(iteration.startEvent, iteration.sessions)
+      : null,
   finished: iteration ? edgeEventPickerValue(iteration.endEvent) : null,
   extraContent: iteration?.extraContent ?? false,
   // Sin estado = 'unplayed', en un juego normal y en un endless: el

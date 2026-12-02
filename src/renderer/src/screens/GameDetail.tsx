@@ -43,6 +43,7 @@ import { getPendingSessionFlash, subscribeSessionFlash } from '../hooks/useSessi
 import { getPendingAchievementFlash, subscribeAchievementFlash } from '../lib/achievementFlash';
 import { lastIteration } from '../lib/iterations';
 import { isOwnLiveSession } from '../../../shared/liveSession';
+import { measuredSessionStarts } from '../../../shared/eventDay';
 import type { GameDetail as GameDetailData, SaveSyncState } from '../../../shared/types';
 import type { GameId, IterationId } from '../../../shared/entityIds';
 
@@ -230,6 +231,7 @@ const GameDetailView = ({
       spendHistory={game.spendHistory}
       addedAt={game.addedAt}
       planHistory={game.planHistory}
+      sessionStarts={measuredSessionStarts(game.iterations.flatMap((it) => it.sessions))}
     />
   );
   // Qué es, en una línea callada bajo el título: «Racing and Simulator, by

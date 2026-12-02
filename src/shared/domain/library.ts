@@ -10,7 +10,7 @@ import {
 import type { StateEvent } from '../types';
 import { yearOf } from '../yearOf';
 import { compareRowsByCreation } from './creationOrder';
-import { resolveIterationHours } from './hours';
+import { countedManualHours, resolveIterationHours } from './hours';
 
 // LA BIBLIOTECA: lo que cada juego enseña en la lista (horas, sesiones, estado,
 // "Last played", en vivo) y las horas manuales con su año para las vistas por
@@ -224,7 +224,8 @@ export const deriveLibrary = <Id extends EntityIdLike>(input: {
           );
       summary.manualIterations.push({
         iterationId: row.id,
-        hours: row.manualTotalPlayed,
+        // Lo que cuenta, no lo guardado: un -10 de datos viejos es 0 (V14-2).
+        hours: countedManualHours(row.manualTotalPlayed),
         // yearOf y no getFullYear(): un Worker no tiene zona y su getFullYear()
         // es UTC. Una fecha con precisión de año se guarda a medianoche LOCAL
         // del 1 de enero (las 23:00Z del 31 de diciembre desde España), y esas

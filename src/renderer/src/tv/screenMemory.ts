@@ -21,11 +21,16 @@ export type LibrarySnapshot = {
   focusGameId: GameId;
 };
 
+// Las estanterías del Home de TV. Un juego puede estar en varias a la vez.
+export type HomeShelfKey = 'playing' | 'recent' | 'finished' | 'library';
+
 export type HomeSnapshot = {
   scrollTop: number;
+  // La carátula que abriste Y su estantería (TV-H2: con solo el id, la vuelta
+  // enfocaba la primera copia del juego, en otra balda más arriba).
   // null = se abrió desde el hero (Details): se restaura el scroll y el
   // foco vuelve al Play de siempre.
-  focusGameId: GameId | null;
+  focus: { shelf: HomeShelfKey; gameId: GameId } | null;
 };
 
 let library: LibrarySnapshot | null = null;

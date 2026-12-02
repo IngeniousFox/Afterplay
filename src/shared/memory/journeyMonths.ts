@@ -11,6 +11,7 @@ import type { DatePrecision, EventDatePrecision, StateEventDatePrecision } from 
 import { isMeaningfulStateEvent, listClosedPeriodsWithActivity } from './chapters';
 import { computeMonthMetrics, groupAchievements, monthIndex, type RecapWorld } from './recapFacts';
 import { playDayOf, playMonthKeyOf } from '../playDay';
+import { measuredSessionStarts, stateEventDayOf, writtenBySession } from '../eventDay';
 
 export type JourneyEventKind =
   'bought' | 'started' | 'finished' | 'dropped' | 'resting' | 'on_hold';
@@ -87,9 +88,6 @@ const KIND_BY_TYPE: Record<string, JourneyEventKind> = {
   on_hold: 'on_hold',
 };
 
-/** Lo que puede separar un `started` escrito por una sesión del arranque de esa sesión. */
-const SESSION_START_SLACK_MS = 60_000;
-
 const keyOf = (index: number): string =>
   `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 
@@ -132,31 +130,29 @@ export const buildJourneyTimeline = (world: RecapWorld, now: Date): JourneyTimel
   // lo escribió esa sesión (`resolvePlaythrough`): no es una fecha tecleada,
   // es cuándo se jugó, y va por su día de juego. «Started Tetris Effect» de una
   // primera sesión a las 00:32 del día 2 es del día 1, como la sesión en Sessions.
-  const sessionStarts = new Map<string, number[]>();
+  // La regla vive en `shared/eventDay`.
+  const sessionsByGame = new Map<string, RecapWorld['sessions']>();
   for (const session of world.sessions) {
-    if (session.isManual) continue;
-    const list = sessionStarts.get(session.gameId) ?? [];
-    list.push(session.startedAt.getTime());
-    sessionStarts.set(session.gameId, list);
+    const list = sessionsByGame.get(session.gameId) ?? [];
+    list.push(session);
+    sessionsByGame.set(session.gameId, list);
   }
-  const startedBySession = (event: RecapWorld['events'][number]): boolean =>
-    event.type === 'started' &&
-    event.datePrecision === 'datetime' &&
-    (sessionStarts.get(event.gameId) ?? []).some(
-      (start) => Math.abs(start - event.occurredAt.getTime()) <= SESSION_START_SLACK_MS,
-    );
+  const startsByGame = new Map<string, number[]>();
+  for (const [gameId, sessions] of sessionsByGame)
+    startsByGame.set(gameId, measuredSessionStarts(sessions));
   for (const event of world.events) {
     if (!isMeaningfulStateEvent(event)) continue;
     const kind = KIND_BY_TYPE[event.type];
     if (!kind) continue;
-    const played = startedBySession(event);
+    const starts = startsByGame.get(event.gameId) ?? [];
+    const day = stateEventDayOf(event, starts);
     const at = event.occurredAt;
-    push(played ? playMonthKeyOf(at) : monthIndex(at), {
+    push(writtenBySession(event, starts) ? playMonthKeyOf(at) : monthIndex(at), {
       kind,
       gameId: event.gameId,
       title: titleOf(event.gameId),
       at,
-      day: played ? playDayOf(at) : new Date(at.getFullYear(), at.getMonth(), at.getDate()),
+      day,
       precision: toPrecision(event.datePrecision),
       amount: null,
       currency: null,

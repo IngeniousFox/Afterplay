@@ -197,7 +197,10 @@ export const saveExistingIteration = async (
     ];
     for (const { event, draft, isEnd } of edges) {
       if (!event) continue;
-      const original = edgeEventPickerValue(event);
+      // Contra lo que enseñó el formulario (`iterationFormValues`): un
+      // `started` escrito por una sesión se enseña en su día de juego, y si
+      // no se toca no se reescribe.
+      const original = edgeEventPickerValue(event, isEnd ? undefined : originalIteration.sessions);
       if (!draft) {
         if (original) {
           await updateStateEvent.mutateAsync({

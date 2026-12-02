@@ -24,10 +24,27 @@ const PLAYING_SINCE_MARCH = 'Amber Drift';
 const BEATEN_TO_CLEAR = 'Slate Harbor';
 const LABELLED = 'Quiet Comet';
 const STARTED_AT = new Date(2026, 2, 10, 19, 0);
+// V14-1/V14-5: añadido a las 00:20 y empezado por su primera sesión a las
+// 00:27 del 12 de noviembre: todo es del día de juego 11 (de 06:00 a 06:00).
+// Fecha fija: nada depende de la hora a la que corre el test.
+const NIGHT_START = 'Midnight Ferry';
+const NIGHT_AT = new Date(2026, 10, 12, 0, 27);
 // DAT-H2: un título de 5000 caracteres guardado antes del tope.
 const OVERLONG = `Overlong ${'Lantern '.repeat(625)}`.trim();
 
 const library = (): SeedGame[] => [
+  {
+    title: NIGHT_START,
+    steamAppId: null,
+    releaseYear: 2024,
+    addedAt: new Date(2026, 10, 12, 0, 20),
+    playthroughs: [
+      {
+        events: [{ type: 'started', at: NIGHT_AT, precision: 'datetime' }],
+        sessions: [{ at: NIGHT_AT, hours: 1 }],
+      },
+    ],
+  },
   {
     title: PLAYING_SINCE_MARCH,
     steamAppId: null,
@@ -382,4 +399,61 @@ test('clearing the finish date with its X saves it without a date', async () => 
   await expect(dialog.getByRole('button', { name: 'Clear finished / left' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Not set' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+});
+
+// V14-1/V14-5: el `started` que escribió una sesión a las 00:27 del 12 es del
+// día de juego 11, como la sesión: en la cabecera, en el History, en Edit ›
+// Started y en el editor de la fila. Guardar sin tocar la fecha no la reescribe.
+test('a start written by a session at 00:27 says its play day everywhere, and saving keeps it', async () => {
+  const page = await openGame(NIGHT_START);
+  const id = idOf(NIGHT_START);
+  const before = await fetchGame(page, id);
+  const started = before.stateHistory.find((event) => event.type === 'started');
+  expect(started?.occurredAt.getTime()).toBe(NIGHT_AT.getTime());
+
+  await expect(page.locator('[data-status-control="header"]')).toContainText(/since 11 Nov/);
+  const history = page.locator('[data-history-section]');
+  await history.scrollIntoViewIfNeeded();
+  await expect(history.locator('[data-history-entry="status"]')).toContainText('11 Nov 2026');
+  // «Added to Afterplay» a las 00:20 de esa misma noche, también del 11.
+  await expect(history.locator('[data-history-entry="added"]')).toContainText('11 Nov 2026');
+
+  // El editor de la fila abre en el 11; guardar solo la nota deja la fecha.
+  await history.getByRole('button', { name: 'Edit entry' }).first().click();
+  await expect(history.locator('[data-date-field="Date"]')).toContainText('11 Nov 2026');
+  await history.getByRole('textbox', { name: 'Note' }).fill('First night');
+  await history.getByRole('button', { name: 'Save changes' }).click();
+  await expect(history.getByText('First night')).toBeVisible();
+  let after = (await fetchGame(page, id)).stateHistory.find((event) => event.type === 'started');
+  expect(after?.occurredAt.getTime()).toBe(NIGHT_AT.getTime());
+  expect(after?.datePrecision).toBe('datetime');
+
+  // Edit › Started, también el 11; guardar otra cosa no toca la fecha.
+  const dialog = await openEdit(page);
+  await expect(dialog.locator('[data-date-field="Started"]')).toContainText('11 Nov 2026');
+  await dialog.getByRole('textbox', { name: 'Install folder' }).fill('D:\\E2E\\Midnight Ferry');
+  await saveEdit(page, dialog);
+  after = (await fetchGame(page, id)).stateHistory.find((event) => event.type === 'started');
+  expect(after?.occurredAt.getTime()).toBe(NIGHT_AT.getTime());
+  expect(after?.datePrecision).toBe('datetime');
+});
+
+// Un borrador de Edit game que cambia el estado se guardaba sin que nadie
+// recordara haberlo elegido: al reabrir, la línea «Draft kept» lo nombra.
+test('a kept draft that changes the status says so when Edit opens again', async () => {
+  const page = await openGame(NIGHT_START);
+  let dialog = await openEdit(page);
+  await dialog.getByRole('button', { name: 'Playing', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Beaten', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  dialog = await openEdit(page);
+  await expect(dialog.locator('[data-draft-kept]')).toHaveText('Draft kept: status Beaten');
+  await dialog.getByRole('button', { name: 'Start over' }).click();
+  await expect(dialog.locator('[data-draft-kept]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Playing', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await fetchGame(page, idOf(NIGHT_START))).currentState).toBe('started');
 });

@@ -239,6 +239,7 @@ export const queryKeys = {
   settings: {
     openAtLogin: ['settings', 'openAtLogin'] as const,
     timeFormat: ['settings', 'timeFormat'] as const,
+    tvSounds: ['settings', 'tvSounds'] as const,
     recapVoice: ['settings', 'recapVoice'] as const,
     libraryCoverSize: ['settings', 'libraryCoverSize'] as const,
     ambientIdleMinutes: ['settings', 'ambientIdleMinutes'] as const,

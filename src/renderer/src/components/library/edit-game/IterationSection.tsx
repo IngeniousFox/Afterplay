@@ -2,6 +2,7 @@ import { Package, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import type { GameDetail, IterationDetail } from '../../../../../shared/types';
+import { playDayOf } from '../../../../../shared/playDay';
 import { useDeleteIteration } from '../../../hooks/iterations';
 import { useTimeFormat } from '../../../hooks/settings';
 import { formatByPrecision, pluralize } from '../../../lib/format';
@@ -212,7 +213,7 @@ export const IterationSection = ({ game }: IterationSectionProps): React.JSX.Ele
           </div>
           <FormHoursPlayed />
         </div>
-        <HoursPlayedProblem />
+        <HoursPlayedProblem storedHours={selectedIteration?.manualTotalPlayed ?? null} />
         <StatusCorrectsNote />
 
         <PlaythroughPlatformFormatOrigin
@@ -472,7 +473,11 @@ const ReadonlyDateField = ({
   iteration: IterationDetail;
   field: 'startedAt' | 'endedAt';
 }): React.JSX.Element => {
-  const date = iteration[field];
+  const stored = iteration[field];
+  // Un inicio que sale de una sesión medida es su día de juego (de 06:00 a
+  // 06:00, `shared/playDay`), como en la ficha: una a las 00:27 del 2 es del 1.
+  const date =
+    stored && field === 'startedAt' && iteration.startedBySession ? playDayOf(stored) : stored;
   const { data: timeFormat = '24h' } = useTimeFormat();
   return (
     <div className="flex-1">

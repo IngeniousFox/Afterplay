@@ -8,7 +8,8 @@ import { useDeviceContext } from '../hooks/devices';
 import { useGames } from '../hooks/games';
 import { queryKeys } from '../hooks/queryKeys';
 import { consumeAmbientWake } from '../lib/ambientWake';
-import { useTimeFormat } from '../hooks/settings';
+import { toast } from 'sonner';
+import { useTimeFormat, useTvSounds } from '../hooks/settings';
 import { formatTime } from '../lib/format';
 import { TvFocusProvider } from './focus';
 import { useTvFocusActions } from './focusContext';
@@ -18,6 +19,8 @@ import { forgetAllTvMemory } from './screenMemory';
 import { tvSound } from './sound';
 import type { TvInputAction } from './gamepad';
 import { startGamepadLoop } from './gamepad';
+import { keyboardActionFor, keyboardGlyphs } from './legendKeys';
+import { UNSUPPORTED_PAD_MESSAGE } from './padMapping';
 import { TvBackdropContext } from './backdropContext';
 import type { TvPadBrand } from './inputDevice';
 import {
@@ -34,12 +37,13 @@ import type {
   TvLegendRegistry,
   TvLegendSlot,
 } from './tvInput';
-import { TvButtonsContext, TvLegendContext } from './tvInput';
+import { TvButtonsContext, TvLegendContext, TvTypingContext } from './tvInput';
 import { tvFocusVars } from './styles';
 import { TvHeader } from './TvChrome';
 import { Grain, Vignette } from '../components/fx';
 import { findTvFocused, sparkTvFocus } from './focusFx';
 import { TvFocusFx } from './TvFocusFx';
+import { TvQuitConfirm } from './TvQuitConfirm';
 import { TvSessionPanel } from './TvSessionPanel';
 import { TvStartMenu } from './TvStartMenu';
 
@@ -116,20 +120,8 @@ const PAD_GLYPHS: Record<TvPadBrand, Record<TvHintAction, string>> = {
   playstation: PLAYSTATION_GLYPHS,
   nintendo: NINTENDO_GLYPHS,
 };
-const KEY_GLYPHS: Record<TvHintAction, string> = {
-  a: 'Enter',
-  b: 'Esc',
-  x: 'X',
-  y: 'F',
-  lb: 'Q',
-  rb: 'E',
-  lt: 'PgUp',
-  rt: 'PgDn',
-  view: 'Home',
-  start: 'M',
-  lbrb: 'Q·E',
-  ltrt: 'PgUp·PgDn',
-};
+// Las de TECLADO viven con el espejo de teclas en legendKeys.ts (juntas para
+// no divergir), y cambian donde las letras escriben (TV-H1).
 
 // LAS MOTAS DE FÓSFORO SON TU BIBLIOTECA (README-tvpwa.md): una luz por
 // juego, del color de su LED de estado — ámbar la mayoría (playing y on hold),
@@ -196,6 +188,8 @@ const TvShell = (): React.JSX.Element => {
   const padBrand = useTvPadBrand();
   const clock = useClock();
   const [menuOpen, setMenuOpen] = useState(false);
+  // La confirmación de «Quit Afterplay» (TV-H16, TvQuitConfirm).
+  const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
   const { data: games = [], isFetched: gamesFetched } = useGames();
 
   // El cielo derivado de la biblioteca (ver MOTE_STATE_COLORS): un juego =
@@ -225,9 +219,15 @@ const TvShell = (): React.JSX.Element => {
 
   // Ref fresco para el manejador del mando (una sola suscripción). Se asienta
   // en efecto, no durante el render: el mando dispara post-commit siempre.
-  const stateRef = useRef({ menuOpen, pathname: location.pathname });
+  //
+  // `startBlocked`: con el panel «Session ended» o la confirmación de salir
+  // abiertos, Start no hace nada (TV-H9) — el menú se abría DETRÁS del panel,
+  // atenuado, y se llevaba el foco. Esos dos paneles se cierran con sus
+  // botones o con B, y Start vuelve a valer en cuanto se van.
+  const startBlocked = sessionEvent !== null || quitConfirmOpen;
+  const stateRef = useRef({ menuOpen, pathname: location.pathname, startBlocked });
   useEffect(() => {
-    stateRef.current = { menuOpen, pathname: location.pathname };
+    stateRef.current = { menuOpen, pathname: location.pathname, startBlocked };
   });
 
   const registerButtons = useCallback((ref: HandlersRef): (() => void) => {
@@ -317,7 +317,13 @@ const TvShell = (): React.JSX.Element => {
         // contra el borde abre el menú — el menú vive a la izquierda, y el
         // pulgar lo encuentra sin saberse ningún botón. Solo a pantalla
         // abierta (capa raíz): dentro de un panel, el borde es el borde.
-        if (!moved && action.dir === 'left' && isRootActive() && !stateRef.current.menuOpen) {
+        if (
+          !moved &&
+          action.dir === 'left' &&
+          isRootActive() &&
+          !stateRef.current.menuOpen &&
+          !stateRef.current.startBlocked
+        ) {
           setMenuOpen(true);
         }
         return;
@@ -339,6 +345,8 @@ const TvShell = (): React.JSX.Element => {
           goBack();
           break;
         case 'start':
+          // Ver startBlocked: el menú no se abre debajo de un panel.
+          if (stateRef.current.startBlocked) break;
           setMenuOpen((open) => !open);
           break;
         case 'view':
@@ -352,36 +360,17 @@ const TvShell = (): React.JSX.Element => {
       }
     };
 
-    const stopLoop = startGamepadLoop(handleAction);
+    // Un mando que no se puede leer (mapping no estándar) se dice en pantalla,
+    // una vez por mando, con lo que sí funciona (TV-H13).
+    const stopLoop = startGamepadLoop(handleAction, () => {
+      toast(UNSUPPORTED_PAD_MESSAGE, { duration: 10_000 });
+    });
 
     // Espejo de teclado (§3.6): desarrollar sin mando, y usar el modo en
-    // escritorio si apetece. Las teclas de aquí son EXACTAMENTE las que
-    // anuncia KEY_GLYPHS — si se toca una, se toca la otra.
+    // escritorio si apetece. Las teclas son EXACTAMENTE las que anuncia la
+    // leyenda — el mapa y los glifos viven juntos en legendKeys.ts.
     const onKeyDown = (event: KeyboardEvent): void => {
-      const map: Record<string, TvInputAction | undefined> = {
-        ArrowUp: { type: 'move', dir: 'up' },
-        ArrowDown: { type: 'move', dir: 'down' },
-        ArrowLeft: { type: 'move', dir: 'left' },
-        ArrowRight: { type: 'move', dir: 'right' },
-        Enter: { type: 'button', button: 'a' },
-        // Espacio = A también: sin mapear, su activación nativa disparaba un
-        // click sobre el botón con foco DOM (el último clicado — que puede
-        // no ser el enfocado del motor) con confirmar fantasma incluido. El
-        // preventDefault de abajo suprime ese click nativo, como con Enter.
-        Space: { type: 'button', button: 'a' },
-        Escape: { type: 'button', button: 'b' },
-        KeyQ: { type: 'button', button: 'lb' },
-        KeyE: { type: 'button', button: 'rb' },
-        PageUp: { type: 'button', button: 'lt' },
-        PageDown: { type: 'button', button: 'rt' },
-        KeyF: { type: 'button', button: 'y' },
-        KeyX: { type: 'button', button: 'x' },
-        KeyM: { type: 'button', button: 'start' },
-        Home: { type: 'button', button: 'view' },
-      };
-      // Por código físico para las letras (KeyQ funciona igual en QWERTY y
-      // AZERTY) y por key para el resto.
-      const action = map[event.code] ?? map[event.key];
+      const action = keyboardActionFor(event.code, event.key);
       if (!action) return;
       event.preventDefault();
       setTvInputDevice('kbm');
@@ -445,10 +434,30 @@ const TvShell = (): React.JSX.Element => {
   // atenuación que sound.ts recuerda justo para ese caso.
   // Solo el que corre en ESTE PC: uno que se juega en otro no suena aquí.
   const { thisDeviceId } = useDeviceContext();
-  const gameRunning = games.some((game) => game.isLive && !isLiveElsewhere(game, thisDeviceId));
+  const runningHere = games.filter((game) => game.isLive && !isLiveElsewhere(game, thisDeviceId));
+  const gameRunning = runningHere.length > 0;
   useEffect(() => {
     if (gamesFetched) tvSound.duckAmbience(gameRunning);
   }, [gamesFetched, gameRunning]);
+
+  // El interruptor de sonidos del menú Start (TV-H17), guardado por PC.
+  // Mientras no se ha leído, suena (el valor de serie).
+  const { data: soundsOn = true } = useTvSounds();
+  useEffect(() => {
+    tvSound.setMuted(!soundsOn);
+  }, [soundsOn]);
+
+  // Lo que «Quit Afterplay» dice que se está cronometrando (TV-H16).
+  const timedTitles = runningHere.map((game) => game.title);
+
+  // TV-H1: cuántas pantallas/paneles están convirtiendo letras en texto
+  // ahora mismo (useTvTyping). Con alguno, la leyenda de teclado no anuncia
+  // letras y el menú se enseña con Tab.
+  const [typingCount, setTypingCount] = useState(0);
+  const registerTyping = useCallback((): (() => void) => {
+    setTypingCount((count) => count + 1);
+    return () => setTypingCount((count) => count - 1);
+  }, []);
 
   // El cierre de sesión, versión sofá (§5.4): el listener de escritorio vive
   // en RootLayout, que aquí no está montado — este es su gemelo TV. La piel es
@@ -474,7 +483,8 @@ const TvShell = (): React.JSX.Element => {
     });
   }, [queryClient]);
 
-  const glyphs = device === 'gamepad' ? PAD_GLYPHS[padBrand] : KEY_GLYPHS;
+  const glyphs: Record<TvHintAction, string | null> =
+    device === 'gamepad' ? PAD_GLYPHS[padBrand] : keyboardGlyphs(typingCount > 0);
   const baseHints: TvHint[] = [
     { action: 'a', label: 'Select' },
     { action: 'b', label: 'Back' },
@@ -491,106 +501,139 @@ const TvShell = (): React.JSX.Element => {
 
   return (
     <TvButtonsContext.Provider value={registerButtons}>
-      <TvLegendContext.Provider value={legendRegistry}>
-        <TvBackdropContext.Provider value={setBackdrop}>
-          <div
-            className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-cabinet text-bone"
-            // La escala 10-foot entera cuelga de esta base (§6): proporcional
-            // al alto del display que negocie Moonlight — ni enana en 4K ni
-            // gigante en 720p. Todo lo interno va en em. Aquí también se
-            // publican la escala y los tiempos del foco (styles.ts).
-            style={{ fontSize: 'clamp(18px, 2.2vh, 30px)', ...tvFocusVars }}
-            // El confirmar para el RATÓN, en un solo sitio: el select() del
-            // mando no despacha click DOM y el Enter del espejo hace
-            // preventDefault, así que aquí solo llegan clicks de puntero de
-            // verdad. El mismo reparto data-tv-sound que focus.tsx.
-            onClickCapture={(event) => {
-              const button = (event.target as HTMLElement).closest?.('button');
-              if (!button) return;
-              // La misma chispa que A para el clic sobre lo enfocado.
-              if (button.dataset.tvFxFocus === 'select' && button.dataset.tvSpark !== 'none') {
-                sparkTvFocus(button);
-              }
-              if (button.dataset.tvSound === 'none') return;
-              tvSound.select();
-            }}
-          >
-            {/* EL FONDO, en Fósforo: Cabinet con el arte de lo que estés
+      <TvTypingContext.Provider value={registerTyping}>
+        <TvLegendContext.Provider value={legendRegistry}>
+          <TvBackdropContext.Provider value={setBackdrop}>
+            <div
+              className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-cabinet text-bone"
+              // La escala 10-foot entera cuelga de esta base (§6): proporcional
+              // al alto del display que negocie Moonlight — ni enana en 4K ni
+              // gigante en 720p. Todo lo interno va en em. Aquí también se
+              // publican la escala y los tiempos del foco (styles.ts).
+              style={{ fontSize: 'clamp(18px, 2.2vh, 30px)', ...tvFocusVars }}
+              // El confirmar para el RATÓN, en un solo sitio: el select() del
+              // mando no despacha click DOM y el Enter del espejo hace
+              // preventDefault, así que aquí solo llegan clicks de puntero de
+              // verdad. El mismo reparto data-tv-sound que focus.tsx.
+              onClickCapture={(event) => {
+                const button = (event.target as HTMLElement).closest?.('button');
+                if (!button) return;
+                // La misma chispa que A para el clic sobre lo enfocado.
+                if (button.dataset.tvFxFocus === 'select' && button.dataset.tvSpark !== 'none') {
+                  sparkTvFocus(button);
+                }
+                if (button.dataset.tvSound === 'none') return;
+                tvSound.select();
+              }}
+            >
+              {/* EL FONDO, en Fósforo: Cabinet con el arte de lo que estés
               mirando muy apagado y difuminado (crossfade con doble búfer),
               un velo ámbar muy suave arriba a la izquierda y las motas de
               fósforo de la biblioteca. Nada compite con el texto. */}
-            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-              {backdrop.previous && (
-                <img
-                  src={backdrop.previous}
-                  alt=""
-                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl saturate-[.8]"
-                />
-              )}
-              {backdrop.current && (
-                <img
-                  key={backdrop.current}
-                  src={backdrop.current}
-                  alt=""
-                  className="absolute inset-0 h-full w-full scale-110 animate-[fade-in_900ms_var(--ease-out)_both] object-cover opacity-25 blur-2xl saturate-[.8]"
-                />
-              )}
-              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(16_20_22/0.55)_0%,rgb(16_20_22/0.35)_40%,rgb(16_20_22/0.8)_100%)]" />
-              <div className="absolute inset-0 bg-[radial-gradient(60%_55%_at_0%_0%,rgb(255_179_71/0.08),transparent_70%)]" />
-              <FireflyCanvas orbs={orbs} />
-            </div>
-
-            <TvHeader pathname={location.pathname} clock={clock} />
-
-            <div className="relative min-h-0 flex-1 overflow-hidden px-[4vw] pt-[0.6em]">
-              {/* Cada ruta entra con el screen-in del sistema. */}
-              <div key={location.pathname} className="h-full min-h-0 animate-screen-in">
-                <Outlet />
+              <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+                {backdrop.previous && (
+                  <img
+                    src={backdrop.previous}
+                    alt=""
+                    className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl saturate-[.8]"
+                  />
+                )}
+                {backdrop.current && (
+                  <img
+                    key={backdrop.current}
+                    src={backdrop.current}
+                    alt=""
+                    className="absolute inset-0 h-full w-full scale-110 animate-[fade-in_900ms_var(--ease-out)_both] object-cover opacity-25 blur-2xl saturate-[.8]"
+                  />
+                )}
+                <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(16_20_22/0.55)_0%,rgb(16_20_22/0.35)_40%,rgb(16_20_22/0.8)_100%)]" />
+                <div className="absolute inset-0 bg-[radial-gradient(60%_55%_at_0%_0%,rgb(255_179_71/0.08),transparent_70%)]" />
+                <FireflyCanvas orbs={orbs} />
               </div>
-            </div>
 
-            {/* La leyenda: el manual permanente, en el idioma del dispositivo
+              <TvHeader pathname={location.pathname} clock={clock} />
+
+              <div className="relative min-h-0 flex-1 overflow-hidden px-[4vw] pt-[0.6em]">
+                {/* Cada ruta entra con el screen-in del sistema. */}
+                <div key={location.pathname} className="h-full min-h-0 animate-screen-in">
+                  <Outlet />
+                </div>
+              </div>
+
+              {/* La leyenda: el manual permanente, en el idioma del dispositivo
               que hablara último. "Start menu" es un BOTÓN de verdad — el
               ratón también merece su puerta al menú. */}
-            <div className="relative flex h-[2.9em] flex-none items-center gap-[1.6em] border-t border-line bg-cabinet/70 px-[4vw] text-[0.92em] text-dust">
-              {mergedHints.map((hint) => (
-                <span
-                  key={`${hint.action}-${hint.label}`}
-                  className="flex items-center gap-[0.5em]"
+              <div className="relative flex h-[2.9em] flex-none items-center gap-[1.6em] border-t border-line bg-cabinet/70 px-[4vw] text-[0.92em] text-dust">
+                {mergedHints.map((hint) => {
+                  // Sin tecla que anunciar aquí (una letra donde las letras
+                  // escriben, TV-H1): la pista no se pinta.
+                  const glyph = glyphs[hint.action];
+                  if (glyph === null) return null;
+                  return (
+                    <span
+                      key={`${hint.action}-${hint.label}`}
+                      className="flex items-center gap-[0.5em]"
+                    >
+                      <PadGlyph label={glyph} primary={hint.action === 'a'} />
+                      {hint.label}
+                    </span>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-tv-start-button
+                  onClick={() => setMenuOpen((open) => !open)}
+                  // Su única consecuencia es abrir/cerrar el menú, y eso ya
+                  // suena por el ciclo de capa (pushLayer/popLayer) — sin esto
+                  // el click apilaba confirmar + apertura.
+                  data-tv-sound="none"
+                  className="ml-auto flex items-center gap-[0.5em] rounded-sm outline-hidden transition-colors duration-150 hover:text-bone focus-visible:outline-[0.12em] focus-visible:outline-solid focus-visible:outline-offset-[0.12em] focus-visible:outline-phosphor"
                 >
-                  <PadGlyph label={glyphs[hint.action]} primary={hint.action === 'a'} />
-                  {hint.label}
-                </span>
-              ))}
-              <button
-                type="button"
-                onClick={() => setMenuOpen((open) => !open)}
-                // Su única consecuencia es abrir/cerrar el menú, y eso ya
-                // suena por el ciclo de capa (pushLayer/popLayer) — sin esto
-                // el click apilaba confirmar + apertura.
-                data-tv-sound="none"
-                className="ml-auto flex items-center gap-[0.5em] rounded-sm outline-hidden transition-colors duration-150 hover:text-bone focus-visible:outline-[0.12em] focus-visible:outline-solid focus-visible:outline-offset-[0.12em] focus-visible:outline-phosphor"
-              >
-                <PadGlyph label={glyphs.start} />
-                Start menu
-              </button>
-            </div>
+                  {/* start nunca es null: con letras que escriben es Tab. */}
+                  <PadGlyph label={glyphs.start ?? 'Tab'} />
+                  Start menu
+                </button>
+              </div>
 
-            {menuOpen && <TvStartMenu onClose={() => setMenuOpen(false)} />}
-            {sessionEvent && (
-              <TvSessionPanel event={sessionEvent} onClose={() => setSessionEvent(null)} />
-            )}
+              {menuOpen && (
+                <TvStartMenu
+                  onClose={() => setMenuOpen(false)}
+                  onQuit={() => {
+                    setMenuOpen(false);
+                    setQuitConfirmOpen(true);
+                  }}
+                />
+              )}
+              {quitConfirmOpen && (
+                <TvQuitConfirm
+                  timedTitles={timedTitles}
+                  onKeep={() => setQuitConfirmOpen(false)}
+                  onQuit={() => window.api.window.quitApp()}
+                />
+              )}
+              {/* Un panel POR SESIÓN (TV-H11): sin key, un segundo «Session
+                ended» llegando con el panel abierto reutilizaba el componente
+                y heredaba su «Marked as Beaten» — afirmando algo del juego
+                nuevo que nunca pasó, y sin botones para marcarlo. */}
+              {sessionEvent && (
+                <TvSessionPanel
+                  key={sessionEvent.sessionId}
+                  event={sessionEvent}
+                  onClose={() => setSessionEvent(null)}
+                />
+              )}
 
-            {/* El cristal del tubo, encima de TODO (paneles incluidos):
+              {/* El cristal del tubo, encima de TODO (paneles incluidos):
               viñeta fija y grano de fósforo que salta 5 veces por segundo.
               Intensidades en styles.ts (TV_GRAIN_OPACITY, TV_VIGNETTE_OPACITY).
               Sin eventos; con reduced motion el grano se queda quieto. */}
-            <Vignette className="z-[50] opacity-(--tv-vignette-opacity)" />
-            <Grain className="z-[50] opacity-(--tv-grain-opacity)" />
-            <TvFocusFx />
-          </div>
-        </TvBackdropContext.Provider>
-      </TvLegendContext.Provider>
+              <Vignette className="z-[50] opacity-(--tv-vignette-opacity)" />
+              <Grain className="z-[50] opacity-(--tv-grain-opacity)" />
+              <TvFocusFx />
+            </div>
+          </TvBackdropContext.Provider>
+        </TvLegendContext.Provider>
+      </TvTypingContext.Provider>
     </TvButtonsContext.Provider>
   );
 };

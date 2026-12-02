@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GameDetail } from '../../../../../../shared/types';
-import { finishedInstant, finishedProblem, runningSessionNotice, titleProblem } from '../checks';
+import {
+  editHoursProblem,
+  finishedInstant,
+  finishedProblem,
+  runningSessionNotice,
+  titleProblem,
+} from '../checks';
 import { GAME_TITLE_MAX, titleLengthLine } from '../../../../../../shared/gameTitle';
 import type { PrecisionDateValue } from '../../add-game/precisionDate';
 
@@ -30,6 +36,7 @@ const gameWith = (
         id: 'pt1',
         startedAt: iteration.startedAt ?? null,
         endEvent: iteration.endEventId ? { id: iteration.endEventId } : null,
+        sessions: [],
       },
     ],
   }) as unknown as GameDetail;
@@ -137,6 +144,31 @@ describe('finishedProblem (BIB-H3)', () => {
     );
   });
 
+  it('V14-5: un started escrito por una sesión a las 00:27 del 2 deja terminar el 1, su día de juego', () => {
+    const at = new Date(2026, 11, 2, 0, 27);
+    const night = {
+      stateHistory: [
+        {
+          id: 'e1',
+          iterationId: 'pt1',
+          type: 'started',
+          occurredAt: at,
+          datePrecision: 'datetime',
+        },
+      ],
+      iterations: [
+        {
+          id: 'pt1',
+          startedAt: at,
+          endEvent: null,
+          sessions: [{ startedAt: at, isManual: false }],
+        },
+      ],
+    } as unknown as GameDetail;
+    const shown = { ...values(day('2026-12-01')), started: day('2026-12-01') };
+    assert.equal(finishedProblem(night, shown), null);
+  });
+
   it('con un estado que no deja fecha de salida no hay nada que comprobar', () => {
     assert.equal(finishedProblem(playing, values(month('2026-11-01'), 'playing' as never)), null);
   });
@@ -210,5 +242,26 @@ describe('runningSessionNotice: un estado que cierra sesión sobre un juego en m
       typeof runningSessionNotice
     >[0];
     assert.equal(runningSessionNotice(beaten, 'beaten', 'pc-a'), null);
+  });
+});
+
+describe('editHoursProblem: unas horas guardadas por una versión anterior (V14-2)', () => {
+  it('el -10 guardado se explica: de dónde sale y que cuenta 0 hasta cambiarlo', () => {
+    assert.equal(
+      editHoursProblem('-10', -10),
+      'An earlier version of Afterplay saved -10 hours here. They count as 0 until you change them.',
+    );
+  });
+
+  it('un negativo tecleado ahora, o uno distinto del guardado, es el aviso de siempre', () => {
+    assert.equal(editHoursProblem('-5', -10), 'Hours can’t be negative.');
+    assert.equal(editHoursProblem('-10', 3), 'Hours can’t be negative.');
+    assert.equal(editHoursProblem('-10', null), 'Hours can’t be negative.');
+  });
+
+  it('unas horas válidas no dicen nada, guardadas o no', () => {
+    assert.equal(editHoursProblem('12', 12), null);
+    assert.equal(editHoursProblem('', -10), null);
+    assert.equal(editHoursProblem('4', -10), null);
   });
 });

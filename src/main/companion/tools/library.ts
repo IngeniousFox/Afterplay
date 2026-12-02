@@ -9,6 +9,7 @@ import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playth
 import { readStatsSessionRows } from '../../db/v2/queries/stats';
 import { buildPlayerDnaSummary, MIN_PLAYED_GAMES } from '../../playerDna/summary';
 import { foldGameTitle } from '../../../shared/companion';
+import { countedManualHours } from '../../../shared/domain/hours';
 import { formatHours } from '../../../shared/format';
 import { countWords, foldText, queryWords } from '../../../shared/talkSearch';
 import {
@@ -350,7 +351,7 @@ export const getGame = defineTool({
       // (TLK-H4: «Celeste solo tiene unos minutos» con 3 h escritas a mano).
       hours: formatHours(game.totalHours),
       hoursEnteredByHand: formatHours(
-        game.iterations.reduce((sum, it) => sum + (it.manualTotalPlayed ?? 0), 0),
+        game.iterations.reduce((sum, it) => sum + countedManualHours(it.manualTotalPlayed), 0),
       ),
       endless: game.endless,
       genres: (game.genres ?? []).slice(0, 5),

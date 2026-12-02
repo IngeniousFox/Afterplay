@@ -1,8 +1,11 @@
-import { BookOpenText, Home, LibraryBig, LogOut, Power } from 'lucide-react';
+import { BookOpenText, Home, LibraryBig, LogOut, Power, Volume2, VolumeX } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useSetTvSounds, useTvSounds } from '../hooks/settings';
 import { requestExitBigPicture } from '../hooks/useBigPicture';
+import { tvSound } from './sound';
 import { TV_MODAL_SWALLOW, useTvButtons } from './tvInput';
 import { TvFocusLayer } from './focus';
 import { useTvFocusable } from './focusContext';
@@ -20,8 +23,8 @@ const menuItemStyle = (index: number): React.CSSProperties => ({
 });
 
 // El menú del modo (BIG-PICTURE.md §5.6): Start en cualquier pantalla TV.
-// Cinco entradas y ni una más — un menú de tele se recorre entero de un
-// vistazo o no es un menú de tele. Cada entrada lleva su color de identidad
+// Cinco destinos y un interruptor (los sonidos, TV-H17) — un menú de tele se
+// recorre entero de un vistazo o no es un menú de tele. Cada entrada lleva su color de identidad
 // en el chip del icono: el menú se lee por colores antes que por palabras,
 // que es como se lee un mando a tres metros.
 
@@ -72,8 +75,16 @@ const MenuItem = ({
   );
 };
 
-export const TvStartMenu = ({ onClose }: { onClose: () => void }): React.JSX.Element => {
+export const TvStartMenu = ({
+  onClose,
+  onQuit,
+}: {
+  onClose: () => void;
+  onQuit: () => void;
+}): React.JSX.Element => {
   const navigate = useNavigate();
+  const { data: soundsOn = true } = useTvSounds();
+  const setTvSounds = useSetTvSounds();
   // Modal de verdad: mientras el menu esta abierto, los botones contextuales
   // no atraviesan hacia la pantalla de debajo (B y Start los maneja el
   // goBack del shell, que mira menuOpen antes que la pila).
@@ -135,7 +146,33 @@ export const TvStartMenu = ({ onClose }: { onClose: () => void }): React.JSX.Ele
             label="Quit Afterplay"
             danger
             revealIndex={4}
-            onSelect={() => window.api.window.quitApp()}
+            // Pregunta antes (TV-H16): el layout cierra el menú y abre la
+            // confirmación, que dice qué juego se está cronometrando.
+            onSelect={onQuit}
+          />
+          <div className="mx-[0.3em] my-[0.6em] h-px bg-line-strong" />
+          {/* Los sonidos del modo, on/off (TV-H17). La única entrada que NO
+              cierra el menú: es un interruptor, y su estado se lee en la
+              propia etiqueta. Al encender suena un confirmar —la prueba de
+              que vuelve a sonar—; al apagar, silencio. */}
+          <MenuItem
+            icon={soundsOn ? Volume2 : VolumeX}
+            label={soundsOn ? 'Sounds: On' : 'Sounds: Off'}
+            revealIndex={5}
+            onSelect={() => {
+              const next = !soundsOn;
+              // El layout aplica el ajuste guardado a sound.ts; aquí solo se
+              // adelanta para que el confirmar de "On" ya se oiga.
+              setTvSounds.mutate(next, {
+                onSuccess: () => {
+                  tvSound.setMuted(!next);
+                  if (next) tvSound.select();
+                },
+                onError: () => {
+                  toast.error('Could not save the sound setting.');
+                },
+              });
+            }}
           />
           {/* La firma al pie. */}
           <div className="mt-auto flex items-center gap-[0.5em] px-[0.3em] pb-[1.4em]">

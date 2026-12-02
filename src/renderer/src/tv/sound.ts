@@ -86,6 +86,7 @@ const tone = (
     delay?: number;
   } = {},
 ): void => {
+  if (!sfxAudible(soundsMuted)) return;
   const audio = ensure();
   const at = audio.currentTime + delay;
   const osc = audio.createOscillator();
@@ -121,8 +122,30 @@ let ambienceMaster: GainNode | null = null;
 // audio del juego que acabas de lanzar. Se recuerda entre start/stop para
 // que re-entrar al modo con la partida viva ya nazca atenuado.
 let ambienceDucked = false;
+// El interruptor de los sonidos del modo (TV-H17, menú Start de TV): apagado
+// calla los gestos y lleva la música a cero con el mismo fundido que el duck.
+let soundsMuted = false;
 
-const ambienceTarget = (): number => (ambienceDucked ? 0 : AMBIENCE_LEVEL);
+/** El nivel de la música de fondo: cero con un juego en marcha o con los sonidos apagados. */
+export const ambienceLevelFor = ({ ducked, muted }: { ducked: boolean; muted: boolean }): number =>
+  ducked || muted ? 0 : AMBIENCE_LEVEL;
+
+/** ¿Suenan los gestos de la interfaz? Solo con los sonidos encendidos. */
+export const sfxAudible = (muted: boolean): boolean => !muted;
+
+const ambienceTarget = (): number =>
+  ambienceLevelFor({ ducked: ambienceDucked, muted: soundsMuted });
+
+// Fundido de ~2 s al nivel que toque — el duck y el interruptor comparten
+// curva. hold, no cancel+set: cancelar el fade-in de entrada (o el fundido
+// contrario) en vuelo revertía el gain al ancla anterior — corte o pop en vez
+// de fundido. Congelar el valor sonante y fundir desde ahí.
+const fadeAmbience = (): void => {
+  if (!ambienceMaster || !context) return;
+  const at = context.currentTime;
+  ambienceMaster.gain.cancelAndHoldAtTime(at);
+  ambienceMaster.gain.linearRampToValueAtTime(ambienceTarget(), at + 2);
+};
 
 // La pentatónica mayor de La en dos octavas: la escala donde CUALQUIER par
 // de notas suena bien — sin semitonos que rechinen, sin tensión que
@@ -302,6 +325,7 @@ export const tvSound = {
   // Pasar página del Journey: un swish de ruido con el filtro barriendo de
   // agudo a grave — papel de verdad, no un beep.
   pageTurn: (): void => {
+    if (!sfxAudible(soundsMuted)) return;
     const audio = ensure();
     const at = audio.currentTime;
     const source = audio.createBufferSource();
@@ -335,12 +359,13 @@ export const tvSound = {
   duckAmbience: (ducked: boolean): void => {
     if (ambienceDucked === ducked) return;
     ambienceDucked = ducked;
-    if (!ambienceMaster || !context) return;
-    const at = context.currentTime;
-    // hold, no cancel+set: cancelar el fade-in de entrada (o el duck
-    // contrario) en vuelo revertía el gain al ancla anterior — corte o pop
-    // en vez de fundido. Congelar el valor sonante y fundir desde ahí.
-    ambienceMaster.gain.cancelAndHoldAtTime(at);
-    ambienceMaster.gain.linearRampToValueAtTime(ambienceTarget(), at + 2);
+    fadeAmbience();
+  },
+  // Los sonidos del modo, on/off (TV-H17). Se recuerda entre start/stop como
+  // el duck: re-entrar al modo con ellos apagados ya nace en silencio.
+  setMuted: (muted: boolean): void => {
+    if (soundsMuted === muted) return;
+    soundsMuted = muted;
+    fadeAmbience();
   },
 };

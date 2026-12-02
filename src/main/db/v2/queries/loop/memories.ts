@@ -7,6 +7,7 @@ import type {
 } from '../../../../../shared/memory/chapters';
 import type { MemorySession } from '../../../../../shared/memory/moments';
 import type { RecapPayload } from '../../../../../shared/memory/payload';
+import { countedManualHours } from '../../../../../shared/domain/hours';
 import { manualHoursAnchor } from '../../../../../shared/playthroughState';
 import {
   games,
@@ -162,7 +163,8 @@ export function getMemoryFacts(ctx: QueryContext): MemoryFacts {
   const manualBlocks: ManualBlock<string>[] = [];
   const manualHoursByGame = new Map<string, number>();
   for (const row of manualRows) {
-    const hours = row.hours ?? 0;
+    // La regla de todas las sumas (V14-2): negativo, NaN o infinito no cuenta.
+    const hours = countedManualHours(row.hours);
     if (hours <= 0) continue;
     manualBlocks.push({
       gameId: row.gameId,

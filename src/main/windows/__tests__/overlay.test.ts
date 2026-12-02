@@ -43,8 +43,12 @@ class FakeBrowserWindow {
       this.sentChannels.push(channel);
     },
   };
+  /** Las opciones con que nació, y las llamadas de armado que recibió. */
+  options: unknown;
+  arming: unknown[][] = [];
 
-  constructor() {
+  constructor(options: unknown) {
+    this.options = options;
     FakeBrowserWindow.instances.push(this);
   }
 
@@ -83,10 +87,17 @@ class FakeBrowserWindow {
   // este test (posicionamiento, foco, click-through), y como propiedades de
   // instancia no chocan con no-empty-function (que sí marca un método vacío).
   setIgnoreMouseEvents = (): void => {};
-  setAlwaysOnTop = (): void => {};
-  setVisibleOnAllWorkspaces = (): void => {};
+  setAlwaysOnTop = (...args: unknown[]): void => {
+    this.arming.push(['setAlwaysOnTop', ...args]);
+  };
+  setVisibleOnAllWorkspaces = (...args: unknown[]): void => {
+    this.arming.push(['setVisibleOnAllWorkspaces', ...args]);
+  };
   setFocusable = (): void => {};
-  show = (): void => {};
+  showCalls = 0;
+  show = (): void => {
+    this.showCalls += 1;
+  };
   focusCalls = 0;
   focus = (): void => {
     this.focusCalls += 1;
@@ -106,6 +117,11 @@ const shortcuts = new Map<string, () => void>();
 // el instante que Electron de verdad nunca deja controlar desde fuera.
 const pendingLoads: Array<() => void> = [];
 
+// Los handlers de ipcMain.on por canal: el test hace de renderer y dice
+// 'overlay:ready' cuando le toca.
+const ipcListeners = new Map<string, (...args: unknown[]) => void>();
+const rendererSaysReady = (): void => ipcListeners.get('overlay:ready')?.({});
+
 let overlayEnabled = true;
 
 mock.module('electron', {
@@ -123,7 +139,9 @@ mock.module('electron', {
       },
     },
     ipcMain: {
-      on: (): void => {},
+      on: (channel: string, handler: (...args: unknown[]) => void): void => {
+        ipcListeners.set(channel, handler);
+      },
       handle: (): void => {},
     },
     screen: {
@@ -298,11 +316,79 @@ describe('OVL-H3: la capa abierta sin foco', () => {
     mock.timers.reset();
   });
 
-  it('con el foco, Esc no se toca', async () => {
+  it('Esc cierra aunque isFocused() diga que sí: en Windows puede mentir', async () => {
     const window = await openWithShortcut();
     window.focused = true;
     mock.timers.tick(600);
+    assert.ok(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), 'Esc es de la capa abierta');
+    shortcuts.get(overlay.OVERLAY_ESCAPE_ACCELERATOR)?.();
     assert.equal(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), false);
     mock.timers.reset();
+  });
+});
+
+// OVL-H3, la causa: Windows solo deja quitarle el primer plano al juego
+// mientras dura el permiso del WM_HOTKEY, así que show()+focus() tienen que
+// ocurrir DENTRO del callback del atajo, sin un solo `await` ni temporizador
+// en medio — y eso igual la primera vez que tras apagar y encender el ajuste.
+describe('OVL-H3: el atajo abre y enfoca en su mismo tick, también tras re-armar', () => {
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+
+  /** La ventana vigente termina de cargar y su renderer dice 'ready'. */
+  const warmUp = async (): Promise<FakeBrowserWindow> => {
+    const window = FakeBrowserWindow.instances.at(-1)!;
+    pendingLoads.shift()?.();
+    await settle();
+    rendererSaysReady();
+    await settle();
+    return window;
+  };
+
+  /** Pulsa el atajo y mira lo que pasó SIN dejar correr nada asíncrono. */
+  const pressShortcutSync = (window: FakeBrowserWindow): { shown: boolean; focused: boolean } => {
+    const showBefore = window.showCalls;
+    const focusBefore = window.focusCalls;
+    const callback = shortcuts.get('F13');
+    assert.ok(callback, 'el atajo está registrado');
+    callback();
+    return { shown: window.showCalls > showBefore, focused: window.focusCalls > focusBefore };
+  };
+
+  it('primera vez: show y focus síncronos dentro del callback del atajo', async () => {
+    overlay.notifyOverlaySessionStarted();
+    const window = await warmUp();
+    const result = pressShortcutSync(window);
+    assert.deepEqual(result, { shown: true, focused: true });
+    assert.ok(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), 'Esc ya cierra');
+  });
+
+  it('tras apagar y encender el ajuste: igual, sobre la ventana NUEVA y con las mismas opciones', async () => {
+    overlay.notifyOverlaySessionStarted();
+    const first = await warmUp();
+
+    overlayEnabled = false;
+    overlay.refreshOverlaySettings();
+    assert.equal(first.destroyed, true, 'apagar destruye la ventana');
+    assert.equal(shortcuts.has('F13'), false, 'y suelta el atajo');
+
+    overlayEnabled = true;
+    overlay.refreshOverlaySettings();
+    assert.equal(FakeBrowserWindow.instances.length, 2, 'encender precalienta una ventana nueva');
+    const second = await warmUp();
+    assert.notEqual(second, first);
+    assert.deepEqual(second.options, first.options, 'nace con las mismas opciones');
+    assert.deepEqual(second.arming, first.arming, 'y con el mismo armado');
+
+    const result = pressShortcutSync(second);
+    assert.deepEqual(result, { shown: true, focused: true });
+    assert.equal(first.showCalls, 0, 'la ventana vieja no se toca');
+    assert.ok(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), 'Esc ya cierra');
+
+    // Cerrar con el atajo y volver a abrir: otra vez en el mismo tick.
+    shortcuts.get('F13')?.();
+    assert.equal(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), false, 'Esc vuelve al juego');
+    assert.deepEqual(pressShortcutSync(second), { shown: true, focused: true });
   });
 });

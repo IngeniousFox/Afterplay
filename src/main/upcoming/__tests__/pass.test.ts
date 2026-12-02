@@ -9,6 +9,8 @@ import {
 import {
   createUpcomingPass,
   isUpcomingPassDue,
+  sourceFailureOf,
+  upcomingErrorMessage,
   UPCOMING_AUTO_MIN_AGE_MS,
   UPCOMING_RETRY_AFTER_MS,
   type UpcomingPassDeps,
@@ -57,6 +59,11 @@ type Fake = {
   failSteam: boolean;
   // Only the store SEARCH fails, with this error (INT-H3).
   failSearchWith: Error | null;
+  // V14-4: every IGDB call fails with this error, or answers this instead.
+  failIgdbWith: Error | null;
+  igdbAnswers: unknown;
+  // V14-4: every store call (API and search) fails with this error.
+  failSteamWith: Error | null;
 };
 
 const fakeTransport = (): Fake => {
@@ -66,6 +73,9 @@ const fakeTransport = (): Fake => {
     failIgdb: false,
     failSteam: false,
     failSearchWith: null,
+    failIgdbWith: null,
+    igdbAnswers: undefined,
+    failSteamWith: null,
     transport: {
       igdb: async (endpoint, body) => {
         fake.igdb.push(
@@ -76,6 +86,8 @@ const fakeTransport = (): Fake => {
               : 'month',
         );
         if (fake.failIgdb) throw new Error('IGDB down');
+        if (fake.failIgdbWith) throw fake.failIgdbWith;
+        if (fake.igdbAnswers !== undefined) return fake.igdbAnswers;
         if (endpoint === 'release_dates') return body.includes('offset 0;') ? windowRows : [];
         if (body.includes('hypes >= 45')) return laterGames;
         const from = Number(/first_release_date >= (\d+)/.exec(body)?.[1]) * 1000;
@@ -89,6 +101,7 @@ const fakeTransport = (): Fake => {
             : String(params.filter);
         fake.steam.push(kind);
         if (fake.failSteam) throw new Error('Steam down');
+        if (fake.failSteamWith) throw fake.failSteamWith;
         if (fake.failSearchWith && kind !== 'tags' && kind !== 'items') throw fake.failSearchWith;
         if (kind === 'tags')
           return { response: { tags: [...TAG_NAMES].map(([tagid, name]) => ({ tagid, name })) } };
@@ -324,6 +337,84 @@ describe('upcoming: la pasada', () => {
       assert.equal(pass.getStatus().error, expected);
     });
   }
+
+  // V14-4: the message names only what failed, and «couldn't reach» only when
+  // there was no HTTP answer at all.
+  const refused = (): Error =>
+    Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:443'), { code: 'ECONNREFUSED' });
+  const httpError = (status: number): Error =>
+    Object.assign(new Error(`Request failed with status code ${status}`), {
+      response: { status },
+    });
+
+  it('V14-4: with both Steam hosts blocked and IGDB answering, IGDB is not named', async () => {
+    const { deps, fake } = setup();
+    fake.failSteamWith = refused();
+    const pass = createUpcomingPass(deps);
+    await pass.run();
+    assert.ok(fake.igdb.length > 1);
+    assert.equal(
+      pass.getStatus().error,
+      "Couldn't reach the Steam store. Steam dates, tags and wishlist ranks may be out of date.",
+    );
+  });
+
+  for (const [label, arrange, expected] of [
+    [
+      'an HTTP error',
+      (fake: Fake) => (fake.failIgdbWith = httpError(500)),
+      'IGDB answered with an error.',
+    ],
+    [
+      'an answer that does not fit the schema',
+      (fake: Fake) => (fake.igdbAnswers = { message: 'not a list' }),
+      'IGDB answered with an error.',
+    ],
+    ['a 429', (fake: Fake) => (fake.failIgdbWith = httpError(429)), 'IGDB is limiting requests.'],
+    [
+      'a timeout (no answer)',
+      (fake: Fake) =>
+        (fake.failIgdbWith = Object.assign(new Error('timeout of 10000ms exceeded'), {
+          code: 'ECONNABORTED',
+          request: {},
+        })),
+      "Couldn't reach IGDB.",
+    ],
+  ] as const) {
+    it(`V14-4: IGDB failing with ${label} says so`, async () => {
+      const { deps, fake } = setup();
+      arrange(fake);
+      const pass = createUpcomingPass(deps);
+      await pass.run();
+      assert.equal(pass.getStatus().error, expected);
+    });
+  }
+
+  it('V14-4: IGDB answering with an error and the store unreachable are told apart', async () => {
+    const { deps, fake } = setup();
+    fake.failIgdbWith = httpError(500);
+    fake.failSteamWith = refused();
+    const pass = createUpcomingPass(deps);
+    await pass.run();
+    assert.equal(
+      pass.getStatus().error,
+      "IGDB answered with an error. Couldn't reach the Steam store.",
+    );
+  });
+
+  it('V14-4: both unreachable keeps the short sentence', () => {
+    assert.equal(
+      upcomingErrorMessage(
+        new Map([
+          ['IGDB', 'unreachable'],
+          ['Steam', 'unreachable'],
+        ]),
+      ),
+      "Couldn't reach IGDB or the Steam store.",
+    );
+    assert.equal(sourceFailureOf(new Error('getaddrinfo ENOTFOUND api.igdb.com')), 'unreachable');
+    assert.equal(upcomingErrorMessage(new Map()), null);
+  });
 
   it('una pasada que revienta no rechaza nunca y queda en error', async () => {
     let calls = 0;

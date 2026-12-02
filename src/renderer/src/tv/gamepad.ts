@@ -1,8 +1,8 @@
 // La lectura del mando (BIG-PICTURE.md §7.1). Web Gamepad API a pelo, sin
 // librerías: Chromium expone los mandos con mapping "standard" — Xbox
 // garantizado, y DualShock/DualSense/Switch Pro casi siempre también, así
-// que vienen gratis. Un pad sin mapping estándar se ignora (v1) y se deja
-// constancia en consola.
+// que vienen gratis. Un pad sin mapping estándar se ignora, y se dice en
+// pantalla una vez (padMapping.ts, TV-H13).
 //
 // TODOS los mandos conectados valen a la vez, cada uno con su propio estado
 // de flancos y repetición: dos personas en el sofá manejan la misma sesión,
@@ -25,6 +25,7 @@
 //     CONSUME: despertar el salvapantallas no puede activar nada debajo.
 
 import { padBrandFromId, setTvInputDevice, setTvPadBrand } from './inputDevice';
+import { splitPads } from './padMapping';
 
 export type TvDirection = 'up' | 'down' | 'left' | 'right';
 export type TvButton = 'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'lt' | 'rt' | 'view' | 'start';
@@ -67,29 +68,22 @@ const bumpActivity = (): void => {
 };
 
 // Uno por id, no uno y ya: con varios mandos conectados, avisar solo del
-// primero raro escondía a los demás.
+// primero raro escondía a los demás. De módulo: el aviso en pantalla sale una
+// vez por mando y por arranque, no cada vez que se entra al modo.
 const warnedIds = new Set<string>();
 
 // TODOS los mandos válidos, no el primero que aparezca. Dos personas en el
 // sofá con un mando cada una manejan la misma sesión, y una sola persona con
 // dos mandos encima de la mesa puede coger cualquiera sin que la app se
-// quede casada con el que estaba en el hueco 0.
-const standardPads = (): Gamepad[] => {
-  const pads: Gamepad[] = [];
-  for (const pad of navigator.getGamepads()) {
-    if (!pad || !pad.connected) continue;
-    if (pad.mapping === 'standard') {
-      pads.push(pad);
-      continue;
-    }
-    if (!warnedIds.has(pad.id)) {
-      warnedIds.add(pad.id);
-      console.warn(
-        `[tv] mando "${pad.id}" sin mapping estándar — ignorado en v1 (BIG-PICTURE.md §7.1)`,
-      );
-    }
+// quede casada con el que estaba en el hueco 0. Los que no se pueden leer se
+// cuentan (TV-H13, padMapping.ts) en vez de quedarse en la consola.
+const standardPads = (onUnsupported?: (padId: string) => void): Gamepad[] => {
+  const { standard, newlyUnsupported } = splitPads(navigator.getGamepads(), warnedIds);
+  for (const padId of newlyUnsupported) {
+    console.warn(`[tv] mando "${padId}" sin mapping estándar — ignorado (BIG-PICTURE.md §7.1)`);
+    onUnsupported?.(padId);
   }
-  return pads;
+  return standard;
 };
 
 // El estado de flancos y repetición es POR MANDO: si fuera compartido, dos
@@ -103,7 +97,12 @@ type PadState = {
 
 // Arranca el bucle y devuelve la función que lo para — contrato de cleanup
 // de useEffect, como todos los onX del preload.
-export const startGamepadLoop = (onAction: (action: TvInputAction) => void): (() => void) => {
+export const startGamepadLoop = (
+  onAction: (action: TvInputAction) => void,
+  // Un mando que no se puede leer apareció (una vez por mando): el layout lo
+  // dice en pantalla.
+  onUnsupportedPad?: (padId: string) => void,
+): (() => void) => {
   // Un estado por mando conectado, con la clave que da la propia API
   // (pad.index). Se crea al ver el mando por primera vez y se tira cuando
   // desaparece — ver el barrido del final del bucle.
@@ -202,7 +201,7 @@ export const startGamepadLoop = (onAction: (action: TvInputAction) => void): (()
 
   const loop = (): void => {
     const now = performance.now();
-    const pads = standardPads();
+    const pads = standardPads(onUnsupportedPad);
     const live = new Set<number>();
 
     for (const pad of pads) {

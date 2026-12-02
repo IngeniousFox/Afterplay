@@ -199,6 +199,7 @@ export const StartOverButton = ({
   disabled,
   className,
   draftKept = false,
+  draftDetail = null,
   wrapperClassName,
 }: {
   onClick: () => void;
@@ -211,6 +212,11 @@ export const StartOverButton = ({
    * propósito; esto lo dice, y «Start over» lo tira.
    */
   draftKept?: boolean;
+  /**
+   * Lo que el borrador cambiaría y no conviene guardar sin darse cuenta (Edit
+   * game: otro estado): «Draft kept: status Beaten, finished 2 Dec 2026».
+   */
+  draftDetail?: string | null;
   /** Clases del grupo botón + «Draft kept» (solo con `draftKept`). */
   wrapperClassName?: string;
 }): React.JSX.Element => {
@@ -236,9 +242,21 @@ export const StartOverButton = ({
   return (
     <div className={cn('mr-auto flex min-w-0 items-center gap-2.5', wrapperClassName)}>
       {button}
-      <span data-draft-kept className="text-small text-dust">
-        Draft kept
-      </span>
+      {draftDetail ? (
+        // Un cambio de estado pendiente: en el color del aviso de la sesión en
+        // marcha, que no se pase por alto. Entero, bajando de línea.
+        <span
+          data-draft-kept
+          data-draft-detail
+          className="min-w-0 text-small font-semibold [overflow-wrap:anywhere] text-live"
+        >
+          Draft kept: {draftDetail}
+        </span>
+      ) : (
+        <span data-draft-kept className="text-small text-dust">
+          Draft kept
+        </span>
+      )}
     </div>
   );
 };

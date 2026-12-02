@@ -205,7 +205,17 @@ export const yearMetrics = (
     }
     if (droppedHere) dropped++;
   }
-  const hasData = active.size > 0;
+  // «Games played» del año con LA regla de la cifra de Overview (`gamesPlayedIn`,
+  // statsTotals.ts), V14-3: la frase decía «You played 17 games» junto a un
+  // «Games played 12» porque contaba `active`, que mete un cambio de estado
+  // solo. Jugado = alguna sesión del año (la abierta y la de 0 s incluidas,
+  // por su año de juego) o horas a mano atribuidas a él.
+  const played = new Set<string>();
+  for (const session of input.sessions) if (sessionInYear(session)) played.add(session.gameId);
+  for (const playthrough of input.playthroughs)
+    if (playthrough.manualYear === year && playthrough.manualHours > 0)
+      played.add(playthrough.gameId);
+  const hasData = active.size > 0 || played.size > 0;
 
   // Gasto del año.
   const spend = sum(
@@ -274,7 +284,7 @@ export const yearMetrics = (
 
   return {
     hours: value('hours', totalHours > 0 ? hoursByGame.size : 0, totalHours),
-    games: value('games', active.size, active.size),
+    games: value('games', played.size, played.size),
     // Terminados vale 0 si el año tiene datos: es una cifra, no un hueco.
     finished: value('finished', hasData ? Math.max(1, finished) : 0, finished),
     dropRate: value('dropRate', finished + dropped, safeRatio(dropped, finished + dropped)),

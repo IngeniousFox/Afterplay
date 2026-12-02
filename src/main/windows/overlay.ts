@@ -64,6 +64,9 @@ let windowGeneration = 0;
 // puerta que garantiza que nadie enseña una ventana sin contenido.
 let rendererReady: Promise<void> | null = null;
 let markRendererReady: (() => void) | null = null;
+// Lo mismo, leído SIN esperar: el atajo solo puede abrir en su mismo tick
+// (ver toggleOverlay) si el renderer ya dijo que estaba listo.
+let rendererIsReady = false;
 
 let registeredShortcut: string | null = null;
 let shortcutConflict = false;
@@ -161,8 +164,12 @@ const createOverlayWindow = async (): Promise<BrowserWindow> => {
   // Con qué generación nace: si destroyOverlay la incrementa mientras carga
   // la SPA, esta ventana ya no tiene sesión detrás (ver el final).
   const generation = windowGeneration;
+  rendererIsReady = false;
   rendererReady = new Promise((resolve) => {
-    markRendererReady = () => resolve();
+    markRendererReady = () => {
+      rendererIsReady = true;
+      resolve();
+    };
   });
 
   const created = new BrowserWindow({
@@ -225,6 +232,7 @@ const createOverlayWindow = async (): Promise<BrowserWindow> => {
     overlayVisible = false;
     rendererReady = null;
     markRendererReady = null;
+    rendererIsReady = false;
   });
 
   // Misma SPA, ruta propia, chunk lazy (§8.1).
@@ -271,14 +279,35 @@ const waitForRenderer = async (): Promise<void> => {
   await Promise.race([rendererReady, new Promise((resolve) => setTimeout(resolve, 3000))]);
 };
 
-const showOverlay = async (): Promise<void> => {
+// ── ABRIR: UN SOLO CAMINO, Y EN EL MISMO TICK DEL ATAJO (OVL-H3) ─────────
+// Lo que sigue es la explicación más probable, SIN confirmar todavía en la
+// compilación instalada (el armado de la primera vez y el de tras apagar y
+// encender ya eran el mismo código, así que no era una diferencia entre
+// ellos). Windows solo deja a un proceso en segundo plano quitarle el primer plano
+// al juego (SetForegroundWindow) mientras le dura el permiso que le da haber
+// recibido la última entrada: el WM_HOTKEY del atajo global. En cuanto el
+// juego recibe la siguiente (soltar Espacio, Ctrl o Mayús), el permiso se
+// acaba. Antes, el focus() llegaba DESPUÉS de varios `await` y de una espera
+// de 32 ms para "pintar primero": con las teclas soltadas al instante (el
+// keybd_event de la prueba, o una pulsación rápida) la capa se enseñaba
+// —eso no pide permiso a una topmost— pero el foco se quedaba en el juego, y
+// Esc con él. Y la red de después no la cazaba: isFocused() en Windows mira
+// la ventana ACTIVA de nuestro propio hilo, que focus() marca aunque Windows
+// le niegue el primer plano.
+//
+// Por eso: con la ventana precalentada y el renderer listo (el caso normal,
+// la primera vez y tras apagar y encender el ajuste, que arman por la misma
+// función, syncOverlay), presentOverlay corre DENTRO del callback del atajo,
+// sin nada asíncrono en medio. Se renuncia a los 32 ms de "pintar primero":
+// en reposo el HUD no pinta nada (la ventana es transparente), así que el
+// primer frame es el juego tal cual y el HUD entra con su animación.
+// Solo una ventana fría (pulsar antes de que acabe el precalentado) pasa por
+// la espera, y llega tarde para el permiso: para eso es Esc como atajo.
+const presentOverlay = (window: BrowserWindow): void => {
   if (hideTimer) {
     clearTimeout(hideTimer);
     hideTimer = null;
   }
-  const window = await ensureWindow();
-  await waitForRenderer();
-  if (window.isDestroyed()) return;
 
   // El monitor donde está el cursor (§5.5) ENTERO. Solo se tocan los bounds
   // si de verdad cambió el monitor: redimensionar una transparente provoca
@@ -299,38 +328,34 @@ const showOverlay = async (): Promise<void> => {
   window.setIgnoreMouseEvents(false);
   overlayVisible = true;
 
-  // PINTAR PRIMERO, ENSEÑAR DESPUÉS: el estado viaja con la ventana aún
-  // oculta (backgroundThrottling:false la mantiene pintando) y el show()
-  // presenta la composición ya terminada.
-  //
-  // Estos 32ms son UNA APUESTA a que al renderer le da tiempo, y hasta ahora
-  // la perdía en los juegos con catálogo grande: medido en un banco de
-  // Electron con el HUD real y los 1.328 logros de Payday 2, el árbol tardaba
-  // 159-225 ms en pintar, así que el show() enseñaba una composición a medias
-  // y "la capa tarda en aparecer" no era de esta espera, era del renderer.
-  // Con el catálogo montándose por tandas (OverlayHud.tsx,
-  // INITIAL_ACHIEVEMENT_ROWS) el primer pintado baja a 13-33 ms y la apuesta
-  // vuelve a estar bien hecha. Si algún día se vuelve a meter trabajo pesado
-  // en el primer render del HUD, el síntoma reaparece AQUÍ sin que este
-  // fichero haya cambiado.
+  // El HUD (con su catálogo por tandas, OverlayHud.tsx,
+  // INITIAL_ACHIEVEMENT_ROWS) pinta su entrada en 13-33 ms medidos; si algún
+  // día vuelve trabajo pesado a su primer render, "la capa tarda en
+  // aparecer" será de allí, no de aquí.
   sendState();
-  await new Promise((resolve) => setTimeout(resolve, 32));
-  if (!overlayVisible || window.isDestroyed()) return;
   lastShownAt = Date.now();
   window.show();
   window.focus();
+  // Esc cierra SIEMPRE mientras la capa está abierta, tenga quien tenga el
+  // foco: isFocused() puede decir que sí sin que Windows nos haya dado el
+  // primer plano (ver arriba). Con el foco, el atajo se come la tecla antes
+  // que el renderer y hace lo mismo que su Esc.
+  holdEscape();
   scheduleFocusCheck(window);
 };
 
-// EL FOCO QUE NO LLEGA (OVL-H3). Tras apagar y encender el overlay con un
-// juego en marcha, la primera apertura se veía pero el foco de Windows se
-// quedaba en el juego: Esc le llegaba al juego y la capa no se cerraba. Una
-// ventana recién creada y un juego que recupera el foco en cuanto lo pierde
-// (lo que la gracia del blur deja pasar) dan esa foto. Pasada la gracia se
-// comprueba: si la capa sigue a la vista sin foco, se le vuelve a dar; y si
-// Windows tampoco lo concede, Esc se escucha como atajo global mientras la
-// capa esté abierta, para que cerrarla nunca dependa de quién tenga el foco.
-// Se suelta al cerrar. Sin confirmar en un Windows de verdad: es la red.
+// La ventana fría: crearla o esperar a que acabe de cargar y a que el
+// renderer diga 'ready', y entonces el MISMO presentOverlay.
+const showOverlayWhenReady = async (): Promise<void> => {
+  const window = await ensureWindow();
+  await waitForRenderer();
+  if (overlayVisible || window.isDestroyed() || window !== overlayWindow) return;
+  presentOverlay(window);
+};
+
+// Pasada la gracia del blur, si la capa sigue a la vista sin foco, se le
+// vuelve a pedir (un juego que recupera el foco en cuanto lo pierde). Esc ya
+// está tomado desde presentOverlay, así que cerrarla no depende de esto.
 let focusCheckTimer: ReturnType<typeof setTimeout> | null = null;
 let escapeHeld = false;
 const FOCUS_CHECK_MS = BLUR_GRACE_MS + 50;
@@ -362,7 +387,6 @@ function scheduleFocusCheck(window: BrowserWindow): void {
     if (!overlayVisible || window.isDestroyed() || window.isFocused()) return;
     window.moveTop();
     window.focus();
-    if (!window.isFocused()) holdEscape();
   }, FOCUS_CHECK_MS);
 }
 
@@ -386,12 +410,20 @@ function hideOverlay(): void {
   }
 }
 
+// Lo llaman el atajo global (en el tick de su WM_HOTKEY) y Guía. Con la
+// ventana caliente abre SÍNCRONO; ver presentOverlay.
 const toggleOverlay = (): void => {
-  if (overlayVisible) hideOverlay();
-  else
-    void showOverlay().catch((error) =>
-      console.warn('[overlay] no se pudo mostrar:', describeError(error)),
-    );
+  if (overlayVisible) {
+    hideOverlay();
+    return;
+  }
+  if (overlayWindow && !overlayWindow.isDestroyed() && rendererIsReady) {
+    presentOverlay(overlayWindow);
+    return;
+  }
+  void showOverlayWhenReady().catch((error) =>
+    console.warn('[overlay] no se pudo mostrar:', describeError(error)),
+  );
 };
 
 const syncShortcut = (): void => {
@@ -457,25 +489,30 @@ const syncGamepad = (): void => {
 };
 
 // Enciende o apaga toda la maquinaria del overlay (atajo + mando + ventana
-// precalentada) según haya o no juego en marcha.
-const setGameLive = (live: boolean): void => {
-  if (live === gameLive) return;
-  gameLive = live;
+// precalentada) según haya juego en marcha y el ajuste esté encendido. Es
+// EL ÚNICO armado: lo usan el arranque de una partida (setGameLive) y el
+// ajuste apagado y vuelto a encender (refreshOverlaySettings), para que la
+// ventana de la segunda vez no pueda nacer distinta de la de la primera.
+const syncOverlay = (): void => {
   syncShortcut();
   syncGamepad();
-  if (live) {
+  if (gameLive && getConfigValue('overlayEnabled')) {
     // PRECALENTADO: la ventana se crea al empezar a jugar, no en la primera
-    // pulsación — así el atajo nunca paga la carga de la SPA (ver la
-    // coreografía de arriba). Fire-and-forget: un fallo aquí solo significa
-    // que la primera invocación la creará como antes.
-    if (getConfigValue('overlayEnabled')) {
-      void ensureWindow().catch((error) =>
-        console.warn('[overlay] no pude precalentar la ventana:', describeError(error)),
-      );
-    }
+    // pulsación — así el atajo nunca paga la carga de la SPA y puede abrir
+    // en su mismo tick (ver presentOverlay). Fire-and-forget: un fallo aquí
+    // solo significa que la primera invocación la creará como antes.
+    void ensureWindow().catch((error) =>
+      console.warn('[overlay] no pude precalentar la ventana:', describeError(error)),
+    );
   } else {
     destroyOverlay(false);
   }
+};
+
+const setGameLive = (live: boolean): void => {
+  if (live === gameLive) return;
+  gameLive = live;
+  syncOverlay();
 };
 
 // El enganche del watcher (index.ts, sobre onActiveGamesChange — dispara en
@@ -547,10 +584,7 @@ export const notifyOverlaySessionStarted = (): void => {
 
 // Ajustes acaba de cambiar (toggle o atajo): re-evaluar en caliente.
 export const refreshOverlaySettings = (): void => {
-  syncShortcut();
-  syncGamepad();
-  if (!getConfigValue('overlayEnabled')) destroyOverlay(false);
-  else if (gameLive) void ensureWindow().catch(() => undefined);
+  syncOverlay();
 };
 
 export const getOverlayShortcutStatus = (): OverlayShortcutStatus => {
@@ -586,4 +620,5 @@ export const destroyOverlay = (fromQuit = true): void => {
   overlayWindow = null;
   rendererReady = null;
   markRendererReady = null;
+  rendererIsReady = false;
 };

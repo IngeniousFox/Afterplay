@@ -57,6 +57,9 @@ type AppConfig = {
   // Accelerator de Electron para invocar el HUD (§6.1). Configurable porque
   // ningún atajo global está libre en todas las máquinas.
   overlayShortcut: string;
+  // Los sonidos del modo TV (tv/sound.ts: la música de fondo y los tics de la
+  // interfaz), on/off (TV-H17). Por PC: es cosa del salón de cada uno.
+  tvSoundsOn: boolean;
   // ── Copia de seguridad LOCAL automática (db/dailyBackup.ts) ─────────────
   // Cada cuántas HORAS toca una copia nueva — en horas y no en días para
   // poder bajar de "una vez al día" (cada 6h, cada 12h). 24 = el
@@ -97,6 +100,7 @@ const DEFAULT_CONFIG: AppConfig = {
   radarLastRunAt: 0,
   overlayEnabled: false,
   overlayShortcut: 'CommandOrControl+Shift+Space',
+  tvSoundsOn: true,
   // El comportamiento de siempre, antes de que esto fuera configurable: una
   // copia al día (24h), 5 en rotación.
   backupIntervalHours: 24,

@@ -49,6 +49,7 @@ import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './add-game/styles';
 import { finishedProblem, runningSessionNotice, titleProblem } from './edit-game/checks';
 import { GAME_TITLE_MAX, titleLengthLine } from '../../../../shared/gameTitle';
+import { draftKeptDetail } from './edit-game/draftKept';
 import { EndlessSection } from './edit-game/EndlessSection';
 import {
   saveBaseGamePatch,
@@ -234,6 +235,15 @@ export const EditGameModal = ({
     return differsFrom({ ...saved, ...values }, saved);
   };
   const hasChanges = differsFromSaved(watchedValues as Partial<EditGameFormValues>);
+  const draftKept = showsDraftKept(notesStart.draft, hasChanges);
+  // Un borrador que cambia el ESTADO lo dice en la misma línea: guardarlo sin
+  // recordar haberlo elegido era el fallo.
+  const draftDetail = draftKept
+    ? draftKeptDetail(
+        { ...buildDefaults(game), ...(watchedValues as Partial<EditGameFormValues>) },
+        game,
+      )
+    : null;
 
   const updateGame = useUpdateGame();
   const addIteration = useCreateIteration();
@@ -393,7 +403,8 @@ export const EditGameModal = ({
             <StartOverButton
               onClick={startOver}
               disabled={isSaving}
-              draftKept={showsDraftKept(notesStart.draft, hasChanges)}
+              draftKept={draftKept}
+              draftDetail={draftDetail}
               // Con el aviso de la sesión en marcha, el aviso es el que empuja.
               className={cn(pressClass, running && 'mr-0')}
               wrapperClassName={running ? 'mr-0' : undefined}
@@ -491,7 +502,10 @@ export const EditGameModal = ({
                         ' The manual playthroughs you prepared will be discarded.'}
                     </div>
                   )}
-                  <EndlessSection hasStatus={endlessHasStatus} />
+                  <EndlessSection
+                    hasStatus={endlessHasStatus}
+                    storedHours={activeOrLastIteration(game.iterations)?.manualTotalPlayed ?? null}
+                  />
                 </div>
               ) : (
                 <div className={expandClass}>

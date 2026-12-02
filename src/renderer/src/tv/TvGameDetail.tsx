@@ -15,6 +15,9 @@ import { useImageSrc } from '../hooks/useImageSrc';
 import { useLiveTimer } from '../hooks/useLiveTimer';
 import { celebrate, GlowText, Odometer, ScanBeam, ScanLines, Ticker } from '../components/fx';
 import { humanizeAgoDays } from './tvFormat';
+import { hltbMarks, hltbRows } from './hltbMarks';
+import { usePlay } from '../components/home/shelf/usePlay';
+import { useNow } from '../hooks/useNow';
 import { formatElapsed, formatHours, formatMoney } from '../lib/format';
 import type { PastStatusKey, StatusKey } from '../lib/gameStatus';
 import {
@@ -24,7 +27,7 @@ import {
   statusOptionsFor,
 } from '../lib/gameStatus';
 import { applyStatusChange } from '../lib/statusChange';
-import { closedSessions, openSessions } from '../lib/sessions';
+import { allSessions, closedSessions, openSessions } from '../lib/sessions';
 import { useDeviceContext } from '../hooks/devices';
 import { isOwnLiveSession } from '../../../shared/liveSession';
 import { playDayOf } from '../../../shared/playDay';
@@ -119,6 +122,15 @@ const TabPill = ({
       {count !== undefined && <span className="text-[0.86em] text-dust tabular-nums">{count}</span>}
     </button>
   );
+};
+
+// «Played today» / «Yesterday» con un reloj que avanza (TV-H15): con la ficha
+// abierta, a las 06:00 «Played today» pasa a «Yesterday» sin salir y volver.
+// En su propio componente para que el tick de cada minuto no re-renderice la
+// ficha entera.
+const LastPlayedLabel = ({ at }: { at: Date }): React.JSX.Element => {
+  const now = useNow(true, 60_000);
+  return <span className="font-display leading-none font-bold">{humanizeAgoDays(at, now)}</span>;
 };
 
 // Volver, visible: el mando tiene B, el ratón necesita una puerta que se vea.
@@ -264,7 +276,9 @@ export const TvGameDetail = (): React.JSX.Element | null => {
   const { data: achievements } = useGameAchievements(gameId);
   const [statusOpen, setStatusOpen] = useState(false);
   const [tab, setTab] = useState<DetailTabKey>('overview');
-  const [launching, setLaunching] = useState(false);
+  // El mismo Play que el escritorio (TV-H10, TV-H12): lanza y abre la sesión
+  // al instante; un fallo se dice con las palabras de la ficha de escritorio.
+  const play = usePlay({ onError: (message) => toast.error(message) });
   // Las chapas LB/RB junto a las pestañas solo se enseñan con mando.
   const device = useTvInputDevice();
 
@@ -420,7 +434,9 @@ export const TvGameDetail = (): React.JSX.Element | null => {
   }
 
   const status = getGameStatusMeta(game.currentState);
-  const sessionCount = sessions.length;
+  // TODAS las sesiones, la abierta incluida, como el hero de Home y el resto de
+  // la app: con el juego en marcha el hero decía 113 y la ficha 112 (TV-H8).
+  const sessionCount = allSessions(game).length;
   const curiosity =
     curiosities.length > 0 ? curiosities[curiosityIndex % curiosities.length] : null;
   const lastPlayed = sessions[0]?.startedAt ?? null;
@@ -438,34 +454,21 @@ export const TvGameDetail = (): React.JSX.Element | null => {
   const hltbComp = game.hltbCompletionist ?? 0;
   const hasHltb = hltbMain > 0 || hltbExtra > 0 || hltbComp > 0;
   const hltbScale = Math.max(hltbMain, hltbExtra, hltbComp, 1);
-  const hltbTiers = [
-    { label: 'Story', hours: hltbMain },
-    { label: '+ Extras', hours: hltbExtra },
-    { label: '100%', hours: hltbComp },
-  ].filter((tier) => tier.hours > 0);
+  // Las marcas de los tramos sin pisarse (TV-H7, tv/hltbMarks.ts): las de
+  // mismas horas, juntas en una; las cercanas, en otra fila.
+  const hltbTierMarks = hltbMarks(
+    [
+      { label: 'Story', hours: hltbMain },
+      { label: '+ Extras', hours: hltbExtra },
+      { label: '100%', hours: hltbComp },
+    ],
+    hltbScale,
+  );
+  const hltbRowCount = hltbRows(hltbTierMarks);
 
-  const launch = async (): Promise<void> => {
-    if (!game.executablePath || launching) return;
-    setLaunching(true);
-    const result = await window.api.games.launchExecutable(game.id);
-    if (!result.ok) {
-      toast.error(
-        result.reason === 'missing'
-          ? 'That executable is gone — set it again from your desk.'
-          : result.reason === 'not_installed'
-            ? 'Not installed on this PC.'
-            : 'Could not launch the game.',
-      );
-      // Al fallo, YA — mismo motivo que TvHome: el toast dice que no arrancó
-      // en el acto, y el botón no puede seguir "Launching…" 2.5s más
-      // contradiciéndolo (y tragándose una segunda pulsación mientras tanto).
-      setLaunching(false);
-      return;
-    }
-    // Ya estaba en marcha (tras un Stop): no se lanzó otra instancia; se vuelve
-    // a contar ese mismo proceso, como el Play del escritorio (BIB-H12).
-    if (result.alreadyRunning) await window.api.sessions.startForGame(game.id).catch(() => null);
-    setTimeout(() => setLaunching(false), 2_500);
+  const launch = (): void => {
+    if (!game.executablePath) return;
+    void play.play(game.id);
   };
 
   const statusKey: StatusKey = game.currentState
@@ -527,11 +530,7 @@ export const TvGameDetail = (): React.JSX.Element | null => {
       ? [
           {
             key: 'last',
-            node: (
-              <span className="font-display leading-none font-bold">
-                {humanizeAgoDays(lastPlayed)}
-              </span>
-            ),
+            node: <LastPlayedLabel at={lastPlayed} />,
             label: 'Last played',
           },
         ]
@@ -589,11 +588,11 @@ export const TvGameDetail = (): React.JSX.Element | null => {
       ) : (
         game.executablePath && (
           <TvButton
-            label={launching ? 'Launching…' : 'Play'}
+            label={play.busy ? 'Launching…' : 'Play'}
             icon={<Play className="size-[0.85em]" fill="currentColor" />}
             variant="primary"
             autoFocus
-            onSelect={() => void launch()}
+            onSelect={launch}
           />
         )
       )}
@@ -810,24 +809,34 @@ export const TvGameDetail = (): React.JSX.Element | null => {
                           );
                         })}
                       </div>
-                      <div className="relative mt-[0.2em] h-[2.6em]">
-                        {hltbTiers.map((tier) => {
-                          const pct = (tier.hours / hltbScale) * 100;
+                      {/* Cada fila de marcas mide 2.6em; las que bajan de fila
+                          alargan su raya hasta el medidor. */}
+                      <div
+                        data-hltb-marks
+                        className="relative mt-[0.2em]"
+                        style={{ height: `${hltbRowCount * 2.6}em` }}
+                      >
+                        {hltbTierMarks.map((tier) => {
                           const done = game.totalHours >= tier.hours;
                           return (
                             <div
                               key={tier.label}
+                              data-hltb-mark={tier.label}
                               className={cn(
                                 'absolute top-0 flex flex-col',
-                                pct > 90 ? 'items-end' : 'items-center',
+                                tier.align === 'end' ? 'items-end' : 'items-center',
                               )}
                               style={
-                                pct > 90
-                                  ? { right: `${100 - pct}%` }
-                                  : { left: `${pct}%`, transform: 'translateX(-50%)' }
+                                tier.align === 'end'
+                                  ? { right: `${100 - tier.pct}%` }
+                                  : { left: `${tier.pct}%`, transform: 'translateX(-50%)' }
                               }
                             >
-                              <span aria-hidden className="h-[0.35em] w-px bg-dust" />
+                              <span
+                                aria-hidden
+                                className="w-px bg-dust"
+                                style={{ height: `${0.35 + tier.row * 2.6}em` }}
+                              />
                               <span
                                 className={cn(
                                   'flex items-center gap-[0.25em] text-[0.95em] leading-tight font-semibold tabular-nums',

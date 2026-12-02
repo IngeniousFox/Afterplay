@@ -1,4 +1,5 @@
 import type { AchievementEntry, GameDetail } from '../../../../../../shared/types';
+import { countedManualHours } from '../../../../../../shared/domain/hours';
 import { isUnreleased } from '../../../../lib/releaseDate';
 import type { PlotRelease } from './lot';
 import type { ElevPlaythrough, ElevState, ElevUnlock } from './model';
@@ -33,7 +34,8 @@ const isTimed = (session: GameDetail['iterations'][number]['sessions'][number]):
 
 export const playthroughsOf = (game: GameDetail, now: number): ElevPlaythrough[] =>
   game.iterations.map((iteration) => {
-    let hand = iteration.manualTotalPlayed ?? 0;
+    // Un −10 heredado cuenta como 0, como en el resto de sumas (V14-2).
+    let hand = countedManualHours(iteration.manualTotalPlayed);
     const sessions: ElevPlaythrough['sessions'][number][] = [];
     for (const session of iteration.sessions) {
       const open = session.endedAt === null;

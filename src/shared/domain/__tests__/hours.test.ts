@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { hoursByGameInYear, resolveIterationHours, trackedSecondsOf } from '../hours';
+import {
+  countedManualHours,
+  hoursByGameFromTrackedSeconds,
+  hoursByGameInYear,
+  resolveIterationHours,
+  trackedSecondsOf,
+} from '../hours';
 
 // Las reglas de las horas en su único sitio. Cubren lo que fijaban, por
 // separado, getGames.test.ts / getGameById.test.ts en el escritorio y los
@@ -10,6 +16,25 @@ describe('las horas de un playthrough', () => {
   it('las manuales se SUMAN a lo medido, no lo reemplazan', () => {
     assert.equal(resolveIterationHours(10, 2 * 3600), 12);
     assert.equal(resolveIterationHours(null, 5400), 1.5);
+  });
+
+  it('V14-2: unas horas a mano negativas, NaN o infinitas de datos viejos cuentan 0', () => {
+    assert.equal(resolveIterationHours(-10, 2 * 3600), 2);
+    assert.equal(resolveIterationHours(Number.NaN, 3600), 1);
+    assert.equal(resolveIterationHours(Number.POSITIVE_INFINITY, 0), 0);
+    assert.equal(countedManualHours(-10), 0);
+    assert.equal(countedManualHours(null), 0);
+    assert.equal(countedManualHours(4.5), 4.5);
+  });
+
+  it('V14-2: en las horas de un año un bloque a mano negativo no resta', () => {
+    const hours = hoursByGameFromTrackedSeconds(
+      ['a'],
+      new Map([['a', 3600]]),
+      new Map([['a', [{ hours: -10, year: 2026 }]]]),
+      2026,
+    );
+    assert.equal(hours.get('a'), 1);
   });
 
   it('una sesión abierta existe pero todavía no aporta tiempo', () => {

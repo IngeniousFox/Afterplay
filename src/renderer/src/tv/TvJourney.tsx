@@ -5,12 +5,17 @@ import { cn } from '@/lib/utils';
 import type { GeneratedMemorySummary } from '../../../shared/types';
 import { isRecapV6 } from '../../../shared/memory/payload';
 import type { JourneyEntrySummary } from '../../../shared/domain/journeyEntries';
-import { groupEntriesByYearMonth } from '../../../shared/domain/journeyEntries';
+import { groupEntriesByYearMonth, oneEntryPerGame } from '../../../shared/domain/journeyEntries';
 import { EMPTY_SESSION_STATS } from '../../../shared/domain/sessionStats';
+import {
+  findMonthFigures,
+  handLoggedNote,
+  type MonthFigures,
+} from '../../../shared/memory/monthFigures';
 import type { GameListItem } from '../../../shared/types';
 import { useGames } from '../hooks/games';
 import { useMemories } from '../hooks/memories';
-import { useJourneyEntries, useSessionStats } from '../hooks/stats';
+import { useJourneyEntries, useJourneyTimeline, useSessionStats } from '../hooks/stats';
 import { gamesPlayedIn } from '../lib/statsTotals';
 
 // Estable entre pintadas: un `[]` por defecto en cada una rehacía las páginas.
@@ -74,8 +79,12 @@ type TvJourneyPage =
       kind: 'month';
       year: number;
       month: number;
+      // Una carátula por juego (oneEntryPerGame), no una por playthrough.
       entries: JourneyEntrySummary[];
-      hours: number;
+      // Las cifras del mes del Journey (shared/memory/monthFigures), las
+      // mismas que el «{Mes} so far» de Home de TV (TV-H3). null mientras
+      // llegan los hechos del mes.
+      figures: MonthFigures | null;
       recap: GeneratedMemorySummary | null;
     };
 
@@ -115,6 +124,7 @@ const JourneyCoverTv = ({
       ref={ref}
       type="button"
       onClick={onOpen}
+      data-journey-cover={entry.gameId}
       className={cn(
         'w-[7.6em] flex-none text-left outline-hidden',
         tvRevealClass,
@@ -233,6 +243,29 @@ const PageFigure = ({
   </div>
 );
 
+// Las cifras de una página de mes: las del mes del Journey, como el «{Mes} so
+// far» de Home de TV — horas con lo escrito a mano (y se dice cuánto),
+// sesiones medidas y juegos distintos con tiempo (TV-H3).
+const MonthPageFigures = ({ figures }: { figures: MonthFigures }): React.JSX.Element => {
+  const note = handLoggedNote(figures);
+  return (
+    <div data-tv-month-figures className="flex flex-col items-end gap-[0.4em]">
+      <div className="flex items-end">
+        <PageFigure value={figures.hours} format={formatHours} label="played" hot />
+        {figures.sessions > 0 && (
+          <PageFigure
+            value={figures.sessions}
+            label={figures.sessions === 1 ? 'session' : 'sessions'}
+            divided
+          />
+        )}
+        <PageFigure value={figures.games} label={figures.games === 1 ? 'game' : 'games'} divided />
+      </div>
+      {note && <span className="pr-[1.2em] text-[0.95em] text-dust">{note}</span>}
+    </div>
+  );
+};
+
 // Pasar página también con el ratón (y como affordance visible de que HAY
 // más páginas): flechas redondas en los cantos del libro. La de la primera
 // página no se pinta.
@@ -325,6 +358,7 @@ export const TvJourney = (): React.JSX.Element => {
   const { data: sessionStats } = useSessionStats();
   const { data: games = NO_GAMES } = useGames();
   const { data: memories = [] } = useMemories();
+  const { data: timeline } = useJourneyTimeline();
   // La vuelta de una ficha reabre el libro POR LA MISMA PÁGINA
   // (screenMemory) — sin esto, cada vuelta te devolvía a la cubierta.
   const [restoredPage] = useState(recallJourneyPage);
@@ -393,14 +427,17 @@ export const TvJourney = (): React.JSX.Element => {
           kind: 'month',
           year,
           month,
-          entries: monthEntries.sort((a, b) => b.hours - a.hours),
-          hours: monthEntries.reduce((sum, entry) => sum + entry.hours, 0),
+          // TV-H3: una carátula por juego (Marsh salía cinco veces, una por
+          // playthrough) y las cifras de los hechos del mes, no la suma de
+          // las carátulas («24 games» con 19 juegos distintos).
+          entries: oneEntryPerGame(monthEntries).sort((a, b) => b.hours - a.hours),
+          figures: timeline ? findMonthFigures(timeline.months, year, month) : null,
           recap: recapByScope.get(`month:${year}-${String(month + 1).padStart(2, '0')}`) ?? null,
         });
       }
     }
     return list;
-  }, [journeyEntries, sessionStats, recapByScope, games]);
+  }, [journeyEntries, sessionStats, recapByScope, games, timeline]);
 
   const clamp = (index: number): number => Math.max(0, Math.min(pages.length - 1, index));
   // El paso de página se decide FUERA del updater (los updaters son puros —
@@ -538,29 +575,24 @@ export const TvJourney = (): React.JSX.Element => {
                 <span className="text-[2.2em] leading-none text-dust">{page.year}</span>
               )}
             </h1>
-            <div className="flex items-end">
-              <PageFigure value={page.hours} format={formatHours} label="played" hot />
-              {page.kind === 'year' ? (
-                <>
-                  <PageFigure
-                    value={page.games}
-                    label={page.games === 1 ? 'game' : 'games'}
-                    divided
-                  />
-                  <PageFigure
-                    value={page.sessionCount}
-                    label={page.sessionCount === 1 ? 'session' : 'sessions'}
-                    divided
-                  />
-                </>
-              ) : (
+            {page.kind === 'year' ? (
+              <div className="flex items-end">
+                <PageFigure value={page.hours} format={formatHours} label="played" hot />
                 <PageFigure
-                  value={page.entries.length}
-                  label={page.entries.length === 1 ? 'game' : 'games'}
+                  value={page.games}
+                  label={page.games === 1 ? 'game' : 'games'}
                   divided
                 />
-              )}
-            </div>
+                <PageFigure
+                  value={page.sessionCount}
+                  label={page.sessionCount === 1 ? 'session' : 'sessions'}
+                  divided
+                />
+              </div>
+            ) : (
+              // Un mes solo con cambios de estado no jugó nada: sin cifras a cero.
+              page.figures && page.figures.hours > 0 && <MonthPageFigures figures={page.figures} />
+            )}
           </div>
         )}
 

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../../shared/types';
+import { measuredSessionStarts } from '../../../../../../shared/eventDay';
 import { formatMoney } from '../../../../lib/format';
 import { getGameStatusMeta } from '../../../../lib/gameStatus';
 import { SeeInJourneyLink } from '../../../stats/journey/GameFollow';
@@ -166,6 +167,7 @@ export const HistorySection = ({
       spendHistory={game.spendHistory}
       addedAt={owned ? game.addedAt : undefined}
       planHistory={game.planHistory}
+      sessionStarts={measuredSessionStarts(game.iterations.flatMap((it) => it.sessions))}
       label={false}
       variant="rows"
     />

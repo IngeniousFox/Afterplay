@@ -70,6 +70,39 @@ describe('H1 · métricas de un año', () => {
     assert.equal(m.activeDays.available, false);
   });
 
+  it('V14-3: «Games played» es la regla de Overview, no un cambio de estado suelto', () => {
+    const m = yearMetrics(
+      {
+        playthroughs: [
+          // Solo un cambio de estado en el año: no es haberlo jugado.
+          pt({ gameId: 'moved', events: [ev('started', '2026-05-01')] }),
+          // Terminado en el año, sin sesiones ni horas: tampoco.
+          pt({ gameId: 'logged', events: [ev('completed', '2026-06-01')] }),
+          pt({ gameId: 'left', events: [ev('dropped', '2026-07-01')] }),
+          // Horas a mano atribuidas al año: sí.
+          pt({ gameId: 'hand', manualHours: 3, manualYear: 2026 }),
+          // Horas a mano negativas de datos viejos (cuentan 0): no.
+          pt({ gameId: 'legacy', manualHours: 0, manualYear: 2026 }),
+        ],
+        sessions: [
+          session('timed', '2026-03-01T20:00:00Z', 60),
+          // Abierta y de 0 s: sentarse a jugarlo es jugarlo.
+          session('open', '2026-04-01T20:00:00Z', 0, { durationSec: null }),
+          session('zero', '2026-04-02T20:00:00Z', 0),
+          // De otro año: no.
+          session('old', '2025-04-02T20:00:00Z', 60),
+        ],
+        purchases: [],
+      },
+      2026,
+      UTC,
+    );
+    assert.equal(m.games.value, 4);
+    assert.equal(m.games.n, 4);
+    // Los cambios de estado siguen contando en lo suyo.
+    assert.equal(m.finished.value, 1);
+  });
+
   it('terminados = 0 es una cifra si el año tiene datos; la tasa de abandono pide 5 cierres', () => {
     const m = yearMetrics(
       { playthroughs: yearOfPlay(2016, 0, 2), sessions: [], purchases: [] },
@@ -91,7 +124,8 @@ describe('H1 · métricas de un año', () => {
       2017,
       UTC,
     );
-    assert.equal(m.games.value, 1);
+    // Un cambio de estado solo no es haberlo jugado (V14-3, la regla de Overview).
+    assert.equal(m.games.value, null);
     assert.equal(m.finished.value, 0);
   });
 

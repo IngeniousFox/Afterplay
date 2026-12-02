@@ -85,6 +85,19 @@ describe('horas y sesiones', () => {
     assert.equal(summary.sessionCount, 4);
   });
 
+  it('V14-2: un -10 a mano de datos viejos cuenta 0 en el total y en el bloque del año', () => {
+    const summary = derive({
+      games: [game('1')],
+      iterations: [iteration('1', '1', { manualTotalPlayed: -10, trackedSeconds: 3600 })],
+      stateEvents: [event('1', '1', 'completed', '2026-03-01T12:00:00Z')],
+    }).get('1')!;
+    assert.equal(summary.totalHours, 1);
+    assert.deepEqual(
+      summary.manualIterations.map((manual) => manual.hours),
+      [0],
+    );
+  });
+
   it('acepta los enteros del driver como bigint', () => {
     const summary = derive({
       games: [game('1')],

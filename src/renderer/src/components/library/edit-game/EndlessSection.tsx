@@ -20,7 +20,14 @@ import type { EditGameFormValues, EditStatusKey } from './types';
 //
 // `hasStatus`: si el playthrough contenedor YA tiene estado. Sin él, el
 // dropdown ofrece (y arranca en) "Unplayed" en vez de inventarse un Resting.
-export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX.Element => {
+export const EndlessSection = ({
+  hasStatus,
+  storedHours,
+}: {
+  hasStatus: boolean;
+  /** Las horas guardadas en el contenedor, para el aviso de un valor viejo (V14-2). */
+  storedHours: number | null;
+}): React.JSX.Element => {
   const { control } = useFormContext<EditGameFormValues>();
 
   return (
@@ -70,7 +77,7 @@ export const EndlessSection = ({ hasStatus }: { hasStatus: boolean }): React.JSX
           />
         </div>
       </div>
-      <HoursPlayedProblem />
+      <HoursPlayedProblem storedHours={storedHours} />
       <StatusCorrectsNote />
     </div>
   );

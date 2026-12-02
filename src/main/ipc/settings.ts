@@ -83,6 +83,14 @@ export const registerSettingsHandlers = (): void => {
     setConfigValue('timeFormat', format);
   });
 
+  // Los sonidos del modo TV, on/off (TV-H17): se cambian desde su menú Start.
+  // Un valor raro en config.json (a mano) cuenta como encendido, el de serie.
+  handle('settings:getTvSounds', () => getConfigValue('tvSoundsOn') !== false);
+
+  handle('settings:setTvSounds', (_event, on: boolean) => {
+    setConfigValue('tvSoundsOn', on);
+  });
+
   // La voz del narrador de los recaps (J8). Solo afecta a lo que se escriba
   // después: nada se marca como desactualizado al cambiarla.
   handle('settings:getRecapVoice', () => getConfigValue('recapVoice'));

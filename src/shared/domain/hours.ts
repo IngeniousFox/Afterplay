@@ -24,7 +24,20 @@ import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 export const resolveIterationHours = (
   manualTotalPlayed: number | null,
   trackedSeconds: number,
-): number => (manualTotalPlayed ?? 0) + trackedSeconds / 3600;
+): number => countedManualHours(manualTotalPlayed) + trackedSeconds / 3600;
+
+// LAS HORAS A MANO QUE CUENTAN (V14-2). Edit ya no deja guardar un número
+// negativo, pero datos viejos lo tienen (Outer Wilds con -10): Overview lo
+// restaba de los totales mientras «Where you play», «Playtime by game age» y
+// el Journey lo contaban como 0. Una sola regla para todas las sumas: un valor
+// negativo, NaN o infinito cuenta como 0. El valor CRUDO se queda en la fila
+// (`manualTotalPlayed`) para que Edit lo enseñe y se pueda corregir.
+export const countedManualHours = (manualTotalPlayed: number | null | undefined): number =>
+  typeof manualTotalPlayed === 'number' &&
+  Number.isFinite(manualTotalPlayed) &&
+  manualTotalPlayed > 0
+    ? manualTotalPlayed
+    : 0;
 
 // Segundos medidos de un grupo de sesiones. Una sesión ABIERTA (durationSec
 // null) existe y cuenta como sesión, pero todavía no aporta tiempo: su
@@ -95,7 +108,7 @@ export const hoursByGameFromTrackedSeconds = <Id extends EntityIdLike>(
   for (const gameId of gameIds) {
     let manualHours = 0;
     for (const manual of manualByGame.get(gameId) ?? []) {
-      if (manual.year === year) manualHours += manual.hours;
+      if (manual.year === year) manualHours += countedManualHours(manual.hours);
     }
     hoursByGame.set(gameId, (trackedSecondsByGame.get(gameId) ?? 0) / 3600 + manualHours);
   }

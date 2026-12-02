@@ -92,7 +92,10 @@ export const TvSessionPanel = ({
         {/* El panel de tvpwa-tv-menus.png: Overlay con sombra de modal, la
             carátula a la izquierda y la duración enorme en Phosphor. No se
             cierra solo: B o Continue. */}
-        <div className="relative w-[44em] max-w-[90vw] animate-dialog-in overflow-hidden rounded-md border border-line-strong bg-overlay shadow-modal">
+        <div
+          data-tv-session-panel
+          className="relative w-[44em] max-w-[90vw] animate-dialog-in overflow-hidden rounded-md border border-line-strong bg-overlay shadow-modal"
+        >
           {heroSrc && (
             <>
               <img
