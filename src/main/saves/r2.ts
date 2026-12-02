@@ -13,8 +13,10 @@ import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import { getConfigValue } from '../config/store';
 import { devProfileBlocksBucket } from '../lib/devProfileRules';
+import { describeError } from '../lib/safeLog';
+import type { StorageCheck } from '../../shared/types';
 import { storageTargetFromEnv, type StorageTarget } from './storageConfig';
-import { SavesUserError } from './userMessage';
+import { SavesUserError, storageCheckMessage } from './userMessage';
 
 // Cloudflare R2 (PARTIDAS-GUARDADAS.md §9). API compatible con S3 —el mismo
 // SDK, solo cambia el endpoint— pero SIN coste de egress, que es justo lo
@@ -358,4 +360,56 @@ export const deleteKeys = async (keys: string[]): Promise<void> => {
       }
     }
   });
+};
+
+// ── «CHECK NOW» (CLV-H5) ────────────────────────────────────────────────────
+//
+// Saving the keys never tried them: a destination that does not exist read
+// «Configured» and «Ready», and the first error came with the first backup.
+// «Configured» now only means saved; whether the destination answers is this
+// check, run when the person asks for it: ONE request (a listing of at most
+// one object, which any key allowed to back up may do). The last answer is
+// remembered in memory for the destination and keys it was asked about;
+// different keys read «Not checked yet» again.
+
+const checkFingerprint = (target: StorageTarget): string =>
+  `${target.identity}|${target.region}|${target.forcePathStyle}|${target.accessKeyId}|${target.secretAccessKey}`;
+
+let lastCheck: { fingerprint: string; result: StorageCheck } | null = null;
+
+const currentTargetOrProblem = (): StorageTarget | string => {
+  try {
+    return (
+      activeTarget() ?? 'Cloud saves are not set up yet: fill in every field and save them first.'
+    );
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+/** The last check of the saved destination, or null if it was not checked with these keys. */
+export const getStorageCheck = (): StorageCheck | null => {
+  const target = currentTargetOrProblem();
+  if (typeof target === 'string') return null;
+  return lastCheck?.fingerprint === checkFingerprint(target) ? lastCheck.result : null;
+};
+
+export const checkStorage = async (): Promise<StorageCheck> => {
+  const target = currentTargetOrProblem();
+  if (typeof target === 'string') return { reachable: false, message: target };
+  const client = createStorageClient(target);
+  let result: StorageCheck;
+  try {
+    await client.send(new ListObjectsV2Command({ Bucket: target.bucket, MaxKeys: 1 }), {
+      abortSignal: AbortSignal.timeout(15_000),
+    });
+    result = { reachable: true };
+  } catch (error) {
+    console.warn('[saves] el destino no contesta:', describeError(error));
+    result = { reachable: false, message: storageCheckMessage(error) };
+  } finally {
+    client.destroy();
+  }
+  lastCheck = { fingerprint: checkFingerprint(target), result };
+  return result;
 };

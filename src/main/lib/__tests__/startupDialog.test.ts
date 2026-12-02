@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { before, describe, it, mock } from 'node:test';
+import { before, beforeEach, describe, it, mock } from 'node:test';
 
-// V15-3: a startup dialog is owned by an always-on-top window with a taskbar
-// button that flashes, and that window goes away with the dialog.
+// V15-3: a startup dialog is owned by a shown, focused, always-on-top window
+// with a taskbar button; the splash is closed only once that window holds the
+// focus, the button flashes only if Windows refused the focus, and the window
+// goes away with the dialog.
 
-const calls: string[] = [];
+let calls: string[] = [];
 let ownerOptions: Record<string, unknown> | null = null;
 let shownWith: unknown[] = [];
+let windowsFocus = true;
 
 class FakeWindow {
   destroyed = false;
@@ -21,6 +24,12 @@ class FakeWindow {
   }
   focus(): void {
     calls.push('focus');
+  }
+  moveTop(): void {
+    calls.push('moveTop');
+  }
+  isFocused(): boolean {
+    return windowsFocus;
   }
   flashFrame(flag: boolean): void {
     calls.push(`flash:${flag}`);
@@ -52,17 +61,44 @@ before(async () => {
   ({ showStartupMessageBoxSync: show } = await import('../startupDialog'));
 });
 
+beforeEach(() => {
+  calls = [];
+  ownerOptions = null;
+  shownWith = [];
+  windowsFocus = true;
+});
+
 describe('showStartupMessageBoxSync (V15-3)', () => {
-  it('owns the dialog with a topmost, flashing window and destroys it afterwards', () => {
-    const answer = show({ message: 'Afterplay couldn’t find your library.', buttons: ['A', 'B'] });
+  it('focuses an opaque, topmost owner before closing the splash, then asks', () => {
+    const answer = show(
+      { message: 'Afterplay couldn’t find your library.', buttons: ['A', 'B'] },
+      { closeSplash: () => calls.push('close splash') },
+    );
     assert.equal(answer, 1);
     assert.equal(ownerOptions?.alwaysOnTop, true);
     assert.equal(ownerOptions?.skipTaskbar, false);
+    // Not transparent: a composited window was the suspect of the lost focus.
+    assert.notEqual(ownerOptions?.transparent, true);
     assert.ok(shownWith[0] instanceof FakeWindow, 'the dialog has the window as owner');
     assert.deepEqual(calls, [
       'top:true:modal-panel',
       'show',
       'focus',
+      'moveTop',
+      'close splash',
+      'dialog',
+      'destroy',
+    ]);
+  });
+
+  it('flashes the taskbar button only when Windows refused the focus', () => {
+    windowsFocus = false;
+    show({ message: 'x', buttons: ['A'] });
+    assert.deepEqual(calls, [
+      'top:true:modal-panel',
+      'show',
+      'focus',
+      'moveTop',
       'flash:true',
       'dialog',
       'destroy',

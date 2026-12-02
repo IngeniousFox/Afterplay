@@ -42,22 +42,24 @@ const MIGRATIONS_FOLDER = join(__dirname, '../../drizzle-v2');
 const showPrompt = (
   prompt: Omit<GatePrompt, 'defaultIndex' | 'cancelIndex'> | GatePrompt,
 ): GateAction => {
-  // El splash se queda encima de todo: se quita antes de preguntar.
+  const cancelIndex = prompt.buttons.length - 1;
+  // V15-3: the splash (on top of everything) is closed before asking, but
+  // only once the dialog's own window holds the focus (startupDialog.ts).
   // Por el hueco del splash (V15-1): cerrarlo aquí a mano dejaba la referencia
   // viva y el reveal, al abrir la copia, volvía a cerrarlo y reventaba.
-  closeSplashWindow();
-  const cancelIndex = prompt.buttons.length - 1;
-  // V15-3: on top, and flashing in the taskbar if Windows keeps the focus.
-  const index = showStartupMessageBoxSync({
-    type: prompt.type,
-    title: 'Afterplay',
-    message: prompt.message,
-    detail: prompt.detail,
-    buttons: prompt.buttons.map((button) => button.label),
-    defaultId: 'defaultIndex' in prompt ? prompt.defaultIndex : 0,
-    cancelId: 'cancelIndex' in prompt ? prompt.cancelIndex : cancelIndex,
-    noLink: true,
-  });
+  const index = showStartupMessageBoxSync(
+    {
+      type: prompt.type,
+      title: 'Afterplay',
+      message: prompt.message,
+      detail: prompt.detail,
+      buttons: prompt.buttons.map((button) => button.label),
+      defaultId: 'defaultIndex' in prompt ? prompt.defaultIndex : 0,
+      cancelId: 'cancelIndex' in prompt ? prompt.cancelIndex : cancelIndex,
+      noLink: true,
+    },
+    { closeSplash: closeSplashWindow },
+  );
   return prompt.buttons[index]?.action ?? 'quit';
 };
 

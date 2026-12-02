@@ -181,7 +181,7 @@ const BucketIdentityCheck = (): React.JSX.Element | null => {
               prefijo dejaría esto fallar en silencio si no se pintara. */}
           {(adopt.isError || keep.isError) && (
             <StatusLine tone="error">
-              Couldn&apos;t write to the bucket: {(adopt.error ?? keep.error)?.message}
+              Couldn&apos;t write to the bucket: {plainIpcError(adopt.error ?? keep.error)}
             </StatusLine>
           )}
         </>

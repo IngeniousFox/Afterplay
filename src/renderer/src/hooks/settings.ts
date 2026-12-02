@@ -1,7 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  CredentialsImportResult,
   CredentialsValues,
   SaveStorageProvider,
   OverlayShortcutStatus,
@@ -17,7 +16,7 @@ import { queryKeys } from './queryKeys';
 // correcto en la query al terminar, sin invalidar y volver a pedirlo.
 // useSetCredentials no usa esto: su mutation devuelve el valor ya
 // normalizado por el main, así que fija ESE resultado, no la variable de
-// entrada tal cual (ver más abajo).
+// entrada tal cual (ver hooks/credentialsEdit.ts).
 const useSettingMutation = <T>(
   mutationFn: (value: T) => Promise<void>,
   key: readonly unknown[],
@@ -248,44 +247,6 @@ export const useSaveStorageProvider = (): UseQueryResult<SaveStorageProvider, Er
     staleTime: Infinity,
   });
 
-export const useSetCredentials = (): UseMutationResult<
-  CredentialsValues,
-  Error,
-  { values: CredentialsValues; provider: SaveStorageProvider },
-  unknown
-> => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ values, provider }) => window.api.settings.setCredentials(values, provider),
-    onSuccess: (saved, { provider }) => {
-      // El main devuelve los valores ya normalizados — se fijan directos.
-      queryClient.setQueryData(queryKeys.settings.credentials, saved);
-      queryClient.setQueryData(queryKeys.settings.saveStorageProvider, provider);
-    },
-  });
-};
-
-// Exportar no cambia NADA de la app: solo escribe un fichero fuera de ella,
-// igual que el backup manual — nada que invalidar ni que fijar.
-export const useExportCredentials = (): UseMutationResult<string, Error, string, unknown> =>
-  useMutation({
-    mutationFn: (directory: string) => window.api.settings.exportCredentials(directory),
-  });
-
-// Importar sí: deja las credenciales en otro sitio, y el main devuelve las
-// resultantes ya fusionadas y normalizadas, así que se fijan igual que en
-// useSetCredentials en vez de invalidar y volver a pedirlas.
-export const useImportCredentials = (): UseMutationResult<
-  CredentialsImportResult,
-  Error,
-  string,
-  unknown
-> => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (filePath: string) => window.api.settings.importCredentials(filePath),
-    onSuccess: (result) => {
-      queryClient.setQueryData(queryKeys.settings.credentials, result.values);
-    },
-  });
-};
+// Guardar, exportar e importar claves viven en hooks/credentialsEdit.ts: solo
+// los usa Settings › Integrations, que se carga a demanda, y este módulo va en
+// el arranque.

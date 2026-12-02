@@ -5,6 +5,7 @@ import {
   EyeOff,
   FolderOpen,
   HardDriveDownload,
+  PlugZap,
   Save,
   Upload,
 } from 'lucide-react';
@@ -13,16 +14,17 @@ import { useEffect, useRef, useState } from 'react';
 import type {
   CredentialsValues,
   SaveStorageProvider,
+  StorageCheck,
   StorageMigrationProgress,
 } from '../../../../shared/types';
+import { useCredentials, useSaveStorageProvider, useSyncFailure } from '../../hooks/settings';
 import {
-  useCredentials,
   useExportCredentials,
   useImportCredentials,
   useSetCredentials,
-  useSaveStorageProvider,
-  useSyncFailure,
-} from '../../hooks/settings';
+} from '../../hooks/credentialsEdit';
+import { useCheckStorage, useStorageCheck } from '../../hooks/storageCheck';
+import { plainIpcError } from '../../lib/ipcError';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import { expandClass, floatingPanelClass } from '../../lib/styles';
 import { cn } from '../../lib/utils';
@@ -96,7 +98,10 @@ type Service = {
   id: ServiceId;
   label: string;
   detail: string;
+  // REC-21: the page where the key is made, by its name on that site (text,
+  // no link), and which field is which.
   where: string;
+  fieldsHint: string;
   fields: CredentialField[];
   // Un servicio solo está listo con TODAS sus claves — IGDB y Turso necesitan
   // las dos suyas, media configuración no sirve de nada.
@@ -111,7 +116,10 @@ const SERVICES: Service[] = [
     id: 'igdb',
     label: 'IGDB',
     detail: 'Game search, covers & metadata',
-    where: 'dev.twitch.tv',
+    where:
+      'the Twitch developer console (dev.twitch.tv/console) → Applications → Register your application',
+    fieldsHint:
+      'IGDB uses Twitch accounts. The client ID is shown on your application’s page; the client secret appears when you press New Secret there.',
     fields: [
       { key: 'twitchClientId', label: 'Twitch client ID' },
       { key: 'twitchClientSecret', label: 'Twitch client secret' },
@@ -122,7 +130,9 @@ const SERVICES: Service[] = [
     id: 'sgdb',
     label: 'SteamGridDB',
     detail: 'Covers & heroes',
-    where: 'steamgriddb.com/profile/preferences/api',
+    where:
+      'SteamGridDB → your profile → Preferences → API (steamgriddb.com/profile/preferences/api)',
+    fieldsHint: 'One key: the API key shown on that page once you are signed in.',
     fields: [{ key: 'steamGridDbApiKey', label: 'API key' }],
     isReady: (creds) => Boolean(creds.steamGridDbApiKey),
   },
@@ -130,7 +140,9 @@ const SERVICES: Service[] = [
     id: 'storage',
     label: 'Cloud saves',
     detail: 'Cloudflare R2 · optional',
-    where: 'dash.cloudflare.com → R2 → Manage API tokens',
+    where: 'the Cloudflare dashboard (dash.cloudflare.com) → R2 → Manage API tokens',
+    fieldsHint:
+      'The account ID is on the R2 overview page; the bucket is one you create there; the access key ID and secret access key are shown once, when you create an API token with read and write access to that bucket.',
     // Ambos juegos de campos viven en el borrador para que alternar el
     // selector no borre credenciales del destino que no está a la vista.
     fields: [...R2_FIELDS, ...S3_FIELDS],
@@ -144,7 +156,8 @@ const SERVICES: Service[] = [
     // (playerDna/generate), trivia (curiosities) and the monthly and yearly
     // stories (memories).
     detail: 'Talk, Ask your library, player DNA, trivia · optional',
-    where: 'console.anthropic.com → API keys',
+    where: 'the Anthropic Console (console.anthropic.com) → API keys → Create key',
+    fieldsHint: 'One key, starting with sk-ant-. It is shown only once, when you create it.',
     fields: [{ key: 'anthropicApiKey', label: 'API key' }],
     isReady: (creds) => Boolean(creds.anthropicApiKey),
   },
@@ -152,7 +165,9 @@ const SERVICES: Service[] = [
     id: 'steam',
     label: 'Steam',
     detail: 'Achievements · optional',
-    where: 'steamcommunity.com/dev/apikey',
+    where: 'Steam’s Web API key page (steamcommunity.com/dev/apikey)',
+    fieldsHint:
+      'The API key is the one that page gives you. The SteamID64 is the 17-digit number of your Steam profile, shown in your account details.',
     // El SteamID64 es opcional dentro del opcional: la key sola ya trae el
     // catálogo de logros de cualquier juego; el ID solo hace falta para leer
     // TUS desbloqueos de juegos de tu cuenta (y exige perfil con "detalles
@@ -167,7 +182,9 @@ const SERVICES: Service[] = [
     id: 'ra',
     label: 'RetroAchievements',
     detail: 'Retro console achievements · optional',
-    where: 'retroachievements.org/settings (Keys)',
+    where: 'RetroAchievements → Settings → Keys (retroachievements.org/settings)',
+    fieldsHint:
+      'The username is your RetroAchievements name; the Web API key is in the Keys section of that page.',
     // Los dos o nada: la key autentica la API, pero sin usuario no se sabe
     // DE QUIÉN leer los desbloqueos — media configuración no trae nada.
     fields: [
@@ -187,6 +204,7 @@ const SERVICES: Service[] = [
     label: 'Turso (1.x)',
     detail: 'Old cloud database · only read while moving from 1.x',
     where: 'turso.tech',
+    fieldsHint: '',
     fields: [
       { key: 'databaseUrl', label: 'Database URL' },
       { key: 'databaseAuthToken', label: 'Auth token' },
@@ -250,6 +268,11 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
   const setCredentials = useSetCredentials();
   const exportCredentials = useExportCredentials();
   const importCredentials = useImportCredentials();
+  const { data: storageCheck } = useStorageCheck();
+  const checkStorage = useCheckStorage();
+  // CLV-H6: why the cloud-save keys were not saved by the last «Save keys»
+  // (every other key was). Shown next to the Cloud saves group.
+  const [storageProblem, setStorageProblem] = useState<string | null>(null);
 
   // Acordeón: un servicio abierto a la vez. Rellenar claves es una tarea de
   // uno en uno, y así la sección no crece a lo alto. Si Ajustes se abrió por
@@ -299,10 +322,17 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
   ): Promise<void> => {
     setSavedFlash(false);
     setMigrationProgress(null);
+    setStorageProblem(null);
     try {
-      await setCredentials.mutateAsync({ values, provider });
+      const result = await setCredentials.mutateAsync({ values, provider });
       setPendingStorageChange(null);
       setSavedFlash(true);
+      if (result.storageProblem !== null) {
+        // The other keys are saved; the destination stays as it was, and its
+        // group opens on the reason. The draft keeps what was typed.
+        setStorageProblem(result.storageProblem);
+        setOpenService('storage');
+      }
     } catch {
       // La mutation pinta el error debajo. El proveedor anterior sigue activo.
     }
@@ -338,7 +368,7 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
       const path = await exportCredentials.mutateAsync(directory);
       setTransferFlash({ text: `Saved to ${path}`, ok: true });
     } catch (error) {
-      setTransferFlash({ text: (error as Error).message, ok: false });
+      setTransferFlash({ text: plainIpcError(error), ok: false });
     }
   };
 
@@ -353,12 +383,19 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
       // "Saved" del guardado se apaga, que ya no habla de esto.
       setDraft(draftFrom((key) => result.values[key] ?? ''));
       setSavedFlash(false);
+      setStorageProblem(null);
+      // The provider may have come in the file too (CLV-H8): reseed the switch.
+      setSelectedProvider(await window.api.settings.getSaveStorageProvider());
+      // CLV-H1: what was left out of the file, and why.
+      const skipped = result.skipped
+        .map(({ part, reason }) => ` Not imported: ${part}. ${reason}`)
+        .join('');
       setTransferFlash({
-        text: `Imported ${result.imported} ${result.imported === 1 ? 'key' : 'keys'} — applied immediately.`,
-        ok: true,
+        text: `Imported ${result.imported} ${result.imported === 1 ? 'key' : 'keys'} — applied immediately.${skipped}`,
+        ok: result.skipped.length === 0,
       });
     } catch (error) {
-      setTransferFlash({ text: (error as Error).message, ok: false });
+      setTransferFlash({ text: plainIpcError(error), ok: false });
     }
   };
 
@@ -610,17 +647,37 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
                       selectedProvider === 's3' &&
                       draft.s3Endpoint.trim().toLowerCase().startsWith('http://') && (
                         <p className="text-small text-phosphor">
-                          HTTP sends backup data without transport encryption. Use HTTPS for Plexy.
+                          HTTP sends backup data without transport encryption. Use HTTPS.
                         </p>
                       )}
-                    <div className="text-small text-dust">
-                      Get it at{' '}
-                      <span className="text-bone">
+                    <div className="flex flex-col gap-1 text-small text-dust">
+                      <p>
+                        Get it at{' '}
+                        <span className="text-bone">
+                          {service.id === 'storage' && selectedProvider === 's3'
+                            ? 'your S3 server’s admin panel'
+                            : service.where}
+                        </span>
+                      </p>
+                      <p>
                         {service.id === 'storage' && selectedProvider === 's3'
-                          ? 'your S3 server’s admin panel'
-                          : service.where}
-                      </span>
+                          ? 'The endpoint is the server’s address (https://host:port, nothing after it); the region and bucket are the ones set up there; the access key ID and secret access key are a key pair made for Afterplay.'
+                          : service.fieldsHint}
+                      </p>
                     </div>
+                    {service.id === 'storage' && storageProblem && (
+                      <StatusLine tone="error">
+                        <span data-storage-problem>Not saved — {storageProblem}</span>
+                      </StatusLine>
+                    )}
+                    {service.id === 'storage' && ready && selectedProvider === provider && (
+                      <StorageReachability
+                        check={storageCheck ?? null}
+                        checking={checkStorage.isPending}
+                        failed={checkStorage.isError ? plainIpcError(checkStorage.error) : null}
+                        onCheck={() => checkStorage.mutate()}
+                      />
+                    )}
                   </div>
                 )}
               </li>
@@ -645,12 +702,14 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
             </button>
             {savedFlash && !setCredentials.isPending && (
               <span className="text-small font-semibold text-tube">
-                Saved — applied immediately, no restart needed.
+                {storageProblem
+                  ? 'Saved every key except Cloud saves — its reason is next to it.'
+                  : 'Saved — applied immediately, no restart needed.'}
               </span>
             )}
             {setCredentials.isError && (
               <span className="text-small text-live">
-                Couldn&apos;t save — {setCredentials.error.message}
+                Couldn&apos;t save — {plainIpcError(setCredentials.error)}
               </span>
             )}
           </div>
@@ -706,6 +765,18 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
           <ul>
             {VISIBLE_SERVICES.map((service) => {
               const ready = creds ? service.isReady(creds, provider) : false;
+              // CLV-H5: saved is not the same as working. Cloud saves are
+              // «Ready» only once the destination answered a check.
+              const badge =
+                !ready || service.id !== 'storage'
+                  ? ready
+                    ? 'Ready'
+                    : null
+                  : storageCheck?.reachable === true
+                    ? 'Ready'
+                    : storageCheck?.reachable === false
+                      ? 'Not reachable'
+                      : 'Not checked yet';
               return (
                 <li
                   key={service.id}
@@ -715,10 +786,19 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
                     <div className="text-body font-semibold text-bone">{service.label}</div>
                     <div className="text-small text-dust">{UNLOCKS[service.id]}</div>
                   </div>
-                  {ready && (
-                    <span className="mt-0.5 flex flex-none items-center gap-1.5 text-micro font-semibold text-tube">
-                      <Check aria-hidden size={13} />
-                      Ready
+                  {badge && (
+                    <span
+                      className={cn(
+                        'mt-0.5 flex flex-none items-center gap-1.5 text-micro font-semibold',
+                        badge === 'Ready'
+                          ? 'text-tube'
+                          : badge === 'Not reachable'
+                            ? 'text-live'
+                            : 'text-dust',
+                      )}
+                    >
+                      {badge === 'Ready' && <Check aria-hidden size={13} />}
+                      {badge}
                     </span>
                   )}
                 </li>
@@ -784,6 +864,54 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
           </div>
         </SettingsCard>
       </div>
+    </div>
+  );
+};
+
+// CLV-H5: «Configured» on the group means the keys are saved; whether the
+// destination answers is this line, «Not checked yet» until the person asks.
+// A check is one cheap request (main/saves/r2.ts, checkStorage).
+const StorageReachability = ({
+  check,
+  checking,
+  failed,
+  onCheck,
+}: {
+  check: StorageCheck | null;
+  checking: boolean;
+  failed: string | null;
+  onCheck: () => void;
+}): React.JSX.Element => {
+  const tone = checking
+    ? 'muted'
+    : failed !== null || check?.reachable === false
+      ? 'error'
+      : check?.reachable
+        ? 'info'
+        : 'muted';
+  const text = checking
+    ? 'Checking the destination…'
+    : failed !== null
+      ? `Couldn’t check it — ${failed}`
+      : check === null
+        ? 'Not checked yet: saving keeps the keys, it doesn’t try them.'
+        : check.reachable
+          ? 'Reachable — the bucket answered with these keys.'
+          : `Not reachable — ${check.message}`;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-storage-check>
+      <StatusLine tone={tone}>
+        <span role="status">{text}</span>
+      </StatusLine>
+      <button
+        type="button"
+        onClick={onCheck}
+        disabled={checking}
+        className={cn(secondaryButtonClass, buttonSize.sm, 'mt-1.5')}
+      >
+        <PlugZap aria-hidden size={14} />
+        {check === null && failed === null ? 'Check now' : 'Check again'}
+      </button>
     </div>
   );
 };

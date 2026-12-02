@@ -5,7 +5,9 @@ import type {
   ConfigNotice,
   CredentialsImportResult,
   CredentialsValues,
+  SaveCredentialsResult,
   SaveStorageProvider,
+  StorageCheck,
   StorageMigrationProgress,
   OverlayShortcutStatus,
   StartupKeysImport,
@@ -54,14 +56,18 @@ export const settingsApi = {
   getCredentials: (): Promise<CredentialsValues> => invoke('settings:getCredentials'),
   getSaveStorageProvider: (): Promise<SaveStorageProvider> =>
     invoke('settings:getSaveStorageProvider'),
-  // Devuelve los valores ya guardados (normalizados: '' pasa a null).
+  // Devuelve los valores ya guardados (normalizados: '' pasa a null) y, si
+  // las claves de las partidas no se guardaron, por qué (CLV-H6).
   setCredentials: (
     input: CredentialsValues,
     provider?: SaveStorageProvider,
-  ): Promise<CredentialsValues> => invoke('settings:setCredentials', input, provider),
+  ): Promise<SaveCredentialsResult> => invoke('settings:setCredentials', input, provider),
   onStorageMigrationProgress: (
     callback: (progress: StorageMigrationProgress) => void,
   ): (() => void) => subscribe('settings:storageMigrationProgress', callback),
+  // CLV-H5: whether the saved cloud-save destination answers.
+  getStorageCheck: (): Promise<StorageCheck | null> => invoke('settings:getStorageCheck'),
+  checkStorage: (): Promise<StorageCheck> => invoke('settings:checkStorage'),
   // Llevarse las claves a otro PC (main/config/credentials.ts): exportar
   // escribe afterplay-keys.json en la carpeta elegida y devuelve su ruta;
   // importar lo lee del fichero elegido y FUSIONA con lo que ya hubiera.
@@ -69,10 +75,10 @@ export const settingsApi = {
     invoke('settings:exportCredentials', directory),
   importCredentials: (filePath: string): Promise<CredentialsImportResult> =>
     invoke('settings:importCredentials', filePath),
-  // Qué pasó con el fichero soltado en la carpeta de datos, si lo había:
-  // null cuando no había ninguno (o cuando ya se preguntó una vez).
-  getStartupKeysImport: (): Promise<StartupKeysImport | null> =>
-    invoke('settings:getStartupKeysImport'),
+  // Qué pasó con los ficheros de claves importados en el arranque (el soltado
+  // en la carpeta de datos y el .env de la 1.x): vacío cuando no había
+  // ninguno (o cuando ya se preguntó una vez).
+  getStartupKeysImport: (): Promise<StartupKeysImport[]> => invoke('settings:getStartupKeysImport'),
   openDataFolder: (): Promise<void> => invoke('settings:openDataFolder'),
   // RES-H6/H7: los avisos del fichero de ajustes (se entregan una vez).
   takeConfigNotices: (): Promise<ConfigNotice[]> => invoke('settings:takeConfigNotices'),

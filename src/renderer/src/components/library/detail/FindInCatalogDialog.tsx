@@ -8,6 +8,8 @@ import { useGames, usePlannedGames } from '../../../hooks/games';
 import { useCatalogSearch } from '../../../hooks/igdb';
 import { BLUE } from '../../../lib/colors';
 import { CATALOG_UNREACHABLE } from '../../../lib/addGame';
+import { CATALOG_KEYS_REJECTED, catalogRetry } from '../../../lib/catalogKeys';
+import { isIgdbKeysRejected } from '../../../../../shared/igdbErrors';
 import { FIND_IN_CATALOG } from '../../../lib/addByHand';
 import { primaryButtonClass, secondaryButtonClass } from '../../../lib/styles';
 import { ModalShell } from '../../ui/modal-shell';
@@ -31,7 +33,7 @@ export const FindInCatalogDialog = ({
   const [picked, setPicked] = useState<IgdbSearchResult | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
-  const { asked, result } = useCatalogSearch(query, { retry: 1 });
+  const { asked, result } = useCatalogSearch(query, { retry: catalogRetry(1) });
   const { data: library = [] } = useGames();
   const { data: planned = [] } = usePlannedGames();
   // A catalog entry you already have is not this game: it can't be picked.
@@ -121,7 +123,9 @@ export const FindInCatalogDialog = ({
       />
       <div role="radiogroup" aria-label="Catalog entries" className="mt-3 flex flex-col gap-2">
         {query.trim() === '' ? null : result.isError ? (
-          <p className="px-1 text-[13px] text-muted-foreground">{CATALOG_UNREACHABLE}</p>
+          <p className="px-1 text-[13px] text-muted-foreground">
+            {isIgdbKeysRejected(result.error) ? CATALOG_KEYS_REJECTED : CATALOG_UNREACHABLE}
+          </p>
         ) : results === undefined ? (
           <p role="status" className="px-1 text-[13px] text-muted-foreground">
             Looking in the catalog…

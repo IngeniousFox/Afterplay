@@ -83,6 +83,7 @@ import type {
   RadarActivityEvent,
   RadarGame,
   RatingsRefreshResult,
+  SaveCredentialsResult,
   SaveStorageProvider,
   Session,
   SessionClosedEvent,
@@ -98,6 +99,7 @@ import type {
   ConfigNotice,
   StateEvent,
   StateEventSummary,
+  StorageCheck,
   StorageMigrationProgress,
   SteamSearchResult,
   SyncFailureInfo,
@@ -437,12 +439,15 @@ export const contract = {
   'settings:getSaveStorageProvider': invoke(none, type<SaveStorageProvider>()),
   'settings:setCredentials': invoke(
     z.tuple([credentialsValues, saveStorageProvider.optional()]),
-    type<CredentialsValues>(),
+    type<SaveCredentialsResult>(),
   ),
   'settings:storageMigrationProgress': event(type<StorageMigrationProgress>()),
+  // CLV-H5: whether the saved destination answers (null: not checked yet).
+  'settings:getStorageCheck': invoke(none, type<StorageCheck | null>()),
+  'settings:checkStorage': invoke(none, type<StorageCheck>()),
   'settings:exportCredentials': invoke(z.tuple([text]), type<string>()),
   'settings:importCredentials': invoke(z.tuple([text]), type<CredentialsImportResult>()),
-  'settings:getStartupKeysImport': invoke(none, type<StartupKeysImport | null>()),
+  'settings:getStartupKeysImport': invoke(none, type<StartupKeysImport[]>()),
   // RES-H6/H7: los avisos del fichero de ajustes, una vez cada uno.
   'settings:takeConfigNotices': invoke(none, type<ConfigNotice[]>()),
   'settings:configNoticesPending': event(type<void>()),

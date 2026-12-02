@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  CHECK_BUCKET_MESSAGE,
+  CHECK_CREDENTIALS_MESSAGE,
+  CHECK_NETWORK_MESSAGE,
+  storageCheckMessage,
   CREDENTIALS_MESSAGE,
   ENGINE_MISSING_MESSAGE,
   GENERIC_MESSAGE,
@@ -82,5 +86,29 @@ describe('withPlainSavesErrors', () => {
 
   it('returns the value when nothing fails', async () => {
     assert.equal(await withPlainSavesErrors('prueba', () => 7), 7);
+  });
+});
+
+// CLV-H5: «Check now» says which field to look at.
+describe('storageCheckMessage', () => {
+  it('a host that does not exist is the address or the connection (PAR-07)', () => {
+    const error = named('Error', 'getaddrinfo ENOTFOUND nohost.invalid', { code: 'ENOTFOUND' });
+    assert.equal(storageCheckMessage(error), CHECK_NETWORK_MESSAGE);
+    assert.ok(!storageCheckMessage(error).includes('nohost.invalid'));
+  });
+
+  it('turned-down keys and a missing bucket each name their field', () => {
+    assert.equal(
+      storageCheckMessage(named('InvalidAccessKeyId', 'x', { $metadata: { httpStatusCode: 403 } })),
+      CHECK_CREDENTIALS_MESSAGE,
+    );
+    assert.equal(
+      storageCheckMessage(named('NotFound', 'x', { $metadata: { httpStatusCode: 404 } })),
+      CHECK_BUCKET_MESSAGE,
+    );
+  });
+
+  it('the keys live in Integrations, not in Saves', () => {
+    assert.match(CREDENTIALS_MESSAGE, /Settings → Integrations/);
   });
 });

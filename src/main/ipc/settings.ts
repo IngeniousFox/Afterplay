@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, type IpcMainInvokeEvent } from 'electron';
 import { overlayShortcutProblem } from '../../shared/overlayShortcut';
 import { emit, handle } from './contractHandlers';
 import {
@@ -22,13 +22,19 @@ import { isDevProfile } from '../lib/devProfileRules';
 import { isE2E } from '../lib/e2e';
 import { openPathResult } from '../lib/openPath';
 import { getOverlayShortcutStatus, refreshOverlaySettings } from '../windows/overlay';
-import { beginStorageMigration } from '../saves/r2';
+import { beginStorageMigration, checkStorage, getStorageCheck } from '../saves/r2';
 import { migrateStorageObjects } from '../saves/migrateStorage';
 import { verifyMigratedRestore } from '../saves/verifyStorageRestore';
-import { storageTargetFrom, destinationChanged } from '../saves/storageConfig';
+import { destinationChanged, planStorageSave, storageTargetFrom } from '../saves/storageConfig';
+import { savesUserMessage } from '../saves/userMessage';
 import { markIdentityReconciled } from '../saves/machine';
 import { getSyncRuntime } from '../sync/instance';
-import type { CredentialsValues, SaveStorageProvider, TimeFormat } from '../../shared/types';
+import type {
+  CredentialsValues,
+  SaveCredentialsResult,
+  SaveStorageProvider,
+  TimeFormat,
+} from '../../shared/types';
 
 // SPEC 3E — "iniciar con Windows" como opción activable desde el modal de
 // ajustes, no forzada al primer arranque. app.setLoginItemSettings es la API
@@ -179,79 +185,49 @@ export const registerSettingsHandlers = (): void => {
 
   handle('settings:getSaveStorageProvider', () => getConfigValue('saveStorageProvider'));
 
+  // CLV-H6: every group of keys saves on its own. The cloud-save keys go
+  // through their validation (saves/storageConfig.ts, the same one imports
+  // use) and, if they are refused, or switching destination fails, they stay
+  // as they were while every other key is saved; the reason goes back to be
+  // shown next to the Cloud saves group. Before, one half-filled R2 field
+  // rejected the whole save, IGDB and Steam included.
   handle(
     'settings:setCredentials',
-    async (event, input: CredentialsValues, requestedProvider?: SaveStorageProvider) => {
+    async (
+      event,
+      rawInput: CredentialsValues,
+      requestedProvider?: SaveStorageProvider,
+    ): Promise<SaveCredentialsResult> => {
       const currentProvider = getConfigValue('saveStorageProvider');
       const provider = requestedProvider ?? currentProvider;
       if (provider !== 'cloudflare' && provider !== 's3') {
         throw new Error('Unknown cloud save provider.');
       }
+      const input: CredentialsValues = {
+        ...rawInput,
+        s3AddressingMode: rawInput.s3AddressingMode?.trim().toLowerCase() || null,
+      };
       const currentCredentials = getCredentials();
-      let source;
-      try {
-        source = storageTargetFrom(currentProvider, currentCredentials);
-      } catch {
-        // Un endpoint local antiguo mal escrito se puede corregir, pero no
-        // se puede leer de él para migrar copias ya indexadas.
-        source = null;
-      }
-      const destination = storageTargetFrom(provider, input);
-      if (provider !== currentProvider && !destination) {
-        throw new Error('Complete the new storage credentials before switching.');
-      }
-      if (!source && destination) {
-        const oldAddress =
-          currentProvider === 'cloudflare'
-            ? `${currentCredentials.r2AccountId ?? ''}|${currentCredentials.r2Bucket ?? ''}`
-            : `${currentCredentials.s3Endpoint ?? ''}|${currentCredentials.s3Bucket ?? ''}`;
-        const newAddress =
-          provider === 'cloudflare'
-            ? `${input.r2AccountId ?? ''}|${input.r2Bucket ?? ''}`
-            : `${input.s3Endpoint ?? ''}|${input.s3Bucket ?? ''}`;
-        if (
-          (provider !== currentProvider || (oldAddress !== '|' && oldAddress !== newAddress)) &&
-          (await hasIndexedBackups())
-        ) {
-          throw new Error(
-            'Existing backups are indexed, but the current bucket cannot be read. Restore its credentials before changing destination.',
-          );
-        }
-      }
-      let migrated = false;
-      if (source && destination && destinationChanged(source, destination)) {
-        const release = await beginStorageMigration();
+      const plan = planStorageSave(input, currentCredentials, provider, currentProvider);
+      const storageChanged = plan.changed;
+      let storageProblem = plan.problem;
+      // Everything but the cloud-save keys first, which keep their saved values.
+      setCredentials(storageChanged ? plan.withoutStorage : input);
+      if (storageChanged && storageProblem === null) {
         try {
-          const result = await migrateStorageObjects(source, destination, (progress) => {
-            try {
-              if (!event.sender.isDestroyed())
-                emit(event.sender, 'settings:storageMigrationProgress', progress);
-            } catch {
-              // Cerrar Ajustes no interrumpe la copia ni cambia el destino.
-            }
-          });
-          if (result.total === 0 && (await hasIndexedBackups())) {
-            throw new Error(
-              'Backups are indexed, but the current bucket is empty. Reconcile the old destination before switching.',
-            );
-          }
-          migrated = result.total > 0;
-          if (migrated) await verifyMigratedRestore(destination);
-        } finally {
-          release();
+          await saveStorageKeys(event, input, provider, currentProvider, currentCredentials);
+        } catch (error) {
+          storageProblem = storagePlainMessage(error);
         }
-      }
-      setCredentials(input);
-      if (provider !== currentProvider) {
-        setConfigValue('saveStorageProvider', provider);
-        // El destino también viaja al resto de PCs (y con él, qué claves usar).
-        stampCredentialKeys(['saveStorageProvider']);
       }
       applyCredentialsChange();
-      if (migrated && destination) markIdentityReconciled(destination.identity);
-      return getCredentials();
+      return { values: getCredentials(), storageProblem };
     },
   );
+
+  // CLV-H5: whether the saved destination answers. Asked on demand only.
+  handle('settings:getStorageCheck', () => getStorageCheck());
+  handle('settings:checkStorage', () => checkStorage());
 
   // Llevarse las claves a otro PC (config/credentials.ts). La carpeta de
   // destino y el fichero de origen los pide el renderer con los MISMOS
@@ -267,9 +243,9 @@ export const registerSettingsHandlers = (): void => {
     return result;
   });
 
-  // El fichero soltado en la carpeta de datos se importa en el arranque,
-  // cuando todavía no hay ventana: el renderer pregunta al montarse si pasó
-  // algo que contar. Se entrega una vez y se olvida.
+  // El fichero soltado en la carpeta de datos (y el .env de la 1.x) se
+  // importan en el arranque, cuando todavía no hay ventana: el renderer
+  // pregunta al montarse si pasó algo que contar. Se entrega una vez y se olvida.
   handle('settings:getStartupKeysImport', () => takeStartupKeysImport());
 
   // RES-H6/H7: el fichero de ajustes ilegible o sin poder guardarse. El main
@@ -286,4 +262,81 @@ export const registerSettingsHandlers = (): void => {
       console.warn('[settings] no se pudo abrir la carpeta de datos:', result);
     }
   });
+};
+
+// The errors of switching or migrating a destination, as a sentence: ours are
+// already written for a person; the S3 client's and the sockets' are not.
+const storagePlainMessage = (error: unknown): string =>
+  error instanceof Error && error.name === 'Error' ? error.message : savesUserMessage(error);
+
+// Saves the cloud-save keys once they passed validation: when the destination
+// changes, the backups are migrated and verified first (unchanged from before
+// CLV-H6, only moved out of the handler). Throws if the switch cannot be made.
+const saveStorageKeys = async (
+  event: IpcMainInvokeEvent,
+  input: CredentialsValues,
+  provider: SaveStorageProvider,
+  currentProvider: SaveStorageProvider,
+  currentCredentials: CredentialsValues,
+): Promise<void> => {
+  let source;
+  try {
+    source = storageTargetFrom(currentProvider, currentCredentials);
+  } catch {
+    // Un endpoint local antiguo mal escrito se puede corregir, pero no
+    // se puede leer de él para migrar copias ya indexadas.
+    source = null;
+  }
+  const destination = storageTargetFrom(provider, input);
+  if (provider !== currentProvider && !destination) {
+    throw new Error('Complete the new storage credentials before switching.');
+  }
+  if (!source && destination) {
+    const oldAddress =
+      currentProvider === 'cloudflare'
+        ? `${currentCredentials.r2AccountId ?? ''}|${currentCredentials.r2Bucket ?? ''}`
+        : `${currentCredentials.s3Endpoint ?? ''}|${currentCredentials.s3Bucket ?? ''}`;
+    const newAddress =
+      provider === 'cloudflare'
+        ? `${input.r2AccountId ?? ''}|${input.r2Bucket ?? ''}`
+        : `${input.s3Endpoint ?? ''}|${input.s3Bucket ?? ''}`;
+    if (
+      (provider !== currentProvider || (oldAddress !== '|' && oldAddress !== newAddress)) &&
+      (await hasIndexedBackups())
+    ) {
+      throw new Error(
+        'Existing backups are indexed, but the current bucket cannot be read. Restore its credentials before changing destination.',
+      );
+    }
+  }
+  let migrated = false;
+  if (source && destination && destinationChanged(source, destination)) {
+    const release = await beginStorageMigration();
+    try {
+      const result = await migrateStorageObjects(source, destination, (progress) => {
+        try {
+          if (!event.sender.isDestroyed())
+            emit(event.sender, 'settings:storageMigrationProgress', progress);
+        } catch {
+          // Cerrar Ajustes no interrumpe la copia ni cambia el destino.
+        }
+      });
+      if (result.total === 0 && (await hasIndexedBackups())) {
+        throw new Error(
+          'Backups are indexed, but the current bucket is empty. Reconcile the old destination before switching.',
+        );
+      }
+      migrated = result.total > 0;
+      if (migrated) await verifyMigratedRestore(destination);
+    } finally {
+      release();
+    }
+  }
+  setCredentials(input);
+  if (provider !== currentProvider) {
+    setConfigValue('saveStorageProvider', provider);
+    // El destino también viaja al resto de PCs (y con él, qué claves usar).
+    stampCredentialKeys(['saveStorageProvider']);
+  }
+  if (migrated && destination) markIdentityReconciled(destination.identity);
 };

@@ -28,11 +28,12 @@ export const ENGINE_MISSING_MESSAGE =
 export const NETWORK_MESSAGE =
   "Couldn't reach your cloud storage. Check your internet connection and try again.";
 
+// The keys live in Settings → Integrations (Cloud saves), not in Saves.
 export const CREDENTIALS_MESSAGE =
-  'Your cloud storage turned down the saved credentials. Check them in Settings → Saves.';
+  'Your cloud storage turned down the saved credentials. Check them in Settings → Integrations.';
 
 export const BUCKET_MISSING_MESSAGE =
-  "The bucket set in Settings → Saves doesn't exist. Check its name there.";
+  "The bucket set in Settings → Integrations doesn't exist. Check its name there.";
 
 export const GENERIC_MESSAGE =
   'Something went wrong with the save backup. Try again, and restart Afterplay if it keeps happening.';
@@ -132,6 +133,33 @@ export const savesUserMessage = (error: unknown): string => {
     return redactText(text(outer.message));
   }
   return GENERIC_MESSAGE;
+};
+
+// ── «CHECK NOW» ON THE DESTINATION (CLV-H5) ────────────────────────────────
+// The person is looking at the keys they just typed, so each sentence names
+// the field to look at.
+export const CHECK_NETWORK_MESSAGE =
+  "Couldn't reach the server. Check the address (the endpoint or the account ID) and your internet connection.";
+export const CHECK_CREDENTIALS_MESSAGE =
+  'The server turned down the access key. Check the access key ID and the secret access key.';
+export const CHECK_BUCKET_MESSAGE =
+  "The server answered, but that bucket doesn't exist there. Check the bucket name.";
+export const CHECK_GENERIC_MESSAGE =
+  "The server answered with an error Afterplay doesn't recognise. Check the address and the bucket.";
+
+/** The sentence for a failed reachability check of the cloud-save destination. */
+export const storageCheckMessage = (error: unknown): string => {
+  const chain = chainOf(error);
+  if (chain.some(isNetwork)) return CHECK_NETWORK_MESSAGE;
+  if (chain.some(isCredentials)) return CHECK_CREDENTIALS_MESSAGE;
+  if (
+    chain.some(
+      (link) => text(link.name) === 'NoSuchBucket' || link.$metadata?.httpStatusCode === 404,
+    )
+  ) {
+    return CHECK_BUCKET_MESSAGE;
+  }
+  return CHECK_GENERIC_MESSAGE;
 };
 
 /**

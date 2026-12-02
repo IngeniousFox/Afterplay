@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { z } from 'zod';
+import { IGDB_KEYS_REJECTED_ERROR } from '../../shared/igdbErrors';
 
 const tokenResponseSchema = z.object({
   access_token: z.string(),
@@ -24,6 +25,35 @@ let cachedToken: { token: string; expiresAt: number } | null = null;
 // images/cache.ts.
 let inFlight: Promise<string> | null = null;
 
+// CLV-H2: keys that Twitch turned down. With an invented secret every search
+// asked for a token again (four requests for two searches: «Add game» and its
+// retry, twice) and «Add game» said «check your connection» although Twitch
+// had answered. The refusal is remembered for THOSE keys until they change
+// (or invalidateToken, called whenever the keys are saved): no more requests
+// with keys already known to be wrong, and an error that says what happened.
+// In memory only, like the token.
+let rejectedKeys: string | null = null;
+
+/** The keys were refused by Twitch. Its name crosses IPC (contractHandlers.ts). */
+export class IgdbKeysRejectedError extends Error {
+  constructor() {
+    super(
+      "Twitch didn't accept your IGDB keys. Check the client ID and the client secret in Settings → Integrations.",
+    );
+    this.name = IGDB_KEYS_REJECTED_ERROR;
+  }
+}
+
+// 400 «invalid client», 401, 403 «invalid client secret»: the keys, not the
+// network. Anything else (no answer, 429, 5xx) may pass, and is not kept.
+const isKeysRefusal = (error: unknown): boolean => {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  return status === 400 || status === 401 || status === 403;
+};
+
+const keysFingerprint = (clientId: string, clientSecret: string): string =>
+  `${clientId}\u0000${clientSecret}`;
+
 const getCredentials = (): { clientId: string; clientSecret: string } => {
   const clientId = process.env.TWITCH_CLIENT_ID;
   const clientSecret = process.env.TWITCH_CLIENT_SECRET;
@@ -44,17 +74,27 @@ export const getValidToken = async (): Promise<string> => {
   // Ya hay una petición en vuelo: reusarla en vez de lanzar otra en paralelo.
   if (inFlight) return inFlight;
 
+  const { clientId, clientSecret } = getCredentials();
+  const fingerprint = keysFingerprint(clientId, clientSecret);
+  if (rejectedKeys === fingerprint) throw new IgdbKeysRejectedError();
+
   inFlight = (async () => {
-    const { clientId, clientSecret } = getCredentials();
-    const response = await axios.post<TwitchTokenResponse>(
-      'https://id.twitch.tv/oauth2/token',
-      new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        grant_type: 'client_credentials',
-      }),
-      { timeout: 10_000 },
-    );
+    let response;
+    try {
+      response = await axios.post<TwitchTokenResponse>(
+        'https://id.twitch.tv/oauth2/token',
+        new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'client_credentials',
+        }),
+        { timeout: 10_000 },
+      );
+    } catch (error) {
+      if (!isKeysRefusal(error)) throw error;
+      rejectedKeys = fingerprint;
+      throw new IgdbKeysRejectedError();
+    }
 
     const parsed = tokenResponseSchema.parse(response.data);
     cachedToken = {
@@ -75,6 +115,9 @@ export const getValidToken = async (): Promise<string> => {
 
 // Para el reintento tras un 401: Twitch puede revocar el token antes de su
 // expiresAt teórico; se tira el cacheado y la siguiente llamada pide otro.
+// También al guardar claves (config/credentialsInvalidate.ts): unas claves
+// nuevas merecen una petición nueva aunque las de antes se rechazaran.
 export const invalidateToken = (): void => {
   cachedToken = null;
+  rejectedKeys = null;
 };

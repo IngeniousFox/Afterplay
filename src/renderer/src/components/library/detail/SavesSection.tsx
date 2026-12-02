@@ -224,7 +224,7 @@ const DisabledNotice = ({ status }: { status: SavesStatus | undefined }): React.
       <p className="mt-0.5 text-body text-dust">
         {status && !status.binaryAvailable
           ? 'The save-backup engine isn’t available in this install — an antivirus may have quarantined it. Everything else works as usual.'
-          : 'Add cloud save credentials in Settings → Saves to back up saves. Nothing is uploaded until then.'}
+          : 'Add cloud save credentials in Settings → Integrations to back up saves. Nothing is uploaded until then.'}
       </p>
     </div>
   </div>

@@ -36,6 +36,8 @@ import type { GameListItem, IgdbSearchResult } from '../../../../shared/types';
 import { useAskLibraryStatus } from '../../hooks/askLibrary';
 import { requestEnterBigPicture } from '../../hooks/useBigPicture';
 import { useCatalogSearch } from '../../hooks/igdb';
+import { isIgdbKeysRejected } from '../../../../shared/igdbErrors';
+import { catalogRetry } from '../../lib/catalogKeys';
 import { useCredentials, useTalkSettings } from '../../hooks/settings';
 import { useGames, usePlannedGames } from '../../hooks/games';
 import { queryKeys } from '../../hooks/queryKeys';
@@ -310,10 +312,14 @@ const PaletteBody = ({
     igdbReady,
     asking: ask.phase !== 'idle',
   });
-  const { asked, result: catalog } = useCatalogSearch(trimmed, { enabled: catalogOn, retry: 1 });
+  const { asked, result: catalog } = useCatalogSearch(trimmed, {
+    enabled: catalogOn,
+    retry: catalogRetry(1),
+  });
   const catalogCurrent = catalogOn && asked === trimmed;
   const catalogPending = catalogOn && (!catalogCurrent || catalog.isPending);
   const catalogFailed = catalogCurrent && catalog.isError;
+  const catalogKeysRejected = catalogFailed && isIgdbKeysRejected(catalog.error);
   const catalogResults = catalogCurrent ? catalog.data : undefined;
   // El vacío, con las claves primero si faltan (SCK-H3).
   const emptyText = paletteEmptyText({
@@ -687,7 +693,12 @@ const PaletteBody = ({
                 Add your IGDB keys in
               </KeyHint>
             )}
-            {catalogFailed && <CatalogUnreachable />}
+            {catalogFailed && (
+              <CatalogUnreachable
+                keysRejected={catalogKeysRejected}
+                onOpenSettings={openSettings}
+              />
+            )}
             {askStatus?.available === false && !scope && looksLikePhrase(trimmed, 0) && (
               <AskKeyHint onOpenSettings={openSettings} />
             )}
@@ -792,7 +803,10 @@ const PaletteBody = ({
           </div>
           {catalogFailed && (
             <div className="px-3 pb-1.5">
-              <CatalogUnreachable />
+              <CatalogUnreachable
+                keysRejected={catalogKeysRejected}
+                onOpenSettings={openSettings}
+              />
             </div>
           )}
         </div>
@@ -1024,11 +1038,26 @@ const PaletteRow = ({
   </div>
 );
 
-const CatalogUnreachable = (): React.JSX.Element => (
-  <p role="status" className="mt-3 text-small text-dust">
-    {CATALOG_UNREACHABLE}
-  </p>
-);
+// CLV-H2: when Twitch turned the keys down the palette says so, with the
+// door to Integrations, instead of blaming the connection.
+const CatalogUnreachable = ({
+  keysRejected,
+  onOpenSettings,
+}: {
+  keysRejected: boolean;
+  onOpenSettings: () => void;
+}): React.JSX.Element =>
+  keysRejected ? (
+    <div role="status">
+      <KeyHint icon={KeyRound} onOpenSettings={onOpenSettings}>
+        Twitch didn’t accept your IGDB keys — check them in
+      </KeyHint>
+    </div>
+  ) : (
+    <p role="status" className="mt-3 text-small text-dust">
+      {CATALOG_UNREACHABLE}
+    </p>
+  );
 
 const optionClass = (active: boolean): string =>
   cn(

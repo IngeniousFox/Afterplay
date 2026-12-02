@@ -1,5 +1,8 @@
-import { ArrowRight, Gamepad2, Search, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, Gamepad2, KeyRound, Search, TriangleAlert, X } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { secondaryButtonClass } from '../../../lib/styles';
+import { pressClass } from '../../fx/press';
 import type { IgdbSearchResult, SteamSearchResult } from '../../../../../shared/types';
 import { AddModeSwitch } from './AddModeSwitch';
 import { SteamFallback } from './SteamFallback';
@@ -10,6 +13,7 @@ import { TiltCover, TiltGlare } from '../../fx/TiltCover';
 import { useTiltRegion } from '../../fx/tilt';
 import type { GameId } from '../../../../../shared/entityIds';
 import { CATALOG_UNREACHABLE } from '../../../lib/addGame';
+import { CATALOG_KEYS_REJECTED } from '../../../lib/catalogKeys';
 import { searchEnterIndex } from './searchKeys';
 
 type SearchStepProps = {
@@ -25,6 +29,10 @@ type SearchStepProps = {
   // ni en ninguna otra — y el área se queda visualmente en blanco, idéntica
   // a como se ve una app colgada.
   isError?: boolean;
+  // CLV-H2: the failure was Twitch turning the keys down, not the network.
+  // Said as such, with the door to Integrations.
+  keysRejected?: boolean;
+  onOpenIntegrations?: () => void;
   onSelect: (result: IgdbSearchResult) => void;
   // El respaldo: elegir un juego que solo existe en Steam.
   onSelectSteam: (result: SteamSearchResult) => void;
@@ -98,6 +106,8 @@ export const SearchStep = ({
   retrying = false,
   results,
   isError = false,
+  keysRejected = false,
+  onOpenIntegrations,
   onSelect,
   onSelectSteam,
   onScanFolders,
@@ -248,7 +258,19 @@ export const SearchStep = ({
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10">
                 <TriangleAlert size={18} strokeWidth={1.5} className="text-destructive/70" />
               </div>
-              <p className="text-[13px] text-muted-foreground">{CATALOG_UNREACHABLE}</p>
+              <p className="text-[13px] text-muted-foreground">
+                {keysRejected ? CATALOG_KEYS_REJECTED : CATALOG_UNREACHABLE}
+              </p>
+              {keysRejected && onOpenIntegrations && (
+                <button
+                  type="button"
+                  onClick={onOpenIntegrations}
+                  className={cn(secondaryButtonClass, pressClass)}
+                >
+                  <KeyRound aria-hidden size={15} />
+                  Open Integrations
+                </button>
+              )}
               {onAddByHand && trimmed !== '' && (
                 <AddByHandOffer title={trimmed} onAddByHand={onAddByHand} />
               )}

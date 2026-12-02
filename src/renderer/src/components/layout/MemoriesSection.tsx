@@ -12,6 +12,7 @@ import { missingKeyHint } from '../../lib/settingsTabs';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { RewritePanel, VoicePicker } from '../stats/journey/RewritePanel';
 import { SettingsCard, StatusLine } from './SettingsCard';
+import { plainIpcError } from '../../lib/ipcError';
 
 // Ajustes → Your story (AFTERPLAY-LOOP.md §3.6): la tarjeta de los recaps,
 // junto a la de curiosidades y con su misma gramática. Lo AUTOMÁTICO (el mes
@@ -70,7 +71,7 @@ export const MemoriesSection = (): React.JSX.Element => {
               botón a su reposo sin decir nada de lo que había pasado. */}
           {(runBackfill.error ?? regenerateStale.error) && (
             <StatusLine tone="error">
-              Couldn&apos;t start: {(runBackfill.error ?? regenerateStale.error)?.message}
+              Couldn&apos;t start: {plainIpcError(runBackfill.error ?? regenerateStale.error)}
             </StatusLine>
           )}
         </>

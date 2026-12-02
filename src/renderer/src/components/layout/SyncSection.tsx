@@ -10,6 +10,7 @@ import { Glitch, GlowText, pressClass } from '../fx';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, SettingsNotice } from './SettingsCard';
+import { plainIpcError } from '../../lib/ipcError';
 
 const secondaryClass = cn(secondaryButtonClass, buttonSize.md);
 
@@ -55,7 +56,7 @@ const PairForm = ({ available }: { available: boolean }): React.JSX.Element => {
         setError(result.message);
       }
     } catch (failure) {
-      setError((failure as Error).message);
+      setError(plainIpcError(failure));
     }
   };
 

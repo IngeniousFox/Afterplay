@@ -107,6 +107,11 @@ export type PendingSession<Id extends EntityIdLike = EntityId> = {
   startedAt: Date;
   endedAt: Date | null;
   durationSec: number | null;
+  /**
+   * The PC that recorded it (P2-H3): the device filter of Sessions keeps a
+   * pending session on its own PC. Absent in the 1.x reading.
+   */
+  deviceId?: string | null;
 };
 
 // Corrección de una entrada del historial (lápiz de HistoryList, y las
@@ -590,14 +595,40 @@ export type CredentialsValues = {
 export type CredentialsImportResult = {
   imported: number;
   values: CredentialsValues;
+  /** The parts of the file that were not imported, and why (CLV-H1). */
+  skipped: SkippedKeys[];
 };
 
-// Lo que pasó con el fichero de claves soltado en la carpeta de datos, si
-// había alguno: ocurre en el arranque, antes de que exista la ventana, así
-// que el renderer lo pregunta al montarse. El fallo viaja igual que el
-// acierto — un fichero soltado que no hace nada y no dice nada es peor que
-// no haberlo soltado.
-export type StartupKeysImport = { ok: true; imported: number } | { ok: false; message: string };
+/** «Cloud saves (S3 compatible)» — «The S3 endpoint must be…». */
+export type SkippedKeys = { part: string; reason: string };
+
+// Lo que pasó con un fichero de claves importado en el arranque, si había
+// alguno: el que se suelta en la carpeta de datos (afterplay-keys.json) o el
+// `.env` de la 1.x (CLV-H7). Ocurre antes de que exista la ventana, así que
+// el renderer lo pregunta al montarse. El fallo viaja igual que el acierto —
+// un fichero soltado que no hace nada y no dice nada es peor que no haberlo
+// soltado. Los dos llevan claves en claro: tras importarlos se borran, y el
+// aviso lo dice (o dice que no se pudo y que lo borres tú).
+export type StartupKeysImport =
+  | {
+      ok: true;
+      fileName: string;
+      imported: number;
+      skipped: SkippedKeys[];
+      /** false: the file could not be deleted and still holds keys in clear text. */
+      removed: boolean;
+    }
+  | { ok: false; fileName: string; message: string };
+
+/** What «Save keys» did (CLV-H6): every group saves on its own. */
+export type SaveCredentialsResult = {
+  values: CredentialsValues;
+  /** Why the cloud-save keys were not saved (the rest were), or null. */
+  storageProblem: string | null;
+};
+
+/** Whether the saved cloud-save destination answered (CLV-H5). */
+export type StorageCheck = { reachable: true } | { reachable: false; message: string };
 
 /** Un aviso sobre el fichero de ajustes (RES-H6, RES-H7): ilegible o sin poder guardarse. */
 export type ConfigNotice = { title: string; description: string };
@@ -977,6 +1008,10 @@ export type SpendEventSummary<Id extends EntityIdLike = EntityId> = {
   gameId: GameId<Id>;
   amount: number;
   occurredAt: Date;
+  // P2-H5/H14: the currency it was paid in (never summed across currencies)
+  // and whether it bought the game or was spent inside it. «Spent» counts both.
+  currency: string;
+  type: 'purchase' | 'ingame_spend';
 };
 
 // Sesión de la vista de Sesiones (Bloque 5A) con el juego ya resuelto — ver

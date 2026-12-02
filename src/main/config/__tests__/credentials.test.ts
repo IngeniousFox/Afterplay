@@ -96,13 +96,18 @@ const carpetaNueva = (): string => {
   return dir;
 };
 
+let ajustes: typeof import('../store');
+
 before(async () => {
   credenciales = await import('../credentials');
+  ajustes = await import('../store');
 });
 
 beforeEach(() => {
   userDataDir = carpetaNueva();
   cifradoDisponible = true;
+  // config.json vive en la carpeta de datos: cada test, el suyo.
+  ajustes.resetConfigStoreForTests();
 });
 
 after(() => {
@@ -260,9 +265,40 @@ describe('el fichero soltado en la carpeta de datos', () => {
     );
     assert.equal(credenciales.getCredentials().databaseAuthToken, 'token-secreto');
 
-    assert.deepEqual(credenciales.takeStartupKeysImport(), { ok: true, imported: 2 });
+    assert.deepEqual(credenciales.takeStartupKeysImport(), [
+      {
+        ok: true,
+        fileName: credenciales.KEYS_FILE_NAME,
+        imported: 2,
+        skipped: [],
+        removed: true,
+      },
+    ]);
     // Y una sola vez: el aviso ya se dio, un segundo montaje no lo repite.
-    assert.equal(credenciales.takeStartupKeysImport(), null);
+    assert.deepEqual(credenciales.takeStartupKeysImport(), []);
+  });
+
+  it('un destino de partidas mal escrito no entra; el resto sí, y el aviso dice por qué (CLV-H1)', () => {
+    credenciales.setCredentials(conClaves(S3_BUENO));
+    soltar(
+      JSON.stringify({
+        afterplayKeys: 1,
+        keys: { S3_ENDPOINT: 'https://h/x', S3_ADDRESSING_MODE: 'path', STEAM_API_KEY: 'steam-1' },
+      }),
+    );
+
+    credenciales.initCredentials();
+
+    assert.equal(credenciales.getCredentials().s3Endpoint, S3_BUENO.s3Endpoint);
+    assert.equal(credenciales.getCredentials().steamApiKey, 'steam-1');
+    const [aviso] = credenciales.takeStartupKeysImport();
+    assert.equal(aviso?.ok, true);
+    if (aviso?.ok) {
+      assert.equal(aviso.imported, 1);
+      assert.equal(aviso.skipped.length, 1);
+      assert.match(aviso.skipped[0].part, /Cloud saves \(S3 compatible\)/);
+      assert.match(aviso.skipped[0].reason, /without a path or query/);
+    }
   });
 
   it('manda sobre las credenciales que ya hubiera', () => {
@@ -288,13 +324,103 @@ describe('el fichero soltado en la carpeta de datos', () => {
     assert.ok(!existsSync(`${ruta}.imported.bak`));
     assert.equal(credenciales.getCredentials().twitchClientId, 'las-de-siempre');
 
-    const aviso = credenciales.takeStartupKeysImport();
+    const [aviso] = credenciales.takeStartupKeysImport();
     assert.equal(aviso?.ok, false);
   });
 
   it('sin fichero soltado no hay nada que contar', () => {
     credenciales.initCredentials();
-    assert.equal(credenciales.takeStartupKeysImport(), null);
+    assert.deepEqual(credenciales.takeStartupKeysImport(), []);
+  });
+});
+
+const S3_BUENO = {
+  s3Endpoint: 'https://s3.example.com',
+  s3Region: 'eu-1',
+  s3Bucket: 'copias',
+  s3AccessKeyId: 'id-s3',
+  s3SecretAccessKey: 'secreto-s3',
+} satisfies Partial<CredentialsValues>;
+
+describe('el destino de las partidas en un fichero de claves (CLV-H1, CLV-H8)', () => {
+  it('un direccionamiento con mayúscula se guarda en minúscula (PAR-15)', () => {
+    credenciales.setCredentials(conClaves(S3_BUENO));
+    const fichero = join(carpetaNueva(), 'claves.json');
+    writeFileSync(fichero, JSON.stringify({ keys: { S3_ADDRESSING_MODE: 'Path' } }));
+
+    const resultado = credenciales.importCredentialsFromFile(fichero);
+
+    assert.deepEqual(resultado.skipped, []);
+    assert.equal(credenciales.getCredentials().s3AddressingMode, 'path');
+  });
+
+  it('un endpoint con ruta no entra, lo de antes se queda y se dice por qué (PAR-16)', () => {
+    credenciales.setCredentials(conClaves(S3_BUENO));
+    const fichero = join(carpetaNueva(), 'claves.json');
+    writeFileSync(fichero, JSON.stringify({ keys: { S3_ENDPOINT: 'https://h/x' } }));
+
+    const resultado = credenciales.importCredentialsFromFile(fichero);
+
+    assert.equal(resultado.imported, 0);
+    assert.equal(resultado.skipped.length, 1);
+    assert.equal(credenciales.getCredentials().s3Endpoint, S3_BUENO.s3Endpoint);
+  });
+
+  it('exportar lleva el direccionamiento en uso y el destino elegido', () => {
+    credenciales.setCredentials(conClaves(S3_BUENO));
+    ajustes.setConfigValue('saveStorageProvider', 's3');
+
+    const ruta = credenciales.exportCredentialsTo(carpetaNueva());
+    const { keys } = JSON.parse(readFileSync(ruta, 'utf-8')) as { keys: Record<string, string> };
+
+    assert.equal(keys.S3_ADDRESSING_MODE, 'path');
+    assert.equal(keys[credenciales.STORAGE_PROVIDER_ENV], 's3');
+  });
+
+  it('en un PC sin destino, el fichero deja el mismo montaje que el de origen', () => {
+    credenciales.setCredentials(conClaves(S3_BUENO));
+    ajustes.setConfigValue('saveStorageProvider', 's3');
+    const traslado = credenciales.exportCredentialsTo(carpetaNueva());
+
+    userDataDir = carpetaNueva();
+    ajustes.resetConfigStoreForTests();
+    assert.equal(ajustes.getConfigValue('saveStorageProvider'), 'cloudflare');
+    const resultado = credenciales.importCredentialsFromFile(traslado);
+
+    assert.deepEqual(resultado.skipped, []);
+    assert.equal(ajustes.getConfigValue('saveStorageProvider'), 's3');
+    assert.equal(credenciales.getCredentials().s3AddressingMode, 'path');
+  });
+
+  it('en un PC que ya guarda en otro sitio, el destino no se cambia solo', () => {
+    credenciales.setCredentials(
+      conClaves({
+        r2AccountId: 'cuenta1',
+        r2Bucket: 'b',
+        r2AccessKeyId: 'k',
+        r2SecretAccessKey: 's',
+      }),
+    );
+    const fichero = join(carpetaNueva(), 'claves.json');
+    writeFileSync(
+      fichero,
+      JSON.stringify({
+        keys: {
+          S3_ENDPOINT: S3_BUENO.s3Endpoint,
+          S3_REGION: 'eu-1',
+          S3_BUCKET: 'copias',
+          S3_ACCESS_KEY_ID: 'id-s3',
+          S3_SECRET_ACCESS_KEY: 'secreto-s3',
+          [credenciales.STORAGE_PROVIDER_ENV]: 's3',
+        },
+      }),
+    );
+
+    const resultado = credenciales.importCredentialsFromFile(fichero);
+
+    assert.equal(resultado.imported, 5);
+    assert.equal(ajustes.getConfigValue('saveStorageProvider'), 'cloudflare');
+    assert.match(resultado.skipped[0]?.reason ?? '', /keeps backing up to Cloudflare R2/);
   });
 });
 

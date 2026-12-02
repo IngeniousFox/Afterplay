@@ -22,10 +22,14 @@ export const useIgdbSearch = (query: string): UseQueryResult<IgdbSearchResult[],
 // `retry`: cuántas veces reintenta antes de dar el fallo (la paleta no espera
 // los siete segundos de los tres reintentos de serie para decir que no llega).
 // Como comparte la clave con el alta, abrir «Add game» con ese texto encuentra
-// los resultados ya en la caché.
+// los resultados ya en la caché. También puede ser una regla
+// (lib/catalogKeys.ts, catalogRetry: sin reintento con claves rechazadas).
 export const useCatalogSearch = (
   query: string,
-  { enabled = true, retry }: { enabled?: boolean; retry?: number } = {},
+  {
+    enabled = true,
+    retry,
+  }: { enabled?: boolean; retry?: number | ((failures: number, error: Error) => boolean) } = {},
 ): { asked: string; result: UseQueryResult<IgdbSearchResult[], Error> } => {
   const debouncedQuery = useDebouncedValue(query, 300);
   const trimmed = debouncedQuery.trim();

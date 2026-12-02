@@ -4,6 +4,7 @@ import { useScanFolders, useSetScanFolders } from '../../hooks/scan';
 import { buttonSize, iconButtonClass, secondaryButtonClass } from '../shell/controls';
 import { Tip } from '../ui/tip';
 import { SettingsCard, StatusLine } from './SettingsCard';
+import { plainIpcError } from '../../lib/ipcError';
 
 // Las carpetas del modo "Scan my game folders" de Add Game. La MISMA lista
 // que se puede tocar dentro del escaneo (mismos hooks, misma config): allí
@@ -48,7 +49,7 @@ export const GameFoldersSection = (): React.JSX.Element => {
         // cual, como si añadir o quitar la carpeta hubiera funcionado.
         setFolders.isError && (
           <StatusLine tone="error">
-            Couldn&apos;t update your folders: {setFolders.error.message}
+            Couldn&apos;t update your folders: {plainIpcError(setFolders.error)}
           </StatusLine>
         )
       }

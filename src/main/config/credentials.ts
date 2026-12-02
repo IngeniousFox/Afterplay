@@ -1,6 +1,6 @@
 import { app, safeStorage } from 'electron';
 import { parse } from 'dotenv';
-import { existsSync, readFileSync, renameSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 import { isDevProfile } from '../lib/devProfileRules';
 import { isE2E } from '../lib/e2e';
@@ -19,9 +19,20 @@ import { join } from 'path';
 import type {
   CredentialsImportResult,
   CredentialsValues,
+  SaveStorageProvider,
+  SkippedKeys,
   StartupKeysImport,
 } from '../../shared/types';
 import { describeError } from '../lib/safeLog';
+import {
+  effectiveAddressingMode,
+  parseStorageProvider,
+  PROVIDER_LABELS,
+  STORAGE_KEYS,
+  storageFieldsProblem,
+  storageIncompleteProblem,
+  storageTargetFrom,
+} from '../saves/storageConfig';
 
 // Credenciales de servicios externos (Twitch/IGDB, SteamGridDB, Turso),
 // guardadas en userData/credentials.json cifradas con safeStorage (DPAPI en
@@ -303,11 +314,21 @@ type KeysFileShape = {
 // Escribe afterplay-keys.json en la carpeta elegida y devuelve la ruta. Si ya
 // había uno, se pisa a propósito: es el mismo fichero con las claves de
 // ahora, no una copia más que confunda sobre cuál es la buena.
+// CLV-H8: the cloud-save destination chosen on this PC is not a key (it lives
+// in config.json) but another PC needs it to restore the same setup, so it
+// travels in the file under this name.
+export const STORAGE_PROVIDER_ENV = 'SAVE_STORAGE_PROVIDER';
+
+const hasStorageValues = (values: CredentialsValues): boolean =>
+  [...STORAGE_KEYS.cloudflare, ...STORAGE_KEYS.s3].some((key) => Boolean(values[key]));
+
 export const exportCredentialsTo = (directory: string): string => {
   const current = getCredentials();
   const keys: Record<string, string> = {};
   for (const key of CREDENTIAL_KEYS) {
-    const value = current[key];
+    // CLV-H8: the addressing an S3 destination really uses, even when it was
+    // never changed from the default (path) and so never stored.
+    const value = key === 's3AddressingMode' ? effectiveAddressingMode(current) : current[key];
     if (value) keys[ENV_BY_KEY[key]] = value;
   }
   // Exportar la nada escribiría un fichero de aspecto correcto que en el otro
@@ -316,6 +337,7 @@ export const exportCredentialsTo = (directory: string): string => {
   if (Object.keys(keys).length === 0) {
     throw new Error('There are no keys to export yet — add some above first.');
   }
+  if (hasStorageValues(current)) keys[STORAGE_PROVIDER_ENV] = getConfigValue('saveStorageProvider');
 
   const file: KeysFileShape = {
     afterplayKeys: 1,
@@ -351,31 +373,102 @@ const parseKeysFile = (text: string): Record<string, string> => {
 // Importar FUSIONA, nunca reemplaza: un fichero que solo trae la key de Steam
 // no puede dejarte sin la de IGDB. Lo que no venga en el fichero se queda
 // exactamente como estaba.
-const importKeys = (raw: Record<string, string>): CredentialsImportResult => {
-  const current = getCredentials();
-  const merged: Partial<Record<keyof CredentialsValues, string>> = {};
-  let imported = 0;
+//
+// CLV-H1: the storage block goes through the same validation as the form
+// (saves/storageConfig.ts). A destination whose values are wrong is not
+// imported at all —what was saved stays— while the rest of the file is, and
+// the result says which part was skipped and why. The destination chosen on
+// the other PC (CLV-H8) is applied only where nothing is set up yet: on a PC
+// that already backs up somewhere, switching moves the backups, and that is
+// done in Integrations, where it migrates them.
+type PreparedImport = {
+  incoming: Partial<Record<keyof CredentialsValues, string>>;
+  skipped: SkippedKeys[];
+  provider: SaveStorageProvider | null;
+};
+
+const prepareImport = (raw: Record<string, string>, current: CredentialsValues): PreparedImport => {
+  const incoming: Partial<Record<keyof CredentialsValues, string>> = {};
   for (const key of CREDENTIAL_KEYS) {
-    const incoming = raw[ENV_BY_KEY[key]]?.trim();
-    const existing = current[key];
-    if (incoming) {
-      merged[key] = incoming;
-      imported += 1;
-    } else if (existing) {
-      merged[key] = existing;
+    const value = raw[ENV_BY_KEY[key]]?.trim();
+    if (value) incoming[key] = key === 's3AddressingMode' ? value.toLowerCase() : value;
+  }
+
+  const skipped: SkippedKeys[] = [];
+  for (const provider of ['cloudflare', 's3'] as const) {
+    const keys = STORAGE_KEYS[provider];
+    if (!keys.some((key) => incoming[key])) continue;
+    const problem = storageFieldsProblem(provider, { ...current, ...incoming });
+    if (problem === null) continue;
+    skipped.push({ part: `Cloud saves (${PROVIDER_LABELS[provider]})`, reason: problem });
+    for (const key of keys) delete incoming[key];
+  }
+
+  let provider: SaveStorageProvider | null = null;
+  const rawProvider = raw[STORAGE_PROVIDER_ENV];
+  if (rawProvider?.trim()) {
+    const requested = parseStorageProvider(rawProvider);
+    const currentProvider = getConfigValue('saveStorageProvider');
+    const after = { ...current, ...incoming };
+    let currentWorks: boolean;
+    try {
+      currentWorks = storageTargetFrom(currentProvider, current) !== null;
+    } catch {
+      currentWorks = false;
+    }
+    const part = 'Cloud saves destination';
+    if (requested === null) {
+      skipped.push({ part, reason: `“${rawProvider.trim()}” is not cloudflare or s3.` });
+    } else if (requested !== currentProvider) {
+      const incomplete = storageIncompleteProblem(requested, after);
+      if (currentWorks) {
+        skipped.push({
+          part,
+          reason: `This PC keeps backing up to ${PROVIDER_LABELS[currentProvider]}. Switching moves your backups, so it is done in Settings › Integrations.`,
+        });
+      } else if (incomplete !== null) {
+        skipped.push({ part, reason: incomplete });
+      } else {
+        provider = requested;
+      }
     }
   }
+  return { incoming, skipped, provider };
+};
+
+/** Applies a prepared import: merged with what was there, stamped, in process.env. */
+const applyImport = ({ incoming, provider }: PreparedImport, current: CredentialsValues): void => {
+  const merged: Partial<Record<keyof CredentialsValues, string>> = {};
+  for (const key of CREDENTIAL_KEYS) {
+    const value = incoming[key] ?? current[key];
+    if (value) merged[key] = value;
+  }
+  writeStampedValues(merged);
+  if (provider !== null) {
+    setConfigValue('saveStorageProvider', provider);
+    stampCredentialKeys(['saveStorageProvider']);
+  }
+  applyToEnv(getCredentials());
+};
+
+const importKeys = (raw: Record<string, string>): CredentialsImportResult => {
+  const current = getCredentials();
+  const prepared = prepareImport(raw, current);
+  const imported = Object.keys(prepared.incoming).length;
   // Ni una sola clave conocida: casi seguro el fichero equivocado (otro json
   // cualquiera, el export de otra cosa). Fallar aquí es lo único que
   // distingue "te has traído el fichero que no era" de "ya estaba importado".
-  if (imported === 0) {
+  // Un fichero cuyas claves se saltaron todas sí es de los nuestros: se dice
+  // qué se saltó.
+  if (imported === 0 && prepared.skipped.length === 0 && prepared.provider === null) {
     throw new Error("That file doesn't have any Afterplay keys in it.");
   }
 
-  writeStampedValues(merged);
-  const values = getCredentials();
-  applyToEnv(values);
-  return { imported, values };
+  applyImport(prepared, current);
+  for (const { part, reason } of prepared.skipped) {
+    console.warn(`[credentials] no importado: ${part}: ${reason}`);
+  }
+  return { imported, values: getCredentials(), skipped: prepared.skipped };
 };
 
 export const importCredentialsFromFile = (path: string): CredentialsImportResult => {
@@ -400,15 +493,34 @@ export const importCredentialsFromFile = (path: string): CredentialsImportResult
   return result;
 };
 
-// El aviso del fichero soltado, esperando a que exista un renderer al que
-// contárselo: la importación ocurre en el arranque, mucho antes de que haya
-// ventana. Se consume una vez (ver takeStartupKeysImport).
-let startupKeysImport: StartupKeysImport | null = null;
+// Los avisos de los ficheros importados en el arranque, esperando a que exista
+// un renderer al que contárselos: la importación ocurre mucho antes de que
+// haya ventana. Se consumen una vez (ver takeStartupKeysImport).
+let startupKeysImports: StartupKeysImport[] = [];
 
-export const takeStartupKeysImport = (): StartupKeysImport | null => {
-  const pending = startupKeysImport;
-  startupKeysImport = null;
+export const takeStartupKeysImport = (): StartupKeysImport[] => {
+  const pending = startupKeysImports;
+  startupKeysImports = [];
   return pending;
+};
+
+// CLV-H7 / ARM-67: the two files imported at startup (afterplay-keys.json and
+// the 1.x `.env`) hold every key in clear text. Both are DELETED once their
+// keys are saved (encrypted), and the notice says so; if the deletion fails
+// the notice says that too, so a readable copy never stays behind silently.
+// (The `.env` used to be renamed to `.env.imported.bak`, which kept it
+// readable next to the encrypted credentials.json forever.)
+const removeImportedFile = (path: string): boolean => {
+  try {
+    unlinkSync(path);
+    return true;
+  } catch (error) {
+    console.warn(
+      '[credentials] no se pudo borrar el fichero de claves importado:',
+      describeError(error),
+    );
+    return false;
+  }
 };
 
 // El camino AUTOMÁTICO: dejas afterplay-keys.json en la carpeta de datos y
@@ -421,9 +533,9 @@ const importDroppedKeysFile = (): void => {
   if (!existsSync(path)) return;
 
   try {
-    const { imported } = importCredentialsFromFile(path);
-    startupKeysImport = { ok: true, imported };
-    // BORRADO en cuanto se aplica, no renombrado.
+    const { imported, skipped } = importCredentialsFromFile(path);
+    // BORRADO en cuanto se aplica, no renombrado (también con una parte
+    // saltada: el aviso dice cuál y por qué, y se teclea en Integrations).
     //
     // Retirarlo es obligatorio por lo de siempre: si se quedara, cada arranque
     // volvería a pisar con él lo que hayas cambiado en Ajustes desde entonces.
@@ -435,27 +547,22 @@ const importDroppedKeysFile = (): void => {
     // cifradas cuando se llega aquí, así que la copia legible no salva nada
     // que no esté salvado: solo alarga la ventana en la que basta con leer un
     // fichero de texto.
-    try {
-      unlinkSync(path);
-    } catch (error) {
-      console.warn(
-        '[credentials] no se pudo borrar el fichero de claves importado:',
-        describeError(error),
-      );
-    }
+    const removed = removeImportedFile(path);
+    startupKeysImports.push({ ok: true, fileName: KEYS_FILE_NAME, imported, skipped, removed });
   } catch (error) {
     // NO se retira: se deja donde está para poder corregirlo y volver a
     // arrancar. Y el fallo viaja al renderer, que es quien puede decirlo.
     const message = error instanceof Error ? error.message : String(error);
-    startupKeysImport = { ok: false, message };
+    startupKeysImports.push({ ok: false, fileName: KEYS_FILE_NAME, message });
     console.error(`[credentials] no se pudo importar ${path}: ${message}`);
   }
 };
 
 // Migración única desde el mundo .env: si todavía no existe credentials.json
 // pero hay un .env con valores (el de userData que la app instalada usaba, o
-// el del proyecto en desarrollo), se importan y el de userData se renombra a
-// .env.imported.bak — a partir de ahí el .env deja de leerse para siempre.
+// el del proyecto en desarrollo), se importan con la misma validación que el
+// fichero de claves y el de userData se BORRA (CLV-H7) — a partir de ahí el
+// .env deja de leerse para siempre, y el aviso lo cuenta.
 const importLegacyEnv = (): void => {
   // En un test de extremo a extremo, JAMÁS. Su carpeta de datos es virgen, o
   // sea que sin esta salida caería aquí y adoptaría el .env del proyecto —
@@ -475,35 +582,40 @@ const importLegacyEnv = (): void => {
     if (!existsSync(envPath)) continue;
     try {
       const parsed = parse(readFileSync(envPath, 'utf-8'));
-      const values: Partial<Record<keyof CredentialsValues, string>> = {};
-      for (const key of CREDENTIAL_KEYS) {
-        const value = parsed[ENV_BY_KEY[key]]?.trim();
-        if (value) values[key] = value;
-      }
-      if (Object.keys(values).length === 0) continue;
+      const current = getCredentials();
+      const prepared = prepareImport(parsed, current);
+      const imported = Object.keys(prepared.incoming).length;
+      if (imported === 0 && prepared.skipped.length === 0) continue;
 
-      writeStampedValues(values);
+      applyImport(prepared, current);
       // Se dice QUÉ base remota traen, no solo de dónde vienen: este es el
       // punto exacto donde un .env decide con qué base habla la app (ver
       // remoteLabel para el susto que lo trajo).
       console.log(
-        `[credentials] importadas del .env legado (${envPath}) -> DB [${remoteLabel(values.databaseUrl)}]`,
+        `[credentials] importadas del .env legado (${envPath}) -> DB [${remoteLabel(getCredentials().databaseUrl)}]`,
       );
       if (envPath === userDataEnvPath) {
-        // Solo se retira el de userData — el del proyecto es la fuente del
-        // tooling de desarrollo (drizzle-kit/scripts) y no se toca.
-        try {
-          renameSync(userDataEnvPath, `${userDataEnvPath}.imported.bak`);
-        } catch (error) {
-          console.warn(
-            '[credentials] no se pudo renombrar el .env importado:',
-            describeError(error),
-          );
-        }
+        // Solo se retira (y se avisa) el de userData — el del proyecto es la
+        // fuente del tooling de desarrollo (drizzle-kit/scripts) y no se toca.
+        const removed = removeImportedFile(userDataEnvPath);
+        startupKeysImports.push({
+          ok: true,
+          fileName: '.env',
+          imported,
+          skipped: prepared.skipped,
+          removed,
+        });
       }
       return;
     } catch (error) {
       console.warn(`[credentials] no se pudo importar ${envPath}:`, describeError(error));
+      if (envPath === userDataEnvPath) {
+        startupKeysImports.push({
+          ok: false,
+          fileName: '.env',
+          message: "Afterplay couldn't read it. It is still in the app folder.",
+        });
+      }
     }
   }
 };

@@ -30,6 +30,8 @@ import {
 } from '../../hooks/games';
 import { useExecutablePathCheck } from '../../hooks/executableCheck';
 import { useCatalogSearch } from '../../hooks/igdb';
+import { isIgdbKeysRejected } from '../../../../shared/igdbErrors';
+import { catalogRetry } from '../../lib/catalogKeys';
 import { useCreateIteration } from '../../hooks/iterations';
 import { useAssignSession } from '../../hooks/sessions';
 import { useAddStateEvent } from '../../hooks/stateEvents';
@@ -454,7 +456,7 @@ const AddGameModalBody = ({
   // texto que trae de Ctrl K no tiene que salir a la red para nada).
   // Un reintento y se dice (ALT-13), como la paleta: con los tres de serie el
   // fallo tardaba unos siete segundos de esqueletos en llegar.
-  const catalog = useCatalogSearch(query, { enabled: igdbReady, retry: 1 });
+  const catalog = useCatalogSearch(query, { enabled: igdbReady, retry: catalogRetry(1) });
   const search = catalog.result;
   // ALT-2: mientras la espera de 300 ms no ha preguntado aún por lo escrito,
   // también es «buscando»: antes no se pintaba nada en ese hueco.
@@ -1072,6 +1074,8 @@ const AddGameModalBody = ({
             retrying={searchRetrying}
             results={catalog.asked === query.trim() ? search.data : undefined}
             isError={search.isError}
+            keysRejected={search.isError && isIgdbKeysRejected(search.error)}
+            onOpenIntegrations={openIntegrations}
             onScanFolders={
               isPlan
                 ? undefined

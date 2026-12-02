@@ -14,8 +14,8 @@ import { after, before, beforeEach, describe, it, mock } from 'node:test';
 //
 //   1. Solo se importa si NO existe credentials.json todavía — una instalación
 //      con credenciales ya no vuelve a tocar el .env, aunque reaparezca.
-//   2. Importado, el .env de userData se RETIRA (renombrado a .imported.bak):
-//      un segundo arranque no tiene de dónde volver a leer.
+//   2. Importado, el .env de userData se RETIRA (borrado, CLV-H7: llevaba las
+//      claves en claro): un segundo arranque no tiene de dónde volver a leer.
 //   3. En modo E2E (isE2E()) esto no se ejecuta NUNCA — la guarda que existe
 //      *porque* pasó el incidente, y que hasta hoy no tenía ni un test.
 //
@@ -83,7 +83,7 @@ const rutaEnv = (): string => join(userDataDir, '.env');
 const rutaCredenciales = (): string => join(userDataDir, 'credentials.json');
 
 describe('importar el .env legado de userData', () => {
-  it('lo importa y lo RETIRA (renombrado, nunca borrado ni dejado en su sitio)', () => {
+  it('lo importa, lo BORRA (llevaba las claves en claro) y lo cuenta como el fichero de claves', () => {
     writeFileSync(rutaEnv(), 'TWITCH_CLIENT_ID=legado-1\nDATABASE_URL=libsql://legado.turso.io\n');
 
     credenciales.initCredentials();
@@ -95,8 +95,14 @@ describe('importar el .env legado de userData', () => {
     assert.equal(process.env.TWITCH_CLIENT_ID, 'legado-1');
 
     assert.ok(!existsSync(rutaEnv()), 'el .env original ya no está donde estaba');
-    assert.ok(existsSync(`${rutaEnv()}.imported.bak`), 'se retira renombrado, no borrado');
+    // CLV-H7 / ARM-67: antes se renombraba a .env.imported.bak, y esa copia
+    // legible se quedaba para siempre al lado del credentials.json cifrado.
+    assert.ok(!existsSync(`${rutaEnv()}.imported.bak`), 'no queda ninguna copia legible');
     assert.ok(existsSync(rutaCredenciales()), 'la importación deja credentials.json escrito');
+    // Y avisa igual que afterplay-keys.json.
+    assert.deepEqual(credenciales.takeStartupKeysImport(), [
+      { ok: true, fileName: '.env', imported: 2, skipped: [], removed: true },
+    ]);
   });
 
   it('no vuelve a importar en un segundo arranque: credentials.json ya existe', () => {

@@ -9,6 +9,7 @@ import { useCredentials } from '../../hooks/settings';
 import { missingKeyHint } from '../../lib/settingsTabs';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, StatusLine } from './SettingsCard';
+import { plainIpcError } from '../../lib/ipcError';
 
 // Ajustes → Game trivia: el botón que genera las curiosidades de los juegos
 // que aún no tienen (los nuevos se generan solos al añadirlos). Es una
@@ -53,7 +54,9 @@ export const TriviaSection = (): React.JSX.Element => {
               rechazo ANTES del primer evento de progreso (clave mala, sin
               red) devolvía el botón a su reposo con statusLine sin cambiar. */}
           {runBackfill.isError && (
-            <StatusLine tone="error">Couldn&apos;t start: {runBackfill.error.message}</StatusLine>
+            <StatusLine tone="error">
+              Couldn&apos;t start: {plainIpcError(runBackfill.error)}
+            </StatusLine>
           )}
         </>
       }

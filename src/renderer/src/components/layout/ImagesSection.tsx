@@ -15,6 +15,7 @@ import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard } from './SettingsCard';
 import { UsageBreakdownBar } from './UsageBreakdownBar';
 import type { UsageSegment } from './UsageBreakdownBar';
+import { plainIpcError } from '../../lib/ipcError';
 
 // Ajustes → Images: qué ocupa en tu disco lo que la app se ha ido bajando, y
 // las dos únicas cosas que se pueden querer hacer con ello — tirar lo que ya
@@ -130,7 +131,7 @@ export const ImagesSection = (): React.JSX.Element => {
     // había servido de nada.
     const mutationError = clean.error ?? redownload.error;
     if (mutationError)
-      return { text: `Failed — ${mutationError.message}`, color: 'var(--color-live)' };
+      return { text: `Failed — ${plainIpcError(mutationError)}`, color: 'var(--color-live)' };
     if (running && progress) {
       return { text: `${progress.done} / ${progress.total}`, color: 'var(--color-phosphor)' };
     }

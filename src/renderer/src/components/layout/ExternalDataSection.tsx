@@ -12,6 +12,7 @@ import { useCredentials } from '../../hooks/settings';
 import { missingKeyHint } from '../../lib/settingsTabs';
 import { buttonSize, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, StatusLine } from './SettingsCard';
+import { plainIpcError } from '../../lib/ipcError';
 
 // Ajustes → External data (PLAN-TO-PLAY.md §5.1, la puerta de mantenimiento).
 //
@@ -268,7 +269,7 @@ export const ExternalDataSection = (): React.JSX.Element => {
             rastro de por qué. */}
         {(refresh.isError || progress?.error) && (
           <StatusLine tone="error">
-            Couldn&apos;t refresh: {refresh.error?.message ?? progress?.error}
+            Couldn&apos;t refresh: {refresh.error ? plainIpcError(refresh.error) : progress?.error}
           </StatusLine>
         )}
       </div>

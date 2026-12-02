@@ -263,7 +263,8 @@ test('a conflicting object keeps the old bucket active and leaves both copies un
       .fill('new');
     await dialog.getByRole('button', { name: 'Save keys' }).click();
     await dialog.getByRole('button', { name: 'Migrate backups and switch' }).click();
-    await expect(dialog.getByText(/Couldn.t save.*different data/i)).toBeVisible();
+    // CLV-H6: the destination is refused next to its group; the rest saved.
+    await expect(dialog.getByText(/Not saved.*different data/i)).toBeVisible();
 
     const saved = await page.evaluate(async () => ({
       provider: await globalThis.api.settings.getSaveStorageProvider(),
@@ -272,6 +273,100 @@ test('a conflicting object keeps the old bucket active and leaves both copies un
     expect(saved).toEqual({ provider: 's3', bucket: 'old' });
     assert.equal(buckets.get('old')?.get('saves/1/a.zip')?.toString(), 'original');
     assert.equal(buckets.get('new')?.get('saves/1/a.zip')?.toString(), 'different');
+  } finally {
+    await app.close();
+    sandbox.cleanup();
+  }
+});
+
+// CLV-H6, CLV-H4, CLV-H3: a half-filled destination is refused on its own,
+// with its reason next to it and no IPC wrapping; every other key is saved.
+// Invented values.
+test('a half-filled R2 destination is refused alone; the other keys are saved', async () => {
+  buckets.clear();
+  buckets.set('current', new Map());
+  const {
+    app,
+    window: page,
+    sandbox,
+  } = await launchAfterplay({
+    saveStorageProvider: 's3',
+    credentials: fakeCredentials('current'),
+  });
+  try {
+    const dialog = await openIntegrations(page);
+    await dialog.getByRole('button', { name: /Cloud saves/ }).click();
+    // CLV-H3: the HTTP warning has no leftover product name.
+    await expect(
+      dialog.getByText('HTTP sends backup data without transport encryption. Use HTTPS.'),
+    ).toBeVisible();
+    await expect(dialog.getByText(/Plexy/)).toHaveCount(0);
+    await dialog.getByRole('radio', { name: 'Cloudflare R2', exact: true }).click();
+    await dialog
+      .getByText('Account ID', { exact: true })
+      .locator('..')
+      .locator('input')
+      .fill('a1b2c3');
+    await dialog
+      .getByText('Bucket', { exact: true })
+      .first()
+      .locator('..')
+      .locator('input')
+      .fill('half');
+    await dialog.getByRole('button', { name: 'Anthropic' }).click();
+    await dialog.locator('input').fill('e2e-anthropic-half-r2');
+    await dialog.getByRole('button', { name: 'Save keys' }).click();
+
+    await expect(
+      dialog.getByText(
+        'Not saved — Fill in Access key ID and Secret access key to use Cloudflare R2.',
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByText(/Saved every key except Cloud saves/)).toBeVisible();
+    await expect(dialog.getByText(/Error invoking remote method/)).toHaveCount(0);
+    const saved = await page.evaluate(async () => ({
+      provider: await globalThis.api.settings.getSaveStorageProvider(),
+      credentials: await globalThis.api.settings.getCredentials(),
+    }));
+    expect(saved.provider).toBe('s3');
+    expect(saved.credentials.anthropicApiKey).toBe('e2e-anthropic-half-r2');
+    expect(saved.credentials.r2AccountId).toBeNull();
+    expect(saved.credentials.s3Bucket).toBe('current');
+  } finally {
+    await app.close();
+    sandbox.cleanup();
+  }
+});
+
+// CLV-H5: «Configured» means saved; reachability is asked for, once.
+test('the destination reads «Not checked yet» until Check now, then the honest answer', async () => {
+  buckets.clear();
+  buckets.set('there', new Map());
+  const {
+    app,
+    window: page,
+    sandbox,
+  } = await launchAfterplay({
+    saveStorageProvider: 's3',
+    credentials: fakeCredentials('there'),
+  });
+  try {
+    const dialog = await openIntegrations(page);
+    await expect(dialog.getByText('Not checked yet', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: /Cloud saves/ }).click();
+    const check = dialog.locator('[data-storage-check]');
+    await expect(check).toContainText('Not checked yet');
+    await check.getByRole('button', { name: 'Check now' }).click();
+    await expect(check).toContainText('Reachable');
+    await expect(dialog.getByText('Not checked yet', { exact: true })).toHaveCount(0);
+
+    // The bucket goes away on the server: the reason, in a sentence.
+    buckets.delete('there');
+    const result = await page.evaluate(() => globalThis.api.settings.checkStorage());
+    expect(result).toEqual({
+      reachable: false,
+      message: "The server answered, but that bucket doesn't exist there. Check the bucket name.",
+    });
   } finally {
     await app.close();
     sandbox.cleanup();
