@@ -19,6 +19,14 @@ const isPlanScreen = (pathname: string): boolean =>
 export const defaultDestination = (pathname: string, asked?: AddDestination): AddDestination =>
   asked ?? (isPlanScreen(pathname) ? 'plan' : 'library');
 
+/**
+ * Lo que dice el catálogo caído (sin red, token caducado, 429), en la paleta
+ * de Ctrl K y en «Add game»: UNA frase para el mismo fallo, con su consejo y
+ * con la comilla curva de la casa (TRA-H5).
+ */
+export const CATALOG_UNREACHABLE =
+  'Couldn’t reach the catalog — check your connection and try again.';
+
 /** La ruta de la página de un juego según dónde vive. */
 export const gamePagePath = (gameId: string, where: AddDestination): string =>
   where === 'plan' ? `/plan/${gameId}` : `/games/${gameId}`;

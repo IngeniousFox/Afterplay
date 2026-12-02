@@ -8,6 +8,7 @@ import { Stagger } from '../../fx/Stagger';
 import { TiltCover, TiltGlare } from '../../fx/TiltCover';
 import { useTiltRegion } from '../../fx/tilt';
 import type { GameId } from '../../../../../shared/entityIds';
+import { CATALOG_UNREACHABLE } from '../../../lib/addGame';
 
 type SearchStepProps = {
   query: string;
@@ -234,9 +235,7 @@ export const SearchStep = ({
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10">
                 <TriangleAlert size={18} strokeWidth={1.5} className="text-destructive/70" />
               </div>
-              <p className="text-[13px] text-muted-foreground">
-                Couldn&apos;t reach the catalog — check your connection and try again.
-              </p>
+              <p className="text-[13px] text-muted-foreground">{CATALOG_UNREACHABLE}</p>
             </div>
           ) : trimmed === '' ? (
             // Antes esto era un hueco en blanco: el modal abría sin decir nada

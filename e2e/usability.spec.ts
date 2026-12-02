@@ -637,7 +637,10 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       const palette = await openPalette(window);
       const input = palette.getByRole('combobox');
       await input.fill('usability');
-      await expect(palette.getByText('Couldn’t reach the catalog.')).toBeVisible();
+      // La misma frase que «Add game» (TRA-H5).
+      await expect(
+        palette.getByText('Couldn’t reach the catalog — check your connection and try again.'),
+      ).toBeVisible();
       await expect(catalogGroup(palette)).toHaveCount(0);
       const first = palette.getByRole('option').first();
       await expect(first).toHaveAttribute('aria-selected', 'true');
@@ -660,7 +663,7 @@ test.describe('D. Ctrl K finds games you do not have yet', () => {
       const dialog = window.getByRole('dialog');
       await dialog.getByRole('textbox', { name: 'Search a game' }).fill('Lantern');
       await expect(
-        dialog.getByText("Couldn't reach the catalog — check your connection and try again."),
+        dialog.getByText('Couldn’t reach the catalog — check your connection and try again.'),
       ).toBeVisible({ timeout: 20_000 });
     } finally {
       await app.close().catch(() => {});
@@ -734,6 +737,8 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       // Add game: a chosen game and a note, then Escape. Reopened, it is all there.
       let dialog = await pickCatalogGame(window);
       await expect(dialog.getByRole('button', { name: 'Start over' })).toBeVisible();
+      // Written now, not kept from before: no «Draft kept» (TRA-H4).
+      await expect(dialog.getByText('Draft kept', { exact: true })).toHaveCount(0);
       await dialog.getByRole('checkbox', { name: /^I played this before/ }).click();
       await window.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
@@ -744,10 +749,13 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
         'aria-checked',
         'true',
       );
+      // Reopened with what was left: it says so, next to Start over (TRA-H4).
+      await expect(dialog.getByText('Draft kept', { exact: true })).toBeVisible();
       // Start over: back to an empty search, and nothing left to clear.
       await dialog.getByRole('button', { name: 'Start over' }).click();
       await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue('');
       await expect(dialog.getByRole('button', { name: 'Start over' })).toHaveCount(0);
+      await expect(dialog.getByText('Draft kept', { exact: true })).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await window.getByRole('button', { name: 'Add game' }).first().click();
       await expect(dialog.getByRole('textbox', { name: 'Search a game' })).toHaveValue('');
@@ -761,12 +769,16 @@ test.describe('E. Add game keeps what you chose, and nothing else', () => {
       await expect(title).toHaveValue('Usability Lantern');
       await expect(dialog.getByRole('button', { name: 'Start over' })).toHaveCount(0);
       await title.fill('Usability Lantern (draft)');
+      await expect(dialog.getByText('Draft kept', { exact: true })).toHaveCount(0);
       await window.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await window.getByRole('button', { name: 'Edit', exact: true }).click();
       await expect(title).toHaveValue('Usability Lantern (draft)');
+      // TRA-H4: Escape keeps the draft on purpose; reopened, the dialog says so.
+      await expect(dialog.getByText('Draft kept', { exact: true })).toBeVisible();
       await dialog.getByRole('button', { name: 'Start over' }).click();
       await expect(title).toHaveValue('Usability Lantern');
+      await expect(dialog.getByText('Draft kept', { exact: true })).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await window.getByRole('button', { name: 'Edit', exact: true }).click();
       await expect(title).toHaveValue('Usability Lantern');

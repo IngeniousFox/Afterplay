@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createDraftStore, differsFrom } from '../formDrafts';
+import { createDraftStore, differsFrom, showsDraftKept } from '../formDrafts';
+
+describe('«Draft kept» junto a «Start over» (TRA-H4)', () => {
+  it('lo dice solo si el diálogo se abrió con un borrador y sigue habiendo algo que tirar', () => {
+    assert.equal(showsDraftKept(true, true), true);
+    // Abierto en limpio y con algo escrito ahora: no es un borrador de antes.
+    assert.equal(showsDraftKept(false, true), false);
+    // Lo devuelto se deshizo a mano: no hay nada que tirar ni que avisar.
+    assert.equal(showsDraftKept(true, false), false);
+  });
+});
 
 // Los borradores de «Add game» y «Edit game» (decisión E): cerrar sin guardar
 // no pierde lo escrito, «Start over» y un guardado lo tiran.

@@ -48,7 +48,7 @@ import {
   toLibraryView,
   toPlanLens,
 } from '../../lib/askLibrary';
-import { IGDB_KEYS_NEEDED, selectedFromIgdb } from '../../lib/addGame';
+import { CATALOG_UNREACHABLE, IGDB_KEYS_NEEDED, selectedFromIgdb } from '../../lib/addGame';
 import { formatHours } from '../../lib/format';
 import {
   activeIndexFor,
@@ -172,6 +172,7 @@ export const CommandPalette = ({
   onOpenChange,
   onAddGame,
   initialQuery = '',
+  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -179,6 +180,9 @@ export const CommandPalette = ({
   onAddGame: (initialQuery?: string) => void;
   // Lo tecleado antes de que la paleta llegara (RootLayout): se abre con ello.
   initialQuery?: string;
+  // A dónde vuelve el foco al cerrar (RootLayout, lib/returnFocus): al botón
+  // o al campo desde el que se abrió, no al body (TRA-H2).
+  finalFocus?: DialogPrimitive.Popup.Props['finalFocus'];
 }): React.JSX.Element => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   return (
@@ -187,6 +191,7 @@ export const CommandPalette = ({
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim" />
         <DialogPrimitive.Popup
           initialFocus={inputRef}
+          finalFocus={finalFocus}
           className="fixed top-[12vh] left-1/2 z-50 flex max-h-[70vh] w-[min(640px,calc(100vw-48px))] -translate-x-1/2 animate-crt-in-fast flex-col overflow-hidden rounded-md border border-line bg-overlay text-bone shadow-modal outline-hidden motion-reduce:animate-fade-in"
         >
           <DialogPrimitive.Title className="sr-only">
@@ -1011,7 +1016,7 @@ const PaletteRow = ({
 
 const CatalogUnreachable = (): React.JSX.Element => (
   <p role="status" className="mt-3 text-small text-dust">
-    Couldn’t reach the catalog.
+    {CATALOG_UNREACHABLE}
   </p>
 );
 

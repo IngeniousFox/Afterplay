@@ -1,14 +1,15 @@
 import { emit } from '../ipc/contractHandlers';
 import { is } from '@electron-toolkit/utils';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
 import { join } from 'path';
+import { createRendererRecovery, RENDERER_GONE_PROMPT } from './rendererRecovery';
 import { mark } from '../bootstrap/startupClock';
 import icon from '../lib/appIcon';
 import { registerContextMenu } from '../lib/contextMenu';
 import { isDevProfile, withDevProfileSuffix } from '../lib/devProfileRules';
 import { wasOpenedHiddenAtLogin } from '../lib/loginItem';
 import { getSavedWindowOptions, trackWindowState } from '../lib/windowState';
-import { isAppQuitting } from '../lifecycle/quit';
+import { isAppQuitting, quitApp } from '../lifecycle/quit';
 import {
   isBigPictureMode,
   sendBigPictureState,
@@ -118,7 +119,8 @@ export function createWindow(): void {
   // Mismo tamaño/posición que tenía al cerrarla la última vez (o el de
   // siempre si es la primera vez, o si el monitor de entonces ya no está
   // conectado) — ver lib/windowState.ts.
-  const { x, y, width, height, isMaximized } = getSavedWindowOptions();
+  // Siempre dentro del área útil de su pantalla, mínimo incluido (TRA-H6).
+  const { x, y, width, height, isMaximized, minWidth, minHeight } = getSavedWindowOptions();
 
   // Create the browser window.
   mainWindow = new BrowserWindow({
@@ -126,8 +128,8 @@ export function createWindow(): void {
     y,
     width,
     height,
-    minWidth: 1000,
-    minHeight: 700,
+    minWidth,
+    minHeight,
     show: false,
     frame: false,
     // Arranque en frío con --bigpicture (o ventana recreada con el modo ya
@@ -318,6 +320,37 @@ export function createWindow(): void {
 
   window.on('closed', () => {
     mainWindow = null;
+  });
+
+  // RES-H1: si el proceso de la página muere (matado, sin memoria, un fallo de
+  // la GPU), se recarga sola; si no deja de morir, se pregunta. Ver
+  // rendererRecovery.ts. El vigilante vive en este proceso y no se entera.
+  const recovery = createRendererRecovery({
+    now: Date.now,
+    schedule: (run, delay) => {
+      setTimeout(run, delay);
+    },
+    reload: () => {
+      if (!window.isDestroyed()) window.webContents.reload();
+    },
+    ask: async () => {
+      if (window.isDestroyed()) return 'quit';
+      const { response } = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Afterplay',
+        message: RENDERER_GONE_PROMPT.message,
+        detail: RENDERER_GONE_PROMPT.detail,
+        buttons: [...RENDERER_GONE_PROMPT.buttons],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      return response === 1 ? 'quit' : 'reload';
+    },
+    quit: quitApp,
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    recovery.onGone(details.reason);
   });
 
   // F11 = entrar/salir de Big Picture (BIG-PICTURE.md §2). El accelerator de

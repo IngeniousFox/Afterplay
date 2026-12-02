@@ -159,6 +159,30 @@ describe('la copia automatica no confunde una copia manual con una suya', () => 
     assert.equal(restantes.filter((name) => name.startsWith('Afterplay2-')).length, 1);
   });
 
+  it('una copia con fecha futura no para las copias (RES-H12)', async () => {
+    // El caso de la pasada: un reloj adelantado un año dejó una copia del
+    // 2027; la última real es de hace 30 h. Tiene que tocar copia.
+    escribir(automatica(horasAtras(30)));
+    const futura = automatica(new Date(Date.now() + 365 * 24 * 3_600_000));
+    escribir(futura);
+
+    await runDailyBackup();
+
+    const restantes = ficheros();
+    assert.equal(restantes.length, 3, `no ha hecho copia nueva: ${restantes.join(', ')}`);
+    assert.ok(restantes.includes(futura), 'la copia del futuro no se borra');
+  });
+
+  it('una copia de hace un momento con el reloj corregido unos minutos sí cuenta', async () => {
+    // La tolerancia: un sello 1 h por delante (cambio de horario, un reloj
+    // corregido) sigue siendo «la última» y no fuerza otra copia.
+    escribir(automatica(new Date(Date.now() + 3_600_000)));
+
+    await runDailyBackup();
+
+    assert.equal(ficheros().length, 1);
+  });
+
   it('con la retencion apagada (0) no se toca nada', async () => {
     config.backupCount = 0;
     escribir(automatica(horasAtras(96)));

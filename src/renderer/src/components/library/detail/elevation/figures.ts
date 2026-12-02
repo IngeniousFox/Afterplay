@@ -1,3 +1,4 @@
+import { formatMoney } from '../../../../lib/format';
 import { dur, hrs, num, playDayOf, shortDay } from './words';
 
 // LAS CIFRAS DEL PANEL: lo que la fila de cifras de antes daba de un vistazo,
@@ -22,7 +23,8 @@ export type PanelFigure = {
   sub?: string;
 };
 
-const money = (value: number): string => `€${value.toFixed(2)}`;
+// El euro de la casa, con separador de miles (TRA-H5).
+const money = formatMoney;
 
 /** Su sitio en Up next (1 = el primero fijado), o null si no está fijado. */
 export const upNextPlace = (

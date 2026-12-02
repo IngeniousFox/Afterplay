@@ -25,6 +25,7 @@ import { isUnreleased, releaseCountdown } from '../../lib/releaseDate';
 import { GlowText, TiltCover, TiltGlare } from '../fx';
 import { Figure } from '../sessions/Figure';
 import { focusRing, focusRingInset, iconButtonClass } from '../shell/controls';
+import { ExpandableText } from '../ui/expandable-text';
 import { Tip, TipBody } from '../ui/tip';
 import { RatingChip } from './RatingChip';
 import { ReleaseBadge } from './ReleaseBadge';
@@ -345,11 +346,18 @@ export const PlanRow = ({
           </div>
         )}
 
-        {/* La sinopsis, SIEMPRE a dos líneas: la fila es para comparar, y para
-            leerla entera está la ficha — el clic de la propia fila. El clamp
-            fijo mantiene además la altura estable desde el primer render, que
-            es lo que necesita el FLIP. */}
-        {game.summary && <p className="mt-1 line-clamp-2 text-small text-dust">{game.summary}</p>}
+        {/* La sinopsis, a dos líneas: la fila es para comparar. Si se corta,
+            «More» la abre entera en la propia fila (TRA-H1); el recorte de
+            partida mantiene la altura estable desde el primer render, que es
+            lo que necesita el FLIP. */}
+        {game.summary && (
+          <ExpandableText
+            text={game.summary}
+            lines={2}
+            className="mt-1"
+            textClassName="text-small text-dust"
+          />
+        )}
       </div>
 
       {/* HLTB Main en cifra grande: la columna que se compara de un vistazo. */}

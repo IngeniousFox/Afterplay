@@ -40,8 +40,13 @@ type ModalShellProps = {
   // Mientras se guarda algo que no se puede deshacer a medias: la X se apaga
   // (Esc y pulsar fuera siguen llegando a onClose, que decide).
   closeDisabled?: boolean;
+  // A dónde vuelve el foco al cerrar; sin él, lo que haga Base UI (el control
+  // enfocado al abrir). Lo pasa «Add game» (TRA-H2, lib/returnFocus).
+  finalFocus?: DialogContentProps['finalFocus'];
   children: React.ReactNode;
 };
+
+type DialogContentProps = React.ComponentProps<typeof DialogContent>;
 
 // El cuerpo es lo que se desplaza bajo la cabecera fija del diálogo. Un campo
 // que entra en vista (con Tab, o al ir a uno que no vale) se queda con margen
@@ -71,6 +76,7 @@ export const ModalShell = ({
   bodyClassName,
   footer,
   closeDisabled = false,
+  finalFocus,
   children,
 }: ModalShellProps): React.JSX.Element => {
   const containerClass = [
@@ -116,7 +122,12 @@ export const ModalShell = ({
         if (!next) onClose();
       }}
     >
-      <DialogContent showCloseButton={false} data-modal-shell className={containerClass}>
+      <DialogContent
+        showCloseButton={false}
+        data-modal-shell
+        className={containerClass}
+        finalFocus={finalFocus}
+      >
         {/* flex-none obligatorio: el overflow-hidden (para recortar el
             degradado) anula el min-height:auto de la cabecera, así que sin
             esto flexbox la encoge en modales altos (max-h-[80vh] con mucho
@@ -172,6 +183,8 @@ type ModalFooterProps = {
   // Hay un borrador o cambios sin guardar que tirar: «Start over», a la
   // izquierda del pie (como en Edit game).
   onStartOver?: () => void;
+  // El diálogo se abrió con un borrador de la vez anterior (StartOverButton).
+  draftKept?: boolean;
 };
 
 /**
@@ -185,27 +198,50 @@ export const StartOverButton = ({
   onClick,
   disabled,
   className,
+  draftKept = false,
+  wrapperClassName,
 }: {
   onClick: () => void;
   disabled?: boolean;
   className?: string;
-}): React.JSX.Element => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    data-start-over
-    className={cn(
-      ghostButtonClass,
-      'mr-auto border border-dashed border-line-strong px-3.5 py-2.5 text-[13.5px] text-bone/85',
-      'hover:border-line-hover',
-      className,
-    )}
-  >
-    <RotateCcw aria-hidden size={14} className="text-dust" />
-    Start over
-  </button>
-);
+  /**
+   * El diálogo se abrió con lo que quedó de la vez anterior (TRA-H4): al lado
+   * del botón, «Draft kept», para que no parezca que lo escrito se guardó ni
+   * que el diálogo se abrió solo así. Cerrar sin guardar lo conserva a
+   * propósito; esto lo dice, y «Start over» lo tira.
+   */
+  draftKept?: boolean;
+  /** Clases del grupo botón + «Draft kept» (solo con `draftKept`). */
+  wrapperClassName?: string;
+}): React.JSX.Element => {
+  const button = (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      data-start-over
+      className={cn(
+        ghostButtonClass,
+        'border border-dashed border-line-strong px-3.5 py-2.5 text-[13.5px] text-bone/85',
+        'hover:border-line-hover',
+        !draftKept && 'mr-auto',
+        className,
+      )}
+    >
+      <RotateCcw aria-hidden size={14} className="text-dust" />
+      Start over
+    </button>
+  );
+  if (!draftKept) return button;
+  return (
+    <div className={cn('mr-auto flex min-w-0 items-center gap-2.5', wrapperClassName)}>
+      {button}
+      <span data-draft-kept className="text-small text-dust">
+        Draft kept
+      </span>
+    </div>
+  );
+};
 
 // Par Cancel + botón primario que hoy repiten los footers de los modales de
 // edición (Edit Game, Change Cover, Edit Notes). Add Game no lo usa: su botón
@@ -220,9 +256,12 @@ export const ModalFooter = ({
   icon,
   submitDisabled = false,
   onStartOver,
+  draftKept = false,
 }: ModalFooterProps): React.JSX.Element => (
   <>
-    {onStartOver && <StartOverButton onClick={onStartOver} disabled={submitting} />}
+    {onStartOver && (
+      <StartOverButton onClick={onStartOver} disabled={submitting} draftKept={draftKept} />
+    )}
     <button type="button" onClick={onCancel} disabled={submitting} className={secondaryButtonClass}>
       Cancel
     </button>

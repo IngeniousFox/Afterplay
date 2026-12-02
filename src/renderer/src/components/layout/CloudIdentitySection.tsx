@@ -51,7 +51,7 @@ const DUPLICATE_CONFIRM: Record<
     title: 'This PC is a different one',
     confirmLabel: 'Restart with a new identity',
     message:
-      "Afterplay will restart and this PC will start a fresh cloud-save identity. Its previous backups stay with the other installation, and this PC won't see them as its own.",
+      'Afterplay will restart and this PC will start a fresh cloud-save identity. Its previous backups stay with the other installation, and this PC won\'t see them as its own. Every game will show as "Not installed on this PC" and Afterplay stops timing your sessions until you set each game’s executable again in Edit.',
   },
 };
 

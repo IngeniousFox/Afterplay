@@ -81,6 +81,47 @@ const listBackups = (dir: string): string[] =>
 const HOUR_MS = 3_600_000;
 const hoursBetween = (from: Date, to: Date): number => (to.getTime() - from.getTime()) / HOUR_MS;
 
+// RES-H12: una copia con un sello en el FUTURO (la hizo un reloj adelantado)
+// no puede contar como «la última»: con ella, «¿han pasado ya las horas?» daba
+// negativo hasta que llegase esa fecha, y la red de seguridad se quedaba parada
+// meses. La regla: para medir la espera solo cuentan las copias cuyo sello no
+// pasa de AHORA + la tolerancia. La tolerancia (2 h) cubre el cambio de horario
+// de verano (el sello es hora local) y un reloj que la sincronización corrige
+// unos minutos; una copia más adelantada que eso es de un reloj equivocado. La
+// copia del futuro no se borra (es del usuario y puede tener datos); la rotación
+// la sigue contando como una más, así que como mucho ocupa un hueco.
+export const FUTURE_TOLERANCE_HOURS = 2;
+
+/**
+ * La última copia que sirve para medir el intervalo: la más nueva cuyo sello no
+ * está en el futuro (con tolerancia). Null si no hay ninguna.
+ */
+export const lastUsableStamp = (fileNames: readonly string[], now: Date): Date | null => {
+  let best: Date | null = null;
+  for (const name of fileNames) {
+    const stamp = parseStamp(name);
+    if (!stamp) continue;
+    if (hoursBetween(now, stamp) > FUTURE_TOLERANCE_HOURS) continue;
+    if (!best || stamp.getTime() > best.getTime()) best = stamp;
+  }
+  return best;
+};
+
+/** Una copia automática de la base 2.0, con su fecha (la del nombre). */
+export type AutomaticBackup = { readonly path: string; readonly date: Date };
+
+/**
+ * Las copias automáticas de la carpeta, de la más nueva a la más vieja (por el
+ * sello del nombre). Solo lectura: no crea la carpeta. La usa el arranque para
+ * ofrecer la copia más reciente (RES-H2, RES-H5).
+ */
+export const listAutomaticBackups = (userDataDir: string): AutomaticBackup[] => {
+  const dir = join(userDataDir, 'backups');
+  return listBackups(dir)
+    .map((name) => ({ path: join(dir, name), date: parseStamp(name) as Date }))
+    .reverse();
+};
+
 // Una copia física del .db local, sin tocar Turso para nada — para el "se me
 // ha ido la pinza con algo y quiero volver a hace unas horas/días" sin
 // depender de tener red ni de la ventana de retención de Turso. Se lanza
@@ -113,8 +154,8 @@ export const runDailyBackup = async (): Promise<void> => {
   if (backupCount <= 0) return;
 
   const backups = listBackups(dir);
-  const lastStamp = backups.length > 0 ? parseStamp(backups[backups.length - 1]) : null;
   const now = new Date();
+  const lastStamp = lastUsableStamp(backups, now);
   const intervalHours = Math.max(1, getConfigValue('backupIntervalHours'));
   // Sin copias automáticas todavía: se trata como "toca ya" — no hay ningún
   // "último" del que medir la espera. El otro camino a null (un nombre

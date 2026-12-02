@@ -49,7 +49,7 @@ import { pressClass } from '../fx/press';
 import { confirmFlash } from '../fx/sparks';
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
-import { createDraftStore, differsFrom } from '../../lib/formDrafts';
+import { createDraftStore, differsFrom, showsDraftKept } from '../../lib/formDrafts';
 import { AddGameImagesField } from './add-game/AddGameImagesField';
 import { CheckboxRow } from './add-game/CheckboxRow';
 import type { CoverPickerTarget } from './add-game/CoverPicker';
@@ -187,6 +187,9 @@ type AddGameModalProps = {
   // Lo que el buscador trae ya escrito al abrirse (Talk: el juego del que se
   // hablaba). Solo siembra la búsqueda; montar el modal solo al abrirlo.
   initialQuery?: string;
+  // A dónde vuelve el foco al cerrar (TRA-H2): el «Add game» del armazón lo
+  // pide para volver al control que lo abrió (lib/returnFocus).
+  finalFocus?: React.ComponentProps<typeof ModalShell>['finalFocus'];
 };
 
 // Lo que el escaneo ya sabe del disco. Promocionar desde ahí no tiene por qué
@@ -221,6 +224,7 @@ const AddGameModalBody = ({
   onPickPlanned,
   promoteDisk,
   initialQuery,
+  finalFocus,
 }: AddGameModalBodyProps): React.JSX.Element => {
   const isPromote = promoteGame != null;
   // La pregunta de a dónde va, salvo cuando la respuesta no es una elección:
@@ -241,6 +245,9 @@ const AddGameModalBody = ({
   const [draft] = useState<AddGameDraft | null>(() =>
     initialQuery?.trim() ? null : addGameDrafts.read(draftKey),
   );
+  // Se abrió con lo de la vez anterior: «Draft kept» junto a «Start over»
+  // hasta que se tire (TRA-H4).
+  const [openedWithDraft, setOpenedWithDraft] = useState(draft !== null);
   const [destination, setDestination] = useState<AddDestination>(
     draft?.destinationChosen && canChooseDestination ? draft.destination : pristineDestination,
   );
@@ -538,6 +545,7 @@ const AddGameModalBody = ({
   const startOver = (): void => {
     if (isSaving) return;
     addGameDrafts.clear(draftKey);
+    setOpenedWithDraft(false);
     setQuery('');
     setSelected(pristineSelected);
     setPickerTarget(null);
@@ -840,6 +848,7 @@ const AddGameModalBody = ({
       color={isPlan ? BLUE : GREEN}
       widthClass="w-160"
       maxHClass="max-h-[80vh]"
+      finalFocus={finalFocus}
       // ALT-27: guardar son varios pasos (el juego, la sesión que se le
       // asigna, los playthroughs de más) y no se pueden parar a medias; cerrar
       // a mitad dejaba creer que no se había añadido nada. Mientras dice
@@ -874,7 +883,12 @@ const AddGameModalBody = ({
           {/* Lo escrito sobrevive a cerrar (borrador); esto es lo que lo
               tira. A la vista siempre que haya algo que tirar. */}
           {hasContent && (
-            <StartOverButton onClick={startOver} disabled={isSaving} className={pressClass} />
+            <StartOverButton
+              onClick={startOver}
+              disabled={isSaving}
+              draftKept={showsDraftKept(openedWithDraft, hasContent)}
+              className={pressClass}
+            />
           )}
           <button
             type="button"
@@ -1394,6 +1408,7 @@ const PromotePickedGame = ({
         icon={Gamepad2}
         color={GREEN}
         widthClass="w-160"
+        finalFocus={props.finalFocus}
       >
         <p className="py-10 text-center text-[13px] text-muted-foreground">
           {isError ? 'Couldn’t load this game.' : 'Loading…'}

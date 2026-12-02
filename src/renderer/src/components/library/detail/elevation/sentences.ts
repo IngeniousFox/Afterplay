@@ -1,3 +1,4 @@
+import { formatMoney } from '../../../../lib/format';
 import { formatPercent, SITTING_SECONDS, type ElevState } from './model';
 import { cap, daysApart, dur, hrs, num, playDayOf, plural, roundH, shortDay } from './words';
 
@@ -189,7 +190,8 @@ export const gameFacts = (input: FactsInput): Fact[] => {
   if (input.rating)
     facts.push({ key: 'rating', label: 'You gave it', value: `${input.rating} of 5` });
   if (input.spend > 0) {
-    const money = (value: number): string => `€${value.toFixed(2)}`;
+    // El euro de la casa, con separador de miles (TRA-H5).
+    const money = formatMoney;
     facts.push({
       key: 'paid',
       label: 'Paid',

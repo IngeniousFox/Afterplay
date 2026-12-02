@@ -1,7 +1,7 @@
 import { cn } from '../lib/utils';
 import { BarChart3, GitCompareArrows, Route, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { DevicePicker } from '../components/sessions/JournalFilterBar';
 import { Journey } from '../components/stats/Journey';
 import { DrilldownProvider } from '../components/stats/kit';
@@ -22,6 +22,7 @@ import { useGames } from '../hooks/games';
 import { useSessionStats, useStatsInsights } from '../hooks/stats';
 import { useSpendEvents } from '../hooks/spend';
 import { useStateEvents } from '../hooks/stateEvents';
+import { useScrollMemory } from '../hooks/useScrollMemory';
 import { yearsDesc } from '../lib/dateMath';
 import { EMPTY_SESSION_STATS } from '../../../shared/domain/sessionStats';
 import { filterableDevicesOf } from '../../../shared/domain/statsInsights';
@@ -48,6 +49,8 @@ const TAB_ICONS: Record<StatsTab, typeof BarChart3> = {
 };
 
 const NARROW_QUERY = '(max-width: 1279px)';
+// La clave del scroll de Stats (hooks/useScrollMemory).
+const STATS_SCROLL_KEY = 'stats';
 
 const viewButtonClass = (active: boolean): string =>
   cn(
@@ -118,6 +121,19 @@ export const Stats = (): React.JSX.Element => {
     return () => animation?.cancel();
   }, [selectedYear, selectedDevice, tab]);
 
+  // Volver con «atrás» (desde la ficha de un juego) deja Stats donde estaba
+  // (TRA-H3), como Library, el Plan y Sessions. Solo al volver: entrar por la
+  // barra superior abre arriba. Una clave para todas las pestañas: la URL
+  // guarda la pestaña, así que al volver se vuelve a la misma.
+  const navigationType = useNavigationType();
+  const [returning] = useState(() => navigationType === 'POP');
+  // Desestructurado: pasar `scrollMemory.attachRef` a un ref= hace que el
+  // compilador de React tome el objeto entero por una ref.
+  const { attachRef: attachScroller, onScroll: rememberScroll } = useScrollMemory<HTMLDivElement>(
+    STATS_SCROLL_KEY,
+    { restore: returning },
+  );
+
   // Hueco de la cabecera fija donde el Journey pinta sus tres cifras.
   const [journeySlot, setJourneySlot] = useState<HTMLDivElement | null>(null);
 
@@ -183,6 +199,8 @@ export const Stats = (): React.JSX.Element => {
   return (
     <DrilldownProvider>
       <div
+        ref={attachScroller}
+        onScroll={rememberScroll}
         className={cn(
           'afterplay-stats-screen relative isolate h-full overflow-x-hidden overflow-y-auto bg-cabinet',
           'scroll-smooth scroll-pt-21 motion-reduce:scroll-auto',

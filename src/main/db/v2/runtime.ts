@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openLocalDatabase, type LocalDatabase } from './connection';
 import { importLegacyDatabase, type ImportReport, type LegacyQueryViews } from './importer';
 import { LOCAL_DATABASE_FILE } from './importer/appData';
@@ -95,6 +96,92 @@ export function removeLocalDatabase(userDataDir: string): void {
 
 const stamp = (date: Date): string => date.toISOString().replace(/[:.]/g, '-');
 
+export type ImportMarkerResolution =
+  /** No había marcador. */
+  | 'none'
+  /** La base tiene datos: la importación sí terminó; el marcador se aparta y la base se queda. */
+  | 'kept-database'
+  /** La base no llegó a tener datos (o no había base): ella y el marcador se apartan. */
+  | 'set-aside-incomplete';
+
+/**
+ * QUÉ SIGNIFICA UN `Afterplay2.db.importing` SUELTO (RES-H3).
+ *
+ * `importLegacyIntoLocal` lo escribe ANTES de crear la base y lo quita al
+ * terminar bien (y, si falla, quita base y marcador). Las migraciones del
+ * esquema se confirman primero y la importación entera va en UNA transacción,
+ * así que una app que murió a medias deja una base con el esquema y SIN NINGUNA
+ * fila; una que murió entre el COMMIT y el `rmSync` del marcador deja la base
+ * completa y el marcador.
+ *
+ * Antes, ver el marcador bastaba para BORRAR la base y empezar de cero: un
+ * marcador suelto junto a una base buena se la llevaba entera. Ahora se
+ * comprueba: si la base tiene filas en `devices` (las escribe la importación y
+ * cada apertura de la app, nunca la parte del esquema), la importación terminó
+ * o la base ya es la de verdad, y se queda donde está. Solo una base sin
+ * ninguna fila se da por importación a medias. En ningún caso se borra nada:
+ * se mueve a un lado con fecha (marcador incluido). Si la base no se deja leer,
+ * se queda donde está y la inspección del arranque (startupCheck.ts) la trata.
+ */
+export function resolveImportMarker(
+  userDataDir: string,
+  now: Date,
+  log: (message: string) => void,
+): ImportMarkerResolution {
+  const target = join(userDataDir, LOCAL_DATABASE_FILE);
+  const marker = `${target}${IMPORTING_SUFFIX}`;
+  if (!existsSync(marker)) return 'none';
+  const aside = (path: string): string => {
+    let next = `${path}.stale-${stamp(now)}`;
+    for (let attempt = 2; existsSync(next); attempt++)
+      next = `${path}.stale-${stamp(now)}-${attempt}`;
+    renameSync(path, next);
+    return next;
+  };
+
+  const rows = existsSync(target) ? countDeviceRows(target) : 0;
+  if (rows === null || rows > 0) {
+    log(
+      rows === null
+        ? '[v2] marcador de importación suelto junto a una base que no se deja leer: la base se queda'
+        : '[v2] marcador de importación suelto junto a una base con datos: la base se queda',
+    );
+    aside(marker);
+    return 'kept-database';
+  }
+  log('[v2] la importación anterior no terminó (la base no tiene datos): se aparta y se repite');
+  for (const suffix of ['-wal', '-shm', '-journal', '']) {
+    if (existsSync(`${target}${suffix}`)) {
+      const base = `${target}.incomplete-import-${stamp(now)}`;
+      renameSync(`${target}${suffix}`, `${base}${suffix}`);
+    }
+  }
+  aside(marker);
+  return 'set-aside-incomplete';
+}
+
+// Filas en `devices`, en solo lectura; null si la base no se deja leer.
+function countDeviceRows(path: string): number | null {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    const table = db
+      .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'devices'")
+      .get();
+    if (!table) return 0;
+    const row = db.prepare('SELECT count(*) AS n FROM "devices"').get() as { n: number };
+    return Number(row.n);
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // nada que hacer
+    }
+  }
+}
+
 /** Abre (y la primera vez, importa) la base 2.0 de esta carpeta de datos. */
 export function openAppDatabase(options: OpenAppDatabaseOptions): OpenedAppDatabase {
   const now = options.now ?? (() => new Date());
@@ -102,12 +189,8 @@ export function openAppDatabase(options: OpenAppDatabaseOptions): OpenedAppDatab
   const target = join(options.userDataDir, LOCAL_DATABASE_FILE);
   let imported: ImportReport | null = null;
 
-  // Una importación que no terminó (la app murió a medias): esa base no vale.
-  if (existsSync(`${target}${IMPORTING_SUFFIX}`)) {
-    log('[v2] la importación anterior no terminó: se repite');
-    removeDatabaseFiles(target);
-    rmSync(`${target}${IMPORTING_SUFFIX}`, { force: true });
-  }
+  // Un marcador de importación que sigue ahí (RES-H3). Ver resolveImportMarker.
+  resolveImportMarker(options.userDataDir, now(), log);
 
   if (!existsSync(target)) {
     const legacy = join(options.userDataDir, LEGACY_FILE);

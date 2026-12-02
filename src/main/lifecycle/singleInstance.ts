@@ -1,4 +1,7 @@
-import { app } from 'electron';
+import { app, dialog } from 'electron';
+import { deniedPrompt } from '../bootstrap/databaseGatePlan';
+import { canWriteFolder } from '../db/v2/startupCheck';
+import { describeError } from '../lib/safeLog';
 import { enterBigPicture } from '../windows/bigPicture';
 import { parkSecondInstanceRequest, showMainWindow } from '../windows/mainWindow';
 
@@ -54,7 +57,35 @@ import { parkSecondInstanceRequest, showMainWindow } from '../windows/mainWindow
 export const acquireSingleInstance = (): boolean => {
   const isPrimaryInstance = app.requestSingleInstanceLock();
   if (!isPrimaryInstance) {
-    app.quit();
+    // RES-H10: el candado también falla cuando Windows no deja escribir en la
+    // carpeta de datos (Chromium no puede crear su fichero de candado), y eso
+    // se confundía con «ya hay otra abierta»: la app moría sin decir nada. Se
+    // distingue con una prueba de escritura: si la carpeta no deja escribir,
+    // se dice dónde antes de salir; si deja, es de verdad la segunda instancia.
+    const userDataDir = app.getPath('userData');
+    const writable = canWriteFolder(userDataDir);
+    if (!writable.ok) {
+      console.error(
+        '[startup] la carpeta de datos no deja escribir:',
+        describeError(writable.error),
+      );
+      void app.whenReady().then(() => {
+        const prompt = deniedPrompt(userDataDir);
+        dialog.showMessageBoxSync({
+          type: prompt.type,
+          title: 'Afterplay',
+          message: prompt.message,
+          detail: prompt.detail,
+          buttons: prompt.buttons.map((button) => button.label),
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        app.quit();
+      });
+    } else {
+      app.quit();
+    }
   } else {
     app.on('second-instance', (_event, argv) => {
       // El caso Moonlight (BIG-PICTURE.md §2): `Afterplay.exe --bigpicture`

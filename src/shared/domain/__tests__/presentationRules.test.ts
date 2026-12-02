@@ -128,6 +128,13 @@ describe('formato de cifras', () => {
     assert.equal(pluralize(1, 'game'), '1 game');
     assert.equal(pluralize(0, 'game'), '0 games');
   });
+
+  it('el euro lleva separador de miles (TRA-H5)', () => {
+    assert.equal(formatMoney(1001072.48), '€1,001,072.48');
+    assert.equal(formatMoney(15776.28), '€15,776.28');
+    assert.equal(formatMoney(999.999), '€1,000.00');
+    assert.equal(formatMoney(0.5), '€0.50');
+  });
 });
 
 // ══ TRAMOS DE TIEMPO ═══════════════════════════════════════════════════════

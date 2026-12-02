@@ -18,6 +18,7 @@ import { isUnreleased } from '../../lib/releaseDate';
 import { GlowText, pressClass, PressButton, ScanBeam, TiltCover, TiltGlare } from '../fx';
 import { Figure } from '../sessions/Figure';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
+import { ExpandableText } from '../ui/expandable-text';
 import { RatingChip } from './RatingChip';
 import { ReleaseBadge } from './ReleaseBadge';
 
@@ -192,8 +193,14 @@ export const NextUpCard = ({
               {game.planNote}
             </p>
           )}
+          {/* Tres líneas y, si hay más, «More» para leerla entera (TRA-H1). */}
           {game.summary && (
-            <p className="mt-2 line-clamp-3 max-w-[70ch] text-small text-dust">{game.summary}</p>
+            <ExpandableText
+              text={game.summary}
+              lines={3}
+              className="mt-2 max-w-[70ch]"
+              textClassName="text-small text-dust"
+            />
           )}
 
           <div className="mt-5 flex flex-wrap items-center gap-2.5">

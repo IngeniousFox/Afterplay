@@ -1,4 +1,6 @@
+import { Fragment } from 'react';
 import { cn } from '@/lib/utils';
+import { figureParts } from './figureParts';
 
 // Cifra de Fósforo con la unidad pequeña en Dust (README-sistema, principio
 // 7): "23h 15m" se pinta como 23 h 15 m. La comparten Sessions (duraciones,
@@ -16,6 +18,13 @@ const UNIT_SIZE = 'text-[length:max(12px,0.7em)]';
 /** Las unidades que van pegadas a su cifra; lo demás es una palabra. */
 const TIGHT_UNIT = /^(h|m|s|min|%|×|x)$/;
 
+// El espacio que separa «1h» de «27m» en el TEXTO (lo que lee un lector de
+// pantalla, TRA-H5), sin ancho: el hueco que se ve ya lo ponen los márgenes.
+// Un espacio suelto dentro de un inline-flex ni se pintaría ni se leería. Sin
+// overflow: un espacio que asoma no se ve, y un overflow cambiaría la línea de
+// base del elemento.
+const Space = (): React.JSX.Element => <span className="w-0 min-w-0 whitespace-pre"> </span>;
+
 export const Figure = ({
   value,
   className,
@@ -27,7 +36,7 @@ export const Figure = ({
   // Phosphor apagado, como su cifra.
   unitClassName?: string;
 }): React.JSX.Element => {
-  const parts = value.split(/(\d[\d,.:]*)/).filter((part) => part !== '');
+  const parts = figureParts(value);
   return (
     <span
       className={cn(
@@ -36,33 +45,36 @@ export const Figure = ({
       )}
     >
       {parts.map((part, index) => {
-        if (/\d/.test(part)) return <span key={index}>{part}</span>;
-        const text = part.trim();
-        if (text === '') return null;
-        // Lo que va antes de cualquier número es una palabra de la frase; lo
-        // que sigue a un número, su unidad.
-        const leading = index === 0 || !/\d/.test(parts[index - 1] ?? '');
         const isLast = index === parts.length - 1;
+        const body =
+          part.kind === 'digits' ? (
+            <span>{part.text}</span>
+          ) : (
+            <span
+              data-figure-part={part.kind}
+              className={cn(
+                UNIT_SIZE,
+                'font-semibold whitespace-pre text-dust',
+                part.kind === 'word'
+                  ? 'mr-[0.28em]'
+                  : // Una unidad («h», «m», «%») va pegada a su cifra; una
+                    // palabra («Jan», «of», «days»), con su espacio.
+                    cn(
+                      TIGHT_UNIT.test(part.text) ? 'ml-[0.06em]' : 'ml-[0.22em]',
+                      isLast ? '' : 'mr-[0.32em]',
+                    ),
+                unitClassName,
+              )}
+            >
+              {part.text}
+            </span>
+          );
         return (
-          <span
-            key={index}
-            data-figure-part={leading ? 'word' : 'unit'}
-            className={cn(
-              UNIT_SIZE,
-              'font-semibold whitespace-pre text-dust',
-              leading
-                ? 'mr-[0.28em]'
-                : // Una unidad («h», «m», «%») va pegada a su cifra; una
-                  // palabra («Jan», «of», «days»), con su espacio.
-                  cn(
-                    TIGHT_UNIT.test(text) ? 'ml-[0.06em]' : 'ml-[0.22em]',
-                    isLast ? '' : 'mr-[0.32em]',
-                  ),
-              unitClassName,
-            )}
-          >
-            {text}
-          </span>
+          <Fragment key={index}>
+            {part.spaceBefore && <Space />}
+            {body}
+            {part.spaceAfter && <Space />}
+          </Fragment>
         );
       })}
     </span>

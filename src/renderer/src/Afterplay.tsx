@@ -111,6 +111,11 @@ const Afterplay = (): React.JSX.Element => {
   // importó en ese mismo arranque — esto es lo que te lo cuenta, en cuanto
   // hay ventana donde contarlo.
   useKeysImportToast();
+  // Los avisos del fichero de ajustes (RES-H6/H7), cargados aparte: fuera del
+  // presupuesto de arranque.
+  useEffect(() => {
+    void import('./hooks/useConfigNoticeToast').then((module) => module.watchConfigNotices());
+  }, []);
   // Curiosidades generadas de fondo (alta de un juego, backfill): invalida
   // sus queries en cuanto el main avisa — aquí y no solo en Ajustes, porque
   // un juego recién añadido genera con el modal de Ajustes cerrado. La

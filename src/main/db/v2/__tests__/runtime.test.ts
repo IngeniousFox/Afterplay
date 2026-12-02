@@ -18,6 +18,7 @@ import {
   removeLocalDatabase,
   type OpenedAppDatabase,
 } from '../runtime';
+import { openLocalDatabase } from '../connection';
 import { MIGRATIONS_FOLDER, count, tempDir } from './helpers';
 
 const NOW = Date.UTC(2026, 10, 14);
@@ -107,16 +108,54 @@ describe('runtime: abrir la base 2.0 de la app', () => {
     assert.equal(existsSync(join(dir, 'Afterplay2.db')), false);
   });
 
-  it('una importación a medias se repite entera', () => {
+  it('un marcador suelto junto a una base con datos NO se la lleva (RES-H3)', () => {
+    // El caso de la pasada: una base buena y un `.importing` vacío al lado.
     const dir = userData(2);
-    open(dir).local.close();
+    const first = open(dir);
+    first.local.store.create('games', { title: 'Hecho en la 2.0', addedAt: new Date(NOW) });
+    first.local.close();
     opened.splice(0);
-    // Como si la app hubiera muerto antes de borrar el marcador.
+    writeFileSync(join(dir, 'Afterplay2.db.importing'), '');
+    const again = open(dir);
+    assert.equal(again.imported, null, 'no ha vuelto a importar');
+    assert.equal(count(again.local, 'games'), 3, 'la base sigue entera, con lo hecho en la 2.0');
+    assert.equal(existsSync(join(dir, 'Afterplay2.db.importing')), false);
+    // El marcador no se borra: se aparta con fecha.
+    assert.ok(readdirSync(dir).some((name) => name.startsWith('Afterplay2.db.importing.stale-')));
+  });
+
+  it('lo mismo en la app instalada, sin 1.x al lado: la base se queda', () => {
+    const dir = userData();
+    const first = open(dir, false);
+    first.local.close();
+    opened.splice(0);
+    writeFileSync(join(dir, 'Afterplay2.db.importing'), 'x');
+    const again = open(dir, false);
+    assert.equal(count(again.local, 'devices', `id = '${DEVICE}'`), 1);
+    assert.equal(
+      readdirSync(dir).filter((name) => name.startsWith('Afterplay2.db.incomplete-import')).length,
+      0,
+    );
+  });
+
+  it('una importación a medias (esquema sin filas) se aparta, no se borra, y se repite', () => {
+    const dir = userData(2);
+    // Lo que deja una app que murió dentro de la transacción de la importación:
+    // las migraciones confirmadas y ninguna fila.
+    openLocalDatabase({
+      path: join(dir, 'Afterplay2.db'),
+      deviceId: DEVICE,
+      migrationsFolder: MIGRATIONS_FOLDER,
+    }).close();
     writeFileSync(join(dir, 'Afterplay2.db.importing'), 'x');
     const again = open(dir);
     assert.ok(again.imported, 'ha vuelto a importar');
     assert.equal(count(again.local, 'games'), 2);
     assert.equal(existsSync(join(dir, 'Afterplay2.db.importing')), false);
+    assert.ok(
+      readdirSync(dir).some((name) => /^Afterplay2\.db\.incomplete-import-[^-]/.test(name)),
+      'la base a medias queda apartada',
+    );
   });
 
   it('tras importar deja pendiente el reindexado de partidas; sin importar, no', () => {

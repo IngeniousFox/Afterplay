@@ -127,7 +127,9 @@ test('palette with the catalog', async () => {
   await withApp({ games: SEED }, 1680, async ({ app, window }) => {
     await answerPaletteCatalog(app, { down: true });
     await typeInPalette(window, 'usability');
-    await window.getByText('Couldn’t reach the catalog.').waitFor();
+    await window
+      .getByText('Couldn’t reach the catalog — check your connection and try again.')
+      .waitFor();
     await shot(window, 'catalogo-caido-1680');
   });
 });

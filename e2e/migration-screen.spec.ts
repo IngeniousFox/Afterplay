@@ -212,6 +212,9 @@ test.describe('pantalla de migración', () => {
 
     await expect(window.getByTestId('migration-screen')).toHaveCount(0);
     await expect(gamesLink(window)).toBeVisible();
+    // En Library: el Home de ahora abre en «Tonight», que con nada en la mano
+    // no nombra ningún juego.
+    await gamesLink(window).click();
     await expect(window.getByText("Assassin's Creed II").first()).toBeVisible();
   });
 });

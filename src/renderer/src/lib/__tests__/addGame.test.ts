@@ -5,7 +5,17 @@
 // QUE ES REAL Y QUE ES DOBLE: todo real (funciones puras).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DESTINATIONS, defaultDestination, gamePagePath } from '../addGame';
+import { CATALOG_UNREACHABLE, DESTINATIONS, defaultDestination, gamePagePath } from '../addGame';
+
+describe('CATALOG_UNREACHABLE (TRA-H5)', () => {
+  it('is one sentence with the advice and the curly apostrophe', () => {
+    assert.equal(
+      CATALOG_UNREACHABLE,
+      'Couldn’t reach the catalog — check your connection and try again.',
+    );
+    assert.doesNotMatch(CATALOG_UNREACHABLE, /'/);
+  });
+});
 
 describe('defaultDestination', () => {
   it('is the Plan on the Plan screens', () => {

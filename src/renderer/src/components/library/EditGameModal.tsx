@@ -33,7 +33,7 @@ import {
 } from '../../lib/styles';
 import { saveErrorMessage } from '../../lib/saveError';
 import { cn } from '../../lib/utils';
-import { createDraftStore, differsFrom } from '../../lib/formDrafts';
+import { createDraftStore, differsFrom, showsDraftKept } from '../../lib/formDrafts';
 import { PressButton } from '../fx/PressButton';
 import { pressClass } from '../fx/press';
 import { ModalShell, StartOverButton } from '../ui/modal-shell';
@@ -201,17 +201,25 @@ export const EditGameModal = ({
   // borrador, o tras «Start over», se remonta con el texto que toca. Se ajusta
   // durante el render al abrir (react.dev, como el resto de la app), no en el
   // efecto: un setState en el cuerpo de un efecto repinta en cascada.
-  const [notesStart, setNotesStart] = useState(() => ({
-    text: (open ? usableDraft(game)?.notes : undefined) ?? game.notes ?? '',
-    mount: 0,
-    openFor: open ? game.id : null,
-  }));
+  // `draft`: se abrió con un borrador de la vez anterior, para decir «Draft
+  // kept» junto a «Start over» (TRA-H4).
+  const [notesStart, setNotesStart] = useState(() => {
+    const draft = open ? usableDraft(game) : null;
+    return {
+      text: draft?.notes ?? game.notes ?? '',
+      mount: 0,
+      openFor: open ? game.id : null,
+      draft: draft !== null,
+    };
+  });
   const openFor = open ? game.id : null;
   if (notesStart.openFor !== openFor) {
+    const draft = openFor ? usableDraft(game) : null;
     setNotesStart({
-      text: (openFor ? usableDraft(game)?.notes : undefined) ?? game.notes ?? '',
+      text: draft?.notes ?? game.notes ?? '',
       mount: notesStart.mount + 1,
       openFor,
+      draft: draft !== null,
     });
   }
   useEffect(() => {
@@ -272,7 +280,12 @@ export const EditGameModal = ({
     if (isSaving) return;
     editGameDrafts.clear(game.id);
     reset(buildDefaults(game));
-    setNotesStart((current) => ({ ...current, text: game.notes ?? '', mount: current.mount + 1 }));
+    setNotesStart((current) => ({
+      ...current,
+      text: game.notes ?? '',
+      mount: current.mount + 1,
+      draft: false,
+    }));
   };
 
   const handleSave = async (): Promise<void> => {
@@ -380,8 +393,10 @@ export const EditGameModal = ({
             <StartOverButton
               onClick={startOver}
               disabled={isSaving}
+              draftKept={showsDraftKept(notesStart.draft, hasChanges)}
               // Con el aviso de la sesión en marcha, el aviso es el que empuja.
               className={cn(pressClass, running && 'mr-0')}
+              wrapperClassName={running ? 'mr-0' : undefined}
             />
           )}
           <button

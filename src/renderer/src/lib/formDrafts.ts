@@ -46,6 +46,14 @@ export const createDraftStore = <T>(): DraftStore<T> => {
 };
 
 /**
+ * Si «Start over» lleva al lado «Draft kept» (TRA-H4): el diálogo se abrió con
+ * el borrador de la vez anterior y ese borrador sigue ahí (hay algo que tirar).
+ * Tras «Start over» ya no es el de antes, aunque se vuelva a escribir.
+ */
+export const showsDraftKept = (openedWithDraft: boolean, hasChanges: boolean): boolean =>
+  openedWithDraft && hasChanges;
+
+/**
  * Si lo que hay en el diálogo difiere de cómo se abrió en limpio. Compara por
  * valor (JSON) porque los formularios llevan objetos y listas anidados: un
  * diálogo abierto y cerrado sin tocar no deja borrador.

@@ -1,7 +1,7 @@
 import { app } from 'electron';
-import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
-import type { SaveStorageProvider, TimeFormat } from '../../shared/types';
+import { existsSync, readFileSync, renameSync } from 'fs';
+import { basename, dirname, join } from 'path';
+import type { ConfigNotice, SaveStorageProvider, TimeFormat } from '../../shared/types';
 import { RECAP_VOICES, type RecapVoice } from '../../shared/memory/payload';
 import { LIBRARY_COVER_SIZE_DEFAULT } from '../../shared/libraryCoverSize';
 import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../shared/upcoming';
@@ -112,6 +112,72 @@ const getConfigPath = (): string => join(app.getPath('userData'), 'config.json')
 
 let cached: AppConfig | null = null;
 
+// ── Avisos a la persona (RES-H6, RES-H7) ─────────────────────────────────────
+// El fichero de ajustes ilegible y los ajustes que no se pudieron guardar se
+// le DICEN, una vez cada uno, en la ventana (hooks/useConfigNoticeToast.ts). El
+// main los guarda aquí hasta que el renderer los recoge: al arrancar todavía no
+// hay ventana, y con la app en la bandeja tampoco.
+let pendingNotices: ConfigNotice[] = [];
+let writeFailureAnnounced = false;
+let noticeListener: (() => void) | null = null;
+
+/** Los avisos pendientes; se entregan una vez y se olvidan. */
+export const takeConfigNotices = (): ConfigNotice[] => {
+  const notices = pendingNotices;
+  pendingNotices = [];
+  return notices;
+};
+
+/** Quien quiera enterarse de que hay un aviso nuevo (el IPC, para la ventana). */
+export const onConfigNotice = (listener: (() => void) | null): void => {
+  noticeListener = listener;
+};
+
+const addNotice = (notice: ConfigNotice): void => {
+  pendingNotices.push(notice);
+  noticeListener?.();
+};
+
+const stampOf = (date: Date): string => date.toISOString().replace(/[:.]/g, '-');
+
+// RES-H6: el fichero que no se deja leer se APARTA antes de que se escriba uno
+// nuevo encima (antes, el primer ajuste guardado lo pisaba y se perdía). Mover,
+// nunca borrar; si ni moverlo se puede, se deja donde está y no se escribe
+// encima en toda la sesión (los ajustes viven en memoria hasta cerrar).
+let mustNotOverwrite = false;
+
+const setAsideUnreadable = (path: string): void => {
+  const aside = `${path}.unreadable-${stampOf(new Date())}`;
+  try {
+    renameSync(path, aside);
+    addNotice({
+      title: 'Your settings file couldn’t be read',
+      description:
+        `Afterplay started with its default settings. The damaged file was kept as ` +
+        `${basename(aside)} in ${dirname(aside)}.`,
+    });
+  } catch (error) {
+    console.warn('[config] no se pudo apartar el config.json ilegible:', describeError(error));
+    mustNotOverwrite = true;
+    addNotice({
+      title: 'Your settings file couldn’t be read',
+      description:
+        `Afterplay started with its default settings and left ${path} as it was. ` +
+        'Changes you make now last until you close Afterplay.',
+    });
+  }
+};
+
+/** Por qué no se pudo escribir, en una frase (sin el texto del error). */
+export const configWriteReason = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS') {
+    return 'Windows doesn’t allow changes to the settings file (it may be read-only)';
+  }
+  if (code === 'ENOSPC') return 'The disk is full';
+  return 'Windows reported a problem writing the settings file';
+};
+
 const readConfig = (): AppConfig => {
   if (cached) return cached;
 
@@ -120,15 +186,13 @@ const readConfig = (): AppConfig => {
     try {
       next = { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(getConfigPath(), 'utf-8')) };
     } catch (error) {
-      // Existe pero no parsea (un corte a mitad de escritura): antes esto
-      // reseteaba a DEFAULT_CONFIG en SILENCIO y el usuario perdía carpetas de
-      // escaneo, posición de ventana y formato de hora sin enterarse de nada.
-      // El writeFileAtomicSync de abajo ya casi lo impide, pero si aún pasa,
-      // que al menos quede constancia en el log.
+      // Existe pero no parsea (un corte a mitad de escritura, o alguien lo
+      // editó a mano): se aparta con fecha y se le dice a la persona.
       console.warn(
         '[config] config.json ilegible, arranco con los valores por defecto:',
         describeError(error),
       );
+      setAsideUnreadable(getConfigPath());
       next = { ...DEFAULT_CONFIG };
     }
   } else {
@@ -147,8 +211,35 @@ const readConfig = (): AppConfig => {
 export const getConfigValue = <K extends keyof AppConfig>(key: K): AppConfig[K] =>
   readConfig()[key];
 
+// RES-H7: escribir NUNCA lanza. Antes, con config.json en solo lectura, cada
+// guardado de la posición de la ventana (desde un temporizador) acababa en un
+// «A JavaScript error occurred in the main process», y un ajuste cambiado
+// volvía atrás sin decir nada. Ahora el valor se queda en memoria (la app lo
+// usa hasta cerrar) y la persona lo sabe, una vez, con el motivo.
 export const setConfigValue = <K extends keyof AppConfig>(key: K, value: AppConfig[K]): void => {
   const config = { ...readConfig(), [key]: value };
   cached = config;
-  writeFileAtomicSync(getConfigPath(), JSON.stringify(config, null, 2));
+  if (mustNotOverwrite) return;
+  try {
+    writeFileAtomicSync(getConfigPath(), JSON.stringify(config, null, 2));
+  } catch (error) {
+    console.warn('[config] no se pudo guardar config.json:', describeError(error));
+    if (writeFailureAnnounced) return;
+    writeFailureAnnounced = true;
+    addNotice({
+      title: 'Your settings couldn’t be saved',
+      description:
+        `${configWriteReason(error)}: ${getConfigPath()}. ` +
+        'Your changes work until you close Afterplay.',
+    });
+  }
+};
+
+/** Solo para tests: vuelve al estado de un proceso recién arrancado. */
+export const resetConfigStoreForTests = (): void => {
+  cached = null;
+  pendingNotices = [];
+  writeFailureAnnounced = false;
+  mustNotOverwrite = false;
+  noticeListener = null;
 };

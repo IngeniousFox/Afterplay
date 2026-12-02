@@ -9,7 +9,8 @@ import {
   stampCredentialKeys,
   takeStartupKeysImport,
 } from '../config/credentials';
-import { getConfigValue, setConfigValue } from '../config/store';
+import { getConfigValue, onConfigNotice, setConfigValue, takeConfigNotices } from '../config/store';
+import { forwardToWindow } from '../windows/forward';
 import { getTalkSettings, setTalkSettings } from '../companion/settings';
 import { shutdownTalk } from '../companion/talkApp';
 import { clampLibraryCoverSize } from '../../shared/libraryCoverSize';
@@ -262,6 +263,12 @@ export const registerSettingsHandlers = (): void => {
   // cuando todavía no hay ventana: el renderer pregunta al montarse si pasó
   // algo que contar. Se entrega una vez y se olvida.
   handle('settings:getStartupKeysImport', () => takeStartupKeysImport());
+
+  // RES-H6/H7: el fichero de ajustes ilegible o sin poder guardarse. El main
+  // guarda el aviso y avisa a la ventana de que hay uno; ella lo recoge (una
+  // vez) cuando está a la vista.
+  handle('settings:takeConfigNotices', () => takeConfigNotices());
+  onConfigNotice(forwardToWindow('settings:configNoticesPending'));
 
   // Para el camino automático hay que saber DÓNDE se suelta el fichero, y la
   // ruta de userData no se la sabe nadie de memoria — este botón la abre.

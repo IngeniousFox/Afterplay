@@ -94,6 +94,7 @@ import type {
   SpendEvent,
   SpendEventSummary,
   StartupKeysImport,
+  ConfigNotice,
   StateEvent,
   StateEventSummary,
   StorageMigrationProgress,
@@ -430,6 +431,9 @@ export const contract = {
   'settings:exportCredentials': invoke(z.tuple([text]), type<string>()),
   'settings:importCredentials': invoke(z.tuple([text]), type<CredentialsImportResult>()),
   'settings:getStartupKeysImport': invoke(none, type<StartupKeysImport | null>()),
+  // RES-H6/H7: los avisos del fichero de ajustes, una vez cada uno.
+  'settings:takeConfigNotices': invoke(none, type<ConfigNotice[]>()),
+  'settings:configNoticesPending': event(type<void>()),
   'settings:openDataFolder': invoke(none, type<void>()),
 
   // ── curiosities / memories / achievements / radar ────────────────────────

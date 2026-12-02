@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { GameDetail } from '../../../../../shared/types';
 import { useUpdateGame } from '../../../hooks/games';
 import { useResetOnOpen } from '../../../hooks/useResetOnOpen';
-import { createDraftStore } from '../../../lib/formDrafts';
+import { createDraftStore, showsDraftKept } from '../../../lib/formDrafts';
 import { ModalFooter, ModalShell } from '../../ui/modal-shell';
 import { NotesEditor } from './NotesEditor';
 import { GRAY } from '../../../lib/colors';
@@ -32,13 +32,22 @@ export const EditNotesModal = ({
 }: EditNotesModalProps): React.JSX.Element => {
   const saved = game.notes ?? '';
   const [notes, setNotes] = useState(() => (open ? notesDrafts.read(game.id) : null) ?? saved);
+  // Se abrió con el borrador de la vez anterior: «Draft kept» junto a «Start
+  // over» (TRA-H4), como en Add game y Edit game.
+  const [openedWithDraft, setOpenedWithDraft] = useState(
+    () => open && notesDrafts.read(game.id) !== null,
+  );
   // El editor lee su texto al montarse: «Start over» lo remonta con lo guardado.
   const [mount, setMount] = useState(0);
   const updateGame = useUpdateGame();
 
   // Al ABRIR (no en cada render mientras está abierto, o se perdería lo que se
   // está escribiendo) el texto es el borrador si quedó uno, o las notas reales.
-  useResetOnOpen(open, () => setNotes(notesDrafts.read(game.id) ?? saved));
+  useResetOnOpen(open, () => {
+    const draft = notesDrafts.read(game.id);
+    setNotes(draft ?? saved);
+    setOpenedWithDraft(draft !== null);
+  });
 
   const hasChanges = notes !== saved;
 
@@ -56,6 +65,7 @@ export const EditNotesModal = ({
   const startOver = (): void => {
     if (updateGame.isPending) return;
     notesDrafts.clear(game.id);
+    setOpenedWithDraft(false);
     setNotes(saved);
     setMount((current) => current + 1);
   };
@@ -90,6 +100,7 @@ export const EditNotesModal = ({
           onCancel={handleClose}
           onSubmit={handleSave}
           onStartOver={hasChanges ? startOver : undefined}
+          draftKept={showsDraftKept(openedWithDraft, hasChanges)}
           submitting={updateGame.isPending}
           submitLabel="Save notes"
           submittingLabel="Saving…"

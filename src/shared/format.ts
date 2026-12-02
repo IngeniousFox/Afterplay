@@ -45,8 +45,11 @@ export const formatDuration = (rawSeconds: number): string => {
 export const formatHours = (hours: number): string => formatDuration(hours * 3600);
 
 // Mismo separador decimal que el placeholder "0.00" del campo de gasto —
-// nunca coma, sin importar el locale del sistema.
-export const formatMoney = (amount: number): string => `€${amount.toFixed(2)}`;
+// nunca coma, sin importar el locale del sistema — y con separador de miles,
+// como el resto de cifras de la app («€1,001,072.48»; TRA-H5, DAT-54).
+// 'en-US' fijo por lo mismo que formatInteger.
+export const formatMoney = (amount: number): string =>
+  `€${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Un CONTEO grande en un hueco pequeño: "416K reviews" en vez de "415,946
 // reviews". Nació de un recorte real — el tile de Steam de la RatingsCard

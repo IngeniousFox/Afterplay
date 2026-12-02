@@ -2,6 +2,7 @@ import type { RecapVoice } from '../../shared/memory/payload';
 import type { TalkSettings } from '../../shared/companion';
 import { invoke, subscribe } from '../ipc';
 import type {
+  ConfigNotice,
   CredentialsImportResult,
   CredentialsValues,
   SaveStorageProvider,
@@ -70,4 +71,8 @@ export const settingsApi = {
   getStartupKeysImport: (): Promise<StartupKeysImport | null> =>
     invoke('settings:getStartupKeysImport'),
   openDataFolder: (): Promise<void> => invoke('settings:openDataFolder'),
+  // RES-H6/H7: los avisos del fichero de ajustes (se entregan una vez).
+  takeConfigNotices: (): Promise<ConfigNotice[]> => invoke('settings:takeConfigNotices'),
+  onConfigNoticesPending: (callback: () => void): (() => void) =>
+    subscribe('settings:configNoticesPending', callback),
 };

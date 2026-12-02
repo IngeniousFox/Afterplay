@@ -169,7 +169,20 @@ const tryRead = (path: string): ReadAttempt => {
 // pierde, es la identidad ANTERIOR de esta instalación: recuperarla no es
 // inventar nada. Solo lectura y sin tocar el esquema; cualquier fallo es "no
 // se sabe".
-export const readStoredDeviceId = (userDataDir: string): string | null => {
+export const readStoredDeviceId = (userDataDir: string): string | null =>
+  readStoredIdentity(userDataDir)?.deviceId ?? null;
+
+/**
+ * La identidad anterior que guarda la base: el id y el valor propio de la
+ * instalación que ese id publicó en `devices` (§12.6). RES-H8: recuperar el id
+ * SIN su valor hacía que la instalación sorteara uno nuevo, el publicado ya no
+ * era el suyo y se marcaba a sí misma como «otra instalación con este id»: las
+ * copias en la nube quedaban en pausa justo tras elegir la opción recomendada.
+ * Solo lectura; cualquier fallo es "no se sabe".
+ */
+export const readStoredIdentity = (
+  userDataDir: string,
+): { deviceId: string; installNonce: string | null } | null => {
   const path = join(userDataDir, 'Afterplay2.db');
   if (!existsSync(path)) return null;
   let db: DatabaseSync | null = null;
@@ -178,7 +191,17 @@ export const readStoredDeviceId = (userDataDir: string): string | null => {
     const row = db
       .prepare('SELECT "shortDeviceIdFor" AS id FROM "local_sync_state" WHERE "id" = 1')
       .get() as { id?: unknown } | undefined;
-    return typeof row?.id === 'string' && UUID_RE.test(row.id) ? row.id : null;
+    if (typeof row?.id !== 'string' || !UUID_RE.test(row.id)) return null;
+    let installNonce: string | null = null;
+    try {
+      const device = db
+        .prepare('SELECT "installNonce" AS nonce FROM "devices" WHERE "id" = ?')
+        .get(row.id) as { nonce?: unknown } | undefined;
+      if (typeof device?.nonce === 'string' && device.nonce !== '') installNonce = device.nonce;
+    } catch {
+      // Sin la fila o sin la columna: el id solo.
+    }
+    return { deviceId: row.id, installNonce };
   } catch {
     return null;
   } finally {
@@ -213,14 +236,29 @@ const QUIT_LABEL = 'Quit';
 
 // The dialog's body. The parser's reason ("Expected property name or '}' in
 // JSON at position 2…") goes to the log, never here (PAR-H7).
+//
+// RES-H9: lo que le pasa a los juegos va dicho ANTES de elegir. Dónde está
+// instalado un juego es un dato de cada PC (`game_installs`, por dispositivo):
+// con una identidad nueva, este PC no tiene ninguno vinculado y deja de medir
+// el tiempo hasta que se vuelva a vincular cada juego. No se trasladan solos a
+// propósito: «nueva identidad» es «este PC es otro», y las rutas del otro PC
+// no tienen por qué valer aquí.
+export const NEW_IDENTITY_CONSEQUENCES =
+  'With a new identity, every game shows as "Not installed on this PC" and Afterplay ' +
+  'stops timing your sessions until you set each game’s executable again in Edit. ' +
+  'Sessions already recorded stay in your library.';
+
 export const corruptIdentityDetail = (storedDeviceId: string | null): string =>
   "The file couldn't be read: its contents are damaged. A copy of it was kept aside.\n\n" +
   (storedDeviceId
-    ? "Afterplay found this PC's previous identity in its database and can keep using it. " +
+    ? "Afterplay found this PC's previous identity in its database and can keep using it: " +
+      'your games stay linked and cloud backups carry on as before.\n\n' +
       'Creating a new identity makes this PC look like a different one: the cloud saves and ' +
-      'sessions it already made would belong to "another PC".'
+      'sessions it already made would belong to "another PC". ' +
+      NEW_IDENTITY_CONSEQUENCES
     : 'No previous identity was found. Creating a new identity makes this PC look like a ' +
-      'different one: the cloud saves it already made would belong to "another PC".');
+      'different one: the cloud saves it already made would belong to "another PC". ' +
+      NEW_IDENTITY_CONSEQUENCES);
 
 const nativeCorruptPrompt: CorruptIdentityPrompt = ({ storedDeviceId, reason }) => {
   const buttons = storedDeviceId
@@ -259,13 +297,27 @@ export const resetMachineCacheForTests = (): void => {
 // Recuperar un id sin el resto del fichero pierde el suelo de poda y la marca
 // de reconciliación. Se pone el suelo AHORA (lo que ya hay en el bucket queda
 // protegido) y la reconciliación vuelve a pedirse: ante la duda, no podar.
-const recoveredFile = (machineId: string): MachineSavesFile => {
+//
+// Y el valor propio de la instalación vuelve con el id (RES-H8): la base de
+// ESTA carpeta lo publicó, así que es el de esta instalación. La huella del
+// Windows se toma ahora: si esta carpeta fuera una copia de otro PC, el
+// manifiesto del bucket (que el otro PC sigue publicando) y la elección de la
+// persona («Keep» es «este PC es el mismo») son los que deciden.
+const recoveredFile = (stored: {
+  deviceId: string;
+  installNonce: string | null;
+}): MachineSavesFile => {
   const now = new Date().toISOString();
-  return {
+  const file: MachineSavesFile = {
     ...createDefaults(),
-    machineId,
+    machineId: stored.deviceId,
     identity: { reconciledBucket: '', reconciledAt: now, pruneFloor: now },
   };
+  if (stored.installNonce) {
+    file.installNonce = stored.installNonce;
+    file.installFingerprint = fingerprintReader();
+  }
+  return file;
 };
 
 const keepAside = (path: string): void => {
@@ -289,15 +341,16 @@ const resolveFile = (): MachineSavesFile => {
     return backup.file;
   }
 
-  const stored = readStoredDeviceId(app.getPath('userData'));
+  const storedIdentity = readStoredIdentity(app.getPath('userData'));
+  const stored = storedIdentity?.deviceId ?? null;
   if (main.kind === 'missing') {
-    if (stored) {
+    if (storedIdentity) {
       // El fichero falta pero la base de esta carpeta sabe quién era este PC:
       // se recupera esa identidad en vez de inventar otra.
       console.warn(
-        `[saves] falta machine-saves.json: se recupera la identidad de la base (${stored.slice(0, 8)}…)`,
+        `[saves] falta machine-saves.json: se recupera la identidad de la base (${storedIdentity.deviceId.slice(0, 8)}…)`,
       );
-      return recoveredFile(stored);
+      return recoveredFile(storedIdentity);
     }
     // Primer arranque de verdad: no hay nada que recuperar.
     return createDefaults();
@@ -305,9 +358,9 @@ const resolveFile = (): MachineSavesFile => {
 
   keepAside(getFilePath());
   const choice = corruptPrompt({ storedDeviceId: stored, reason: main.reason });
-  if (choice === 'use-stored' && stored) {
+  if (choice === 'use-stored' && storedIdentity) {
     console.warn('[saves] machine-saves.json dañado: se conserva la identidad de la base');
-    return recoveredFile(stored);
+    return recoveredFile(storedIdentity);
   }
   if (choice === 'create-new') {
     console.warn('[saves] machine-saves.json dañado: el usuario crea una identidad nueva');

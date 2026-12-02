@@ -166,6 +166,36 @@ describe('fichero dañado', () => {
     assert.equal(readJson(mainPath()).machineId, STORED_ID);
   });
 
+  it("'use-stored' recupera también el valor propio publicado: no se marca a sí misma como duplicada (RES-H8)", () => {
+    writeStoredDb(STORED_ID);
+    const db = new DatabaseSync(join(userData, 'Afterplay2.db'));
+    db.exec('CREATE TABLE devices (id TEXT PRIMARY KEY, installNonce TEXT)');
+    db.prepare('INSERT INTO devices (id, installNonce) VALUES (?, ?)').run(
+      STORED_ID,
+      'nonce-de-aqui',
+    );
+    db.close();
+    writeFileSync(mainPath(), 'basura');
+    machine.setCorruptIdentityPrompt(() => 'use-stored');
+
+    assert.equal(machine.getMachineId(), STORED_ID);
+    // Sin esto la instalación sorteaba otro valor, el publicado ya no era el
+    // suyo y las copias en la nube quedaban en pausa.
+    assert.equal(machine.getInstallNonce(), 'nonce-de-aqui');
+    assert.equal(machine.getDuplicateIdentity(), null);
+  });
+
+  it('el diálogo dice qué pasa con los juegos antes de crear una identidad nueva (RES-H9)', () => {
+    for (const detail of [
+      machine.corruptIdentityDetail(STORED_ID),
+      machine.corruptIdentityDetail(null),
+    ]) {
+      assert.match(detail, /Not installed on this PC/);
+      assert.match(detail, /stops timing your sessions/);
+    }
+    assert.match(machine.corruptIdentityDetail(STORED_ID), /cloud backups carry on/);
+  });
+
   it("'create-new': se mina un UUID nuevo distinto del guardado en la base", () => {
     writeStoredDb(STORED_ID);
     writeFileSync(mainPath(), 'basura');

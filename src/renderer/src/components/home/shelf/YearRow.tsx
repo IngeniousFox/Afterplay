@@ -112,12 +112,16 @@ const Room = ({ finished }: { finished: ShelfFinished }): React.JSX.Element => {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // #958977 y no el #85796a de antes (TRA-H5): sobre el fondo del hueco
+  // (--color-shelf-back #182124 → -lo #0e1416, oscurecido) daba 4.41:1; este,
+  // el mismo tono un poco más claro, da 5.46:1 ahí y 4.78:1 aun sobre
+  // --color-shelf-back sin oscurecer.
   return (
     <span
       ref={room}
       aria-hidden={!fits || undefined}
       className={cn(
-        'min-w-0 flex-1 pb-2.25 text-[13.5px] leading-[1.25] text-[#85796a] italic',
+        'min-w-0 flex-1 pb-2.25 text-[13.5px] leading-[1.25] text-[#958977] italic',
         !fits && 'invisible',
       )}
     >

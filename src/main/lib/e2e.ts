@@ -44,10 +44,31 @@ import { app } from 'electron';
 // de datos, así que una app de test y la tuya abierta a la vez no se pisan.
 const USER_DATA_ENV = 'AFTERPLAY_E2E_USER_DATA';
 
+/**
+ * La carpeta de datos de un e2e, o '' si esto no es un e2e. RES-H11: la app
+ * INSTALADA (empaquetada) ignora la variable aunque esté puesta — los e2e
+ * lanzan `electron out/main/index.js`, que nunca es una app empaquetada, así
+ * que solo ellos (y un `npm run dev`) pueden encender el modo. Pura, para los tests.
+ */
+export const e2eUserDataFrom = (
+  env: Readonly<Record<string, string | undefined>>,
+  isPackaged: boolean,
+): string => {
+  const requested = env[USER_DATA_ENV]?.trim() ?? '';
+  if (requested === '' || isPackaged) return '';
+  return requested;
+};
+
 // Se lee UNA vez, al cargar el módulo: así el modo no puede cambiar a mitad
 // de vida del proceso (ni siquiera si alguien escribe en process.env), y las
 // puertas que dependen de él contestan siempre lo mismo.
-const e2eUserData = process.env[USER_DATA_ENV]?.trim() ?? '';
+// `app` falta en los tests unitarios que doblan electron sin él: allí no hay
+// app empaquetada que valga. En Electron, `isPackaged` es siempre un booleano.
+const isPackagedApp = (app as typeof app | undefined)?.isPackaged === true;
+const e2eUserData = e2eUserDataFrom(process.env, isPackagedApp);
+if (isPackagedApp && (process.env[USER_DATA_ENV]?.trim() ?? '') !== '') {
+  console.warn(`[e2e] ${USER_DATA_ENV} ignorada: esta es una app instalada`);
+}
 
 export const isE2E = (): boolean => e2eUserData !== '';
 

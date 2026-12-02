@@ -65,6 +65,30 @@ describe('ficha: las cifras del panel', () => {
     assert.equal(by.sessions!.sub, 'over 1 day');
   });
 
+  it('el dinero de las cifras lleva separador de miles, como el resto de la app (TRA-H5)', () => {
+    const figures = gameFigures({
+      now: NOW,
+      hours: 2,
+      sessions: 1,
+      days: 1,
+      spells: 1,
+      averageSeconds: null,
+      achievements: null,
+      spent: 12_345.5,
+      last: null,
+    });
+    const spent = figures.find((f) => f.key === 'spent')!;
+    assert.equal(spent.format(spent.value as number), '€12,345.50');
+    const plan = planFigures({
+      now: NOW,
+      plannedAt: NOW,
+      achievementsToEarn: null,
+      spent: 1_001_072.48,
+    });
+    const already = plan.find((f) => f.key === 'spent')!;
+    assert.equal(already.format(already.value as number), '€1,001,072.48');
+  });
+
   it('sin sesiones: ni sesiones ni media ni última vez; lo gastado y desde cuándo lo tienes', () => {
     const figures = gameFigures({
       now: NOW,

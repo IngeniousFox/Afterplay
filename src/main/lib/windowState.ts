@@ -39,17 +39,72 @@ const isOnScreen = (bounds: WindowBounds): boolean =>
     return overlapWidth >= MIN_VISIBLE_WIDTH && overlapHeight >= MIN_VISIBLE_HEIGHT;
   });
 
+// TRA-H6: con el escalado de Windows al 125/150/200 % el área útil (en
+// píxeles lógicos, los que usa Electron) encoge — 1280 × 720 al 150 %, 960 ×
+// 540 al 200 % en una pantalla de 1080p — y una ventana guardada de 1300 × 820,
+// o el mínimo de 1000 × 700, ya no cabe: se perdían los botones de la barra.
+// Ahora el tamaño se recorta al área útil de SU pantalla y se mete dentro, y el
+// mínimo baja hasta el área útil cuando esta es más pequeña.
+export const MIN_WIDTH = 1000;
+export const MIN_HEIGHT = 700;
+
+type Area = { x: number; y: number; width: number; height: number };
+
+/** El tamaño y la posición dentro del área útil (pura, para los tests). */
+export const fitBoundsToArea = (bounds: WindowBounds, area: Area): WindowBounds => {
+  const width = Math.min(bounds.width, area.width);
+  const height = Math.min(bounds.height, area.height);
+  const x = Math.min(Math.max(bounds.x, area.x), area.x + area.width - width);
+  const y = Math.min(Math.max(bounds.y, area.y), area.y + area.height - height);
+  return { x, y, width, height };
+};
+
+/** El mínimo de la ventana, nunca mayor que el área útil (pura). */
+export const minimumSizeFor = (area: Area): { minWidth: number; minHeight: number } => ({
+  minWidth: Math.min(MIN_WIDTH, area.width),
+  minHeight: Math.min(MIN_HEIGHT, area.height),
+});
+
 // Llamar al crear la ventana — mismo tamaño/posición que tenía al cerrarla
 // la última vez, o el de siempre (centrado, 1280x768) si es la primera vez
-// o el monitor de entonces ya no está.
-export const getSavedWindowOptions = (): WindowStartOptions => {
+// o el monitor de entonces ya no está. Siempre dentro del área útil.
+export const getSavedWindowOptions = (): WindowStartOptions & {
+  minWidth: number;
+  minHeight: number;
+} => {
   const bounds = getConfigValue('windowBounds');
   const isMaximized = getConfigValue('windowMaximized');
 
   if (bounds && isOnScreen(bounds)) {
-    return { ...bounds, isMaximized };
+    const area = screen.getDisplayMatching(bounds).workArea;
+    return { ...fitBoundsToArea(bounds, area), isMaximized, ...minimumSizeFor(area) };
   }
-  return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, isMaximized: false };
+  const area = screen.getPrimaryDisplay().workArea;
+  return {
+    width: Math.min(DEFAULT_WIDTH, area.width),
+    height: Math.min(DEFAULT_HEIGHT, area.height),
+    isMaximized: false,
+    ...minimumSizeFor(area),
+  };
+};
+
+// Si la escala o la resolución cambian con la app abierta (o se desconecta un
+// monitor), la ventana se vuelve a meter en el área útil de su pantalla.
+const refitToDisplay = (window: BrowserWindow): void => {
+  if (window.isDestroyed() || window.isMaximized() || window.isFullScreen()) return;
+  const current = window.getBounds();
+  const area = screen.getDisplayMatching(current).workArea;
+  const { minWidth, minHeight } = minimumSizeFor(area);
+  window.setMinimumSize(minWidth, minHeight);
+  const fitted = fitBoundsToArea(current, area);
+  if (
+    fitted.x !== current.x ||
+    fitted.y !== current.y ||
+    fitted.width !== current.width ||
+    fitted.height !== current.height
+  ) {
+    window.setBounds(fitted);
+  }
 };
 
 // Guarda tamaño/posición en cada resize/move (con un pequeño margen, no en
@@ -92,6 +147,14 @@ export const trackWindowState = (window: BrowserWindow): void => {
 
   window.on('resize', scheduleSave);
   window.on('move', scheduleSave);
+
+  const refit = (): void => refitToDisplay(window);
+  screen.on('display-metrics-changed', refit);
+  screen.on('display-removed', refit);
+  window.once('closed', () => {
+    screen.off('display-metrics-changed', refit);
+    screen.off('display-removed', refit);
+  });
   // 'close' y no 'closed': la SPEC 3E intercepta 'close' para minimizar a
   // bandeja en vez de cerrar, pero el evento sigue disparándose igual — es
   // el último momento seguro para leer bounds antes de ocultar/destruir.

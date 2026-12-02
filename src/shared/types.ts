@@ -585,6 +585,9 @@ export type CredentialsImportResult = {
 // no haberlo soltado.
 export type StartupKeysImport = { ok: true; imported: number } | { ok: false; message: string };
 
+/** Un aviso sobre el fichero de ajustes (RES-H6, RES-H7): ilegible o sin poder guardarse. */
+export type ConfigNotice = { title: string; description: string };
+
 // ── Curiosidades de juego (modo ambiente) ──────────────────────────────────
 // Hechos reales generados una vez por juego (ver main/curiosities) que el
 // modo ambiente mezcla con sus frases de memoria personal.

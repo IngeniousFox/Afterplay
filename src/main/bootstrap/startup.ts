@@ -1,6 +1,8 @@
 import { emit } from '../ipc/contractHandlers';
 import { electronApp, optimizer } from '@electron-toolkit/utils';
-import { app, dialog, Menu } from 'electron';
+import { app, Menu } from 'electron';
+import { MachineIdentityError } from '../saves/machine';
+import { runDatabaseGate, tellOpenFailed } from './databaseGate';
 import { initCredentials } from '../config/credentials';
 import { runDailyBackup } from '../db/dailyBackup';
 import { startControllerMeter } from '../controllerActivity/appMeter';
@@ -138,13 +140,16 @@ function openLocalDb(): boolean {
   try {
     initAppDb();
   } catch (error) {
-    console.error('[v2] no se pudo abrir la base:', describeError(error));
+    // RES-H2: «Quit» en el diálogo de la identidad ya es la respuesta de la
+    // persona: se sale sin un segundo diálogo.
+    if (error instanceof MachineIdentityError) {
+      console.warn('[v2] la persona eligió salir en el diálogo de la identidad');
+    } else {
+      // Lo que la inspección de la base no vio venir: una frase en inglés, sin
+      // el error (que va al log), con dónde están las copias.
+      tellOpenFailed(error);
+    }
     getSplashWindow()?.close();
-    dialog.showErrorBox(
-      'Afterplay',
-      'No se pudo preparar la base de datos. La app se va a cerrar.\n\n' +
-        (error instanceof Error ? error.message : String(error)),
-    );
     app.quit();
     return false;
   }
@@ -354,6 +359,14 @@ export const runStartup = async (isPrimaryInstance: boolean): Promise<void> => {
   startElectronShell();
   loadConfigAndCredentials();
   registerIpcAndCreateWindow();
+  // La base se mira ANTES de que nada escriba en ella, y antes de decidir el
+  // corte (RES-H2, H4, H5, H10): si no está bien, pregunta y hace solo lo
+  // elegido; si la persona sale, aquí se acaba el arranque.
+  if (!runDatabaseGate()) {
+    getSplashWindow()?.close();
+    app.quit();
+    return;
+  }
   if (needsCutover()) await runCutoverPhase();
   else if (!openLocalDb()) return;
   createSyncRuntime();

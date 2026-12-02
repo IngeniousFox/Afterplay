@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { GameId } from '../../../../shared/entityIds';
 import { useCredentials } from '../../hooks/settings';
 import { defaultDestination, gamePagePath, type AddDestination } from '../../lib/addGame';
 import { recordNavigation, type Trail, type TrailLocation } from '../../lib/backLink';
+import { createReturnFocus } from '../../lib/returnFocus';
 import { isModalOpen, mayOpenPalette } from '../../lib/shellGate';
 import { useMemoryArrivalToast } from '../../hooks/useMemoryArrivalToast';
 import { useSessionClosedToast } from '../../hooks/useSessionClosedToast';
@@ -19,6 +20,7 @@ import {
 import { TopBar } from '../shell/TopBar';
 import { useQuickPlan } from '../shell/useQuickPlan';
 import { NowPlayingCard } from './NowPlayingCard';
+import { SkipToContent } from './SkipToContent';
 import { settingsPath, type SettingsLocationState } from './SettingsSections';
 
 // El alta de juegos pesa (buscador, escaneo, formulario) y solo se usa al
@@ -86,19 +88,55 @@ export const RootLayout = (): React.JSX.Element => {
       : pathname;
   // Un solo listener de ratón para inclinar TODAS las portadas (fx/TiltCover).
   const tiltRegion = useTiltRegion();
+  // El <main> también es el destino de «Skip to content» (TRA-H7).
+  const mainRef = useRef<HTMLElement | null>(null);
+  const attachMain = useCallback(
+    (element: HTMLElement | null) => {
+      mainRef.current = element;
+      // La limpieza del listener de inclinación, tal cual (ref con retorno).
+      return tiltRegion(element);
+    },
+    [tiltRegion],
+  );
+
+  // A DÓNDE VUELVE EL FOCO al cerrar la paleta o el alta (TRA-H2): al control
+  // que la abrió, o a lo que tenía el foco si se abrió con Ctrl K. Base UI lo
+  // haría solo, pero apunta lo enfocado DESPUÉS del autoFocus del buscador de
+  // cada diálogo y, al cerrar, intenta volver a ese buscador ya desmontado: el
+  // foco caía al body. Se apunta aquí antes de abrir (lib/returnFocus).
+  const [returnFocus] = useState(() => createReturnFocus<HTMLElement>());
+  const rememberFocus = (): void =>
+    returnFocus.remember(document.activeElement as HTMLElement | null);
+  // El alta, en una ref aparte de su estado: la paleta decide al terminar de
+  // cerrarse (tras su animación) si el foco es suyo o del alta que abrió; y el
+  // alta, al cambiar de cuerpo sin cerrarse (elegir un planeado), no lo mueve.
+  const addGameShown = useRef(false);
+  const focusOnClose = (): HTMLElement | boolean =>
+    addGameShown.current ? false : returnFocus.target();
 
   // El alta abierta, con su destino de serie (null: cerrada).
   const [addGame, setAddGame] = useState<
     (Omit<AddGameOptions, 'mode'> & { mode: AddDestination }) | null
   >(null);
   const addGameOpen = addGame !== null;
-  const openAddGame = (options?: AddGameOptions): void =>
+  const openAddGame = (options?: AddGameOptions): void => {
+    rememberFocus();
+    addGameShown.current = true;
     setAddGame({
       mode: defaultDestination(pathname, options?.mode),
       preselected: options?.preselected,
       initialQuery: options?.initialQuery,
     });
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  };
+  const closeAddGame = (): void => {
+    addGameShown.current = false;
+    setAddGame(null);
+  };
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  const setPaletteOpen = (next: boolean): void => {
+    if (next) rememberFocus();
+    setPaletteOpenState(next);
+  };
   const [Palette, setPalette] = useState<PaletteComponent | null>(null);
   useEffect(() => {
     let alive = true;
@@ -123,7 +161,7 @@ export const RootLayout = (): React.JSX.Element => {
         event.preventDefault();
         setTypeAhead((text) => text.slice(0, -1));
       } else if (event.key === 'Escape') {
-        setPaletteOpen(false);
+        setPaletteOpenState(false);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -165,11 +203,12 @@ export const RootLayout = (): React.JSX.Element => {
       if (event.altKey || event.shiftKey) return;
       if (!mayOpenPalette({ addGameOpen, modalOpen: isModalOpen() })) return;
       event.preventDefault();
-      setPaletteOpen(true);
+      returnFocus.remember(document.activeElement as HTMLElement | null);
+      setPaletteOpenState(true);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addGameOpen]);
+  }, [addGameOpen, returnFocus]);
 
   const openGame = (id: GameId, where: AddDestination = 'library'): void => {
     navigate(gamePagePath(id, where));
@@ -189,12 +228,13 @@ export const RootLayout = (): React.JSX.Element => {
   return (
     <ShellContext.Provider value={shell}>
       <div className="flex h-full flex-col bg-cabinet text-bone" data-testid="desktop-layout">
+        <SkipToContent target={mainRef} />
         <TopBar
           onOpenSyncSettings={() => openSettings({ section: 'sync' })}
           onOpenPalette={() => setPaletteOpen(true)}
           onAddGame={() => openAddGame()}
         />
-        <main ref={tiltRegion} className="relative min-h-0 flex-1">
+        <main ref={attachMain} className="relative min-h-0 flex-1">
           <CrtReveal variant="screen" replayKey={screenKey} className="h-full">
             <Outlet />
           </CrtReveal>
@@ -213,10 +253,11 @@ export const RootLayout = (): React.JSX.Element => {
             preselected={addGame.preselected}
             initialQuery={addGame.initialQuery}
             onOpenChange={(next) => {
-              if (!next) setAddGame(null);
+              if (!next) closeAddGame();
             }}
             onCreated={openGame}
             onOpenExisting={openGame}
+            finalFocus={focusOnClose}
           />
         </Suspense>
       )}
@@ -225,6 +266,7 @@ export const RootLayout = (): React.JSX.Element => {
         <Palette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
+          finalFocus={focusOnClose}
           initialQuery={typeAhead}
           onAddGame={(initialQuery) => openAddGame({ initialQuery })}
         />
