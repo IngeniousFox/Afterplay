@@ -650,6 +650,18 @@ test.describe('Ajustes — capítulo 25', () => {
     await expect(interval).toHaveAttribute('aria-describedby', 'settings-backup-interval-off');
   });
 
+  test('Backups says how to go back to a copy by hand, with the folder a click away (DAT-H1)', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await goHash(page, '/settings/backups');
+    const steps = page.locator('[data-backup-restore-steps]');
+    await expect(steps).toContainText('quit Afterplay from its tray icon (Quit)');
+    await expect(steps).toContainText('replace Afterplay2.db with the copy you want');
+    await expect(steps).toContainText('Delete Afterplay2.db-wal and Afterplay2.db-shm');
+    await expect(page.getByRole('button', { name: 'Open backups folder' })).toBeVisible();
+  });
+
   test('an emulator with a missing path is refused with the reason, and removing one asks first (EMU-H1, AJU-H2, AJU-H3, EMU-H4)', async ({
     afterplay,
   }) => {

@@ -13,6 +13,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { ArrowDown, Footprints, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  TALK_LIST_PAGE,
   foldGameTitle,
   type NotebookNote,
   type NotebookView,
@@ -41,6 +42,8 @@ import {
 import {
   NEW_TALK,
   pendingShown,
+  retriesSaved,
+  unansweredQuestions,
   userMessageCount,
   type PendingMessage,
 } from '../components/talk/pending';
@@ -70,7 +73,7 @@ import { lanternStateOf } from '../components/talk/shore/water';
 import { TalkHeader } from '../components/talk/TalkHeader';
 import { TalkList } from '../components/talk/TalkList';
 import { useLiveTurns, type LiveRef } from '../components/talk/useLiveTurns';
-import { activityPhrase, modelName, picturesBlockedLine } from '../components/talk/words';
+import { activityPhrase, engineLine, picturesBlockedLine } from '../components/talk/words';
 import { ImageViewer } from '../components/talk/TalkImages';
 import { isTalkImageFile, NOT_A_PICTURE, prepareImage } from '../components/talk/prepareImage';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
@@ -239,7 +242,9 @@ export const Talk = ({
   const reduced = useReducedMotion();
   const [fx] = useState(createShoreFx);
 
-  const { data: listData } = useTalkConversations();
+  // «Other nights» de 50 en 50: se pide una más para saber si hay más (TLK-H16).
+  const [listLimit, setListLimit] = useState(TALK_LIST_PAGE);
+  const { data: listData } = useTalkConversations(listLimit + 1);
   const { data: detailData } = useTalkConversation(conversationId);
   const { data: viewData } = useNotebook(enabled);
   useCallChecks(enabled);
@@ -333,12 +338,14 @@ export const Talk = ({
   const dockFrom = useRef<DOMRect | null>(null);
   const [now] = useState(() => new Date());
 
+  const listed = listData && !isRefusal(listData) ? listData : [];
+  const moreTalks = listed.length > listLimit;
   const conversations = useMemo(
     () =>
-      (listData && !isRefusal(listData) ? listData : []).filter(
-        (talk) => !gone.has(talk.id) || leaving.has(talk.id),
-      ),
-    [listData, leaving, gone],
+      (listData && !isRefusal(listData) ? listData : [])
+        .slice(0, listLimit)
+        .filter((talk) => !gone.has(talk.id) || leaving.has(talk.id)),
+    [listData, leaving, gone, listLimit],
   );
   const detail = detailData && !isRefusal(detailData) ? detailData : null;
   const view = viewData && !isRefusal(viewData) ? viewData : EMPTY_VIEW;
@@ -363,10 +370,15 @@ export const Talk = ({
   const pendingKey = conversationId ?? NEW_TALK;
   const savedUserCount = userMessageCount(messages);
   const pendingEntry = pendingBy[pendingKey];
-  const pending = pendingShown(pendingEntry, savedUserCount) ? pendingEntry : null;
   // El turno en vivo de esta conversación. Con un mensaje pendiente, el turno
   // que ya había (el anterior) no cuenta: el nuevo aún no ha empezado.
   const anyTurn = conversationId ? live[conversationId] : undefined;
+  // Un «Try again» deja de estar pendiente en cuanto su turno empieza.
+  const retryStarted =
+    pendingEntry?.retry === true &&
+    anyTurn !== undefined &&
+    anyTurn.turnId !== pendingEntry.turnBefore;
+  const pending = pendingShown(pendingEntry, savedUserCount) && !retryStarted ? pendingEntry : null;
   const turn = anyTurn && (!pending || anyTurn.turnId !== pending.turnBefore) ? anyTurn : undefined;
   // Mandado y aún sin turno: ya se ve como en marcha (Stop, la actividad).
   const awaiting = pending !== null && !turn;
@@ -379,7 +391,12 @@ export const Talk = ({
         (turn.status === 'error' &&
           turn.text.trim() !== '' &&
           messages.at(-1)?.role !== 'assistant')));
-  const running = awaiting || turn?.status === 'running';
+  // Sin nada vivo (la ventana se recargó a mitad de turno), el main sabe que
+  // contesta: también es «en marcha», con su Stop (TLK-H20).
+  const running =
+    awaiting ||
+    turn?.status === 'running' ||
+    (turn === undefined && !pending && detail?.conversation.running === true);
   // El hilo, con claves que no cambian cuando lo vivo pasa a guardado: cada
   // mensaje de la persona es `user-N` y lo que le contesta, `reply-N-k`. Así la
   // burbuja pendiente y la respuesta en vivo son el mismo elemento que luego
@@ -455,6 +472,8 @@ export const Talk = ({
     setNightsOpen(false);
     setSandOpen(false);
     setMarkedFrom(null);
+    // Lo que se dijo de una imagen era de la charla de antes (TLK-H12).
+    setImageNote(null);
     // Una charla nueva que recibe su id sigue siendo la misma escena.
     if (!fromNew || !flying) setFlying(null);
     if (conversationId && unread.has(conversationId)) {
@@ -971,7 +990,7 @@ export const Talk = ({
     void window.api.talk.discardImage(id);
   };
 
-  const send = (text: string): boolean => {
+  const send = (text: string, retry = false): boolean => {
     setStartError(null);
     setImageNote(null);
     stickToEnd.current = true;
@@ -1012,12 +1031,26 @@ export const Talk = ({
         [thread]: { subject: chosen, title: provisionalTitle(text) },
       }));
     }
+    // «Try again» de la última pregunta guardada y sin respuesta: se vuelve a
+    // contestar esa, sin otra burbuja ni otra fila (TLK-H6).
+    const isRetry =
+      retry &&
+      conversationId !== null &&
+      (imagesBy[draftKey] ?? []).length === 0 &&
+      retriesSaved(messages, text);
+    const before = isRetry ? savedUserCount - 1 : savedUserCount;
     // Se ve ya, antes de que el main conteste: la burbuja, Stop y la actividad.
     setPendingBy((current) => ({
       ...current,
-      [key]: { text, images, savedUserCount, turnBefore: anyTurn?.turnId ?? null },
+      [key]: {
+        text,
+        images,
+        savedUserCount: before,
+        turnBefore: anyTurn?.turnId ?? null,
+        ...(isRetry ? { retry: true } : {}),
+      },
     }));
-    const flight = `${thread}:reply-${savedUserCount + 1}-0`;
+    const flight = `${thread}:reply-${before + 1}-0`;
     setUnsettled(flight);
     setFlying(flight);
     setLanded(new Set());
@@ -1036,7 +1069,13 @@ export const Talk = ({
         ? picked.gameId
         : (gameParam ?? null);
     start.mutate(
-      { conversationId, text, gameId, imageIds: images.map((image) => image.id) },
+      {
+        conversationId,
+        text,
+        gameId,
+        imageIds: images.map((image) => image.id),
+        ...(isRetry ? { retry: true } : {}),
+      },
       {
         onSuccess: (result) => {
           if (!result.ok) {
@@ -1046,6 +1085,8 @@ export const Talk = ({
             setStartError(result.reason);
             return;
           }
+          // El reintento ya tiene su turno en marcha (lo vivo lo cuenta).
+          if (isRetry) drop();
           // «Stop» antes de que hubiera conversación: se para ahora.
           if (stopOnStart.current) cancel.mutate(result.conversationId);
           if (result.conversationId !== conversationId) {
@@ -1145,25 +1186,18 @@ export const Talk = ({
   };
 
   // Quién contesta: lo que dijo el motor en el último turno (el Claude Code
-  // lo lee de su línea init) o, si aún no habló, lo que se sabe del ajuste.
-  const answering =
-    turn?.model ??
-    detail?.conversation.model ??
-    (settings?.engine === 'api-key'
-      ? settings.apiModel
-      : settings?.localModel && settings.localModel !== 'default'
-        ? settings.localModel
-        : null);
-  const who = answering ? `${modelName(answering)}, ` : '';
-  // Lo que lee, según el ajuste de la web (de serie, encendido).
-  const reads =
-    settings?.webSearch === false
-      ? 'It reads your library and its notes, nothing else.'
-      : 'It reads your library and its notes, and can search the web.';
-  const engineNote =
-    settings?.engine === 'local-claude'
-      ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. ${reads}`
-      : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. ${reads}`;
+  // lo lee de su línea init) o, si aún no habló, lo que se sabe del ajuste;
+  // nunca el modelo de otro motor (TLK-H19).
+  const engineNote = engineLine({
+    engine: settings?.engine ?? 'api-key',
+    apiModel: settings?.apiModel ?? 'claude-opus-5-5',
+    localModel: settings?.localModel ?? 'default',
+    webSearch: settings?.webSearch !== false,
+    turn: turn ? { engine: turn.engine, model: turn.model } : null,
+    conversation: detail
+      ? { engine: detail.conversation.engine, model: detail.conversation.model }
+      : null,
+  });
   const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
   // Lo que encendió una búsqueda: un halo de fósforo que se apaga despacio.
   // `tint`: también el fondo (una respuesta); una burbuja conserva el suyo.
@@ -1255,6 +1289,7 @@ export const Talk = ({
   const thread = (): React.JSX.Element[] => {
     const items: React.JSX.Element[] = [];
     const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+    const unanswered = unansweredQuestions(messages, liveShown || running || pending !== null);
     let users = 0;
     let replies = 0;
     let previousAt: Date | null = null;
@@ -1296,6 +1331,18 @@ export const Talk = ({
             className={litClass(message.id, false) || undefined}
           />,
         );
+        // Una pregunta que se quedó sin respuesta lo dice (TLK-H6).
+        if (unanswered.has(message.id)) {
+          items.push(
+            <p
+              key={`unanswered-${users}`}
+              data-unanswered
+              className="m-0 self-end text-small text-dust"
+            >
+              No answer to this one.
+            </p>,
+          );
+        }
         return;
       }
       const key = `reply-${users}-${replies++}`;
@@ -1329,7 +1376,7 @@ export const Talk = ({
         message.id,
       );
     });
-    if (pending) {
+    if (pending && !pending.retry) {
       items.push(
         <UserBubble
           key={`user-${liveOrdinal}`}
@@ -1346,7 +1393,7 @@ export const Talk = ({
         true,
         <Answer
           text={turn?.text ?? ''}
-          summaries={(turn?.tools ?? []).map((tool) => tool.summary + (tool.ok ? '' : ' (failed)'))}
+          summaries={(turn?.tools ?? []).map((tool) => tool.summary)}
           toolGames={(turn?.tools ?? []).map((tool) => tool.games)}
           refs={turn?.refs ?? []}
           shownGames={shownCards(
@@ -1469,6 +1516,7 @@ export const Talk = ({
               onNew={newTalk}
               onRename={(id, title) => rename.mutate({ id, title })}
               onDelete={deleteTalk}
+              onShowMore={moreTalks ? () => setListLimit((limit) => limit + TALK_LIST_PAGE) : null}
             />
             <p data-talks-notice className="m-0 mt-auto px-1 pt-8 text-micro text-dust">
               Talks stay on this PC.{' '}
@@ -1599,7 +1647,7 @@ export const Talk = ({
                   {errorReason && (
                     <TurnErrorLine
                       reason={errorReason}
-                      onRetry={lastSent ? () => send(lastSent) : null}
+                      onRetry={lastSent ? () => send(lastSent, true) : null}
                       onNewTalk={newTalk}
                     />
                   )}

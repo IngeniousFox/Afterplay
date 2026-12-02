@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { COMPANION_TOOLS } from '../../tools/registry';
-import { companionSystemPrompt, turnContext } from '../systemPrompt';
+import {
+  LANGUAGE_LINE,
+  NO_ANSWER_NOTE,
+  companionSystemPrompt,
+  doneInAfterplayNote,
+  turnContext,
+} from '../systemPrompt';
+import { historyMessages } from '../apiEngine';
+import { ownPlaythroughName } from '../../tools/shape';
+import type { TalkToolRecord } from '../../../../shared/companion';
+import type { TalkMessage } from '../../../db/v2/queries/companion';
 
 // Las reglas del compañero que el system prompt tiene que decir, y lo que no
 // puede llevar (nada que cambie entre turnos, nada de juegos reales). Las
@@ -227,7 +237,13 @@ describe('system prompt del compañero', () => {
   });
 
   it('lo variable va aparte, en el contexto del turno', () => {
-    assert.equal(turnContext({ today: '2026-01-02', game: null }), 'Today is 2026-01-02.');
+    // TLK-H14: el idioma del mensaje, en cada turno y para los dos motores.
+    assert.equal(
+      turnContext({ today: '2026-01-02', game: null }),
+      `Today is 2026-01-02.\n${LANGUAGE_LINE}`,
+    );
+    assert.match(LANGUAGE_LINE, /language of the player's message below/);
+    assert.match(LANGUAGE_LINE, /note/);
     assert.match(
       turnContext({ today: '2026-01-02', game: { id: 'g1', title: 'Invented Lantern' } }),
       /"Invented Lantern" \(id g1\)/,
@@ -256,7 +272,77 @@ describe('system prompt del compañero', () => {
         game: null,
         snapshot: { playing: [], lastFinished: null, planCount: 0, upNext: [] },
       }),
-      'Today is 2026-01-02.',
+      `Today is 2026-01-02.\n${LANGUAGE_LINE}`,
     );
+  });
+});
+
+describe('TLK-H15 y TLK-H6: lo que el historial le cuenta de antes', () => {
+  const message = (
+    id: string,
+    role: 'user' | 'assistant',
+    text: string,
+    toolsUsed: TalkToolRecord[] | null = null,
+  ): TalkMessage =>
+    ({
+      id,
+      conversationId: 'c',
+      position: 0,
+      role,
+      text,
+      at: new Date(0),
+      toolsUsed,
+      notesUsed: null,
+      endedAs: null,
+      attachments: null,
+    }) as unknown as TalkMessage;
+  const pinned: TalkToolRecord = {
+    tool: 'pin_up_next',
+    summary: 'Pinned Invented Kiln to Up next',
+    action: { kind: 'pin', gameId: 'k', title: 'Invented Kiln', detail: null, state: 'done' },
+  };
+
+  it('lo que hizo en Afterplay va con su respuesta, y si se deshizo, también', () => {
+    assert.equal(
+      doneInAfterplayNote([pinned]),
+      '(What you did in Afterplay with this answer: Pinned Invented Kiln to Up next.)',
+    );
+    assert.match(
+      doneInAfterplayNote([{ ...pinned, action: { ...pinned.action!, state: 'undone' } }]) ?? '',
+      /undid it since/,
+    );
+    const looked: TalkToolRecord = { tool: 'plan', summary: 'Looked at your Plan' };
+    assert.equal(doneInAfterplayNote([looked]), null);
+    const [, answer] = historyMessages([
+      message('u1', 'user', 'Pin Kiln'),
+      message('a1', 'assistant', 'Done.', [pinned]),
+    ]);
+    assert.match(String(answer?.content), /^Done\.\n\n\(What you did in Afterplay/);
+  });
+
+  it('una pregunta sin respuesta lo dice en el historial', () => {
+    const history = historyMessages([
+      message('u1', 'user', 'Hello'),
+      message('u2', 'user', 'Anyone?'),
+      message('a2', 'assistant', 'Yes.'),
+      message('u3', 'user', 'Stopped one'),
+    ]);
+    assert.deepEqual(
+      history.map((m) => [m.role, m.content]),
+      [
+        ['user', 'Hello'],
+        ['assistant', NO_ANSWER_NOTE],
+        ['user', 'Anyone?'],
+        ['assistant', 'Yes.'],
+        ['user', 'Stopped one'],
+        ['assistant', NO_ANSWER_NOTE],
+      ],
+    );
+  });
+
+  it('los nombres automáticos de playthrough no salen', () => {
+    assert.equal(ownPlaythroughName('Playthrough 5'), null);
+    assert.equal(ownPlaythroughName(null), null);
+    assert.equal(ownPlaythroughName('Hard mode run'), 'Hard mode run');
   });
 });

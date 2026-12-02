@@ -87,8 +87,19 @@ class FakeBrowserWindow {
   setVisibleOnAllWorkspaces = (): void => {};
   setFocusable = (): void => {};
   show = (): void => {};
-  focus = (): void => {};
+  focusCalls = 0;
+  focus = (): void => {
+    this.focusCalls += 1;
+  };
+  moveTop = (): void => {};
+  hide = (): void => {};
+  /** Si Windows le dio el foco (OVL-H3: a veces no). */
+  focused = true;
+  isFocused = (): boolean => this.focused;
 }
+
+// Los atajos globales registrados ahora, con su función (OVL-H3).
+const shortcuts = new Map<string, () => void>();
 
 // Las resoluciones pendientes de loadFile/loadURL, en orden de creación —así
 // el test decide EXACTAMENTE cuándo "termina de cargar" cada ventana, que es
@@ -103,8 +114,13 @@ mock.module('electron', {
     session: {},
     BrowserWindow: FakeBrowserWindow,
     globalShortcut: {
-      register: (): boolean => true,
-      unregister: (): void => {},
+      register: (accelerator: string, callback: () => void): boolean => {
+        shortcuts.set(accelerator, callback);
+        return true;
+      },
+      unregister: (accelerator: string): void => {
+        shortcuts.delete(accelerator);
+      },
     },
     ipcMain: {
       on: (): void => {},
@@ -239,5 +255,54 @@ describe('el contador de generación frente a una ventana cancelada a media carg
     await Promise.resolve();
     overlay.sendToOverlay('overlay:state', false);
     assert.deepEqual(segunda.sentChannels, ['overlay:state'], 'esta sí es la vigente');
+  });
+});
+
+describe('OVL-H3: la capa abierta sin foco', () => {
+  /** Abre la capa con el atajo y deja pasar la espera del renderer y la de la gracia. */
+  const openWithShortcut = async (): Promise<FakeBrowserWindow> => {
+    overlay.notifyOverlaySessionStarted();
+    const window = FakeBrowserWindow.instances[0]!;
+    pendingLoads.shift()?.();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    shortcuts.get('F13')?.();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    // La espera del 'ready' del renderer (3 s como mucho) y los 32 ms del pintado.
+    mock.timers.tick(3000);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    mock.timers.tick(32);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    return window;
+  };
+
+  beforeEach(() => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+  });
+  after(() => {
+    mock.timers.reset();
+  });
+
+  it('si Windows no le da el foco, lo vuelve a pedir y Esc la cierra igual', async () => {
+    const window = await openWithShortcut();
+    window.focused = false;
+    const before = window.focusCalls;
+    mock.timers.tick(600);
+    assert.ok(window.focusCalls > before, 'vuelve a pedir el foco pasada la gracia');
+    assert.ok(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), 'Esc se escucha sin foco');
+    shortcuts.get(overlay.OVERLAY_ESCAPE_ACCELERATOR)?.();
+    assert.equal(
+      shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR),
+      false,
+      'al cerrar, Esc vuelve a ser del juego',
+    );
+    mock.timers.reset();
+  });
+
+  it('con el foco, Esc no se toca', async () => {
+    const window = await openWithShortcut();
+    window.focused = true;
+    mock.timers.tick(600);
+    assert.equal(shortcuts.has(overlay.OVERLAY_ESCAPE_ACCELERATOR), false);
+    mock.timers.reset();
   });
 });

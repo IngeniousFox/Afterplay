@@ -48,6 +48,8 @@ import {
   VuMeter,
 } from '../components/fx';
 import { OverlayToaster } from './OverlayToaster';
+import { nextQuickNoteDraft, pendingQuickNote, type QuickNoteDraft } from './quickNoteDrafts';
+import { hudGameOf } from './hudGame';
 import type {
   AchievementEntry,
   GameListItem,
@@ -928,13 +930,18 @@ export const OverlayHud = (): React.JSX.Element | null => {
   const { mutate: saveNoteMutation, isPending: savingNote } = useSetSessionNote();
   const [phase, setPhase] = useState<Phase>('hidden');
   const [openCount, setOpenCount] = useState(0);
-  const [draft, setDraft] = useState<string | null>(null);
+  // Lo escrito sin guardar, atado a su sesión: sobrevive a cerrar la capa (OVL-H1).
+  const [draft, setDraft] = useState<QuickNoteDraft>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const live = games.find((game) => game.isLive) ?? null;
+  // Con varios en marcha, el elegido aquí o el último en arrancar (OVL-H2).
+  const [pickedGameId, setPickedGameId] = useState<string | null>(null);
+  const liveGames = useMemo(() => games.filter((game) => game.isLive), [games]);
+  const live = hudGameOf(liveGames, pickedGameId);
+  const otherLive = liveGames.filter((game) => game.id !== live?.id);
   // Solo las sesiones del juego en marcha (F-41): el HUD no necesita las demás.
   const { data: sessions = [] } = useGameSessions(live?.id ?? null);
   // null con nada en vivo: no se pide nada (catálogo vacío inofensivo), y el
@@ -1052,7 +1059,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
         if (closeTimer.current) clearTimeout(closeTimer.current);
         setPhase('open');
         setOpenCount((count) => count + 1);
-        setDraft(null);
+        // El borrador NO se tira al abrir (OVL-H1): Esc no guarda, pero tampoco borra.
         setSavedFlash(false);
       } else {
         setPhase((current) => (current === 'open' ? 'closing' : current));
@@ -1247,7 +1254,9 @@ export const OverlayHud = (): React.JSX.Element | null => {
   const closing = phase === 'closing';
 
   const now = new Date();
-  const note = draft ?? openSession?.note ?? '';
+  // Lo escrito sin guardar en ESTA sesión, también lo de una apertura anterior.
+  const pendingNote = pendingQuickNote(draft, openSession ? String(openSession.id) : null);
+  const note = pendingNote ?? openSession?.note ?? '';
   const status = live.currentState !== null ? getGameStatusMeta(live.currentState) : null;
   const hoursWithLive = live.totalHours + elapsed / 3600;
 
@@ -1265,9 +1274,9 @@ export const OverlayHud = (): React.JSX.Element | null => {
   const entries = achievements?.entries ?? [];
 
   const saveNote = (): void => {
-    if (!openSession || draft === null) return;
+    if (!openSession || pendingNote === null) return;
     saveNoteMutation(
-      { id: openSession.id, note: draft },
+      { id: openSession.id, note: pendingNote },
       {
         onSuccess: () => {
           setDraft(null);
@@ -1347,6 +1356,26 @@ export const OverlayHud = (): React.JSX.Element | null => {
             {now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
           </span>
         </header>
+
+        {/* Varios juegos en marcha: los otros, a un clic (OVL-H2). */}
+        {otherLive.length > 0 && (
+          <div
+            data-overlay-also-running
+            className="relative flex flex-none flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line px-4 py-2 text-micro text-dust"
+          >
+            <span>Also running:</span>
+            {otherLive.map((game) => (
+              <button
+                key={game.id}
+                type="button"
+                onClick={() => setPickedGameId(game.id)}
+                className={cn(secondaryButtonClass, 'h-7 px-2.5 text-micro')}
+              >
+                {game.title}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* El juego: carátula, título y datos, con el arte del juego muy
             apagado detrás (el mismo recurso que la cabecera de la ficha). */}
@@ -1477,7 +1506,15 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   value={note}
                   rows={3}
                   onChange={(event) => {
-                    setDraft(event.target.value);
+                    if (openSession) {
+                      setDraft(
+                        nextQuickNoteDraft(
+                          String(openSession.id),
+                          event.target.value,
+                          openSession.note,
+                        ),
+                      );
+                    }
                     setSavedFlash(false);
                   }}
                   onKeyDown={(event) => {
@@ -1501,7 +1538,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
                   <button
                     type="button"
                     onClick={saveNote}
-                    disabled={!openSession || draft === null || savingNote}
+                    disabled={!openSession || pendingNote === null || savingNote}
                     className={cn(primaryButtonClass, 'h-8.5 px-3.5 text-body')}
                   >
                     {savingNote ? (
@@ -1509,7 +1546,7 @@ export const OverlayHud = (): React.JSX.Element | null => {
                     ) : savedFlash ? (
                       <Check size={14} className="animate-in zoom-in-50 duration-200" />
                     ) : null}
-                    {savedFlash && draft === null ? 'Saved' : 'Save note'}
+                    {savedFlash && pendingNote === null ? 'Saved' : 'Save note'}
                   </button>
                 </div>
               </section>

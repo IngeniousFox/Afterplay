@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from '../components/fx/motion';
+
 const MAX_NAVIGATION_MS = 5_000;
 const TOLERANCE_PX = 2;
 const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
@@ -121,7 +123,7 @@ export const navigateJourney = (
         cancel();
         return;
       }
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || aligned()) {
+      if (prefersReducedMotion() || aligned()) {
         finish(false);
         return;
       }

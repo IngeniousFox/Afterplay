@@ -34,12 +34,29 @@ export const defaultPlatformOf = (
   game: Pick<GameDetail, 'isEmulated' | 'officialPlatforms'>,
 ): string => (game.isEmulated ? 'Emulated' : (game.officialPlatforms?.[0] ?? 'PC'));
 
+/**
+ * El día que dijo la persona (`YYYY-MM-DD`, de calendario: «ayer» es la fecha
+ * de ayer, no el día de juego de 06:00 a 06:00) como fecha de un evento con
+ * precisión de día; null si no es un día válido (TLK-H18).
+ */
+export const statedDay = (day: string | null | undefined): Date | null => {
+  const match = day ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.getMonth() === Number(match[2]) - 1 ? date : null;
+};
+
 export const applyStatusChange = async (
   game: GameDetail,
   pending: PastStatusKey,
   note: string | null,
   { addIteration, addStateEvent }: StatusChangeMutations,
+  /** El día que pasó, si la persona lo dijo (Talk); si no, ahora. */
+  on: Date | null = null,
 ): Promise<StatusChangeResult> => {
+  const when = on
+    ? ({ occurredAt: on, datePrecision: 'day' } as const)
+    : ({ occurredAt: 'now', datePrecision: 'datetime' } as const);
   const activeIteration = startedIteration(game.iterations);
   const lastIt = lastIteration(game.iterations);
   const lastIsTerminal = isTerminal(lastIt);
@@ -86,8 +103,7 @@ export const applyStatusChange = async (
       const started = await addStateEvent.mutateAsync({
         iterationId,
         type: 'started',
-        occurredAt: 'now',
-        datePrecision: 'datetime',
+        ...when,
         note: null,
       });
       eventIds.push(started.id);
@@ -97,8 +113,7 @@ export const applyStatusChange = async (
   const event = await addStateEvent.mutateAsync({
     iterationId,
     type: STATUS_TO_STATE_TYPE[pending],
-    occurredAt: 'now',
-    datePrecision: 'datetime',
+    ...when,
     note,
   });
   eventIds.push(event.id);

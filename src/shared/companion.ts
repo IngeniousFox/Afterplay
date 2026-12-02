@@ -309,7 +309,14 @@ export type TalkImage = {
 };
 
 /** Una imagen para pintarla: con su dirección local (`afterplay-image:`). */
-export type TalkImageView = TalkImage & { src: string };
+/**
+ * `missing`: el fichero ya no está en este PC (se borró a mano): se dice con
+ * una frase en vez de pintar una imagen rota (TLK-H12).
+ */
+export type TalkImageView = TalkImage & { src: string; missing?: boolean };
+
+/** Lo que se ve en lugar de una imagen de una charla cuyo fichero ya no está. */
+export const TALK_IMAGE_MISSING = 'This picture is no longer on this PC.';
 
 /** Añadir una imagen pendiente: la imagen, o por qué no. */
 export type TalkAddImageResult =
@@ -352,6 +359,11 @@ export type TalkConversationDetail = {
   messages: TalkMessageView[];
 };
 
+/** «Other nights»: cuántas charlas más trae cada «Show more» (TLK-H16). */
+export const TALK_LIST_PAGE = 50;
+/** El tope de una petición de la lista (cualquier historia de verdad cabe). */
+export const TALK_LIST_MAX = 100_000;
+
 export type StartTurnRequest = {
   /** null = conversación nueva. */
   conversationId: string | null;
@@ -360,6 +372,11 @@ export type StartTurnRequest = {
   gameId?: string | null;
   /** Las imágenes pendientes que van con el mensaje (ids de `talk:addImage`), en su orden. */
   imageIds?: string[];
+  /**
+   * «Try again»: si la última pregunta guardada es esta misma y se quedó sin
+   * respuesta, se contesta esa y no se guarda otra (TLK-H6).
+   */
+  retry?: boolean;
 };
 
 export type StartTurnResult =
@@ -452,10 +469,18 @@ export type TalkAction = {
   state: 'done' | 'undone' | 'proposed' | 'accepted' | 'declined';
   /** pin/unpin/order: Up next antes del cambio, en su orden (para volver a él). */
   upNextBefore?: string[];
+  /**
+   * order: Up next tal como lo dejó Talk. Deshacer solo vuelve al orden de
+   * antes si sigue así: si la persona lo tocó después, no se pisa su cambio.
+   */
+  upNextAfter?: string[];
   /** note: el párrafo añadido, tal cual (se quita exactamente eso). */
   appended?: string;
-  /** status: lo propuesto. */
-  proposed?: { status: TalkStatusProposal; note: string | null };
+  /**
+   * status: lo propuesto. `on` es el día que dijo la persona («lo acabé
+   * ayer»), `YYYY-MM-DD` de calendario; ausente o null = ahora (TLK-H18).
+   */
+  proposed?: { status: TalkStatusProposal; note: string | null; on?: string | null };
   /** status aceptado: lo que creó (para deshacerlo quitando esa entrada). */
   created?: { eventIds: string[]; iterationId: string | null };
   /** Solo al leer: por qué ya no se puede deshacer (null o ausente: se puede). */

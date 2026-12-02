@@ -358,7 +358,9 @@ describe('el texto caliente', () => {
             ? `p${block.lines.length}`
             : block.kind === 'heading'
               ? 'h'
-              : `${block.kind}${block.items.length}`,
+              : block.kind === 'table'
+                ? `t${block.rows.length}`
+                : `${block.kind}${block.items.length}`,
         );
       assert.deepEqual(shape(marked), shape(text), `cut at ${from}`);
     }

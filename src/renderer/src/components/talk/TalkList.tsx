@@ -17,7 +17,8 @@ import {
   secondaryButtonClass,
 } from '../shell/controls';
 import { isRefusal, useTalkSearch } from '../../hooks/talk';
-import { groupTalks, markRanges, type MarkedPiece } from './desk';
+import { groupTalks, markRanges, repeatedTitles, startedLineOf, type MarkedPiece } from './desk';
+import { useTimeFormat } from '../../hooks/settings';
 import { GameBox } from './GameBox';
 import { rowLightOf, type RowLight } from './shore/rowLight';
 import { RenameField, TalkMenu } from './TalkMenu';
@@ -153,6 +154,7 @@ const Row = ({
   now,
   onRename,
   onDelete,
+  startedLine = null,
 }: {
   talk: TalkConversationSummary;
   answering: boolean;
@@ -161,6 +163,8 @@ const Row = ({
   now: Date;
   onRename: (title: string) => void;
   onDelete: () => void;
+  /** Solo si otra charla se llama igual: cuándo empezó esta. */
+  startedLine?: string | null;
 }): React.JSX.Element => {
   const [mode, setMode] = useState<'idle' | 'rename' | 'ask'>('idle');
   const keepRef = useRef<HTMLButtonElement | null>(null);
@@ -247,7 +251,15 @@ const Row = ({
                   className="-mt-0.5 w-5 rounded-[2px] shadow-[0_1px_3px_rgb(0_0_0/0.6)]"
                 />
               )}
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{talk.title}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {talk.title}
+                {/* Varias charlas con el mismo título: la hora a la que empezó cada una (TLK-H17). */}
+                {startedLine && (
+                  <span data-talk-started className="block text-small text-dust">
+                    {startedLine}
+                  </span>
+                )}
+              </span>
             </NavLink>
             <TalkMenu
               title={talk.title}
@@ -272,8 +284,11 @@ export const TalkList = ({
   onNew,
   onRename,
   onDelete,
+  onShowMore = null,
 }: {
   talks: readonly TalkConversationSummary[];
+  /** Hay charlas más viejas que las de la lista: las trae (TLK-H16). */
+  onShowMore?: (() => void) | null;
   answeringIds: ReadonlySet<string>;
   unreadIds: ReadonlySet<string>;
   leavingIds: ReadonlySet<string>;
@@ -297,6 +312,8 @@ export const TalkList = ({
   const results = data && !isRefusal(data) && debounced !== '' ? data : null;
 
   const groups = groupTalks(talks, now);
+  const { data: timeFormat = '24h' } = useTimeFormat();
+  const repeated = repeatedTitles(talks);
   return (
     <nav aria-label="Talks on this PC" className="flex flex-col gap-5">
       <button
@@ -407,11 +424,31 @@ export const TalkList = ({
                     now={now}
                     onRename={(title) => onRename(talk.id, title)}
                     onDelete={() => onDelete(talk)}
+                    startedLine={
+                      repeated.has(talk.title)
+                        ? startedLineOf(talk.createdAt, now, timeFormat)
+                        : null
+                    }
                   />
                 ))}
               </ul>
             </section>
           ))}
+          {/* Lo que dice la luz de cada fila, a la vista y no solo al pasar el ratón (TLK-H17). */}
+          <p data-talks-light-legend className="m-0 px-3 text-micro text-dust">
+            The light by each talk fades as it gets older. It pulses while Claude answers, and stays
+            bright on an answer you haven&apos;t opened yet.
+          </p>
+          {onShowMore && (
+            <button
+              type="button"
+              data-talks-more
+              onClick={onShowMore}
+              className={cn(secondaryButtonClass, buttonSize.md, 'self-start')}
+            >
+              Show older talks
+            </button>
+          )}
         </div>
       )}
     </nav>

@@ -754,6 +754,19 @@ describe('adopcion de sesiones ajenas, ciclo a ciclo', () => {
     assert.equal((await sessions()).length, 1, 'no se abre otra: se sigue la misma');
     assert.equal(watcher.isGameRunning(gameId), true);
     assert.deepEqual(watcher.getActiveGameIds(), [gameId]);
+    // OVL-H4: aunque ya sea de un juego, se sigue por el emulador: el overlay
+    // no se arma encima de él.
+    assert.deepEqual(watcher.getOverlayGameIds(), []);
+    // OVL-H5: la bandeja ya dice el juego, no el emulador.
+    assert.deepEqual(trayUpdates.at(-1), ['Chrono Trigger']);
+  });
+
+  it('OVL-H4: un juego nativo sí arma el overlay', async () => {
+    const gameId = await makeGame({ title: 'Celeste', executablePath: EXE_CELESTE });
+    launch(4335, EXE_CELESTE);
+    await cycle();
+    assert.deepEqual(watcher.getOverlayGameIds(), [gameId]);
+    quit(4335);
   });
 
   it('un emulador suelto abre una sesion sin juego (bandeja Pending) y no canta nada al cerrarse', async () => {

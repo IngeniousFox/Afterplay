@@ -4,6 +4,7 @@ import {
   type NotebookCall,
   type NotebookNote,
   type NotebookSection,
+  type TalkEngine,
   type TalkErrorReason,
 } from '../../../../shared/companion';
 
@@ -335,4 +336,44 @@ export function localClaudeLine(state: LocalClaudeState | null): {
     case 'unsupported':
       return { text: state.detail, tone: 'warn' };
   }
+}
+
+/**
+ * La marca del motor elegido en Settings → Talk (TLK-H19): «In use» solo si
+ * puede contestar ya; elegido sin poder (Claude Code sin instalar, sin
+ * clave), lo dice en vez de presumir.
+ */
+export const engineBadge = (ready: boolean): string => (ready ? 'In use' : 'Chosen, not ready yet');
+
+/**
+ * La línea bajo la caja: quién contestará AHORA (TLK-H19). El modelo de un
+ * turno o de la charla solo vale si fue con el mismo motor que está elegido
+ * ahora; si no, el del ajuste (o ninguno: «Claude Code's choice»). Antes
+ * mezclaba el modelo guardado de una charla hecha con la API con el motor
+ * local: «Claude Fable 5.2, through the Claude Code on this PC».
+ */
+export function engineLine(input: {
+  engine: TalkEngine;
+  apiModel: string;
+  localModel: string;
+  webSearch: boolean;
+  turn: { engine: TalkEngine | null; model: string | null } | null;
+  conversation: { engine: TalkEngine; model: string | null } | null;
+}): string {
+  const { engine } = input;
+  const answering =
+    (input.turn?.engine === engine ? input.turn.model : null) ??
+    (input.conversation?.engine === engine ? input.conversation.model : null) ??
+    (engine === 'api-key'
+      ? input.apiModel
+      : input.localModel !== 'default'
+        ? input.localModel
+        : null);
+  const who = answering ? `${modelName(answering)}, ` : '';
+  const reads = input.webSearch
+    ? 'It reads your library and its notes, and can search the web.'
+    : 'It reads your library and its notes, nothing else.';
+  return engine === 'local-claude'
+    ? `${who ? `${who}through` : 'Runs on'} the Claude Code on this PC. ${reads}`
+    : `${who ? `${who}with` : 'Runs with'} your Anthropic API key. ${reads}`;
 }

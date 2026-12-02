@@ -17,6 +17,42 @@ export type PendingMessage = {
    * null: mientras siga siendo ese, el nuevo aún no ha empezado.
    */
   readonly turnBefore: string | null;
+  /**
+   * «Try again» de la última pregunta, ya guardada y sin respuesta (TLK-H6):
+   * no se pinta otra burbuja ni se guarda otra; `savedUserCount` cuenta los
+   * de antes de ella.
+   */
+  readonly retry?: boolean;
+};
+
+/**
+ * Si «Try again» vuelve a contestar la última pregunta guardada (sin
+ * respuesta detrás y con el mismo texto) en vez de mandarla otra vez.
+ */
+export const retriesSaved = (
+  messages: readonly { role: string; text: string }[],
+  text: string,
+): boolean => {
+  const last = messages.at(-1);
+  return last?.role === 'user' && last.text.trim() === text.trim();
+};
+
+/**
+ * Las preguntas que se quedaron sin respuesta (Stop antes de que llegara
+ * nada, un fallo sin texto, la app cerrada a mitad): la siguiente es otra
+ * pregunta, o es la última y no hay nada en marcha (TLK-H6). Por id.
+ */
+export const unansweredQuestions = (
+  messages: readonly { id: string; role: string }[],
+  answering: boolean,
+): Set<string> => {
+  const out = new Set<string>();
+  messages.forEach((message, index) => {
+    if (message.role !== 'user') return;
+    const next = messages[index + 1];
+    if (next ? next.role === 'user' : !answering) out.add(message.id);
+  });
+  return out;
 };
 
 /** La clave de una charla nueva, que aún no tiene id. */
@@ -29,4 +65,7 @@ export const userMessageCount = (messages: readonly { role: string }[]): number 
 export const pendingShown = (
   pending: PendingMessage | undefined,
   savedUserCount: number,
-): pending is PendingMessage => pending !== undefined && savedUserCount <= pending.savedUserCount;
+): pending is PendingMessage =>
+  pending !== undefined &&
+  // Un reintento está «mandado» hasta que su turno empieza (lo decide quien llama).
+  (pending.retry === true || savedUserCount <= pending.savedUserCount);

@@ -692,6 +692,19 @@ describe('motor de API: errores con motivo', () => {
       'overloaded',
     ],
     ['red', new Anthropic.APIConnectionError({ message: 'offline' }), 'network'],
+    // TLK-H11: la red que se cae a mitad llega cruda, no como APIConnectionError.
+    [
+      'red cortada a mitad (undici)',
+      Object.assign(new TypeError('terminated'), {
+        cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+      }),
+      'network',
+    ],
+    [
+      'red cortada a mitad (Node)',
+      Object.assign(new Error('read'), { code: 'ECONNRESET' }),
+      'network',
+    ],
     ['rechazo', new Anthropic.BadRequestError(400, undefined, 'bad', new Headers()), 'rejected'],
     ['otra cosa', new Error('boom'), 'engine_failed'],
   ];
@@ -706,6 +719,31 @@ describe('motor de API: errores con motivo', () => {
       assert.equal(getConversation(fx.ctx, id)!.messages.length, 1);
     });
   }
+
+  it('TLK-H11: la red se corta a mitad: dice que fue la conexión y guarda lo que llegó', async () => {
+    const { talk } = service([
+      message([text('First part.'), toolUse('t1', 'plan', { limit: 5 })], 'tool_use'),
+      Object.assign(new TypeError('terminated'), {
+        cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+      }),
+    ]);
+    const id = await turn(talk, 'go');
+    const end = last();
+    assert.equal(end.type === 'error' ? end.reason : null, 'network');
+    const saved = getConversation(fx.ctx, id)!;
+    assert.deepEqual(
+      saved.messages.map((m) => [m.role, m.text, m.endedAs]),
+      [
+        ['user', 'go', null],
+        ['assistant', 'First part.', 'failed'],
+      ],
+    );
+    assert.deepEqual(
+      saved.messages[1]!.toolsUsed?.map((tool) => tool.tool),
+      ['plan'],
+      'y lo que consultó',
+    );
+  });
 
   it('sin clave no llama a nadie', async () => {
     apiKey = undefined;

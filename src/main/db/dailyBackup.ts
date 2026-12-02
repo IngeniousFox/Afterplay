@@ -14,6 +14,13 @@ const BACKUP_SUFFIX = '.db';
 
 const getBackupsDir = (): string => join(app.getPath('userData'), 'backups');
 
+/** La carpeta de las copias automáticas (la abre Settings › Backups, DAT-H1). */
+export const backupsDir = (): string => {
+  const dir = getBackupsDir();
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
 // El nombre lleva fecha Y HORA en LOCAL (no UTC) — es lo que el usuario ve al
 // abrir la carpeta en el explorador, y tiene que leerse como su propio reloj
 // de pared, no el de Greenwich. Minutos de precisión, sin segundos: con el

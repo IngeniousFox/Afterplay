@@ -235,6 +235,88 @@ test.describe('una conversación', () => {
     await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
     await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
   });
+
+  // TLK-H6: Stop antes de que llegue nada dejaba la pregunta sola y sin marca.
+  test('una pregunta parada antes de contestar lo dice', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ script: { turns: [[{ hang: true }]] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Something long?');
+    await window.getByRole('button', { name: 'Stop' }).click();
+    await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+    await expect(window.locator('[data-unanswered]')).toHaveText('No answer to this one.');
+  });
+
+  // TLK-H6 y TLK-H11: la red se corta; «Try again» contesta la MISMA pregunta,
+  // sin guardarla dos veces.
+  test('«Try again» tras un corte de red no duplica la pregunta', async ({ talkApp }) => {
+    const { window } = await talkApp(
+      talkOptions({ script: { turns: [[{ error: 'network' }], [{ text: 'Hi there.' }]] } }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Hello');
+    await expect(window.getByText("Couldn't reach Anthropic. Check the connection.")).toBeVisible();
+    await expect(window.locator('[data-unanswered]')).toHaveText('No answer to this one.');
+    await window.getByRole('button', { name: 'Try again' }).click();
+    await answered(window);
+    await expect(window.locator('[data-answer] [data-answer-text]').last()).toContainText(
+      'Hi there.',
+    );
+    await expect(window.locator('[data-user-bubble]')).toHaveCount(1);
+    await expect(window.locator('[data-unanswered]')).toHaveCount(0);
+  });
+
+  // TLK-H20: ir a otra pantalla a mitad de respuesta y volver: el texto que
+  // iba llegando y «Stop», no solo la pregunta y «Send».
+  test('volver a Talk a mitad de respuesta: lo que va llegando y Stop', async ({ talkApp }) => {
+    const slow = [
+      { text: 'A first long line that keeps on going for a while. '.repeat(8), every: 120 },
+    ];
+    const { window } = await talkApp(talkOptions({ script: { turns: [slow] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Tell me something long?');
+    const text = window.locator('[data-answer] [data-answer-text]');
+    await expect(text).toContainText('keeps on going');
+    const talkHash = await window.evaluate(() => globalThis.location.hash.slice(1));
+    await go(window, '/home');
+    await window.waitForTimeout(600);
+    await go(window, talkHash);
+    await expect(window.getByRole('button', { name: 'Stop' })).toBeVisible();
+    await expect(text).toContainText('keeps on going');
+    await window.getByRole('button', { name: 'Stop' }).click();
+    await expect(window.locator('[data-ended="stopped"]')).toHaveText('Stopped');
+  });
+
+  // TLK-H16: «Other nights» se quedaba en las 50 más recientes.
+  test('«Other nights» llega a todas las charlas', async ({ talkApp }) => {
+    const { window } = await talkApp(talkOptions({ manyTalks: 56 }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    const list = window.getByRole('navigation', { name: 'Talks on this PC' });
+    await expect(list.locator('[data-talk-row]')).toHaveCount(50);
+    await list.getByRole('button', { name: 'Show older talks' }).click();
+    await expect(list.locator('[data-talk-row]')).toHaveCount(56);
+    await expect(list.getByRole('link', { name: /Invented night 56/ })).toBeVisible();
+    await expect(list.getByRole('button', { name: 'Show older talks' })).toHaveCount(0);
+  });
+
+  // TLK-H13: una tabla se lee como tabla, y un enlace con paréntesis no deja un «)».
+  test('las tablas y los enlaces de una respuesta', async ({ talkApp }) => {
+    const table = [
+      {
+        burst:
+          'See [Invented Lantern (video game)](https://example.invalid/wiki/Invented_Lantern_(video_game)).\n\n| Game | Released |\n|---|---|\n| Invented Lantern | 2024 |\n| Invented Kiln | 2021 |',
+      },
+    ];
+    const { window } = await talkApp(talkOptions({ script: { turns: [table] } }));
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Compare them');
+    await answered(window);
+    const answer = window.locator('[data-answer]').last();
+    await expect(answer.locator('[data-answer-table] th')).toHaveText(['Game', 'Released']);
+    await expect(answer.locator('[data-answer-table] tbody tr')).toHaveCount(2);
+    await expect(answer).toContainText('See Invented Lantern (video game).');
+    await expect(answer).not.toContainText('))');
+    await expect(answer).not.toContainText('|---|');
+  });
 });
 
 // ── El ritmo de un turno ────────────────────────────────────────────────────
@@ -401,6 +483,10 @@ test.describe('la web', () => {
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     expect((await window.evaluate(() => globalThis.api.settings.getTalk())).webSearch).toBe(false);
+    // TLK-H10: sin web, nada que cobrar por buscar.
+    await expect(card.locator('[data-web-billing]')).toHaveCount(0);
+    // TLK-H19: el motor elegido puede contestar (la clave está): «In use».
+    await expect(card.locator('[data-engine="api-key"] [data-engine-state]')).toHaveText('In use');
 
     await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
     await expect(
@@ -542,6 +628,10 @@ test.describe('fallos según el motor', () => {
     await expect(alert).toContainText("Claude Code isn't installed");
     await alert.getByRole('link', { name: 'Open Talk settings' }).click();
     await expect(window.locator('[data-local-claude="missing"]')).toContainText('not found');
+    // TLK-H19: elegido pero sin poder contestar no es «In use».
+    await expect(window.locator('[data-engine="local-claude"] [data-engine-state]')).toHaveText(
+      'Chosen, not ready yet',
+    );
   });
 
   test('un modelo que la cuenta no tiene: lo dice y lleva a Ajustes de Talk', async ({
@@ -1858,6 +1948,37 @@ test.describe('las manos: hace cosas en Afterplay, y todo se deshace', () => {
     await expect(second).toContainText('Left Invented Lantern as it was');
     expect((await lanternOf(window)).states).toEqual(['started']);
     if (shots) await window.screenshot({ path: `${shots}/manos-no-ahora-1680.png` });
+  });
+
+  // TLK-H7: Stop después de que Talk hiciera algo dejaba el cambio sin tarjeta
+  // ni Undo. TLK-H2: deshacer su pin no quita el que la persona puso a mano.
+  test('Stop después de fijar: la tarjeta con Undo se queda, y Undo solo quita su pin', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        seedNotebook: true,
+        script: {
+          turns: [
+            [
+              { tool: 'pin_up_next', input: { gameId: '{{game:Invented Harbor}}', pinned: true } },
+              { hang: true },
+            ],
+          ],
+        },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Pin Harbor, then write me a long explanation');
+    await expect.poll(async () => (await plan(window)).upNext).toEqual(['Invented Harbor']);
+    await window.getByRole('button', { name: 'Stop' }).click();
+    await expect(window.getByRole('button', { name: 'Send' })).toBeVisible();
+    const line = window.locator('[data-talk-action="pin"]');
+    await expect(line).toContainText('Pinned Invented Harbor to Up next');
+    await expect(line.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await line.getByRole('button', { name: 'Undo' }).click();
+    await expect(line).toHaveAttribute('data-action-state', 'undone');
+    expect((await plan(window)).upNext).toEqual([]);
   });
 
   test('apagarlo en Ajustes: el interruptor con su frase, y la respuesta no hace nada', async ({

@@ -10,6 +10,7 @@ import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from 
 import { Tip } from '../ui/tip';
 import { charsLeftLine } from './desk';
 import { PendingImages } from './TalkImages';
+import { insertPasted } from './pasteText';
 
 // DONDE SE ESCRIBE (fases 3 y 4), sobre la mesa y en la luz: con el foco, un
 // halo suave de fósforo (no un cambio brusco de borde). Enter manda;
@@ -109,13 +110,26 @@ export const Composer = forwardRef<
               placeholder={placeholder}
               onChange={(event) => onChange(event.target.value)}
               onPaste={(event) => {
-                // Una imagen del portapapeles se adjunta; el texto se pega como siempre.
+                // Una imagen del portapapeles se adjunta; el texto se pega como
+                // siempre, también el que viene con la imagen (TLK-H9).
                 const files = [...event.clipboardData.files].filter((file) =>
                   file.type.startsWith('image/'),
                 );
                 if (files.length === 0 || !onAddFiles) return;
                 event.preventDefault();
                 onAddFiles(files);
+                const text = event.clipboardData.getData('text/plain');
+                if (text === '') return;
+                const box = event.currentTarget;
+                const pasted = insertPasted(
+                  value,
+                  box.selectionStart,
+                  box.selectionEnd,
+                  text,
+                  TALK_MESSAGE_MAX,
+                );
+                onChange(pasted.value);
+                requestAnimationFrame(() => box.setSelectionRange(pasted.caret, pasted.caret));
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -319,11 +319,57 @@ const showOverlay = async (): Promise<void> => {
   lastShownAt = Date.now();
   window.show();
   window.focus();
+  scheduleFocusCheck(window);
 };
+
+// EL FOCO QUE NO LLEGA (OVL-H3). Tras apagar y encender el overlay con un
+// juego en marcha, la primera apertura se veía pero el foco de Windows se
+// quedaba en el juego: Esc le llegaba al juego y la capa no se cerraba. Una
+// ventana recién creada y un juego que recupera el foco en cuanto lo pierde
+// (lo que la gracia del blur deja pasar) dan esa foto. Pasada la gracia se
+// comprueba: si la capa sigue a la vista sin foco, se le vuelve a dar; y si
+// Windows tampoco lo concede, Esc se escucha como atajo global mientras la
+// capa esté abierta, para que cerrarla nunca dependa de quién tenga el foco.
+// Se suelta al cerrar. Sin confirmar en un Windows de verdad: es la red.
+let focusCheckTimer: ReturnType<typeof setTimeout> | null = null;
+let escapeHeld = false;
+const FOCUS_CHECK_MS = BLUR_GRACE_MS + 50;
+export const OVERLAY_ESCAPE_ACCELERATOR = 'Escape';
+
+const releaseEscape = (): void => {
+  if (focusCheckTimer) {
+    clearTimeout(focusCheckTimer);
+    focusCheckTimer = null;
+  }
+  if (!escapeHeld) return;
+  escapeHeld = false;
+  globalShortcut.unregister(OVERLAY_ESCAPE_ACCELERATOR);
+};
+
+const holdEscape = (): void => {
+  if (escapeHeld) return;
+  try {
+    escapeHeld = globalShortcut.register(OVERLAY_ESCAPE_ACCELERATOR, () => hideOverlay());
+  } catch (error) {
+    console.warn('[overlay] no pude escuchar Esc:', describeError(error));
+  }
+};
+
+function scheduleFocusCheck(window: BrowserWindow): void {
+  if (focusCheckTimer) clearTimeout(focusCheckTimer);
+  focusCheckTimer = setTimeout(() => {
+    focusCheckTimer = null;
+    if (!overlayVisible || window.isDestroyed() || window.isFocused()) return;
+    window.moveTop();
+    window.focus();
+    if (!window.isFocused()) holdEscape();
+  }, FOCUS_CHECK_MS);
+}
 
 function hideOverlay(): void {
   if (!overlayVisible) return;
   overlayVisible = false;
+  releaseEscape();
   // El aviso primero: el renderer toca su salida animada mientras la
   // ventana sigue en pantalla.
   sendState();
@@ -529,6 +575,7 @@ export const destroyOverlay = (fromQuit = true): void => {
     clearTimeout(hideTimer);
     hideTimer = null;
   }
+  releaseEscape();
   // Cancela también la creación EN VUELO: la ventana que esté cargando la
   // SPA ahora mismo se destruirá sola al terminar en vez de publicarse sin
   // sesión detrás (ver createOverlayWindow).

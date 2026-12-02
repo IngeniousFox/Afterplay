@@ -13,6 +13,11 @@ import {
   seedUnlock,
   type QueryFixture,
 } from '../../../db/v2/queries/common/__tests__/fixtures';
+import { getGames } from '../../../db/v2/queries/library';
+import { getAllSpendEvents } from '../../../db/v2/queries/playthroughs';
+import { getSessionStats } from '../../../db/v2/queries/stats';
+import { yearTotals } from '../../../../shared/domain/statsTotals';
+import { formatHours, formatMoney } from '../../../../shared/format';
 import { fixedCatalog, setCompanionCatalog, type CatalogDetail } from '../../catalog';
 import { TurnRecorder } from '../../engine/recorder';
 import { runCompanionTool, TOOL_OUTPUT_MAX_CHARS } from '../registry';
@@ -281,17 +286,65 @@ describe('mis cifras', () => {
     seedSpendEvent(fx.ctx, { gameId: kiln, amount: 30, occurredAt: ago(5) });
     seedSpendEvent(fx.ctx, { gameId: kiln, amount: 99, occurredAt: ago(60) });
     const month = await ok('my_numbers', { from: '2026-06-01', to: '2026-06-30' });
-    assert.equal(month.hours, 6);
+    assert.equal(month.hoursMeasuredByAfterplay, '6h');
     assert.equal(month.sessions, 3);
     assert.equal(month.daysPlayed, 2);
+    assert.equal(month.gamesFinished, 1);
     assert.deepEqual(month.finished, ['Invented Kiln']);
     assert.deepEqual(month.dropped, []);
-    assert.equal(month.spent, 30);
-    assert.equal(month.costPerHour, 5);
+    assert.equal(month.spent, '€30.00');
+    assert.match(String(month.costPerHour), /only by year or all time/);
     assert.equal(
       await errorCode('my_numbers', { from: '2026-06-30', to: '2026-06-01' }),
       'invalid_input',
     );
+    assert.equal(await errorCode('my_numbers', {}), 'invalid_input');
+    assert.equal(
+      await errorCode('my_numbers', { year: 2026, from: '2026-06-01', to: '2026-06-30' }),
+      'invalid_input',
+    );
+  });
+
+  it('TLK-H4: por año o de siempre, las MISMAS cifras que la cabecera de Stats (horas a mano incluidas)', async () => {
+    const kiln = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    // 10 h 30 m escritas a mano, más 2 h medidas.
+    const pt = seedPlaythrough(fx.ctx, { gameId: kiln, manualHours: 10.5 });
+    seedSession(fx.ctx, {
+      playthroughId: pt,
+      startedAt: ago(3),
+      endedAt: new Date(ago(3).getTime() + 2 * 60 * 60 * 1000),
+    });
+    const marsh = seedGame(fx.ctx, { title: 'Invented Marsh' });
+    const marshPt = seedPlaythrough(fx.ctx, { gameId: marsh });
+    // Terminado tres veces: es UN juego terminado, como en Stats (STA-H6).
+    for (const days of [20, 10, 5]) {
+      seedStateEvent(fx.ctx, { playthroughId: marshPt, type: 'completed', occurredAt: ago(days) });
+    }
+    seedStateEvent(fx.ctx, { playthroughId: pt, type: 'completed', occurredAt: ago(2) });
+    seedSpendEvent(fx.ctx, { gameId: kiln, amount: 9.99, occurredAt: ago(5) });
+
+    const all = await ok('my_numbers', { allTime: true });
+    // Lo que da Stats con las mismas funciones compartidas.
+    const stats = yearTotals(
+      getGames(fx.ctx),
+      getSessionStats(fx.ctx),
+      getAllSpendEvents(fx.ctx),
+      'all',
+    );
+    assert.equal(all.hours, formatHours(stats.totalHours));
+    assert.equal(all.hours, '12h 30m', 'medidas y a mano, no solo las medidas');
+    assert.equal(all.hoursMeasuredByAfterplay, '2h');
+    assert.equal(all.hoursEnteredByHand, '10h 30m');
+    assert.equal(all.gamesFinished, 2);
+    assert.equal(all.spent, '€9.99', 'con la moneda');
+    assert.equal(all.costPerHour, formatMoney(9.99 / 12.5));
+    assert.equal(all.costPerHour, '€0.80');
+    assert.equal(all.sameAsStats, true);
+
+    const year = await ok('my_numbers', { year: 2026 });
+    assert.equal(year.period, '2026');
+    assert.equal(year.gamesFinished, 2);
+    assert.equal(year.spent, '€9.99');
   });
 });
 

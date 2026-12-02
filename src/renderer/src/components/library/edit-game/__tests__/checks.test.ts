@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GameDetail } from '../../../../../../shared/types';
 import { finishedInstant, finishedProblem, runningSessionNotice, titleProblem } from '../checks';
+import { GAME_TITLE_MAX, titleLengthLine } from '../../../../../../shared/gameTitle';
 import type { PrecisionDateValue } from '../../add-game/precisionDate';
 
 // Lo que Edit game no deja guardar (BIB-H2, BIB-H3) y el instante con el que
@@ -53,6 +54,21 @@ describe('titleProblem', () => {
     assert.equal(titleProblem(''), 'Give the game a title.');
     assert.equal(titleProblem('   '), 'Give the game a title.');
     assert.equal(titleProblem('夜明けの塔'), null);
+  });
+
+  it('DAT-H2: hasta 300 caracteres; uno más largo dice cuánto sobra', () => {
+    assert.equal(titleProblem('a'.repeat(GAME_TITLE_MAX)), null);
+    assert.equal(
+      titleProblem('a'.repeat(5000)),
+      'A title can have up to 300 characters. Remove 4700 to save.',
+    );
+  });
+
+  it('DAT-H2: cerca del tope se ve cuánto queda', () => {
+    assert.equal(titleLengthLine(20), null);
+    assert.equal(titleLengthLine(290), '10 characters left.');
+    assert.equal(titleLengthLine(299), '1 character left.');
+    assert.equal(titleLengthLine(300), 'No characters left.');
   });
 });
 

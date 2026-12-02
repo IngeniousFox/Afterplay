@@ -1,6 +1,7 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { prefersReducedMotion } from '../../fx/motion';
 import type { BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import {
   CITY_BACKDROP_Z,
@@ -718,8 +719,7 @@ let risen = false;
 let arrived = false;
 type Arrival = 'rise' | 'light' | 'done';
 
-const reducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = (): boolean => prefersReducedMotion();
 
 /** Pinta las siluetas (negro opaco; la opacidad la pone el lienzo). */
 const drawVeil = (

@@ -10,7 +10,7 @@ import {
 } from '../../hooks/settings';
 import { plainIpcError } from '../../lib/ipcError';
 import { Dropdown } from '../library/add-game/Dropdown';
-import { buttonSize, primaryButtonClass } from '../shell/controls';
+import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 import { SettingsCard, SettingsRow, StatusLine } from './SettingsCard';
 
 // Cada cuántas HORAS toca una copia nueva. Horas concretas y no un campo
@@ -60,6 +60,7 @@ const closestOption = (options: readonly string[], value: number, fallback: stri
 export const BackupSection = (): React.JSX.Element => {
   const createManualBackup = useCreateManualBackup();
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [folderProblem, setFolderProblem] = useState<string | null>(null);
 
   const { data: intervalHours = 24 } = useBackupIntervalHours();
   const setIntervalHours = useSetBackupIntervalHours();
@@ -166,6 +167,40 @@ export const BackupSection = (): React.JSX.Element => {
           </div>
         }
       />
+      {/* DAT-H1: no hay «restaurar» en la app a propósito; se dice cómo
+          hacerlo a mano y se abre la carpeta. */}
+      <SettingsRow
+        label="Going back to a copy"
+        description={
+          <span data-backup-restore-steps>
+            Afterplay doesn&apos;t restore copies itself. To go back to one: quit Afterplay from its
+            tray icon (Quit), then in Afterplay&apos;s data folder, the one that holds the backups
+            folder, replace Afterplay2.db with the copy you want, renamed to Afterplay2.db. Delete
+            Afterplay2.db-wal and Afterplay2.db-shm if they are there, and open Afterplay again.
+            Everything after that copy is lost, so back up now first if unsure.
+          </span>
+        }
+        control={
+          <button
+            type="button"
+            onClick={() => {
+              setFolderProblem(null);
+              void window.api.backup
+                .openFolder()
+                .then((result) => {
+                  if (!result.ok) setFolderProblem('Couldn’t open the backups folder.');
+                })
+                .catch(() => setFolderProblem('Couldn’t open the backups folder.'));
+            }}
+            className={cn(secondaryButtonClass, buttonSize.md, 'flex-none')}
+          >
+            <FolderOpen aria-hidden size={15} />
+            Open backups folder
+          </button>
+        }
+      >
+        {folderProblem && <StatusLine tone="error">{folderProblem}</StatusLine>}
+      </SettingsRow>
     </SettingsCard>
   );
 };

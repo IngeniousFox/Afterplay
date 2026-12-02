@@ -11,7 +11,7 @@ import {
   type QueryFixture,
 } from '../../db/v2/queries/common/__tests__/fixtures';
 import type { StoreChange } from '../../db/v2/store';
-import { turnContext } from '../engine/systemPrompt';
+import { LANGUAGE_LINE, turnContext } from '../engine/systemPrompt';
 import type { CompanionEngine, TurnInput } from '../engine/types';
 import { applyCallChecks, markFollowedUp, matchCallGame, pendingFollowUps } from '../callChecks';
 import { notebookView } from '../notebookEdits';
@@ -199,7 +199,7 @@ describe('la pregunta después de un fallo', () => {
     assert.deepEqual(seen[1]?.followUps, [], 'no se vuelve a preguntar');
     assert.equal(
       turnContext({ today: '2026-01-15', game: null, followUps: [] }),
-      'Today is 2026-01-15.',
+      `Today is 2026-01-15.\n${LANGUAGE_LINE}`,
     );
   });
 });

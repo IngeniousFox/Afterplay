@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { prefersReducedMotion } from '../components/fx/motion';
 import { cn } from '@/lib/utils';
 import { HomeNotices } from '../components/home/HomeNotices';
 import { ShelfScene } from '../components/home/shelf/ShelfScene';
@@ -52,7 +53,7 @@ const dialogOpen = (): boolean =>
     '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="dialog-portal"]',
   ) !== null;
 
-const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = (): boolean => prefersReducedMotion();
 
 // El cambio de parada, en tres tiempos: lo que había se va (`leave`), lo nuevo
 // se monta quieto e invisible un fotograma (`swap`: así la escena mide su alto

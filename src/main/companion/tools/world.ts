@@ -10,14 +10,22 @@ import {
   getPlannedGames,
 } from '../../db/v2/queries/library';
 import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playthroughs';
-import { getSessionsSummary } from '../../db/v2/queries/stats';
+import { getSessionStats, getSessionsSummary } from '../../db/v2/queries/stats';
+import { formatHours, formatMoney } from '../../../shared/format';
+import {
+  finishedGamesIn,
+  measuredHoursIn,
+  yearTotals,
+  type StatsYear,
+} from '../../../shared/domain/statsTotals';
 import {
   CatalogUnavailable,
   companionCatalog,
   type CatalogHit,
   type CatalogRelease,
 } from '../catalog';
-import { clip, dayKey, dayOrNull, round1, statusOf } from './shape';
+import { clip, dayKey, dayOrNull, statusOf } from './shape';
+import { gameRef, resolveGameRef } from './library';
 import { playDayStartOf } from '../../../shared/playDay';
 import { ToolFailure, defineTool } from './types';
 
@@ -327,7 +335,7 @@ export const achievements = defineTool({
     "One game's achievements (Steam or RetroAchievements, as Afterplay keeps them): how many there are, how many the player has, and the unlocked ones with name, date and rarity (% of players who have it, when known), newest first. The ones still locked come as a number only: their names and descriptions can spoil the game. Set includeLocked only when the player asks what they are missing; even then, hidden ones stay hidden.",
   input: z
     .object({
-      gameId: id,
+      gameId: gameRef,
       includeLocked: z
         .boolean()
         .optional()
@@ -337,9 +345,10 @@ export const achievements = defineTool({
   writes: 'none',
   strict: false,
   handler: (ctx, input) => {
-    const game = getGameById(ctx, input.gameId);
+    const gameId = resolveGameRef(ctx, input.gameId);
+    const game = getGameById(ctx, gameId);
     if (!game) throw new ToolFailure('not_found', `No game with id ${input.gameId}.`);
-    const data = getGameAchievements(ctx, input.gameId);
+    const data = getGameAchievements(ctx, gameId);
     const unlocked = data.entries
       .filter((entry) => entry.unlockedAt !== null)
       .sort((a, b) => b.unlockedAt!.getTime() - a.unlockedAt!.getTime());
@@ -379,19 +388,97 @@ export const achievements = defineTool({
 
 // ── my_numbers ─────────────────────────────────────────────────────────────
 
+/** Una cifra de horas con el formato de la casa («26h 9m»), el mismo que Stats. */
+const hoursText = (hours: number): string => formatHours(hours);
+
+/**
+ * Las cifras de un año o de toda la historia, con LAS MISMAS funciones que la
+ * cabecera de Stats (`shared/domain/statsTotals`, TLK-H4): horas medidas MÁS
+ * las escritas a mano, gasto, coste por hora y juegos terminados.
+ */
+function statsFigures(ctx: QueryContext, year: StatsYear): Record<string, unknown> {
+  const games = getGames(ctx);
+  const sessionStats = getSessionStats(ctx);
+  const spend = getAllSpendEvents(ctx);
+  const events = getAllStateEvents(ctx);
+  const totals = yearTotals(games, sessionStats, spend, year);
+  const measured = measuredHoursIn(sessionStats, year);
+  const titles = new Map(
+    [...games, ...getPlannedGames(ctx)].map((game) => [String(game.id), game.title]),
+  );
+  const inYear = (event: { occurredAt: Date; datePrecision: string }): boolean =>
+    event.datePrecision !== 'unknown' &&
+    (year === 'all' || event.occurredAt.getFullYear() === year);
+  const named = (type: string): string[] => [
+    ...new Set(
+      events
+        .filter((event) => event.type === type && inYear(event))
+        .map((event) => titles.get(String(event.gameId)))
+        .filter((title): title is string => title !== undefined),
+    ),
+  ];
+  const top = [...totals.hoursByGame.entries()]
+    .filter(([, hours]) => hours > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([gameId, hours]) => ({
+      id: String(gameId),
+      title: titles.get(String(gameId)) ?? null,
+      hours: hoursText(hours),
+    }));
+  const finished = named('completed');
+  return {
+    period: year === 'all' ? 'all time' : String(year),
+    sameAsStats: true,
+    hours: hoursText(totals.totalHours),
+    hoursMeasuredByAfterplay: hoursText(Math.min(measured, totals.totalHours)),
+    hoursEnteredByHand: hoursText(Math.max(0, totals.totalHours - measured)),
+    [year === 'all' ? 'gamesTracked' : 'gamesPlayed']: totals.totalGames,
+    topGames: top,
+    gamesFinished: finishedGamesIn(events, year),
+    finished,
+    dropped: named('dropped'),
+    spent: formatMoney(totals.totalSpent),
+    costPerHour: totals.costPerHour === null ? null : formatMoney(totals.costPerHour),
+  };
+}
+
 export const myNumbers = defineTool({
   name: 'my_numbers',
   description:
-    "The player's numbers for a period (from and to are local days, inclusive), from the same figures as Afterplay's Stats: hours played, sessions, days with play, the games that took the most hours, games finished and dropped in the period, money spent on games in the period (amounts as the player entered them, in their currency) and cost per hour played. Use it for 'how was my month', 'how much did I play', 'what do I spend on'.",
+    "The player's numbers, from the same figures and rules as Afterplay's Stats. For a whole year (`year`) or all time (`allTime: true`) it gives exactly what Stats shows: hours played (measured by Afterplay plus hours the player entered by hand, both also given apart), games played, the games with the most hours, games finished (a game finished twice counts once) and dropped, money spent and cost per hour. For any other period (`from` and `to`, local days, inclusive) it gives the hours Afterplay measured, sessions, days with play and top games, games finished and dropped, and money spent; hours entered by hand have no day, so they and the cost per hour are only given by year or all time (say so if it matters). Money and hours come already written the way the app writes them (with the currency, and like '26h 9m'): repeat them as they are. Use it for 'how was my month', 'how much did I play', 'what do I spend on', 'cost per hour'.",
   input: z
-    .object({ from: isoDay, to: isoDay })
+    .object({
+      from: isoDay.optional(),
+      to: isoDay.optional(),
+      year: z.number().int().min(1970).max(2100).optional().describe('A whole year, as Stats.'),
+      allTime: z.boolean().optional().describe('Everything, as Stats › All time.'),
+    })
     .strict()
-    .refine((value) => value.from <= value.to, { message: '`from` must not be after `to`.' }),
+    .refine(
+      (value) =>
+        [
+          value.from !== undefined || value.to !== undefined,
+          value.year !== undefined,
+          value.allTime === true,
+        ].filter(Boolean).length === 1,
+      { message: 'Give either from and to, or year, or allTime: true.' },
+    )
+    .refine(
+      (value) =>
+        (value.from === undefined) === (value.to === undefined) &&
+        (value.from === undefined || value.from <= value.to!),
+      { message: 'Give both `from` and `to`, with `from` not after `to`.' },
+    ),
   writes: 'none',
   strict: false,
   handler: (ctx, input) => {
-    const from = new Date(`${input.from}T00:00:00`);
-    const to = new Date(new Date(`${input.to}T00:00:00`).getTime() + DAY_MS);
+    if (input.allTime) return statsFigures(ctx, 'all');
+    if (input.year !== undefined) return statsFigures(ctx, input.year);
+    const fromDay = input.from!;
+    const toDay = input.to!;
+    const from = new Date(`${fromDay}T00:00:00`);
+    const to = new Date(new Date(`${toDay}T00:00:00`).getTime() + DAY_MS);
     // Las sesiones van por días de juego (de 06:00 a 06:00, `shared/playDay`),
     // la misma regla que Stats y Sessions; las fechas de calendario (finales,
     // compras), por su medianoche.
@@ -399,7 +486,7 @@ export const myNumbers = defineTool({
       gameId: null,
       deviceId: null,
       from: playDayStartOf(from),
-      to: playDayStartOf(new Date(new Date(`${input.to}T12:00:00`).getTime() + DAY_MS)),
+      to: playDayStartOf(new Date(new Date(`${toDay}T12:00:00`).getTime() + DAY_MS)),
     });
     const inPeriod = (date: Date): boolean =>
       date.getTime() >= from.getTime() && date.getTime() < to.getTime();
@@ -418,37 +505,39 @@ export const myNumbers = defineTool({
       ),
     ];
     const spendRows = getAllSpendEvents(ctx).filter((event) => inPeriod(event.occurredAt));
-    const spent = Math.round(spendRows.reduce((sum, event) => sum + event.amount, 0) * 100) / 100;
-    const hours = round1(summary.seconds / 3600);
+    const spent = spendRows.reduce((sum, event) => sum + event.amount, 0);
     const spendByGame = new Map<string, number>();
     for (const event of spendRows) {
       spendByGame.set(event.gameId, (spendByGame.get(event.gameId) ?? 0) + event.amount);
     }
+    const finished = named('completed');
     return {
-      from: input.from,
-      to: input.to,
-      hours,
+      from: fromDay,
+      to: toDay,
+      hoursMeasuredByAfterplay: hoursText(summary.seconds / 3600),
+      hoursEnteredByHand: 'not by day: ask with year or allTime',
       sessions: summary.sessions,
       daysPlayed: summary.days.length,
       gamesPlayed: summary.games,
       topGames: summary.topGames.map((game) => ({
         id: game.gameId,
         title: game.gameTitle,
-        hours: round1(game.seconds / 3600),
+        hours: hoursText(game.seconds / 3600),
         sessions: game.sessions,
       })),
       longestStreakDays: summary.streak.longest,
-      finished: named('completed'),
+      gamesFinished: finished.length,
+      finished,
       dropped: named('dropped'),
-      spent,
+      spent: formatMoney(spent),
       spendByGame: [...spendByGame.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
         .map(([gameId, amount]) => ({
           title: titles.get(gameId) ?? null,
-          amount: Math.round(amount * 100) / 100,
+          amount: formatMoney(amount),
         })),
-      costPerHour: hours > 0 && spent > 0 ? Math.round((spent / hours) * 100) / 100 : null,
+      costPerHour: 'only by year or all time, as in Stats',
     };
   },
 });

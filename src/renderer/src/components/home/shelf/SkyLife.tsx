@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { prefersReducedMotion } from '../../fx/motion';
 import type { Shelf } from '../../../../../shared/domain/home/shelf';
 import {
   moonShade,
@@ -33,8 +34,7 @@ export type SkyCueDetail = { kind: SkyMomentKind; course?: PlaneCourse; seed?: n
 /** Lo que mide la luna en la ventana (px). */
 export type MoonBox = { left: number; top: number; size: number };
 
-const reducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = (): boolean => prefersReducedMotion();
 
 const randomSeed = (): number => Math.floor(Math.random() * 0xffffffff);
 

@@ -1,6 +1,7 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { prefersReducedMotion } from '../../fx/motion';
 import { SHELF_PX_PER_HOUR } from '../../../../../shared/domain/home/shelf';
 import { TOWER_PX_PER_HOUR, type BookcaseBook } from '../../../../../shared/domain/home/bookcase';
 import { buttonSize, ghostButtonClass } from '../../shell/controls';
@@ -107,7 +108,7 @@ export const Bookcase = ({
     pendingYear.current = null;
     const tab = shelvesRef.current?.querySelector<HTMLElement>(`[data-year-tab="${year}"]`);
     if (!tab) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = prefersReducedMotion();
     shelvesRoving.focusKey(shelvesRef.current, yearKey(year));
     tab.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   });

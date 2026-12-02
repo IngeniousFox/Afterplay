@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type {
   TalkAction,
   TalkEngine,
@@ -127,26 +127,68 @@ export function reduceLive(previous: LiveTurn | undefined, event: TalkEvent): Li
   }
 }
 
+// LOS TURNOS EN VIVO VIVEN FUERA DE LA PANTALLA (TLK-H20). Con el estado
+// dentro de Talk, ir a Games a mitad de respuesta lo tiraba y los eventos que
+// llegaban mientras tanto se perdían: al volver, solo la pregunta y «Send» en
+// vez del texto que iba llegando y «Stop». Ahora un almacén del renderer
+// escucha `talk:event` desde la primera vez que se abre Talk y no deja de
+// hacerlo; la pantalla solo lo lee.
+
+/** Lo vivo de todas las conversaciones, por id. */
+export type LiveTurns = Readonly<Record<string, LiveTurn>>;
+
+/** El almacén (puro y sin ventana: se prueba solo). */
+export function createLiveStore(): {
+  get: () => LiveTurns;
+  apply: (event: TalkEvent) => void;
+  clear: (conversationId: string) => void;
+  subscribe: (listener: () => void) => () => void;
+} {
+  let state: LiveTurns = {};
+  const listeners = new Set<() => void>();
+  const set = (next: LiveTurns): void => {
+    if (next === state) return;
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    get: () => state,
+    apply: (event) => {
+      const previous = state[event.conversationId];
+      const next = reduceLive(previous, event);
+      if (next && next !== previous) set({ ...state, [event.conversationId]: next });
+    },
+    clear: (conversationId) => {
+      if (!(conversationId in state)) return;
+      const next = { ...state };
+      delete next[conversationId];
+      set(next);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+const liveStore = createLiveStore();
+let listening = false;
+
+/** Empieza a escuchar una vez, para siempre (Talk puede desmontarse a mitad de turno). */
+function listenOnce(): void {
+  if (listening || typeof window === 'undefined' || !window.api?.talk) return;
+  listening = true;
+  window.api.talk.onEvent(liveStore.apply);
+}
+
 export function useLiveTurns(): {
-  live: Record<string, LiveTurn>;
+  live: LiveTurns;
   clear: (conversationId: string) => void;
 } {
-  const [live, setLive] = useState<Record<string, LiveTurn>>({});
-  useTalkEvents(
-    useCallback((event: TalkEvent) => {
-      setLive((current) => {
-        const next = reduceLive(current[event.conversationId], event);
-        return next ? { ...current, [event.conversationId]: next } : current;
-      });
-    }, []),
-  );
-  const clear = useCallback((conversationId: string) => {
-    setLive((current) => {
-      if (!(conversationId in current)) return current;
-      const next = { ...current };
-      delete next[conversationId];
-      return next;
-    });
-  }, []);
+  listenOnce();
+  const live = useSyncExternalStore(liveStore.subscribe, liveStore.get);
+  // Lo que toca a react-query (volver a leer la charla al empezar y al acabar).
+  useTalkEvents(useCallback(() => undefined, []));
+  const clear = useCallback((conversationId: string) => liveStore.clear(conversationId), []);
   return { live, clear };
 }

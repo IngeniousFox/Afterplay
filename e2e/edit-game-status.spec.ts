@@ -24,6 +24,8 @@ const PLAYING_SINCE_MARCH = 'Amber Drift';
 const BEATEN_TO_CLEAR = 'Slate Harbor';
 const LABELLED = 'Quiet Comet';
 const STARTED_AT = new Date(2026, 2, 10, 19, 0);
+// DAT-H2: un título de 5000 caracteres guardado antes del tope.
+const OVERLONG = `Overlong ${'Lantern '.repeat(625)}`.trim();
 
 const library = (): SeedGame[] => [
   {
@@ -59,6 +61,12 @@ const library = (): SeedGame[] => [
   // Sin playthroughs declarados: el sembrado le da uno vacío, igual que el
   // alta de verdad de un juego sin jugar (initialStatus null).
   { title: UNPLAYED, steamAppId: null, releaseYear: 2024 },
+  {
+    title: OVERLONG,
+    steamAppId: null,
+    releaseYear: 2019,
+    playthroughs: [{ events: [{ type: 'started', at: STARTED_AT, precision: 'datetime' }] }],
+  },
   { title: ENDLESS_UNPLAYED, endless: true, steamAppId: null, releaseYear: 2024 },
   { title: TO_ENDLESS, steamAppId: null, releaseYear: 2023 },
   {
@@ -261,6 +269,45 @@ test('an empty title is said next to the field and blocks the save', async () =>
   await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
   await title.fill(LABELLED);
   await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+// DAT-H2: un título de 5000 caracteres dejaba los botones de la ficha fuera de
+// la pantalla y no había tope al escribirlo. DAT-H4: «1e3» en las horas se
+// dice junto al campo.
+test('a title over 300 characters keeps the page usable, and Edit says how much to remove', async () => {
+  const page = launched.window;
+  await goTo(page, '/home');
+  await goTo(page, `/games/${idOf(OVERLONG)}`);
+  await expect(page.locator('[data-title-overlong]')).toContainText(
+    'This title is longer than 300 characters',
+  );
+  const edit = page.getByRole('button', { name: 'Edit', exact: true }).first();
+  await expect(edit).toBeInViewport();
+  const dialog = await openEdit(page);
+  const tooLong = `A title can have up to 300 characters. Remove ${OVERLONG.length - 300} to save.`;
+  await expect(dialog.getByRole('alert').filter({ hasText: tooLong })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  await title.fill('A'.repeat(290));
+  await expect(dialog.locator('[data-title-left]')).toHaveText('10 characters left.');
+  // Al tope no entra ni una letra más.
+  await title.fill('A'.repeat(300));
+  await title.press('End');
+  await title.pressSequentially('B');
+  await expect(title).toHaveValue('A'.repeat(300));
+  await expect(dialog.locator('[data-title-left]')).toHaveText('No characters left.');
+
+  // DAT-H4: «1e3» no se guarda, y se dice por qué.
+  const hours = dialog.getByRole('textbox', { name: 'Hours played outside the app' });
+  await hours.fill('1e3');
+  await expect(
+    dialog
+      .getByRole('alert')
+      .filter({ hasText: 'Enter hours as a plain number, like 42 or 12.5.' }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

@@ -9,6 +9,7 @@ import { getAllSpendEvents, getAllStateEvents } from '../../db/v2/queries/playth
 import { readStatsSessionRows } from '../../db/v2/queries/stats';
 import { buildPlayerDnaSummary, MIN_PLAYED_GAMES } from '../../playerDna/summary';
 import { foldGameTitle } from '../../../shared/companion';
+import { formatHours } from '../../../shared/format';
 import { countWords, foldText, queryWords } from '../../../shared/talkSearch';
 import {
   LIBRARY_STATUSES,
@@ -16,11 +17,12 @@ import {
   dayKey,
   eveningKey,
   dayOrNull,
-  round1,
+  ownPlaythroughName,
   statusOf,
   summariseEvenings,
 } from './shape';
 import { ToolFailure, defineTool } from './types';
+import type { QueryContext } from '../../db/v2/queries/common/context';
 
 // Herramientas de la biblioteca: SOLO LECTURA. Reutilizan las consultas que
 // ya usan Library, la ficha, Plan, Stats y Player DNA (no recalculan nada por
@@ -28,7 +30,6 @@ import { ToolFailure, defineTool } from './types';
 // Nada de deseados de nadie: la lista de deseados de Afterplay es el Plan.
 
 const LIST_MAX = 25;
-const id = z.string().trim().min(1).max(64);
 const isoDay = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'a date as YYYY-MM-DD')
@@ -65,6 +66,47 @@ function matchRank(title: string, words: readonly string[]): number {
   if (folded.startsWith(phrase)) return 1;
   if (folded.includes(phrase)) return 2;
   return 3;
+}
+
+/** Un juego por su id de Afterplay o, si no lo es, por su título. */
+export const gameRef = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe("The game's Afterplay id, or its title exactly as the player has it.");
+
+/**
+ * El id del juego al que se refiere `ref`: un id de Afterplay tal cual; si no,
+ * un título. Un título IGUAL (plegado: mayúsculas, tildes y puntuación aparte)
+ * gana siempre a uno más largo que lo contiene, y la biblioteca al Plan:
+ * «Celeste» es Celeste, no «Celeste 64: Fragments of the Mountain» (TLK-H3).
+ * Si solo casa a medias y con más de uno, no adivina: los devuelve para que
+ * el modelo pregunte.
+ */
+export function resolveGameRef(ctx: QueryContext, ref: string): string {
+  if (getGameById(ctx, ref)) return ref;
+  const folded = foldTitle(ref);
+  const candidates = [...getGames(ctx), ...orderPlan(getPlannedGames(ctx))];
+  const exact = candidates.find((game) => foldTitle(game.title) === folded);
+  if (exact) return exact.id;
+  const words = titleWords(ref);
+  const partial = words.length === 0 ? [] : candidates.filter((g) => titleMatches(g.title, words));
+  if (partial.length === 1) return partial[0]!.id;
+  if (partial.length > 1) {
+    const listed = partial
+      .slice(0, 8)
+      .map((game) => `"${game.title}" (id ${game.id})`)
+      .join(', ');
+    throw new ToolFailure(
+      'conflict',
+      `No game is called exactly "${ref}"; several have those words: ${listed}. Ask the player which one they mean, or use its id.`,
+    );
+  }
+  throw new ToolFailure(
+    'not_found',
+    `No game with id or title "${ref}" in the library or the Plan. Try search_library with fewer words.`,
+  );
 }
 
 /** La fecha de salida con la precisión que se sabe: día, mes o año. */
@@ -240,7 +282,7 @@ export const searchLibrary = defineTool({
           where: 'library' as const,
           status: statusOf(game.currentState),
           finishedAtLeastOnce: finished.has(game.id),
-          hours: round1(game.totalHours),
+          hours: formatHours(game.totalHours),
           lastPlayed: dayOrNull(game.lastPlayedAt),
           genres: (game.genres ?? []).slice(0, 3),
           releaseYear: game.releaseYear,
@@ -256,11 +298,11 @@ export const searchLibrary = defineTool({
 export const getGame = defineTool({
   name: 'get_game',
   description:
-    "The full picture of one game in the player's library or Plan, by id (from search_library, recent_activity, plan or finished_games). For a Plan game, `inPlan` is true with its planPosition and whether it is pinned up next. Status, hours, how the sessions spread over evenings and gaps, each playthrough and how it ended, the player's own score (1-5) and notes, platforms, genres, and time-to-beat data if stored (information only, never a reason to pick or skip a game). Completion is explicit: each playthrough says whether it was finished and whether it was an extra-content-only run, and `completion` says whether the base game was ever finished. Afterplay does NOT track which DLC, expansions, post-game content or alternative routes and endings the player owns or has played: an extra-content run only says that some added content was played, not which. Treat anything not shown as finished as unseen.",
-  input: z.object({ gameId: id }).strict(),
+    "The full picture of one game in the player's library or Plan, by id (from search_library, recent_activity, plan or finished_games). For a Plan game, `inPlan` is true with its planPosition and whether it is pinned up next. Status, hours (the game's total as its page and Stats show it, measured plus `hoursEnteredByHand`; already written as the app writes them, repeat them as they are), how the measured sessions spread over evenings and gaps (hours entered by hand are not in `sessions`), each playthrough and how it ended, the player's own score (1-5) and notes, platforms, genres, and time-to-beat data if stored (information only, never a reason to pick or skip a game). Completion is explicit: each playthrough says whether it was finished and whether it was an extra-content-only run, and `completion` says whether the base game was ever finished. Afterplay does NOT track which DLC, expansions, post-game content or alternative routes and endings the player owns or has played: an extra-content run only says that some added content was played, not which. Treat anything not shown as finished as unseen.",
+  input: z.object({ gameId: gameRef }).strict(),
   writes: 'none',
   handler: (ctx, input) => {
-    const game = getGameById(ctx, input.gameId);
+    const game = getGameById(ctx, resolveGameRef(ctx, input.gameId));
     if (!game) throw new ToolFailure('not_found', `No game with id ${input.gameId}.`);
     const allSessions = game.iterations.flatMap((it) => it.sessions);
     // Terminado = hubo un evento «completed» en ese playthrough, aunque luego
@@ -271,10 +313,11 @@ export const getGame = defineTool({
         .map((event) => event.iterationId),
     );
     const playthroughs = game.iterations.slice(-8).map((it) => ({
-      label: it.label,
+      // Solo el nombre que puso la persona; si no, se habla de él por sus fechas.
+      name: ownPlaythroughName(it.label),
       platform: it.playedPlatform,
       store: it.origin,
-      hours: round1(it.hours),
+      hours: formatHours(it.hours),
       started: dayOrNull(it.startedAt),
       ended: dayOrNull(it.endedAt),
       // Cómo acabó: el estado actual de ese playthrough.
@@ -300,7 +343,12 @@ export const getGame = defineTool({
       status:
         game.planned && game.iterations.length === 0 ? 'planned' : statusOf(game.currentState),
       playingNow: game.isLive,
-      hours: round1(game.totalHours),
+      // Las horas de la ficha y de Stats: medidas MÁS las escritas a mano
+      // (TLK-H4: «Celeste solo tiene unos minutos» con 3 h escritas a mano).
+      hours: formatHours(game.totalHours),
+      hoursEnteredByHand: formatHours(
+        game.iterations.reduce((sum, it) => sum + (it.manualTotalPlayed ?? 0), 0),
+      ),
       endless: game.endless,
       genres: (game.genres ?? []).slice(0, 5),
       platforms: (game.officialPlatforms ?? []).slice(0, 6),
@@ -335,11 +383,14 @@ export const getGame = defineTool({
 // ── recent_activity ─────────────────────────────────────────────────────────
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Juegos de una tarde que se enumeran (los de más minutos); el resto, en número. */
+export const EVENING_GAMES_MAX = 12;
+const STATUS_CHANGES_MAX = 20;
 
 export const recentActivity = defineTool({
   name: 'recent_activity',
   description:
-    'What the player has done lately: for each recent evening (local day) the games played and minutes, newest first, plus status changes (started, finished, dropped…) in the same window. `days` is how far back to look.',
+    "What the player has done lately: for each recent evening (local day) how many games were played and the longest ones with minutes, newest first, plus status changes (started, finished, dropped…) in the same window. A status change is what happened that day; `statusNow` is the game's status today (a game that went on hold and was started again is playing now). Anything left out is counted (`gamesLeftOut`, `eveningsLeftOut`, `statusChangesLeftOut`): never present a shortened list as complete. `days` is how far back to look.",
   input: z
     .object({
       days: z.number().int().min(1).max(90).default(14),
@@ -362,29 +413,62 @@ export const recentActivity = defineTool({
       evenings.set(day, games);
     }
     const days = [...evenings.keys()].sort().reverse();
-    const titles = new Map(getGames(ctx).map((g) => [g.id, g.title]));
+    const library = new Map(getGames(ctx).map((g) => [g.id, g]));
     const changes = getAllStateEvents(ctx)
       .filter((e) => e.datePrecision !== 'unknown' && e.occurredAt.getTime() >= since)
       .reverse();
+    let anyLeftOut = false;
+    const shownEvenings = days.slice(0, input.limit).map((day) => {
+      // Los de más minutos primero; si no caben todos, se dice cuántos faltan
+      // (TLK-H5: se callaba los juegos de una tarde a partir del sexto).
+      const all = [...(evenings.get(day) ?? new Map()).entries()].sort(
+        (a, b) => b[1].seconds - a[1].seconds,
+      );
+      const shown = all.slice(0, EVENING_GAMES_MAX);
+      const rest = all.slice(EVENING_GAMES_MAX);
+      if (rest.length > 0) anyLeftOut = true;
+      return {
+        day,
+        gamesPlayed: all.length,
+        games: shown.map(([gameId, value]) => ({
+          id: gameId,
+          title: value.title,
+          minutes: Math.round(value.seconds / 60),
+        })),
+        ...(rest.length > 0
+          ? {
+              gamesLeftOut: rest.length,
+              minutesLeftOut: Math.round(rest.reduce((sum, [, v]) => sum + v.seconds, 0) / 60),
+            }
+          : {}),
+      };
+    });
+    const shownChanges = changes.slice(0, STATUS_CHANGES_MAX);
     return {
       windowDays: input.days,
       eveningsPlayed: days.length,
-      evenings: days.slice(0, input.limit).map((day) => ({
-        day,
-        games: [...(evenings.get(day) ?? new Map()).entries()]
-          .slice(0, 6)
-          .map(([gameId, value]) => ({
-            id: gameId,
-            title: value.title,
-            minutes: Math.round(value.seconds / 60),
-          })),
-      })),
-      statusChanges: changes.slice(0, 15).map((e) => ({
-        day: dayKey(e.occurredAt),
-        id: e.gameId,
-        title: titles.get(e.gameId) ?? null,
-        event: e.type,
-      })),
+      ...(days.length > input.limit ? { eveningsLeftOut: days.length - input.limit } : {}),
+      ...(anyLeftOut
+        ? {
+            leftOut: `Evenings with more than ${EVENING_GAMES_MAX} games list their ${EVENING_GAMES_MAX} longest; gamesLeftOut says how many more were played that evening. Say so when you list an evening.`,
+          }
+        : {}),
+      evenings: shownEvenings,
+      // `event` es lo que pasó ese día; `statusNow`, cómo está el juego HOY
+      // (TLK-H5: «went on hold» de un juego que volvió a Playing).
+      statusChanges: shownChanges.map((e) => {
+        const game = library.get(e.gameId);
+        return {
+          day: dayKey(e.occurredAt),
+          id: e.gameId,
+          title: game?.title ?? null,
+          event: e.type,
+          statusNow: game ? statusOf(game.currentState) : null,
+        };
+      }),
+      ...(changes.length > shownChanges.length
+        ? { statusChangesLeftOut: changes.length - shownChanges.length }
+        : {}),
     };
   },
 });
@@ -441,7 +525,7 @@ export const plan = defineTool({
 export const finishedGames = defineTool({
   name: 'finished_games',
   description:
-    'Games the player finished in a period (from and to are local days, inclusive), newest first, with hours and their score for that playthrough when they gave one. extraContentOnly marks a run that was only for some added content (which content is not tracked), not the base game.',
+    'Games the player finished in a period (from and to are local days, inclusive), newest first, one entry per finish (a game finished three times appears three times and `total` counts finishes; `gamesFinished` counts each game once, as Stats does), with hours and their score for that playthrough when they gave one. A playthrough has a name only if the player gave it one: otherwise talk about it by when it was played, never by a number. extraContentOnly marks a run that was only for some added content (which content is not tracked), not the base game.',
   input: z
     .object({
       from: isoDay,
@@ -466,6 +550,8 @@ export const finishedGames = defineTool({
       .reverse();
     return {
       total: finished.length,
+      // Los JUEGOS terminados, cada uno una vez: la regla de «Games finished» de Stats.
+      gamesFinished: new Set(finished.map((event) => String(event.gameId))).size,
       games: finished.slice(0, input.limit).map((event) => {
         const game = games.get(event.gameId);
         const detail = getGameById(ctx, event.gameId);
@@ -477,10 +563,11 @@ export const finishedGames = defineTool({
             event.datePrecision === 'year'
               ? event.occurredAt.getFullYear().toString()
               : dayKey(event.occurredAt),
-          playthrough: event.iterationLabel,
+          playthroughName: ownPlaythroughName(event.iterationLabel),
+          playthroughStarted: dayOrNull(playthrough?.startedAt),
           // Un playthrough solo de contenido añadido no es haber terminado el juego base.
           extraContentOnly: playthrough?.extraContent ?? false,
-          hours: playthrough ? round1(playthrough.hours) : null,
+          hours: playthrough ? formatHours(playthrough.hours) : null,
           score: playthrough?.rating ?? null,
         };
       }),

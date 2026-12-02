@@ -105,6 +105,42 @@ export const AssistantText = ({ text }: { text: string }): React.JSX.Element => 
               </List>
             );
           }
+          case 'table':
+            // Una tabla de verdad (TLK-H13): las celdas bajan de línea, y si
+            // aun así no cabe, la tabla se desplaza de lado dentro de su caja.
+            return (
+              <div key={index} data-answer-table className="max-w-full overflow-x-auto">
+                <table className="w-full border-collapse text-[15px] leading-[22px]">
+                  <thead>
+                    <tr>
+                      {block.header.map((cell, cellIndex) => (
+                        <th
+                          key={cellIndex}
+                          scope="col"
+                          className="border-b border-line-strong px-3 py-1.5 text-left align-bottom font-semibold text-bone first:pl-0"
+                        >
+                          <HotPieces pieces={heat(cell)} />
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, rowIndex) => (
+                      <tr key={rowIndex}>
+                        {row.map((cell, cellIndex) => (
+                          <td
+                            key={cellIndex}
+                            className="border-b border-line px-3 py-1.5 align-top text-soft first:pl-0"
+                          >
+                            <HotPieces pieces={heat(cell)} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           default:
             return (
               <p key={index} className="m-0">

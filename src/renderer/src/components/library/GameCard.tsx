@@ -12,6 +12,7 @@ import { TiltCover, TiltGlare } from '../fx/TiltCover';
 import { isUntouched, statusKeyOf as gameStatusKey } from '../../lib/gameFilters';
 import { STATUS_META } from '../../lib/gameStatus';
 import { StatusLed } from './statusLed';
+import { GAME_TITLE_MAX } from '../../../../shared/gameTitle';
 
 // LA PORTADA DE LA BIBLIOTECA (Fósforo, library.png y sistema-medios.png).
 //
@@ -135,7 +136,18 @@ export const GameCard = ({
           </span>
         </span>
       </TiltCover>
-      <span className="mt-2 block text-small text-bone">{game.title}</span>
+      {/* El título entero; solo uno de más del tope de Edit game (guardado
+          antes de que lo hubiera, DAT-H2) se corta a tres líneas: entero
+          estiraba la fila de la rejilla miles de píxeles. El nombre completo
+          sigue en la etiqueta del botón y en la ficha. */}
+      <span
+        className={cn(
+          'mt-2 block text-small wrap-break-word text-bone',
+          game.title.length > GAME_TITLE_MAX && 'line-clamp-3',
+        )}
+      >
+        {game.title}
+      </span>
     </button>
   );
 };

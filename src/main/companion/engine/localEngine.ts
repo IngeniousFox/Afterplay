@@ -23,7 +23,12 @@ import {
   type CliLine,
 } from './claudeCli';
 import { TurnRecorder } from './recorder';
-import { companionSystemPrompt, turnContext } from './systemPrompt';
+import {
+  MISSING_PICTURE_NOTE,
+  companionSystemPrompt,
+  doneInAfterplayNote,
+  turnContext,
+} from './systemPrompt';
 import {
   TurnCancelled,
   TurnError,
@@ -72,17 +77,13 @@ export function imageStdin(
     ...images.map((image) => {
       const data = loadImage?.(image) ?? null;
       return data === null
-        ? { type: 'text', text: '(A picture the player sent here is no longer on this PC.)' }
+        ? { type: 'text', text: MISSING_PICTURE_NOTE }
         : { type: 'image', source: { type: 'base64', media_type: image.mediaType, data } };
     }),
     { type: 'text', text: prompt },
   ];
   return `${JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })}\n`;
 }
-
-/** Antes del mensaje del jugador, en cada turno del motor local. */
-export const LOCAL_LANGUAGE_LINE =
-  "Answer in the language of the player's message below, whatever the language of your notes or the library.";
 
 /**
  * La cuenta de las manos del turno local en marcha (el freno, `ACTIONS_PER_TURN`).
@@ -239,7 +240,9 @@ export function unseenPreamble(input: TurnInput): string {
     const pictures = m.attachments?.length ?? 0;
     const shown =
       pictures > 0 ? ` [showed ${pictures} picture${pictures === 1 ? '' : 's'} then]` : '';
-    return `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}${shown}`;
+    // Lo que hizo en Afterplay con esa respuesta (TLK-H15).
+    const done = m.role === 'assistant' ? doneInAfterplayNote(m.toolsUsed) : null;
+    return `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}${shown}${done ? ` ${done}` : ''}`;
   });
   return `Earlier in this talk:\n${lines.join('\n\n')}\n\n`;
 }
@@ -303,7 +306,7 @@ export function createLocalEngine(options: LocalEngineOptions): CompanionEngine 
         // El idioma, dicho otra vez junto al mensaje: con Claude Code (visto con
         // Sonnet 5.5 de serie) una pregunta en inglés salía a veces en español,
         // el idioma de las notas y de la biblioteca. Con la API no pasa.
-        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n${LOCAL_LANGUAGE_LINE}\n\n${input.userText}`;
+        const prompt = `${unseenPreamble(input)}${turnContext({ today: input.today, game: input.game, followUps: input.followUps, snapshot: input.snapshot ?? null })}\n\n${input.userText}`;
         const images = input.images ?? [];
         return await runCli(
           cli,

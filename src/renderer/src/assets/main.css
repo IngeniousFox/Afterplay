@@ -13,6 +13,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* «Reducir movimiento» (OVL-H6): la consulta de medios O la clase
+   `reduce-motion` que pone el main en <html> cuando Windows tiene las
+   animaciones apagadas y Chromium no lo refleja (components/fx/motion.ts).
+   Excepción global justificada: redefinir aquí las dos variantes de Tailwind
+   hace que todas las motion-reduce:/motion-safe: de los componentes atiendan
+   a las dos fuentes sin repetir ninguna regla en JSX. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(.reduce-motion, .reduce-motion *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:where(.reduce-motion, .reduce-motion *)) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   /* La luz de luna de Talk (la orilla): lo que dices tú, el panorama, sus
      pestañas y tooltips. Fósforo no tiene luz fría; la usan varios componentes

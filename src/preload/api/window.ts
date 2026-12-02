@@ -18,6 +18,8 @@ export const windowApi = {
   onFullscreenChange: (callback: (isFullscreen: boolean) => void): (() => void) =>
     subscribe('window:fullscreen-change', callback),
   isVisible: (): Promise<boolean> => invoke('window:is-visible'),
+  // «Reducir movimiento» del sistema según el main (OVL-H6, ver motion.ts).
+  reducedMotion: (): Promise<boolean> => invoke('window:reduced-motion'),
   onVisibleChange: (callback: (isVisible: boolean) => void): (() => void) =>
     subscribe('window:visible-change', callback),
   // ── Big Picture (BIG-PICTURE.md) ────────────────────────────────────────

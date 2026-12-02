@@ -207,6 +207,78 @@ describe('las manos en el servicio', () => {
     assert.equal(getPlannedGames(fx.ctx).length, 0);
   });
 
+  it('TLK-H7: Stop después de que Talk hiciera algo: lo hecho queda con su tarjeta y su Undo', async () => {
+    script = {
+      turns: [[{ tool: 'add_to_plan', input: { game: 'igdb:301' } }, { hang: true }]],
+    };
+    const talkService = service();
+    const started = talkService.startTurn({ conversationId: null, text: 'Add it and explain' });
+    assert.ok(started.ok);
+    while (getPlannedGames(fx.ctx).length === 0) await new Promise((r) => setTimeout(r, 1));
+    assert.equal(talkService.cancel(started.conversationId), true);
+    await talkService.idle(started.conversationId);
+    const detail = talkService.getConversation(started.conversationId);
+    assert.ok(detail && 'messages' in detail);
+    const [entry] = actionsIn(detail);
+    assert.equal(entry?.action.kind, 'add_to_plan');
+    assert.equal(entry?.action.state, 'done');
+    assert.equal(entry?.action.undoBlocked, null);
+    assert.equal(detail.messages.at(-1)?.endedAs, 'stopped');
+    const undone = talkService.undoAction(entry!.id, entry!.index);
+    assert.ok(undone.ok);
+    assert.equal(getPlannedGames(fx.ctx).length, 0);
+  });
+
+  it('TLK-H7: un fallo después de que Talk hiciera algo, igual', async () => {
+    const harbor = seedGame(fx.ctx, { title: 'Invented Harbor', planned: true });
+    script = {
+      turns: [
+        [{ tool: 'pin_up_next', input: { gameId: harbor, pinned: true } }, { error: 'network' }],
+      ],
+    };
+    const detail = await talk(service(), 'Pin Harbor');
+    const [entry] = actionsIn(detail);
+    assert.equal(entry?.action.kind, 'pin');
+    assert.equal(detail.messages.at(-1)?.endedAs, 'failed');
+  });
+
+  it('TLK-H6: «Try again» de una pregunta sin respuesta no la guarda dos veces', async () => {
+    script = { turns: [[{ error: 'network' }], [{ text: 'Hi there.' }]] };
+    const talkService = service();
+    const first = await talk(talkService, 'Hello');
+    assert.deepEqual(
+      first.messages.map((m) => [m.role, m.text]),
+      [['user', 'Hello']],
+    );
+    const again = talkService.startTurn({
+      conversationId: first.conversation.id,
+      text: 'Hello',
+      retry: true,
+    });
+    assert.ok(again.ok);
+    await talkService.idle(first.conversation.id);
+    const after = talkService.getConversation(first.conversation.id);
+    assert.ok(after && 'messages' in after);
+    assert.deepEqual(
+      after.messages.map((m) => [m.role, m.text]),
+      [
+        ['user', 'Hello'],
+        ['assistant', 'Hi there.'],
+      ],
+    );
+    // Sin «retry» (o con otro texto), es otro mensaje.
+    const other = talkService.startTurn({
+      conversationId: first.conversation.id,
+      text: 'Hi there.',
+      retry: true,
+    });
+    assert.ok(other.ok);
+    await talkService.idle(first.conversation.id);
+    const third = talkService.getConversation(first.conversation.id);
+    assert.ok(third && 'messages' in third);
+    assert.equal(third.messages.filter((m) => m.role === 'user').length, 2);
+  });
+
   it('con Talk apagado no se deshace nada', () => {
     settings = { ...settings, enabled: false };
     const result = service().undoAction('m', 0);

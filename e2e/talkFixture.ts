@@ -636,6 +636,8 @@ export const talkOptions = (options: {
   sky?: boolean;
   /** Una charla de antes que nombró como «de fuera» un juego que ya está en el Plan. */
   oldTalk?: boolean;
+  /** Tantas charlas de antes, una por día hacia atrás (TLK-H16: «Other nights» de 50 en 50). */
+  manyTalks?: number;
   /** El catálogo de mentira; `unavailable`, como sin claves. Por defecto, E2E_CATALOG. */
   catalog?: { games: unknown[]; unavailable?: boolean };
 }): SandboxOptions => {
@@ -679,6 +681,13 @@ export const talkOptions = (options: {
       seedNotebookFor(options.seedNotebook || options.sky)?.(ctx, gameIds);
       if (options.sky) seedSky(ctx, gameIds);
       if (options.oldTalk) seedOldTalk(ctx);
+      for (let i = 0; i < (options.manyTalks ?? 0); i++) {
+        const at: SeedContext = { ...ctx, now: () => daysAgo(i + 2) };
+        const title = `Invented night ${i + 1}`;
+        const talk = createConversation(at, { title, engine: 'api-key' });
+        appendMessage(at, talk.id, { role: 'user', text: title });
+        appendMessage(at, talk.id, { role: 'assistant', text: 'An invented answer.' });
+      }
       // Ya sembrado todo: los juegos y las notas que nombra el guion, por su id.
       const notes = listNotes(ctx);
       files['talk-e2e.json'] = files['talk-e2e.json']

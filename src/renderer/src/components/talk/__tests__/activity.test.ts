@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import {
   WEB_SOURCES_SHOWN,
   activityPhrase,
+  engineBadge,
+  engineLine,
   lookedAtLine,
   modelName,
   presentTense,
@@ -119,5 +121,51 @@ describe('las páginas de la web bajo la respuesta', () => {
       url: `https://e.com/${i}`,
     }));
     assert.equal(webSourcesOf(many).length, WEB_SOURCES_SHOWN);
+  });
+});
+
+describe('TLK-H19: qué Claude contesta ahora', () => {
+  const base = {
+    apiModel: 'claude-sonnet-5-5',
+    localModel: 'default',
+    webSearch: true,
+    turn: null,
+  } as const;
+
+  it('una charla hecha con la API, abierta con el motor local: no mezcla su modelo', () => {
+    const line = engineLine({
+      ...base,
+      engine: 'local-claude',
+      conversation: { engine: 'api-key', model: 'claude-fable-5-2' },
+    });
+    assert.equal(
+      line,
+      'Runs on the Claude Code on this PC. It reads your library and its notes, and can search the web.',
+    );
+    assert.doesNotMatch(line, /Fable/);
+  });
+
+  it('el modelo de la charla vale con el mismo motor; si no, el del ajuste', () => {
+    assert.match(
+      engineLine({
+        ...base,
+        engine: 'api-key',
+        conversation: { engine: 'api-key', model: 'claude-fable-5-2' },
+      }),
+      /^Claude Fable 5\.2, with your Anthropic API key\./,
+    );
+    assert.match(
+      engineLine({ ...base, engine: 'api-key', conversation: null }),
+      /^Claude Sonnet 5\.5, with your Anthropic API key\./,
+    );
+    assert.match(
+      engineLine({ ...base, engine: 'local-claude', webSearch: false, conversation: null }),
+      /nothing else\.$/,
+    );
+  });
+
+  it('«In use» solo si puede contestar', () => {
+    assert.equal(engineBadge(true), 'In use');
+    assert.equal(engineBadge(false), 'Chosen, not ready yet');
   });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { pendingShown, userMessageCount } from '../pending';
+import { pendingShown, retriesSaved, unansweredQuestions, userMessageCount } from '../pending';
 
 // El mensaje reciÃ©n mandado se ve hasta que la conversaciÃ³n guardada lo trae,
 // y nunca dos veces: se cuenta, no se compara el texto.
@@ -33,5 +33,35 @@ describe('el mensaje reciÃ©n mandado', () => {
 
   it('sin mensaje pendiente no hay nada que pintar', () => {
     assert.equal(pendingShown(undefined, 0), false);
+  });
+});
+
+describe('TLK-H6: preguntas sin respuesta y «Try again»', () => {
+  it('«Try again» reintenta la última pregunta guardada solo si es esa y no tiene respuesta', () => {
+    const asked = [{ role: 'user', text: 'Hello' }];
+    assert.equal(retriesSaved(asked, 'Hello'), true);
+    assert.equal(retriesSaved(asked, 'Hello again'), false);
+    assert.equal(retriesSaved([...asked, { role: 'assistant', text: 'Hi.' }], 'Hello'), false);
+    assert.equal(retriesSaved([], 'Hello'), false);
+  });
+
+  it('un reintento cuenta como mandado hasta que su turno empieza, aunque no suba la cuenta', () => {
+    const retry = { text: 'Hello', savedUserCount: 0, turnBefore: 't0', retry: true };
+    assert.equal(pendingShown(retry, 1), true);
+  });
+
+  it('marca las preguntas que se quedaron sin respuesta', () => {
+    const messages = [
+      { id: 'a', role: 'user' },
+      { id: 'b', role: 'user' },
+      { id: 'c', role: 'assistant' },
+      { id: 'd', role: 'user' },
+    ];
+    assert.deepEqual([...unansweredQuestions(messages, false)], ['a', 'd']);
+    assert.deepEqual(
+      [...unansweredQuestions(messages, true)],
+      ['a'],
+      'la última, mientras contesta, no',
+    );
   });
 });

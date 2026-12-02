@@ -21,6 +21,7 @@ import { getGameById, getPlannedGames } from '../../db/v2/queries/library';
 import { deleteIteration, deleteStateEvent } from '../../db/v2/queries/playthroughs';
 import { CatalogUnavailable, companionCatalog } from '../catalog';
 import { orderPlan } from './library';
+import { dayKey } from './shape';
 import { ToolFailure, defineTool } from './types';
 import { igdbOf, ownedByIgdb } from './world';
 
@@ -224,6 +225,7 @@ export const orderUpNext = defineTool({
       detail: wanted.map((gameId) => titles.get(gameId) ?? '?').join(', '),
       state: 'done',
       upNextBefore: before,
+      upNextAfter: wanted,
     });
   },
 });
@@ -280,12 +282,18 @@ const STATUS_LABEL: Record<TalkStatusProposal, string> = {
 export const proposeStatus = defineTool({
   name: 'propose_status',
   description:
-    'Propose a status change for a game in the player\'s library (playing, beaten, dropped, on_hold; resting only for a game without an ending), with an optional short note. It changes NOTHING: the player sees a card with a button and decides. Use it whenever the player tells you a game\'s status changed ("I finished X"), instead of saying it is recorded.',
+    'Propose a status change for a game in the player\'s library (playing, beaten, dropped, on_hold; resting only for a game without an ending), with an optional short note. It changes NOTHING: the player sees a card with a button and decides. Use it whenever the player tells you a game\'s status changed ("I finished X"), instead of saying it is recorded. When the player says WHEN it happened ("yesterday", "on Sunday", "last week on the 3rd"), give that day as `on` (YYYY-MM-DD, worked out from the "Today is" line); leave it out when it is now or they did not say.',
   input: z
     .object({
       gameId: id.describe('The Afterplay id of a library game.'),
       status: z.enum(TALK_STATUS_PROPOSALS),
       note: z.string().trim().max(200).optional().describe('A short note for the history.'),
+      on: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'a date as YYYY-MM-DD')
+        .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00`)), 'not a real date')
+        .optional()
+        .describe('The day it happened, when the player said one (YYYY-MM-DD).'),
     })
     .strict(),
   writes: 'none',
@@ -311,6 +319,11 @@ export const proposeStatus = defineTool({
         `${game.title} ${game.endless ? 'has no ending' : 'has an ending'}: its statuses are ${allowed.join(', ')}.`,
       );
     }
+    // Un día que dice la persona es de calendario (no el día de juego de
+    // 06:00 a 06:00): «ayer» es la fecha de ayer. Nunca en el futuro.
+    if (input.on && input.on > dayKey(ctx.now())) {
+      throw new ToolFailure('conflict', `${input.on} has not happened yet: give a past day.`);
+    }
     return {
       proposed: true,
       action: {
@@ -319,7 +332,11 @@ export const proposeStatus = defineTool({
         title: game.title,
         detail: STATUS_LABEL[input.status],
         state: 'proposed',
-        proposed: { status: input.status, note: input.note ?? null },
+        proposed: {
+          status: input.status,
+          note: input.note ?? null,
+          ...(input.on && input.on !== dayKey(ctx.now()) ? { on: input.on } : {}),
+        },
       } satisfies TalkAction,
     };
   },
@@ -330,9 +347,45 @@ export const HAND_TOOLS = [addToPlan, pinUpNext, orderUpNext, addGameNote, propo
 // ── Deshacer ───────────────────────────────────────────────────────────────
 
 /**
- * Por qué ya no se puede deshacer algo hecho (null: se puede). Un juego
- * apuntado en el Plan solo sale si no se ha tocado desde entonces; un
- * párrafo, si sigue tal cual en las notas.
+ * Dónde está el párrafo que escribió Talk, ENTERO y como párrafo suelto (de
+ * un salto de párrafo o el principio al siguiente o el final), el último si
+ * hay varios. Null si ya no está así: un párrafo al que la persona añadió
+ * texto sigue conteniendo el de Talk, pero ya no es solo de Talk (TLK-H8).
+ */
+export function findTalkParagraph(
+  notes: string,
+  appended: string,
+): { before: string; after: string } | null {
+  const paragraph = appended.trim();
+  if (paragraph === '') return null;
+  let at = notes.lastIndexOf(paragraph);
+  while (at >= 0) {
+    const before = notes.slice(0, at);
+    const after = notes.slice(at + paragraph.length);
+    const startsParagraph = /^\s*$/.test(before) || /\n[ \t]*\n\s*$/.test(before);
+    const endsParagraph = /^\s*$/.test(after) || /^[ \t]*\n[ \t]*\n/.test(after);
+    if (startsParagraph && endsParagraph) return { before, after };
+    at = at === 0 ? -1 : notes.lastIndexOf(paragraph, at - 1);
+  }
+  return null;
+}
+
+/** Las notas sin el párrafo de Talk (y sin el salto que lo separaba). */
+const withoutParagraph = ({ before, after }: { before: string; after: string }): string => {
+  if (/^\s*$/.test(before)) return after.replace(/^\s+/, '');
+  return `${before.replace(/\s+$/, '')}${after.replace(/\s+$/, '')}`;
+};
+
+/** El juego sigue en el Plan (vivo). */
+const inPlan = (ctx: QueryContext, gameId: string): boolean =>
+  getPlannedGames(ctx).some((game) => game.id === gameId);
+
+/**
+ * Por qué ya no se puede deshacer algo hecho (null: se puede). Deshacer
+ * vuelve EXACTAMENTE lo que hizo Talk y nada que la persona hiciera a mano
+ * después: un juego apuntado en el Plan solo sale si no se ha tocado desde
+ * entonces; un párrafo, si sigue entero y tal cual en las notas; un pin, si
+ * ese juego sigue como Talk lo dejó; un orden, si Up next sigue igual.
  */
 export function undoBlocked(ctx: QueryContext, action: TalkAction): string | null {
   if (action.state !== 'done') return null;
@@ -343,14 +396,26 @@ export function undoBlocked(ctx: QueryContext, action: TalkAction): string | nul
     case 'note': {
       const game = getGameById(ctx, action.gameId);
       if (!game) return 'The game is no longer in Afterplay.';
-      return action.appended && (game.notes ?? '').includes(action.appended)
+      return action.appended && findTalkParagraph(game.notes ?? '', action.appended)
         ? null
         : 'The note has been changed since.';
     }
     case 'pin':
+      if (!inPlan(ctx, action.gameId)) return 'The game is no longer in the Plan.';
+      return upNextIds(ctx).includes(action.gameId) ? null : 'It is no longer in Up next.';
     case 'unpin':
-    case 'order':
-      return null;
+      if (!inPlan(ctx, action.gameId)) return 'The game is no longer in the Plan.';
+      return upNextIds(ctx).includes(action.gameId) ? 'It is back in Up next already.' : null;
+    case 'order': {
+      const now = upNextIds(ctx);
+      // Sin el orden de después (charlas de antes): basta con que sean los mismos.
+      const same = action.upNextAfter
+        ? now.length === action.upNextAfter.length &&
+          now.every((gameId, index) => action.upNextAfter![index] === gameId)
+        : now.length === (action.upNextBefore ?? []).length &&
+          now.every((gameId) => (action.upNextBefore ?? []).includes(gameId));
+      return same ? null : 'Up next has changed since.';
+    }
     case 'status':
       return null;
   }
@@ -391,21 +456,31 @@ export function undoAction(
       return { ok: true };
     case 'note': {
       const game = getGameById(ctx, action.gameId)!;
-      const notes = game.notes ?? '';
-      const at = notes.lastIndexOf(action.appended!);
-      const next = `${notes.slice(0, at)}${notes.slice(at + action.appended!.length)}`;
+      const found = findTalkParagraph(game.notes ?? '', action.appended!)!;
+      const next = withoutParagraph(found);
       updateGame(ctx, game.id, { notes: next.trim() === '' ? null : next });
       return { ok: true };
     }
     case 'pin':
-    case 'unpin':
+      // Solo el pin de Talk: los que la persona puso después se quedan (TLK-H2).
+      setPlanPinned(ctx, action.gameId, false);
+      return { ok: true };
+    case 'unpin': {
+      // Vuelve a su sitio de antes: detrás del último de los que tenía delante
+      // que sigue fijado; lo demás de Up next, como esté ahora.
+      setPlanPinned(ctx, action.gameId, true);
+      const before = action.upNextBefore ?? [];
+      const ahead = before.slice(0, Math.max(0, before.indexOf(action.gameId)));
+      const rest = upNextIds(ctx).filter((gameId) => gameId !== action.gameId);
+      let insertAt = 0;
+      rest.forEach((gameId, index) => {
+        if (ahead.includes(gameId)) insertAt = index + 1;
+      });
+      reorderUpNext(ctx, [...rest.slice(0, insertAt), action.gameId, ...rest.slice(insertAt)]);
+      return { ok: true };
+    }
     case 'order': {
-      const before = (action.upNextBefore ?? []).filter((gameId) =>
-        getPlannedGames(ctx).some((game) => game.id === gameId),
-      );
-      const now = upNextIds(ctx);
-      for (const gameId of now) if (!before.includes(gameId)) setPlanPinned(ctx, gameId, false);
-      for (const gameId of before) if (!now.includes(gameId)) setPlanPinned(ctx, gameId, true);
+      const before = (action.upNextBefore ?? []).filter((gameId) => inPlan(ctx, gameId));
       if (before.length > 0) reorderUpNext(ctx, before);
       return { ok: true };
     }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -233,7 +234,8 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
   const imagesDir = (): string => options.images?.dir() ?? join(tmpdir(), 'afterplay-talk-images');
   const imageView = (image: TalkImage): TalkImageView => {
     const path = imagePath(imagesDir(), image) ?? '';
-    return { ...image, src: options.images?.src(path) ?? path };
+    const view = { ...image, src: options.images?.src(path) ?? path };
+    return path !== '' && existsSync(path) ? view : { ...view, missing: true };
   };
   const pending = new Map<string, TalkImage>();
 
@@ -243,17 +245,46 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
     text: string,
     controller: AbortController,
     images: readonly TalkImage[] = [],
+    retryOf: string | null = null,
   ): Promise<void> => {
     const ctx = options.ctx();
     const settings = options.settings();
     const engine = options.engines[settings.engine];
+    // Lo que el motor hizo en este turno, tal como lo fue contando: si el turno
+    // se para o falla después de una herramienta, lo hecho se queda (el Plan ya
+    // cambió) y su tarjeta con «Undo» también (TLK-H7).
+    const seenTools: TalkToolRecord[] = [];
+    const seenNotes = new Set<string>();
     const send = (event: EngineEvent): void => {
+      if (event.type === 'tool') {
+        seenTools.push({
+          tool: event.tool,
+          summary: event.summary,
+          ...(event.games ? { games: event.games } : {}),
+          ...(event.outside ? { outside: event.outside } : {}),
+          ...(event.shown ? { shown: event.shown } : {}),
+          ...(event.action ? { action: event.action } : {}),
+        });
+      } else if (event.type === 'note') {
+        seenNotes.add(event.noteId);
+        const last = seenTools.at(-1);
+        if (last && !last.ref) last.ref = { kind: 'note', id: event.noteId, action: event.kind };
+      } else if (event.type === 'call') {
+        const last = seenTools.at(-1);
+        if (last) last.ref = { kind: 'call', id: event.callId, action: event.kind };
+      }
       if (controller.signal.aborted && event.type === 'text') return;
       options.emit({ ...event, conversationId: conversation.id, turnId } as TalkEvent);
     };
     const detail = getConversation(ctx, conversation.id);
-    const history = detail ? detail.messages : [];
-    appendMessage(ctx, conversation.id, { role: 'user', text, attachments: images });
+    // «Try again» de una pregunta que se quedó sin respuesta: la misma pregunta
+    // guardada vuelve a ir al motor; no se guarda otra vez (TLK-H6).
+    const history = detail
+      ? retryOf
+        ? detail.messages.filter((message) => message.id !== retryOf)
+        : detail.messages
+      : [];
+    if (!retryOf) appendMessage(ctx, conversation.id, { role: 'user', text, attachments: images });
     const game = conversation.gameId ? getGameById(ctx, conversation.gameId) : null;
     const followUps = options.prepareTurn?.() ?? [];
     send({ type: 'started', engine: engine.kind });
@@ -310,8 +341,12 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       if (followUps.length > 0) options.followedUp?.(followUps.map((call) => call.id));
       send({ type: 'done', messageId: messageId ?? '', usage: output.usage });
     } catch (error) {
+      // La conversación pudo borrarse mientras tanto: nada que guardar.
+      const alive = conversationExists(ctx, conversation.id);
       if (error instanceof TurnCancelled) {
-        const messageId = saveAssistant(error.partialText, [], [], 'stopped');
+        const messageId = alive
+          ? saveAssistant(error.partialText, seenTools, [...seenNotes], 'stopped')
+          : null;
         send({ type: 'cancelled', messageId });
         return;
       }
@@ -321,7 +356,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           : new TurnError('engine_failed', 'The talk failed unexpectedly.');
       if (!(error instanceof TurnError))
         console.warn('[companion] el turno falló:', describeError(error));
-      saveAssistant(failure.partialText, [], [], 'failed');
+      if (alive) saveAssistant(failure.partialText, seenTools, [...seenNotes], 'failed');
       send({ type: 'error', reason: failure.reason, message: failure.message });
     }
   };
@@ -451,6 +486,8 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       }
       const ctx = options.ctx();
       let conversation: TalkConversation;
+      let retryOf: string | null = null;
+      let turnImages = attached;
       if (request.conversationId) {
         const found = getConversation(ctx, request.conversationId);
         if (!found)
@@ -468,6 +505,18 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
           };
         }
         conversation = found.conversation;
+        // «Try again»: si la última es esa misma pregunta, sin respuesta, se
+        // vuelve a contestar esa (con sus imágenes) en vez de guardarla otra vez.
+        const lastMessage = found.messages.at(-1);
+        if (
+          request.retry === true &&
+          attached.length === 0 &&
+          lastMessage?.role === 'user' &&
+          lastMessage.text.trim() === text
+        ) {
+          retryOf = lastMessage.id;
+          turnImages = lastMessage.attachments ?? [];
+        }
       } else {
         const settings = options.settings();
         const gameId = request.gameId && getGameById(ctx, request.gameId) ? request.gameId : null;
@@ -481,7 +530,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
       const turnId = randomUUID();
       const controller = new AbortController();
       for (const image of attached) pending.delete(image.id);
-      const done = runTurn(conversation, turnId, text, controller, attached)
+      const done = runTurn(conversation, turnId, text, controller, turnImages, retryOf)
         .catch((error: unknown) => {
           // Solo llega aquí un fallo de la base al guardar: el turno se da por perdido.
           console.warn('[companion] no se pudo guardar el turno:', describeError(error));

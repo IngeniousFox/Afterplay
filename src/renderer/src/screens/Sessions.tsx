@@ -1,5 +1,6 @@
 import { formatDayMonth, formatDayMonthYear } from '../../../shared/format';
 import { RefreshCw } from 'lucide-react';
+import { prefersReducedMotion } from '../components/fx/motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -125,9 +126,6 @@ import { requestAchievementFlash } from '../lib/achievementFlash';
 // · Se mantiene lo de antes: la sesión en marcha (también la de otro PC), las
 //   de emulador sin asignar con Assign y Delete, las notas, los logros, borrar,
 //   la tarjeta del mes y los juegos terminados.
-
-const prefersReducedMotion = (): boolean =>
-  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 const NO_UNLOCK_TIMES: { sessionId: string; at: Date }[] = [];
 

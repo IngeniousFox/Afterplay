@@ -12,7 +12,7 @@ import {
 } from '../../../db/v2/queries/common/__tests__/fixtures';
 import { addStateEvent } from '../../../db/v2/queries/playthroughs';
 import { getGameById, getPlannedGames } from '../../../db/v2/queries/library';
-import { updateGame } from '../../../db/v2/queries/games';
+import { reorderUpNext, setPlanPinned, updateGame } from '../../../db/v2/queries/games';
 import { fixedCatalog, setCompanionCatalog, type CatalogDetail } from '../../catalog';
 import { TurnRecorder } from '../../engine/recorder';
 import { undoAcceptedStatus, undoAction, undoBlocked, upNextIds } from '../hands';
@@ -191,6 +191,44 @@ describe('Up next', () => {
     assert.deepEqual(upNextIds(fx.ctx), [a, b]);
   });
 
+  it('TLK-H2: deshacer el pin de Talk no quita el que la persona puso después', async () => {
+    const { a, b, c } = seedPlan();
+    fx.ctx.store.transaction(() => {
+      fx.ctx.store.patch('plan_entries', a, { pinnedAt: null });
+      fx.ctx.store.patch('plan_entries', b, { pinnedAt: null });
+    });
+    const action = actionOf((await run('pin_up_next', { gameId: a, pinned: true })).output);
+    assert.deepEqual(upNextIds(fx.ctx), [a]);
+    // A mano, en el Plan: otro pin.
+    fx.wall.set(Date.UTC(2026, 5, 15, 13));
+    setPlanPinned(fx.ctx, b, true);
+    assert.deepEqual(upNextIds(fx.ctx), [a, b]);
+    assert.equal(undoBlocked(fx.ctx, action), null);
+    assert.deepEqual(undoAction(fx.ctx, action), { ok: true });
+    assert.deepEqual(upNextIds(fx.ctx), [b], 'solo se quita el pin de Talk');
+    assert.ok(!upNextIds(fx.ctx).includes(c));
+  });
+
+  it('TLK-H2: soltar, la persona fija otro y deshacer: vuelve a su sitio sin soltar el otro', async () => {
+    const { a, b, c } = seedPlan();
+    const action = actionOf((await run('pin_up_next', { gameId: a, pinned: false })).output);
+    setPlanPinned(fx.ctx, c, true);
+    assert.deepEqual(undoAction(fx.ctx, action), { ok: true });
+    assert.deepEqual(upNextIds(fx.ctx), [a, b, c]);
+  });
+
+  it('TLK-H2: si la persona ya lo deshizo a mano, o reordenó después, Undo se apaga', async () => {
+    const { a, b, c } = seedPlan();
+    const pin = actionOf((await run('pin_up_next', { gameId: c, pinned: true })).output);
+    setPlanPinned(fx.ctx, c, false);
+    assert.equal(undoBlocked(fx.ctx, pin), 'It is no longer in Up next.');
+    const order = actionOf((await run('order_up_next', { gameIds: [b, a] })).output);
+    reorderUpNext(fx.ctx, [a, b]);
+    assert.equal(undoBlocked(fx.ctx, order), 'Up next has changed since.');
+    assert.equal(undoAction(fx.ctx, order).ok, false);
+    assert.deepEqual(upNextIds(fx.ctx), [a, b]);
+  });
+
   it('lo que ya está como se pide no cuenta como hecho', async () => {
     const { a } = seedPlan();
     const result = await run('pin_up_next', { gameId: a, pinned: true });
@@ -253,6 +291,28 @@ describe('add_game_note', () => {
     assert.equal(undoAction(fx.ctx, action).ok, false);
     assert.equal(getGameById(fx.ctx, game)?.notes, 'Rewritten by me.');
   });
+
+  it('TLK-H8: texto añadido a mano al mismo párrafo de Talk: Undo se apaga y no toca nada', async () => {
+    const game = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const action = actionOf(
+      (await run('add_game_note', { gameId: game, text: 'The second boss needs fire.' })).output,
+    );
+    const edited = `${getGameById(fx.ctx, game)?.notes} Edited by hand.`;
+    updateGame(fx.ctx, game, { notes: edited });
+    assert.equal(undoBlocked(fx.ctx, action), 'The note has been changed since.');
+    assert.equal(undoAction(fx.ctx, action).ok, false);
+    assert.equal(getGameById(fx.ctx, game)?.notes, edited);
+  });
+
+  it('TLK-H8: la persona edita OTRO párrafo: Undo quita solo el de Talk y deja su cambio', async () => {
+    const game = seedGame(fx.ctx, { title: 'Invented Kiln', notes: 'Mine.' });
+    const action = actionOf((await run('add_game_note', { gameId: game, text: 'Talk.' })).output);
+    const notes = getGameById(fx.ctx, game)?.notes ?? '';
+    updateGame(fx.ctx, game, { notes: `${notes.replace('Mine.', 'Mine, edited.')}\n\nLater.` });
+    assert.equal(undoBlocked(fx.ctx, action), null);
+    assert.deepEqual(undoAction(fx.ctx, action), { ok: true });
+    assert.equal(getGameById(fx.ctx, game)?.notes, 'Mine, edited.\n\nLater.');
+  });
 });
 
 describe('propose_status', () => {
@@ -275,6 +335,36 @@ describe('propose_status', () => {
     assert.ok((await run('propose_status', { gameId: endless, status: 'resting' })).ok);
     const planned = seedGame(fx.ctx, { title: 'Invented Harbor', planned: true });
     assert.equal((await run('propose_status', { gameId: planned, status: 'playing' })).ok, false);
+  });
+
+  it('TLK-H18: «lo acabé ayer» lleva el día de ayer; nunca uno futuro', async () => {
+    const game = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const result = await run('propose_status', {
+      gameId: game,
+      status: 'beaten',
+      on: '2026-06-14',
+    });
+    assert.ok(result.ok, result.text);
+    const action = actionOf(result.output);
+    assert.deepEqual(action.proposed, { status: 'beaten', note: null, on: '2026-06-14' });
+    // Lo que guarda el registro (y luego pinta la tarjeta) conserva el día.
+    const recorder = new TurnRecorder(() => undefined);
+    recorder.record('propose_status', {}, true, result.output);
+    assert.equal(recorder.toolsUsed[0]?.action?.proposed?.on, '2026-06-14');
+    const today = actionOf(
+      (await run('propose_status', { gameId: game, status: 'beaten', on: '2026-06-15' })).output,
+    );
+    assert.equal(today.proposed?.on, undefined, 'hoy es «ahora»');
+    const future = await run('propose_status', {
+      gameId: game,
+      status: 'beaten',
+      on: '2026-06-16',
+    });
+    assert.equal(future.ok, false);
+    assert.equal(
+      (await run('propose_status', { gameId: game, status: 'beaten', on: 'yesterday' })).ok,
+      false,
+    );
   });
 
   it('aceptado (por la ficha), se deshace quitando solo lo que creó', async () => {

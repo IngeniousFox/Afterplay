@@ -8,7 +8,8 @@ import type { GameId } from '../../../../shared/entityIds';
 import { useSettleTalkProposal, useUndoTalkAction, type TalkActionTarget } from '../../hooks/talk';
 import { useCreateIteration } from '../../hooks/iterations';
 import { useAddStateEvent } from '../../hooks/stateEvents';
-import { applyStatusChange } from '../../lib/statusChange';
+import { applyStatusChange, statedDay } from '../../lib/statusChange';
+import { formatDayMonthYear } from '../../../../shared/format';
 import { isStatusAllowed, STATUS_META } from '../../lib/gameStatus';
 import { buttonSize, focusRing, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
 
@@ -149,6 +150,9 @@ const ProposalCard = ({
 }): React.JSX.Element => {
   const label = action.detail ?? 'that';
   const note = action.proposed?.note ?? null;
+  // El día que dijo la persona, a la vista antes de pulsar (TLK-H18).
+  const day = statedDay(action.proposed?.on);
+  const onDay = day ? ` on ${formatDayMonthYear(day)}` : '';
   return (
     <li
       data-talk-proposal={action.proposed?.status ?? 'status'}
@@ -160,16 +164,18 @@ const ProposalCard = ({
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {action.state === 'proposed' && (
             <>
-              Mark <GameName action={action} hrefOf={hrefOf} /> as {label}?
+              Mark <GameName action={action} hrefOf={hrefOf} /> as {label}
+              {onDay}?
             </>
           )}
-          {action.state === 'accepted' && `Marked ${action.title} as ${label}`}
+          {action.state === 'accepted' && `Marked ${action.title} as ${label}${onDay}`}
           {action.state === 'declined' && (
             <span className="text-dust">Left {action.title} as it was</span>
           )}
           {action.state === 'undone' && (
             <span className="text-dust line-through decoration-dust/60">
               Marked {action.title} as {label}
+              {onDay}
             </span>
           )}
           {note && action.state !== 'declined' && (
@@ -282,10 +288,13 @@ export const TalkActions = ({
         };
       }
       // El mismo cambio que el botón de estado de la ficha.
-      const created = await applyStatusChange(game, status, action.proposed?.note ?? null, {
-        addIteration,
-        addStateEvent,
-      });
+      const created = await applyStatusChange(
+        game,
+        status,
+        action.proposed?.note ?? null,
+        { addIteration, addStateEvent },
+        statedDay(action.proposed?.on),
+      );
       return settle.mutateAsync({
         ...target(index),
         outcome: 'accepted',

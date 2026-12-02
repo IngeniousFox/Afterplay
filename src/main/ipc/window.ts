@@ -1,5 +1,6 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, systemPreferences } from 'electron';
 import { handle, on } from './contractHandlers';
+import { systemWantsReducedMotion } from '../lib/reducedMotion';
 
 export const registerWindowHandlers = (): void => {
   // La versión instalada, para el pie de Ajustes — app.getVersion() lee
@@ -7,6 +8,16 @@ export const registerWindowHandlers = (): void => {
   // acordarse de mantener este número sincronizado a mano en ningún otro
   // sitio: sube solo con cada release (ver scripts/release.ts).
   handle('window:get-version', () => app.getVersion());
+
+  // Si el sistema pide reducir movimiento (OVL-H6): lo que sabe Electron, no
+  // solo lo que decida Chromium para la consulta de medios.
+  handle('window:reduced-motion', () => {
+    try {
+      return systemWantsReducedMotion(systemPreferences.getAnimationSettings());
+    } catch {
+      return false;
+    }
+  });
 
   on('window:minimize', (event) => {
     BrowserWindow.fromWebContents(event.sender)?.minimize();

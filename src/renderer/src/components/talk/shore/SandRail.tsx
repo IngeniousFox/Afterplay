@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { NoteOrigin } from '../../../../../shared/companion';
@@ -278,7 +278,19 @@ export const SandRail = ({
                       focusRing,
                     )}
                   >
-                    <span className="text-tube [overflow-wrap:anywhere]">{page.site}</span>
+                    {/* El sitio baja de línea por sus puntos, no a mitad de palabra (TLK-H17). */}
+                    <span data-sand-site className="text-tube break-words">
+                      {page.site.split('.').map((part, index) => (
+                        <Fragment key={index}>
+                          {index > 0 && (
+                            <>
+                              .<wbr />
+                            </>
+                          )}
+                          {part}
+                        </Fragment>
+                      ))}
+                    </span>
                     {page.detail && <span className="[overflow-wrap:anywhere]">{page.detail}</span>}
                   </a>
                 </li>

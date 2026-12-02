@@ -276,7 +276,10 @@ function startWatchers(): void {
       // forma de distinguirlas — el callback solo trae títulos y
       // getActiveGameIds() solo mira las claves "game:". El `?? 0` es
       // inalcanzable: quien llama es el propio watcher.
-      handleOverlayActiveGames(appState.watcher?.getActiveGameIds().length ?? 0);
+      // OVL-H4: y ahora tampoco la ASIGNADA, que ya se puede distinguir —
+      // getOverlayGameIds() deja fuera toda sesión que el watcher sigue por
+      // un emulador, tenga juego o no (§18).
+      handleOverlayActiveGames(appState.watcher?.getOverlayGameIds().length ?? 0);
     },
     // Sync rápido antes de crear un playthrough (§10.7). Por cierre perezoso:
     // sin hub emparejado (o en E2E) resuelve al instante.

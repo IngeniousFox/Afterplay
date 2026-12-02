@@ -61,13 +61,18 @@ export const useTalkStatus = (): UseQueryResult<TalkStatus, Error> =>
     staleTime: 30_000,
   });
 
-export const useTalkConversations = (): UseQueryResult<
-  TalkConversationSummary[] | TalkRefusal,
-  Error
-> =>
+/**
+ * Las charlas, de la más reciente hacia atrás, hasta `limit` (TLK-H16: «Show
+ * more» pide más; antes se quedaba en 50 para siempre). Al pedir más, lo de
+ * antes se sigue viendo mientras llega.
+ */
+export const useTalkConversations = (
+  limit: number,
+): UseQueryResult<TalkConversationSummary[] | TalkRefusal, Error> =>
   useQuery({
-    queryKey: talkKeys.conversations,
-    queryFn: () => window.api.talk.listConversations(),
+    queryKey: [...talkKeys.conversations, limit],
+    queryFn: () => window.api.talk.listConversations(limit),
+    placeholderData: keepPreviousData,
   });
 
 export const useTalkConversation = (
@@ -215,6 +220,11 @@ export const useTalkEvents = (onEvent: (event: TalkEvent) => void): void => {
     () =>
       window.api.talk.onEvent((event) => {
         handler.current(event);
+        // Una nota o un pronóstico nuevo: el cielo de arriba lo cuenta ya, no
+        // al cambiar de charla (TLK-H17).
+        if (event.type === 'note' || event.type === 'call' || event.type === 'done') {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notebook.all });
+        }
         if (event.type === 'started') {
           void queryClient.invalidateQueries({
             queryKey: talkKeys.conversation(event.conversationId),

@@ -11,10 +11,15 @@ export type Inline =
 export type Block =
   | { kind: 'p'; lines: Inline[][] }
   | { kind: 'heading'; inline: Inline[] }
-  | { kind: 'ul' | 'ol'; items: Inline[][] };
+  | { kind: 'ul' | 'ol'; items: Inline[][] }
+  /** Una tabla markdown: cabecera y filas, cada celda con su énfasis (TLK-H13). */
+  | { kind: 'table'; header: Inline[][]; rows: Inline[][][] };
 
+// La dirección de un enlace puede llevar paréntesis (una página de Wikipedia
+// «Celeste_(video_game)»): uno de nivel dentro de la dirección. Sin eso, el
+// enlace acababa en el primer «)» y el segundo se quedaba suelto (TLK-H13).
 const INLINE =
-  /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`|!?\[[^\]\n]*\]\([^)\n]*\))/g;
+  /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`|!?\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\))/g;
 
 /** Una línea en trozos con su énfasis. Los enlaces e imágenes dejan solo su texto. */
 export function parseInline(line: string): Inline[] {
@@ -125,6 +130,20 @@ export function settleTail(text: string): string {
   return head + line;
 }
 
+/** Una fila de tabla: `| a | b |` (los bordes son opcionales). */
+const TABLE_ROW = /^\s*\|?.*\|.*$/;
+/** La línea que separa la cabecera: `|---|:--:|`. */
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+/** Las celdas de una fila, sin los bordes; `\|` es una barra dentro de una celda. */
+function tableCells(line: string): Inline[][] {
+  const body = line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '');
+  return body.split(/(?<!\\)\|/).map((cell) => parseInline(cell.trim().replace(/\\\|/g, '|')));
+}
+
 /** El texto entero en bloques. */
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
@@ -136,7 +155,22 @@ export function parseBlocks(text: string): Block[] {
       if (paragraph.length > 0) blocks.push({ kind: 'p', lines: paragraph });
       paragraph = [];
     };
-    for (const line of lines) {
+    for (let at = 0; at < lines.length; at++) {
+      const line = lines[at]!;
+      // Una tabla: una fila, su separador y las filas que sigan.
+      if (TABLE_ROW.test(line) && TABLE_RULE.test(lines[at + 1] ?? '') && !TABLE_RULE.test(line)) {
+        flush();
+        const header = tableCells(line);
+        const rows: Inline[][][] = [];
+        at += 2;
+        while (at < lines.length && TABLE_ROW.test(lines[at]!) && !TABLE_RULE.test(lines[at]!)) {
+          rows.push(tableCells(lines[at]!));
+          at++;
+        }
+        at--;
+        blocks.push({ kind: 'table', header, rows });
+        continue;
+      }
       const bullet = BULLET.exec(line);
       const numbered = bullet ? null : NUMBERED.exec(line);
       const heading = bullet || numbered ? null : HEADING.exec(line);

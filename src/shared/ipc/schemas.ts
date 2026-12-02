@@ -17,6 +17,7 @@ import type {
   UpdateStateEventPatch,
 } from '../types';
 import type { MergePlaythroughsRequest } from '../playthroughMerge';
+import { GAME_TITLE_MAX } from '../gameTitle';
 import type { PairRequest } from '../sync/status';
 import type { CutoverAction } from '../cutover';
 import type { DuplicateResolution, RestoreRequestInput } from '../../main/saves/contracts';
@@ -129,7 +130,8 @@ export const promotePlannedGameInput: z.ZodType<PromotePlannedGameInput, Promote
 // steamAppId/steamAppIdManual (su editor es games:setSteamAppId) y todo lo que
 // rellenan las pasadas externas.
 export const updateGamePatch: z.ZodType<UpdateGamePatch, UpdateGamePatch> = z.strictObject({
-  title: z.string().optional(),
+  // DAT-H2: el mismo tope que el campo de Edit game.
+  title: z.string().max(GAME_TITLE_MAX).optional(),
   coverUrl: z.string().nullable().optional(),
   heroUrl: z.string().nullable().optional(),
   steamGridDbId: steamGridDbId.nullable().optional(),

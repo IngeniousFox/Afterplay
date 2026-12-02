@@ -4,6 +4,8 @@ import type {
   TalkStarter,
 } from '../../../../shared/companion';
 import { playDayOf } from '../../../../shared/playDay';
+import { formatDayMonthYear, formatTime } from '../../../../shared/format';
+import type { TimeFormat } from '../../../../shared/dateTypes';
 import type { TextRange } from '../../../../shared/talkSearch';
 
 // LAS PALABRAS Y LAS CUENTAS DE TALK (fase 4; siguen en la orilla): cómo se agrupan
@@ -69,6 +71,28 @@ export function groupTalks(
     else groups.push({ label, talks: [talk] });
   }
   return groups;
+}
+
+/** Los títulos que llevan dos o más charlas (TLK-H17: tres «What should I play next?»). */
+export function repeatedTitles(talks: readonly { title: string }[]): Set<string> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { title } of talks) {
+    if (seen.has(title)) repeated.add(title);
+    seen.add(title);
+  }
+  return repeated;
+}
+
+/**
+ * Cuándo empezó una charla, para distinguirla de otras con el mismo título:
+ * «Started 21:04» hoy; si no, con su día («Started 17 Apr 2024, 21:04»).
+ */
+export function startedLineOf(createdAt: Date, now: Date, timeFormat: TimeFormat): string {
+  const time = formatTime(createdAt, timeFormat);
+  return daysBetween(createdAt, now) <= 0
+    ? `Started ${time}`
+    : `Started ${formatDayMonthYear(createdAt)}, ${time}`;
 }
 
 // ── El separador de día dentro de un hilo ───────────────────────────────────

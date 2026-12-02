@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { tvFocusGlow } from './focusFx';
+import { prefersReducedMotion } from '../components/fx/motion';
 import { TV_MOTE_BRIGHTEN, TV_MOTE_PULL, TV_MOTE_REACH } from './styles';
 
 // EL ENJAMBRE EN UN SOLO LIENZO. La versión DOM pagaba, POR LUCIÉRNAGA, un
@@ -88,7 +89,12 @@ export const FireflyCanvas = ({ orbs }: { orbs: FireflySpec[] }): React.JSX.Elem
     };
     resize();
     window.addEventListener('resize', resize);
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // La consulta de medios o lo que dice el main del sistema (OVL-H6).
+    const reducedMotion = {
+      get matches(): boolean {
+        return prefersReducedMotion();
+      },
+    };
 
     // El horno de sprites: un gradiente radial por color, una vez. Núcleo
     // definido y halo corto que muere antes del borde.

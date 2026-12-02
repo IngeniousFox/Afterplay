@@ -14,6 +14,7 @@ import {
   TALK_ENGINES,
   TALK_IMAGE_MAX_BYTES,
   TALK_IMAGES_PER_REQUEST,
+  TALK_LIST_MAX,
   TALK_MESSAGE_MAX,
   TALK_SEARCH_QUERY_MAX,
   NOTEBOOK_SECTIONS,
@@ -172,6 +173,8 @@ export const contract = {
   // ── window / Big Picture / app ───────────────────────────────────────────
   'window:get-version': invoke(none, type<string>()),
   'window:is-visible': invoke(none, type<boolean>()),
+  // Si el sistema pide reducir movimiento, leído en el main (OVL-H6).
+  'window:reduced-motion': invoke(none, type<boolean>()),
   'window:startup-content-ready': send(none),
   'window:minimize': send(none),
   'window:maximize': send(none),
@@ -220,6 +223,8 @@ export const contract = {
 
   // ── backup ───────────────────────────────────────────────────────────────
   'backup:createManual': invoke(z.tuple([text]), type<string>()),
+  // La carpeta de las copias automáticas, en el explorador (DAT-H1).
+  'backup:openFolder': invoke(none, type<LaunchExecutableResult>()),
 
   // ── games ────────────────────────────────────────────────────────────────
   'games:getAll': invoke(none, type<GameListItem[]>()),
@@ -473,7 +478,7 @@ export const contract = {
   // `fresh`: vuelve a buscar el Claude Code de este PC sin la caché de 60 s.
   'talk:status': invoke(z.tuple([z.boolean().optional()]), type<TalkStatus>()),
   'talk:listConversations': invoke(
-    z.tuple([z.number().int().min(1).max(200).optional()]),
+    z.tuple([z.number().int().min(1).max(TALK_LIST_MAX).optional()]),
     type<TalkConversationSummary[] | TalkRefusal>(),
   ),
   'talk:getConversation': invoke(
@@ -488,6 +493,7 @@ export const contract = {
           text: z.string().max(TALK_MESSAGE_MAX),
           gameId: z.string().min(1).max(64).nullable().optional(),
           imageIds: z.array(z.string().min(1).max(64)).max(TALK_IMAGES_PER_REQUEST).optional(),
+          retry: z.boolean().optional(),
         })
         .strict(),
     ]),

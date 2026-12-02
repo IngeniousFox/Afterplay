@@ -11,6 +11,8 @@ import {
   markRanges,
   newDay,
   openingBoxes,
+  repeatedTitles,
+  startedLineOf,
   starterBox,
 } from '../desk';
 
@@ -232,5 +234,25 @@ describe('lo que casó en la búsqueda', () => {
       { text: 'a', hit: false },
       { text: 'bc', hit: true },
     ]);
+  });
+});
+
+describe('TLK-H17: charlas que se llaman igual', () => {
+  it('solo los títulos repetidos llevan cuándo empezó cada una', () => {
+    const repeated = repeatedTitles([
+      { title: 'What should I play next?' },
+      { title: 'How was my month?' },
+      { title: 'What should I play next?' },
+    ]);
+    assert.deepEqual([...repeated], ['What should I play next?']);
+  });
+
+  it('hoy, la hora; otro día, el día y la hora', () => {
+    const now = new Date(2026, 11, 2, 22, 0);
+    assert.equal(startedLineOf(new Date(2026, 11, 2, 21, 4), now, '24h'), 'Started 21:04');
+    assert.equal(
+      startedLineOf(new Date(2026, 10, 28, 9, 5), now, '24h'),
+      'Started 28 Nov 2026, 09:05',
+    );
   });
 });

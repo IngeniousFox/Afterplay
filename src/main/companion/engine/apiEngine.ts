@@ -6,7 +6,13 @@ import { listNotes } from '../../db/v2/queries/companion';
 import { getCompanionTool, listCompanionTools, runCompanionTool } from '../tools/registry';
 import { TurnRecorder } from './recorder';
 import { dropNulls, toStrictSchema } from './strictSchema';
-import { companionSystemPrompt, turnContext } from './systemPrompt';
+import {
+  MISSING_PICTURE_NOTE,
+  NO_ANSWER_NOTE,
+  companionSystemPrompt,
+  doneInAfterplayNote,
+  turnContext,
+} from './systemPrompt';
 import {
   TurnCancelled,
   TurnError,
@@ -195,6 +201,56 @@ export function recordWebBlock(recorder: TurnRecorder, block: Anthropic.ContentB
   }
 }
 
+/** Códigos de Node y de undici de una conexión que se cae o no llega. */
+const NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EHOSTUNREACH',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CLOSED',
+]);
+
+/**
+ * La red se cayó A MITAD de la respuesta (TLK-H11): el SDK ya no lo envuelve
+ * en `APIConnectionError`, llega el fallo crudo de la lectura del cuerpo
+ * («terminated», un socket cerrado, ECONNRESET…), a veces en su `cause`. Se
+ * mira la cadena entera, por código y por las palabras de undici.
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (current instanceof Anthropic.APIConnectionError) return true;
+    if (typeof current !== 'object') return false;
+    const { code, message, name } = current as {
+      code?: unknown;
+      message?: unknown;
+      name?: unknown;
+    };
+    if (typeof code === 'string' && NETWORK_CODES.has(code)) return true;
+    if (name === 'SocketError' || name === 'ConnectTimeoutError') return true;
+    if (
+      typeof message === 'string' &&
+      /^(terminated|fetch failed|other side closed|socket hang up|network error)$/i.test(
+        message.trim(),
+      )
+    ) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** Por qué falló una petición, sin el texto de la API (que puede llevar datos). */
 export function reasonOf(error: unknown): TurnError {
   if (
@@ -209,7 +265,7 @@ export function reasonOf(error: unknown): TurnError {
       'The Anthropic API is rate limiting this key. Try again in a moment.',
     );
   }
-  if (error instanceof Anthropic.APIConnectionError) {
+  if (error instanceof Anthropic.APIConnectionError || isNetworkFailure(error)) {
     return new TurnError('network', 'Could not reach the Anthropic API.');
   }
   if (error instanceof Anthropic.APIError && error.status !== undefined) {
@@ -243,7 +299,7 @@ export function imageBlocks(
   return images.map((image): Anthropic.ContentBlockParam => {
     const data = load?.(image) ?? null;
     return data === null
-      ? { type: 'text', text: '(A picture the player sent here is no longer on this PC.)' }
+      ? { type: 'text', text: MISSING_PICTURE_NOTE }
       : { type: 'image', source: { type: 'base64', media_type: image.mediaType, data } };
   });
 }
@@ -266,8 +322,29 @@ export function historyMessages(
     .filter(
       (m) => m.text.trim() !== '' || m.role === 'assistant' || (m.attachments?.length ?? 0) > 0,
     )
-    .map((m) =>
-      m.role === 'assistant' && m.text.trim() === '' ? { ...m, text: '(No written answer.)' } : m,
+    .map((m) => {
+      if (m.role !== 'assistant') return m;
+      // Lo que hizo en Afterplay con esa respuesta, para que no lo niegue luego (TLK-H15).
+      const done = doneInAfterplayNote(m.toolsUsed);
+      const text = m.text.trim() === '' ? '(No written answer.)' : m.text;
+      return { ...m, text: done ? `${text}\n\n${done}` : text };
+    })
+    // Una pregunta seguida de otra (o la última del historial, antes de la
+    // nueva) se quedó sin respuesta (TLK-H6). Se dice, para que no la conteste
+    // ahora creyendo que la acaba de recibir.
+    .flatMap((m, index, all) =>
+      m.role === 'user' && (all[index + 1] === undefined || all[index + 1]!.role === 'user')
+        ? [
+            m,
+            {
+              ...m,
+              id: `${m.id}:no-answer`,
+              role: 'assistant' as const,
+              text: NO_ANSWER_NOTE,
+              attachments: null,
+            },
+          ]
+        : [m],
     );
   const firstUser = recent.findIndex((m) => m.role === 'user');
   if (firstUser === -1) return [];

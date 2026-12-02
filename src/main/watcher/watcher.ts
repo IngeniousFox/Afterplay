@@ -17,6 +17,7 @@ import {
   type WatchTarget,
 } from '../db/v2/queries/sessions';
 import type { Session } from '../../shared/dto';
+import { getGameById } from '../db/v2/queries/library';
 import { scheduleSaveBackup } from '../saves/sessionHook';
 import { withChangeOrigin } from '../lib/changeOrigin';
 import { notifySessionClosed } from './notifySession';
@@ -139,6 +140,8 @@ type ActiveSession = {
   pid: number;
   sessionId: SessionId;
   title: string;
+  /** El nombre del emulador, guardado al asignarle un juego (para volver a él). */
+  emulatorTitle?: string;
   gameId: GameId | null;
   startedAtMs: number;
   elapsedBaseMs: number;
@@ -1227,6 +1230,13 @@ export class ProcessWatcher {
     for (const [key, activeSession] of this.active) {
       const gameId = gameBySessionId.get(activeSession.sessionId);
       if (gameId !== undefined) {
+        // La bandeja dice el juego en cuanto la sesión del emulador es suya,
+        // y vuelve al emulador si se desasigna (OVL-H5).
+        if (gameId !== activeSession.gameId && key.startsWith('emu:')) {
+          activeSession.emulatorTitle ??= activeSession.title;
+          activeSession.title =
+            (gameId === null ? null : this.gameTitleOf(gameId)) ?? activeSession.emulatorTitle;
+        }
         activeSession.gameId = gameId;
         continue;
       }
@@ -1545,6 +1555,28 @@ export class ProcessWatcher {
       if (session.gameId !== null) ids.add(session.gameId);
     }
     return Array.from(ids);
+  }
+
+  // Los juegos que pueden abrir el overlay: los de las sesiones que el
+  // watcher sigue por el .exe DEL JUEGO. Una sesión de emulador queda fuera
+  // aunque ya se haya asignado a un juego (OVL-H4): el overlay no se arma
+  // sobre un emulador (§18, la misma regla que el botón Play en
+  // ipc/sessions.ts), que al perder el foco se pausa y pierde los clics.
+  getOverlayGameIds(): GameId[] {
+    const ids = new Set<GameId>();
+    for (const [key, session] of this.active) {
+      if (!key.startsWith('emu:') && session.gameId !== null) ids.add(session.gameId);
+    }
+    return Array.from(ids);
+  }
+
+  // El título de un juego, para la bandeja (solo al cambiar de dueño).
+  private gameTitleOf(gameId: GameId): string | null {
+    try {
+      return getGameById(appCtx(), gameId)?.title ?? null;
+    } catch {
+      return null;
+    }
   }
 
   // ¿Hay ALGÚN emulador en marcha? Lo consume el sondeo en vivo de

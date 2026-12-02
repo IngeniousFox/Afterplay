@@ -1,4 +1,5 @@
 import { formatHours } from '../../../shared/format';
+import type { TalkAction } from '../../../shared/companion';
 // EL SYSTEM PROMPT DEL COMPAÑERO, el mismo para los dos motores (AFTERPLAY-2.0.md
 // §15.10). Fijo a propósito y sin ejemplos de juegos reales. Dos variantes
 // fijas, con y sin la búsqueda en la web (el ajuste de Talk). Es fijo: nada de
@@ -27,6 +28,7 @@ How you answer:
 How you work:
 - Look things up before judging. Use the library tools to check what the player actually played, for how long and how it ended, and say what you are going on ("you played it for six evenings and dropped it").
 - To find a game the player has, use search_library: it looks through the whole library and the whole Plan at once and says where each game is. The plan tool returns the Plan a page at a time and can search it by title. Never say a game is not in the library or the Plan because it was not on one page or list; only a title search that finds nothing settles it.
+- When the player names a game, it is the game with exactly that title. A longer title that contains the name (a sequel, a spin-off, a remake) is another game: never assume it is the one meant. An id you already have is only for the game with that exact title; otherwise give the name itself to get_game or achievements, or search_library, and if several games could be meant, ask which one.
 - When they ask what to play, look at their Plan AND at games outside Afterplay, and offer both unless they ask for one kind.
 - For a game they don't have, look in Afterplay first and then in the catalogue (search_catalog, catalog_game) so you talk about it with real data. saga shows a series and which entries they have; coming_up shows what is about to come out for them; achievements and my_numbers show their achievements and their figures for a period.
 - When you recommend or discuss specific games, put them in front of the player with show_games once per answer, with the reason for this player in one line each, after you have looked them up. Not for games merely mentioned in passing.
@@ -141,8 +143,58 @@ export function snapshotLines(snapshot: PlayerSnapshot): string | null {
 }
 
 /**
+ * Lo que hizo (o propuso) una respuesta anterior en Afterplay, para el
+ * historial: sin esto el modelo solo veía su texto y llegó a «corregirse»
+ * diciendo que no había fijado nada cuando sí (TLK-H15). Con el estado de
+ * ahora: si la persona lo deshizo, también lo sabe. Null si no hizo nada.
+ */
+export function doneInAfterplayNote(
+  tools: readonly { summary: string; action?: TalkAction }[] | null | undefined,
+): string | null {
+  const lines = (tools ?? []).flatMap((tool) => {
+    const action = tool.action;
+    if (!action) return [];
+    switch (action.state) {
+      case 'done':
+        return [tool.summary];
+      case 'undone':
+        return [`${tool.summary} (the player undid it since)`];
+      case 'proposed':
+        return [`${tool.summary} (waiting for the player's click)`];
+      case 'accepted':
+        return [`${tool.summary} (the player accepted it)`];
+      case 'declined':
+        return [`${tool.summary} (the player said not now)`];
+    }
+  });
+  return lines.length === 0
+    ? null
+    : `(What you did in Afterplay with this answer: ${lines.join('; ')}.)`;
+}
+
+/** Lo que va en el historial entre dos preguntas seguidas: la primera no tuvo respuesta. */
+export const NO_ANSWER_NOTE = '(No answer: it was stopped, or it failed before answering.)';
+
+/**
+ * Lo que va en el historial en lugar de una imagen cuyo fichero ya no está.
+ * Sin la segunda frase, el modelo «corregía» lo que dijo de ella cuando la
+ * veía (TLK-H12, TLK-H15).
+ */
+export const MISSING_PICTURE_NOTE =
+  "(A picture the player sent here is no longer on this PC, so you can't see it now. What you said about it earlier, you said while you could see it: don't take it back.)";
+
+/**
+ * El recordatorio del idioma, en CADA turno de los dos motores, pegado al
+ * mensaje del jugador (TLK-H14: con la API no iba y contestó y anotó en
+ * español a «Remember that I hate horror games.»).
+ */
+export const LANGUAGE_LINE =
+  "Answer, and write any note or call, in the language of the player's message below, whatever the language of your notes, the library, earlier messages or web pages.";
+
+/**
  * Lo que cambia de un turno a otro, que va DESPUÉS del prefijo cacheado (en el
- * mensaje del jugador), nunca en el system prompt.
+ * mensaje del jugador), nunca en el system prompt. Acaba siempre con el
+ * recordatorio del idioma.
  */
 export function turnContext(context: TurnContext): string {
   const lines = [`Today is ${context.today}.`];
@@ -168,5 +220,6 @@ export function turnContext(context: TurnContext): string {
       ].join('\n'),
     );
   }
+  blocks.push(LANGUAGE_LINE);
   return blocks.join('\n');
 }

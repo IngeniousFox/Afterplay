@@ -165,6 +165,10 @@ function pageDetail(title: string, url: URL, site: string): string {
   return rest;
 }
 
+/** Una página sin lo que no la cambia: protocolo, «www.», el «#…» y la barra final. */
+export const samePageKey = (url: URL): string =>
+  `${url.hostname.replace(/^www\./, '').toLowerCase()}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+
 /**
  * Las páginas que leyó la charla (las guardadas: lo vivo aún no las trae), una
  * fila por dirección, las de la respuesta más nueva primero; una página leída
@@ -183,7 +187,10 @@ export function sandPages(messages: readonly TalkMessageView[]): SandPage[] {
           continue;
         }
         if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
-        const known = byUrl.get(url.href);
+        // La misma página con otra forma de dirección (http/https, «www.», un
+        // «#» o la barra final) es la misma fila (TLK-H17).
+        const key = samePageKey(url);
+        const known = byUrl.get(key);
         if (known) {
           if (reply.id && !known.from.includes(reply.id)) known.from.push(reply.id);
           continue;
@@ -195,7 +202,7 @@ export function sandPages(messages: readonly TalkMessageView[]): SandPage[] {
           detail: pageDetail(source.title, url, site),
           from: reply.id ? [reply.id] : [],
         };
-        byUrl.set(url.href, page);
+        byUrl.set(key, page);
         out.push(page);
       }
     }

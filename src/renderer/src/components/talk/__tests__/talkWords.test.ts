@@ -19,7 +19,7 @@ import {
   waterZones,
 } from '../shore/sky';
 import { callsOf, notesOf } from '../refs';
-import { reduceLive } from '../useLiveTurns';
+import { createLiveStore, reduceLive } from '../useLiveTurns';
 import {
   ERROR_ACTION_LABELS,
   VERDICT_HEADLINES,
@@ -230,6 +230,42 @@ describe('markdown mínimo', () => {
       { kind: 'text', text: '<b>raw</b>' },
     ]);
   });
+
+  it('TLK-H13: un enlace con paréntesis en la dirección no deja un «)» suelto', () => {
+    assert.deepEqual(
+      parseInline(
+        'See [Celeste (video game)](https://en.wikipedia.org/wiki/Celeste_(video_game)).',
+      ),
+      [{ kind: 'text', text: 'See Celeste (video game).' }],
+    );
+  });
+
+  it('TLK-H13: una tabla es una tabla, con sus celdas', () => {
+    const blocks = parseBlocks(
+      'Compared:\n\n| Game | Released | Metascore |\n|---|:---:|---|\n| **Invented Kiln** | 2024 | 81 |\n| Invented Lantern | 2021 | 77 |\n\nThat is all.',
+    );
+    assert.deepEqual(
+      blocks.map((block) => block.kind),
+      ['p', 'table', 'p'],
+    );
+    const table = blocks[1];
+    assert.ok(table?.kind === 'table');
+    assert.deepEqual(
+      table.header.map((cell) => cell.map((piece) => piece.text).join('')),
+      ['Game', 'Released', 'Metascore'],
+    );
+    assert.equal(table.rows.length, 2);
+    assert.deepEqual(table.rows[0]![0], [{ kind: 'strong', text: 'Invented Kiln' }]);
+    assert.deepEqual(
+      table.rows[1]!.map((cell) => cell.map((piece) => piece.text).join('')),
+      ['Invented Lantern', '2021', '77'],
+    );
+    // Una barra suelta en un párrafo no es una tabla.
+    assert.deepEqual(
+      parseBlocks('Either this | or that').map((block) => block.kind),
+      ['p'],
+    );
+  });
 });
 
 describe('lo que tocó una respuesta', () => {
@@ -285,6 +321,24 @@ describe('lo que tocó una respuesta', () => {
     assert.deepEqual(turn?.refs, [{ kind: 'note', id: 'n', action: 'added' }]);
     assert.equal(turn?.engine, 'api-key');
     assert.equal(turn?.refsBeforeText, 0, 'la nota llegó después del primer texto');
+  });
+
+  it('TLK-H20: el almacén de lo vivo sigue contando aunque nadie lo mire', () => {
+    const store = createLiveStore();
+    const base = { conversationId: 'c', turnId: 't1' };
+    store.apply({ ...base, type: 'started', engine: 'api-key' });
+    // Talk se desmonta (nadie suscrito) y el texto sigue llegando.
+    store.apply({ ...base, type: 'text', delta: 'Still ' });
+    store.apply({ ...base, type: 'text', delta: 'going' });
+    let told = 0;
+    const off = store.subscribe(() => told++);
+    assert.equal(store.get().c?.status, 'running');
+    assert.equal(store.get().c?.text, 'Still going');
+    store.apply({ ...base, type: 'done', messageId: 'm1', usage: null });
+    assert.equal(told, 1);
+    off();
+    store.clear('c');
+    assert.equal(store.get().c, undefined);
   });
 
   it('las referencias de antes del primer texto son el titular', () => {

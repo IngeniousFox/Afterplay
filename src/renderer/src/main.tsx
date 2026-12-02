@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import TitleBar from './components/TitleBar';
+import { followSystemReducedMotion } from './components/fx/motion';
 import { queryClient } from './lib/queryClient';
 import { MigrationGate } from './migration/MigrationGate';
 import { Afterplay, OverlayHud } from './WindowRoots';
@@ -84,6 +85,11 @@ if (isOverlayWindow) {
     root.style.paddingTop = '0';
   }
 }
+
+// «Reducir movimiento» del sistema según el main, en las dos ventanas (OVL-H6,
+// ver components/fx/motion.ts): antes del primer pintado no llega (es un IPC),
+// pero sí en el primer frame que se puede ver.
+followSystemReducedMotion(() => window.api.window.reducedMotion());
 
 // El chunk de la app empieza a bajar YA, en paralelo a la pregunta de la puerta
 // de migración (MigrationGate): sin corte pendiente —el caso normal— el IPC no

@@ -79,6 +79,20 @@ export function getPendingCuriositiesGames(ctx: QueryContext): PendingCuriositie
 }
 
 /**
+ * Si el juego ya tiene sus curiosidades (fila viva, aunque la lista esté
+ * vacía): la misma regla que `getPendingCuriositiesGames`, para un juego.
+ */
+export function hasCuriosities(ctx: QueryContext, gameId: string): boolean {
+  return (
+    ctx.db
+      .select({ id: gameCuriosities.id })
+      .from(gameCuriosities)
+      .where(and(eq(gameCuriosities.gameId, gameId), alive(gameCuriosities)))
+      .get() !== undefined
+  );
+}
+
+/**
  * Contadores de la tarjeta de Ajustes, en una consulta: juegos vivos sin plan,
  * y de ellos los que tienen fila de curiosidades. `running` lo añade quien
  * llama (estado del proceso).

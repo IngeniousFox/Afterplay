@@ -213,4 +213,26 @@ describe('en una charla', () => {
     assert.equal(existsSync(join(dir, first.image.fileName)), false);
     assert.equal(existsSync(join(dir, second.image.fileName)), false);
   });
+
+  it('TLK-H12: un fichero que ya no está llega marcado, no como una imagen rota', async () => {
+    const talk = talkService();
+    const kept = talk.addImage(makePng(10, 6));
+    const gone = talk.addImage(makePng(4, 4));
+    assert.ok(kept.ok && gone.ok);
+    assert.equal(kept.image.missing, undefined);
+    const started = talk.startTurn({
+      conversationId: null,
+      text: 'Two pictures',
+      imageIds: [kept.image.id, gone.image.id],
+    });
+    assert.ok(started.ok);
+    await talk.idle(started.conversationId);
+    rmSync(join(dir, gone.image.fileName));
+    const detail = talk.getConversation(started.conversationId);
+    assert.ok(detail && 'messages' in detail);
+    assert.deepEqual(
+      detail.messages[0]!.attachments?.map((image) => image.missing ?? false),
+      [false, true],
+    );
+  });
 });

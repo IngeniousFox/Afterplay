@@ -1,6 +1,7 @@
 import { closesOpenSession, latestRealStateEvent } from '../../../../../shared/playthroughState';
 import { STATE_TO_STATUS_KEY, STATUS_TO_STATE_TYPE } from '../../../../../shared/gameStatus';
 import type { GameDetail } from '../../../../../shared/types';
+import { GAME_TITLE_MAX } from '../../../../../shared/gameTitle';
 import type { IterationId } from '../../../../../shared/entityIds';
 import { finishedBeforeStarted, parseIsoDate, toPickerValue } from '../add-game/precisionDate';
 import type { PrecisionDateValue } from '../add-game/precisionDate';
@@ -10,9 +11,18 @@ import type { EditGameFormValues } from './types';
 // LO QUE EDIT GAME NO DEJA GUARDAR, dicho junto a su campo. Puros: quien los
 // usa pinta el aviso y apaga «Save changes» mientras haya alguno.
 
-/** BIB-H2: un juego sin título no se guarda (antes se cerraba sin decir nada). */
-export const titleProblem = (title: string): string | null =>
-  title.trim() === '' ? 'Give the game a title.' : null;
+/**
+ * BIB-H2: un juego sin título no se guarda (antes se cerraba sin decir nada).
+ * DAT-H2: ni uno de más de GAME_TITLE_MAX caracteres (uno guardado antes del
+ * tope se dice al abrir Edit, con lo que sobra, y se acorta ahí).
+ */
+export const titleProblem = (title: string): string | null => {
+  if (title.trim() === '') return 'Give the game a title.';
+  const extra = title.trim().length - GAME_TITLE_MAX;
+  return extra > 0
+    ? `A title can have up to ${GAME_TITLE_MAX} characters. Remove ${extra} to save.`
+    : null;
+};
 
 // El evento que deja el playthrough en su estado de ahora ANTES del que se
 // escribe o corrige como «Finished / left»: si el playthrough tiene ya un fin,

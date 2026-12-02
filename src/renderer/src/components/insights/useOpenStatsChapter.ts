@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { prefersReducedMotion } from '../fx/motion';
 import { statsHrefOf, type StatsChapterLink } from '../../lib/personalInsights';
 
 // «See it in Stats»: abre la pestaña de Stats y baja hasta el capítulo
@@ -19,7 +20,7 @@ export const useOpenStatsChapter = (): ((link: StatsChapterLink) => void) => {
       if (link.chapter === null) return;
       const id = `stats-${link.chapter}`;
       const started = performance.now();
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduce = prefersReducedMotion();
       const align = (smooth: boolean): void =>
         document
           .getElementById(id)

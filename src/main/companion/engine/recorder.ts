@@ -13,6 +13,7 @@ import {
   type TalkToolGame,
   type TalkToolSource,
 } from '../../../shared/companion';
+import { formatDayMonthYear } from '../../../shared/format';
 import type { TalkToolUse } from '../../db/v2/schema';
 import type { EngineEvent } from './types';
 
@@ -112,8 +113,17 @@ export function summariseTool(name: string, input: Json, output: Json | null): s
       return 'Checked what is coming up';
     case 'achievements':
       return `Checked the achievements of ${str(output?.title) ?? 'a game'}`;
-    case 'my_numbers':
-      return `Checked your numbers from ${str(input.from) ?? '?'} to ${str(input.to) ?? '?'}`;
+    case 'my_numbers': {
+      if (input.allTime === true) return 'Checked your numbers for all time';
+      if (typeof input.year === 'number') return `Checked your numbers for ${input.year}`;
+      const day = (value: unknown): string => {
+        const text = str(value);
+        return text && /^\d{4}-\d{2}-\d{2}$/.test(text)
+          ? formatDayMonthYear(new Date(`${text}T00:00:00`))
+          : '?';
+      };
+      return `Checked your numbers from ${day(input.from)} to ${day(input.to)}`;
+    }
     case 'show_games': {
       const count = Array.isArray(input.games) ? input.games.length : 0;
       return `Showed you ${count} ${count === 1 ? 'game' : 'games'}`;
@@ -291,6 +301,8 @@ export function actionOfTool(name: string, output: Json | null): TalkAction | nu
   };
   const before = strings(action.upNextBefore);
   if (before && (kind === 'pin' || kind === 'unpin' || kind === 'order')) out.upNextBefore = before;
+  const after = strings(action.upNextAfter);
+  if (after && kind === 'order') out.upNextAfter = after;
   if (kind === 'note') {
     if (typeof action.appended !== 'string' || action.appended === '') return null;
     out.appended = action.appended;
@@ -307,6 +319,9 @@ export function actionOfTool(name: string, output: Json | null): TalkAction | nu
     out.proposed = {
       status: status as TalkStatusProposal,
       note: typeof proposed?.note === 'string' ? proposed.note : null,
+      ...(typeof proposed?.on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(proposed.on)
+        ? { on: proposed.on }
+        : {}),
     };
   }
   return out;

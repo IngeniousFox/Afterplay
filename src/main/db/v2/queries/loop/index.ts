@@ -32,6 +32,7 @@ export {
   getGameCuriosities,
   getCuriositiesCounts,
   getPendingCuriositiesGames,
+  hasCuriosities,
   storeCuriosities,
   type PendingCuriositiesGame,
   type StoreCuriositiesOptions,

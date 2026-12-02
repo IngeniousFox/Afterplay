@@ -13,6 +13,7 @@ import { useShell } from '../../shell/shellContext';
 import { Tabs, tabId, tabPanelId, type TabItem } from '../../ui/tabs';
 import { Tip } from '../../ui/tip';
 import { GameBoxArt } from './elevation/GameBoxArt';
+import { GAME_TITLE_MAX } from '../../../../../shared/gameTitle';
 import { NightStars, nightSkyClass } from './elevation/NightSky';
 
 // LA CABECERA DE LA FICHA (de un juego de la biblioteca y de uno del Plan): una
@@ -223,6 +224,9 @@ const headerTitleSize = (title: string): 'normal' | 'long' | 'veryLong' => {
   return 'normal';
 };
 
+/** Un título de más del tope de Edit game (guardado antes de que lo hubiera). */
+const titleOverlong = (title: string): boolean => title.length > GAME_TITLE_MAX;
+
 const HEADER_TITLE_SIZE = {
   normal: 'text-[clamp(28px,2.3vw,38px)]',
   long: 'text-[clamp(24px,1.9vw,32px)]',
@@ -272,10 +276,20 @@ const LineBand = ({
               // solo se corta si no cabe sola en una línea), sin recortar.
               'm-0 font-display leading-[1.02] font-extrabold tracking-[0.3px] text-pretty wrap-break-word text-bone',
               HEADER_TITLE_SIZE[headerTitleSize(game.title)],
+              // DAT-H2: un título guardado antes del tope (miles de letras)
+              // dejaba los botones fuera de la pantalla. Ese, y solo ese, se
+              // corta a tres líneas, y se dice por qué y dónde arreglarlo.
+              titleOverlong(game.title) && 'line-clamp-3',
             )}
           >
             {game.title}
           </h1>
+          {titleOverlong(game.title) && (
+            <p data-title-overlong className="m-0 mt-1 text-small text-dust">
+              This title is longer than {GAME_TITLE_MAX} characters, so only its start shows here.
+              Shorten it in Edit.
+            </p>
+          )}
           <div
             data-detail-meta
             className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-small text-dust"

@@ -275,7 +275,7 @@ describe('biblioteca (solo lectura)', () => {
     const gameId = playedGame('Invented Orchard', [-100, -99, -98, -40, -2], { rating: 4 });
     const game = (await ok('get_game', { gameId })) as {
       status: string;
-      hours: number;
+      hours: string;
       playerNotes: string;
       playthroughs: { score: number; outcome: string }[];
       sessions: {
@@ -287,7 +287,7 @@ describe('biblioteca (solo lectura)', () => {
       };
     };
     assert.equal(game.status, 'playing');
-    assert.equal(game.hours, 5);
+    assert.equal(game.hours, '5h');
     assert.equal(game.playerNotes, 'My own notes about this invented game.');
     assert.equal(game.playthroughs[0]?.score, 4);
     assert.equal(game.sessions.evenings, 5);
@@ -320,6 +320,73 @@ describe('biblioteca (solo lectura)', () => {
     const taste = (await ok('taste_facts')) as { playedGames: number; facts: unknown[] };
     assert.equal(taste.playedGames, 2);
     assert.ok(Array.isArray(taste.facts));
+  });
+
+  it('TLK-H5: una tarde con muchos juegos dice cuántos se quedan fuera, y el estado de hoy', async () => {
+    fx.wall.set(Date.UTC(2026, 5, 1, 12));
+    // Dieciocho juegos la misma tarde, de 1 a 18 minutos.
+    for (let i = 1; i <= 18; i++) {
+      const gameId = seedGame(fx.ctx, { title: `Invented Evening ${i}` });
+      const playthroughId = seedPlaythrough(fx.ctx, { gameId });
+      const startedAt = new Date(fx.ctx.now().getTime() - DAY + 20 * HOUR + i * 60_000);
+      seedSession(fx.ctx, {
+        playthroughId,
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + i * 60_000),
+      });
+    }
+    // Aparcado y vuelto a empezar el mismo día: hoy está en Playing.
+    const lantern = seedGame(fx.ctx, { title: 'Invented Lantern' });
+    const lanternRun = seedPlaythrough(fx.ctx, { gameId: lantern });
+    seedStateEvent(fx.ctx, {
+      playthroughId: lanternRun,
+      type: 'on_hold',
+      occurredAt: new Date(fx.ctx.now().getTime() - DAY + 21 * HOUR),
+    });
+    seedStateEvent(fx.ctx, {
+      playthroughId: lanternRun,
+      type: 'started',
+      occurredAt: new Date(fx.ctx.now().getTime() - DAY + 21 * HOUR + 2 * 60_000),
+    });
+    const recent = (await ok('recent_activity', { days: 10 })) as {
+      leftOut?: string;
+      evenings: {
+        gamesPlayed: number;
+        games: { title: string; minutes: number }[];
+        gamesLeftOut?: number;
+      }[];
+      statusChanges: { title: string; event: string; statusNow: string }[];
+    };
+    const evening = recent.evenings[0]!;
+    assert.equal(evening.gamesPlayed, 18);
+    assert.equal(evening.games[0]!.title, 'Invented Evening 18', 'los de más minutos primero');
+    assert.equal(evening.games.length + (evening.gamesLeftOut ?? 0), 18, 'nada se calla');
+    assert.ok((evening.gamesLeftOut ?? 0) > 0);
+    assert.match(recent.leftOut ?? '', /gamesLeftOut/);
+    const onHold = recent.statusChanges.find((change) => change.event === 'on_hold');
+    assert.equal(onHold?.statusNow, 'playing');
+  });
+
+  it('TLK-H3: «Celeste» es Celeste, no el título más largo que lo contiene', async () => {
+    const longer = seedGame(fx.ctx, { title: 'Invented Celeste 64: Fragments' });
+    const exact = seedGame(fx.ctx, { title: 'Invented Celeste' });
+    const plan = seedGame(fx.ctx, { title: 'Invented Celeste Two', planned: true });
+    const byName = (await ok('get_game', { gameId: 'invented celeste' })) as { id: string };
+    assert.equal(byName.id, exact);
+    const achievements = (await ok('achievements', { gameId: 'Invented Celeste' })) as {
+      title: string;
+    };
+    assert.equal(achievements.title, 'Invented Celeste');
+    const byId = (await ok('get_game', { gameId: longer })) as { id: string };
+    assert.equal(byId.id, longer, 'un id sigue siendo un id');
+    // Solo a medias y con varios: no adivina, pregunta.
+    const outcome = await runCompanionTool(fx.ctx, 'get_game', { gameId: 'celeste' });
+    assert.equal(outcome.ok ? null : outcome.error.code, 'conflict');
+    assert.match(outcome.text, new RegExp(plan));
+    const search = (await ok('search_library', { query: 'Invented Celeste' })) as {
+      games: { id: string }[];
+    };
+    assert.equal(search.games[0]!.id, exact);
   });
 
   it('las salidas siguen acotadas con una biblioteca grande', async () => {

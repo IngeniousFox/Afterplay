@@ -12,7 +12,7 @@ import { buttonSize, focusRing, secondaryButtonClass, textLinkClass } from '../s
 import { SegmentedControl } from '../ui/segmented-control';
 import { Switch } from '../ui/switch';
 import { SettingsCard, SettingsRow } from './SettingsCard';
-import { localClaudeLine } from '../talk/words';
+import { engineBadge, localClaudeLine } from '../talk/words';
 
 // AJUSTES → TALK (fase 3, maqueta «Entry», mitad derecha): el interruptor, con
 // una frase honrada de lo que hace y lo que sale del PC; qué Claude habla, con
@@ -38,6 +38,7 @@ const EngineCard = ({
   children,
   onChoose,
   chooseLabel,
+  ready,
 }: {
   engine: TalkEngine;
   current: TalkEngine;
@@ -45,6 +46,8 @@ const EngineCard = ({
   children: React.ReactNode;
   onChoose: () => void;
   chooseLabel: string;
+  /** Si puede contestar ya (Claude Code encontrado, o la clave puesta). */
+  ready: boolean;
 }): React.JSX.Element => {
   const inUse = engine === current;
   return (
@@ -57,7 +60,12 @@ const EngineCard = ({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h4 className="m-0 text-lead font-semibold text-bone">{title}</h4>
-        {inUse && <span className="text-small font-semibold text-phosphor">In use</span>}
+        {/* TLK-H19: «In use» solo si de verdad puede contestar; elegido sin poder, lo dice. */}
+        {inUse && (
+          <span data-engine-state className="text-small font-semibold text-phosphor">
+            {engineBadge(ready)}
+          </span>
+        )}
       </div>
       {children}
       {!inUse && (
@@ -130,6 +138,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
               title="With the Claude Code on this PC"
               chooseLabel="Use the Claude on this PC"
               onChoose={() => setSettings.mutate({ engine: 'local-claude' })}
+              ready={status?.localClaude?.state === 'found'}
             >
               <p className="m-0 text-body text-soft">
                 On your Claude subscription. Afterplay starts the Claude Code you installed and
@@ -180,6 +189,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
               title="Here, with your Anthropic API key"
               chooseLabel="Use the API key"
               onChoose={() => setSettings.mutate({ engine: 'api-key' })}
+              ready={status?.apiKeyPresent === true}
             >
               <p className="m-0 text-body text-soft">
                 You pay Anthropic per message, with the key Afterplay already uses for recaps.
@@ -230,7 +240,7 @@ export const TalkSettingsSection = (): React.JSX.Element => {
                 have, like how long a game and its DLC take. What leaves this PC is what it searches
                 for and the addresses it opens, through Anthropic; it is told never to put your
                 notes or your library in them.
-                {engine === 'api-key' && (
+                {engine === 'api-key' && webSearch && (
                   <span data-web-billing>
                     {' '}
                     With your API key, Anthropic bills each web search on top of the tokens, and the

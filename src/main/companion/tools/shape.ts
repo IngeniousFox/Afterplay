@@ -32,6 +32,14 @@ export function clip(text: string | null | undefined, max: number): string | nul
 
 export const round1 = (value: number): number => Math.round(value * 10) / 10;
 
+/**
+ * El nombre de un playthrough solo si la persona se lo puso. «Playthrough 5»
+ * es una etiqueta automática que cuenta también los borrados: el modelo la
+ * repetía y la persona no reconocía esos nombres (TLK-H15).
+ */
+export const ownPlaythroughName = (label: string | null | undefined): string | null =>
+  !label || /^Playthrough \d+$/.test(label.trim()) ? null : label;
+
 /** El estado actual con la palabra que usa la app. */
 export const STATUS_OF: Record<StateEventType, string> = {
   started: 'playing',

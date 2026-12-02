@@ -49,6 +49,7 @@ import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './add-game/styles';
 import { finishedProblem, runningSessionNotice, titleProblem } from './edit-game/checks';
+import { GAME_TITLE_MAX, titleLengthLine } from '../../../../shared/gameTitle';
 import { EndlessSection } from './edit-game/EndlessSection';
 import {
   saveBaseGamePatch,
@@ -141,6 +142,8 @@ export const EditGameModal = ({
   const title = useWatch({ control, name: 'title' });
   const titleError = titleProblem(title);
   const titleErrorId = useId();
+  const titleLeft = titleLengthLine(title.length);
+  const titleLeftId = useId();
   const [status, started, finished, selectedIterationId, iterationMode] = useWatch({
     control,
     name: ['status', 'started', 'finished', 'selectedIterationId', 'iterationMode'],
@@ -404,14 +407,23 @@ export const EditGameModal = ({
                     <input
                       {...field}
                       aria-label="Title"
+                      maxLength={Math.max(GAME_TITLE_MAX, field.value.length)}
                       aria-invalid={titleError !== null || undefined}
-                      aria-describedby={titleError !== null ? titleErrorId : undefined}
+                      aria-describedby={
+                        titleError !== null ? titleErrorId : titleLeft ? titleLeftId : undefined
+                      }
                       className={`${textInputClass} ${textInputFocusClass} aria-invalid:border-destructive`}
                     />
                   )}
                 />
                 <div className="mt-2 empty:hidden">
                   <FieldProblem id={titleErrorId} problem={titleError} />
+                  {/* DAT-H2: cerca del tope, cuánto queda, a la vista. */}
+                  {titleError === null && titleLeft && (
+                    <p id={titleLeftId} data-title-left className="m-0 text-[12px] text-dust">
+                      {titleLeft}
+                    </p>
+                  )}
                 </div>
               </div>
 

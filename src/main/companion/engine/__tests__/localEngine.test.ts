@@ -474,7 +474,7 @@ describe('motor local: un turno entero', () => {
     // El idioma, dicho otra vez junto al mensaje (con Claude Code se escapaba).
     assert.match(
       run.stdin,
-      /^Today is \d{4}-\d{2}-\d{2}\.\nAnswer in the language of the player's message below, whatever the language of your notes or the library\.\n\nDo I like lantern games\?$/,
+      /^Today is \d{4}-\d{2}-\d{2}\.\nAnswer, and write any note or call, in the language of the player's message below, whatever the language of your notes, the library, earlier messages or web pages\.\n\nDo I like lantern games\?$/,
     );
     assert.ok(run.cwd.startsWith(tempRoot));
     assert.equal(run.inheritedApiKey, false, 'la clave de la app no llega al Claude Code');

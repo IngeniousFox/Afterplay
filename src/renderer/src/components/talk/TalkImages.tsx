@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { TalkImageView } from '../../../../shared/companion';
+import { TALK_IMAGE_MISSING, type TalkImageView } from '../../../../shared/companion';
 import { focusRing } from '../shell/controls';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 
@@ -32,26 +32,37 @@ export const MessageImages = ({
       aria-label="Pictures you sent"
       className={cn('m-0 flex list-none flex-wrap justify-end gap-2 p-0', className)}
     >
-      {images.map((image, index) => (
-        <li key={image.id}>
-          <button
-            type="button"
-            data-message-image={image.id}
-            onClick={() => onOpen(index)}
-            aria-label={`Open ${describe(image, index, images.length).toLowerCase()} larger`}
-            className={cn(thumbClass, focusRing)}
+      {images.map((image, index) =>
+        image.missing ? (
+          // El fichero ya no está en este PC: una frase, no una imagen rota (TLK-H12).
+          <li
+            key={image.id}
+            data-message-image-missing={image.id}
+            className="flex h-[96px] max-w-[200px] items-center rounded-[8px] border border-dashed border-[rgb(190_210_255/0.16)] px-3 text-small text-dust"
           >
-            <img
-              src={image.src}
-              alt=""
-              width={image.width}
-              height={image.height}
-              className="block h-[96px] w-auto max-w-[200px] object-cover"
-              draggable={false}
-            />
-          </button>
-        </li>
-      ))}
+            {TALK_IMAGE_MISSING}
+          </li>
+        ) : (
+          <li key={image.id}>
+            <button
+              type="button"
+              data-message-image={image.id}
+              onClick={() => onOpen(index)}
+              aria-label={`Open ${describe(image, index, images.length).toLowerCase()} larger`}
+              className={cn(thumbClass, focusRing)}
+            >
+              <img
+                src={image.src}
+                alt=""
+                width={image.width}
+                height={image.height}
+                className="block h-[96px] w-auto max-w-[200px] object-cover"
+                draggable={false}
+              />
+            </button>
+          </li>
+        ),
+      )}
     </ul>
   );
 };
@@ -159,11 +170,15 @@ export const ImageViewer = ({
                 <ChevronLeft size={18} aria-hidden />
               </button>
             )}
-            <img
-              src={current.src}
-              alt={describe(current, index ?? 0, count)}
-              className="block max-h-[calc(100vh-9rem)] max-w-[calc(100vw-12rem)] rounded-[6px] object-contain"
-            />
+            {current.missing ? (
+              <p className="m-0 px-6 py-10 text-body text-dust">{TALK_IMAGE_MISSING}</p>
+            ) : (
+              <img
+                src={current.src}
+                alt={describe(current, index ?? 0, count)}
+                className="block max-h-[calc(100vh-9rem)] max-w-[calc(100vw-12rem)] rounded-[6px] object-contain"
+              />
+            )}
             {count > 1 && (
               <button
                 type="button"
