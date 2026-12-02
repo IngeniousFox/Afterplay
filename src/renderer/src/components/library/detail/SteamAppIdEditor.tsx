@@ -8,6 +8,7 @@ import { AMBER } from '../../../lib/colors';
 import { ModalFooter, ModalShell } from '../../ui/modal-shell';
 import { FieldProblem } from '../add-game/FieldProblem';
 import { parseSteamAppId } from '../add-game/fieldChecks';
+import { steamAppIdSavedWords } from './steamAppIdWords';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from '../add-game/styles';
 
 export const SteamAppIdEditor = ({
@@ -39,8 +40,21 @@ export const SteamAppIdEditor = ({
         queryClient.invalidateQueries({ queryKey: queryKeys.games.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.achievements.all }),
       ]);
-      toast.success(clearing ? 'Steam App ID removed' : 'Steam App ID saved');
       onClose();
+      if (clearing || parsed.value === null) {
+        toast.success('Steam App ID removed');
+        return;
+      }
+      // V19-5: saved, and then what the Steam store says about it — never a
+      // plain «saved» while the lookup behind it failed.
+      const appId = parsed.value;
+      const pending = toast.loading('Steam App ID saved. Looking it up on Steam…');
+      const lookup = await window.api.games
+        .lookUpSteamAppId(appId)
+        .catch(() => 'unreachable' as const);
+      const words = steamAppIdSavedWords(appId, lookup);
+      if (words.tone === 'success') toast.success(words.message, { id: pending });
+      else toast.warning(words.message, { id: pending, duration: 10_000 });
     } catch (error) {
       console.error('[steam-app-id] failed to save:', error);
       toast.error("Couldn't save the Steam App ID.");

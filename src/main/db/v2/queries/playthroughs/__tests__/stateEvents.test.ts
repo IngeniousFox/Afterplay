@@ -298,6 +298,27 @@ describe('getAllStateEvents', () => {
   it('sin eventos, lista vacía', () => {
     assert.deepEqual(getAllStateEvents(fx.ctx), []);
   });
+
+  it('V19-6: four «completed» in a row left by a repeated confirm read as one finish', () => {
+    const { pt } = juego('Saltmarsh Tales');
+    const otro = juego('Lantern');
+    const started = evento(pt, 'started', '2026-12-01T10:00:00Z');
+    const first = evento(pt, 'completed', '2026-12-01T10:05:00Z');
+    evento(pt, 'completed', '2026-12-01T10:05:01Z');
+    evento(pt, 'completed', '2026-12-01T10:05:01Z');
+    evento(pt, 'completed', '2026-12-01T10:05:02Z');
+    // Otro playthrough no corta ni comparte la racha.
+    const ajeno = evento(otro.pt, 'completed', '2026-12-01T10:05:01Z');
+    const again = evento(pt, 'started', '2026-12-02T10:00:00Z');
+    const replay = evento(pt, 'completed', '2026-12-03T10:00:00Z');
+
+    assert.deepEqual(
+      getAllStateEvents(fx.ctx).map((e) => e.id),
+      [started, first, ajeno, again, replay],
+    );
+    // El importador compara el log tal cual.
+    assert.equal(getAllStateEvents(fx.ctx, { keepRepeats: true }).length, 8);
+  });
 });
 
 describe('updateStateEvent: la regla de qué estados puede tomar el juego', () => {

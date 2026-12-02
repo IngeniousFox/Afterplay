@@ -37,6 +37,7 @@ import {
   getPlannedGames,
 } from '../db/v2/queries/library';
 import { launchProgram, openPathResult } from '../lib/openPath';
+import { createRecentLaunches } from '../lib/recentLaunches';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
 import { notifyAchievementsActivity } from '../steam/notify';
 import { warmImageCache, warmSteamData } from '../external/warmNewGame';
@@ -47,7 +48,11 @@ import { isGameRunning } from '../watcher/runningGames';
 import type { ExecutableStatus, GameInstallInfo } from '../../shared/devices';
 import type { GameRow } from '../../shared/dto';
 import type { GameId } from '../../shared/entityIds';
-import type { LaunchExecutableResult } from '../../shared/types';
+import type { LaunchExecutableResult, SteamAppIdLookup } from '../../shared/types';
+import { lookUpSteamAppId } from '../steam/appIdLookup';
+
+// Lo lanzado hace un momento que el watcher aún no ha visto (V19-6).
+const recentLaunches = createRecentLaunches();
 
 // warmImageCache y warmSteamData viven en external/warmNewGame.ts desde que
 // el alta desde el MÓVIL (que entra por el buzón del Plan, no por aquí) se
@@ -286,6 +291,13 @@ export const registerGamesHandlers = (): void => {
     return game;
   });
 
+  // V19-5: después de guardar, el editor pregunta a la tienda por el id para
+  // decir lo que sabe (que la tienda lo conoce, que no tiene ficha o que no se
+  // pudo preguntar). Aparte del guardado: guardar no espera a la red.
+  handle('games:lookUpSteamAppId', async (_event, appId: number): Promise<SteamAppIdLookup> =>
+    lookUpSteamAppId(appId),
+  );
+
   handle('games:delete', async (_event, id: GameId) => {
     // Borrar un juego ya no borra sus copias de partidas (§12.7, I-07): las
     // filas de save_backups y los objetos del bucket se quedan, y volver a
@@ -318,10 +330,17 @@ export const registerGamesHandlers = (): void => {
     'games:launchExecutable',
     async (_event, gameId: GameId): Promise<LaunchExecutableResult> => {
       const path = getLocalInstall(appCtx(), gameId)?.executablePath ?? null;
-      if (path !== null && isGameRunning(gameId)) return { ok: true, alreadyRunning: true };
+      // Ni el que el watcher ya ve ni el que acabamos de lanzar y aún no ha
+      // visto (V19-6, lib/recentLaunches.ts): tres Play seguidos, un proceso.
+      if (path !== null && (isGameRunning(gameId) || recentLaunches.justLaunched(gameId))) {
+        return { ok: true, alreadyRunning: true };
+      }
+      if (path === null) return { ok: false, reason: 'not_installed' };
       // Un fichero que no es un programa, o Windows que no responde, no deja
       // el botón en «Launching…» para siempre (HOM-H6, lib/openPath.ts).
-      return path === null ? { ok: false, reason: 'not_installed' } : launchProgram(path);
+      const result = await launchProgram(path);
+      if (result.ok) recentLaunches.remember(gameId);
+      return result;
     },
   );
 

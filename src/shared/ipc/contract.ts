@@ -8,6 +8,7 @@ import type { StatsInsights } from '../domain/statsInsights';
 import type { SessionsSummary } from '../domain/sessionsSummary';
 import type { ConcurrentPlaythrough, MergePlaythroughsOutcome } from '../playthroughMerge';
 import type { CutoverState } from '../cutover';
+import { CHECKABLE_KEYS, type KeyHealth, type KeyState } from '../keyHealth';
 import {
   TALK_API_MODELS,
   TALK_LOCAL_MODELS,
@@ -73,6 +74,7 @@ import type {
   ImageRedownloadEvent,
   Iteration,
   LaunchExecutableResult,
+  SteamAppIdLookup,
   MemoriesRewritePlan,
   MemoriesStatus,
   MemoryActivityEvent,
@@ -247,6 +249,10 @@ export const contract = {
   'games:createWithDetails': invoke(z.tuple([createGameWithDetailsInput]), type<GameRow>()),
   'games:update': invoke(z.tuple([id, updateGamePatch]), type<GameRow | null>()),
   'games:setSteamAppId': invoke(z.tuple([id, z.number().nullable()]), type<GameRow | null>()),
+  'games:lookUpSteamAppId': invoke(
+    z.tuple([z.number().int().positive()]),
+    type<SteamAppIdLookup>(),
+  ),
   // «Find it in the catalogue»: a game with no IGDB link becomes that entry.
   'games:linkToCatalog': invoke(
     z.tuple([id, z.number().int().positive()]),
@@ -445,6 +451,10 @@ export const contract = {
   // CLV-H5: whether the saved destination answers (null: not checked yet).
   'settings:getStorageCheck': invoke(none, type<StorageCheck | null>()),
   'settings:checkStorage': invoke(none, type<StorageCheck>()),
+  // V19-8: what is known about each saved key, and «Check now» for the
+  // services with a free request (shared/keyHealth.ts, CHECKABLE_KEYS).
+  'settings:getKeyHealth': invoke(none, type<KeyHealth>()),
+  'settings:checkKey': invoke(z.tuple([z.enum(CHECKABLE_KEYS)]), type<KeyState>()),
   'settings:exportCredentials': invoke(z.tuple([text]), type<string>()),
   'settings:importCredentials': invoke(z.tuple([text]), type<CredentialsImportResult>()),
   'settings:getStartupKeysImport': invoke(none, type<StartupKeysImport[]>()),

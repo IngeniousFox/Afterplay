@@ -12,7 +12,8 @@ import { createSplashSlot } from '../splash/splashSlot';
 import icon from '../lib/appIcon';
 import { registerContextMenu } from '../lib/contextMenu';
 import { isDevProfile, withDevProfileSuffix } from '../lib/devProfileRules';
-import { wasOpenedHiddenAtLogin } from '../lib/loginItem';
+import { startsInTray, wasOpenedHiddenAtLogin } from '../lib/loginItem';
+import { startupDialogWasShown } from '../lib/startupDialog';
 import { getSavedWindowOptions, trackWindowState } from '../lib/windowState';
 import { isAppQuitting, quitApp } from '../lifecycle/quit';
 import {
@@ -41,6 +42,9 @@ let pendingMaximize = false;
 // ventana?". Ver lifecycle/singleInstance.ts para el porqué completo.
 let windowRevealed = false;
 let pendingWindowRequest: 'show' | 'bigpicture' | null = null;
+// La primera ventana del proceso ya decidió si iba a la bandeja: las que se
+// recreen después se enseñan siempre (V19-1, `startsInTray`).
+let revealDecided = false;
 
 // El segundo de los TRES relojes que deciden cuándo se enseña la ventana (el
 // primero es 'ready-to-show'): la base de datos, lista al terminar
@@ -255,8 +259,16 @@ export function createWindow(): void {
     // petición de segunda instancia aparcada durante el arranque gana igual:
     // alguien acaba de pedir la ventana a mano, esconderla en la bandeja es lo
     // contrario de lo que ha pedido.
-    const wasOpenedAtLogin =
-      wasOpenedHiddenAtLogin() && !isBigPictureMode() && pendingWindowRequest === null;
+    // V19-1: y un arranque que preguntó algo con un diálogo, o una ventana
+    // recreada después en este mismo proceso, tampoco (lib/loginItem.ts).
+    const wasOpenedAtLogin = startsInTray({
+      loginStart: wasOpenedHiddenAtLogin(),
+      bigPicture: isBigPictureMode(),
+      personAsked: pendingWindowRequest !== null,
+      dialogShown: startupDialogWasShown(),
+      decidedBefore: revealDecided,
+    });
+    revealDecided = true;
     pendingWindowRequest = null;
 
     // El splash se cierra aquí y no antes: este es el primer momento en que la
@@ -442,5 +454,7 @@ export function showMainWindow(): void {
   } else {
     mainWindow.show();
   }
+  // V19-1: minimizada, show() no la trae: la persona que pidió la ventana la ve.
+  if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
 }

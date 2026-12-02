@@ -49,6 +49,9 @@ export const offerStatusUndo = (
   deps: StatusUndoDeps = defaultDeps(),
 ): void => {
   const { title, nowLabel, wasLabel, created } = input;
+  // Nada escrito (el estado ya era ese, o un confirmar repetido: V19-6): ni
+  // aviso ni «Undo» — anunciar otra vez «is marked as Beaten» era mentir.
+  if (created.eventIds.length === 0 && created.createdIterationId === null) return;
   let undone = false;
   deps.toast(`${title} is marked as ${nowLabel}.`, {
     duration: STATUS_UNDO_TOAST_MS,

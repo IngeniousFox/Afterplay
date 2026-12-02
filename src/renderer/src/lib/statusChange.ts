@@ -17,12 +17,25 @@ export type StatusChangeMutations = {
 };
 
 export type StatusChangeResult = {
-  iterationId: IterationId;
+  /** El playthrough que tomó el estado; null si no se escribió nada (`unchanged`). */
+  iterationId: IterationId | null;
   /** El playthrough creado para este cambio, o null si se usó uno que ya existía. */
   createdIterationId: IterationId | null;
   /** Los eventos creados, en orden. */
   eventIds: StateEventId[];
+  /**
+   * Nada escrito (V19-6): el juego ya tenía ese estado sin nada en medio (lo
+   * dice el main, `StateEvent.unchanged`), o el mismo cambio de ese juego ya
+   * estaba en marcha (un confirmar repetido). No hay nada que deshacer.
+   */
+  unchanged: boolean;
 };
+
+// Los juegos con un cambio de estado en marcha. Cuatro confirmar seguidos
+// llegaban con la MISMA ficha vieja (sin el playthrough que el primero acababa
+// de crear) y cada uno estrenaba otro: cuatro «Beaten», cuatro playthroughs
+// (V19-6). Mientras uno corre, otro del mismo juego no escribe nada.
+const changing = new Set<string>();
 
 /**
  * La plataforma de un playthrough que se crea sin preguntar: 'Emulated' si el
@@ -84,6 +97,24 @@ export const applyStatusChange = async (
   { addIteration, addStateEvent }: StatusChangeMutations,
   /** El día que pasó, si la persona lo dijo (Talk); si no, ahora. */
   on: Date | null = null,
+): Promise<StatusChangeResult> => {
+  if (changing.has(game.id)) {
+    return { iterationId: null, createdIterationId: null, eventIds: [], unchanged: true };
+  }
+  changing.add(game.id);
+  try {
+    return await writeStatusChange(game, pending, note, { addIteration, addStateEvent }, on);
+  } finally {
+    changing.delete(game.id);
+  }
+};
+
+const writeStatusChange = async (
+  game: GameDetail,
+  pending: PastStatusKey,
+  note: string | null,
+  { addIteration, addStateEvent }: StatusChangeMutations,
+  on: Date | null,
 ): Promise<StatusChangeResult> => {
   const when = on
     ? ({ occurredAt: on, datePrecision: 'day' } as const)
@@ -150,6 +181,13 @@ export const applyStatusChange = async (
     ...when,
     note,
   });
-  eventIds.push(event.id);
-  return { iterationId, createdIterationId, eventIds };
+  // El main no escribe el mismo estado dos veces seguidas (devuelve el que ya
+  // estaba): ese id no es de este cambio y un «Undo» no debe borrarlo.
+  if (!event.unchanged) eventIds.push(event.id);
+  return {
+    iterationId,
+    createdIterationId,
+    eventIds,
+    unchanged: eventIds.length === 0 && createdIterationId === null,
+  };
 };

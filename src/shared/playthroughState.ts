@@ -295,3 +295,24 @@ export const manualHoursAnchorEvent = <
   }
   return firstStart;
 };
+
+/**
+ * EL MISMO ESTADO REPETIDO SIN NADA EN MEDIO SE LEE UNA VEZ (V19-6). Antes de
+ * que `addStateEvent` dejara de escribirlos, un confirmar repetido podía dejar
+ * cuatro «completed» seguidos en un playthrough, y Stats, el Journey, Talk y
+ * el ADN contaban cuatro finales. Sin migración: las lecturas de toda la
+ * biblioteca pasan por aquí y se quedan con el primero de cada racha. Recibe
+ * los eventos en orden cronológico (el de `getAllStateEvents`) y conserva ese
+ * orden; un evento de otro tipo entre dos iguales corta la racha.
+ */
+export const dropRepeatedStates = <T extends { iterationId: unknown; type: string }>(
+  chronological: readonly T[],
+): T[] => {
+  const lastType = new Map<unknown, string>();
+  return chronological.filter((event) => {
+    if (event.type === 'plan_to_play') return true;
+    const repeated = lastType.get(event.iterationId) === event.type;
+    lastType.set(event.iterationId, event.type);
+    return !repeated;
+  });
+};

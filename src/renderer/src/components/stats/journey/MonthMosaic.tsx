@@ -1,5 +1,5 @@
-import { Gamepad2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { InitialsPlate } from '../../InitialsPlate';
 import type { JourneyEntrySummary } from '../../../../../shared/domain/journeyEntries';
 import type { JourneyMonthGame } from '../../../../../shared/memory/journeyMonths';
 import { useImageSrc } from '../../../hooks/useImageSrc';
@@ -87,9 +87,13 @@ const MosaicTile = ({
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center">
-          <Gamepad2 size={18} className="text-dust" />
-        </span>
+        // V19-4: a game without a cover shows its initials (the shared
+        // plate), as in Home, Library and TV — not a controller icon. Kept
+        // clear of the title at the foot.
+        <InitialsPlate
+          title={title}
+          className={cn('absolute inset-0 px-2 pb-10', wide ? 'text-[40px]' : 'text-[28px]')}
+        />
       )}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-inset/90 via-inset/50 to-transparent px-2.5 pt-8 pb-2">
         {/* El título siempre: en las teselas estrechas, más pequeño y en

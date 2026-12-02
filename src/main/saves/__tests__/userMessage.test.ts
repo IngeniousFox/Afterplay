@@ -4,6 +4,8 @@ import {
   CHECK_BUCKET_MESSAGE,
   CHECK_CREDENTIALS_MESSAGE,
   CHECK_NETWORK_MESSAGE,
+  CHECK_PERMISSION_MESSAGE,
+  PERMISSION_MESSAGE,
   storageCheckMessage,
   CREDENTIALS_MESSAGE,
   ENGINE_MISSING_MESSAGE,
@@ -60,6 +62,19 @@ describe('savesUserMessage', () => {
     );
     assert.equal(
       savesUserMessage(named('Error', 'denied', { $metadata: { httpStatusCode: 403 } })),
+      CREDENTIALS_MESSAGE,
+    );
+  });
+
+  it('V19-9: a user not allowed to write is not «credentials turned down»', () => {
+    // S3 says AccessDenied once the signature checked out (a read-only user).
+    const denied = named('AccessDenied', 'Access Denied', { $metadata: { httpStatusCode: 403 } });
+    assert.equal(savesUserMessage(denied), PERMISSION_MESSAGE);
+    assert.match(PERMISSION_MESSAGE, /accepted the saved key/);
+    assert.equal(storageCheckMessage(denied), CHECK_PERMISSION_MESSAGE);
+    // A bad signature or an unknown key is still the credentials.
+    assert.equal(
+      savesUserMessage(named('SignatureDoesNotMatch', 'x', { $metadata: { httpStatusCode: 403 } })),
       CREDENTIALS_MESSAGE,
     );
   });

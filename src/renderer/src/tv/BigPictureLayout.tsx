@@ -19,7 +19,8 @@ import { forgetAllTvMemory } from './screenMemory';
 import { tvSound } from './sound';
 import type { TvInputAction } from './gamepad';
 import { startGamepadLoop } from './gamepad';
-import { keyboardActionFor, keyboardGlyphs } from './legendKeys';
+import { createTvKeyReader, keyboardGlyphs } from './legendKeys';
+import { beginTvSearchHandoff, feedTvSearchHandoff } from './tvSearchHandoff';
 import { UNSUPPORTED_PAD_MESSAGE } from './padMapping';
 import { TvBackdropContext } from './backdropContext';
 import type { TvPadBrand } from './inputDevice';
@@ -175,6 +176,11 @@ const useClock = (): string => {
 
   return formatTime(now, timeFormat);
 };
+
+// Un campo de texto con el foco DOM: ahí las teclas escriben (legendKeys.ts).
+const isEditableTarget = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
 
 // ── El shell interior (necesita estar DENTRO del TvFocusProvider) ─────────
 const TvShell = (): React.JSX.Element => {
@@ -368,18 +374,41 @@ const TvShell = (): React.JSX.Element => {
 
     // Espejo de teclado (§3.6): desarrollar sin mando, y usar el modo en
     // escritorio si apetece. Las teclas son EXACTAMENTE las que anuncia la
-    // leyenda — el mapa y los glifos viven juntos en legendKeys.ts.
+    // leyenda, y una frase tecleada no es una ristra de botones (V19-6): el
+    // mapa, los glifos y la regla de la ráfaga viven juntos en legendKeys.ts.
+    const readKey = createTvKeyReader();
     const onKeyDown = (event: KeyboardEvent): void => {
-      const action = keyboardActionFor(event.code, event.key);
-      if (!action) return;
+      // Tras Ctrl K y antes de que Library monte, lo tecleado es la búsqueda.
+      const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (plain && feedTvSearchHandoff(event.key)) {
+        event.preventDefault();
+        return;
+      }
+      const decision = readKey({
+        code: event.code,
+        key: event.key,
+        repeat: event.repeat,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        editable: isEditableTarget(event.target),
+      });
+      if (decision.kind === 'ignore') return;
       event.preventDefault();
       setTvInputDevice('kbm');
-      // Los BOTONES son de flanco también en teclado (el mando lo es por
-      // construcción, gamepad.ts): sin este filtro, el autorepeat del SO
-      // convertía mantener Enter en una cadena de select() — navegar a la
-      // ficha Y lanzar el juego con la misma tecla sujeta. Las direcciones
-      // sí quieren repetir.
-      if (event.repeat && action.type === 'button') return;
+      if (decision.kind === 'swallow') return;
+      if (decision.kind === 'search') {
+        // Ctrl K, el gesto de la ventana normal: aquí abre la búsqueda de TV
+        // (Library) y lo que se teclee después va DENTRO, también lo que llega
+        // antes de que la pantalla monte (tvSearchHandoff). Con un panel o el
+        // menú encima, nada: la ráfaga ya se come lo que siga.
+        if (!isRootActive() || stateRef.current.menuOpen || stateRef.current.startBlocked) return;
+        beginTvSearchHandoff();
+        if (stateRef.current.pathname !== '/tv/library') void navigate('/tv/library');
+        return;
+      }
+      const { action } = decision;
       // La misma regla del salvapantallas que el mando (gamepad.ts): la
       // tecla que despierta el modo ambiente se CONSUME — el keydown ya lo
       // desvaneció vía useIdle, y la acción no debe llegar a lo de debajo.
@@ -388,9 +417,9 @@ const TvShell = (): React.JSX.Element => {
       // este listener — ver lib/ambientWake.
       if (document.querySelector('[data-afterplay-ambient]') !== null) return;
       if (consumeAmbientWake()) return;
-      // El autorepeat del SO marca los ecos igual que el mando: scroll
+      // El autorepeat del SO llega marcado como eco (readKey): scroll
       // instantáneo mientras la flecha se mantiene pulsada.
-      handleAction(action.type === 'move' && event.repeat ? { ...action, repeat: true } : action);
+      handleAction(action);
     };
     window.addEventListener('keydown', onKeyDown);
 

@@ -32,6 +32,7 @@ export const useSetCredentials = (): UseMutationResult<
       }
       // Otras claves, otra respuesta: «Not checked yet» hasta otro «Check now».
       void queryClient.invalidateQueries({ queryKey: queryKeys.settings.storageCheck });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.settings.keyHealth });
     },
   });
 };
@@ -60,6 +61,7 @@ export const useImportCredentials = (): UseMutationResult<
       // Un fichero puede traer también el destino elegido (CLV-H8).
       void queryClient.invalidateQueries({ queryKey: queryKeys.settings.saveStorageProvider });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settings.storageCheck });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.settings.keyHealth });
     },
   });
 };

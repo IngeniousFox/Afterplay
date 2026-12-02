@@ -11,7 +11,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { nearestScrollTop, tallScrollTarget } from '../focusScroll';
-import { KEYBOARD_ACTIONS, keyboardActionFor, keyboardGlyphs } from '../legendKeys';
+import {
+  BUTTON_KEYS,
+  createTvKeyReader,
+  KEYBOARD_ACTIONS,
+  keyboardActionFor,
+  keyboardGlyphs,
+  TYPING_PAUSE_MS,
+  type TvKeyDecision,
+  type TvKeyLike,
+} from '../legendKeys';
+import { beginTvSearchHandoff, feedTvSearchHandoff, takeTvSearchHandoff } from '../tvSearchHandoff';
 import { splitPads, UNSUPPORTED_PAD_MESSAGE } from '../padMapping';
 import { ambienceLevelFor, sfxAudible } from '../sound';
 import { TOAST_TITLE_PX, tvBaseFontPx, tvToastLayout } from '../tvToastLayout';
@@ -68,6 +78,148 @@ describe('tv/legendKeys (TV-H1)', () => {
         assert.ok(KEYBOARD_ACTIONS[code], `the mirror does not listen to ${code}`);
       }
     }
+  });
+});
+
+describe('tv/legendKeys — teclear no es pulsar (V19-6)', () => {
+  const key = (code: string, value: string, extra: Partial<TvKeyLike> = {}): TvKeyLike => ({
+    code,
+    key: value,
+    repeat: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...extra,
+  });
+  const codeOf = (char: string): string => {
+    if (char === ' ') return 'Space';
+    if (/^[a-z]$/i.test(char)) return `Key${char.toUpperCase()}`;
+    if (/^\d$/.test(char)) return `Digit${char}`;
+    return 'Slash';
+  };
+  const typeSentence = (
+    read: (event: TvKeyLike) => TvKeyDecision,
+    sentence: string,
+    tick: () => void,
+  ): TvKeyDecision[] =>
+    [...sentence].map((char) => {
+      tick();
+      return read(
+        key(codeOf(char), char, { shiftKey: char !== char.toLowerCase() && char !== ' ' }),
+      );
+    });
+
+  it('no plain letter confirms, goes back or changes anything', () => {
+    for (const [code, action] of Object.entries(KEYBOARD_ACTIONS)) {
+      if (!/^Key[A-Z]$/.test(code) || action.type !== 'button') continue;
+      assert.notEqual(action.button, 'a', `${code} must not confirm`);
+      assert.notEqual(action.button, 'b', `${code} must not go back`);
+    }
+    // Confirmar y volver tienen sus teclas que no escriben.
+    assert.deepEqual(BUTTON_KEYS.a, ['Enter', 'Space']);
+    assert.deepEqual(BUTTON_KEYS.b, ['Escape', 'Backspace']);
+    assert.equal(keyboardActionFor('KeyA', 'a'), undefined, 'A is a letter, not the A button');
+  });
+
+  it('the legend comes from the same table as the mirror', () => {
+    const glyphs = keyboardGlyphs(false);
+    assert.equal(glyphs.a, 'Enter');
+    assert.equal(glyphs.b, 'Esc');
+    assert.equal(glyphs.x, 'X');
+    assert.equal(glyphs.y, 'F');
+    assert.equal(glyphs.lbrb, 'Q·E');
+    assert.equal(glyphs.ltrt, 'PgUp·PgDn');
+    assert.equal(glyphs.start, 'M');
+  });
+
+  it('a typed sentence confirms nothing: its spaces, letters and Enter are text', () => {
+    let clock = 0;
+    const read = createTvKeyReader(() => clock);
+    const decisions = typeSentence(read, 'Which game did I play most this week?', () => {
+      clock += 120;
+    });
+    assert.ok(
+      decisions.every((decision) => decision.kind === 'swallow'),
+      JSON.stringify(decisions.filter((decision) => decision.kind !== 'swallow')),
+    );
+    clock += 120;
+    assert.deepEqual(read(key('Enter', 'Enter')), { kind: 'swallow' }, 'Enter ends the text');
+    // Tras una pausa, todo vuelve a ser botón.
+    clock += TYPING_PAUSE_MS + 1;
+    assert.deepEqual(read(key('Space', ' ')), {
+      kind: 'action',
+      action: { type: 'button', button: 'a' },
+    });
+  });
+
+  it('a sentence that starts with a shortcut letter fires at most that harmless key', () => {
+    let clock = 0;
+    const read = createTvKeyReader(() => clock);
+    const decisions = typeSentence(read, 'xa a a a', () => {
+      clock += 150;
+    });
+    const fired = decisions.filter((decision) => decision.kind === 'action');
+    assert.deepEqual(fired, [{ kind: 'action', action: { type: 'button', button: 'x' } }]);
+  });
+
+  it('shortcut letters alone still work, and repeat quickly', () => {
+    let clock = 0;
+    const read = createTvKeyReader(() => clock);
+    for (let index = 0; index < 3; index++) {
+      clock += 100;
+      assert.deepEqual(read(key('KeyQ', 'q')), {
+        kind: 'action',
+        action: { type: 'button', button: 'lb' },
+      });
+    }
+    clock += 100;
+    assert.deepEqual(read(key('Space', ' ')), {
+      kind: 'action',
+      action: { type: 'button', button: 'a' },
+    });
+  });
+
+  it('a held key confirms once: OS auto-repeat is swallowed for buttons, kept for moves', () => {
+    const read = createTvKeyReader(() => 0);
+    assert.deepEqual(read(key('Enter', 'Enter')).kind, 'action');
+    assert.deepEqual(read(key('Enter', 'Enter', { repeat: true })), { kind: 'swallow' });
+    assert.deepEqual(read(key('Space', ' ', { repeat: true })), { kind: 'swallow' });
+    assert.deepEqual(read(key('ArrowDown', 'ArrowDown', { repeat: true })), {
+      kind: 'action',
+      action: { type: 'move', dir: 'down', repeat: true },
+    });
+  });
+
+  it('Ctrl K is the TV search; other modifier chords and text fields are not shortcuts', () => {
+    let clock = 0;
+    const read = createTvKeyReader(() => clock);
+    assert.deepEqual(read(key('KeyF', 'f', { ctrlKey: true })), { kind: 'ignore' });
+    assert.deepEqual(read(key('Enter', 'Enter', { altKey: true })), { kind: 'ignore' });
+    assert.deepEqual(read(key('KeyK', 'k', { ctrlKey: true })), { kind: 'search' });
+    clock += 100;
+    assert.deepEqual(read(key('Space', ' ')), { kind: 'swallow' }, 'what follows is text');
+    clock += TYPING_PAUSE_MS + 1;
+    assert.deepEqual(read(key('KeyX', 'x', { editable: true })), { kind: 'ignore' });
+    assert.deepEqual(read(key('Space', ' ', { editable: true })), { kind: 'ignore' });
+    assert.deepEqual(read(key('Escape', 'Escape', { editable: true })), {
+      kind: 'action',
+      action: { type: 'button', button: 'b' },
+    });
+  });
+
+  it('what is typed after Ctrl K reaches the Library search once', () => {
+    beginTvSearchHandoff(0);
+    assert.equal(feedTvSearchHandoff('h', 10), true);
+    assert.equal(feedTvSearchHandoff('ix', 20), false, 'only single characters');
+    assert.equal(feedTvSearchHandoff('o', 30), true);
+    assert.equal(feedTvSearchHandoff('Backspace', 40), true);
+    assert.equal(feedTvSearchHandoff('i', 50), true);
+    assert.equal(takeTvSearchHandoff(60), 'hi');
+    assert.equal(takeTvSearchHandoff(70), null, 'taken once');
+    assert.equal(feedTvSearchHandoff('z', 80), false, 'closed after it is taken');
+    beginTvSearchHandoff(0);
+    assert.equal(takeTvSearchHandoff(60_000), null, 'expires when nobody takes it');
   });
 });
 

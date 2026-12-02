@@ -13,6 +13,7 @@ import { achievementFigures } from '../../lib/achievementFigures';
 import { formatInteger } from '../../lib/format';
 import { plainIpcError } from '../../lib/ipcError';
 import { buttonSize, primaryButtonClass, secondaryButtonClass } from '../shell/controls';
+import { KeyRejectedNotice } from '../shell/KeyRejectedNotice';
 import { SettingsCard, StatusLine } from './SettingsCard';
 
 // Ajustes → Achievements: la pasada que trae el catálogo de logros de tus
@@ -96,6 +97,12 @@ export const AchievementsSettingsSection = (): React.JSX.Element => {
       extra={
         <>
           {statusLine && <StatusLine tone={running ? 'active' : 'muted'}>{statusLine}</StatusLine>}
+          {/* V19-7: a key Steam or RetroAchievements turned down, said by
+              name — not «0 of 0 achievements», which read as an answer. */}
+          {!running &&
+            status?.keysRejected?.map((service) => (
+              <KeyRejectedNotice key={service} service={service} className="mt-2" />
+            ))}
           {/* Ni sync.isError ni retry.isError se miraban antes: un rechazo
               (clave revocada, sin red) antes del primer evento de progreso
               volvía el botón a su reposo sin dejar ni rastro de por qué. */}

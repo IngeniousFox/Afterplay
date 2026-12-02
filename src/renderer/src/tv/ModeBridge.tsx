@@ -28,8 +28,16 @@ export const ModeBridge = (): React.JSX.Element => {
   }, [inTv, location.pathname, location.search]);
 
   useEffect(() => {
-    if (active && !inTv) navigate('/tv');
-    else if (!active && inTv) navigate(desktopRouteRef.current || '/games');
+    if (active && !inTv) {
+      // The route actually in the address, not the one React last painted: a
+      // navigation to a screen whose code is still loading stays pending (a
+      // transition), and `location` keeps the previous screen until it lands.
+      // Entering TV in that gap remembered the previous screen — Integrations,
+      // on a first start without keys — and leaving TV went back there.
+      const current = window.location.hash.replace(/^#/, '');
+      if (current.startsWith('/') && !current.startsWith('/tv')) desktopRouteRef.current = current;
+      navigate('/tv');
+    } else if (!active && inTv) navigate(desktopRouteRef.current || '/games');
   }, [active, inTv, navigate]);
 
   return <Outlet />;

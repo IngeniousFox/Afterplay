@@ -1,4 +1,5 @@
 import { invalidateToken } from '../igdb/auth';
+import { forgetRejectedKeys } from './keyHealth';
 import { resetR2Client } from '../saves/r2';
 import { resetSgdbClient } from '../sgdb/client';
 
@@ -13,4 +14,6 @@ export const invalidateCredentialClients = (): void => {
   // Lo mismo con el cliente de R2: se construyó con las claves viejas y
   // seguiría firmando con ellas (PARTIDAS-GUARDADAS.md §9).
   resetR2Client();
+  // V19-7: una clave rechazada se puede volver a probar en cuanto se guarda.
+  forgetRejectedKeys();
 };

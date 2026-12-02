@@ -5,6 +5,8 @@ import { useIgdbDetails } from '../../../hooks/igdb';
 import { useSgdbImages } from '../../../hooks/sgdb';
 import { revealClass, revealStyle } from '../../../lib/styles';
 import { cn } from '../../../lib/utils';
+import { rejectedKeyService } from '../../../../../shared/keyHealth';
+import { KeyRejectedNotice } from '../../shell/KeyRejectedNotice';
 import { CoverThumb } from './CoverThumb';
 import { fieldLabelClass } from './styles';
 
@@ -73,6 +75,7 @@ export const CoverPicker = ({
     return new Set(candidates.filter((url) => !fromIgdb.has(url)));
   }, [target, detail.data, candidates]);
 
+  const sgdbKeyRejected = sgdb.isError && rejectedKeyService(sgdb.error) === 'sgdb';
   const cacheType = CACHE_TYPE[target];
   const isInitialLoading = detail.isLoading;
   const isFetchingMore = sgdb.isLoading;
@@ -91,6 +94,9 @@ export const CoverPicker = ({
 
       <div className={fieldLabelClass}>Choose {TARGET_LABEL[target].toLowerCase()}</div>
 
+      {/* V19-7: a key SteamGridDB turned down is not «no images». */}
+      {sgdbKeyRejected && <KeyRejectedNotice service="sgdb" className="mt-2 mb-3" />}
+
       {isInitialLoading ? (
         <div className={cn('mt-2', GRID_CLASS[target])}>
           {Array.from({ length: skeletonCount }, (_, index) => (
@@ -104,9 +110,11 @@ export const CoverPicker = ({
           ))}
         </div>
       ) : candidates.length === 0 && !isFetchingMore ? (
-        <div className="px-4 py-8 text-center text-[13px] text-muted-foreground">
-          No images found for this game.
-        </div>
+        sgdbKeyRejected ? null : (
+          <div className="px-4 py-8 text-center text-[13px] text-muted-foreground">
+            No images found for this game.
+          </div>
+        )
       ) : (
         <div className={cn('mt-2', GRID_CLASS[target])}>
           {candidates.map((url, index) => (

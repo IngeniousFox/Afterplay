@@ -1,5 +1,14 @@
 import axios from 'axios';
 import { z } from 'zod';
+import type { KeyState } from '../../shared/keyHealth';
+import {
+  forgetRejectedKeys,
+  isKeyRejected,
+  KeyRejectedError,
+  keyStateOf,
+  noteKeyRejected,
+  noteKeyWorked,
+} from '../config/keyHealth';
 
 // Cliente de la Web API de RetroAchievements (RETROACHIEVEMENTS.md §4.2).
 // Formas verificadas EN VIVO contra la API real (3-ago-2026) con la key del
@@ -38,6 +47,8 @@ const raRequest = async (
   params: Record<string, string | number>,
 ): Promise<unknown> => {
   const { apiKey } = getCredentials();
+  // V19-7: una clave ya rechazada ni se manda; la pantalla de logros lo dice.
+  if (isKeyRejected('ra')) throw new KeyRejectedError('ra');
 
   for (let attempt = 1; ; attempt++) {
     try {
@@ -45,9 +56,16 @@ const raRequest = async (
         params: { ...params, y: apiKey },
         timeout: TIMEOUT_MS,
       });
+      noteKeyWorked('ra');
       return response.data;
     } catch (error) {
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      // V19-7: el 401 solo llegaba a la consola. Ahora es la clave, apuntada
+      // y dicha con el nombre del servicio (config/keyHealth.ts).
+      if (status === 401 || status === 403) {
+        noteKeyRejected('ra');
+        throw new KeyRejectedError('ra');
+      }
       if (status !== 429 || attempt >= MAX_ATTEMPTS) throw error;
 
       const retryAfter = axios.isAxiosError(error)
@@ -88,6 +106,21 @@ export type RaConsole = { id: number; name: string };
 
 // Solo los sistemas ACTIVOS y de juego: la lista incluye eventos y "Hubs"
 // inactivos que no son consolas.
+/**
+ * «Check now» for RetroAchievements (V19-8): the console list, one free
+ * request. A rejected key is asked about again; a network failure is thrown.
+ */
+export const checkRaKey = async (): Promise<KeyState> => {
+  if (!hasRaCredentials()) return 'unchecked';
+  forgetRejectedKeys('ra');
+  try {
+    await raRequest('API_GetConsoleIDs.php', {});
+  } catch (error) {
+    if (!(error instanceof KeyRejectedError)) throw error;
+  }
+  return keyStateOf('ra');
+};
+
 export const getRaConsoles = async (): Promise<RaConsole[]> => {
   const parsed = z.array(consoleSchema).parse(await raRequest('API_GetConsoleIDs.php', {}));
   return parsed

@@ -60,6 +60,14 @@ test('following a game filters Journey to its months and the chip clears it', as
     await expect(page.locator('[data-month-key]')).toHaveCount(2);
     await expect(page.locator('[data-month-key="2024-2"]')).toHaveCount(1);
     await expect(page.locator('[data-month-key="2024-5"]')).toHaveCount(1);
+    // V19-4: a game without a cover shows its initials in the month band, not
+    // a controller icon.
+    await expect(
+      page
+        .getByRole('button', { name: 'Open Hollow Pines' })
+        .first()
+        .locator('[data-initials-plate]'),
+    ).toHaveText('HP');
     const nav = page.getByRole('navigation', { name: 'Journey date navigation' });
     await expect(nav.getByRole('button', { name: '2023', exact: true })).toHaveCount(0);
 

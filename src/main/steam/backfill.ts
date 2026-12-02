@@ -19,6 +19,7 @@ import {
 import { applyEmuUnlocksForGame } from './syncAchievements';
 import type { GameId } from '../../shared/entityIds';
 import { describeError } from '../lib/safeLog';
+import { isKeyRejected } from '../config/keyHealth';
 
 // La pasada de logros: encuentra los juegos pendientes y los encola. Mismo
 // papel que curiosities/backfill.ts — el trabajo real lo hace la cola, esto
@@ -33,6 +34,8 @@ export const getSteamAchievementsStatus = async (): Promise<AchievementsStatus> 
     hasRaCredentials: hasRaCredentials(),
   }),
   lastRun: getLastAchievementsRun(),
+  // V19-7: a key the service turned down is said on the card, by name.
+  keysRejected: (['steam', 'ra'] as const).filter((service) => isKeyRejected(service)),
 });
 
 // full=true resincroniza TODOS los juegos de Steam — es el botón "Sync now"

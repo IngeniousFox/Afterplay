@@ -252,6 +252,7 @@ export const queryKeys = {
     credentials: ['settings', 'credentials'] as const,
     saveStorageProvider: ['settings', 'saveStorageProvider'] as const,
     storageCheck: ['settings', 'storageCheck'] as const,
+    keyHealth: ['settings', 'keyHealth'] as const,
     syncFailure: ['settings', 'syncFailure'] as const,
   },
   // La versión instalada — el pie de Ajustes. No cambia nunca en caliente

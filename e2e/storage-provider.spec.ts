@@ -352,13 +352,15 @@ test('the destination reads «Not checked yet» until Check now, then the honest
   });
   try {
     const dialog = await openIntegrations(page);
-    await expect(dialog.getByText('Not checked yet', { exact: true })).toBeVisible();
+    // V19-8: the same words for every key: «Saved, not checked yet», then «Working».
+    const badge = dialog.locator('[data-key-badge="storage"]');
+    await expect(badge).toHaveText('Saved, not checked yet');
     await dialog.getByRole('button', { name: /Cloud saves/ }).click();
     const check = dialog.locator('[data-storage-check]');
-    await expect(check).toContainText('Not checked yet');
+    await expect(check).toContainText('Saved, not checked yet');
     await check.getByRole('button', { name: 'Check now' }).click();
     await expect(check).toContainText('Reachable');
-    await expect(dialog.getByText('Not checked yet', { exact: true })).toHaveCount(0);
+    await expect(badge).toHaveText('Working');
 
     // The bucket goes away on the server: the reason, in a sentence.
     buckets.delete('there');
@@ -367,6 +369,48 @@ test('the destination reads «Not checked yet» until Check now, then the honest
       reachable: false,
       message: "The server answered, but that bucket doesn't exist there. Check the bucket name.",
     });
+  } finally {
+    await app.close();
+    sandbox.cleanup();
+  }
+});
+
+// V19-8: «Ready» promised more than was known. A saved key never tried reads
+// «Saved, not checked yet»; «Check now» is offered only where one free request
+// can try it — never for Anthropic, whose key is tried by the features that use
+// it. Invented keys; nothing is asked of any service here.
+test('saved keys never tried read «Saved, not checked yet», and Anthropic has no Check now', async () => {
+  const {
+    app,
+    window: page,
+    sandbox,
+  } = await launchAfterplay({
+    credentials: {
+      steamGridDbApiKey: 'invented-sgdb-key',
+      anthropicApiKey: 'sk-ant-invented',
+      steamApiKey: 'INVENTEDSTEAMKEY',
+      raUsername: 'invented-user',
+      raApiKey: 'invented-ra-key',
+    },
+  });
+  try {
+    const dialog = await openIntegrations(page);
+    for (const service of ['sgdb', 'anthropic', 'steam', 'ra']) {
+      await expect(dialog.locator(`[data-key-badge="${service}"]`)).toHaveText(
+        'Saved, not checked yet',
+      );
+    }
+    await expect(dialog.getByText('Ready', { exact: true })).toHaveCount(0);
+
+    await dialog.getByRole('button', { name: /^Anthropic/ }).click();
+    const anthropic = dialog.locator('[data-key-status="anthropic"]');
+    await expect(anthropic).toContainText('it is tried the first time Talk');
+    await expect(anthropic.getByRole('button', { name: 'Check now' })).toHaveCount(0);
+
+    await dialog.getByRole('button', { name: /^SteamGridDB/ }).click();
+    const sgdb = dialog.locator('[data-key-status="sgdb"]');
+    await expect(sgdb).toContainText('Saved, not checked yet');
+    await expect(sgdb.getByRole('button', { name: 'Check now' })).toBeVisible();
   } finally {
     await app.close();
     sandbox.cleanup();

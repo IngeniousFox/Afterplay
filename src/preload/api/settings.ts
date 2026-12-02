@@ -1,5 +1,6 @@
 import type { RecapVoice } from '../../shared/memory/payload';
 import type { TalkSettings } from '../../shared/companion';
+import type { CheckableKey, KeyHealth, KeyState } from '../../shared/keyHealth';
 import { invoke, subscribe } from '../ipc';
 import type {
   ConfigNotice,
@@ -68,6 +69,8 @@ export const settingsApi = {
   // CLV-H5: whether the saved cloud-save destination answers.
   getStorageCheck: (): Promise<StorageCheck | null> => invoke('settings:getStorageCheck'),
   checkStorage: (): Promise<StorageCheck> => invoke('settings:checkStorage'),
+  getKeyHealth: (): Promise<KeyHealth> => invoke('settings:getKeyHealth'),
+  checkKey: (service: CheckableKey): Promise<KeyState> => invoke('settings:checkKey', service),
   // Llevarse las claves a otro PC (main/config/credentials.ts): exportar
   // escribe afterplay-keys.json en la carpeta elegida y devuelve su ruta;
   // importar lo lee del fichero elegido y FUSIONA con lo que ya hubiera.

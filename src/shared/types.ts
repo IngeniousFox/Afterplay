@@ -280,6 +280,12 @@ export type ExecutableCheck =
   // estar en un disco desenchufado. El formulario lo dice y deja guardar.
   | { kind: 'missing' };
 
+// games:lookUpSteamAppId (V19-5): after the id is saved, the editor asks the
+// Steam store about it so it can say what it knows. 'found' = the store has a
+// page for it; 'not_found' = Steam answered and has none; 'unreachable' =
+// Steam did not answer (no network, down, too slow).
+export type SteamAppIdLookup = 'found' | 'not_found' | 'unreachable';
+
 // Botón Play — lanzar el .exe de este PC (games:launchExecutable, por gameId). 'missing'
 // cuando la ruta guardada ya no existe (se movió/desinstaló el juego desde
 // que se guardó); 'error' para cualquier otro fallo al abrirlo (shell.openPath
@@ -789,6 +795,9 @@ type AchievementsStatusBase = {
   // What the last finished run of this session did (INT-H4): games it synced
   // and games that failed. null/absent when nothing ran since the app opened.
   lastRun?: { synced: number; failed: number } | null;
+  // V19-7: the sources whose saved key the service turned down (Steam,
+  // RetroAchievements). With one, the card says so instead of «0 of 0».
+  keysRejected?: ('steam' | 'ra')[];
 };
 
 // Un desbloqueo colgado de su sesión, con lo mínimo para pintarlo en una

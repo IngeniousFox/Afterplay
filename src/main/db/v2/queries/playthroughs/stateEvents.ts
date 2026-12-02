@@ -1,7 +1,11 @@
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { AddStateEventInput, StateEvent } from '../../../../../shared/dto';
 import { stateTypeRuleError } from '../../../../../shared/gameStatus';
-import { closesOpenSession, latestRealStateEvent } from '../../../../../shared/playthroughState';
+import {
+  closesOpenSession,
+  dropRepeatedStates,
+  latestRealStateEvent,
+} from '../../../../../shared/playthroughState';
 import type { StateEventSummary, UpdateStateEventPatch } from '../../../../../shared/types';
 import {
   STATE_EVENT_TYPES,
@@ -129,6 +133,7 @@ export function addStateEvent(
   options: AddStateEventOptions = {},
 ): StateEvent<string> {
   assertWritableType(input.type);
+  let unchanged = false;
   const id = ctx.store.transaction(() => {
     const target = playthroughState(ctx, input.iterationId);
     if (target.state !== 'alive') {
@@ -137,6 +142,11 @@ export function addStateEvent(
     if (target.gameId === null) throw new Error('playthroughs: fila viva sin juego');
     const game = gameFacts(ctx, target.gameId);
     assertStatusAllowed(input.type, game.endless);
+    const repeated = repeatedStateEvent(ctx, input);
+    if (repeated !== null) {
+      unchanged = true;
+      return repeated;
+    }
     const facts = { gameId: target.gameId, endless: game.endless };
     if (input.occurredAt === 'now' || isTodayWhilePlaying(ctx, input)) {
       return addStateEventNow(ctx, input, facts, options);
@@ -183,7 +193,30 @@ export function addStateEvent(
   });
   const event = readStateEvent(ctx, id);
   if (!event) throw new Error(`state_events: la fila ${id} desapareció al crearla`);
-  return event;
+  return unchanged ? { ...event, unchanged: true } : event;
+}
+
+/**
+ * EL MISMO ESTADO DOS VECES SEGUIDAS NO SE ESCRIBE (V19-6). Un confirmar
+ * repetido (cuatro espacios en el modo TV, un doble clic, Talk y la ficha a la
+ * vez, dos PCs) dejaba cuatro «completed» en el mismo playthrough y Stats
+ * contaba cuatro finales. Si el último estado real del playthrough ya es este
+ * tipo, el nuevo no va antes que él (ahora, o una fecha igual o posterior) y
+ * no trae nota, no hay nada que apuntar: se devuelve el id del que ya estaba.
+ * Con nota sí se escribe (la persona quiere dejar algo dicho), y un evento del
+ * pasado o «sin fecha» se intercala en el historial como siempre.
+ */
+function repeatedStateEvent(ctx: QueryContext, input: AddStateEventInput<string>): string | null {
+  if (input.note != null && input.note.trim().length > 0) return null;
+  const latest = latestRealStateEvent(liveEventsOf(ctx, [input.iterationId]));
+  if (!latest || latest.type !== input.type) return null;
+  const when = input.occurredAt;
+  if (when === undefined) return input.datePrecision === 'unknown' ? null : latest.id;
+  if (when === 'now') return latest.id;
+  // Una fecha elegida con otra precisión es otra afirmación (corregir «2019»
+  // a «junio de 2019»): se escribe.
+  if (input.datePrecision !== latest.datePrecision) return null;
+  return when.getTime() >= latest.occurredAt.getTime() ? latest.id : null;
 }
 
 /**
@@ -321,7 +354,7 @@ function writeAutoPause(
 
 type LiveEvent = Pick<
   typeof stateEvents.$inferSelect,
-  'id' | 'syncCreated' | 'playthroughId' | 'type' | 'occurredAt'
+  'id' | 'syncCreated' | 'playthroughId' | 'type' | 'occurredAt' | 'datePrecision'
 >;
 
 function liveEventsOf(ctx: QueryContext, playthroughIds: readonly string[]): LiveEvent[] {
@@ -332,6 +365,7 @@ function liveEventsOf(ctx: QueryContext, playthroughIds: readonly string[]): Liv
       playthroughId: stateEvents.playthroughId,
       type: stateEvents.type,
       occurredAt: stateEvents.occurredAt,
+      datePrecision: stateEvents.datePrecision,
     })
     .from(stateEvents)
     .where(and(inArray(stateEvents.playthroughId, [...playthroughIds]), alive(stateEvents)))
@@ -456,7 +490,15 @@ export function deleteStateEvent(ctx: QueryContext, eventId: string): boolean {
  * Orden estable por `occurredAt` y creación (la 1.x no ordenaba; quien lo usa
  * agrupa o filtra, así que un orden fijo solo quita aleatoriedad).
  */
-export function getAllStateEvents(ctx: QueryContext): StateEventSummary<string>[] {
+export function getAllStateEvents(
+  ctx: QueryContext,
+  /**
+   * `keepRepeats`: el log tal cual, con las rachas del mismo estado que dejó un
+   * confirmar repetido (V19-6). Solo la validación del importador lo pide (la
+   * compara fila a fila con la 1.x); todo lo demás cuenta cada racha una vez.
+   */
+  { keepRepeats = false }: { keepRepeats?: boolean } = {},
+): StateEventSummary<string>[] {
   const rows = ctx.db
     .select({
       id: stateEvents.id,
@@ -480,7 +522,7 @@ export function getAllStateEvents(ctx: QueryContext): StateEventSummary<string>[
   // todos, sin lista de juegos: es un listado de toda la biblioteca y así no
   // hay un IN con cientos de parámetros.
   const positions = playthroughPositions(ctx);
-  return rows.map(({ customLabel, ...row }) => ({
+  return (keepRepeats ? rows : dropRepeatedStates(rows)).map(({ customLabel, ...row }) => ({
     ...row,
     iterationLabel: effectivePlaythroughLabel(customLabel, positions.get(row.iterationId) ?? 1),
   }));

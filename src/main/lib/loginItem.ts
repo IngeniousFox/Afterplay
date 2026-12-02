@@ -20,3 +20,33 @@ export const wasOpenedHiddenAtLogin = (): boolean => {
   if (process.platform === 'darwin') return app.getLoginItemSettings().wasOpenedAtLogin;
   return false;
 };
+
+/** Lo que decide si una ventana que ya puede enseñarse se queda en la bandeja. */
+export interface RevealFacts {
+  /** El proceso lo arrancó el inicio de sesión (`wasOpenedHiddenAtLogin`). */
+  readonly loginStart: boolean;
+  /** Se pidió el modo TV (`--bigpicture`): quiere pantalla. */
+  readonly bigPicture: boolean;
+  /** Una persona pidió la ventana durante el arranque (doble clic, acceso directo). */
+  readonly personAsked: boolean;
+  /** El arranque le enseñó un diálogo a la persona (la base, la identidad…). */
+  readonly dialogShown: boolean;
+  /** Este proceso ya decidió una vez: esto es una ventana recreada después. */
+  readonly decidedBefore: boolean;
+}
+
+/**
+ * V19-1: SOLO un arranque del inicio de sesión que nadie ha tocado se queda en
+ * la bandeja. Tras «Use the backup…» la ventana se quedaba oculta (2 de 5, las
+ * dos con «Start with Windows»): el arranque que preguntó era el del inicio de
+ * sesión, y quien contestó el diálogo creía haberlo abierto con su doble clic.
+ * Un arranque que preguntó algo, uno al que una persona le pidió la ventana, el
+ * modo TV, o una ventana recreada más tarde en el mismo proceso (cuyo argv
+ * sigue llevando `--hidden`), siempre acaban con la ventana a la vista.
+ */
+export const startsInTray = (facts: RevealFacts): boolean =>
+  facts.loginStart &&
+  !facts.bigPicture &&
+  !facts.personAsked &&
+  !facts.dialogShown &&
+  !facts.decidedBefore;

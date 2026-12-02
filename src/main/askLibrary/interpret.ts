@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicKeyFetch } from '../config/anthropicKeyFetch';
 import {
   LIBRARY_QUERY_JSON_SCHEMA,
   parseLibraryQuery,
@@ -81,7 +82,7 @@ const defaultCreate =
   (apiKey: string): CreateMessage =>
   (params, options) => {
     if (cachedClient?.apiKey !== apiKey) {
-      cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+      cachedClient = { apiKey, client: new Anthropic({ apiKey, fetch: anthropicKeyFetch }) };
     }
     return cachedClient.client.messages.create(params, options);
   };

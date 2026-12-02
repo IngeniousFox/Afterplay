@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import type { GameDetail } from '../../../../shared/types';
 import { promoteInputOf } from '../../components/home/shelf/shelfMoves';
 import { applyStatusChange, defaultPlatformOf, replayPlatformOf, statedDay } from '../statusChange';
+import { offerStatusUndo } from '../statusUndo';
 
 describe('defaultPlatformOf', () => {
   it('emulado, primera oficial o PC', () => {
@@ -105,6 +106,75 @@ describe('REC-H4: volver a jugar tras un final', () => {
     const emulated = { isEmulated: true, officialPlatforms: ['Nintendo 64'] };
     assert.equal(replayPlatformOf(emulated, 'Steam'), 'Emulated');
     assert.equal(replayPlatformOf({ isEmulated: false, officialPlatforms: ['PC'] }, null), 'PC');
+  });
+});
+
+describe('V19-6: un confirmar repetido no escribe dos veces', () => {
+  const game = {
+    id: 'g-repeat',
+    endless: false,
+    isEmulated: false,
+    officialPlatforms: ['PC'],
+    iterations: [],
+  } as unknown as GameDetail;
+
+  it('four presses on the same stale page write one change, not four playthroughs', async () => {
+    let iterations = 0;
+    let events = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const mutations = {
+      addIteration: {
+        mutateAsync: async () => {
+          iterations += 1;
+          await gate;
+          return { id: `p${iterations}` };
+        },
+      },
+      addStateEvent: {
+        mutateAsync: async () => {
+          events += 1;
+          return { id: `e${events}` };
+        },
+      },
+    } as unknown as Parameters<typeof applyStatusChange>[3];
+    const presses = [1, 2, 3, 4].map(() => applyStatusChange(game, 'beaten', null, mutations));
+    release();
+    const results = await Promise.all(presses);
+    assert.equal(iterations, 1);
+    assert.equal(events, 2, 'one started + one completed');
+    assert.equal(results.filter((result) => !result.unchanged).length, 1);
+    // Ya libre: el siguiente cambio de verdad sí se escribe.
+    await applyStatusChange(game, 'dropped', null, mutations);
+    assert.equal(iterations, 2);
+  });
+
+  it('when the main says the status was already there, nothing is offered to undo', async () => {
+    const started = {
+      ...game,
+      id: 'g-same',
+      iterations: [{ id: 'p1', currentState: 'completed', stateHistory: [], sessions: [] }],
+    } as unknown as GameDetail;
+    const mutations = {
+      addIteration: { mutateAsync: async () => ({ id: 'unused' }) },
+      addStateEvent: { mutateAsync: async () => ({ id: 'e-old', unchanged: true }) },
+    } as unknown as Parameters<typeof applyStatusChange>[3];
+    const result = await applyStatusChange(started, 'dropped', null, mutations);
+    assert.deepEqual(result.eventIds, []);
+    assert.equal(result.unchanged, true);
+    const toasts: string[] = [];
+    offerStatusUndo(
+      { title: 'Saltmarsh Tales', nowLabel: 'Beaten', wasLabel: 'Beaten', created: result },
+      {
+        toast: (message) => toasts.push(message),
+        toastError: () => {},
+        deleteStateEvent: async () => {},
+        deleteIteration: async () => {},
+      },
+    );
+    assert.deepEqual(toasts, [], 'no second «is marked as Beaten»');
   });
 });
 

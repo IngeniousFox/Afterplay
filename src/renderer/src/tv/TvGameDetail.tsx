@@ -1,6 +1,6 @@
 import { formatMonthYear } from '../../../shared/format';
 import { Check, ChevronLeft, Info, Play, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -187,9 +187,15 @@ const StatusPicker = ({
   const currentKey = game.currentState ? STATE_TO_STATUS_KEY[game.currentState] : null;
 
   useTvButtons({ ...TV_MODAL_SWALLOW, b: onClose });
+  // UNA elección por apertura (V19-6): `isPending` es el del último render, y
+  // cuatro confirmar seguidos llegaban antes de que React lo pintara — cuatro
+  // «Beaten», cada uno con su playthrough nuevo sobre la ficha vieja. El
+  // cerrojo es síncrono; el picker se cierra al acabar.
+  const savingRef = useRef(false);
 
   const save = async (key: PastStatusKey): Promise<void> => {
-    if (addIteration.isPending || addStateEvent.isPending) return;
+    if (savingRef.current || addIteration.isPending || addStateEvent.isPending) return;
+    savingRef.current = true;
     // La guarda de no-op de StatusCard (SPEC 4.5), que aquí es aún más
     // simple porque no hay nota: re-elegir el estado que el juego ya tiene
     // no escribe un evento duplicado en el log — solo cierra.
@@ -210,6 +216,7 @@ const StatusPicker = ({
       });
       if (key === 'beaten') celebrate('beaten');
     } catch {
+      savingRef.current = false;
       toast.error('Could not save the status.');
       return;
     }

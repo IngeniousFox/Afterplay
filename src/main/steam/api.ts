@@ -2,6 +2,15 @@ import axios from 'axios';
 import { z } from 'zod';
 import { hasImageFilename, normalizeSteamCommunityImageUrl } from '../images/steamCdn';
 import { describeError } from '../lib/safeLog';
+import type { KeyState } from '../../shared/keyHealth';
+import {
+  forgetRejectedKeys,
+  isKeyRejected,
+  KeyRejectedError,
+  keyStateOf,
+  noteKeyRejected,
+  noteKeyWorked,
+} from '../config/keyHealth';
 
 // Cliente de la Steam Web API para los logros (LOGROS.md §3).
 //
@@ -123,12 +132,27 @@ export const hasSteamKey = (): boolean => getKey() !== null;
 // anuncie logros (comprobado con Enter the kOS, que los lista y aun así da
 // 403). Es un "no" que caduca solo el día del lanzamiento, así que se sigue
 // preguntando en cada sync — pero sin ruido, porque es la respuesta esperada.
-class SteamNoStatsError extends Error {}
+//
+// V19-7: pero un 403 es TAMBIÉN como contesta Steam a una clave inválida («verify
+// your key= parameter»), y con una clave inventada la sync decía «0 of 0
+// achievements, 1 games synced» — un juego sin logros. `withKey` marca los 403
+// de una petición que llevaba la clave: si de esa clave aún no se sabe que
+// funciona, se pregunta UNA vez por un juego que seguro tiene logros
+// (probeSteamKey) y se sale de dudas. Un 401 es siempre la clave.
+class SteamNoStatsError extends Error {
+  constructor(
+    message: string,
+    readonly withKey: boolean,
+  ) {
+    super(message);
+  }
+}
 
 const steamGet = async (
   path: string,
   params: Record<string, string | number>,
 ): Promise<unknown> => {
+  const withKey = 'key' in params;
   try {
     const response = await axios.get<unknown>(`${BASE_URL}/${path}`, {
       params,
@@ -136,14 +160,48 @@ const steamGet = async (
     });
     return response.data;
   } catch (error) {
-    if (
-      axios.isAxiosError(error) &&
-      (error.response?.status === 400 || error.response?.status === 403)
-    ) {
-      throw new SteamNoStatsError(`${path}: ${error.response?.status}`);
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    if (status === 401 && withKey) {
+      noteKeyRejected('steam');
+      throw new KeyRejectedError('steam');
+    }
+    if (status === 400 || status === 403) {
+      throw new SteamNoStatsError(`${path}: ${status}`, withKey && status === 403);
     }
     throw error;
   }
+};
+
+// Portal 2: publicado, con logros y con stats desde siempre. Si su catálogo
+// contesta 403 con esta clave, es la clave.
+const PROBE_APP_ID = 620;
+
+/**
+ * Una petición gratuita que prueba la clave de Steam: el catálogo de logros de
+ * un juego que seguro lo tiene. Es el «Check now» de Integrations (V19-8) y el
+ * desempate de un 403 dudoso. Un fallo de red se lanza: no dice nada de la clave.
+ */
+export const probeSteamKey = async (): Promise<KeyState> => {
+  const key = getKey();
+  if (!key) return 'unchecked';
+  forgetRejectedKeys('steam');
+  try {
+    await steamGet('GetSchemaForGame/v2/', { key, appid: PROBE_APP_ID, l: 'english' });
+    noteKeyWorked('steam');
+  } catch (error) {
+    if (error instanceof SteamNoStatsError || error instanceof KeyRejectedError) {
+      noteKeyRejected('steam');
+    } else {
+      throw error;
+    }
+  }
+  return keyStateOf('steam');
+};
+
+/** Un 403 con la clave: ¿no hay stats, o la clave no vale? (ver SteamNoStatsError). */
+const keyTurnedDown = async (error: SteamNoStatsError): Promise<boolean> => {
+  if (!error.withKey || keyStateOf('steam') === 'working') return false;
+  return (await probeSteamKey()) === 'rejected';
 };
 
 // El catálogo de logros de un juego. Devuelve [] si el juego no tiene
@@ -152,14 +210,20 @@ const steamGet = async (
 export const getAchievementSchema = async (appId: number): Promise<SteamAchievementDef[]> => {
   const key = getKey();
   if (!key) throw new Error('Sin STEAM_API_KEY');
+  // Una clave ya rechazada ni se manda: la sync dice que Steam no la acepta.
+  if (isKeyRejected('steam')) throw new KeyRejectedError('steam');
 
   let raw: unknown;
   try {
     raw = await steamGet('GetSchemaForGame/v2/', { key, appid: appId, l: 'english' });
   } catch (error) {
-    if (error instanceof SteamNoStatsError) return [];
+    if (error instanceof SteamNoStatsError) {
+      if (await keyTurnedDown(error)) throw new KeyRejectedError('steam');
+      return [];
+    }
     throw error;
   }
+  noteKeyWorked('steam');
 
   const parsed = schemaResponse.parse(raw);
   const achievements = parsed.game?.availableGameStats?.achievements ?? [];

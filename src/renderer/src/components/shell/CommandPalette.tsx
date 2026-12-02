@@ -1009,6 +1009,7 @@ const PaletteRow = ({
       <>
         <GameCover
           url={item.game.coverUrl}
+          title={item.game.title}
           className="h-10 w-7.5 flex-none overflow-hidden rounded-xs bg-raised"
           iconSize={12}
         />

@@ -52,6 +52,14 @@ const makeOwner = (): BrowserWindow | null => {
   }
 };
 
+// V19-1: a start that asked the person something is no longer a silent login
+// start, whatever its arguments say: whoever answered is in front of the
+// screen and expects the window (mainWindow.ts, `startsInTray`).
+let askedThePerson = false;
+
+/** Whether this process has shown a startup dialog to the person. */
+export const startupDialogWasShown = (): boolean => askedThePerson;
+
 export interface StartupDialogOptions {
   /** Closes the splash once the owner holds the focus (databaseGate.ts). */
   readonly closeSplash?: () => void;
@@ -61,6 +69,7 @@ export const showStartupMessageBoxSync = (
   options: MessageBoxSyncOptions,
   { closeSplash }: StartupDialogOptions = {},
 ): number => {
+  askedThePerson = true;
   const owner = makeOwner();
   closeSplash?.();
   if (owner) {

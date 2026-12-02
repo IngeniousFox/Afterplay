@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicKeyFetch } from '../config/anthropicKeyFetch';
 import type { Chapter, ChapterScope } from '../../shared/memory/chapters';
 import type { RecapVoice } from '../../shared/memory/payload';
 import {
@@ -131,7 +132,7 @@ let cachedClient: { apiKey: string; client: Anthropic } | null = null;
 
 const getClient = (apiKey: string): Anthropic => {
   if (cachedClient?.apiKey !== apiKey) {
-    cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+    cachedClient = { apiKey, client: new Anthropic({ apiKey, fetch: anthropicKeyFetch }) };
   }
   return cachedClient.client;
 };

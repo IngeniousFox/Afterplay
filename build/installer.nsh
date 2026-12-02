@@ -54,19 +54,24 @@
   Pop ${_RETURN}
 !macroend
 
-; Waits up to ~12-20 s for every Afterplay.exe to be gone (the app's own
-; orderly quit is capped at 10 s). Leaves $R0 = 0 if one is still running.
-!macro afterplayWaitGone
+; Waits up to _TICKS × 250 ms (plus the lookups) for every Afterplay.exe to be
+; gone. Leaves $R0 = 0 if one is still running.
+!macro afterplayWaitGoneFor _TICKS
   StrCpy $R2 0
   ${Do}
     Sleep 250
     IntOp $R2 $R2 + 1
     !insertmacro afterplayFindApp $R0
     ${If} $R0 != 0
-    ${OrIf} $R2 >= 48
+    ${OrIf} $R2 >= ${_TICKS}
       ${ExitDo}
     ${EndIf}
   ${Loop}
+!macroend
+
+; Up to ~12-20 s: the app's own orderly quit is capped at 10 s.
+!macro afterplayWaitGone
+  !insertmacro afterplayWaitGoneFor 48
 !macroend
 
 ; Kills whatever Afterplay.exe is still running (taskkill /F: Afterplay hides
@@ -151,6 +156,74 @@
       !insertmacro afterplayCloseForInstall
     ${EndIf}
   !macroend
+
+  ; V19-3: an Afterplay found by the install section was started AFTER
+  ; customInit closed everything: by hand, in the first seconds of the
+  ; install, so it is the build installed here and it has nothing of its own
+  ; to finish (no session of this start, no library change). It used to wait
+  ; the full 12-20 s of an orderly quit, silent behind its own window, and was
+  ; killed then. Now it is asked to quit and given ~3 s, then closed.
+  !macro afterplayCloseLateStart
+    !insertmacro afterplayFindApp $R0
+    ${If} $R0 == 0
+      DetailPrint "$(appClosing)"
+      !insertmacro afterplayInstalledAppQuits $R5
+      ${If} $R5 == "1"
+      ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --afterplay-quit-for-update'
+        !insertmacro afterplayWaitGoneFor 12
+      ${EndIf}
+      !insertmacro afterplayKillIfRunning
+    ${EndIf}
+  !macroend
+
+  ; V19-2: electron-builder's one-click template hides the progress window
+  ; (HideWindow in doStartApp) and only then starts the app, so after an
+  ; update there were 7-23 s with no window at all while the new build came
+  ; up. Here, at the end of the install section and while the progress window
+  ; is still up, the app is started the same way the template does it (as the
+  ; signed-in user, through its Start menu link, with --updated on an update)
+  ; and the installer waits, up to ~15 s, until a window titled Afterplay
+  ; (the splash, a startup question, or the main window) is on screen. The
+  ; template's own start that follows reaches the running app as a second
+  ; instance and only brings its window forward (lifecycle/singleInstance.ts).
+  ; Only where the template will start the app: never with /S unless --force-run.
+  !macro afterplayStartAndWaitForWindow
+    Var /GLOBAL afterplayStartArgs
+    ${If} ${isUpdated}
+      StrCpy $afterplayStartArgs "--updated"
+    ${Else}
+      StrCpy $afterplayStartArgs ""
+    ${EndIf}
+    DetailPrint "Starting ${PRODUCT_NAME}..."
+    ${StdUtils.ExecShellAsUser} $R1 "$launchLink" "open" "$afterplayStartArgs"
+    StrCpy $R2 0
+    ${Do}
+      Sleep 250
+      IntOp $R2 $R2 + 1
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FI "WINDOWTITLE eq ${PRODUCT_NAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+      Pop $R0
+      ${If} $R0 == 0
+      ${OrIf} $R2 >= 60
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+  !macroend
+
+  !macro customInstall
+    !ifdef ONE_CLICK
+      !ifdef RUN_AFTER_FINISH
+        ${IfNot} ${Silent}
+        ${OrIf} ${isForceRun}
+          !insertmacro afterplayStartAndWaitForWindow
+        ${EndIf}
+      !else
+        ${If} ${isForceRun}
+          !insertmacro afterplayStartAndWaitForWindow
+        ${EndIf}
+      !endif
+    !endif
+  !macroend
 !endif
 
 !ifdef BUILD_UNINSTALLER
@@ -209,7 +282,8 @@
       !insertmacro afterplayWaitGone
       !insertmacro afterplayKillIfRunning
     ${Else}
-      !insertmacro afterplayCloseForInstall
+      ; customInit closed it already: one running now was started since (V19-3).
+      !insertmacro afterplayCloseLateStart
     ${EndIf}
   !endif
 !macroend

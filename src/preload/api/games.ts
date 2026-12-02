@@ -10,6 +10,7 @@ import type {
   PlannedGameExtras,
   PlannedGameListItem,
   PromotePlannedGameInput,
+  SteamAppIdLookup,
   UpdateGamePatch,
 } from '../../shared/types';
 import type { GameInstallInfo } from '../../shared/devices';
@@ -45,6 +46,9 @@ export const gamesApi = {
     invoke('games:update', id, patch),
   setSteamAppId: (id: GameId, appId: number | null): Promise<GameRow | null> =>
     invoke('games:setSteamAppId', id, appId),
+  // V19-5: what the Steam store says about a saved id (separate: saving never waits).
+  lookUpSteamAppId: (appId: number): Promise<SteamAppIdLookup> =>
+    invoke('games:lookUpSteamAppId', appId),
   delete: (id: GameId): Promise<boolean> => invoke('games:delete', id),
   resetEndlessState: (id: GameId): Promise<boolean> => invoke('games:resetEndlessState', id),
   // Por gameId, no por ruta (§11.4): el main resuelve la de ESTE PC.

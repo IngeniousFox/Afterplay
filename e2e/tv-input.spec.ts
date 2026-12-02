@@ -247,6 +247,99 @@ test.describe('TV — la leyenda no anuncia teclas que escriben (TV-H1)', () => 
   });
 });
 
+// V19-6: en la ventana normal se pulsa Ctrl K y se teclea una frase; en TV cada
+// espacio era un «A» del mando — tres arranques con «Play» enfocado y cuatro
+// «Beaten» con el selector de estado abierto. Nada se lanza de verdad: el
+// lanzamiento se dobla en el main y se cuenta.
+test.describe('TV — a typed sentence is not a string of button presses (V19-6)', () => {
+  const SENTENCE = 'Which game did I play most this week? ';
+  const countLaunches = async (app: ElectronApplication): Promise<void> => {
+    await app.evaluate(({ ipcMain }) => {
+      const scope = globalThis as unknown as { launchCount: number };
+      scope.launchCount = 0;
+      ipcMain.removeHandler('games:launchExecutable');
+      ipcMain.handle('games:launchExecutable', () => {
+        scope.launchCount += 1;
+        return { ok: true };
+      });
+    });
+  };
+  const launches = (app: ElectronApplication): Promise<number> =>
+    app.evaluate(() => (globalThis as unknown as { launchCount: number }).launchCount);
+  const stateEventCount = (window: Page): Promise<number> =>
+    window.evaluate(() => globalThis.api.stateEvents.getAll().then((events) => events.length));
+  const openGame = async (window: Page, id: string): Promise<void> => {
+    await window.evaluate((target) => {
+      globalThis.location.hash = `#/tv/game/${target}`;
+    }, id);
+    await expect(focused(window)).toHaveCount(1, { timeout: 10_000 });
+  };
+
+  test('with Play or a status focused, typing launches nothing and marks nothing; Ctrl K types into the TV search', async () => {
+    test.setTimeout(120_000);
+    await withTv(async (launched) => {
+      const { app, window, sandbox } = launched;
+      const lantern = gameIdOf(sandbox, 'Lantern');
+      const quill = gameIdOf(sandbox, 'Quill');
+      await window.evaluate(
+        (id) =>
+          globalThis.api.games.update(id as never, {
+            executablePath: 'C:\\Games\\Not Really\\Lantern.exe',
+          }),
+        lantern,
+      );
+      await countLaunches(app);
+      await enterTv(window);
+
+      // Un estado enfocado: el selector abierto con las teclas del mapa (Enter
+      // sobre «Set status», que es lo enfocado en un juego sin ejecutable), con
+      // «Beaten» delante. Con el mapa de antes el primer espacio de la frase lo
+      // confirmaba y el recuento de abajo subía.
+      await openGame(window, quill);
+      await expect(focused(window)).toHaveText('Set status');
+      await window.keyboard.press('Enter');
+      await expect(focused(window)).toContainText('Beaten');
+      const before = await stateEventCount(window);
+      await window.keyboard.type(SENTENCE, { delay: 60 });
+      await window.keyboard.press('Enter');
+      await window.waitForTimeout(800);
+      expect(await stateEventCount(window)).toBe(before);
+      await expect(focused(window)).toContainText('Beaten');
+      // Tras una pausa, Enter vuelve a ser confirmar (y lo enfocado era eso).
+      await window.waitForTimeout(1_600);
+      await window.keyboard.press('Enter');
+      await expect.poll(() => stateEventCount(window)).toBe(before + 1);
+
+      // Ctrl K, el gesto de la ventana normal: la búsqueda de TV, con el texto
+      // dentro (el chip de búsqueda lo enseña en minúsculas, como se tecleó).
+      await window.evaluate(() => {
+        globalThis.location.hash = '#/tv';
+      });
+      await expect(focused(window)).toHaveCount(1, { timeout: 10_000 });
+      await window.keyboard.press('Control+k');
+      await window.keyboard.type('quill', { delay: 30 });
+      await expect.poll(() => window.evaluate(() => globalThis.location.hash)).toBe('#/tv/library');
+      await expect(window.getByText('quill', { exact: true })).toBeVisible();
+      await expect(quitMenuItem(window)).toHaveCount(0);
+
+      // «Play» enfocado: la frase no lanza nada.
+      await window.waitForTimeout(1_600);
+      await openGame(window, lantern);
+      await expect(focused(window)).toContainText('Play');
+      await window.keyboard.type(SENTENCE, { delay: 60 });
+      await window.keyboard.press('Enter');
+      await window.waitForTimeout(800);
+      expect(await launches(app)).toBe(0);
+      // Tras una pausa, Espacio confirma: un Play, una vez.
+      await window.waitForTimeout(1_600);
+      await window.keyboard.press('Space');
+      await expect.poll(() => launches(app)).toBe(1);
+      await window.waitForTimeout(500);
+      expect(await launches(app)).toBe(1);
+    });
+  });
+});
+
 test.describe('TV — una nota de sesión larga se lee entera (TV-H6)', () => {
   test('arrow down scrolls a note taller than its panel until its end is visible', async () => {
     test.setTimeout(120_000);

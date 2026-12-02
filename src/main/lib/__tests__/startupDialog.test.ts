@@ -57,8 +57,18 @@ mock.module('electron', {
 });
 
 let show: typeof import('../startupDialog').showStartupMessageBoxSync;
+let wasShown: typeof import('../startupDialog').startupDialogWasShown;
 before(async () => {
-  ({ showStartupMessageBoxSync: show } = await import('../startupDialog'));
+  ({ showStartupMessageBoxSync: show, startupDialogWasShown: wasShown } =
+    await import('../startupDialog'));
+});
+
+describe('startupDialogWasShown (V19-1)', () => {
+  it('remembers that this start asked the person something', () => {
+    assert.equal(wasShown(), false);
+    show({ message: 'Afterplay couldn’t find your library.', buttons: ['A', 'B'] });
+    assert.equal(wasShown(), true);
+  });
 });
 
 beforeEach(() => {

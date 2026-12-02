@@ -1,6 +1,7 @@
 import { Gamepad2 } from 'lucide-react';
 import type { ImageCacheType } from '../../../shared/types';
 import { useImageSrc } from '../hooks/useImageSrc';
+import { InitialsPlate } from './InitialsPlate';
 
 type GameCoverProps = {
   url: string | null;
@@ -15,6 +16,10 @@ type GameCoverProps = {
   // al estilo SearchStep; el resto de sitios no lo pasa y se queda como
   // estaba.
   imgClassName?: string;
+  // V19-4: the game's title. With it, a game without a cover shows its
+  // initials (the shared plate, components/InitialsPlate.tsx) instead of a
+  // controller icon, as in Home, Library and TV.
+  title?: string;
 };
 
 export const GameCover = ({
@@ -23,6 +28,7 @@ export const GameCover = ({
   iconSize,
   type = 'covers',
   imgClassName,
+  title,
 }: GameCoverProps): React.JSX.Element => {
   const src = useImageSrc(url, type);
   return (
@@ -33,6 +39,14 @@ export const GameCover = ({
           loading="lazy"
           alt=""
           className={`h-full w-full object-cover ${imgClassName ?? ''}`}
+        />
+      ) : title !== undefined && title.trim() !== '' ? (
+        // The letters scale with the slot's icon size: the same weight the
+        // icon had in each place.
+        <InitialsPlate
+          title={title}
+          className="bg-raised px-0.5"
+          style={{ fontSize: Math.round(iconSize * 1.05) }}
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-muted">

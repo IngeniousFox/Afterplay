@@ -23,6 +23,13 @@ import { isE2E } from '../lib/e2e';
 import { openPathResult } from '../lib/openPath';
 import { getOverlayShortcutStatus, refreshOverlaySettings } from '../windows/overlay';
 import { beginStorageMigration, checkStorage, getStorageCheck } from '../saves/r2';
+import { KEY_SERVICE_NAMES, type CheckableKey, type KeyState } from '../../shared/keyHealth';
+import { getKeyHealth } from '../config/keyHealth';
+import { describeError } from '../lib/safeLog';
+import { checkIgdbKeys } from '../igdb/auth';
+import { checkSgdbKey } from '../sgdb/api';
+import { probeSteamKey } from '../steam/api';
+import { checkRaKey } from '../ra/api';
 import { migrateStorageObjects } from '../saves/migrateStorage';
 import { verifyMigratedRestore } from '../saves/verifyStorageRestore';
 import { destinationChanged, planStorageSave, storageTargetFrom } from '../saves/storageConfig';
@@ -228,6 +235,28 @@ export const registerSettingsHandlers = (): void => {
   // CLV-H5: whether the saved destination answers. Asked on demand only.
   handle('settings:getStorageCheck', () => getStorageCheck());
   handle('settings:checkStorage', () => checkStorage());
+
+  // V19-8: lo que se sabe de cada clave guardada (config/keyHealth.ts), y el
+  // «Check now» de las que tienen una petición gratuita que la prueba. Anthropic
+  // no está: probarla costaría dinero, la prueban las funciones que la usan.
+  handle('settings:getKeyHealth', () => getKeyHealth());
+  handle('settings:checkKey', async (_event, service: CheckableKey) => {
+    const checks: Record<CheckableKey, () => Promise<KeyState>> = {
+      igdb: checkIgdbKeys,
+      sgdb: checkSgdbKey,
+      steam: probeSteamKey,
+      ra: checkRaKey,
+    };
+    try {
+      return await checks[service]();
+    } catch (error) {
+      console.warn(`[keys] no se pudo comprobar ${service}:`, describeError(error));
+      throw new Error(
+        `Couldn’t reach ${KEY_SERVICE_NAMES[service]}. Check your internet connection and try again.`,
+        { cause: error },
+      );
+    }
+  });
 
   // Llevarse las claves a otro PC (config/credentials.ts). La carpeta de
   // destino y el fichero de origen los pide el renderer con los MISMOS

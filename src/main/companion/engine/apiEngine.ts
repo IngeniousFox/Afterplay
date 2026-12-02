@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicKeyFetch } from '../../config/anthropicKeyFetch';
 import type { TalkApiModel, TalkImage, TalkUsage } from '../../../shared/companion';
 import type { NotebookNote } from '../../../shared/companion';
 import type { QueryContext } from '../../db/v2/queries/common/context';
@@ -90,7 +91,7 @@ export const sdkStreamFor =
   (apiKey: string): StreamMessage =>
   async (params, { signal, onText, onBlock }) => {
     if (cachedClient?.apiKey !== apiKey) {
-      cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+      cachedClient = { apiKey, client: new Anthropic({ apiKey, fetch: anthropicKeyFetch }) };
     }
     const stream = cachedClient.client.messages.stream(params, { signal });
     stream.on('text', (delta) => onText(delta));

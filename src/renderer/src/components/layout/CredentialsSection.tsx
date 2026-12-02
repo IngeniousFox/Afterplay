@@ -23,7 +23,19 @@ import {
   useImportCredentials,
   useSetCredentials,
 } from '../../hooks/credentialsEdit';
-import { useCheckStorage, useStorageCheck } from '../../hooks/storageCheck';
+import {
+  useCheckKey,
+  useCheckStorage,
+  useKeyHealth,
+  useStorageCheck,
+} from '../../hooks/storageCheck';
+import {
+  isCheckableKey,
+  KEY_SERVICES,
+  keyStateWords,
+  type KeyService,
+  type KeyState,
+} from '../../../../shared/keyHealth';
 import { plainIpcError } from '../../lib/ipcError';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import { expandClass, floatingPanelClass } from '../../lib/styles';
@@ -240,6 +252,11 @@ const destinationLabel = (provider: SaveStorageProvider, values: CredentialsValu
     ? `Cloudflare R2 · ${values.r2Bucket ?? 'no bucket'}`
     : `S3 · ${values.s3Endpoint ?? 'no server'} · ${values.s3Bucket ?? 'no bucket'}`;
 
+// The services whose key state lives in shared/keyHealth.ts (all but cloud
+// saves, which has its own reachability check).
+const asKeyService = (id: ServiceId): KeyService | null =>
+  (KEY_SERVICES as readonly string[]).includes(id) ? (id as KeyService) : null;
+
 // Los tres botones del traslado son SECUNDARIOS: la acción principal de esta
 // sección sigue siendo Save keys (el único primario).
 const transferButtonClass = cn(secondaryButtonClass, buttonSize.md);
@@ -270,6 +287,8 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
   const importCredentials = useImportCredentials();
   const { data: storageCheck } = useStorageCheck();
   const checkStorage = useCheckStorage();
+  const { data: keyHealth } = useKeyHealth();
+  const checkKey = useCheckKey();
   // CLV-H6: why the cloud-save keys were not saved by the last «Save keys»
   // (every other key was). Shown next to the Cloud saves group.
   const [storageProblem, setStorageProblem] = useState<string | null>(null);
@@ -453,6 +472,9 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
         <ul>
           {VISIBLE_SERVICES.map((service) => {
             const ready = creds ? service.isReady(creds, provider) : false;
+            const keyService = asKeyService(service.id);
+            const keyState = ready && keyService && keyHealth ? keyHealth[keyService] : null;
+            const rejected = keyState === 'rejected';
             const isOpen = openService === service.id;
             const fields =
               service.id === 'storage'
@@ -496,17 +518,19 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
                   <span
                     className={cn(
                       'flex flex-none items-center gap-1.5 text-small font-semibold',
-                      ready ? 'text-tube' : 'text-dust',
+                      rejected ? 'text-live' : ready ? 'text-tube' : 'text-dust',
                     )}
                   >
                     <span
                       aria-hidden
                       className={cn(
                         'size-2 flex-none rounded-full',
-                        ready ? 'bg-tube' : 'border-2 border-dust',
+                        rejected ? 'bg-live' : ready ? 'bg-tube' : 'border-2 border-dust',
                       )}
                     />
-                    {ready ? 'Configured' : 'Not set'}
+                    {/* «Configured» = saved (CLV-H5); a key the service turned
+                        down says so on its own card (V19-7). */}
+                    {rejected ? 'Key not accepted' : ready ? 'Configured' : 'Not set'}
                   </span>
                 </button>
 
@@ -670,6 +694,21 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
                         <span data-storage-problem>Not saved — {storageProblem}</span>
                       </StatusLine>
                     )}
+                    {keyService && keyState && (
+                      <KeyStatus
+                        service={keyService}
+                        state={keyState}
+                        checking={checkKey.isPending && checkKey.variables === keyService}
+                        failed={
+                          checkKey.isError && checkKey.variables === keyService
+                            ? plainIpcError(checkKey.error)
+                            : null
+                        }
+                        onCheck={
+                          isCheckableKey(keyService) ? () => checkKey.mutate(keyService) : null
+                        }
+                      />
+                    )}
                     {service.id === 'storage' && ready && selectedProvider === provider && (
                       <StorageReachability
                         check={storageCheck ?? null}
@@ -765,18 +804,21 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
           <ul>
             {VISIBLE_SERVICES.map((service) => {
               const ready = creds ? service.isReady(creds, provider) : false;
-              // CLV-H5: saved is not the same as working. Cloud saves are
-              // «Ready» only once the destination answered a check.
-              const badge =
-                !ready || service.id !== 'storage'
-                  ? ready
-                    ? 'Ready'
-                    : null
+              // CLV-H5, V19-8: saved is not the same as working. A key reads
+              // «Working» only once the service accepted it, «Saved, not
+              // checked yet» before that; cloud saves once the destination
+              // answered a check.
+              const keyService = asKeyService(service.id);
+              const badge: string | null = !ready
+                ? null
+                : keyService
+                  ? keyStateWords(keyService, keyHealth?.[keyService] ?? 'unchecked').badge
                   : storageCheck?.reachable === true
-                    ? 'Ready'
+                    ? 'Working'
                     : storageCheck?.reachable === false
                       ? 'Not reachable'
-                      : 'Not checked yet';
+                      : 'Saved, not checked yet';
+              const failing = badge === 'Not reachable' || badge === 'Key not accepted';
               return (
                 <li
                   key={service.id}
@@ -788,16 +830,13 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
                   </div>
                   {badge && (
                     <span
+                      data-key-badge={service.id}
                       className={cn(
-                        'mt-0.5 flex flex-none items-center gap-1.5 text-micro font-semibold',
-                        badge === 'Ready'
-                          ? 'text-tube'
-                          : badge === 'Not reachable'
-                            ? 'text-live'
-                            : 'text-dust',
+                        'mt-0.5 flex max-w-36 flex-none items-center gap-1.5 text-right text-micro font-semibold',
+                        badge === 'Working' ? 'text-tube' : failing ? 'text-live' : 'text-dust',
                       )}
                     >
-                      {badge === 'Ready' && <Check aria-hidden size={13} />}
+                      {badge === 'Working' && <Check aria-hidden size={13} />}
                       {badge}
                     </span>
                   )}
@@ -868,6 +907,56 @@ export const CredentialsSection = ({ spotlight }: CredentialsSectionProps): Reac
   );
 };
 
+// V19-8: what is known about a saved key, on its card: «Saved, not checked
+// yet» until a feature (or «Check now», where one free request can try it)
+// used it, then «Working» or «didn't accept this key». Anthropic has no
+// «Check now»: trying its key would cost money.
+const KeyStatus = ({
+  service,
+  state,
+  checking,
+  failed,
+  onCheck,
+}: {
+  service: KeyService;
+  state: KeyState;
+  checking: boolean;
+  failed: string | null;
+  onCheck: (() => void) | null;
+}): React.JSX.Element => {
+  const words = keyStateWords(service, state);
+  const tone = checking
+    ? 'muted'
+    : failed !== null || words.tone === 'error'
+      ? 'error'
+      : words.tone === 'ok'
+        ? 'info'
+        : 'muted';
+  const text = checking
+    ? 'Checking the key…'
+    : failed !== null
+      ? `Couldn’t check it — ${failed}`
+      : words.line;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-key-status={service}>
+      <StatusLine tone={tone}>
+        <span role="status">{text}</span>
+      </StatusLine>
+      {onCheck && (
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={checking}
+          className={cn(secondaryButtonClass, buttonSize.sm, 'mt-1.5')}
+        >
+          <PlugZap aria-hidden size={14} />
+          {state === 'unchecked' && failed === null ? 'Check now' : 'Check again'}
+        </button>
+      )}
+    </div>
+  );
+};
+
 // CLV-H5: «Configured» on the group means the keys are saved; whether the
 // destination answers is this line, «Not checked yet» until the person asks.
 // A check is one cheap request (main/saves/r2.ts, checkStorage).
@@ -894,7 +983,7 @@ const StorageReachability = ({
     : failed !== null
       ? `Couldn’t check it — ${failed}`
       : check === null
-        ? 'Not checked yet: saving keeps the keys, it doesn’t try them.'
+        ? 'Saved, not checked yet: saving keeps the keys, it doesn’t try them.'
         : check.reachable
           ? 'Reachable — the bucket answered with these keys.'
           : `Not reachable — ${check.message}`;

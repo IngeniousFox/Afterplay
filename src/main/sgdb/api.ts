@@ -1,3 +1,5 @@
+import type { KeyState } from '../../shared/keyHealth';
+import { forgetRejectedKeys, KeyRejectedError, keyStateOf } from '../config/keyHealth';
 import { getSgdbClient } from './client';
 import { describeSgdbError, isSgdbNotFound } from './errors';
 import { findBestMatch } from './match';
@@ -132,6 +134,10 @@ const safeImageCall = async (call: () => Promise<unknown>): Promise<SgdbImageCan
     const raw = await withSgdbTimeout(call());
     return sgdbImageResponseSchema.parse(raw).map(toCandidate);
   } catch (error) {
+    // V19-7: una clave rechazada NO es «no hay imágenes»: sube, y «Change
+    // cover» dice que SteamGridDB no aceptó la clave (con la puerta a
+    // Integrations) en vez de «No images found for this game.».
+    if (error instanceof KeyRejectedError) throw error;
     // Mismo reparto que con el appid: el 404 es "no hay de este tipo".
     if (isSgdbNotFound(error)) {
       console.log('[sgdb] sin imagenes de este tipo, devuelvo lista vacia');
@@ -152,6 +158,22 @@ const sgdbGetHeroes = async (id: number): Promise<SgdbImageCandidate[]> =>
 
 const sgdbGetLogos = async (id: number): Promise<SgdbImageCandidate[]> =>
   safeImageCall(async () => (await getSgdbClient()).getLogosById(id));
+
+/**
+ * «Check now» for SteamGridDB (V19-8): one search, which is free. A rejected
+ * key is asked about again; a network failure is thrown (it says nothing about
+ * the key).
+ */
+export const checkSgdbKey = async (): Promise<KeyState> => {
+  forgetRejectedKeys('sgdb');
+  try {
+    const client = await getSgdbClient();
+    await withSgdbTimeout(client.searchGame('portal'));
+  } catch (error) {
+    if (!(error instanceof KeyRejectedError)) throw error;
+  }
+  return keyStateOf('sgdb');
+};
 
 export const getSgdbImages = async (input: GetSgdbImagesInput): Promise<SgdbImages> => {
   const id = 'sgdbId' in input ? input.sgdbId : await sgdbSearch(input.title, input.releaseYear);

@@ -256,6 +256,7 @@ const GameBar = ({ entry }: { entry: Extract<LiveEntry, { kind: 'game' }> }): Re
         <button type="button" onClick={open} aria-label="Open game" className={coverButtonClass}>
           <GameCover
             url={entry.game.coverUrl}
+            title={entry.game.title}
             className={cn(
               'h-14 w-10.5 overflow-hidden rounded-xs border border-line-strong bg-raised',
               silent && 'opacity-50 grayscale',
@@ -473,6 +474,7 @@ const GameStripBody = ({
     <>
       <GameCover
         url={entry.game.coverUrl}
+        title={entry.game.title}
         className={cn(
           'h-7 w-5.5 flex-none overflow-hidden rounded-xs bg-raised',
           silent && 'opacity-50 grayscale',

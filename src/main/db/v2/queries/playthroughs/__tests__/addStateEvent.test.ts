@@ -1153,3 +1153,52 @@ describe('addStateEvent — un desenlace fechado HOY mientras se juega cierra la
     assert.equal(creado.occurredAt.getTime(), new Date(2026, 7, 13).getTime());
   });
 });
+
+describe('addStateEvent — el mismo estado dos veces seguidas se escribe una (V19-6)', () => {
+  it('marking Beaten twice now writes one completed and says the second changed nothing', () => {
+    const { pt } = juegoConUno('Saltmarsh Tales');
+    const first = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: 'now',
+      datePrecision: 'datetime',
+    });
+    const second = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: 'now',
+      datePrecision: 'datetime',
+    });
+    assert.equal(first.unchanged, undefined);
+    assert.equal(second.unchanged, true);
+    assert.equal(second.id, first.id, 'returns the one already there');
+    assert.equal(eventosDe(pt).filter((row) => row.type === 'completed').length, 1);
+  });
+
+  it('something in between, a note, or an earlier date still writes', () => {
+    const { pt } = juegoConUno('Saltmarsh Tales');
+    add({ iterationId: pt, type: 'completed', occurredAt: 'now', datePrecision: 'datetime' });
+    add({ iterationId: pt, type: 'started', occurredAt: 'now', datePrecision: 'datetime' });
+    add({ iterationId: pt, type: 'completed', occurredAt: 'now', datePrecision: 'datetime' });
+    assert.equal(eventosDe(pt).filter((row) => row.type === 'completed').length, 2);
+
+    const withNote = add({
+      iterationId: pt,
+      type: 'completed',
+      occurredAt: 'now',
+      datePrecision: 'datetime',
+      note: 'True ending this time',
+    });
+    assert.equal(withNote.unchanged, undefined);
+
+    const { pt: other } = juegoConUno('Lantern');
+    add({ iterationId: other, type: 'completed', occurredAt: 'now', datePrecision: 'datetime' });
+    const past = add({
+      iterationId: other,
+      type: 'completed',
+      occurredAt: new Date(2020, 0, 1),
+      datePrecision: 'day',
+    });
+    assert.equal(past.unchanged, undefined, 'a date before the latest goes into the history');
+  });
+});

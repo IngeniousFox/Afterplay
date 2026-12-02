@@ -217,6 +217,16 @@ test('no ending and hours written by hand: rebar only, a hatched base, no lines 
   await expect(page.locator('[data-working-panel]')).toContainText('Endless game');
 });
 
+// V19-4: the small box beside the title of a game with no cover was an empty
+// brown rectangle; it carries the game's initials, as Home and Library do.
+test('a game without a cover has its initials on the box beside its title', async () => {
+  const page = await open(BARE);
+  const header = page.locator('[data-detail-header="line"]');
+  await expect(header.locator('[data-initials-plate]')).toHaveText('GS');
+  const covered = await open(PLAYING);
+  await expect(covered.locator('[data-detail-header="line"] [data-initials-plate]')).toHaveCount(0);
+});
+
 test('no lengths at all: no lines, and the action to look them up again', async () => {
   const page = await open(NO_LENGTHS);
   await expect(page.locator('[data-elevation-mark]')).toHaveCount(0);

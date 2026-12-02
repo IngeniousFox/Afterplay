@@ -203,6 +203,12 @@ export type StateEvent<Id extends EntityIdLike = EntityId> = {
   occurredAt: Date;
   datePrecision: StateEventPrecision<Id>;
   note: string | null;
+  /**
+   * Solo en la respuesta de `stateEvents:add`: true cuando el playthrough YA
+   * tenía este estado sin nada en medio y no se escribió nada (V19-6); el
+   * evento devuelto es el que ya estaba.
+   */
+  unchanged?: true;
 };
 
 // Un gasto (tabla `spend_events`).

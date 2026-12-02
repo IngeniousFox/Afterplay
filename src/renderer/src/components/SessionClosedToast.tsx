@@ -260,6 +260,7 @@ export const SessionClosedToast = ({
             >
               <GameCover
                 url={event.coverUrl}
+                title={event.gameTitle}
                 className="h-17 w-12.5 overflow-hidden rounded-sm border border-line-strong shadow-lift"
                 iconSize={16}
               />

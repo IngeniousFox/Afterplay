@@ -1,6 +1,14 @@
 import axios from 'axios';
 import { z } from 'zod';
 import { IGDB_KEYS_REJECTED_ERROR } from '../../shared/igdbErrors';
+import type { KeyState } from '../../shared/keyHealth';
+import {
+  forgetRejectedKeys,
+  isKeyRejected,
+  keyStateOf,
+  noteKeyRejected,
+  noteKeyWorked,
+} from '../config/keyHealth';
 
 const tokenResponseSchema = z.object({
   access_token: z.string(),
@@ -31,8 +39,8 @@ let inFlight: Promise<string> | null = null;
 // had answered. The refusal is remembered for THOSE keys until they change
 // (or invalidateToken, called whenever the keys are saved): no more requests
 // with keys already known to be wrong, and an error that says what happened.
-// In memory only, like the token.
-let rejectedKeys: string | null = null;
+// In memory only, like the token. Since V19-7 it lives in the mechanism every
+// service shares (config/keyHealth.ts), which also remembers a key that worked.
 
 /** The keys were refused by Twitch. Its name crosses IPC (contractHandlers.ts). */
 export class IgdbKeysRejectedError extends Error {
@@ -50,9 +58,6 @@ const isKeysRefusal = (error: unknown): boolean => {
   const status = axios.isAxiosError(error) ? error.response?.status : undefined;
   return status === 400 || status === 401 || status === 403;
 };
-
-const keysFingerprint = (clientId: string, clientSecret: string): string =>
-  `${clientId}\u0000${clientSecret}`;
 
 const getCredentials = (): { clientId: string; clientSecret: string } => {
   const clientId = process.env.TWITCH_CLIENT_ID;
@@ -75,8 +80,7 @@ export const getValidToken = async (): Promise<string> => {
   if (inFlight) return inFlight;
 
   const { clientId, clientSecret } = getCredentials();
-  const fingerprint = keysFingerprint(clientId, clientSecret);
-  if (rejectedKeys === fingerprint) throw new IgdbKeysRejectedError();
+  if (isKeyRejected('igdb')) throw new IgdbKeysRejectedError();
 
   inFlight = (async () => {
     let response;
@@ -92,11 +96,12 @@ export const getValidToken = async (): Promise<string> => {
       );
     } catch (error) {
       if (!isKeysRefusal(error)) throw error;
-      rejectedKeys = fingerprint;
+      noteKeyRejected('igdb');
       throw new IgdbKeysRejectedError();
     }
 
     const parsed = tokenResponseSchema.parse(response.data);
+    noteKeyWorked('igdb');
     cachedToken = {
       token: parsed.access_token,
       expiresAt: Date.now() + parsed.expires_in * 1000,
@@ -119,5 +124,21 @@ export const getValidToken = async (): Promise<string> => {
 // nuevas merecen una petición nueva aunque las de antes se rechazaran.
 export const invalidateToken = (): void => {
   cachedToken = null;
-  rejectedKeys = null;
+  forgetRejectedKeys('igdb');
+};
+
+/**
+ * «Check now» for IGDB (V19-8): one token request to Twitch, which is free.
+ * A token already in hand means the keys were accepted; otherwise ask again,
+ * even if these keys were turned down before.
+ */
+export const checkIgdbKeys = async (): Promise<KeyState> => {
+  if (cachedToken && Date.now() < cachedToken.expiresAt - 300_000) return keyStateOf('igdb');
+  forgetRejectedKeys('igdb');
+  try {
+    await getValidToken();
+  } catch (error) {
+    if (!(error instanceof IgdbKeysRejectedError)) throw error;
+  }
+  return keyStateOf('igdb');
 };

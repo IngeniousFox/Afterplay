@@ -885,7 +885,7 @@ function compareTimelines(run: Run): void {
         datePrecision: expectedPrecision(run, e.gameId, e.occurredAt, e.datePrecision),
         legacyId: e.id,
       })),
-    getAllStateEvents(run.q),
+    getAllStateEvents(run.q, { keepRepeats: true }),
     (e) => e.id,
     (e) => e.id,
     {

@@ -32,6 +32,12 @@ export const NETWORK_MESSAGE =
 export const CREDENTIALS_MESSAGE =
   'Your cloud storage turned down the saved credentials. Check them in Settings → Integrations.';
 
+// V19-9: a valid key whose user may not do this (S3 «AccessDenied»: the
+// signature was fine, the permission is missing). Retyping the keys would not
+// help, so the sentence says what is missing and where it is given.
+export const PERMISSION_MESSAGE =
+  "Your cloud storage accepted the saved key, but that user isn't allowed to do this in the bucket. Give it read and write access there, or use a key that has it.";
+
 export const BUCKET_MISSING_MESSAGE =
   "The bucket set in Settings → Integrations doesn't exist. Check its name there.";
 
@@ -64,12 +70,18 @@ const NETWORK_NAMES = new Set([
 const CREDENTIAL_NAMES = new Set([
   'InvalidAccessKeyId',
   'SignatureDoesNotMatch',
-  'AccessDenied',
   'Forbidden',
   'Unauthorized',
   'InvalidToken',
   'ExpiredToken',
 ]);
+
+// V19-9: S3 answers «AccessDenied» only after it checked the signature: the key
+// is good, its user lacks the permission. Told apart from the codes above.
+const PERMISSION_NAMES = new Set(['AccessDenied', 'AllAccessDisabled', 'AccountProblem']);
+
+const isPermission = (link: ErrorLike): boolean =>
+  PERMISSION_NAMES.has(text(link.name)) || PERMISSION_NAMES.has(text(link.code));
 
 type ErrorLike = {
   name?: unknown;
@@ -122,6 +134,7 @@ export const savesUserMessage = (error: unknown): string => {
     return ENGINE_MISSING_MESSAGE;
   }
   if (chain.some(isNetwork)) return NETWORK_MESSAGE;
+  if (chain.some(isPermission)) return PERMISSION_MESSAGE;
   if (chain.some(isCredentials)) return CREDENTIALS_MESSAGE;
   if (chain.some((link) => text(link.name) === 'NoSuchBucket')) return BUCKET_MISSING_MESSAGE;
   // Errors from other modules that are already written for the person (the
@@ -142,6 +155,8 @@ export const CHECK_NETWORK_MESSAGE =
   "Couldn't reach the server. Check the address (the endpoint or the account ID) and your internet connection.";
 export const CHECK_CREDENTIALS_MESSAGE =
   'The server turned down the access key. Check the access key ID and the secret access key.';
+export const CHECK_PERMISSION_MESSAGE =
+  "The server accepted the access key, but its user isn't allowed to use that bucket. Give it read and write access there.";
 export const CHECK_BUCKET_MESSAGE =
   "The server answered, but that bucket doesn't exist there. Check the bucket name.";
 export const CHECK_GENERIC_MESSAGE =
@@ -151,6 +166,7 @@ export const CHECK_GENERIC_MESSAGE =
 export const storageCheckMessage = (error: unknown): string => {
   const chain = chainOf(error);
   if (chain.some(isNetwork)) return CHECK_NETWORK_MESSAGE;
+  if (chain.some(isPermission)) return CHECK_PERMISSION_MESSAGE;
   if (chain.some(isCredentials)) return CHECK_CREDENTIALS_MESSAGE;
   if (
     chain.some(

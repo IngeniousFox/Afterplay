@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicKeyFetch } from '../config/anthropicKeyFetch';
 import { z } from 'zod';
 import { appCtx } from '../db/v2/appDb';
 import { storeCuriosities, type PendingCuriositiesGame } from '../db/v2/queries/loop';
@@ -55,7 +56,7 @@ let cachedClient: { apiKey: string; client: Anthropic } | null = null;
 
 const getClient = (apiKey: string): Anthropic => {
   if (cachedClient?.apiKey !== apiKey) {
-    cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+    cachedClient = { apiKey, client: new Anthropic({ apiKey, fetch: anthropicKeyFetch }) };
   }
   return cachedClient.client;
 };

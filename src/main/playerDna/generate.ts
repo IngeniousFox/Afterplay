@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicKeyFetch } from '../config/anthropicKeyFetch';
 import type { PlayerDnaFact, PlayerDnaProfile } from '../../shared/playerDna';
 import { PLAYER_DNA_ICONS, formatPlayerDnaValue } from '../../shared/playerDna';
 import { MODEL } from '../memories/generate';
@@ -39,7 +40,7 @@ let cachedClient: { apiKey: string; client: Anthropic } | null = null;
 
 const getClient = (apiKey: string): Anthropic => {
   if (cachedClient?.apiKey !== apiKey) {
-    cachedClient = { apiKey, client: new Anthropic({ apiKey }) };
+    cachedClient = { apiKey, client: new Anthropic({ apiKey, fetch: anthropicKeyFetch }) };
   }
   return cachedClient.client;
 };

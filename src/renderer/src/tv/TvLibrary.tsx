@@ -16,6 +16,7 @@ import { TvGameTile } from './TvGameTile';
 import { TvKeyboard } from './TvKeyboard';
 import { useTvInputDevice } from './inputDevice';
 import { useTvButtons, useTvLegend, useTvTyping } from './tvInput';
+import { peekTvSearchHandoff, takeTvSearchHandoff } from './tvSearchHandoff';
 import { parseEntityId, type GameId } from '../../../shared/entityIds';
 
 // La biblioteca entera a escala TV (BIG-PICTURE.md §5.2): parrilla de
@@ -180,7 +181,15 @@ export const TvLibrary = (): React.JSX.Element => {
     forgetLibrary();
   }, []);
   const [filterIndex, setFilterIndex] = useState(snapshot?.filterIndex ?? 0);
-  const [query, setQuery] = useState(snapshot?.query ?? '');
+  // Ctrl K desde otra pantalla (V19-6): una búsqueda nueva con lo que se tecleó
+  // mientras esta pantalla llegaba (tvSearchHandoff). El render solo MIRA el
+  // buzón (lectura pura, StrictMode-safe); lo vacía el efecto de layout, que
+  // corre antes de que otra tecla pueda llegar, y desde ahí escribe el
+  // listener de esta pantalla.
+  const [query, setQuery] = useState(() => peekTvSearchHandoff() ?? snapshot?.query ?? '');
+  useLayoutEffect(() => {
+    takeTvSearchHandoff();
+  }, []);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const filter = FILTERS[filterIndex];
@@ -294,6 +303,12 @@ export const TvLibrary = (): React.JSX.Element => {
       // carrera de commit que en BigPictureLayout.
       if (document.querySelector('[data-afterplay-ambient]') !== null) return;
       if (consumeAmbientWake()) return;
+      // Ctrl K aquí: una búsqueda nueva, la misma que trae desde otra pantalla.
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyK') {
+        swallowKey(event);
+        setQuery('');
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Backspace') {
         if (!searching) return;
