@@ -17,6 +17,8 @@ import { listPhrase, plural } from '../kit/phrases';
 import { type TipAt } from '../kit/chartHoverMath';
 import { boxIn, tipIn } from '../kit/chartHoverDom';
 import { drilldownItemsOf } from './yourHistoryAdapter';
+import { useDayNow } from '../../../hooks/useDayNow';
+import { playMonthKeyOf } from '../../../../../shared/playDay';
 import { type YourHistoryData } from './yourHistoryData';
 
 // A9 «Years at a glance»: una celda por mes con la ACTIVIDAD reconstruida
@@ -56,9 +58,11 @@ const monthBreakdown = (m: ActivityMonth): string => {
 export const A9ActivityYears = ({ data }: { data: YourHistoryData }): React.JSX.Element => {
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
+  // Up to the current play month: a date typed in the future adds no rows (P3-H12).
+  const untilMonth = playMonthKeyOf(useDayNow('play'));
   const result = useMemo(
-    () => activityMonths(data.playthroughs, data.unlocks),
-    [data.playthroughs, data.unlocks],
+    () => activityMonths(data.playthroughs, data.unlocks, untilMonth),
+    [data.playthroughs, data.unlocks, untilMonth],
   );
   const [hover, setHover] = useState<
     | { kind: 'month'; month: ActivityMonth; tip: TipAt }

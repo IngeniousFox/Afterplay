@@ -11,6 +11,7 @@ import type {
   StateEventId,
 } from './entityIds';
 import type { Moment } from './memory/moments';
+import type { MoneyTotals } from './format';
 export type {
   DatePrecision,
   EventDatePrecision,
@@ -1189,8 +1190,11 @@ export type IterationDetail<Id extends EntityIdLike = EntityId> = Iteration<Id> 
   currentState: StateEvent['type'] | null;
   sessions: Session<Id>[];
   // Gasto atribuido a ESTE playthrough (no el total del juego) — ver
-  // getGameById.ts para el algoritmo de reparto entre iteraciones.
+  // getGameById.ts para el algoritmo de reparto entre iteraciones. Suma
+  // monedas distintas (P2-H5): lo que se enseña es `spentBy`.
   spend: number;
+  /** What this playthrough cost, per currency (`moneyTotalsOf`). */
+  spentBy: MoneyTotals;
 };
 
 export type GameDetail<Id extends EntityIdLike = EntityId> = GameRow<Id> & {
@@ -1198,8 +1202,14 @@ export type GameDetail<Id extends EntityIdLike = EntityId> = GameRow<Id> & {
   totalHours: number;
   currentState: StateEvent['type'] | null;
   isLive: boolean;
+  /** Adds currencies together (P2-H5): what is shown is `spentBy`. */
   totalSpend: number;
+  /** The same sum per hour: what is shown is `costPerHourBy`. */
   costPerHour: number | null;
+  /** Everything paid for the game, per currency, never added across them. */
+  spentBy: MoneyTotals;
+  /** Each currency over the game's hours, or null without hours or spend. */
+  costPerHourBy: MoneyTotals | null;
   stateHistory: StateEvent<Id>[];
   spendHistory: SpendEvent<Id>[];
   iterations: IterationDetail<Id>[];

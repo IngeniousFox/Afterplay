@@ -17,7 +17,13 @@ import { useUpdateSpendEvent } from '../../../hooks/spend';
 import { stateEventDayOf } from '../../../../../shared/eventDay';
 import { lastPlayedDayOf } from '../../../../../shared/playDay';
 import { AMBER } from '../../../lib/colors';
-import { formatDateOnly, formatMoney } from '../../../lib/format';
+import { formatDateOnly } from '../../../lib/format';
+import { formatMoneyIn } from '../../../../../shared/format';
+import { SPEND_FALLBACK_CURRENCY } from '../../../../../shared/domain/spend';
+
+// A payment in the currency it was paid in (P2-H5: «€15.00» for 15 USD).
+const spendAmountOf = (event: { amount: number; currency?: string }): string =>
+  formatMoneyIn(event.amount, event.currency ?? SPEND_FALLBACK_CURRENCY);
 import { getGameStatusMeta } from '../../../lib/gameStatus';
 import { enteredViaPlan, planMilestones } from '../../../lib/planMilestones';
 import { StatCard } from '../../stats/StatCard';
@@ -344,7 +350,7 @@ export const HistoryList = ({
         ? 'Added to Afterplay'
         : entry.kind === 'plan'
           ? entry.label
-          : formatMoney(entry.event.amount);
+          : spendAmountOf(entry.event);
   const askDelete = (entry: Entry, dateLabel: string): void => {
     if (entry.kind === 'status')
       setDeletingEntry({
@@ -356,7 +362,7 @@ export const HistoryList = ({
       setDeletingEntry({
         kind: 'spend',
         id: entry.id,
-        label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+        label: `${spendAmountOf(entry.event)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
       });
   };
 
@@ -521,7 +527,7 @@ export const HistoryList = ({
                       ? 'Added to Afterplay'
                       : entry.kind === 'plan'
                         ? entry.label
-                        : formatMoney(entry.event.amount)}
+                        : spendAmountOf(entry.event)}
                 </span>
                 {entry.kind === 'spend' && (
                   <span className="text-micro text-muted-foreground">
@@ -683,7 +689,7 @@ export const HistoryList = ({
                             : {
                                 kind: 'spend',
                                 id: entry.id,
-                                label: `${formatMoney(entry.event.amount)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
+                                label: `${spendAmountOf(entry.event)} · ${SPEND_TYPE_LABEL[entry.event.type]} · ${dateLabel}`,
                               },
                         )
                       }

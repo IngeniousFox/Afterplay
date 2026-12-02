@@ -727,9 +727,9 @@ const JourneyLoaded = ({
                   const nodeColor = featured?.state
                     ? getGameStatusMeta(featured.state).color
                     : 'rgba(233,228,216,.22)';
-                  const monthHours =
-                    block.facts?.hours ??
-                    block.entries.reduce((sum, entry) => sum + entry.hours, 0);
+                  // The month's hours are its facts' alone (P3-H1): a cover
+                  // carries its playthrough's whole time.
+                  const monthHours = block.facts?.hours ?? 0;
                   return (
                     <div
                       key={block.nodeKey}

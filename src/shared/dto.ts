@@ -211,6 +211,8 @@ export type SpendEvent<Id extends EntityIdLike = EntityId> = {
   gameId: GameId<Id>;
   type: SpendEventType;
   amount: number;
+  /** The currency it was paid in (P2-H5); absent where the source has none (EUR). */
+  currency?: string;
   occurredAt: Date;
   datePrecision: EventDatePrecision;
   note: string | null;

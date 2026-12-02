@@ -1,4 +1,4 @@
-import { formatHours, formatMoney } from './format';
+import { formatHours, formatMoney, formatMoneyIn } from './format';
 
 // «TU ADN DE JUGADOR»: un perfil escrito por la IA a partir de un resumen
 // AGREGADO del historial (src/main/playerDna). Aquí viven los tipos que cruzan
@@ -22,6 +22,8 @@ export type PlayerDnaFact = {
   label: string;
   value: number;
   unit: PlayerDnaUnit;
+  /** For `money`: the currency of `value` (P2-H5). Absent in older readings: EUR. */
+  currency?: string;
 };
 
 /** Los iconos que el modelo puede elegir; el renderer los traduce a lucide. */
@@ -236,7 +238,12 @@ const COUNT_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }
  * La cifra de un hecho como se escribe (y como la lee el modelo). Acepta
  * valores intermedios: el Ticker la llama mientras cuenta.
  */
-export const formatPlayerDnaValue = (unit: PlayerDnaUnit, value: number): string => {
+export const formatPlayerDnaValue = (
+  unit: PlayerDnaUnit,
+  value: number,
+  /** For `money`, the currency of the amount (P2-H5); EUR without it. */
+  currency?: string,
+): string => {
   switch (unit) {
     // STA-H4: la duración de la casa («7h 10m», «26h», «under 1m»), la de Overview.
     case 'hours':
@@ -250,7 +257,7 @@ export const formatPlayerDnaValue = (unit: PlayerDnaUnit, value: number): string
     case 'days':
       return `${Math.round(value)} ${Math.round(value) === 1 ? 'day' : 'days'}`;
     case 'money':
-      return formatMoney(value);
+      return currency ? formatMoneyIn(value, currency) : formatMoney(value);
     case 'ratio':
       return `${(Math.round(value * 10) / 10).toFixed(1)}×`;
     case 'clock':

@@ -182,6 +182,43 @@ describe('D3 · compras frente a gasto dentro del juego', () => {
     assert.equal(result.sentence.text, 'Needs 2 more in-game spends to show this.');
   });
 
+  it('una cantidad negativa es una devolución de su tipo: cuenta como entrada de ese tipo (P3-H10)', () => {
+    // P3: 7 purchases and one in-game refund of −59.99.
+    const refund = purchasesVsInGame(
+      [
+        ...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((game) => buy(game, 10, '2026-01-01')),
+        buy('w', -59.99, '2026-03-01', { type: 'ingame_spend' }),
+      ],
+      UTC,
+    );
+    assert.notEqual(refund.reason, 'none');
+    assert.doesNotMatch(refund.sentence.text, /No in-game spending/);
+    assert.equal(refund.refunds, 1);
+    assert.ok(Math.abs(refund.inGameTotal + 59.99) < 1e-9);
+    // Purchases only: the count is the purchases', not every entry.
+    const onlyPurchases = purchasesVsInGame(
+      [buy('a', 10, '2020-01-01'), buy('a', -5, '2020-02-01')],
+      UTC,
+    );
+    assert.equal(
+      onlyPurchases.sentence.text,
+      'No in-game spending logged yet: all 2 entries are purchases.',
+    );
+    // Enough in-game entries, but refunds outweigh them.
+    const outweighed = purchasesVsInGame(
+      [
+        buy('a', 30, '2020-01-01'),
+        buy('a', 5, '2020-02-01', { type: 'ingame_spend' }),
+        buy('a', 5, '2020-03-01', { type: 'ingame_spend' }),
+        buy('a', -20, '2020-04-01', { type: 'ingame_spend' }),
+      ],
+      UTC,
+    );
+    assert.equal(outweighed.reason, 'ok');
+    assert.equal(outweighed.inGameShare, null);
+    assert.match(outweighed.sentence.text, /^Refunds outweigh/);
+  });
+
   it('reparte por año y por juego', () => {
     const result = purchasesVsInGame(
       [

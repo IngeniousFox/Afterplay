@@ -35,7 +35,7 @@ import { ErrorState, Loading } from '../components/States';
 import { useLiveSeconds } from '../hooks/useLiveSeconds';
 import { useDayNow } from '../hooks/useDayNow';
 import { cn } from '../lib/cn';
-import { formatHours, formatMoney, relativeDay } from '../lib/format';
+import { formatHours, moneyCell, relativeDay } from '../lib/format';
 import { statusOf } from '../lib/status';
 import { revealClass, statusTextClass } from '../lib/styles';
 
@@ -120,8 +120,9 @@ const FiguresRow = ({ game }: { game: GameDetail }): React.JSX.Element => {
         hint={game.isLive ? `+${Math.floor(liveSeconds / 60)}m now` : undefined}
       />
       <FigureCell value={sessionCount} label="Sessions" />
-      <FigureCell value={game.totalSpend} format={formatMoney} label="Spent" />
-      <FigureCell value={game.costPerHour ?? '—'} format={formatMoney} label="Per hour" />
+      {/* P2-H5: per currency, never added across them. */}
+      <FigureCell {...moneyCell(game.spentBy, game.totalSpend, 0)} label="Spent" />
+      <FigureCell {...moneyCell(game.costPerHourBy, game.costPerHour, '—')} label="Per hour" />
     </div>
   );
 };

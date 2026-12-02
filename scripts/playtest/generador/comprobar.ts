@@ -21,7 +21,8 @@ import {
 } from '../../../src/main/db/v2/schema';
 import type { LocalDb } from '../../../src/main/db/v2/store';
 import { ID_BUILDERS } from '../../../src/main/db/v2/store/ids';
-import { formatHours, formatMoney } from '../../../src/shared/format';
+import { formatHours, formatMoneyTotals, type MoneyTotals } from '../../../src/shared/format';
+import { moneyTotalsOf } from '../../../src/shared/domain/spend';
 import {
   finishedGamesIn,
   measuredHoursIn,
@@ -549,13 +550,17 @@ function compruebaAbierta(client: DatabaseSync, op: OpcionesComprobacion): Infor
       measured: medidas,
       totalGames: t.totalGames,
       finished: acabados,
-      spent: Math.round(t.totalSpent * 100) / 100,
-      costPerHour: t.costPerHour,
+      // What the app shows: per currency (P2-H5), never added across them.
+      spentBy: t.spent,
+      costPerHourBy: t.costPerHourBy,
+      // The README's oracle adds every amount «sin mirar la moneda»: the same
+      // per-currency figure, summed here only to compare with it.
+      spent: Math.round(t.spent.reduce((s, total) => s + total.amount, 0) * 100) / 100,
       leader: lider ? titulo.get(lider.id) : null,
       leaderShare: lider && t.totalHours > 0 ? Math.round((lider.h / t.totalHours) * 100) : null,
     };
     cifras.push(
-      `${String(p).padEnd(8)} | ${horas(t.totalHours).padEnd(11)} | ${horas(medidas).padEnd(11)} | ${String(t.totalGames).padEnd(6)} | ${String(acabados).padEnd(8)} | ${formatMoney(t.totalSpent).padEnd(14)} | ${(t.costPerHour === null ? '—' : formatMoney(t.costPerHour)).padEnd(9)} | ${lider ? `${titulo.get(lider.id)?.slice(0, 40)} (${String(cabecera[String(p)].leaderShare)}%)` : '—'}`,
+      `${String(p).padEnd(8)} | ${horas(t.totalHours).padEnd(11)} | ${horas(medidas).padEnd(11)} | ${String(t.totalGames).padEnd(6)} | ${String(acabados).padEnd(8)} | ${formatMoneyTotals(t.spent).padEnd(14)} | ${(t.costPerHourBy === null ? '—' : formatMoneyTotals(t.costPerHourBy)).padEnd(9)} | ${lider ? `${titulo.get(lider.id)?.slice(0, 40)} (${String(cabecera[String(p)].leaderShare)}%)` : '—'}`,
     );
   }
   const porEstado: Record<string, number> = {};
@@ -613,16 +618,29 @@ function compruebaAbierta(client: DatabaseSync, op: OpcionesComprobacion): Infor
       const app = cabecera[String(p)];
       const mio = propio(p);
       const igual = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+      // El gasto, moneda a moneda (la cifra de la app, `spentIn`).
+      const gastoMio: MoneyTotals = moneyTotalsOf(
+        [...mio.gasto].map(([currency, amount]) => ({ currency, amount })),
+      );
+      const gastoApp = app.spentBy as MoneyTotals;
+      const mismoGasto =
+        gastoApp.length === gastoMio.length &&
+        gastoMio.every((total) =>
+          gastoApp.some(
+            (other) =>
+              other.currency === total.currency && Math.abs(other.amount - total.amount) < 0.005,
+          ),
+        );
       const ok =
         igual(Number(app.totalHours), mio.horas) &&
         igual(Number(app.measured), mio.medidas) &&
         Number(app.totalGames) === mio.juegos &&
         Number(app.finished) === mio.acabados &&
-        igual(Number(app.spent), Math.round(mio.gasto * 100) / 100);
+        mismoGasto;
       cruce.push({
         que: `año ${String(p)}`,
         ok,
-        detalle: `propio ${horas(mio.horas)} / medidas ${horas(mio.medidas)} / ${mio.juegos} juegos / ${mio.acabados} acabados / ${formatMoney(mio.gasto)}${ok ? '' : ` · app ${horas(Number(app.totalHours))} / ${horas(Number(app.measured))} / ${String(app.totalGames)} / ${String(app.finished)} / ${formatMoney(Number(app.spent))}`}`,
+        detalle: `propio ${horas(mio.horas)} / medidas ${horas(mio.medidas)} / ${mio.juegos} juegos / ${mio.acabados} acabados / ${formatMoneyTotals(gastoMio)}${ok ? '' : ` · app ${horas(Number(app.totalHours))} / ${horas(Number(app.measured))} / ${String(app.totalGames)} / ${String(app.finished)} / ${formatMoneyTotals(gastoApp)}`}`,
       });
     }
   }
@@ -665,7 +683,8 @@ function calculoPropio(todas: (sql: string) => Row[]): (p: 'all' | number) => {
   medidas: number;
   juegos: number;
   acabados: number;
-  gasto: number;
+  /** Importe por moneda. */
+  gasto: Map<string, number>;
 } {
   const vivos = `g.syncDeleted IS NULL AND NOT EXISTS (SELECT 1 FROM plan_entries pe WHERE pe.gameId = g.id AND pe.syncDeleted IS NULL)`;
   const sesiones = todas(
@@ -709,7 +728,7 @@ function calculoPropio(todas: (sql: string) => Row[]): (p: 'all' | number) => {
     anioManual.set(String(pt.id), ancla === null ? null : new Date(ancla).getFullYear());
   }
   const gastos = todas(
-    `SELECT sp.amount AS a, sp.occurredAt AS f FROM spend_events sp JOIN games g ON g.id = sp.gameId
+    `SELECT sp.amount AS a, sp.occurredAt AS f, sp.currency AS m FROM spend_events sp JOIN games g ON g.id = sp.gameId
       WHERE sp.syncDeleted IS NULL AND g.syncDeleted IS NULL`,
   );
   const biblioteca = todas(`SELECT id FROM games g WHERE ${vivos}`).length;
@@ -744,15 +763,19 @@ function calculoPropio(todas: (sql: string) => Row[]): (p: 'all' | number) => {
         )
         .map((e) => String(e.juego)),
     ).size;
-    const gasto = gastos
-      .filter((g) => enPeriodo(new Date(Number(g.f)).getFullYear()))
-      .reduce((s, g) => s + Number(g.a), 0);
+    // Por moneda, como la app: nunca se suman monedas distintas.
+    const porMoneda = new Map<string, number>();
+    for (const g of gastos) {
+      if (!enPeriodo(new Date(Number(g.f)).getFullYear())) continue;
+      const m = String(g.m || 'EUR');
+      porMoneda.set(m, (porMoneda.get(m) ?? 0) + Number(g.a));
+    }
     return {
       horas: segTodos / 3600 + manual,
       medidas: medidas / 3600,
       juegos: p === 'all' ? biblioteca : jugados.size,
       acabados,
-      gasto,
+      gasto: porMoneda,
     };
   };
 }

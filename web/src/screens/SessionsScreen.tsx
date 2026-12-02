@@ -12,7 +12,7 @@ import { Pager } from '../components/Pager';
 import { ErrorState, Loading, StateMessage } from '../components/States';
 import { cn } from '../lib/cn';
 import { formatHours, formatTime, pluralize, sessionEndText } from '../lib/format';
-import { groupPageByDate, groupTotalHours } from '../lib/sessionGroups';
+import { groupHandLoggedHours, groupPageByDate, groupTotalHours } from '../lib/sessionGroups';
 import { revealClass, revealDelay, rowLinkClass } from '../lib/styles';
 
 // El mismo tamaño de página que el escritorio.
@@ -81,6 +81,7 @@ export const SessionsScreen = (): React.JSX.Element => {
       <div className="flex flex-col gap-5 border-t border-line pt-4">
         {groups.map((group, index) => {
           const groupHours = groupTotalHours(group, query.data.groupTotals);
+          const byHandHours = groupHandLoggedHours(group, query.data.groupTotals);
 
           return (
             <section
@@ -98,6 +99,13 @@ export const SessionsScreen = (): React.JSX.Element => {
                   />
                 )}
               </div>
+              {/* V18-1: the total counts hours logged by hand on these days,
+                  which have no row below. */}
+              {byHandHours > 0 && (
+                <p className="text-right text-micro text-dust">
+                  incl. {formatHours(byHandHours)} logged by hand
+                </p>
+              )}
 
               <ul className="mt-1">
                 {group.sessions.map((session) => (

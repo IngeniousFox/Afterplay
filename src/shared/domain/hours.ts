@@ -1,4 +1,8 @@
 import { sessionYearIn } from '../playDay';
+import { manualHoursAnchorEvent } from '../playthroughState';
+import type { StateEvent } from '../types';
+
+type StateEventType = StateEvent['type'];
 import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 
 // LAS HORAS, escritas UNA vez (AFTERPLAY-2.0.md §15.2, F-26).
@@ -38,6 +42,67 @@ export const countedManualHours = (manualTotalPlayed: number | null | undefined)
   manualTotalPlayed > 0
     ? manualTotalPlayed
     : 0;
+
+// HAND-LOGGED HOURS THAT HAVE A DAY (V18-1, SES-H12). A playthrough's hours
+// typed in Edit are hung from its end (or else its start) with
+// `manualHoursAnchor`, the date Stats and the Journey give them. With a day
+// (or a time: then its play day, 06:00 to 06:00) they belong to that day, as
+// the desktop diary paints them; dated by the month or the year alone, or not
+// dated, or of an endless game, they belong to no day. Returned in the shape
+// of a session (`startedAt`, `datePrecision`, `durationSec`) so a day's total
+// adds them with the same bucket rule as the sessions (`shared/sessionGroups`).
+export const handLoggedHoursOnDays = <
+  Event extends {
+    iterationId: string;
+    type: StateEventType;
+    occurredAt: Date;
+    datePrecision?: string | null;
+  },
+>(
+  games: readonly {
+    id: string;
+    endless: boolean;
+    addedAt?: Date | null;
+    promotedAt?: Date | null;
+    manualIterations: readonly { iterationId: string; hours: number }[];
+  }[],
+  events: readonly Event[],
+): {
+  gameId: string;
+  startedAt: Date;
+  datePrecision: 'datetime' | 'day';
+  durationSec: number;
+}[] => {
+  const byIteration = new Map<string, Event[]>();
+  for (const event of events) {
+    const list = byIteration.get(String(event.iterationId)) ?? [];
+    list.push(event);
+    byIteration.set(String(event.iterationId), list);
+  }
+  const placed: ReturnType<typeof handLoggedHoursOnDays> = [];
+  for (const game of games) {
+    if (game.endless) continue;
+    for (const manual of game.manualIterations) {
+      const hours = countedManualHours(manual.hours);
+      if (hours <= 0) continue;
+      const anchor = manualHoursAnchorEvent(
+        byIteration.get(String(manual.iterationId)) ?? [],
+        game.addedAt,
+        game.promotedAt,
+        'datePrecision',
+      );
+      const precision = anchor?.datePrecision;
+      if (!anchor || (precision !== 'datetime' && precision !== 'day')) continue;
+      placed.push({
+        gameId: String(game.id),
+        startedAt: anchor.occurredAt,
+        datePrecision: precision,
+        durationSec: Math.round(hours * 3600),
+      });
+    }
+  }
+  return placed;
+};
 
 // Segundos medidos de un grupo de sesiones. Una sesión ABIERTA (durationSec
 // null) existe y cuenta como sesión, pero todavía no aporta tiempo: su

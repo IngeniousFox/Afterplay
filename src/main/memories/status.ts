@@ -7,16 +7,22 @@ import {
 import type { Moment } from '../../shared/memory/moments';
 import { deriveMoments } from '../../shared/memory/moments';
 import {
+  buildMonthFacts,
+  buildYearFacts,
   computeMonthMetrics,
   listQuietMonths,
+  refreshRecapFigures,
   type MonthMetrics,
+  type RecapFiguresRefresh,
   type RecapWorld,
 } from '../../shared/memory/recapFacts';
+import { isRecapV6 } from '../../shared/memory/payload';
 import { appCtx } from '../db/v2/appDb';
 import {
   getLatestMemories,
   getMemoryFacts,
   getRecapContext,
+  scopeFromKey,
   type LatestMemory,
   type MemoryFacts,
 } from '../db/v2/queries/loop';
@@ -83,6 +89,52 @@ export const chapterFor = (
 
 export type { QuietScope } from './quiet';
 
+/**
+ * A stored month or year recap's figures recomputed today (`refreshRecapFigures`),
+ * or null when it paints none (v5, quiet lines) or its period has no chapter.
+ */
+export const recapFiguresNow = (
+  snapshot: FactsSnapshot,
+  memory: Pick<LatestMemory, 'scopeType' | 'scopeKey' | 'payload'>,
+  now: Date,
+): RecapFiguresRefresh | null => {
+  const payload = memory.payload;
+  if (!isRecapV6(payload) || payload.kind === 'quiet') return null;
+  const awards = payload.kind === 'year' ? payload.awards : [];
+  if (payload.numbers.length === 0 && awards.length === 0) return null;
+  const scope = scopeFromKey(memory.scopeType, memory.scopeKey);
+  if (!scope) return null;
+  const chapter = chapterFor(snapshot, scope, now);
+  if (!chapter) return null;
+  const sheet =
+    payload.kind === 'year'
+      ? buildYearFacts(chapter, snapshot.world, snapshot.metrics)
+      : buildMonthFacts(chapter, snapshot.world, snapshot.metrics);
+  return refreshRecapFigures({ numbers: payload.numbers, awards }, sheet);
+};
+
+/** The stored recaps with the figures painted next to them as of today. */
+export const withLiveRecapFigures = <
+  M extends Pick<LatestMemory, 'scopeType' | 'scopeKey' | 'payload'>,
+>(
+  snapshot: FactsSnapshot,
+  memories: readonly M[],
+  now: Date,
+): M[] =>
+  memories.map((memory) => {
+    const live = recapFiguresNow(snapshot, memory, now);
+    if (!live) return memory;
+    const payload = memory.payload;
+    if (!isRecapV6(payload) || payload.kind === 'quiet') return memory;
+    return {
+      ...memory,
+      payload:
+        payload.kind === 'year'
+          ? { ...payload, numbers: live.numbers, awards: live.awards }
+          : { ...payload, numbers: live.numbers },
+    };
+  });
+
 export type MemoriesOverview = {
   // Periodos cerrados con actividad sin recap, ascendentes.
   missing: ChapterScope[];
@@ -142,7 +194,13 @@ export const computeMemoriesOverview = async (
     const sealed =
       chapterHash(chapter) === existing.sourceHash ||
       legacyChapterHash(chapter) === existing.sourceHash;
-    if (!sealed) {
+    // The signature does not carry money: a recap whose painted «spent» moved
+    // (the per-currency, in-game-included figure of 516b72f7, a corrected
+    // purchase) is out of date too. Only marked: it is rewritten from
+    // Settings, never on its own (it costs money).
+    const figuresMoved =
+      sealed && (recapFiguresNow(snapshot, existing, now)?.moneyChanged.length ?? 0) > 0;
+    if (!sealed || figuresMoved) {
       stale.push(scope);
     } else if (
       existing.promptVersion === PROMPT_VERSION &&

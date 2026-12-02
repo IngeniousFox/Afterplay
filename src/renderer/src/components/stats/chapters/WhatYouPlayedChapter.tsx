@@ -185,18 +185,18 @@ export const WhatYouPlayedChapter = ({
         />
       )}
       {/* 6. Gasto del periodo */}
+      {/* P2-H12: with a device picked, the hero already says once that
+          spending is not tied to a device; the spend cards stay out. */}
       {hasSpend ? (
         <SpendByMonthChart spendEvents={spendEvents} year={year} />
       ) : (
-        <InsightLine
-          id="what-you-played.spend"
-          title={year === 'all' ? 'Spent per year' : `Spent per month in ${year}`}
-          text={
-            deviceId !== null
-              ? 'Spending is not tied to a device.'
-              : `No purchases logged ${year === 'all' ? 'yet' : `in ${year}`}.`
-          }
-        />
+        deviceId === null && (
+          <InsightLine
+            id="what-you-played.spend"
+            title={year === 'all' ? 'Spent per year' : `Spent per month in ${year}`}
+            text={`No purchases logged ${year === 'all' ? 'yet' : `in ${year}`}.`}
+          />
+        )
       )}
       {/* 7. Logros del año (con «All time», en You › The cabinet) */}
       {year !== 'all' && <YearAchievements year={year} onOpenGame={onOpenGame} />}

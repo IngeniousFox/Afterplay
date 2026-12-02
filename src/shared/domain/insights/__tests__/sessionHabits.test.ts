@@ -117,7 +117,7 @@ describe('A5 consistency', () => {
     assert.equal(c.spanDays, 2);
   });
 
-  it('la racha se corta con un hueco y en el cambio de año', () => {
+  it('la racha se corta con un hueco; la de cada año, en el cambio de año, y la de toda la vida lo cruza (P3-H6)', () => {
     const days = [
       at(2025, 12, 30, 20),
       at(2025, 12, 31, 20),
@@ -137,7 +137,15 @@ describe('A5 consistency', () => {
         [2026, 3],
       ],
     );
-    assert.equal(c.longestStreak!.days, 3);
+    // All time: 30 Dec to 3 Jan, the same run Sessions and Home count.
+    assert.equal(c.longestStreak!.days, 5);
+    assert.equal(c.longestStreak!.start, at(2025, 12, 30));
+    const in2026 = consistency(
+      days.map((d, i) => session(`s${i}`, 'g', d, 60)),
+      at(2026, 1, 10),
+      2026,
+    );
+    assert.equal(in2026.longestStreak!.days, 3);
   });
 
   it('con año, el tramo va del 1 de enero (o la primera sesión) al 31 de diciembre (o hoy)', () => {

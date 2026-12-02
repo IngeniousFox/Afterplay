@@ -22,6 +22,7 @@ import {
   type Sample,
 } from './common';
 import type { InsightSession, Ms } from './types';
+import { longestRunOf, playedDayKeys } from '../streaks';
 
 export const A5_MIN_ACTIVE_DAYS = 10;
 export const A5_MIN_DAY_SECONDS = 5 * 60;
@@ -39,6 +40,7 @@ export interface Consistency {
   weeks: { weekStart: Ms; activeDays: number; rolling: number }[];
   /** Racha más larga de cada año (se corta en el cambio de año). */
   longestStreakByYear: { year: number; days: number; start: Ms }[];
+  /** La racha más larga del periodo: con año, la de ese año; sin él, cruza los años. */
   longestStreak: { year: number; days: number; start: Ms } | null;
   /** Ids de sesiones de cada día activo, por clave de día. */
   sessionIdsByDay: Map<Ms, string[]>;
@@ -94,24 +96,25 @@ export const consistency = (
     };
   });
 
-  const streaks = new Map<number, { year: number; days: number; start: Ms }>();
-  let run = { year: 0, days: 0, start: 0 };
-  let prev: Ms | null = null;
-  for (const d of [...active].sort((a, b) => a - b)) {
-    const y = yearOf(d);
-    const continues = prev !== null && run.year === y && nextDay(prev) === d;
-    run = continues ? { ...run, days: run.days + 1 } : { year: y, days: 1, start: d };
-    const best = streaks.get(y);
-    if (!best || run.days > best.days) streaks.set(y, run);
-    prev = d;
-  }
-  const longestStreakByYear = [...streaks.values()].sort((a, b) => a.year - b.year);
-  const scoped =
-    year === null ? longestStreakByYear : longestStreakByYear.filter((s) => s.year === year);
-  const longestStreak = scoped.reduce<Consistency['longestStreak']>(
-    (best, s) => (!best || s.days > best.days ? s : best),
-    null,
+  // THE run rule of Sessions and Home (`shared/domain/streaks`, P3-H6): a day
+  // is played when a measured session started on it (its play day, 06:00 to
+  // 06:00), and the all-time run crosses New Year. A year's run keeps to that
+  // year's days. The 5-minute bar above is for the «share of your days», not
+  // for the run.
+  const playedDays = playedDayKeys(
+    sessions
+      .filter((s) => !s.manual)
+      .map((s) => ({ startedAt: new Date(s.startedAt), isManual: false })),
   );
+  const playedYears = [...new Set([...playedDays].map(yearOf))].sort((a, b) => a - b);
+  const longestStreakByYear = playedYears.flatMap((y) => {
+    const run = longestRunOf(playedDays, y);
+    return run ? [{ year: y, ...run }] : [];
+  });
+  const scopedRun = longestRunOf(playedDays, year ?? undefined);
+  const longestStreak: Consistency['longestStreak'] = scopedRun
+    ? { year: yearOf(scopedRun.start), ...scopedRun }
+    : null;
   const spanDays = days.length;
   const activeShare = spanDays > 0 ? activeInSpan.length / spanDays : 0;
   const sessionIdsByDay = new Map<Ms, string[]>();

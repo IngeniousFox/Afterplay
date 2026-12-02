@@ -3,7 +3,14 @@ import { latestRealStateEvent, leavesEndDate } from '../playthroughState';
 import type { StateEvent } from '../types';
 import { compareRowsByCreation } from './creationOrder';
 import { resolveIterationHours, trackedSecondsOf } from './hours';
-import { costPerHourOf, splitSpendByPlaythrough, totalSpendOf } from './spend';
+import {
+  assignSpendToPlaythroughs,
+  costPerHourByCurrency,
+  costPerHourOf,
+  moneyTotalsOf,
+  totalSpendOf,
+} from './spend';
+import type { MoneyTotals } from '../format';
 
 // LA FICHA DE UN JUEGO: el sitio donde el log de eventos se convierte en las
 // fechas, el estado y las horas que enseña la app (SPEC 4.4). Nada de eso está
@@ -52,7 +59,8 @@ export type DetailStateEventRow<Id extends EntityIdLike = EntityId> = {
   datePrecision: unknown;
 };
 
-export type DetailSpendRow = { amount: number; occurredAt: Date };
+/** A spend row; `currency` is the one it was paid in (absent in the 1.x schema: EUR). */
+export type DetailSpendRow = { amount: number; occurredAt: Date; currency?: string | null };
 
 export type IterationEdge<E extends DetailStateEventRow<EntityIdLike>> = Pick<
   E,
@@ -76,7 +84,10 @@ export type DerivedIteration<
   startedBySession: boolean;
   currentState: StateType | null;
   sessions: S[];
+  /** Adds currencies together (P2-H5): what is shown is `spentBy`. */
   spend: number;
+  /** What this playthrough cost, per currency. */
+  spentBy: MoneyTotals;
 };
 
 export type DerivedGameDetail<
@@ -86,8 +97,14 @@ export type DerivedGameDetail<
 > = {
   iterations: DerivedIteration<I, S, E>[];
   totalHours: number;
+  /** Adds currencies together (P2-H5): what is shown is `spentBy`. */
   totalSpend: number;
+  /** The same sum per hour: what is shown is `costPerHourBy`. */
   costPerHour: number | null;
+  /** Everything paid for the game, per currency, never added across them. */
+  spentBy: MoneyTotals;
+  /** Each currency over the game's hours, or null without hours or spend. */
+  costPerHourBy: MoneyTotals | null;
   currentState: StateType | null;
   isLive: boolean;
   // El arranque de la sesión en marcha (la más reciente si hubiera varias),
@@ -191,7 +208,7 @@ export const deriveGameDetail = <
 
   const sessionsByIteration = groupBy(sessions, (session) => session.iterationId);
   const eventsByIteration = groupBy(stateEvents, (event) => event.iterationId);
-  const spendByIteration = splitSpendByPlaythrough(iterations, eventsByIteration, spendEvents);
+  const spendByIteration = assignSpendToPlaythroughs(iterations, eventsByIteration, spendEvents);
 
   const derived = iterations.map((iteration): DerivedIteration<I, S, E> => {
     const iterationSessions = sessionsByIteration.get(iteration.id) ?? [];
@@ -222,12 +239,14 @@ export const deriveGameDetail = <
       startedBySession,
       currentState: latestEvent?.type ?? null,
       sessions: iterationSessions,
-      spend: spendByIteration.get(iteration.id) ?? 0,
+      spend: totalSpendOf(spendByIteration.get(iteration.id) ?? []),
+      spentBy: moneyTotalsOf(spendByIteration.get(iteration.id) ?? []),
     };
   });
 
   const totalHours = derived.reduce((sum, iteration) => sum + iteration.hours, 0);
   const totalSpend = totalSpendOf(spendEvents);
+  const spentBy = moneyTotalsOf(spendEvents);
 
   // "En vivo" y desde cuándo: entre las abiertas que siguen en marcha, gana el
   // arranque MÁS RECIENTE — el mismo criterio que la biblioteca (library.ts).
@@ -254,6 +273,8 @@ export const deriveGameDetail = <
     totalHours,
     totalSpend,
     costPerHour: costPerHourOf(totalSpend, totalHours),
+    spentBy,
+    costPerHourBy: costPerHourByCurrency(spentBy, totalHours),
     // Mismo filtro de 'plan_to_play' que por iteración.
     currentState: latestRealStateEvent(stateEvents)?.type ?? null,
     isLive: liveSince !== null,

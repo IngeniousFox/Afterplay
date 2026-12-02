@@ -24,26 +24,41 @@ export const playedDayKeys = (sessions: StreakSession[]): Set<number> => {
   return keys;
 };
 
-// La racha más larga de días CONSECUTIVOS. Con `year`, solo cuentan los días
-// de ese año — una racha que cruza Nochevieja se corta en el borde: "la más
-// larga de ese año" es de días de ese año, no un arrastre de otros.
-export const longestStreak = (dayKeys: Set<number>, year?: number): number => {
+// La racha más larga de días CONSECUTIVOS y el día en que empezó: LA regla de
+// «Longest run» de Sessions, Home, Stats (A5) y el ADN (P3-H6: Stats cortaba
+// la de toda la vida en cada Nochevieja y daba 366 días donde Sessions y Home
+// daban 900). Sin `year`, la racha cruza los años. Con `year`, solo cuentan los
+// días de ese año — una racha que cruza Nochevieja se corta en el borde: "la
+// más larga de ese año" es de días de ese año, no un arrastre de otros. Ante
+// un empate gana la más antigua.
+export const longestRunOf = (
+  dayKeys: Iterable<number>,
+  year?: number,
+): { days: number; start: number } | null => {
   const days = [...dayKeys]
     .filter((ms) => year === undefined || new Date(ms).getFullYear() === year)
     .sort((a, b) => a - b);
 
-  let best = 0;
+  let best: { days: number; start: number } | null = null;
   let run = 0;
+  let start = 0;
   let previous: number | null = null;
   for (const day of days) {
     // Redondeo por los cambios de hora — un salto de "un día" puede ser de
     // 23h o 25h en ms y aun así ser consecutivo.
-    run = previous !== null && Math.round((day - previous) / DAY_MS) === 1 ? run + 1 : 1;
-    if (run > best) best = run;
+    if (previous !== null && Math.round((day - previous) / DAY_MS) === 1) run += 1;
+    else {
+      run = 1;
+      start = day;
+    }
+    if (!best || run > best.days) best = { days: run, start };
     previous = day;
   }
   return best;
 };
+
+export const longestStreak = (dayKeys: Set<number>, year?: number): number =>
+  longestRunOf(dayKeys, year)?.days ?? 0;
 
 // La racha actual: días consecutivos hasta hoy. Si hoy todavía no se ha
 // jugado pero ayer sí, la racha sigue VIVA (aún puede extenderse jugando

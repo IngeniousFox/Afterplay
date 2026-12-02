@@ -2,6 +2,8 @@ import { countedManualHours, hoursByGameFromTrackedSeconds } from './hours';
 import { trackedSecondsByGameInYear, type SessionStats } from './sessionStats';
 import { costPerHourByCurrency, moneyTotalsOf } from './spend';
 import type { MoneyTotals } from '../format';
+import type { StateEventDatePrecision } from '../dateTypes';
+import { playDayOf, playYearOf } from '../playDay';
 import type { GameListItem, SpendEventSummary, StateEventSummary } from '../types';
 import type { EntityId, EntityIdLike, GameId } from '../entityIds';
 
@@ -276,6 +278,67 @@ export const measuredHoursIn = (
     .filter((day) => year === 'all' || new Date(day.dayMs).getFullYear() === year)
     .reduce((sum, day) => sum + day.seconds, 0) / 3600;
 
+// ── WHICH PERIOD A TYPED EVENT BELONGS TO (P3-H12, P3-H13, candidate C.6) ────
+//
+// A state event's date is a CALENDAR date the person typed (or the app wrote),
+// as precise as they said it: a day, a month or only a year. Its year is that
+// calendar year. Two dates open no period:
+//   · `unknown` precision (a game added «Beaten» without a date: the app stores
+//     the day it was added, which nobody said). It is a finish of All time,
+//     shown with no date, and belongs to no year.
+//   · a date after the current play day (a «Beaten» typed on 1 Jan 2030). It has
+//     not happened: it opens no year tab, no Compare pair, no row of «years at a
+//     glance» and leads no «latest finished». Its game's page shows it as typed.
+// Every Stats figure that counts state events by year (Overview's header and
+// «Status changes», «Finished», Compare, the Journey) goes through here.
+
+type PeriodEvent = { occurredAt: Date; datePrecision?: StateEventDatePrecision | null };
+
+/** The year of a typed event, or null when its date was never said (`unknown`). */
+export const eventYearOf = (event: PeriodEvent): number | null =>
+  event.datePrecision === 'unknown' ? null : event.occurredAt.getFullYear();
+
+/** Whether a typed event belongs to a period: All time takes them all; a year, its own. */
+export const eventInPeriod = (event: PeriodEvent, period: StatsYear): boolean =>
+  period === 'all' || eventYearOf(event) === period;
+
+/** The last year Stats offers: the current play year (days run 06:00 to 06:00). */
+export const latestStatsYear = (now: Date): number => playYearOf(now);
+
+/** Whether a calendar date lies after the current play day (it has not happened yet). */
+export const isAfterToday = (date: Date, now: Date): boolean => {
+  const today = playDayOf(now);
+  return (
+    date.getTime() >= new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime()
+  );
+};
+
+/**
+ * The years Stats offers (its year tabs and Compare), newest first: any year
+ * with a session, a payment, a state change with a said date or hand-logged
+ * hours attributed to it, never after the current play year.
+ */
+export const statsYearsOf = (
+  input: {
+    sessionYears: readonly number[];
+    spendEvents: readonly { occurredAt: Date }[];
+    stateEvents: readonly PeriodEvent[];
+    games: readonly { manualIterations: readonly { year: number | null }[] }[];
+  },
+  now: Date,
+): number[] => {
+  const latest = latestStatsYear(now);
+  const years = new Set<number>(input.sessionYears);
+  for (const event of input.spendEvents) years.add(event.occurredAt.getFullYear());
+  for (const event of input.stateEvents) {
+    const year = eventYearOf(event);
+    if (year !== null) years.add(year);
+  }
+  for (const game of input.games)
+    for (const manual of game.manualIterations) if (manual.year !== null) years.add(manual.year);
+  return [...years].filter((year) => year <= latest).sort((a, b) => b - a);
+};
+
 type FinishEvent = Pick<
   StateEventSummary<EntityIdLike>,
   'type' | 'datePrecision' | 'occurredAt' | 'gameId'
@@ -283,7 +346,7 @@ type FinishEvent = Pick<
 
 /** A finish that counts: a `completed` with a real date (not the `unknown` paperwork). */
 const isDatedFinish = (event: Omit<FinishEvent, 'gameId'>): boolean =>
-  event.type === 'completed' && event.datePrecision !== 'unknown';
+  event.type === 'completed' && eventYearOf(event) !== null;
 
 /**
  * «Games finished» del periodo (STA-H6, P2-H1): cuántos JUEGOS tienen un final

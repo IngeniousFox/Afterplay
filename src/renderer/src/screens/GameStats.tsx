@@ -1,4 +1,10 @@
-import { formatMonthYear } from '../../../shared/format';
+import {
+  formatMoneyIn,
+  formatMoneyTotals,
+  formatMonthYear,
+  type MoneyTotals,
+} from '../../../shared/format';
+import { singleCurrencyOf } from '../../../shared/domain/spend';
 import { cn } from '../lib/utils';
 import { ChevronDown, ChevronRight, Play, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -22,7 +28,14 @@ import { useOffscreenAnimation } from '../hooks/useOffscreenAnimation';
 import { chartGroup, chartPaused, GlowText, ScanBeam, Ticker, useInView } from '../components/fx';
 import { useImageSrc } from '../hooks/useImageSrc';
 import { yearsDesc } from '../lib/dateMath';
-import { formatDateOnly, formatDuration, formatHours, formatMoney, pluralize } from '../lib/format';
+import {
+  formatDateOnly,
+  formatDuration,
+  formatHours,
+  formatTypedDate,
+  pluralize,
+} from '../lib/format';
+import type { StateEventDatePrecision } from '../../../shared/dateTypes';
 import { getGameStatusMeta } from '../lib/gameStatus';
 import { hasMeasuredDuration, sessionDurationStats } from '../../../shared/domain/sessionMeasure';
 import {
@@ -131,6 +144,16 @@ const GameChapter = ({
 );
 
 // Las horas con las unidades pequeñas y apagadas: la cifra se lee primero.
+// Money per currency (P2-H5): one currency counts up like any figure; several
+// are written whole, «€20.00 + $15.00», never added; none is «—».
+const MoneyFigure = ({ totals }: { totals: MoneyTotals }): React.JSX.Element => {
+  const only = singleCurrencyOf(totals);
+  if (totals.length === 0) return <>—</>;
+  if (only)
+    return <Ticker value={only.amount} format={(value) => formatMoneyIn(value, only.currency)} />;
+  return <>{formatMoneyTotals(totals)}</>;
+};
+
 const HoursFigure = ({ hours }: { hours: number }): React.JSX.Element => (
   <>
     {formatHours(hours)
@@ -666,21 +689,14 @@ export const GameStats = ({
           />
           <GameMetric
             label="Cost per hour"
-            value={
-              game.costPerHour !== null ? (
-                <Ticker value={game.costPerHour} format={formatMoney} />
-              ) : (
-                '—'
-              )
-            }
+            value={<MoneyFigure totals={game.costPerHourBy ?? []} />}
           />
           {/* STA-H11: sin gasto apuntado no hay cifra (un «€0.00» al lado de
-              «Cost per hour —» se leía como el coste por hora). */}
+              «Cost per hour —» se leía como el coste por hora). P2-H5: per
+              currency, never added across them. */}
           <GameMetric
-            label={game.totalSpend > 0 ? 'Spent' : 'Spent, nothing logged'}
-            value={
-              game.totalSpend > 0 ? <Ticker value={game.totalSpend} format={formatMoney} /> : '—'
-            }
+            label={game.spentBy.length > 0 ? 'Spent' : 'Spent, nothing logged'}
+            value={<MoneyFigure totals={game.spentBy} />}
           />
         </div>
 
@@ -714,7 +730,16 @@ export const GameStats = ({
                         'day',
                       )
                     : '—'
-                } to ${iteration.endedAt ? formatDateOnly(iteration.endedAt, 'day') : 'ongoing'}`;
+                } to ${
+                  // As precise as it was said (P3-H13): «2025», not «1 Jan 2025».
+                  iteration.endedAt
+                    ? (formatTypedDate(
+                        iteration.endedAt,
+                        iteration.endEvent?.datePrecision as StateEventDatePrecision | undefined,
+                        false,
+                      ) ?? 'an unknown date')
+                    : 'ongoing'
+                }`;
                 return (
                   <div
                     key={iteration.id}
@@ -741,7 +766,7 @@ export const GameStats = ({
                     <strong className="text-right text-small font-semibold whitespace-nowrap text-bone tabular-nums">
                       {formatHours(iteration.hours)}{' '}
                       <span className="font-normal text-dust">
-                        · {formatMoney(iteration.spend)}
+                        · {formatMoneyTotals(iteration.spentBy)}
                       </span>
                     </strong>
                   </div>

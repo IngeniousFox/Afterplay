@@ -6,7 +6,6 @@ import {
   formatMoney,
   formatShare,
   InsightCard,
-  InsightLine,
   useDrilldown,
   type DrilldownItem,
 } from '../kit';
@@ -42,8 +41,8 @@ export const D3InGameSpend = ({
     [insights, year],
   );
 
-  if (deviceId !== null)
-    return <InsightLine id={ID} title={TITLE} text="Spending is not tied to a device." />;
+  // P2-H12: the hero says once that spending is not tied to a device.
+  if (deviceId !== null) return null;
   // Sin ningún gasto en el periodo ya lo dice la línea del gasto del capítulo.
   if (result.purchaseTotal + result.inGameTotal <= 0) return null;
 
@@ -72,11 +71,16 @@ export const D3InGameSpend = ({
       empty={result.reason === 'none'}
       insufficientText={result.reason === 'none' ? result.sentence.text : undefined}
       conclusion={
-        <>
-          <b>{formatShare(result.inGameShare ?? 0)}</b> of your spending
-          {year === 'all' ? '' : ` in ${year}`} went on in-game purchases,{' '}
-          <b>{formatMoney(result.inGameTotal)}</b> in total.
-        </>
+        result.inGameShare === null || result.inGameTotal <= 0 ? (
+          // P3-H10: refunds (negative entries) outweigh the in-game spending.
+          <>{result.sentence.text}</>
+        ) : (
+          <>
+            <b>{formatShare(result.inGameShare)}</b> of your spending
+            {year === 'all' ? '' : ` in ${year}`} went on in-game purchases,{' '}
+            <b>{formatMoney(result.inGameTotal)}</b> in total.
+          </>
+        )
       }
       howCalculated={{
         formula:

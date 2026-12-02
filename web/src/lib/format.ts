@@ -12,6 +12,10 @@ import {
   formatByPrecision as formatDateByPrecision,
   formatDayMonthYear,
   formatSessionStart as formatSessionStartValue,
+  formatMoney,
+  formatMoneyIn,
+  formatMoneyTotals,
+  type MoneyAmount,
 } from '../../../src/shared/format';
 import { sessionEndClock } from '../../../src/shared/sessionClock';
 
@@ -20,10 +24,39 @@ export {
   formatElapsed,
   pluralize,
   formatMoney,
+  formatMoneyTotals,
   formatCount,
   formatBytes,
 } from '../../../src/shared/format';
 export { daysBetween, humanizeSpan, humanizeSpanByPrecision } from '../../../src/shared/dateMath';
+
+/**
+ * A money figure for a `FigureCell` (P2-H5). The hub sends it per currency
+ * (`spentBy`, `costPerHourBy`); an older hub sends only the EUR number. One
+ * currency counts up; several are written whole («€20.00 + $15.00»), never
+ * added; nothing is `empty`.
+ */
+export const moneyCell = (
+  totals: readonly MoneyAmount[] | null | undefined,
+  legacy: number | null,
+  empty: number | string,
+): { value: number | string; format: (value: number) => string } => {
+  if (totals === undefined) {
+    return legacy === null
+      ? { value: empty, format: formatMoney }
+      : { value: legacy, format: formatMoney };
+  }
+  if (totals === null || totals.length === 0) return { value: empty, format: formatMoney };
+  if (totals.length === 1) {
+    const [only] = totals;
+    return { value: only.amount, format: (value) => formatMoneyIn(value, only.currency) };
+  }
+  return { value: formatMoneyTotals(totals), format: formatMoney };
+};
+
+/** One payment in the currency it was paid in; an older hub sends none (EUR). */
+export const formatSpendAmount = (event: { amount: number; currency?: string }): string =>
+  formatMoneyIn(event.amount, event.currency ?? 'EUR');
 export { formatRelease } from './releaseDate';
 
 // The API transports milliseconds. Only these adapters differ from desktop.

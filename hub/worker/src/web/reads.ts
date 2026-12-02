@@ -20,6 +20,8 @@ import {
   getStatsSummary,
 } from '../../../../src/main/db/v2/queries/library';
 import { getGameCuriosities } from '../../../../src/main/db/v2/queries/loop';
+import { getAllStateEvents } from '../../../../src/main/db/v2/queries/playthroughs';
+import { handLoggedHoursOnDays } from '../../../../src/shared/domain/hours';
 import { getDevices } from '../../../../src/main/db/v2/queries/devices';
 import {
   countAllSessions,
@@ -185,6 +187,7 @@ function toIteration(iteration: DesktopGameDetail<string>['iterations'][number])
     currentState: iteration.currentState,
     sessions: iteration.sessions.map(toGameSession),
     spend: iteration.spend,
+    spentBy: [...iteration.spentBy],
   };
 }
 
@@ -247,6 +250,9 @@ function toGameDetail(
     liveSince,
     totalSpend: game.totalSpend,
     costPerHour: game.costPerHour,
+    // P2-H5: per currency (additive: an older web ignores them).
+    spentBy: [...game.spentBy],
+    costPerHourBy: game.costPerHourBy ? [...game.costPerHourBy] : null,
     iterations: game.iterations.map(toIteration),
     stateHistory: game.stateHistory.map((event) => ({
       id: event.id,
@@ -260,6 +266,7 @@ function toGameDetail(
       id: event.id,
       type: event.type,
       amount: event.amount,
+      ...(event.currency ? { currency: event.currency } : {}),
       occurredAt: ms(event.occurredAt),
       datePrecision: event.datePrecision,
       note: event.note,
@@ -323,6 +330,7 @@ function toSessionWithGame(session: DesktopSession<string>, deviceName: string):
 function groupTotalsFor(
   page: readonly DesktopSession<string>[],
   spans: readonly { startedAt: Date; datePrecision: string; durationSec: number | null }[],
+  handLogged: readonly { startedAt: Date; datePrecision: string; durationSec: number }[],
   now: Date,
   timeZone: string | null,
 ): SessionPage['groupTotals'] {
@@ -331,8 +339,16 @@ function groupTotalsFor(
     startedAt: wallClockIn(session.startedAt, timeZone),
   });
   const labels = groupPageByDate(page.map(wall), now).map((group) => group.label);
-  const totals = totalsByGroup(spans.map(wall), now, new Set(labels));
-  return [...new Set(labels)].map((label) => ({ label, totalSec: totals.get(label) ?? 0 }));
+  const wanted = new Set(labels);
+  const totals = totalsByGroup(spans.map(wall), now, wanted);
+  // V18-1: a day holds the hand-logged hours dated to it, as the desktop's
+  // diary does (`handLoggedHoursOnDays`); said apart so the screen can label them.
+  const byHand = totalsByGroup(handLogged.map(wall), now, wanted);
+  return [...wanted].map((label) => ({
+    label,
+    totalSec: (totals.get(label) ?? 0) + (byHand.get(label) ?? 0),
+    handLoggedSec: byHand.get(label) ?? 0,
+  }));
 }
 
 /**
@@ -502,6 +518,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
               groupTotals: groupTotalsFor(
                 page,
                 getSessionSpans(ctx, spanWindowAround(page)),
+                handLoggedHoursOnDays(getGames(ctx), getAllStateEvents(ctx)),
                 now,
                 timeZone,
               ),

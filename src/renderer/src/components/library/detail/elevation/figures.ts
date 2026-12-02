@@ -1,4 +1,10 @@
 import { formatMoney } from '../../../../lib/format';
+import {
+  formatMoneyIn,
+  formatMoneyTotals,
+  type MoneyTotals,
+} from '../../../../../../shared/format';
+import { singleCurrencyOf } from '../../../../../../shared/domain/spend';
 import { dur, hrs, num, playDayOf, shortDay } from './words';
 
 // LAS CIFRAS DEL PANEL: lo que la fila de cifras de antes daba de un vistazo,
@@ -25,6 +31,29 @@ export type PanelFigure = {
 
 // El euro de la casa, con separador de miles (TRA-H5).
 const money = formatMoney;
+
+// Money in the currencies it was paid in (P2-H5: «Pixel Garden» said €15.00 for
+// 15 USD). A plain number is the old EUR figure. One currency counts up like
+// any figure; several are written whole («€20.00 + $15.00»), never added.
+const moneyCell = (
+  spent: number | MoneyTotals,
+  perHourOver: number | null = null,
+): { value: number | null; format: (value: number) => string } => {
+  const totals: MoneyTotals =
+    typeof spent === 'number'
+      ? spent > 0
+        ? [{ currency: 'EUR', amount: spent }]
+        : []
+      : spent.filter((total) => total.amount > 0);
+  const shown =
+    perHourOver === null
+      ? totals
+      : totals.map((total) => ({ currency: total.currency, amount: total.amount / perHourOver }));
+  const only = singleCurrencyOf(shown);
+  if (shown.length === 0) return { value: null, format: money };
+  if (only) return { value: only.amount, format: (value) => formatMoneyIn(value, only.currency) };
+  return { value: shown[0]!.amount, format: () => formatMoneyTotals(shown) };
+};
 
 /** Su sitio en Up next (1 = el primero fijado), o null si no está fijado. */
 export const upNextPlace = (
@@ -58,7 +87,8 @@ export const planFigures = (input: {
   now: number;
   plannedAt: number;
   achievementsToEarn: number | null;
-  spent: number;
+  /** Per currency (`GameDetail.spentBy`); a number is EUR. */
+  spent: number | MoneyTotals;
 }): PanelFigure[] => {
   const waitingDays = Math.max(0, (input.now - input.plannedAt) / 86_400_000);
   const figures: PanelFigure[] = [
@@ -78,12 +108,12 @@ export const planFigures = (input: {
       format: (value) => String(Math.round(value)),
       goes: 'achievements',
     });
-  if (input.spent > 0)
+  const spent = moneyCell(input.spent);
+  if (spent.value !== null)
     figures.push({
       key: 'spent',
       label: 'Already spent',
-      value: input.spent,
-      format: money,
+      ...spent,
       goes: 'spend',
     });
   return figures;
@@ -103,7 +133,8 @@ export const gameFigures = (input: {
     total: number;
     rarest: { name: string; percent: string } | null;
   } | null;
-  spent: number;
+  /** Everything paid, per currency (`GameDetail.spentBy`); a number is EUR. */
+  spent: number | MoneyTotals;
   /** La última sentada, o null. */
   last: { at: number; seconds: number } | null;
   /** Cuándo entró en la biblioteca: la cifra de un juego sin sesiones. */
@@ -149,21 +180,22 @@ export const gameFigures = (input: {
       sub: rarest ? `rarest: ${rarest.name}, ${rarest.percent}` : undefined,
     });
   }
+  // Sin gasto no se dibuja (como en el Plan): «€0.00» no es una cifra, y
+  // apuntar uno ya está en la cabecera, «Add spend».
+  const spentCell = moneyCell(input.spent);
+  const perHourCell = input.hours >= 0.05 ? moneyCell(input.spent, input.hours) : null;
   figures.push(
     {
       key: 'spent',
       label: 'Spent',
-      // Sin gasto no se dibuja (como en el Plan): «€0.00» no es una cifra, y
-      // apuntar uno ya está en la cabecera, «Add spend».
-      value: input.spent > 0 ? input.spent : null,
-      format: money,
+      ...spentCell,
       goes: 'spend',
     },
     {
       key: 'perHour',
       label: 'Per hour',
-      value: input.spent > 0 && input.hours >= 0.05 ? input.spent / input.hours : null,
-      format: money,
+      value: perHourCell?.value ?? null,
+      format: perHourCell?.format ?? money,
       goes: null,
     },
     {

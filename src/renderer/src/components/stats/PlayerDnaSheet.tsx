@@ -92,12 +92,15 @@ export const FactFigure = ({
     <Ticker
       value={fact.value}
       duration={900}
-      format={(value) => formatPlayerDnaValue(fact.unit, value)}
+      format={(value) => formatPlayerDnaValue(fact.unit, value, fact.currency)}
       className={className}
     />
   ) : (
-    <span className={className} data-value={formatPlayerDnaValue(fact.unit, fact.value)}>
-      {formatPlayerDnaValue(fact.unit, fact.value)}
+    <span
+      className={className}
+      data-value={formatPlayerDnaValue(fact.unit, fact.value, fact.currency)}
+    >
+      {formatPlayerDnaValue(fact.unit, fact.value, fact.currency)}
     </span>
   );
 
@@ -513,7 +516,11 @@ const RivalCard = ({
           {rival.secondary && (
             <div className="mt-1 text-small text-dust">
               <span className="font-semibold text-bone tabular-nums">
-                {formatPlayerDnaValue(rival.secondary.unit, rival.secondary.value)}
+                {formatPlayerDnaValue(
+                  rival.secondary.unit,
+                  rival.secondary.value,
+                  rival.secondary.currency,
+                )}
               </span>{' '}
               {rival.secondary.label}
             </div>

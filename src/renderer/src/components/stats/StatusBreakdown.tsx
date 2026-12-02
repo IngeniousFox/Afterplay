@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { GameListItem, StateEvent, StateEventSummary } from '../../../../shared/types';
 import { STATE_TO_STATUS_KEY, STATUS_META, type StatusKey } from '../../lib/gameStatus';
 import { pluralize } from '../../lib/format';
+import { eventInPeriod } from '../../../../shared/domain/statsTotals';
 import { cn } from '../../lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { ChartTip, ChartTipBody } from './kit/chartHover';
@@ -19,7 +20,16 @@ type StatusBreakdownProps =
 // año) — dos preguntas distintas, por eso cambia hasta el título de la
 // card. Unplayed no tiene transición (nunca hay un stateEvent "unplayed"),
 // así que solo aparece en el modo All Time, nunca por año.
-const ALL_TIME_KEYS: StatusKey[] = ['unplayed', 'playing', 'beaten', 'on_hold', 'dropped'];
+// Resting (an endless game set down) is a status too: without its row the
+// breakdown added up to one game less than the library (candidate C.6: 28 of 29).
+const ALL_TIME_KEYS: StatusKey[] = [
+  'unplayed',
+  'playing',
+  'beaten',
+  'on_hold',
+  'resting',
+  'dropped',
+];
 
 const YEAR_ENTRIES: { type: StateEvent['type']; label: string }[] = [
   { type: 'started', label: 'Started' },
@@ -58,8 +68,11 @@ export const StatusBreakdown = (props: StatusBreakdownProps): React.JSX.Element 
             key: type as string,
             label,
             meta: STATUS_META[statusKey],
+            // The header's rule (`eventInPeriod`): a change with no said date
+            // (`unknown`) is in no year (candidate C.6: «Beaten 4» against
+            // «Games finished 3» in 2025).
             count: props.stateEvents.filter(
-              (event) => event.type === type && event.occurredAt.getFullYear() === props.year,
+              (event) => event.type === type && eventInPeriod(event, props.year),
             ).length,
           };
         });

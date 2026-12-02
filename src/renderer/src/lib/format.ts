@@ -14,6 +14,7 @@ export {
   formatPickedDate,
   shortMonthName,
   formatByPrecision,
+  formatTypedDate,
   formatSessionEndTime,
   formatSessionStart,
   formatBytes,

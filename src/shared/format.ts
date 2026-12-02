@@ -166,6 +166,23 @@ export const formatDateOnly = (date: Date, precision: DatePrecision | 'unknown')
   return formatDayMonthYear(date);
 };
 
+/**
+ * A typed date (a finish, a state change) as precise as it was said, shorter
+ * when its year is already on screen (P3-H13: a «Beaten · 2025» showed as
+ * «1 Jan»): «17 Apr 2024» or «17 Apr», «Apr 2024» or «Apr», and «2024» either
+ * way. Null for a date nobody said (`unknown`): show no date at all.
+ */
+export const formatTypedDate = (
+  date: Date,
+  precision: StateEventDatePrecision | null | undefined,
+  yearOnScreen: boolean,
+): string | null => {
+  if (precision === 'unknown') return null;
+  if (precision === 'year') return String(date.getFullYear());
+  if (precision === 'month') return yearOnScreen ? shortMonthName(date) : formatMonthYear(date);
+  return yearOnScreen ? formatDayMonth(date) : formatDayMonthYear(date);
+};
+
 // Lo que enseña el selector de fechas de Add game y Edit game: la fecha que
 // luego dice la página del juego, con la misma forma (ALT-29: el selector decía
 // «April 17, 2024» y la página «17 Apr 2024»): «17 Apr 2024», «Apr 2024», «2024».

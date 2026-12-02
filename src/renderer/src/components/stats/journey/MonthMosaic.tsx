@@ -138,7 +138,9 @@ export const MonthMosaic = ({
   onHoverEntry?: (entry: JourneyEntrySummary | null, anchor: DOMRect | null) => void;
 }): React.JSX.Element | null => {
   // Los juegos de las entradas que no aparezcan en los hechos (un
-  // playthrough sin horas ni eventos en el mes) también salen.
+  // playthrough sin horas ni eventos en el mes) también salen, con 0 h EN EL
+  // MES: las horas de la entrada son las de todo su playthrough, no las del mes
+  // (P3-H1: una sesión abierta ponía «Elsewhere Live · 1h» en diciembre).
   const tiles = useMemo(() => {
     const list = [...games];
     for (const entry of entries) {
@@ -146,8 +148,8 @@ export const MonthMosaic = ({
         list.push({
           gameId: entry.gameId,
           title: entry.title,
-          hours: entry.hours,
-          weight: Math.max(1, entry.hours),
+          hours: 0,
+          weight: 1,
         });
       }
     }

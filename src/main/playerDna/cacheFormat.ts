@@ -34,6 +34,8 @@ const factSchema = z.object({
   label: z.string(),
   value: z.number(),
   unit: z.enum(['hours', 'minutes', 'percent', 'count', 'days', 'money', 'ratio', 'clock', 'year']),
+  // P2-H5: the currency of a money fact. Optional: older readings have none (EUR).
+  currency: z.string().optional(),
 });
 
 const rivalSchema = z.object({

@@ -1,7 +1,9 @@
 import { Fragment, useMemo } from 'react';
 import type { GameDetail, SpendEvent, StateEvent } from '../../../../shared/types';
 import { cn } from '@/lib/utils';
-import { formatDateOnly, formatMoney } from '../../lib/format';
+import { formatDateOnly } from '../../lib/format';
+import { formatMoneyIn } from '../../../../shared/format';
+import { SPEND_FALLBACK_CURRENCY } from '../../../../shared/domain/spend';
 import { getGameStatusMeta } from '../../lib/gameStatus';
 import { enteredViaPlan, planMilestones } from '../../lib/planMilestones';
 import { useTvFocusable } from '../focusContext';
@@ -48,6 +50,8 @@ type HistoryEntry =
       note: string | null;
       spendType: SpendEvent['type'];
       amount: number;
+      /** The currency it was paid in (P2-H5). */
+      currency: string;
     }
   | {
       // Derivada de games.addedAt — no existe como evento en la DB.
@@ -150,7 +154,7 @@ const HistoryRowTv = ({
         ? 'Added to Afterplay'
         : entry.kind === 'plan'
           ? entry.label
-          : formatMoney(entry.amount);
+          : formatMoneyIn(entry.amount, entry.currency);
   // Solo fecha, nunca hora — decisión heredada del escritorio: el historial
   // es la línea temporal del juego (a qué días pasó qué) y el minuto a
   // minuto vive en Sessions. Un evento 'datetime' se pinta como día.
@@ -234,6 +238,7 @@ export const TvDetailHistory = ({ game }: { game: GameDetail }): React.JSX.Eleme
         note: event.note,
         spendType: event.type,
         amount: event.amount,
+        currency: event.currency ?? SPEND_FALLBACK_CURRENCY,
       })),
       ...planMilestones(game.planHistory).map((milestone): HistoryEntry => ({
         key: milestone.key,

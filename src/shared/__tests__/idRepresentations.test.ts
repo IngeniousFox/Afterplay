@@ -518,6 +518,7 @@ const gameDetailDto = <Id extends EntityIdLike>(id: (n: number) => Id): GameDeta
       },
     ],
     spend: 0,
+    spentBy: [],
   };
   return {
     ...gameRow(id(1)),
@@ -527,6 +528,8 @@ const gameDetailDto = <Id extends EntityIdLike>(id: (n: number) => Id): GameDeta
     isLive: false,
     totalSpend: 0,
     costPerHour: null,
+    spentBy: [],
+    costPerHourBy: null,
     stateHistory: [
       {
         id: id(20),

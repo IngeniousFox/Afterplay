@@ -9,13 +9,20 @@ import {
   runMemoriesRewrite,
 } from '../memories/backfill';
 import { requestMemoriesStop } from '../memories/queue';
+import { loadFactsSnapshot, withLiveRecapFigures } from '../memories/status';
 import { handle } from './contractHandlers';
 
 export const registerMemoriesHandlers = (): void => {
   // El último recap de cada periodo — lo que el Journey y Sessions pintan.
   // El sourceHash se queda en el main: al renderer solo le importa la prosa.
+  // The figures painted next to a recap (its `numbers`, the awards' values) are
+  // today's, not the ones stored when it was written (withLiveRecapFigures).
   handle('memories:getAll', async (): Promise<GeneratedMemorySummary[]> => {
-    const latest = getLatestMemories(appCtx());
+    const stored = getLatestMemories(appCtx());
+    const latest =
+      stored.length > 0
+        ? withLiveRecapFigures(await loadFactsSnapshot(), stored, new Date())
+        : stored;
     return latest.map(({ scopeType, scopeKey, payload, createdAt }) => ({
       scopeType,
       scopeKey,

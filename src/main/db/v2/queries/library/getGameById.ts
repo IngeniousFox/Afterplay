@@ -168,6 +168,7 @@ export function getGameById(ctx: QueryContext, gameId: string): GameDetail<strin
       gameId: spendEvents.gameId,
       type: spendEvents.type,
       amount: spendEvents.amount,
+      currency: spendEvents.currency,
       occurredAt: spendEvents.occurredAt,
       datePrecision: spendEvents.datePrecision,
       note: spendEvents.note,
@@ -201,6 +202,7 @@ export function getGameById(ctx: QueryContext, gameId: string): GameDetail<strin
     currentState: entry.currentState,
     sessions: entry.sessions,
     spend: entry.spend,
+    spentBy: entry.spentBy,
   }));
 
   return {
@@ -210,6 +212,8 @@ export function getGameById(ctx: QueryContext, gameId: string): GameDetail<strin
     isLive: derived.isLive,
     totalSpend: derived.totalSpend,
     costPerHour: derived.costPerHour,
+    spentBy: derived.spentBy,
+    costPerHourBy: derived.costPerHourBy,
     stateHistory,
     spendHistory,
     iterations: iterationDetails,

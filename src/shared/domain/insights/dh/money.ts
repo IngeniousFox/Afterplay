@@ -325,7 +325,10 @@ export interface D3Result extends DhSample {
   topInGame: D3Game[];
   purchaseTotal: number;
   inGameTotal: number;
+  /** Null without spending, or when refunds outweigh the in-game spending. */
   inGameShare: number | null;
+  /** Entries with a negative amount: refunds, netted against their type. */
+  refunds: number;
   gameIds: string[];
   sentence: DhSentence;
 }
@@ -337,9 +340,18 @@ export const purchasesVsInGame = (
   const currency = options.currency ?? 'EUR';
   const years = new Map<number, D3Year>();
   const games = new Map<string, D3Game>();
+  // P3-H10: the same entries as «Total spent». A NEGATIVE amount is a refund:
+  // money given back, of its own type, so it nets against that type (as the
+  // total does) and is counted as an entry of that type. It used to be skipped
+  // here and then counted as a purchase in the sentence («all 7 entries are
+  // purchases» beside an in-game refund of −59.99).
   let inGameCount = 0;
+  let purchaseCount = 0;
+  let refundCount = 0;
   for (const purchase of purchases) {
-    if (!(purchase.amount > 0)) continue;
+    if (!Number.isFinite(purchase.amount) || purchase.amount === 0) continue;
+    if (purchase.amount < 0) refundCount++;
+    if (purchase.type !== 'ingame_spend') purchaseCount++;
     const year = localParts(purchase.occurredAt, options.timeZone).year;
     const bucket = years.get(year) ?? { year, purchase: 0, inGame: 0 };
     const game = games.get(purchase.gameId) ?? { gameId: purchase.gameId, inGame: 0, purchase: 0 };
@@ -367,21 +379,28 @@ export const purchasesVsInGame = (
     );
   const sample = sampleOf(inGameCount, D3_MIN_IN_GAME);
   const reason = inGameCount === 0 ? 'none' : sample.enough ? 'ok' : 'few';
-  const share = safeRatio(inGameTotal, purchaseTotal + inGameTotal);
+  const share = inGameTotal < 0 ? null : safeRatio(inGameTotal, purchaseTotal + inGameTotal);
 
   let text: DhSentence;
   if (reason === 'none') {
     // STA-H7: con una sola entrada, «the 1 entry is a purchase», no «all 1 entry are».
     text = sentence(
-      purchaseTotal > 0
-        ? purchases.length === 1
+      purchaseCount > 0
+        ? purchaseCount === 1
           ? 'No in-game spending logged yet: the {count} is a purchase.'
           : 'No in-game spending logged yet: all {count} are purchases.'
         : 'No spending logged yet.',
-      { count: pluralize(purchases.length, 'entry', 'entries') },
+      { count: pluralize(purchaseCount, 'entry', 'entries') },
     );
   } else if (reason === 'few') {
     text = notEnoughSentence(sample, 'in-game spend', 'in-game spends');
+  } else if (inGameTotal <= 0) {
+    text = sentence(
+      'Refunds outweigh what you spent inside games: in-game spending nets {inGame}.',
+      {
+        inGame: fmtMoney(inGameTotal, currency),
+      },
+    );
   } else {
     text = sentence('{share} of your spending went on in-game purchases, {inGame} in total.', {
       share: fmtPercent(share ?? 0),
@@ -398,6 +417,7 @@ export const purchasesVsInGame = (
     purchaseTotal,
     inGameTotal,
     inGameShare: share,
+    refunds: refundCount,
     gameIds: topInGame.map((game) => game.gameId),
     sentence: text,
   };

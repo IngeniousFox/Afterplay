@@ -17,9 +17,13 @@ import { ShareButton, type ShareContent } from './ShareCard';
 // Las tres formas de un mes en el Journey: la página completa (J2), la línea
 // fina de un mes tranquilo (J3) y la página viva del mes en curso (J7).
 
-const monthFigures = (month: JourneyMonth | null, entries: JourneyEntrySummary[]): string[] => {
+// A month's hours are its facts' (`buildJourneyTimeline`), never the covers':
+// a cover carries its playthrough's whole time, and a month that only holds a
+// cover (an open session, a game placed by its latest activity) has played 0 h
+// in it (P3-H1: «Elsewhere Live · 1h» in a December with no closed session).
+const monthFigures = (month: JourneyMonth | null): string[] => {
   const figures: string[] = [];
-  const hours = month?.hours ?? entries.reduce((sum, entry) => sum + entry.hours, 0);
+  const hours = month?.hours ?? 0;
   if (hours > 0) figures.push(formatHours(hours));
   if (month && month.finishes > 0) figures.push(plural(month.finishes, 'finish', 'finishes'));
   if (month && month.achievements > 0) figures.push(plural(month.achievements, 'achievement'));
@@ -61,14 +65,14 @@ export const MonthPage = ({
         payload && isRecapV6(payload) && payload.kind === 'month'
           ? payload.standfirst || null
           : null,
-      figures: monthFigures(facts, entries),
+      figures: monthFigures(facts),
       games:
         facts?.games ??
         entries.map((entry) => ({
           gameId: entry.gameId,
           title: entry.title,
-          hours: entry.hours,
-          weight: entry.hours,
+          hours: 0,
+          weight: 1,
         })),
     };
   };

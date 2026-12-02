@@ -4,12 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameListItem, StateEventSummary, TimeFormat } from '../../../../shared/types';
 import { useTimeFormat } from '../../hooks/settings';
 import { useImageSrc } from '../../hooks/useImageSrc';
-import {
-  formatByPrecision,
-  formatDayMonth,
-  formatDayMonthYear,
-  formatHours,
-} from '../../lib/format';
+import { formatByPrecision, formatHours, formatTypedDate } from '../../lib/format';
+import { useDayNow } from '../../hooks/useDayNow';
+import { eventInPeriod, eventYearOf, isAfterToday } from '../../../../shared/domain/statsTotals';
 import { STATUS_META } from '../../lib/gameStatus';
 import { floatingPanelClass } from '../../lib/styles';
 import { Stagger } from '../fx/Stagger';
@@ -71,9 +68,17 @@ const useBodySize = (): {
   return { attach, size };
 };
 
-// «17 Apr 2024»; con un año elegido, «17 Apr» (el año ya está dicho).
-const completionDate = (event: StateEventSummary, year: Year): string =>
-  year === 'all' ? formatDayMonthYear(event.occurredAt) : formatDayMonth(event.occurredAt);
+// «17 Apr 2024»; con un año elegido, «17 Apr» (el año ya está dicho). Con la
+// precisión que se dijo (P3-H13): «2025» para un final de año, «Feb» o
+// «Feb 2025» de mes, y nada para uno sin fecha.
+const completionDate = (event: StateEventSummary, year: Year): string | null =>
+  formatTypedDate(event.occurredAt, event.datePrecision, year !== 'all');
+
+// El orden del muro: lo ya ocurrido, de más reciente a más antiguo; después lo
+// fechado en el futuro (un Beaten tecleado en 2030 no es «el último», P3-H12)
+// y al final lo que no tiene fecha.
+const completionRank = (event: StateEventSummary, now: Date): number =>
+  eventYearOf(event) === null ? 2 : isAfterToday(event.occurredAt, now) ? 1 : 0;
 
 // Galería de completados ("muro de trofeos"): una carátula por cada evento
 // 'completed' — un juego rejugado y completado dos veces sale dos veces, por
@@ -104,19 +109,26 @@ export const CompletedGallery = ({
   const { page, direction, goToPage } = usePagedYear(year);
   const { attach, size } = useBodySize();
 
+  const now = new Date(useDayNow('play'));
   const gamesById = new Map(games.map((game) => [game.id, game]));
 
+  // Los finales del periodo con la regla de la cabecera (`eventInPeriod`): uno
+  // sin fecha (`unknown`) es de All time y de ningún año (P3-H13: «Paperwork
+  // Beaten · 14 Feb» se contaba en 2025 y la cabecera no).
   const completions: Completion[] = stateEvents
     .filter(
       (event) =>
         event.type === 'completed' &&
-        (year === 'all' || event.occurredAt.getFullYear() === year) &&
+        eventInPeriod(event, year) &&
         // Un evento cuyo juego ya no está en la biblioteca (borrado entre
         // queries, o casos raros) no tiene carátula que enseñar.
         gamesById.has(event.gameId),
     )
     .sort(
-      (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || compareByCreation(b.id, a.id),
+      (a, b) =>
+        completionRank(a, now) - completionRank(b, now) ||
+        b.occurredAt.getTime() - a.occurredAt.getTime() ||
+        compareByCreation(b.id, a.id),
     )
     .flatMap((event) => {
       const game = gamesById.get(event.gameId);
@@ -146,9 +158,12 @@ export const CompletedGallery = ({
         right={
           <div className="flex items-center gap-2.5">
             {completions.length > 0 && (
+              // Finishes, not games: a game finished twice shows twice (the
+              // header's «Games finished» counts games).
               <span>
                 <strong>{completions.length}</strong>{' '}
-                {year === 'all' ? 'all time, newest first' : `in ${year}`}
+                {completions.length === 1 ? 'finish' : 'finishes'}
+                {year === 'all' ? ', newest first' : ` in ${year}`}
               </span>
             )}
             <StatsPager
@@ -302,7 +317,7 @@ const LatestCompleted = ({
           </span>
           <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="text-small text-dust">
-              {completionDate(event, year)} · {event.iterationLabel}
+              {[completionDate(event, year), event.iterationLabel].filter(Boolean).join(' · ')}
             </span>
             {game.totalHours > 0 && (
               <span className="font-display text-figure font-bold text-bone tabular-nums">
@@ -385,7 +400,7 @@ const CompletedCover = ({
       <span className="afterplay-completed-title line-clamp-2 text-small font-semibold text-bone">
         {game.title}
       </span>
-      <span className="block text-micro text-dust">{completionDate(event, year)}</span>
+      <span className="block text-micro text-dust">{completionDate(event, year) ?? 'No date'}</span>
     </div>
     <div
       className={cn(

@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn';
 import {
   formatByPrecision,
   formatHours,
-  formatMoney,
+  formatSpendAmount,
   formatSessionDay,
   formatTime,
   sessionEndText,
@@ -70,7 +70,7 @@ const HistoryRow = ({ entry }: { entry: Entry }): React.JSX.Element => {
         )}
         {entry.kind === 'spend' && (
           <div className="text-body font-semibold text-bone">
-            {formatMoney(entry.event.amount)}
+            {formatSpendAmount(entry.event)}
             <span className="ml-1.5 font-normal text-dust">
               {entry.event.type === 'purchase' ? 'Purchase' : 'In-game'}
             </span>

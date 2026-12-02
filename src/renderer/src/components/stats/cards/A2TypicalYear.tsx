@@ -12,7 +12,7 @@ import { hoverDim, nearestIndex, pointerIn } from '../kit/chartHoverMath';
 import { InsightCard } from '../kit/InsightCard';
 import { useDrilldown } from '../kit/drilldown';
 import { useDayNow } from '../../../hooks/useDayNow';
-import { playYearOf } from '../../../../../shared/playDay';
+import { playMonthKeyOf, playYearOf } from '../../../../../shared/playDay';
 import { formatHours, formatNumber, measuredCoverageLabel } from '../kit/format';
 import { plural } from '../kit/phrases';
 import { type TipAt } from '../kit/chartHoverMath';
@@ -40,11 +40,13 @@ export const A2TypicalYear = ({ data }: { data: YourHistoryData }): React.JSX.El
   const drilldown = useDrilldown();
   const { observe, inView } = useInView();
   // El año de juego de ahora: cambia el 1 de enero a las 06:00 con Stats abierta.
-  const year = playYearOf(useDayNow('play'));
+  const dayNow = useDayNow('play');
+  const year = playYearOf(dayNow);
+  const untilMonth = playMonthKeyOf(dayNow);
   const result = useMemo(() => {
-    const activity = activityMonths(data.playthroughs, data.unlocks);
+    const activity = activityMonths(data.playthroughs, data.unlocks, untilMonth);
     return typicalYear(data.sessions, activity, year);
-  }, [data.playthroughs, data.unlocks, data.sessions, year]);
+  }, [data.playthroughs, data.unlocks, data.sessions, year, untilMonth]);
   const [hover, setHover] = useState<{ month: number; tip: TipAt } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hovered = hover?.month ?? null;

@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../../shared/types';
 import { measuredSessionStarts } from '../../../../../../shared/eventDay';
-import { formatMoney } from '../../../../lib/format';
+import { formatMoneyIn } from '../../../../../../shared/format';
+import { SPEND_FALLBACK_CURRENCY } from '../../../../../../shared/domain/spend';
 import { getGameStatusMeta } from '../../../../lib/gameStatus';
 import { SeeInJourneyLink } from '../../../stats/journey/GameFollow';
 import { focusRingInset } from '../../../shell/controls';
@@ -60,6 +61,12 @@ const StatusRibbon = ({
       }),
     [game, now],
   );
+  // Each payment in the currency it was paid in (P2-H5). A tick's key is its spend id.
+  const currencyOf = new Map(
+    game.spendHistory.map((event) => [String(event.id), event.currency] as const),
+  );
+  const tickAmount = (tick: { key: string; amount: number }): string =>
+    formatMoneyIn(tick.amount, currencyOf.get(tick.key) ?? SPEND_FALLBACK_CURRENCY);
   // Un solo tramo no cuenta nada que la lista no diga ya: sin cinta.
   if (!ribbon || ribbon.stretches.length < 2) return null;
   const total = width || 800;
@@ -70,11 +77,11 @@ const StatusRibbon = ({
         {ribbon.ticks.map((tick) => (
           <Tip
             key={tick.key}
-            label={<TipBody title={formatMoney(tick.amount)} detail={ribbonDate(tick.at)} />}
+            label={<TipBody title={tickAmount(tick)} detail={ribbonDate(tick.at)} />}
           >
             <span
               tabIndex={0}
-              aria-label={`${formatMoney(tick.amount)} spent, ${ribbonDate(tick.at)}`}
+              aria-label={`${tickAmount(tick)} spent, ${ribbonDate(tick.at)}`}
               className={cn(
                 'absolute bottom-0.5 h-2.5 w-[3px] -translate-x-1/2 rounded-[1px] bg-phosphor',
                 focusRingInset,

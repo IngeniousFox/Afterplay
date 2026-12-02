@@ -24,7 +24,8 @@ import { useSessionStats, useStatsInsights } from '../hooks/stats';
 import { useSpendEvents } from '../hooks/spend';
 import { useStateEvents } from '../hooks/stateEvents';
 import { useScrollMemory } from '../hooks/useScrollMemory';
-import { yearsDesc } from '../lib/dateMath';
+import { useDayNow } from '../hooks/useDayNow';
+import { latestStatsYear, statsYearsOf } from '../../../shared/domain/statsTotals';
 import { EMPTY_SESSION_STATS } from '../../../shared/domain/sessionStats';
 import { filterableDevicesOf } from '../../../shared/domain/statsInsights';
 import { GameStats } from './GameStats';
@@ -149,21 +150,21 @@ export const Stats = (): React.JSX.Element => {
   // El selector de año ofrece cualquier año con ACTIVIDAD de cualquier tipo:
   // sesiones, gastos, cambios de estado (un Beaten de 2019 registrado a mano
   // debe hacer aparecer 2019 aunque no haya sesiones medidas) y los años de
-  // atribución de horas manuales (ver manualIterations en getGames.ts).
+  // atribución de horas manuales (ver manualIterations en getGames.ts). Nunca
+  // después del año de juego en curso (P3-H12: un Beaten tecleado en 2030 abría
+  // la pestaña 2030 y el par de Compare), ni por una fecha que nadie dijo.
+  const dayNow = useDayNow('play');
+  const currentYear = latestStatsYear(new Date(dayNow));
   const years = useMemo(
     () =>
-      yearsDesc([
-        ...sessionStats.years.map((year) => new Date(year, 6, 1)),
-        ...spendEvents.map((event) => event.occurredAt),
-        ...stateEvents.map((event) => event.occurredAt),
-        ...games.flatMap((game) =>
-          game.manualIterations.flatMap((manual) =>
-            manual.year !== null ? [new Date(manual.year, 6, 1)] : [],
-          ),
-        ),
-      ]),
-    [sessionStats, spendEvents, stateEvents, games],
+      statsYearsOf(
+        { sessionYears: sessionStats.years, spendEvents, stateEvents, games },
+        new Date(currentYear, 6, 1, 12),
+      ),
+    [sessionStats, spendEvents, stateEvents, games, currentYear],
   );
+  // The pair chosen in Compare outlives a visit to another tab (P3-H12).
+  const [comparePair, setComparePair] = useState<{ a: number; b: number } | null>(null);
 
   // El filtro Device solo existe con más de un dispositivo no `legacy` con
   // sesiones (lo importado de la 1.x vive en un dispositivo `legacy`).
@@ -296,7 +297,9 @@ export const Stats = (): React.JSX.Element => {
             />
           )}
           {!nothingYet && tab === 'you' && <YouTab onOpenGame={openGame} />}
-          {!nothingYet && tab === 'compare' && <CompareTab years={years} />}
+          {!nothingYet && tab === 'compare' && (
+            <CompareTab years={years} chosen={comparePair} onChoose={setComparePair} />
+          )}
           {!nothingYet && tab === 'journey' && (
             <Journey onOpenGame={openGame} headerSlot={journeySlot} />
           )}

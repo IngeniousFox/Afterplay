@@ -168,7 +168,11 @@ const AttributeRow = ({
         {attribute.fact ? (
           <>
             <span className="font-semibold text-bone tabular-nums">
-              {formatPlayerDnaValue(attribute.fact.unit, attribute.fact.value)}
+              {formatPlayerDnaValue(
+                attribute.fact.unit,
+                attribute.fact.value,
+                attribute.fact.currency,
+              )}
             </span>{' '}
             {attribute.fact.label}
           </>

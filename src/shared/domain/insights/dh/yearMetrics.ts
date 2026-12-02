@@ -354,7 +354,9 @@ export const yearsWithData = (input: DhYearInput, options: DhOptions = {}): numb
     for (const event of realEvents(playthrough.events))
       if (isYearPrecision(event.precision)) add(event.occurredAt);
   }
-  return [...years].sort((a, b) => a - b);
+  // A date typed in the future (a «Beaten» in 2030) opens no year (P3-H12).
+  const latest = options.now ? localParts(options.now, options.timeZone).year : Infinity;
+  return [...years].filter((year) => year <= latest).sort((a, b) => a - b);
 };
 
 export const formatYearMetric = (kind: YearMetricKind, value: number, currency = 'EUR'): string => {

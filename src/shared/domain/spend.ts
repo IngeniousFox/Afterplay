@@ -20,7 +20,7 @@ import { compareRowsByCreation } from './creationOrder';
 export type SpendStateEvent<Id extends EntityIdLike = EntityId> = RealStateEventCandidate<Id> & {
   type: StateEvent['type'];
 };
-export type SpendRow = { amount: number; occurredAt: Date };
+export type SpendRow = { amount: number; occurredAt: Date; currency?: string | null };
 
 // Cuándo se CERRÓ un playthrough, o null si sigue abierto. Sale del último
 // estado REAL (latestRealStateEvent) y no de la última fila del log: ignora
@@ -60,18 +60,18 @@ export const playthroughClosedAt = <Id extends EntityIdLike>(
 // acaso, para que la regla no dependa del ORDER BY de quien llama. Sin
 // playthroughs no hay a quién atribuir nada y el mapa sale vacío (el total del
 // juego sigue contando, ver totalSpendOf).
-export const splitSpendByPlaythrough = <Id extends EntityIdLike>(
+export const assignSpendToPlaythroughs = <Id extends EntityIdLike, Row extends SpendRow>(
   iterations: readonly { id: IterationId<Id>; syncCreated?: string | null }[],
   eventsByIteration: ReadonlyMap<IterationId<Id>, readonly SpendStateEvent<Id>[]>,
-  spends: readonly SpendRow[],
-): Map<IterationId<Id>, number> => {
+  spends: readonly Row[],
+): Map<IterationId<Id>, Row[]> => {
   const ordered = [...iterations].sort(compareRowsByCreation);
   const closedAt = ordered.map((iteration) =>
     playthroughClosedAt(eventsByIteration.get(iteration.id) ?? []),
   );
 
-  const spendByIteration = new Map<IterationId<Id>, number>();
-  if (ordered.length === 0) return spendByIteration;
+  const rowsByIteration = new Map<IterationId<Id>, Row[]>();
+  if (ordered.length === 0) return rowsByIteration;
   for (const spend of spends) {
     let chosen = ordered[0];
     for (let index = 0; index < ordered.length; index++) {
@@ -79,10 +79,24 @@ export const splitSpendByPlaythrough = <Id extends EntityIdLike>(
       const terminalAt = closedAt[index];
       if (terminalAt === null || spend.occurredAt.getTime() <= terminalAt.getTime()) break;
     }
-    spendByIteration.set(chosen.id, (spendByIteration.get(chosen.id) ?? 0) + spend.amount);
+    rowsByIteration.set(chosen.id, [...(rowsByIteration.get(chosen.id) ?? []), spend]);
   }
-  return spendByIteration;
+  return rowsByIteration;
 };
+
+// The same split as one number per playthrough. It adds amounts across
+// currencies: what is SHOWN uses `assignSpendToPlaythroughs` + `moneyTotalsOf`.
+export const splitSpendByPlaythrough = <Id extends EntityIdLike>(
+  iterations: readonly { id: IterationId<Id>; syncCreated?: string | null }[],
+  eventsByIteration: ReadonlyMap<IterationId<Id>, readonly SpendStateEvent<Id>[]>,
+  spends: readonly SpendRow[],
+): Map<IterationId<Id>, number> =>
+  new Map(
+    [...assignSpendToPlaythroughs(iterations, eventsByIteration, spends)].map(([id, rows]) => [
+      id,
+      totalSpendOf(rows),
+    ]),
+  );
 
 // El gasto total del juego: TODOS sus gastos, tenga playthroughs o no. Un
 // juego comprado y sin tocar ha costado dinero aunque no haya a quién

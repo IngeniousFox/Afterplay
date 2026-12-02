@@ -96,7 +96,7 @@ export const buildUserPrompt = (
   const sections = [`Facts about this player's history:\n${renderFactsForPrompt(facts)}`];
   if (!context) return sections[0];
   const format = (fact: PlayerDnaFact): string =>
-    `${formatPlayerDnaValue(fact.unit, fact.value)} ${fact.label}`;
+    `${formatPlayerDnaValue(fact.unit, fact.value, fact.currency)} ${fact.label}`;
   const attributes = renderAttributesForPrompt(context.attributes, format);
   if (attributes) sections.push(`ATTRIBUTES:\n${attributes}`);
   if (context.signature.length > 0) {

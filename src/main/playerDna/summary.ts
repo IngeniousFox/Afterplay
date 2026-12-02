@@ -28,6 +28,7 @@ import {
   type PlayerDnaUnit,
 } from '../../shared/playerDna';
 import type { GameListItem, SpendEventSummary, StateEventSummary } from '../../shared/types';
+import { moneyTotalsOf } from '../../shared/domain/spend';
 
 // EL RESUMEN QUE LEE EL MODELO (puro, sin base ni red: se prueba sin nada).
 //
@@ -70,7 +71,7 @@ export type PlayerDnaInput = {
     StateEventSummary<string>,
     'gameId' | 'iterationId' | 'type' | 'occurredAt'
   >[];
-  spend: readonly Pick<SpendEventSummary<string>, 'amount'>[];
+  spend: readonly (Pick<SpendEventSummary<string>, 'amount'> & { currency?: string })[];
   /** Los juegos del Plan, para la «siguiente misión». Opcional. */
   planned?: readonly PlayerDnaPlannedGame[];
 };
@@ -490,17 +491,25 @@ export const buildPlayerDnaSummary = (input: PlayerDnaInput): PlayerDnaSummary =
   }
 
   // ── Gasto, si lo hay ──────────────────────────────────────────────────
-  const spent = input.spend.reduce((sum, event) => sum + event.amount, 0);
-  if (spent > 0) {
-    add('spend.total', 'spent on games you logged', Math.round(spent * 100) / 100, 'money');
+  // Per currency, never added across them (P2-H5): the most-used currency keeps
+  // the plain ids, any other one gets its code («spend.total.usd»).
+  moneyTotalsOf(input.spend).forEach((total, index) => {
+    if (total.amount <= 0) return;
+    const suffix = index === 0 ? '' : `.${total.currency.toLowerCase()}`;
+    const money = (id: string, label: string, value: number): void => {
+      if (!Number.isFinite(value)) return;
+      facts.push({
+        id,
+        label,
+        value: Math.round(value * 100) / 100,
+        unit: 'money',
+        currency: total.currency,
+      });
+    };
+    money(`spend.total${suffix}`, 'spent on games you logged', total.amount);
     if (totalHours > 0)
-      add(
-        'spend.per_hour',
-        'per hour played',
-        Math.round((spent / totalHours) * 100) / 100,
-        'money',
-      );
-  }
+      money(`spend.per_hour${suffix}`, 'per hour played', total.amount / totalHours);
+  });
 
   // ── Top 10 por horas ──────────────────────────────────────────────────
   byHours.slice(0, TOP_GAMES).forEach((game, index) => {
@@ -633,5 +642,8 @@ export const renderPlanForPrompt = (candidates: readonly PlayerDnaPlanCandidate[
 /** El resumen en líneas para el modelo: `[id] cifra: significado`. */
 export const renderFactsForPrompt = (facts: readonly PlayerDnaFact[]): string =>
   facts
-    .map((fact) => `[${fact.id}] ${formatPlayerDnaValue(fact.unit, fact.value)} ${fact.label}`)
+    .map(
+      (fact) =>
+        `[${fact.id}] ${formatPlayerDnaValue(fact.unit, fact.value, fact.currency)} ${fact.label}`,
+    )
     .join('\n');

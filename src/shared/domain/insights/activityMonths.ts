@@ -69,9 +69,14 @@ const emptyMonth = (monthKey: number): ActivityMonth => ({
 export const activityMonths = (
   playthroughs: readonly InsightPlaythrough[],
   unlocks: readonly InsightUnlock[],
+  /** With it, nothing dated after this month counts: a date typed in the future
+   *  (a «Beaten» in 2030) adds no years to the grid (P3-H12). */
+  untilMonthKey: number | null = null,
 ): ActivityMonths => {
   const months = new Map<number, ActivityMonth & { games: Set<string> }>();
+  const discarded: ActivityMonth & { games: Set<string> } = { ...emptyMonth(0), games: new Set() };
   const cell = (key: number): ActivityMonth & { games: Set<string> } => {
+    if (untilMonthKey !== null && key > untilMonthKey) return discarded;
     let c = months.get(key);
     if (!c) {
       c = { ...emptyMonth(key), games: new Set() };

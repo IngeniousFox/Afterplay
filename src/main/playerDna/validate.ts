@@ -100,7 +100,7 @@ export const allowedNumbersFor = (
   const allowed = new Set<string>();
   const sources = [
     ...facts.flatMap((fact) => [
-      formatPlayerDnaValue(fact.unit, fact.value),
+      formatPlayerDnaValue(fact.unit, fact.value, fact.currency),
       fact.label,
       String(fact.value),
     ]),

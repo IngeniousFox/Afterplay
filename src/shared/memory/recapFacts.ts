@@ -21,6 +21,7 @@ import { formatHours, type MoneyTotals } from '../format';
 import { moneyTotalsOf } from '../domain/spend';
 import { placesInMonth, type EventDatePrecision } from '../dateTypes';
 import type { MemorySession } from './moments';
+import type { RecapAward, RecapNumber } from './payload';
 import { playDayOf, playMonthKeyOf } from '../playDay';
 
 // ── Entrada ─────────────────────────────────────────────────────────────────
@@ -1367,4 +1368,60 @@ export const renderFactSheet = (sheet: RecapFactSheet): string => {
     }
   }
   return lines.join('\n');
+};
+
+// ── A STORED RECAP'S FIGURES, TODAY ────────────────────────────────────────
+//
+// A recap stores the figures it was written with (`numbers`, the awards'
+// `value`): a recap from before the per-currency «spent» (516b72f7) said
+// «€1,000,000 spent» where the year now spends «€999,940.01». The prose is the
+// model's and stays as written; the FIGURES the app paints next to it are
+// today's (the same fact, recomputed), and a recap whose figures moved is out
+// of date. Its signature (`chapterHash`) does not carry money or the awards, so
+// this is the check that sees them. Nothing is regenerated: Settings offers it.
+
+export type RecapFiguresRefresh = {
+  numbers: RecapNumber[];
+  awards: RecapAward[];
+  /** Fact or award ids whose figure is not the stored one (or is gone). */
+  changed: string[];
+  /**
+   * The changed MONEY facts (`buy.*`). These make the recap out of date: the
+   * chapter signature does not carry money, while hours and finishes are in it,
+   * and an award like «Best buy» moves with every hour played since (its hours
+   * are the game's lifetime), so it is refreshed but never marks a recap.
+   */
+  moneyChanged: string[];
+};
+
+export const refreshRecapFigures = (
+  stored: { numbers: readonly RecapNumber[]; awards?: readonly RecapAward[] },
+  sheet: RecapFactSheet,
+): RecapFiguresRefresh => {
+  const facts = new Map(allFacts(sheet).map((fact) => [fact.id, fact]));
+  const changed: string[] = [];
+  const numbers: RecapNumber[] = [];
+  for (const number of stored.numbers) {
+    const figure = facts.get(number.factId)?.figure;
+    if (!figure) {
+      // The fact no longer has a figure: nothing true to paint.
+      changed.push(number.factId);
+      continue;
+    }
+    if (figure.value !== number.value) changed.push(number.factId);
+    numbers.push({ factId: number.factId, value: figure.value, label: figure.label });
+  }
+  const candidates = new Map(sheet.awards.map((award) => [award.id, award]));
+  const awards = (stored.awards ?? []).map((award): RecapAward => {
+    const live = candidates.get(award.id);
+    // Another winner: the line was written about the stored one, so the award
+    // stays as written and the recap is out of date.
+    if (!live || live.gameId !== award.gameId) {
+      changed.push(award.id);
+      return award;
+    }
+    if (live.value !== award.value) changed.push(award.id);
+    return { ...award, value: live.value };
+  });
+  return { numbers, awards, changed, moneyChanged: changed.filter((id) => id.startsWith('buy.')) };
 };

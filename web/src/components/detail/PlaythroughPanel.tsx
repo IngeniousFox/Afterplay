@@ -14,6 +14,7 @@ import {
   formatByPrecision,
   formatHours,
   formatMoney,
+  formatMoneyTotals,
   formatSessionStart,
   humanizeSpanByPrecision,
 } from '../../lib/format';
@@ -189,7 +190,16 @@ export const PlaythroughPanel = ({ game, selected, onSelect }: Props): React.JSX
           <FigureCell value={formatHours(selected.hours)} label="Played" accent />
           <FigureCell value={String(selected.sessions.length)} label="Sessions" />
           <FigureCell
-            value={selected.spend > 0 ? formatMoney(selected.spend) : 'Free'}
+            // P2-H5: per currency when the hub says so.
+            value={
+              selected.spentBy
+                ? selected.spentBy.length > 0
+                  ? formatMoneyTotals(selected.spentBy)
+                  : 'Free'
+                : selected.spend > 0
+                  ? formatMoney(selected.spend)
+                  : 'Free'
+            }
             label="Spent"
           />
         </div>

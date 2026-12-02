@@ -91,10 +91,15 @@ export type StateEventRow = {
   note: string | null;
 };
 
+/** An amount in one currency (ISO 4217 code). A total is one per currency, never summed. */
+export type MoneyAmount = { currency: string; amount: number };
+
 export type SpendEventRow = {
   id: string;
   type: SpendType;
   amount: number;
+  /** The currency it was paid in. Added after 2.0.0-playtest.18: an older hub omits it (EUR). */
+  currency?: string;
   occurredAt: number;
   datePrecision: EventDatePrecision;
   note: string | null;
@@ -126,7 +131,10 @@ export type IterationDetail = {
   startedBySession: boolean;
   currentState: StateType | null;
   sessions: GameSession[];
+  /** Adds currencies together (P2-H5): show `spentBy` when present. */
   spend: number;
+  /** What this playthrough cost, per currency. Absent from an older hub. */
+  spentBy?: MoneyAmount[];
 };
 
 /** "Instalado en": el dispositivo, nunca su ruta (F-31). */
@@ -189,8 +197,13 @@ export type GameDetail = {
   isLive: boolean;
   /** Inicio de la sesión abierta más reciente, si la hay. */
   liveSince: number | null;
+  /** Adds currencies together (P2-H5): show `spentBy` when present. */
   totalSpend: number;
   costPerHour: number | null;
+  /** Everything paid, per currency, most-used first. Absent from an older hub. */
+  spentBy?: MoneyAmount[];
+  /** Each currency over the game's hours, or null. Absent from an older hub. */
+  costPerHourBy?: MoneyAmount[] | null;
   iterations: IterationDetail[];
   stateHistory: StateEventRow[];
   spendHistory: SpendEventRow[];
@@ -264,7 +277,15 @@ export type SessionPage = {
    * sesiones, también las de otras páginas (SYN-H1). Los grupos se calculan
    * con el día de juego (06:00) en la zona `tz` de la petición.
    */
-  groupTotals: { label: string; totalSec: number }[];
+  groupTotals: {
+    label: string;
+    totalSec: number;
+    /**
+     * The part of `totalSec` logged by hand with a day (V18-1: the desktop's
+     * day counts them). Added after 2.0.0-playtest.18: absent from an older hub.
+     */
+    handLoggedSec?: number;
+  }[];
   /** Más de un dispositivo conocido: solo entonces se dice dónde se jugó cada sesión. */
   severalDevices: boolean;
 };

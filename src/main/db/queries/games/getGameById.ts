@@ -89,6 +89,7 @@ export const getGameById = async (id: number): Promise<GameDetail<number> | null
     currentState: entry.currentState,
     sessions: entry.sessions,
     spend: entry.spend,
+    spentBy: entry.spentBy,
   }));
 
   const canMoveToPlan = game.planned
@@ -108,6 +109,8 @@ export const getGameById = async (id: number): Promise<GameDetail<number> | null
     isLive: derived.isLive,
     totalSpend: derived.totalSpend,
     costPerHour: derived.costPerHour,
+    spentBy: derived.spentBy,
+    costPerHourBy: derived.costPerHourBy,
     stateHistory: stateEvents,
     spendHistory: spendEvents,
     iterations: iterationDetails,

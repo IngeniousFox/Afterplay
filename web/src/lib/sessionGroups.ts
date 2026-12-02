@@ -27,3 +27,13 @@ export const groupTotalHours = (
     group.sessions.reduce((sum, session) => sum + (session.durationSec ?? 0), 0);
   return seconds / 3600;
 };
+
+/**
+ * The part of a group's hours logged by hand with a day (V18-1): the total
+ * counts them, as the desktop's day does, and the screen says so beside it.
+ * 0 from an older hub, which does not count them.
+ */
+export const groupHandLoggedHours = (
+  group: { label: string },
+  totals: readonly { label: string; handLoggedSec?: number }[],
+): number => (totals.find((total) => total.label === group.label)?.handLoggedSec ?? 0) / 3600;
