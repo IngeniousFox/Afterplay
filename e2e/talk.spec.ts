@@ -1290,6 +1290,10 @@ test.describe('el escritorio: la apertura', () => {
     // Una pregunta sin juego también se coge (y no es el juego de la charla).
     await plan.click();
     await expect(composer(window)).toHaveValue('Which one from my Plan should go next?');
+    // Coger una caja lleva el foco a la caja de escribir en el fotograma
+    // siguiente: se espera a que llegue, o ese foco tardío le quita el suyo a
+    // la caja de abajo y el Enter manda la pregunta en vez de cogerla.
+    await expect(composer(window)).toBeFocused();
     // Otra la cambia; con Enter también se coge.
     await boxes.nth(1).focus();
     await window.keyboard.press('Enter');
