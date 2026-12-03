@@ -1633,6 +1633,13 @@ test.describe('la arena: lo que trae la charla', () => {
     await resizeTo(app, window, 1680, 1000);
     await outsideTalk(window);
     await resizeTo(app, window, 2560, 1300);
+    // An X11 desktop does not let a window be wider than its screen (Windows
+    // does): on a 1920 px test machine the window never gets there, and what
+    // follows would measure another layout.
+    test.skip(
+      (await window.evaluate(() => innerWidth)) < 2400,
+      'this desktop keeps windows inside a screen narrower than 2560 px',
+    );
     const main = (await window.locator('[data-talk-column]').locator('..').boundingBox())!;
     const column = (await window.locator('[data-talk-column]').boundingBox())!;
     const sandBox = (await window.locator('[data-sand]').boundingBox())!;
