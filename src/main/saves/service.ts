@@ -90,11 +90,12 @@ const toScannedGame = (name: string, entry: LudusaviGameEntry): ScannedGame => {
 // escribe nada: es un --preview.
 export const scanLibrary = async (
   customGames: LudusaviCustomGame[] = [],
+  winePrefix?: string,
 ): Promise<ScannedGame[]> => {
   await ensureLudusaviReady();
 
   const output = await runLudusavi<LudusaviOperationOutput>(
-    ['backup', '--preview', '--api', '--force', '--no-cloud-sync'],
+    ['backup', '--preview', '--api', '--force', '--no-cloud-sync', ...winePrefixArgs(winePrefix)],
     {
       timeoutMs: ESCANEO_TIMEOUT_MS,
       configure: () => applyLudusaviConfig({ customGames }),
@@ -110,6 +111,32 @@ export const scanLibrary = async (
       // ruido en la pantalla de resultados.
       .filter((game) => game.files.length > 0 || game.registryKeys.length > 0)
   );
+};
+
+/**
+ * The library scan on Linux. The engine looks inside one prefix per run, and
+ * every Windows game Afterplay starts has its own: one run without a prefix
+ * (native games, Steam's own libraries) plus one per prefix, put together. A
+ * game seen in several runs is kept as the run that found the most of it.
+ */
+export const scanLibraryAcross = async (
+  customGames: LudusaviCustomGame[],
+  winePrefixes: readonly string[],
+  scan: typeof scanLibrary = scanLibrary,
+): Promise<ScannedGame[]> => {
+  const runs = [await scan(customGames)];
+  for (const prefix of new Set(winePrefixes)) runs.push(await scan(customGames, prefix));
+  return mergeScans(runs);
+};
+
+export const mergeScans = (runs: readonly ScannedGame[][]): ScannedGame[] => {
+  const best = new Map<string, ScannedGame>();
+  for (const game of runs.flat()) {
+    const known = best.get(game.ludusaviName);
+    const size = (entry: ScannedGame): number => entry.files.length + entry.registryKeys.length;
+    if (!known || size(game) > size(known)) best.set(game.ludusaviName, game);
+  }
+  return [...best.values()];
 };
 
 // Empareja un título de Afterplay con el nombre que usa ludusavi. Se prueba

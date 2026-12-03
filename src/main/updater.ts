@@ -32,6 +32,10 @@ export const startAutoUpdater = (): void => {
   // En dev no existe app-update.yml (lo genera electron-builder al
   // empaquetar) y electron-updater lanzaría al comprobar — no aplica.
   if (!app.isPackaged) return;
+  // On Linux only an AppImage can replace itself. A .deb belongs to the
+  // system's package manager: updating it from here would ask for the
+  // administrator password in the middle of a game.
+  if (process.platform === 'linux' && !process.env.APPIMAGE) return;
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;

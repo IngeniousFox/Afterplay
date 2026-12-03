@@ -95,6 +95,10 @@ test.describe('resistencia', () => {
   });
 
   test('RES-H7: a read-only settings file says so once, without a JavaScript error', async () => {
+    // Off Windows a read-only FILE does not stop a save: the settings are
+    // written to a new file that replaces it, which only needs the folder. The
+    // save succeeds, so there is nothing to say (and nothing lost).
+    test.skip(process.platform !== 'win32', 'a read-only file blocks a save only on Windows');
     const { app, window, sandbox } = await launchAfterplay({ config: { timeFormat: '24h' } });
     const configPath = join(sandbox.userDataDir, 'config.json');
     try {

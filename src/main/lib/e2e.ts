@@ -79,6 +79,17 @@ export const isE2E = (): boolean => e2eUserData !== '';
 export const applyE2EUserData = (): void => {
   if (!isE2E()) return;
   app.setPath('userData', e2eUserData);
+  // Linux only: Playwright starts Electron asking for the plain-text password
+  // store, which leaves safeStorage without encryption (measured: backend
+  // "basic_text"). The tests would then run a path the app never takes when a
+  // person starts it. Taking the request back lets Chromium pick the desktop's
+  // keyring, as it does on a real start.
+  if (
+    process.platform === 'linux' &&
+    app.commandLine.getSwitchValue('password-store') === 'basic'
+  ) {
+    app.commandLine.removeSwitch('password-store');
+  }
   // Se dice en voz alta y con la ruta: si algún día un arranque normal
   // apareciera con esta línea en el log, es que alguien dejó la variable
   // puesta en su terminal — y es mejor verlo que descubrirlo por una

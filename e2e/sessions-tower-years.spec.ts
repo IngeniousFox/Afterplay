@@ -17,7 +17,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { createSandbox, type Sandbox } from './sandbox';
+import { createSandbox, DISPLAY_ARGS, type Sandbox } from './sandbox';
 
 // UNA BIBLIOTECA DE AÑOS (P2 de la prueba a fondo: 420 juegos, 60 en el Plan,
 // ~5.300 sesiones, tres equipos, 11 pendientes de emulador) sobre la que se
@@ -103,7 +103,7 @@ const launch = async (
   onStdout?: (line: string) => void,
 ): Promise<{ app: ElectronApplication; window: Page }> => {
   const app = await _electron.launch({
-    args: [join(process.cwd(), 'out', 'main', 'index.js')],
+    args: [join(process.cwd(), 'out', 'main', 'index.js'), ...DISPLAY_ARGS],
     cwd: process.cwd(),
     env: {
       ...process.env,

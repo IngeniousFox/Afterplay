@@ -175,3 +175,37 @@ test('juego sin carpeta local: no revienta y no crea nada', () => {
   deleteLocalBackups('Never Backed Up', ['backup-1.zip']);
   assert.deepEqual(readdirSync(TMP_ROOT), []);
 });
+
+// The library scan on Linux: one engine run without a prefix and one per
+// prefix, put together.
+test('a library scan across prefixes keeps each game once, as the run that found most of it', async () => {
+  const { scanLibraryAcross } = await import('../service');
+  type Scanned = import('../service').ScannedGame;
+  const game = (ludusaviName: string, files: number): Scanned => ({
+    ludusaviName,
+    files: Array.from({ length: files }, (_, index) => ({ path: `/f/${index}`, bytes: 1 })),
+    registryKeys: [],
+    totalBytes: files,
+    steamIdInPath: false,
+    failedFiles: [],
+  });
+  const asked: (string | undefined)[] = [];
+  const scan = async (_custom: unknown, prefix?: string): Promise<Scanned[]> => {
+    asked.push(prefix);
+    if (prefix === undefined) return [game('Native', 2), game('Lantern', 1)];
+    if (prefix === '/p/a') return [game('Lantern', 3)];
+    return [game('Marsh', 1)];
+  };
+
+  const merged = await scanLibraryAcross([], ['/p/a', '/p/b', '/p/a'], scan);
+
+  assert.deepEqual(asked, [undefined, '/p/a', '/p/b']);
+  assert.deepEqual(
+    merged.map((entry) => [entry.ludusaviName, entry.files.length]),
+    [
+      ['Native', 2],
+      ['Lantern', 3],
+      ['Marsh', 1],
+    ],
+  );
+});

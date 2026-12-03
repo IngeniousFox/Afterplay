@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { _electron, test as base, type ElectronApplication, type Page } from '@playwright/test';
-import { createSandbox, type Sandbox, type SandboxOptions } from './sandbox';
+import { createSandbox, DISPLAY_ARGS, type Sandbox, type SandboxOptions } from './sandbox';
 import type { GameId } from '../src/shared/entityIds';
 
 // EL ARRANQUE DE LA APP PARA UN TEST E2E.
@@ -55,7 +55,7 @@ export const launchAfterplay = async (options: SandboxOptions = {}): Promise<Lau
   const sandbox = await createSandbox(options);
 
   const app = await _electron.launch({
-    args: [MAIN_ENTRY],
+    args: [MAIN_ENTRY, ...DISPLAY_ARGS],
     cwd: process.cwd(),
     env: {
       ...process.env,

@@ -110,7 +110,9 @@ test.describe('identidad de Afterplay', () => {
         const preview = new BrowserWindow({
           ...size,
           frame: false,
-          show: false,
+          // Linux does not paint or animate a window that was never shown, so
+          // the title would wait at opacity 0 forever; there it is shown.
+          show: process.platform === 'linux',
           skipTaskbar: true,
           webPreferences: { sandbox: true, backgroundThrottling: false },
         });

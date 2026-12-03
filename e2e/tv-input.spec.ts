@@ -5,7 +5,7 @@ import { quitPromptFor } from '../src/shared/quitPrompt';
 import type { SessionClosedEvent } from '../src/shared/types';
 import { UNSUPPORTED_PAD_MESSAGE } from '../src/renderer/src/tv/padMapping';
 import { expect, gameIdOf, goTo, launchAfterplay, test, type LaunchedApp } from './fixtures';
-import { createSandbox, type SeedGame } from './sandbox';
+import { createSandbox, DISPLAY_ARGS, type SeedGame } from './sandbox';
 
 // LO QUE ESTA SUITE BLINDA: la entrada del modo TV (Big Picture) y lo que el
 // sofá ve encima de las pantallas — la tanda de hallazgos TV-H1, H6, H9, H11,
@@ -525,7 +525,7 @@ test.describe('TV — a cold start with --bigpicture (P2-H16)', () => {
     test.setTimeout(120_000);
     const sandbox = await createSandbox({ games: LIBRARY });
     const app = await _electron.launch({
-      args: [join(process.cwd(), 'out', 'main', 'index.js'), '--bigpicture'],
+      args: [join(process.cwd(), 'out', 'main', 'index.js'), '--bigpicture', ...DISPLAY_ARGS],
       cwd: process.cwd(),
       env: {
         ...process.env,

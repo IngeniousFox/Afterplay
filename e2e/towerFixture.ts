@@ -10,7 +10,7 @@ import {
   seedStateEvent,
   seedUnlock,
 } from '../src/main/db/v2/queries/common/__tests__/fixtures';
-import { createSandbox, gameIdOf, type Sandbox, type SeedGame } from './sandbox';
+import { createSandbox, DISPLAY_ARGS, gameIdOf, type Sandbox, type SeedGame } from './sandbox';
 
 // LA BIBLIOTECA DEL EDIFICIO DE SESIONES (e2e y capturas): juegos inventados,
 // meses de sesiones de tarde y de noche relativas a hoy, una noche que pasa de
@@ -322,7 +322,7 @@ export const launchTower = async (
   sandbox: Sandbox,
 ): Promise<{ app: ElectronApplication; window: Page }> => {
   const app = await _electron.launch({
-    args: [join(process.cwd(), 'out', 'main', 'index.js')],
+    args: [join(process.cwd(), 'out', 'main', 'index.js'), ...DISPLAY_ARGS],
     cwd: process.cwd(),
     env: {
       ...process.env,

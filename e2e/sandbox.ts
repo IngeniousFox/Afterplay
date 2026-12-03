@@ -407,6 +407,14 @@ export type SandboxOptions = {
   files?: Record<string, string>;
 };
 
+/**
+ * Arguments every test launch adds after the app's entry. Linux: through X11,
+ * as the app runs for a person (it restarts itself to get there, which a test
+ * cannot follow: main/bootstrap/linuxDisplay.ts).
+ */
+export const DISPLAY_ARGS: readonly string[] =
+  process.platform === 'linux' ? ['--ozone-platform=x11'] : [];
+
 export const createSandbox = async ({
   games = DEFAULT_SEED,
   credentials = {},

@@ -671,7 +671,8 @@ test.describe('Ajustes — capítulo 25', () => {
     // EMU-H4: a disabled button says what it is waiting for.
     await expect(add).toBeDisabled();
     await expect(page.locator('#settings-emulator-waiting')).toHaveText(
-      'Add a name and the emulator’s .exe to add it.',
+      // «.exe» is the word only where programs are .exe files (shared/platformWords.ts).
+      `Add a name and the emulator’s ${process.platform === 'win32' ? '.exe' : 'executable'} to add it.`,
     );
     await page.getByPlaceholder('e.g. DuckStation, RetroArch…').fill('Ghost Emu');
     await page.locator('#settings-emulator-path').fill('C:\\NoExiste\\Nada.exe');

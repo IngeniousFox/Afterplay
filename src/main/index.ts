@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { restartOnRightDisplay } from './bootstrap/linuxDisplay';
 import { configureBeforeReady } from './bootstrap/preReady';
 import { mark } from './bootstrap/startupClock';
 import { runStartup } from './bootstrap/startup';
@@ -37,14 +38,21 @@ installNavigationGuard();
 // ventana). Antes del candado de instancia única.
 registerStartupContentIpc();
 
-// BIG-PICTURE.md §1 — instancia única, ANTES de tocar nada más.
-const isPrimaryInstance = acquireSingleInstance();
+if (restartOnRightDisplay()) {
+  // Linux on a Wayland desktop, started without the X11 switch: the app has
+  // just asked to be started again with it (bootstrap/linuxDisplay.ts). This
+  // process takes no lock, opens nothing and leaves.
+  app.exit(0);
+} else {
+  // BIG-PICTURE.md §1 — instancia única, ANTES de tocar nada más.
+  const isPrimaryInstance = acquireSingleInstance();
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => runStartup(isPrimaryInstance));
+  // This method will be called when Electron has finished
+  // initialization and is ready to create browser windows.
+  // Some APIs can only be used after this event occurs.
+  app.whenReady().then(() => runStartup(isPrimaryInstance));
 
-// Salir al cerrar todas las ventanas, el before-quit ordenado y el cierre de
-// la base (will-quit).
-registerQuitLifecycle();
+  // Salir al cerrar todas las ventanas, el before-quit ordenado y el cierre de
+  // la base (will-quit).
+  registerQuitLifecycle();
+}

@@ -18,9 +18,10 @@ import { expect, goTo, test } from './fixtures';
 
 const parseMoney = (text: string): number => {
   // El contador anima con un rebote: de paso puede enseñar un importe negativo.
-  const match = /€(-?\d+(?:\.\d+)?)/.exec(text);
+  // Thousands come with a comma («€1,234.50», shared/format.ts).
+  const match = /€(-?[\d,]+(?:\.\d+)?)/.exec(text);
   if (!match) throw new Error(`no hay un importe en "${text}"`);
-  return Number(match[1]);
+  return Number(match[1].replaceAll(',', ''));
 };
 
 test.describe('E-22: la pantalla de estadísticas se actualiza sola', () => {

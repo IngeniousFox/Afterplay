@@ -1498,7 +1498,11 @@ test.describe('Home › the shelf', () => {
       const front = hero(window).getByRole('button', { name: 'Continue', exact: true });
       await front.click();
       await expect(hero(window).getByRole('alert')).toHaveText(
-        'Couldn’t launch the game: Windows can’t run this file. It isn’t a working program; check the path in Edit.',
+        // The sentence names Windows only where Windows is what refuses it
+        // (main/lib/openPath.ts: NOT_A_PROGRAM).
+        process.platform === 'win32'
+          ? 'Couldn’t launch the game: Windows can’t run this file. It isn’t a working program; check the path in Edit.'
+          : 'Couldn’t launch the game: This file isn’t a working Windows program; check the path in Edit.',
       );
       await expect(front).toBeEnabled();
       await expect(hero(window).getByRole('button', { name: 'Launching…' })).toHaveCount(0);

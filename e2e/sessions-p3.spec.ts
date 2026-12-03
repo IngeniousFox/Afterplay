@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { goTo } from './fixtures';
-import { createSandbox, type Sandbox } from './sandbox';
+import { createSandbox, DISPLAY_ARGS, type Sandbox } from './sandbox';
 import type { GameId } from '../src/shared/entityIds';
 
 // LA BIBLIOTECA DE CASOS LÍMITE (P3 de la prueba a fondo: 29 juegos, 928
@@ -85,7 +85,7 @@ const p3Sandbox = async (): Promise<Sandbox> => {
 
 const launch = async (sandbox: Sandbox): Promise<{ app: ElectronApplication; window: Page }> => {
   const app = await _electron.launch({
-    args: [join(process.cwd(), 'out', 'main', 'index.js')],
+    args: [join(process.cwd(), 'out', 'main', 'index.js'), ...DISPLAY_ARGS],
     cwd: process.cwd(),
     env: {
       ...process.env,

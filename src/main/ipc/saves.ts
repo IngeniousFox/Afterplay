@@ -77,6 +77,7 @@ import {
   isDirectoryNonEmpty,
   previewGame,
   scanLibrary,
+  scanLibraryAcross,
 } from '../saves/service';
 import { normalizeTitle } from '../lib/titleMatch';
 import { isGameRunning } from '../watcher/runningGames';
@@ -209,7 +210,15 @@ export const registerSavesHandlers = (): void => {
 
   const scanSaveLibrary = async (): Promise<SavesScanEntry[]> => {
     const games = listSaveGames(appCtx());
-    const scanned = await scanLibrary(buildCustomGames(games));
+    // On Linux each Windows game has its own prefix, and the engine looks
+    // inside one per run (service.ts: scanLibraryAcross).
+    const prefixes = games
+      .map((game) => winePrefixForGame(game.id))
+      .filter((prefix): prefix is string => prefix !== undefined);
+    const scanned =
+      prefixes.length > 0
+        ? await scanLibraryAcross(buildCustomGames(games), prefixes)
+        : await scanLibrary(buildCustomGames(games));
 
     // El emparejamiento se hace por el nombre que ya guardamos y, si no lo
     // hay, por título normalizado — la misma normalización que usa el resto

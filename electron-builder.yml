@@ -50,13 +50,32 @@ mac:
 dmg:
   artifactName: ${name}-${version}.${ext}
 linux:
+  executableName: afterplay
+  # Through X11 (XWayland on a Wayland desktop): see
+  # src/main/bootstrap/linuxDisplay.ts for why, and for the start that does
+  # not come through this launcher.
+  executableArgs:
+    - --ozone-platform=x11
   icon: build/icon.png
+  # AppImage (runs anywhere, updates itself) and deb (Ubuntu, Debian, Mint).
+  # No snap: its sandbox hides other programs' processes and the Steam and
+  # Wine folders, which is all Afterplay looks at.
   target:
     - AppImage
-    - snap
     - deb
   maintainer: Afterplay
-  category: Utility
+  category: Game
+  synopsis: Keeps track of the games you play, while you play them
+deb:
+  # The system keyring the keys are encrypted with, and the tray icon.
+  depends:
+    - libsecret-1-0
+    - libayatana-appindicator3-1
+    - libnotify4
+    - libnss3
+    - libxtst6
+    - libatspi2.0-0
+    - libgtk-3-0
 appImage:
   artifactName: ${name}-${version}.${ext}
 # SDL, libSQL y Turso usan binarios Node-API. Sus propios instaladores
