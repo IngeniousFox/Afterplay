@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { count } from '../../../__tests__/helpers';
-import { LAST_SEEN_INTERVAL_MS, ensureThisDevice, type ThisDeviceInfo } from '../device';
+import {
+  LAST_SEEN_INTERVAL_MS,
+  deviceOsFor,
+  ensureThisDevice,
+  type ThisDeviceInfo,
+} from '../device';
 import { LOCAL, T0, at, hours, openQueryDb, type QueryFixture } from './fixtures';
 
 // La fila de `devices` de este PC (CONSULTAS.md §3.1).
@@ -79,5 +84,33 @@ describe('ensureThisDevice', () => {
     const { outcome, device } = ensureThisDevice(fx.ctx, info({ home: 'D:\\Users\\ana' }));
     assert.equal(outcome, 'updated');
     assert.equal(device.home, 'D:\\Users\\ana');
+  });
+
+  it('registers the OS it is given', () => {
+    const { device } = ensureThisDevice(fx.ctx, info({ os: 'linux', home: '/home/ana' }));
+    assert.equal(device.os, 'linux');
+  });
+
+  it('corrects a Linux PC that was registered as windows before', () => {
+    ensureThisDevice(fx.ctx, info());
+    const { outcome, device } = ensureThisDevice(fx.ctx, info({ os: 'linux' }));
+    assert.equal(outcome, 'updated');
+    assert.equal(device.os, 'linux');
+  });
+
+  it('a Windows PC passing its OS again writes nothing', () => {
+    ensureThisDevice(fx.ctx, info({ os: 'windows' }));
+    fx.local.db.$client.prepare('UPDATE devices SET syncDirty = 0').run();
+    const { outcome } = ensureThisDevice(fx.ctx, info({ os: 'windows', now: at(hours(5)) }));
+    assert.equal(outcome, 'unchanged');
+    assert.equal(dirty(), 0);
+  });
+});
+
+describe('deviceOsFor', () => {
+  it('linux is linux; everything else stays windows', () => {
+    assert.equal(deviceOsFor('linux'), 'linux');
+    assert.equal(deviceOsFor('win32'), 'windows');
+    assert.equal(deviceOsFor('darwin'), 'windows');
   });
 });

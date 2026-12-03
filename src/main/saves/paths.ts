@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { posix } from 'node:path';
 import { expandInPrefix, prefixUser, tokenizeWinePath, wineTemplate } from './winePaths';
 
 // Rutas: tokenización, ubicaciones y guardas de destino
@@ -211,7 +212,11 @@ export const deriveLocations = (filePaths: string[]): string[] => {
 // ── Guardas del destino de una restauración (§10bis.5) ────────────────────
 // No hay ningún motivo legítimo para volcar una partida en la raíz de una
 // unidad o dentro de Windows, y sí muchas formas de liarla.
-export const forbiddenTargetReason = (target: string): string | null => {
+export const forbiddenTargetReason = (
+  target: string,
+  platform: NodeJS.Platform = process.platform,
+): string | null => {
+  if (platform === 'linux') return linuxForbiddenTargetReason(target);
   // The `\\?\` long-path prefix says nothing about where the folder is.
   const path = toSlashes(target).replace(/^\/\/\?\//, '');
   const lower = path.toLowerCase();
@@ -252,6 +257,40 @@ export const forbiddenTargetReason = (target: string): string | null => {
 const safeToSlashes = (get: () => string): string | null => {
   try {
     return toSlashes(get()).toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+// The Linux side of the same guard. The system's own folders (and /opt, where
+// packaged apps live, and root's home) are never a save's place. Case matters
+// on Linux: /Etc is not /etc, so nothing is lowercased here. `..`, `.` and
+// doubled slashes are resolved first so they cannot walk around the check.
+const LINUX_SYSTEM_FOLDERS = /^\/(usr|etc|bin|sbin|lib[^/]*|boot|dev|proc|sys|var|opt|root)(\/|$)/;
+
+const linuxForbiddenTargetReason = (target: string): string | null => {
+  const slashed = toSlashes(target);
+  const path = slashed === '' ? '/' : posix.normalize(slashed).replace(/\/+$/, '') || '/';
+
+  if (path === '/') return "You can't restore into the root of the file system.";
+
+  if (LINUX_SYSTEM_FOLDERS.test(path)) return "You can't restore into system folders.";
+
+  const appPaths = [
+    safeLinuxPath(() => app.getPath('userData')),
+    safeLinuxPath(() => app.getAppPath()),
+  ];
+  if (appPaths.some((appPath) => appPath && (path === appPath || path.startsWith(`${appPath}/`)))) {
+    return "You can't restore into Afterplay's own folder.";
+  }
+
+  return null;
+};
+
+const safeLinuxPath = (get: () => string): string | null => {
+  try {
+    const path = posix.normalize(toSlashes(get()));
+    return path === '/' || path === '.' ? null : path.replace(/\/+$/, '');
   } catch {
     return null;
   }

@@ -19,6 +19,7 @@ import { appCtx } from '../db/v2/appDb';
 import { hasIndexedSaveBackups } from '../db/v2/queries/saves';
 import { HIDDEN_LAUNCH_ARG } from '../lib/loginItem';
 import { isDevProfile } from '../lib/devProfileRules';
+import { isLinuxOpenAtLogin, setLinuxOpenAtLogin } from '../lib/linuxAutostart';
 import { isE2E } from '../lib/e2e';
 import { openPathResult } from '../lib/openPath';
 import { getOverlayShortcutStatus, refreshOverlaySettings } from '../windows/overlay';
@@ -67,9 +68,12 @@ const applyCredentialsChange = (): void => {
 const hasIndexedBackups = async (): Promise<boolean> => hasIndexedSaveBackups(appCtx());
 
 export const registerSettingsHandlers = (): void => {
-  handle(
-    'settings:getOpenAtLogin',
-    () => app.getLoginItemSettings(loginItemQueryOptions).openAtLogin,
+  // Linux has no login item API: an XDG autostart entry instead
+  // (lib/linuxAutostart.ts), and the setting is whether that entry exists.
+  handle('settings:getOpenAtLogin', () =>
+    process.platform === 'linux'
+      ? isLinuxOpenAtLogin()
+      : app.getLoginItemSettings(loginItemQueryOptions).openAtLogin,
   );
 
   handle('settings:setOpenAtLogin', (_event, enabled: boolean) => {
@@ -81,6 +85,10 @@ export const registerSettingsHandlers = (): void => {
     // Un perfil de desarrollo tampoco: registraría en el arranque de Windows
     // el Electron de desarrollo, no la app.
     if (isDevProfile()) return;
+    if (process.platform === 'linux') {
+      setLinuxOpenAtLogin(enabled, app.getName());
+      return;
+    }
     app.setLoginItemSettings(
       process.platform === 'win32'
         ? { openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_ARG] : [] }

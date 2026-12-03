@@ -32,6 +32,10 @@ describe('longPathName (PAR-H11)', () => {
 });
 
 describe('forbiddenTargetReason', () => {
+  // The Windows rules, whatever system runs the test (Linux has its own:
+  // pathsLinuxGuard.test.ts).
+  const onWindows = (target: string): string | null => paths.forbiddenTargetReason(target, 'win32');
+
   it('refuses Program Files on any drive, not only C:', () => {
     for (const target of [
       'C:\\Program Files\\x',
@@ -39,11 +43,7 @@ describe('forbiddenTargetReason', () => {
       'g:/program files (x86)/juego',
       'D:/Program Files',
     ]) {
-      assert.equal(
-        paths.forbiddenTargetReason(target),
-        "You can't restore into Windows system folders.",
-        target,
-      );
+      assert.equal(onWindows(target), "You can't restore into Windows system folders.", target);
     }
   });
 
@@ -53,29 +53,29 @@ describe('forbiddenTargetReason', () => {
       '\\\\nas\\partidas',
       '//nas/partidas',
     ]) {
-      assert.match(paths.forbiddenTargetReason(target) ?? '', /network folder/, target);
+      assert.match(onWindows(target) ?? '', /network folder/, target);
     }
   });
 
   it('a long-path prefix does not hide a protected folder', () => {
     assert.equal(
-      paths.forbiddenTargetReason('\\\\?\\G:\\Program Files\\x'),
+      onWindows('\\\\?\\G:\\Program Files\\x'),
       "You can't restore into Windows system folders.",
     );
   });
 
   it('keeps the existing rules', () => {
-    assert.match(paths.forbiddenTargetReason('D:') ?? '', /root of a drive/);
-    assert.match(paths.forbiddenTargetReason('C:/Windows/System32') ?? '', /system folders/);
+    assert.match(onWindows('D:') ?? '', /root of a drive/);
+    assert.match(onWindows('C:/Windows/System32') ?? '', /system folders/);
     assert.match(
-      paths.forbiddenTargetReason('C:/Users/ana/AppData/Roaming/Afterplay/x') ?? '',
+      onWindows('C:/Users/ana/AppData/Roaming/Afterplay/x') ?? '',
       /Afterplay's own folder/,
     );
   });
 
   it('allows ordinary folders, including ones whose name only starts like Program Files', () => {
     for (const target of ['D:/Juegos/Partidas', 'G:/Program Files Backup/x', 'C:/Prueba/otra']) {
-      assert.equal(paths.forbiddenTargetReason(target), null, target);
+      assert.equal(onWindows(target), null, target);
     }
   });
 });

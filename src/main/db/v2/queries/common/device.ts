@@ -23,9 +23,17 @@ export interface ThisDeviceInfo {
   readonly appVersion: string;
   readonly schemaVersion: number;
   readonly now: Date;
-  /** Por defecto `'windows'`: la 2.0 solo publica Windows (D-14). */
+  /**
+   * Por defecto `'windows'`: la 2.0 solo publica Windows (D-14). The app passes
+   * `deviceOsFor(process.platform)`; when given, an existing row is corrected
+   * too (Linux PCs registered before this was passed say 'windows').
+   */
   readonly os?: DeviceOs;
 }
+
+/** The `devices.os` of a desktop running on `platform` (Node's `process.platform`). */
+export const deviceOsFor = (platform: NodeJS.Platform): DeviceOs =>
+  platform === 'linux' ? 'linux' : 'windows';
 
 export interface EnsureThisDeviceResult {
   readonly outcome: 'created' | 'updated' | 'unchanged';
@@ -65,6 +73,8 @@ export function ensureThisDevice(ctx: QueryContext, info: ThisDeviceInfo): Ensur
       appVersion: info.appVersion,
       schemaVersion: info.schemaVersion,
       home: info.home,
+      // Also a fact of THIS PC only it writes, like `home`.
+      ...(info.os !== undefined ? { os: info.os } : {}),
       ...(seenLongAgo ? { lastSeenAt: info.now } : {}),
     });
     return {

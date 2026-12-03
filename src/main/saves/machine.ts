@@ -7,6 +7,7 @@ import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toSlashes } from './paths';
+import { readLinuxMachineFingerprint } from './linuxMachineId';
 import { describeError } from '../lib/safeLog';
 
 // Capa POR MÁQUINA de las partidas guardadas (PARTIDAS-GUARDADAS.md §7.2):
@@ -474,8 +475,12 @@ export const listLegacySaveLocationOverrides = (): [string, string][] =>
 
 // MachineGuid de Windows: cambia al reinstalar Windows o en otro equipo, no al
 // renombrar el PC ni la cuenta. null si no se puede leer (otro sistema, la
-// consulta falla): entonces no se decide nada con él.
+// consulta falla): entonces no se decide nada con él. On Linux, a hash of
+// /etc/machine-id (saves/linuxMachineId.ts), which behaves the same way.
 const readMachineGuid = (): string | null => {
+  if (process.platform === 'linux') {
+    return readLinuxMachineFingerprint((path) => readFileSync(path, 'utf-8'));
+  }
   if (process.platform !== 'win32') return null;
   try {
     const output = execFileSync(

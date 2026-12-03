@@ -14,7 +14,11 @@ import { app } from 'electron';
 export const HIDDEN_LAUNCH_ARG = '--hidden';
 
 export const wasOpenedHiddenAtLogin = (): boolean => {
-  if (process.platform === 'win32') return process.argv.includes(HIDDEN_LAUNCH_ARG);
+  // Linux works the same way: its autostart entry (linuxAutostart.ts) passes
+  // the same argument.
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    return process.argv.includes(HIDDEN_LAUNCH_ARG);
+  }
   // macOS sí tiene un campo real para esto — se mantiene el comportamiento
   // previo ahí sin cambios.
   if (process.platform === 'darwin') return app.getLoginItemSettings().wasOpenedAtLogin;

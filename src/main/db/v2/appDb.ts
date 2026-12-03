@@ -9,6 +9,7 @@ import type { LocalDatabase } from './connection';
 import type { ImportReport } from './importer';
 import { remapLegacyRestoreTargets } from './queries/saves';
 import type { QueryContext } from './queries/common/context';
+import { deviceOsFor } from './queries/common/device';
 import { importLegacyIntoLocal, openAppDatabase } from './runtime';
 
 // La base 2.0 del proceso principal: se abre UNA vez al arrancar
@@ -41,6 +42,7 @@ export function initAppDb(options: { readonly fresh?: boolean } = {}): ImportRep
       home: homedir(),
       appVersion: app.getVersion(),
       schemaVersion: APP_SCHEMA_VERSION,
+      os: deviceOsFor(process.platform),
     },
     allowImport: isDevProfile() || isE2E(),
     freshDatabase: options.fresh === true,

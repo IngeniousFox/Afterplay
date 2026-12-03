@@ -11,6 +11,9 @@ export type TrayCallbacks = {
 // watcher sigue vigilando aunque la ventana esté oculta. Clic simple Y el
 // primer item del menú hacen lo mismo (abrir) — en Windows es lo esperado,
 // no todo el mundo hace clic derecho para descubrir el menú.
+// On Linux (AppIndicator / StatusNotifierItem) 'click' usually never fires and
+// any click opens the menu instead: that first item is what keeps "open"
+// reachable there, so it must stay first on every platform.
 export const createAppTray = ({ onOpen, onQuit }: TrayCallbacks): Tray => {
   const tray = new Tray(icon);
   tray.setToolTip(withDevProfileSuffix(app.getName()));

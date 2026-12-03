@@ -1,7 +1,8 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, screen } from 'electron';
 import { readFileSync } from 'fs';
 import icon, { pngIcon } from '../lib/appIcon';
 import { buildSplashHtml, SPLASH_SIZE, SPLASH_WINDOW_LOOK } from './splashHtml';
+import { splashPlacement } from './splashPlacement';
 
 // Pantalla de arranque (no confundir con los "Loading…" de dentro de la
 // app, que son cosa del renderer/TanStack Query) — cubre el hueco real
@@ -40,7 +41,7 @@ export const createSplashWindow = (): BrowserWindow => {
     frame: false,
     resizable: false,
     movable: true,
-    center: true,
+    ...splashPlacement(process.platform, SPLASH_SIZE, () => screen.getPrimaryDisplay().workArea),
     skipTaskbar: true,
     webPreferences: { sandbox: true },
   });
