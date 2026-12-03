@@ -1,4 +1,4 @@
-import { asc, desc, eq, isNotNull, max } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, max } from 'drizzle-orm';
 import type {
   TalkEngine,
   TalkImage,
@@ -181,6 +181,41 @@ export function conversationImages(ctx: QueryContext, conversationId: string): T
     .where(eq(localTalkMessages.conversationId, conversationId))
     .all()
     .flatMap((row) => row.attachments ?? []);
+}
+
+/**
+ * Lo que hicieron las respuestas de unas conversaciones (sus registros de
+ * herramientas), por conversación y en el orden de la charla. Para lo que la
+ * lista de charlas enseña de cada una sin abrirla (su carátula).
+ */
+export function conversationTools(
+  ctx: QueryContext,
+  conversationIds: readonly string[],
+): Map<string, TalkToolUse[][]> {
+  const out = new Map<string, TalkToolUse[][]>();
+  const CHUNK = 200;
+  for (let start = 0; start < conversationIds.length; start += CHUNK) {
+    const rows = ctx.db
+      .select({
+        conversationId: localTalkMessages.conversationId,
+        toolsUsed: localTalkMessages.toolsUsed,
+      })
+      .from(localTalkMessages)
+      .where(
+        and(
+          inArray(localTalkMessages.conversationId, conversationIds.slice(start, start + CHUNK)),
+          isNotNull(localTalkMessages.toolsUsed),
+        ),
+      )
+      .orderBy(asc(localTalkMessages.conversationId), asc(localTalkMessages.position))
+      .all();
+    for (const row of rows) {
+      const list = out.get(row.conversationId) ?? [];
+      list.push(row.toolsUsed ?? []);
+      out.set(row.conversationId, list);
+    }
+  }
+  return out;
 }
 
 /** Los ficheros de imagen que nombra algún mensaje (los demás sobran). */

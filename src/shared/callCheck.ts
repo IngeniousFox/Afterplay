@@ -241,3 +241,26 @@ export function normaliseTitle(title: string): string {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
+
+/** De qué juego es un pronóstico, en lo que hace falta para compararlos. */
+export type CallGameKey = {
+  readonly gameId: string | null;
+  readonly externalId: string | null;
+  readonly gameTitle: string;
+};
+
+/**
+ * Si dos pronósticos hablan del mismo juego: el mismo juego de Afterplay, o la
+ * misma clave de catálogo, o (cuando eso no lo decide) el mismo título. Dos
+ * juegos distintos de Afterplay, o dos claves distintas del mismo catálogo, no
+ * son el mismo aunque se llamen igual.
+ */
+export function sameCallGame(a: CallGameKey, b: CallGameKey): boolean {
+  if (a.gameId && b.gameId) return a.gameId === b.gameId;
+  if (a.externalId && b.externalId) {
+    if (a.externalId === b.externalId) return true;
+    if (a.externalId.split(':')[0] === b.externalId.split(':')[0]) return false;
+  }
+  const title = normaliseTitle(a.gameTitle);
+  return title !== '' && title === normaliseTitle(b.gameTitle);
+}

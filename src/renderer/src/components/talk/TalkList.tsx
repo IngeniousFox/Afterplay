@@ -22,6 +22,7 @@ import { groupTalks, markRanges, repeatedTitles, startedLineOf, type MarkedPiece
 import { useTimeFormat } from '../../hooks/settings';
 import { GameBox } from './GameBox';
 import { rowLightOf, type RowLight } from './shore/rowLight';
+import { SandCover } from './shore/SandCover';
 import { RenameField, TalkMenu } from './TalkMenu';
 
 // OTRAS NOCHES (Talk «la orilla»): las charlas, a la izquierda, en la arena.
@@ -245,14 +246,27 @@ const Row = ({
               )}
             >
               <RowLightDot light={light} answering={answering} unread={unread} />
-              {/* Su carátula (la del juego de la charla; si no tiene, una losa de noche), con la luz de la fila. */}
-              {talk.gameId ? (
+              {/* Su carátula: la del juego del que trata la charla (el suyo, o el
+                  primero que el compañero puso delante), de Afterplay o de fuera;
+                  si no ha tocado ninguno, una losa de noche. Con la luz de la fila. */}
+              {talk.cover?.gameId ? (
                 <GameBox
-                  gameId={talk.gameId}
-                  title={talk.title}
+                  gameId={talk.cover.gameId}
+                  title={talk.cover.title}
                   print="xs"
                   className={cn('w-[26px] rounded-[3px]', COVER_GLOW[light])}
                 />
+              ) : talk.cover ? (
+                <span
+                  data-talk-cover="outside"
+                  className={cn('block flex-none rounded-[3px]', COVER_GLOW[light])}
+                >
+                  <SandCover
+                    coverUrl={talk.cover.coverUrl}
+                    title={talk.cover.title.slice(0, 1)}
+                    className="w-[26px] rotate-0 shadow-none"
+                  />
+                </span>
               ) : (
                 <span
                   aria-hidden

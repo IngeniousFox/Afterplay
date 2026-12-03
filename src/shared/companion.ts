@@ -271,12 +271,58 @@ export type TalkStatus = {
   localClaude: LocalClaudeState | null;
 };
 
+/**
+ * La carátula de una charla en la lista: la del juego del que trata. Uno de
+ * Afterplay va por su id (la app ya tiene su carátula); uno de fuera, con la
+ * portada del catálogo si se supo.
+ */
+export type TalkCover = { gameId: string | null; title: string; coverUrl: string | null };
+
+/**
+ * De qué juego trata una charla, para su carátula: el suyo si nació de un
+ * juego; si no, el de fuera por el que se preguntó (el primero que nombró, con
+ * la portada que trajo al ponerlo delante); si no, el primero que el compañero
+ * puso delante (`show_games`); y si no puso ninguno, el primero que miró.
+ * `replies` son los registros de herramientas de sus respuestas, en el orden
+ * de la charla. Null si la charla no ha tocado ningún juego.
+ */
+export function talkCoverOf(
+  own: { id: string; title: string } | null,
+  replies: readonly (readonly Pick<TalkToolRecord, 'games' | 'outside' | 'shown'>[])[],
+): TalkCover | null {
+  if (own) return { gameId: own.id, title: own.title, coverUrl: null };
+  const tools = replies.flat();
+  const named = tools.map((tool) => tool.outside?.title.trim() ?? '').find((title) => title !== '');
+  if (named) {
+    const folded = foldGameTitle(named);
+    const shown = tools
+      .flatMap((tool) => tool.shown ?? [])
+      .find((game) => game.where === 'outside' && foldGameTitle(game.title) === folded);
+    return { gameId: null, title: named, coverUrl: shown?.coverUrl ?? null };
+  }
+  for (const tool of tools) {
+    const shown = tool.shown?.[0];
+    if (shown) {
+      return shown.where === 'outside' || !shown.gameId
+        ? { gameId: null, title: shown.title, coverUrl: shown.coverUrl }
+        : { gameId: shown.gameId, title: shown.title, coverUrl: null };
+    }
+  }
+  for (const tool of tools) {
+    const game = tool.games?.[0];
+    if (game) return { gameId: game.id, title: game.title, coverUrl: null };
+  }
+  return null;
+}
+
 export type TalkConversationSummary = {
   id: string;
   title: string;
   createdAt: Date;
   lastActivityAt: Date;
   gameId: string | null;
+  /** La carátula de su fila en la lista (null: no ha tocado ningún juego). */
+  cover: TalkCover | null;
   engine: TalkEngine;
   model: string | null;
   running: boolean;

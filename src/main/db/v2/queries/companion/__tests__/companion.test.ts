@@ -7,11 +7,13 @@ import {
   confirmNote,
   createConversation,
   deleteConversation,
+  getCall,
   getConversation,
   getNote,
   listCalls,
   listConversations,
   listNotes,
+  mergeRepeatedOpenCalls,
   recordCall,
   removeNote,
   resolveCall,
@@ -213,6 +215,72 @@ describe('pronósticos', () => {
       ['call 4', 'call 3'],
     );
     assert.equal(listCalls(fx.ctx, { resolution: 'right' }).total, 0);
+  });
+
+  it('un juego, un pronóstico abierto: apuntar otro cambia el que hay', () => {
+    const first = recordCall(fx.ctx, {
+      title: 'Invented Lantern',
+      stance: 'will_like',
+      statement: 'Short and linear.',
+    });
+    assert.ok(first.ok);
+    fx.wall.advance(DAY);
+    // La misma postura, dicha de otra forma y ahora con su clave: el mismo, desde su fecha.
+    const again = recordCall(fx.ctx, {
+      title: 'invented lantern',
+      externalId: 'igdb:7',
+      stance: 'will_like',
+      statement: 'Pure platforming, no filler.',
+    });
+    assert.ok(again.ok);
+    assert.equal(again.call.id, first.call.id);
+    assert.equal(again.call.statement, 'Pure platforming, no filler.');
+    assert.equal(again.call.externalId, 'igdb:7');
+    assert.equal(again.call.madeAt.getTime(), first.call.madeAt.getTime());
+    // Cambia de postura: sigue siendo uno, y cuenta desde ahora.
+    fx.wall.advance(DAY);
+    const turned = recordCall(fx.ctx, {
+      title: 'Other name',
+      externalId: 'igdb:7',
+      stance: 'wont_like',
+      statement: 'Too long after all.',
+    });
+    assert.ok(turned.ok);
+    assert.equal(turned.call.id, first.call.id);
+    assert.equal(turned.call.stance, 'wont_like');
+    assert.equal(turned.call.madeAt.getTime(), fx.ctx.now().getTime());
+    assert.equal(listCalls(fx.ctx).total, 1);
+    // Ya resuelto, el siguiente es otro pronóstico; otro juego, también.
+    resolveCall(fx.ctx, first.call.id, { resolution: 'wrong', text: 'Dropped.' });
+    const next = recordCall(fx.ctx, {
+      title: 'Invented Lantern',
+      stance: 'unsure',
+      statement: 'Maybe on a second try.',
+    });
+    assert.ok(next.ok);
+    assert.notEqual(next.call.id, first.call.id);
+    recordCall(fx.ctx, { title: 'Invented Kiln', stance: 'unsure', statement: 'x' });
+    assert.equal(listCalls(fx.ctx).total, 3);
+  });
+
+  it('los abiertos repetidos de antes se juntan: se queda el más reciente', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
+    const old = recordCall(fx.ctx, { gameId, stance: 'will_like', statement: 'old' });
+    assert.ok(old.ok);
+    // Resuelto, se apunta otro; al reabrir el primero quedan dos abiertos del mismo juego.
+    resolveCall(fx.ctx, old.call.id, { resolution: 'wrong' });
+    fx.wall.advance(DAY);
+    const recent = recordCall(fx.ctx, { gameId, stance: 'unsure', statement: 'recent' });
+    assert.ok(recent.ok);
+    resolveCall(fx.ctx, old.call.id, { resolution: 'open' });
+    recordCall(fx.ctx, { title: 'Invented Kiln', stance: 'unsure', statement: 'other' });
+    assert.equal(listCalls(fx.ctx, { resolution: 'open' }).total, 3);
+
+    assert.equal(mergeRepeatedOpenCalls(fx.ctx), 1);
+    assert.equal(getCall(fx.ctx, old.call.id), null);
+    assert.equal(getCall(fx.ctx, recent.call.id)?.statement, 'recent');
+    assert.equal(listCalls(fx.ctx).total, 2);
+    assert.equal(mergeRepeatedOpenCalls(fx.ctx), 0);
   });
 });
 

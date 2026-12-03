@@ -1,4 +1,5 @@
 import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { sameCallGame, type CallGameKey } from '../../../../../shared/callCheck';
 import type { CallResolution, CallStance, NotebookCall } from '../../../../../shared/companion';
 import { games, notebookCalls, type NotebookCallRow } from '../../schema';
 import { liveGame, liveRow } from '../common/alive';
@@ -96,9 +97,25 @@ export type RecordCallResult =
   | { readonly ok: true; readonly call: NotebookCall }
   | { readonly ok: false; readonly reason: 'game_not_found' };
 
+/** Los pronósticos abiertos de un juego, del más reciente al más antiguo. */
+function openCallsOf(ctx: QueryContext, game: CallGameKey): NotebookCallRow[] {
+  return ctx.db
+    .select()
+    .from(notebookCalls)
+    .where(and(liveRow.notebook_calls(), eq(notebookCalls.resolution, 'open')))
+    .orderBy(desc(notebookCalls.madeAt), desc(notebookCalls.id))
+    .all()
+    .filter((row) => sameCallGame(row, game));
+}
+
 /**
  * Apunta un pronóstico. Con `gameId`, el juego tiene que estar vivo en la
  * biblioteca y su título se copia; sin él, título libre. Nace `open`.
+ *
+ * Un juego tiene como mucho UN pronóstico abierto: si ya hay uno, no se apunta
+ * otro; ese pasa a decir lo nuevo. Con la misma postura sigue contando desde
+ * su fecha (es el mismo pronóstico, dicho otra vez); si la postura cambia, es
+ * otro pronóstico y cuenta desde ahora. Los ya resueltos no se tocan.
  */
 export function recordCall(ctx: QueryContext, input: RecordCallInput): RecordCallResult {
   return ctx.store.transaction(() => {
@@ -111,6 +128,19 @@ export function recordCall(ctx: QueryContext, input: RecordCallInput): RecordCal
       title = game.title;
     } else {
       title = input.title;
+    }
+    const externalId = input.externalId ?? null;
+    const [standing] = openCallsOf(ctx, { gameId, externalId, gameTitle: title });
+    if (standing) {
+      ctx.store.patch('notebook_calls', standing.id, {
+        stance: input.stance,
+        statement: input.statement,
+        ...(standing.stance === input.stance ? {} : { madeAt: ctx.now() }),
+        // Lo que ahora se sabe del juego y antes no.
+        ...(gameId && !standing.gameId ? { gameId, gameTitle: title } : {}),
+        ...(externalId && !standing.externalId ? { externalId } : {}),
+      });
+      return { ok: true, call: getCall(ctx, standing.id) as NotebookCall } as const;
     }
     const { id } = ctx.store.create('notebook_calls', {
       gameId,
@@ -170,6 +200,34 @@ export function resolveCall(
 export function attachCallToGame(ctx: QueryContext, id: string, gameId: string): void {
   if (!getCall(ctx, id) || !gameAlive(ctx, gameId)) return;
   ctx.store.patch('notebook_calls', id, { gameId });
+}
+
+/**
+ * Deja un solo pronóstico abierto por juego: el más reciente se queda y los
+ * demás abiertos del mismo juego se quitan (lápida). Arregla lo apuntado antes
+ * de que `recordCall` lo impidiera, y lo que llegue repetido de otro PC. Sin
+ * repetidos no escribe nada. Devuelve cuántos quitó.
+ */
+export function mergeRepeatedOpenCalls(ctx: QueryContext): number {
+  return ctx.store.transaction(() => {
+    const open = ctx.db
+      .select()
+      .from(notebookCalls)
+      .where(and(liveRow.notebook_calls(), eq(notebookCalls.resolution, 'open')))
+      .orderBy(desc(notebookCalls.madeAt), desc(notebookCalls.id))
+      .all();
+    const kept: NotebookCallRow[] = [];
+    let removed = 0;
+    for (const call of open) {
+      if (kept.some((other) => sameCallGame(other, call))) {
+        ctx.store.remove('notebook_calls', call.id);
+        removed += 1;
+      } else {
+        kept.push(call);
+      }
+    }
+    return removed;
+  });
 }
 
 /**

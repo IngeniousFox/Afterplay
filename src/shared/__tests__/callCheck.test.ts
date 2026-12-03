@@ -5,7 +5,9 @@ import {
   checkCall,
   normaliseTitle,
   playedTime,
+  sameCallGame,
   type CallCheck,
+  type CallGameKey,
   type CallGameFacts,
   type CallPlaythroughFacts,
   type CallStanceKey,
@@ -309,5 +311,34 @@ describe('la regla de lo jugado', () => {
 
   it('títulos comparables', () => {
     assert.equal(normaliseTitle('  Invented: Lantern™ — Édition  '), 'invented lantern edition');
+  });
+
+  it('dos pronósticos del mismo juego: por su id, su clave de catálogo o su título', () => {
+    const key = (
+      gameId: string | null,
+      externalId: string | null,
+      gameTitle: string,
+    ): CallGameKey => ({
+      gameId,
+      externalId,
+      gameTitle,
+    });
+    assert.equal(sameCallGame(key('a', null, 'One'), key('a', null, 'Renamed')), true);
+    // Dos juegos distintos de Afterplay con el mismo título no son el mismo.
+    assert.equal(sameCallGame(key('a', null, 'Twin'), key('b', null, 'Twin')), false);
+    assert.equal(sameCallGame(key(null, 'igdb:7', 'One'), key(null, 'igdb:7', 'Other')), true);
+    assert.equal(sameCallGame(key(null, 'igdb:7', 'Twin'), key(null, 'igdb:8', 'Twin')), false);
+    // Uno con clave y otro solo con título, o claves de catálogos distintos: decide el título.
+    assert.equal(
+      sameCallGame(key(null, 'igdb:7', 'Invented Lantern'), key(null, null, 'invented  lantern!')),
+      true,
+    );
+    assert.equal(sameCallGame(key(null, 'igdb:7', 'Twin'), key(null, 'steam:9', 'Twin')), true);
+    assert.equal(
+      sameCallGame(key('a', null, 'Invented Lantern'), key(null, 'igdb:7', 'Invented Lantern')),
+      true,
+    );
+    assert.equal(sameCallGame(key(null, null, 'One'), key(null, null, 'Other')), false);
+    assert.equal(sameCallGame(key(null, null, '!!'), key(null, null, '??')), false);
   });
 });

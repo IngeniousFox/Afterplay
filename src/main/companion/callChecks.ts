@@ -11,6 +11,7 @@ import {
   applyRuleResolution,
   attachCallToGame,
   markCallsFollowedUp,
+  mergeRepeatedOpenCalls,
 } from '../db/v2/queries/companion';
 import { getGameById } from '../db/v2/queries/library';
 import { games, notebookCalls } from '../db/v2/schema';
@@ -77,10 +78,15 @@ export function matchCallGame(
 
 export interface CallCheckSummary {
   readonly attached: number;
+  /** Pronósticos abiertos repetidos del mismo juego que se quitaron. */
+  readonly merged: number;
   readonly resolved: number;
 }
 
-/** Engancha lo que se pueda y aplica la regla a lo abierto o resuelto por ella. */
+/**
+ * Engancha lo que se pueda, deja un solo pronóstico abierto por juego y aplica
+ * la regla a lo abierto o resuelto por ella.
+ */
 export function applyCallChecks(ctx: QueryContext, now: Date = ctx.now()): CallCheckSummary {
   return ctx.store.transaction(() => {
     let attached = 0;
@@ -109,6 +115,10 @@ export function applyCallChecks(ctx: QueryContext, now: Date = ctx.now()): CallC
         }
       }
     }
+
+    // Ya enganchados (dos del mismo juego pueden haberse apuntado con su título
+    // y con su id): un juego, un pronóstico abierto; se queda el más reciente.
+    const merged = mergeRepeatedOpenCalls(ctx);
 
     const rows = ctx.db.select().from(notebookCalls).where(liveRow.notebook_calls()).all();
     const factsCache = new Map<string, CallGameFacts | null>();
@@ -139,7 +149,7 @@ export function applyCallChecks(ctx: QueryContext, now: Date = ctx.now()): CallC
       });
       resolved += 1;
     }
-    return { attached, resolved };
+    return { attached, merged, resolved };
   });
 }
 

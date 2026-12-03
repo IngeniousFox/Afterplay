@@ -14,15 +14,7 @@ import {
   starBrightness,
   starStaleLine,
 } from '../shore/stars';
-import {
-  callsLine,
-  lanternStateLine,
-  lanternStateOf,
-  lanternTagLine,
-  placeLanterns,
-  taggedLanterns,
-  type PlacedLantern,
-} from '../shore/water';
+import { callsLine, lanternStateLine, lanternStateOf } from '../shore/water';
 
 // La orilla de Talk: las estrellas, los farolillos, la luz de las charlas, las
 // cajas en la arena, las palabras de la apertura y el texto que sale templado.
@@ -147,31 +139,6 @@ describe('las estrellas', () => {
 });
 
 describe('los farolillos', () => {
-  it('abiertos en medio, el más nuevo más cerca; acertados bajo su edificio; fallados aquí', () => {
-    const calls = [
-      call({ id: 'old', madeAt: daysAgo(9) }),
-      call({ id: 'new', madeAt: daysAgo(1) }),
-      call({ id: 'right', resolution: 'right', gameId: 'g7' }),
-      call({ id: 'away', resolution: 'right', gameId: null }),
-      call({ id: 'wrong', resolution: 'wrong' }),
-      call({ id: 'aside', notPlayedSince: true }),
-    ];
-    const placed = placeLanterns(calls, (gameId) => (gameId === 'g7' ? 40 : null));
-    const at = (id: string): PlacedLantern => placed.find((item) => item.call.id === id)!;
-    assert.equal(placed.length, 5);
-    assert.equal(
-      placed.some((item) => item.call.id === 'aside'),
-      false,
-    );
-    assert.ok(at('new').y > at('old').y);
-    assert.equal(at('right').state, 'home');
-    assert.equal(at('right').x, 40);
-    assert.ok(at('away').x > 70);
-    assert.ok(at('right').y < at('new').y);
-    assert.equal(at('wrong').state, 'out');
-    assert.ok(at('wrong').y > at('new').y);
-  });
-
   it('el estado de cada uno', () => {
     assert.equal(lanternStateOf(call()), 'open');
     assert.equal(lanternStateOf(call({ notPlayedSince: true })), null);
@@ -387,38 +354,5 @@ describe('el texto caliente', () => {
 
   it('un tramo sin letras aún no se marca', () => {
     assert.equal(markHot('one ', [{ id: 1, from: 4, born: 0 }]), 'one ');
-  });
-});
-
-describe('los rótulos de los farolillos', () => {
-  it('su frase y, en corto, dónde está', () => {
-    assert.equal(
-      lanternTagLine(call({ madeAt: daysAgo(1) }), NOW),
-      '“You will finish it.” · on the water since yesterday',
-    );
-    assert.equal(
-      lanternTagLine(call({ resolution: 'right', resolvedAt: daysAgo(0) }), NOW),
-      '“You will finish it.” · reached the city',
-    );
-    assert.equal(
-      lanternTagLine(call({ resolution: 'wrong', resolvedAt: daysAgo(0) }), NOW),
-      '“You will finish it.” · went out',
-    );
-  });
-
-  it('los más cercanos primero, sin pisarse y como mucho los pedidos', () => {
-    const at = (id: string, x: number, y: number): PlacedLantern => ({
-      call: call({ id }),
-      state: 'open',
-      x,
-      y,
-      delay: 0,
-    });
-    const picked = taggedLanterns(
-      [at('far', 40, 20), at('near', 60, 78), at('close-to-near', 66, 70), at('left', 30, 60)],
-      20,
-      2,
-    );
-    assert.deepEqual([...picked].sort(), ['left', 'near']);
   });
 });

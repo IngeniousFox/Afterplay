@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   effectiveTalkEngine,
+  talkCoverOf,
   TALK_IMAGES_PER_REQUEST,
   TALK_MESSAGE_MAX,
   TALK_TITLE_MAX,
@@ -32,6 +33,7 @@ import {
   appendMessage,
   conversationExists,
   conversationImages,
+  conversationTools,
   countMessages,
   createConversation,
   deleteConversation,
@@ -218,16 +220,30 @@ export interface TalkService {
 export function createTalkService(options: TalkServiceOptions): TalkService {
   const running = new Map<string, Running>();
 
-  const summary = (conversation: TalkConversation): TalkConversationSummary => ({
-    id: conversation.id,
-    title: conversation.title,
-    createdAt: conversation.createdAt,
-    lastActivityAt: conversation.lastActivityAt,
-    gameId: conversation.gameId,
-    engine: conversation.engine,
-    model: conversation.model,
-    running: running.has(conversation.id),
-  });
+  // Lo que la lista enseña de cada charla. Su carátula sale de lo que hicieron
+  // sus respuestas: se lee de una vez para todas las que se piden.
+  const summaries = (conversations: readonly TalkConversation[]): TalkConversationSummary[] => {
+    const tools = conversationTools(
+      options.ctx(),
+      conversations.filter((conversation) => !conversation.gameId).map(({ id }) => id),
+    );
+    return conversations.map((conversation) => ({
+      id: conversation.id,
+      title: conversation.title,
+      createdAt: conversation.createdAt,
+      lastActivityAt: conversation.lastActivityAt,
+      gameId: conversation.gameId,
+      cover: talkCoverOf(
+        conversation.gameId ? { id: conversation.gameId, title: conversation.title } : null,
+        tools.get(conversation.id) ?? [],
+      ),
+      engine: conversation.engine,
+      model: conversation.model,
+      running: running.has(conversation.id),
+    }));
+  };
+  const summary = (conversation: TalkConversation): TalkConversationSummary =>
+    summaries([conversation])[0] as TalkConversationSummary;
 
   const enabled = (): boolean => options.settings().enabled;
 
@@ -395,7 +411,7 @@ export function createTalkService(options: TalkServiceOptions): TalkService {
 
     listConversations(limit = 50) {
       if (!enabled()) return TALK_OFF;
-      return listConversations(options.ctx(), limit).map(summary);
+      return summaries(listConversations(options.ctx(), limit));
     },
 
     getConversation(id) {

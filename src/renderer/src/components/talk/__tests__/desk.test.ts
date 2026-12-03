@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { NotebookCall, TalkConversationSummary } from '../../../../../shared/companion';
+import {
+  talkCoverOf,
+  type NotebookCall,
+  type TalkConversationSummary,
+  type TalkShownGame,
+} from '../../../../../shared/companion';
 import {
   charsLeftLine,
   dayMark,
@@ -29,9 +34,71 @@ const talk = (id: string, at: Date): TalkConversationSummary => ({
   createdAt: at,
   lastActivityAt: at,
   gameId: null,
+  cover: null,
   engine: 'api-key',
   model: null,
   running: false,
+});
+
+describe('la carátula de una charla en la lista', () => {
+  const shown = (where: 'library' | 'outside', title: string): TalkShownGame => ({
+    where,
+    gameId: where === 'outside' ? null : `id-${title}`,
+    externalId: null,
+    title,
+    year: null,
+    genres: [],
+    coverUrl: where === 'outside' ? `https://covers.invalid/${title}.jpg` : null,
+    why: '',
+  });
+
+  it('la de su juego, si nació de uno', () => {
+    assert.deepEqual(
+      talkCoverOf({ id: 'g1', title: 'Invented Lantern' }, [
+        [{ shown: [shown('outside', 'Kiln')] }],
+      ]),
+      { gameId: 'g1', title: 'Invented Lantern', coverUrl: null },
+    );
+  });
+
+  it('si no, el primero que puso delante, sea tuyo o de fuera', () => {
+    assert.deepEqual(
+      talkCoverOf(null, [
+        [{ games: [{ id: 'looked', title: 'Looked' }] }],
+        [{ shown: [shown('outside', 'Kiln'), shown('library', 'Harbor')] }],
+      ]),
+      { gameId: null, title: 'Kiln', coverUrl: 'https://covers.invalid/Kiln.jpg' },
+    );
+    assert.deepEqual(talkCoverOf(null, [[{ shown: [shown('library', 'Harbor')] }]]), {
+      gameId: 'id-Harbor',
+      title: 'Harbor',
+      coverUrl: null,
+    });
+  });
+
+  it('el de fuera por el que se preguntó va antes, con la portada que trajo', () => {
+    assert.deepEqual(
+      talkCoverOf(null, [
+        [{ shown: [shown('library', 'Harbor')] }, { outside: { title: ' Kiln ' } }],
+        [{ shown: [shown('outside', 'kiln!')] }],
+      ]),
+      { gameId: null, title: 'Kiln', coverUrl: 'https://covers.invalid/kiln!.jpg' },
+    );
+    assert.deepEqual(talkCoverOf(null, [[{ outside: { title: 'B' } }]]), {
+      gameId: null,
+      title: 'B',
+      coverUrl: null,
+    });
+  });
+
+  it('sin ninguno delante, el primero que miró', () => {
+    assert.deepEqual(talkCoverOf(null, [[{}, { games: [{ id: 'a', title: 'A' }] }]]), {
+      gameId: 'a',
+      title: 'A',
+      coverUrl: null,
+    });
+    assert.equal(talkCoverOf(null, [[{}], []]), null);
+  });
 });
 
 const call = (overrides: Partial<NotebookCall>): NotebookCall => ({

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -6,31 +6,27 @@ import { NOTEBOOK_SECTIONS, type NotebookView } from '../../../../../shared/comp
 import { moonLitPath, moonPhase, mulberry32 } from '../../../../../shared/domain/home/sky';
 import { focusRing } from '../../shell/controls';
 import { Tip, TipBody } from '../../ui/tip';
-import { SECTION_TITLES, VERDICT_HEADLINES } from '../words';
-import type { CityPlace } from './CityBand';
-import { Lantern } from './Lantern';
+import { SECTION_TITLES } from '../words';
 import { useShoreFx } from './shoreFx';
 import { Star } from './Star';
 import { notesCount, placeStars, starBrightness, starStaleLine } from './stars';
-import {
-  callsLine,
-  lanternStateLine,
-  lanternTagLine,
-  placeLanterns,
-  taggedLanterns,
-} from './water';
+import { callsLine } from './water';
 
 // LA VISTA AL OTRO LADO DEL AGUA (Talk «la orilla»): la franja
 // de arriba de la escena. El cielo medido desde el horizonte, estrellas fijas
 // (las mismas cada noche), la luna de esta noche y su camino en el agua, una
 // estrella fugaz de vez en cuando; la misma ciudad que Home (CityBand, que
 // llega aparte) con su reflejo; sus notas como estrellas en tres
-// constelaciones; sus pronósticos como farolillos en el agua; la pestaña de
-// «Look up» colgando de arriba, la línea de sus pronósticos abajo a la
-// izquierda y la orilla. Todo va anclado al horizonte: al encogerse la franja,
+// constelaciones; la pestaña de «Look up» colgando de arriba, la línea de sus
+// pronósticos abajo a la izquierda y la orilla. Los pronósticos no flotan aquí
+// (el agua de la ciudad va limpia): están en el agua del cuaderno, a donde
+// lleva esa línea. Todo va anclado al horizonte: al encogerse la franja,
 // el cielo solo se recorta.
 
 const CityBand = lazy(() => import('./CityBand'));
+
+/** Aquí nadie necesita saber dónde cae cada edificio. */
+const noPlaces = (): void => {};
 
 /** El agua: los 88 px de abajo. */
 export const WATER_PX = 88;
@@ -67,7 +63,7 @@ export const Panorama = ({
   now,
 }: {
   view: NotebookView;
-  /** Notas y pronósticos de la respuesta en vivo que aún no han subido ni bajado al agua. */
+  /** Notas y pronósticos de la respuesta en vivo que aún no han llegado (ni cuentan todavía). */
   held: ReadonlySet<string>;
   /** Los que acaban de llegar (nacen, o se reavivan, a la vista). */
   born: ReadonlySet<string>;
@@ -88,21 +84,9 @@ export const Panorama = ({
   const fx = useShoreFx();
   const stars = (starField ??= starsOf());
   const moon = useMemo(() => moonPhase(now.getTime()), [now]);
-  const [places, setPlaces] = useState<ReadonlyMap<string, CityPlace>>(new Map());
-  const onPlaces = useCallback((next: ReadonlyMap<string, CityPlace>) => setPlaces(next), []);
-
   const notes = view.notes.filter((note) => !held.has(note.id) || born.has(note.id));
   const shownNotes = notes.length;
   const constellations = useMemo(() => placeStars(view.notes), [view.notes]);
-  const lanterns = useMemo(
-    () =>
-      placeLanterns(view.calls, (gameId) => {
-        const place = places.get(gameId);
-        return place && width > 0 ? (place.x / width) * 100 : null;
-      }),
-    [view.calls, places, width],
-  );
-  const tagged = useMemo(() => taggedLanterns(lanterns, 28, 2), [lanterns]);
   const heldOpen = view.calls.filter(
     (call) => held.has(call.id) && !born.has(call.id) && call.resolution === 'open',
   ).length;
@@ -155,7 +139,7 @@ export const Panorama = ({
             sky={sky}
             room={room}
             seen={seen}
-            onPlaces={onPlaces}
+            onPlaces={noPlaces}
             labelled={opening && width >= 1000}
           />
         </Suspense>
@@ -267,88 +251,7 @@ export const Panorama = ({
         )}
       </div>
 
-      {/* Sus pronósticos: farolillos en el agua. */}
-      <div data-water className="absolute inset-x-0 bottom-0 z-20 h-(--water)">
-        {/* En la apertura, los más cercanos llevan su rótulo a la vista (lo
-            mismo que dice el farolillo con el foco, en corto). */}
-        {opening &&
-          width >= 1000 &&
-          lanterns
-            .filter(({ call }) => tagged.has(call.id) && !(held.has(call.id) && !born.has(call.id)))
-            .map(({ call, x, y }) => (
-              <span
-                key={`tag:${call.id}`}
-                aria-hidden
-                data-lantern-tag={call.id}
-                className={cn(
-                  'pointer-events-none absolute z-1 w-max max-w-[min(300px,26vw)] -translate-y-1/2 rounded-[4px] bg-[rgb(9_15_26/0.78)] px-1.5 py-px text-[12px] leading-[16px] text-[#ffcf8a]',
-                  x > 70 && '-translate-x-full',
-                )}
-                style={{
-                  top: `${y}%`,
-                  left: x > 70 ? `calc(${x}% - 22px)` : `calc(${x}% + 22px)`,
-                }}
-              >
-                {lanternTagLine(call, now)}
-              </span>
-            ))}
-        {lanterns.map(({ call, state, x, y, delay }) => {
-          const waiting = held.has(call.id) && !born.has(call.id);
-          return (
-            <Tip
-              key={call.id}
-              side="top"
-              className="max-w-[320px]"
-              label={
-                <TipBody
-                  title={`${call.gameTitle}: ${VERDICT_HEADLINES[call.stance]}`}
-                  detail={lanternStateLine(call, now)}
-                />
-              }
-            >
-              <Link
-                to="/talk/notebook#water"
-                aria-label={`${call.gameTitle}: ${VERDICT_HEADLINES[call.stance]}`}
-                data-water-lantern={call.id}
-                data-state={state}
-                className={cn(
-                  'group/lantern absolute -mt-[24px] -ml-[18px] grid size-9 place-items-center rounded-sm',
-                  focusRing,
-                  waiting && 'pointer-events-none invisible',
-                )}
-                style={{ left: `${x}%`, top: `${y}%` }}
-              >
-                <span
-                  ref={(element) => fx?.mark(`lantern:${call.id}`, element)}
-                  className={cn(
-                    'relative block transition-[scale] duration-200 group-hover/lantern:scale-150 group-focus-visible/lantern:scale-150',
-                    state === 'home' && 'scale-80',
-                    state === 'out' && 'rotate-8',
-                    'motion-safe:animate-[afterplay-shore-bob_4.6s_ease-in-out_infinite_alternate]',
-                  )}
-                  style={{ animationDelay: `${delay}s` }}
-                >
-                  <Lantern
-                    gameId={call.gameId}
-                    title={call.gameTitle}
-                    width={14}
-                    light={state === 'out' ? 'out' : 'lit'}
-                  />
-                  {/* Su luz en el agua. */}
-                  {state !== 'out' && (
-                    <i
-                      aria-hidden
-                      className="absolute inset-x-px top-[calc(100%+3px)] h-6 bg-[linear-gradient(rgb(255_190_110/0.55),transparent)] blur-[2px]"
-                    />
-                  )}
-                </span>
-              </Link>
-            </Tip>
-          );
-        })}
-      </div>
-
-      {/* Lo que dice el agua, en una línea que lleva a ella. */}
+      {/* Sus pronósticos, en una línea que lleva al agua del cuaderno. */}
       {line && (
         <Link
           to="/talk/notebook#water"

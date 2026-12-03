@@ -863,20 +863,28 @@ export const Talk = ({
   // volando, no está (ni cuenta).
   const liveRefs = turn?.refs ?? null;
   const failedEmpty = turn?.status === 'error' && turn.text.trim() === '';
+  // Los pronósticos que ya había antes de este turno: uno que la respuesta
+  // solo cambia (un juego tiene un pronóstico abierto) ya contaba y sigue contando.
+  const turnLive = turn !== undefined;
+  const [settledCalls, setSettledCalls] = useState(view.calls);
+  if (!turnLive && settledCalls !== view.calls) setSettledCalls(view.calls);
+  const callsBefore = useMemo(() => new Set(settledCalls.map((call) => call.id)), [settledCalls]);
   const held = useMemo(() => {
     if (!liveRefs || flying !== `${threadKey}:${liveKey}` || failedEmpty) {
       return new Set<string>();
     }
     const ids = [
       ...liveRefs
-        .filter((ref) => ref.kind === 'call' && ref.action === 'recorded')
+        .filter(
+          (ref) => ref.kind === 'call' && ref.action === 'recorded' && !callsBefore.has(ref.id),
+        )
         .map((r) => r.id),
       ...notesOf(liveRefs)
         .filter((note) => note.kind === 'added')
         .map((note) => note.id),
     ];
     return new Set(ids.filter((id) => !landed.has(id)));
-  }, [liveRefs, flying, threadKey, liveKey, failedEmpty, landed]);
+  }, [liveRefs, flying, threadKey, liveKey, failedEmpty, landed, callsBefore]);
   // Las notas que está leyendo, encendidas hasta que acaba la respuesta.
   const litKey =
     liveShown && liveRefs && (running || writingLive)

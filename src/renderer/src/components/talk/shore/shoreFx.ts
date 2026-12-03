@@ -1,26 +1,22 @@
 import { createContext, useContext } from 'react';
 import { prefersReducedMotion } from '../../fx/motion';
 
-// LO QUE VUELA POR LA ESCENA (Talk «la orilla»): el farolillo que deja la
-// tarjeta y viaja a su sitio en el agua, y la chispa de luz que sube de la
-// línea de una nota y se vuelve (o reaviva) su estrella. Cruzan de la orilla al
-// panorama, así que van en una capa propia encima de todo (`layer`), con Web
+// LO QUE VUELA POR LA ESCENA (Talk «la orilla»): la chispa de luz que sube de
+// la línea de una nota y se vuelve (o reaviva) su estrella. Cruza de la orilla
+// al panorama, así que va en una capa propia encima de todo (`layer`), con Web
 // Animations y sin estado de React; los sitios de llegada se apuntan aquí
 // (`mark`) al pintarse. Sin capa, sin destino o con menos movimiento, no vuela
 // nada y la promesa se cumple al momento.
 
 export type ShoreFx = {
-  /** Apunta (o borra, con null) un sitio: `star:<id>` o `lantern:<id>`. */
+  /** Apunta (o borra, con null) un sitio: `star:<id>`. */
   mark: (key: string, element: Element | null) => void;
   setLayer: (element: HTMLDivElement | null) => void;
-  /** El farolillo de una tarjeta viaja a su sitio en el agua. */
-  flyLantern: (from: HTMLElement, callId: string) => Promise<void>;
   /** Una chispa de luz sube de `from` (la línea de la nota) a su estrella. */
   flySpark: (from: HTMLElement, noteId: string) => Promise<void>;
 };
 
-/** Lo que dura cada vuelo (ms). */
-export const LANTERN_FLIGHT_MS = 1_250;
+/** Lo que dura el vuelo (ms). */
 export const SPARK_FLIGHT_MS = 1_400;
 
 /** El final de una animación, o su tiempo y un poco más si no llega (una ventana oculta la congela). */
@@ -41,17 +37,6 @@ export function createShoreFx(): ShoreFx {
     const box = layer?.getBoundingClientRect();
     return { x: rect.left - (box?.left ?? 0), y: rect.top - (box?.top ?? 0) };
   };
-  const pulse = (element: Element | undefined): void => {
-    if (!visible(element) || prefersReducedMotion()) return;
-    element.animate(
-      [
-        { filter: 'none', scale: '1' },
-        { filter: 'brightness(1.8)', scale: '1.5', offset: 0.3 },
-        { filter: 'none', scale: '1' },
-      ],
-      { duration: 1_800, easing: 'ease-out' },
-    );
-  };
   return {
     mark(key, element) {
       if (element) marks.set(key, element);
@@ -59,52 +44,6 @@ export function createShoreFx(): ShoreFx {
     },
     setLayer(element) {
       layer = element;
-    },
-    async flyLantern(from, callId) {
-      const target = marks.get(`lantern:${callId}`);
-      if (still() || !visible(from) || !visible(target) || !layer) {
-        pulse(target);
-        return;
-      }
-      const a = from.getBoundingClientRect();
-      const b = target.getBoundingClientRect();
-      const ghost = from.cloneNode(true) as HTMLElement;
-      const start = local(a);
-      Object.assign(ghost.style, {
-        position: 'absolute',
-        left: `${start.x}px`,
-        top: `${start.y}px`,
-        margin: '0',
-        transformOrigin: '0 0',
-        rotate: '0deg',
-      });
-      ghost.removeAttribute('data-lantern');
-      layer.append(ghost);
-      // Pase lo que pase con la animación (una ventana oculta la congela), se va.
-      setTimeout(() => ghost.remove(), LANTERN_FLIGHT_MS + 400);
-      const k = b.width / a.width;
-      const dx = b.left - a.left;
-      const dy = b.top - a.top;
-      try {
-        await settled(
-          ghost.animate(
-            [
-              { transform: 'translate(0, 0) scale(1)' },
-              {
-                transform: `translate(${dx * 0.4}px, ${dy * 0.85}px) scale(${(1 + k) / 2})`,
-                offset: 0.6,
-              },
-              { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
-            ],
-            { duration: LANTERN_FLIGHT_MS, easing: 'cubic-bezier(.4,0,.2,1)' },
-          ),
-          LANTERN_FLIGHT_MS,
-        );
-      } catch {
-        // Cancelada (la escena se fue): no pasa nada.
-      }
-      ghost.remove();
-      pulse(target);
     },
     async flySpark(source, noteId) {
       const target = marks.get(`star:${noteId}`);

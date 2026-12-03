@@ -75,7 +75,7 @@ describe('enganchar pronósticos de título libre', () => {
     const gameId = seedGame(fx.ctx, { title: 'Invented Lantern' });
     play(gameId, 'completed', [2, 3, 4]);
     fx.wall.advance(10 * DAY);
-    assert.deepEqual(applyCallChecks(fx.ctx), { attached: 1, resolved: 1 });
+    assert.deepEqual(applyCallChecks(fx.ctx), { attached: 1, merged: 0, resolved: 1 });
     const call = getCall(fx.ctx, made.call.id);
     assert.equal(call?.gameId, gameId);
     assert.equal(call?.resolution, 'right');
@@ -102,7 +102,7 @@ describe('aplicar la regla', () => {
     const changes: StoreChange[] = [];
     const off = fx.local.store.onChange((change) => changes.push(change));
     fx.wall.advance(DAY);
-    assert.deepEqual(applyCallChecks(fx.ctx), { attached: 0, resolved: 0 });
+    assert.deepEqual(applyCallChecks(fx.ctx), { attached: 0, merged: 0, resolved: 0 });
     off();
     assert.deepEqual(changes, [], 'ni una escritura: nada que sincronizar');
   });

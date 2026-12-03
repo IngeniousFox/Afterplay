@@ -32,7 +32,7 @@ import { ERROR_ACTION_LABELS, errorCopy, lookedAtLine, pagesReadLine, webSources
 // reescribió, de cuya línea sube una chispa a su estrella. Si no terminó, una
 // marca discreta.
 
-/** Lo que espera cada vuelo antes de salir (ms): el farolillo, a estar encendido. */
+/** Lo que espera cada llegada (ms): el farolillo, a estar encendido. */
 const BEFORE_LANTERN_MS = LANTERN_LIGHT_MS + 250;
 const BEFORE_SPARK_MS = 380;
 /** Lo más que espera a que llegue lo que tiene que volar (la consulta de sus notas). */
@@ -262,7 +262,8 @@ const CopyAnswer = ({ text }: { text: string }): React.JSX.Element => {
  *    estaba entra como titular; el texto se escribe a su paso.
  * 3. Escrita (la última letra pintada y el turno acabado): la marca de
  *    «Stopped» si toca, las notas que recordó y lo que llegó tarde entran en
- *    su sitio; luego cada farolillo deja su tarjeta y viaja al agua, y cada
+ *    su sitio; luego cada farolillo se enciende en su tarjeta y pasa a la
+ *    cuenta de sus pronósticos, y cada
  *    nota que escribió sale en su línea bajo la respuesta y de ella sube una
  *    chispa de luz a su estrella, que nace o se aviva al llegar (`onLanded`).
  *
@@ -411,11 +412,8 @@ export const Answer = ({
     void (async () => {
       if (!fx || hurry) return done();
       if (nextLanding.kind === 'call') {
+        // El farolillo se enciende en su tarjeta y ahí se queda; luego cuenta.
         await wait(BEFORE_LANTERN_MS);
-        const card = sectionRef.current?.querySelector<HTMLElement>(
-          `[data-lantern-card="${CSS.escape(nextLanding.id)}"] [data-lantern]`,
-        );
-        if (card && active) await fx.flyLantern(card, nextLanding.id);
       } else {
         // La línea de la nota sale bajo la respuesta y de ella sube la chispa.
         setLineOut(index);
