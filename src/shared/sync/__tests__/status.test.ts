@@ -21,6 +21,18 @@ describe('describeSyncProblem', () => {
     assert.equal(problem?.retrying, true);
   });
 
+  it('clock ahead names Windows only on Windows (Linux port)', () => {
+    assert.equal(
+      describeSyncProblem('clock_ahead', 'x', 'win32')?.message,
+      "This PC's clock is ahead of the real time. Fix the date and time in Windows and Afterplay will sync again.",
+    );
+    assert.equal(
+      describeSyncProblem('clock_ahead', 'x', 'linux')?.message,
+      "This PC's clock is ahead of the real time. Fix this PC's date and time and Afterplay will sync again.",
+    );
+    assert.equal(describeSyncProblem('clock_ahead', 'x', 'linux')?.retrying, true);
+  });
+
   it('esquema o protocolo viejos: pide actualizar y no reintenta', () => {
     for (const code of ['schema_too_old', 'protocol_mismatch']) {
       const problem = describeSyncProblem(code, 'x');

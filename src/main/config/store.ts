@@ -8,6 +8,7 @@ import { UPCOMING_PLATFORMS, type UpcomingPlatform } from '../../shared/upcoming
 import { writeFileAtomicSync } from '../lib/atomicWrite';
 import { TALK_SETTINGS_DEFAULTS, type TalkSettings } from '../../shared/companion';
 import { describeError } from '../lib/safeLog';
+import { isLinuxPlatform } from '../../shared/platformWords';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
 // diferencia de "iniciar con Windows", que vive en el registro vía
@@ -182,13 +183,15 @@ const setAsideUnreadable = (path: string): void => {
 };
 
 /** Por qué no se pudo escribir, en una frase (sin el texto del error). */
-export const configWriteReason = (error: unknown): string => {
+export const configWriteReason = (error: unknown, platform: string = process.platform): string => {
+  // On Linux the one refusing is not called Windows: "this PC" is the app's word.
+  const system = isLinuxPlatform(platform) ? 'This PC' : 'Windows';
   const code = (error as { code?: unknown } | null)?.code;
   if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS') {
-    return 'Windows doesn’t allow changes to the settings file (it may be read-only)';
+    return `${system} doesn’t allow changes to the settings file (it may be read-only)`;
   }
   if (code === 'ENOSPC') return 'The disk is full';
-  return 'Windows reported a problem writing the settings file';
+  return `${system} reported a problem writing the settings file`;
 };
 
 const readConfig = (): AppConfig => {

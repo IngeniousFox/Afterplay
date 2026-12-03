@@ -88,4 +88,23 @@ describe('configWriteReason', () => {
     assert.equal(store.configWriteReason({ code: 'ENOSPC' }), 'The disk is full');
     assert.match(store.configWriteReason(new Error('x')), /problem writing/);
   });
+
+  it('names Windows only on Windows (Linux port)', () => {
+    assert.equal(
+      store.configWriteReason({ code: 'EACCES' }, 'win32'),
+      'Windows doesn’t allow changes to the settings file (it may be read-only)',
+    );
+    assert.equal(
+      store.configWriteReason(new Error('x'), 'win32'),
+      'Windows reported a problem writing the settings file',
+    );
+    assert.equal(
+      store.configWriteReason({ code: 'EACCES' }, 'linux'),
+      'This PC doesn’t allow changes to the settings file (it may be read-only)',
+    );
+    assert.equal(
+      store.configWriteReason(new Error('x'), 'linux'),
+      'This PC reported a problem writing the settings file',
+    );
+  });
 });

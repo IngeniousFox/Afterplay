@@ -31,6 +31,10 @@ import { notebookApi, talkApi } from './talk';
 import { windowApi } from './window';
 
 export const api = {
+  // The OS this PC runs ('win32', 'linux'…), read once and synchronously: the
+  // renderer has no `process` of its own, and the few words that depend on it
+  // (shared/platformWords.ts, renderer lib/platform.ts) are needed on first paint.
+  platform: process.platform,
   window: windowApi,
   dialog: dialogApi,
   devices: devicesApi,

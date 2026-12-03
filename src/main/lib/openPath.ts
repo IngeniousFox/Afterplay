@@ -44,9 +44,11 @@ export const NOT_A_PROGRAM =
   process.platform === 'win32'
     ? 'Windows can’t run this file. It isn’t a working program; check the path in Edit.'
     : 'This file isn’t a working Windows program; check the path in Edit.';
-/** Lo que dice cuando Windows no responde a tiempo. */
+/** What it says when the system doesn't answer in time (on Linux it is not called Windows). */
 export const LAUNCH_TOO_SLOW =
-  'Windows hadn’t started it after 15 seconds. If it opens later, Afterplay will notice it running.';
+  process.platform === 'linux'
+    ? 'This PC hadn’t started it after 15 seconds. If it opens later, Afterplay will notice it running.'
+    : 'Windows hadn’t started it after 15 seconds. If it opens later, Afterplay will notice it running.';
 
 /**
  * Si el fichero puede ser un programa de Windows: un .exe que empieza por

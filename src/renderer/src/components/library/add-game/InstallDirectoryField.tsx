@@ -2,6 +2,7 @@ import { Folder } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
 import { formatBytes } from '../../../lib/format';
+import { appPlatform, installFolderPlaceholder } from '../../../lib/platform';
 import { fieldLabelClass, textInputClass } from './styles';
 
 type InstallDirectoryFieldProps = {
@@ -70,7 +71,7 @@ export const InstallDirectoryField = ({
                 field.onChange(event);
                 if (sizeBytes !== null) setValue('installSizeBytes', null);
               }}
-              placeholder="C:\Games\…"
+              placeholder={installFolderPlaceholder(appPlatform())}
               aria-label="Install folder"
               className={`${textInputClass} min-w-0 flex-1 font-mono text-[12.5px]`}
             />

@@ -41,6 +41,22 @@ describe('emulatorPathProblem', () => {
     );
   });
 
+  it('says .exe on Windows and executable on Linux', () => {
+    assert.equal(
+      emulatorPathProblem(fx.ctx, 'C:\\NoExiste\\Falso.exe', () => false, 'win32'),
+      "There's no file at this path on this PC, so Afterplay could never see it running. Check the path, or pick the emulator's .exe with Browse.",
+    );
+    assert.equal(
+      emulatorPathProblem(fx.ctx, '/home/me/emu/falso', () => false, 'linux'),
+      "There's no file at this path on this PC, so Afterplay could never see it running. Check the path, or pick the emulator's executable with Browse.",
+    );
+    createEmulator(fx.ctx, { name: 'EmuFalso', executablePath: '/home/me/emu/EmuFalso' });
+    assert.equal(
+      emulatorPathProblem(fx.ctx, '/home/me/emu/EmuFalso', everything, 'linux'),
+      'This executable is already registered as the emulator "EmuFalso".',
+    );
+  });
+
   it('accepts a free .exe that exists', () => {
     assert.equal(emulatorPathProblem(fx.ctx, 'C:\\Emu\\RetroArch.exe', everything), null);
   });

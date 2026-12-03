@@ -6,6 +6,7 @@ import {
   useTimeFormat,
 } from '../../hooks/settings';
 import { useSavesStatus } from '../../hooks/saves';
+import { appPlatform, startAtLoginLabel } from '../../lib/platform';
 import { Switch } from '../ui/switch';
 import { AboutSection } from './AboutSection';
 import { AchievementsSettingsSection } from './AchievementsSettingsSection';
@@ -118,7 +119,7 @@ export const SettingsContent = ({
   }
 };
 
-// General → Startup and time: arrancar con Windows y el formato de hora.
+// General → Startup and time: start with the system (Windows or Linux) and the time format.
 const StartupAndTime = (): React.JSX.Element => {
   const { data: openAtLogin = false, isLoading } = useOpenAtLogin();
   const setOpenAtLogin = useSetOpenAtLogin();
@@ -130,7 +131,7 @@ const StartupAndTime = (): React.JSX.Element => {
       {!isLoading && (
         <SettingsRow
           labelId="settings-open-at-login"
-          label="Start with Windows"
+          label={startAtLoginLabel(appPlatform())}
           description="Launch Afterplay minimized to the tray when you log in, so the watcher can catch every session, even ones that start before you open the app yourself."
           control={
             <Switch

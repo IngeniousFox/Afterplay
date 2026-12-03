@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { useExecutablePathCheck, useResolveShortcut } from '../../../hooks/executableCheck';
 import { shortcutReplacedNote } from '../../../lib/executableCheck';
+import { appPlatform, executablePlaceholder } from '../../../lib/platform';
 import { FieldProblem } from './FieldProblem';
 import { fieldLabelClass } from './styles';
 
@@ -59,7 +60,7 @@ export const ExecutablePathField = (): React.JSX.Element => {
           render={({ field }) => (
             <input
               {...field}
-              placeholder="C:\Games\…\game.exe"
+              placeholder={executablePlaceholder(appPlatform())}
               aria-label="Executable path"
               aria-invalid={problem !== null || undefined}
               aria-describedby={problem !== null ? problemId : undefined}

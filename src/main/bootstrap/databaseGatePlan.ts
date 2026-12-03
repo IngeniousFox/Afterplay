@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { compareVersions, type DatabaseInspection } from '../db/v2/startupCheck';
+import { isLinuxPlatform } from '../../shared/platformWords';
 
 // QUÉ SE LE DICE A LA PERSONA SEGÚN EL ESTADO DE LA BASE AL ARRANCAR.
 //
@@ -170,13 +171,16 @@ export function planDatabaseGate(ctx: GateContext): GatePlan {
 /** Sin permiso de escritura (o lectura) en la carpeta de datos (RES-H10). */
 export const deniedPrompt = (
   userDataDir: string,
+  platform: string = process.platform,
 ): Omit<GatePrompt, 'defaultIndex' | 'cancelIndex'> => ({
   type: 'error',
   message: 'Afterplay can’t use its data folder.',
-  detail:
-    `Windows denied access to ${userDataDir}. Check that your Windows account can read and ` +
-    'write that folder (its Properties › Security tab), then open Afterplay again. ' +
-    'Nothing has been changed.',
+  detail: isLinuxPlatform(platform)
+    ? `This PC denied access to ${userDataDir}. Check that your user account owns that folder ` +
+      'and can read and write it, then open Afterplay again. Nothing has been changed.'
+    : `Windows denied access to ${userDataDir}. Check that your Windows account can read and ` +
+      'write that folder (its Properties › Security tab), then open Afterplay again. ' +
+      'Nothing has been changed.',
   buttons: [QUIT],
 });
 
@@ -184,6 +188,7 @@ export const deniedPrompt = (
 export const openFailedPrompt = (
   userDataDir: string,
   newestBackup: GateContext['newestBackup'],
+  platform: string = process.platform,
 ): Omit<GatePrompt, 'defaultIndex' | 'cancelIndex'> => ({
   type: 'error',
   message: 'Afterplay couldn’t open your library.',
@@ -193,6 +198,8 @@ export const openFailedPrompt = (
       ? `Your newest automatic backup is from ${backupDateText(newestBackup.date)}. ` +
         `Backups are in ${backupsFolderOf(userDataDir)}.`
       : `There are no automatic backups in ${backupsFolderOf(userDataDir)}.`) +
-    '\n\nTry opening Afterplay again. If this keeps happening, restart Windows first.',
+    (isLinuxPlatform(platform)
+      ? '\n\nTry opening Afterplay again. If this keeps happening, restart this PC first.'
+      : '\n\nTry opening Afterplay again. If this keeps happening, restart Windows first.'),
   buttons: [QUIT],
 });

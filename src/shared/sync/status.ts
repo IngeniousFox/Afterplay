@@ -3,6 +3,8 @@
 // frase que se pueda leer sin saber qué es un hub. Sin electron ni red: lo
 // usan main, preload y renderer.
 
+import { isLinuxPlatform } from '../platformWords';
+
 export interface SyncProblem {
   /** El código del motor o del protocolo (`clock_ahead`, `unauthorized`…). */
   readonly code: string;
@@ -51,6 +53,9 @@ const BLOCKING: Readonly<Record<string, string>> = {
   restart_required: 'Restart Afterplay to keep syncing.',
 };
 
+const CLOCK_AHEAD_ELSEWHERE =
+  "This PC's clock is ahead of the real time. Fix this PC's date and time and Afterplay will sync again.";
+
 /**
  * Traduce un fallo de ciclo a una frase. `clock_ahead` se reintenta solo (el
  * usuario corrige la hora y el siguiente ciclo pasa), pero hace falta que lo
@@ -59,10 +64,13 @@ const BLOCKING: Readonly<Record<string, string>> = {
 export function describeSyncProblem(
   code: string | null,
   rawMessage: string | null,
+  platform = 'win32',
 ): SyncProblem | null {
   if (code === null && rawMessage === null) return null;
   const key = code ?? 'internal';
-  const blocking = BLOCKING[key];
+  // On Linux the clock is not set "in Windows" (`platform` is process.platform).
+  const blocking =
+    key === 'clock_ahead' && isLinuxPlatform(platform) ? CLOCK_AHEAD_ELSEWHERE : BLOCKING[key];
   if (blocking) return { code: key, message: blocking, retrying: key === 'clock_ahead' };
   switch (key) {
     case 'network':

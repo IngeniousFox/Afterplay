@@ -217,6 +217,7 @@ export class SyncRuntime {
       problem: describeSyncProblem(
         blocked ? 'schema_too_old' : state.lastErrorCode,
         state.lastError,
+        process.platform,
       ),
       disabledReason: this.disabledReason,
     };

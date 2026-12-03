@@ -25,6 +25,7 @@ import type {
   SaveTip,
 } from '../../../../../shared/types';
 import { cn } from '@/lib/utils';
+import { appPlatform, openInFileManagerLabel } from '../../../lib/platform';
 import {
   focusRing,
   ghostButtonClass,
@@ -858,7 +859,7 @@ const FolderRow = ({
   return (
     <div className="group/folder flex items-start gap-2 border-b border-line py-2.5">
       {/* La ruta ya se lee entera en la fila: el tooltip dice qué hace. */}
-      <Tip label="Open in Explorer" align="start">
+      <Tip label={openInFileManagerLabel(appPlatform())} align="start">
         <button
           type="button"
           onClick={() => window.api.saves.openPath(path)}

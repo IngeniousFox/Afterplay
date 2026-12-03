@@ -7,6 +7,7 @@ import { useExecutablePathCheck, useResolveShortcut } from '../../hooks/executab
 import { usePendingSessions } from '../../hooks/sessions';
 import { shortcutReplacedNote } from '../../lib/executableCheck';
 import { plainIpcError } from '../../lib/ipcError';
+import { appPlatform, programFileWord } from '../../lib/platform';
 import { fieldLabelClass, textInputClass } from '../library/add-game/styles';
 import {
   buttonSize,
@@ -72,13 +73,15 @@ export const EmulatorsSection = (): React.JSX.Element => {
     !missing &&
     !createEmulator.isPending;
   // EMU-H4: a disabled "Add emulator" says what it is waiting for.
+  // «.exe» on Windows, «executable» on Linux (shared/platformWords.ts).
+  const program = programFileWord(appPlatform());
   const addHint =
     name.trim() === '' && executablePath.trim() === ''
-      ? 'Add a name and the emulator’s .exe to add it.'
+      ? `Add a name and the emulator’s ${program} to add it.`
       : name.trim() === ''
         ? 'Add a name to add it.'
         : executablePath.trim() === ''
-          ? 'Pick the emulator’s .exe to add it.'
+          ? `Pick the emulator’s ${program} to add it.`
           : null;
 
   const handleBrowse = async (): Promise<void> => {
@@ -179,7 +182,7 @@ export const EmulatorsSection = (): React.JSX.Element => {
                   id="settings-emulator-path"
                   value={executablePath}
                   onChange={(event) => setExecutablePath(event.target.value)}
-                  placeholder="Path to the emulator's .exe"
+                  placeholder={`Path to the emulator's ${program}`}
                   aria-invalid={executableCheck.problem !== null || undefined}
                   aria-describedby={
                     executableCheck.problem !== null ? 'settings-emulator-path-problem' : undefined
@@ -209,7 +212,7 @@ export const EmulatorsSection = (): React.JSX.Element => {
                 >
                   <AlertTriangle aria-hidden size={13} className="mt-0.5 flex-none" />
                   There&apos;s no file at this path on this PC, so Afterplay could never see it
-                  running. Check the path, or pick the emulator&apos;s .exe with Browse.
+                  running. Check the path, or pick the emulator&apos;s {program} with Browse.
                 </p>
               )}
               {executableCheck.problem !== null ? (

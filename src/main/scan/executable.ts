@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { open, readdir, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 // Adivinar el .exe de un juego a partir de su carpeta. Al contrario que el
@@ -68,6 +68,71 @@ const SKIP_DIRS = new Set([
   'cache',
 ]);
 
+// ── Linux ───────────────────────────────────────────────────────────────────
+//
+// On Linux a game folder holds either a Windows program run through Proton or
+// Wine (an .exe, proposed exactly as on Windows) or a native one. A native
+// program is a regular file with the executable bit, and usually has no
+// extension (`Celeste`), or one of a handful that say what it is
+// (`Game.x86_64`, `start.sh`, `Game.AppImage`). The bit alone is not enough:
+// a Windows library on an NTFS or exFAT drive is mounted with every file
+// executable, .dll and .pak included. So, on top of the name, the file must
+// start like a program: an ELF binary (`\x7fELF`) or a script (`#!`). Shared
+// libraries (`.so`, `.so.6`) never pass the name rule. Installers,
+// uninstallers and crash handlers fall to NEVER like their Windows twins;
+// LINUX_NEVER adds the helpers that only exist in Linux builds.
+
+/** Extensions (lowercase, without the dot) a native program may have; '' is none. */
+const NATIVE_EXTENSIONS = new Set(['', 'x86_64', 'x86', 'x64', 'amd64', 'sh', 'appimage', 'bin']);
+
+// Helpers bundled with Linux builds of Chromium/CEF and Electron games, and
+// desktop-integration scripts. Compared like NEVER, only for native files.
+const LINUX_NEVER = ['crashpad', 'chrome-sandbox', 'chrome_sandbox', 'xdg-'];
+
+const extensionOf = (name: string): string => {
+  const dot = name.lastIndexOf('.');
+  // A leading dot is a hidden file, not an extension.
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+};
+
+const isWindowsProgramName = (name: string): boolean => name.toLowerCase().endsWith('.exe');
+
+/** Whether the name alone lets a file be a native program of `platform` (only Linux has them here). */
+export const mayBeNativeProgramName = (name: string, platform: string): boolean =>
+  platform === 'linux' && !isWindowsProgramName(name) && NATIVE_EXTENSIONS.has(extensionOf(name));
+
+/** A native program: some executable bit set, and it starts as an ELF binary or a `#!` script. */
+export const isNativeProgram = (mode: number, head: Uint8Array): boolean => {
+  if ((mode & 0o111) === 0) return false;
+  const elf =
+    head.length >= 4 &&
+    head[0] === 0x7f &&
+    head[1] === 0x45 &&
+    head[2] === 0x4c &&
+    head[3] === 0x46;
+  const script = head.length >= 2 && head[0] === 0x23 && head[1] === 0x21;
+  return elf || script;
+};
+
+const readHead = async (path: string): Promise<Uint8Array> => {
+  const file = await open(path, 'r');
+  try {
+    const head = Buffer.alloc(4);
+    const { bytesRead } = await file.read(head, 0, 4, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await file.close().catch(() => {});
+  }
+};
+
+/** The name a candidate is scored by: without `.exe`, or without a native program's extension. */
+const programName = (candidate: Candidate): string => {
+  const name = candidate.name.toLowerCase();
+  if (!candidate.native) return name.replace(/\.exe$/, '');
+  const extension = extensionOf(name);
+  return extension === '' ? name : name.slice(0, -(extension.length + 1));
+};
+
 const MAX_DEPTH = 5;
 // Cortafuegos: una carpeta de juego con decenas de miles de ficheros no debe
 // convertir esto en un paseo de minutos. Con este tope se cubren de sobra
@@ -77,7 +142,15 @@ const MAX_ENTRIES = 4000;
 // `relDir` es la ruta de la carpeta contenedora RELATIVA a la carpeta del
 // juego ('' si el .exe está en la raíz): es lo único que se puede comparar
 // contra NEVER sin arrastrar la raíz de escaneo. Ver score().
-type Candidate = { path: string; name: string; relDir: string; size: number; depth: number };
+// `native`: a Linux program rather than a Windows .exe.
+type Candidate = {
+  path: string;
+  name: string;
+  relDir: string;
+  size: number;
+  depth: number;
+  native: boolean;
+};
 
 const collect = async (
   root: string,
@@ -85,6 +158,7 @@ const collect = async (
   depth: number,
   found: Candidate[],
   budget: { left: number },
+  platform: string,
 ): Promise<void> => {
   if (depth > MAX_DEPTH || budget.left <= 0) return;
 
@@ -103,22 +177,42 @@ const collect = async (
 
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name.toLowerCase())) continue;
-      await collect(root, full, depth + 1, found, budget);
+      await collect(root, full, depth + 1, found, budget, platform);
       continue;
     }
 
-    if (!entry.name.toLowerCase().endsWith('.exe')) continue;
+    if (entry.name.toLowerCase().endsWith('.exe')) {
+      try {
+        const info = await stat(full);
+        found.push({
+          path: full,
+          name: entry.name,
+          relDir: relative(root, dir),
+          size: info.size,
+          depth,
+          native: false,
+        });
+      } catch {
+        // idem: un fichero ilegible no invalida el resto.
+      }
+      continue;
+    }
+
+    // Linux only: a native program (see mayBeNativeProgramName / isNativeProgram).
+    if (!mayBeNativeProgramName(entry.name, platform)) continue;
     try {
       const info = await stat(full);
+      if (!info.isFile() || !isNativeProgram(info.mode, await readHead(full))) continue;
       found.push({
         path: full,
         name: entry.name,
         relDir: relative(root, dir),
         size: info.size,
         depth,
+        native: true,
       });
     } catch {
-      // idem: un fichero ilegible no invalida el resto.
+      // Same: an unreadable file doesn't spoil the rest.
     }
   }
 };
@@ -149,7 +243,7 @@ const withoutGameName = (segment: string, squashedFolder: string): string => {
 };
 
 const score = (candidate: Candidate, folderName: string): number => {
-  const name = candidate.name.toLowerCase().replace(/\.exe$/, '');
+  const name = programName(candidate);
   const squashedName = squash(name);
   const squashedFolder = squash(folderName);
 
@@ -165,7 +259,10 @@ const score = (candidate: Candidate, folderName: string): number => {
   // desinstalador o el instalador de DirectX.
   const banned = segments.some((segment) => {
     const clean = withoutGameName(segment, squashedFolder);
-    return NEVER.some((bad) => clean.includes(bad));
+    return (
+      NEVER.some((bad) => clean.includes(bad)) ||
+      (candidate.native && LINUX_NEVER.some((bad) => clean.includes(bad)))
+    );
   });
   if (banned) return -1;
 
@@ -189,6 +286,10 @@ const score = (candidate: Candidate, folderName: string): number => {
   // punto de entrada.
   points -= candidate.depth * 3;
 
+  // Linux: a folder that ships both builds (`Game.exe` and `Game.x86_64`)
+  // proposes the native one first; the .exe stays in the list for Proton.
+  if (candidate.native) points += 5;
+
   return points;
 };
 
@@ -202,9 +303,13 @@ const MAX_CANDIDATES = 6;
 // pero no siempre —"best guess of 2" no sirve de nada si no puedes ver cuál
 // es el otro— y elegirlo aquí es un clic frente a ir a buscarlo a mano por
 // carpetas anidadas.
-export const guessExecutables = async (gameDir: string, folderName: string): Promise<string[]> => {
+export const guessExecutables = async (
+  gameDir: string,
+  folderName: string,
+  platform: string = process.platform,
+): Promise<string[]> => {
   const found: Candidate[] = [];
-  await collect(gameDir, gameDir, 0, found, { left: MAX_ENTRIES });
+  await collect(gameDir, gameDir, 0, found, { left: MAX_ENTRIES }, platform);
 
   return found
     .map((candidate) => ({ candidate, points: score(candidate, folderName) }))

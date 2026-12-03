@@ -153,6 +153,17 @@ describe('la puerta de la base', () => {
     assert.deepEqual(deniedPrompt(DIR).buttons, p.buttons);
   });
 
+  it('Windows is named only on Windows (Linux port)', () => {
+    assert.match(deniedPrompt(DIR, 'win32').detail, /^Windows denied access to .*Security tab/);
+    assert.match(openFailedPrompt(DIR, BACKUP, 'win32').detail, /restart Windows first\.$/);
+    const denied = deniedPrompt(DIR, 'linux').detail;
+    assert.ok(denied.startsWith(`This PC denied access to ${DIR}.`));
+    assert.doesNotMatch(denied, /Windows|Security tab/);
+    const failed = openFailedPrompt(DIR, BACKUP, 'linux').detail;
+    assert.match(failed, /restart this PC first\.$/);
+    assert.doesNotMatch(failed, /Windows/);
+  });
+
   it('el fallo inesperado al abrir: una frase, la fecha de la copia y sin el error', () => {
     const p = openFailedPrompt(DIR, BACKUP);
     assert.equal(p.message, 'Afterplay couldn’t open your library.');

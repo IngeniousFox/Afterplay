@@ -10,6 +10,7 @@ import {
 import { handle } from './contractHandlers';
 import { getDirectorySize } from '../lib/directorySize';
 import { checkExecutablePath } from '../lib/executableShortcut';
+import { executablePickerFilters } from '../lib/pickerFilters';
 
 // Los tres handlers de abajo abren un diálogo nativo de "elegir archivo/
 // carpeta" con el mismo patrón (resolver la ventana dueña del evento,
@@ -56,15 +57,13 @@ export const registerDialogHandlers = (): void => {
   // Bloque 2F — botón "Browse" del campo Executable path. Filtro solo en
   // Windows: en dev el propio Electron.exe también tiene extensión .exe, así
   // que restringir el filtro no cuesta nada y evita que el usuario pique un
-  // .dll o un acceso directo por error.
+  // .dll o un acceso directo por error. On Linux "All files" comes first so a
+  // native program (no extension) can be picked (lib/pickerFilters.ts).
   handle('dialog:pickExecutable', async (event, hint) => {
     const path = await showPicker(event, {
       properties: ['openFile'],
       defaultPath: startFolder('executable', hint ?? null),
-      filters: [
-        { name: 'Executables', extensions: ['exe'] },
-        { name: 'All files', extensions: ['*'] },
-      ],
+      filters: executablePickerFilters(process.platform),
     });
     if (path !== null) remember('executable', path);
     return path;

@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { findExecutableOwner } from '../db/v2/queries/sessions';
 import type { QueryContext } from '../db/v2/queries/common';
+import { programFileWord } from '../../shared/platformWords';
 
 const isFile = (path: string): boolean => {
   try {
@@ -20,17 +21,20 @@ export const emulatorPathProblem = (
   ctx: QueryContext,
   executablePath: string,
   exists: (path: string) => boolean = isFile,
+  platform: string = process.platform,
 ): string | null => {
   const path = executablePath.trim();
+  // «.exe» on Windows, «executable» on Linux.
+  const program = programFileWord(platform);
   if (!exists(path)) {
-    return "There's no file at this path on this PC, so Afterplay could never see it running. Check the path, or pick the emulator's .exe with Browse.";
+    return `There's no file at this path on this PC, so Afterplay could never see it running. Check the path, or pick the emulator's ${program} with Browse.`;
   }
   const owner = findExecutableOwner(ctx, path);
   if (owner?.kind === 'game') {
-    return `This .exe is already linked to the game "${owner.name}". One program can't be both a game and an emulator: the same play time would count twice.`;
+    return `This ${program} is already linked to the game "${owner.name}". One program can't be both a game and an emulator: the same play time would count twice.`;
   }
   if (owner?.kind === 'emulator') {
-    return `This .exe is already registered as the emulator "${owner.name}".`;
+    return `This ${program} is already registered as the emulator "${owner.name}".`;
   }
   return null;
 };
