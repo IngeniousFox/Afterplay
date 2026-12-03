@@ -45,6 +45,10 @@
   work around the queue.
 - `.env.test` does not travel, so tests that need a key skip themselves there.
   Say so when a skipped test matters to the change.
+- The dev profile `banco` inside `afterplay-dev` (`AFTERPLAY_DEV_PROFILE=banco`)
+  holds the owner's test keys, imported at his request through the app's own
+  Export/Import (test bucket, no hub). The e2e sandboxes never see them. Never
+  read or print them, and never copy `credentials.json` or a keys export out.
 - The machine has checkpoints `00-activada`, `05-debloat` and `10-entorno`; never
   delete them. `afterplay-playtest` is a different machine with the owner's keys:
   do not use it for development runs.

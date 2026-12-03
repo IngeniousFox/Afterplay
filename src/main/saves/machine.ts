@@ -3,7 +3,7 @@ import { showStartupMessageBoxSync } from '../lib/startupDialog';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toSlashes } from './paths';
@@ -100,7 +100,8 @@ const createDefaults = (): MachineSavesFile => ({
   // Nombre legible del PC — es lo que se enseña en "última copia desde
   // PC-Jon", que es toda la información que un humano necesita para decidir
   // en un conflicto. El uuid es para las comparaciones, no para la vista.
-  machineName: process.env.COMPUTERNAME?.trim() || 'Este PC',
+  // COMPUTERNAME only exists on Windows; elsewhere the name is the host's.
+  machineName: process.env.COMPUTERNAME?.trim() || hostname().trim() || 'Este PC',
   home: toSlashes(homedir()),
   // Recién minada: todavía no se ha contrastado con ningún bucket. Los
   // ficheros de antes de este campo entran por aquí al hacer el merge de
