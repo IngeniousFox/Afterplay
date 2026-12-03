@@ -121,6 +121,15 @@ export type TrackerDeps = {
    * process, written exactly as it is. Default: as given.
    */
   readonly diskPath?: (path: string) => string;
+  /**
+   * Linux only: the pid of Afterplay's main process. Play starts the linked
+   * program as its direct child (lib/linuxLaunch.ts), and a script ending in
+   * `exec ./Game` may already be the game by the first scan, never seen under
+   * the linked name. A process in the game's folder whose parent is Afterplay
+   * was started by Play: it counts like a child of the linked program.
+   * Undefined (Windows, the tests that do not say) = no such rule.
+   */
+  readonly ownPid?: number;
 };
 
 // La clave del veredicto "este pid de nombre corto ES el .exe vinculado de
@@ -598,6 +607,8 @@ export class ProcessTracker {
     }
     const parentPid = known.details.parentPid ?? (proc.ppid > 0 ? proc.ppid : null);
     if (parentPid === null || parentPid === proc.pid) return 'accepted';
+    // Started by Play (TrackerDeps.ownPid): already inside the folder (a).
+    if (this.deps.ownPid !== undefined && parentPid === this.deps.ownPid) return 'accepted';
     const parentListed = listed.get(parentPid);
     // El padre ya no está: huérfano dentro de la carpeta.
     if (!parentListed) return 'accepted';

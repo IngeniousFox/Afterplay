@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { spawn } from 'node:child_process';
 import { isE2E } from '../lib/e2e';
 
 // LINUX: THROUGH X11 (XWayland on a Wayland desktop), NOT NATIVE WAYLAND.
@@ -24,22 +25,31 @@ const SWITCH = 'ozone-platform';
 
 type DisplayFacts = {
   readonly platform: NodeJS.Platform;
-  /** Whether the process was started with `--ozone-platform=…`. */
-  readonly hasSwitch: boolean;
+  /**
+   * The backend this process is on: the value of its `ozone-platform` switch.
+   * Electron fills it in by itself from the desktop when nobody passed it
+   * (measured on a Wayland desktop: "wayland"), so the switch being there says
+   * nothing; its value does.
+   */
+  readonly current: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   /** A test drives this process: it cannot be swapped for another one. */
   readonly isE2E: boolean;
 };
 
+/** Set on the start this module asks for, so one start never asks for another. */
+export const RESTARTED_ENV = 'AFTERPLAY_DISPLAY_RESTARTED';
+
 /**
  * The argument to start again with, or null when this start is already right:
- * not Linux, the switch is there, the desktop is not Wayland, a test is
- * driving, or the person asked for the desktop's own backend.
+ * not Linux, already on the wanted backend, the desktop is not Wayland, a test
+ * is driving, the person asked for the desktop's own backend, or this already
+ * is the second start.
  */
 export const displaySwitchToAdd = (facts: DisplayFacts): string | null => {
-  if (facts.platform !== 'linux' || facts.hasSwitch || facts.isE2E) return null;
+  if (facts.platform !== 'linux' || facts.isE2E || facts.env[RESTARTED_ENV]) return null;
   const wanted = facts.env.AFTERPLAY_OZONE?.trim() || 'x11';
-  if (wanted === 'auto') return null;
+  if (wanted === 'auto' || wanted === facts.current) return null;
   const onWayland =
     facts.env.XDG_SESSION_TYPE === 'wayland' || Boolean(facts.env.WAYLAND_DISPLAY?.trim());
   // On an X11 desktop Chromium already picks X11 by itself.
@@ -54,11 +64,21 @@ export const displaySwitchToAdd = (facts: DisplayFacts): string | null => {
 export const restartOnRightDisplay = (): boolean => {
   const extra = displaySwitchToAdd({
     platform: process.platform,
-    hasSwitch: app.commandLine.hasSwitch(SWITCH),
+    current: app.commandLine.getSwitchValue(SWITCH),
     env: process.env,
     isE2E: isE2E(),
   });
   if (extra === null) return false;
-  app.relaunch({ args: [...process.argv.slice(1), extra] });
+  process.env[RESTARTED_ENV] = '1';
+  const args = process.argv.slice(1).filter((arg) => !arg.startsWith(`--${SWITCH}=`));
+  // Started by hand and not with app.relaunch(): asked for this early, before
+  // the app is ready, relaunch() left no app running (measured). The new
+  // process keeps this one's console and outlives it.
+  spawn(process.execPath, [...args, extra], {
+    cwd: process.cwd(),
+    env: process.env,
+    detached: true,
+    stdio: 'inherit',
+  }).unref();
   return true;
 };

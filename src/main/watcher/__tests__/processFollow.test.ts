@@ -173,8 +173,12 @@ describe('Linux: paths with their case, scripts, exec and Wine children', () => 
     [`${DIR}/bin/game.x86_64`, 'another file'],
   ]);
 
-  const makeLinuxTracker = (folderExes: Map<string, Map<string, string[]>>): ProcessTracker =>
+  const makeLinuxTracker = (
+    folderExes: Map<string, Map<string, string[]>>,
+    ownPid?: number,
+  ): ProcessTracker =>
     new ProcessTracker({
+      ownPid,
       readDetails: async (pids): Promise<ProcessDetailsMap> => {
         queries.push([...pids]);
         return new Map(
@@ -280,6 +284,49 @@ describe('Linux: paths with their case, scripts, exec and Wine children', () => 
     const running = await tracker.scan([linuxTarget], listed());
     assert.equal(running.get('game:1')?.pid, 100);
     assert.equal(running.get('game:1')?.processCreatedAtMs, 1000);
+  });
+
+  it('Play + `exec`: the script was never seen, but its parent is Afterplay, so it counts', async () => {
+    const AFTERPLAY = 7;
+    processes.push({
+      pid: AFTERPLAY,
+      name: 'afterplay',
+      ppid: 0,
+      path: '/opt/Afterplay/afterplay',
+      createdAtMs: 1,
+    });
+    // By the first scan the script is already the game.
+    processes.push({
+      pid: 140,
+      name: 'Game.x86_64',
+      ppid: AFTERPLAY,
+      path: GAME,
+      createdAtMs: 1000,
+    });
+    const running = await makeLinuxTracker(folder, AFTERPLAY).scan([linuxTarget], listed());
+    assert.equal(running.get('game:1')?.pid, 140);
+    assert.equal(running.get('game:1')?.startedAtMs, 1000);
+    // Without the rule (Windows, or not said) a living parent is a stranger.
+    assert.equal((await makeLinuxTracker(folder).scan([linuxTarget], listed())).size, 0);
+  });
+
+  it("a child of Afterplay outside the game's folder is not the game", async () => {
+    const AFTERPLAY = 7;
+    processes.push({
+      pid: AFTERPLAY,
+      name: 'afterplay',
+      ppid: 0,
+      path: '/opt/Afterplay/afterplay',
+      createdAtMs: 1,
+    });
+    processes.push({
+      pid: 150,
+      name: 'Game.x86_64',
+      ppid: AFTERPLAY,
+      path: '/home/jugador/Otros/Game.x86_64',
+      createdAtMs: 1000,
+    });
+    assert.equal((await makeLinuxTracker(folder, AFTERPLAY).scan([linuxTarget], listed())).size, 0);
   });
 
   it('something else from the folder started by a living stranger does not count', async () => {

@@ -14,14 +14,15 @@ const facts = (
   over: Partial<Parameters<Module['displaySwitchToAdd']>[0]> = {},
 ): Parameters<Module['displaySwitchToAdd']>[0] => ({
   platform: 'linux',
-  hasSwitch: false,
+  // What Electron fills in by itself on a Wayland desktop.
+  current: 'wayland',
   env: { XDG_SESSION_TYPE: 'wayland' },
   isE2E: false,
   ...over,
 });
 
 describe('which display backend a Linux start asks for', () => {
-  it('X11 on a Wayland desktop, when it was started without saying', () => {
+  it('X11 on a Wayland desktop, when it came up on Wayland', () => {
     assert.equal(displaySwitchToAdd(facts()), '--ozone-platform=x11');
     assert.equal(
       displaySwitchToAdd(facts({ env: { WAYLAND_DISPLAY: 'wayland-0' } })),
@@ -29,9 +30,12 @@ describe('which display backend a Linux start asks for', () => {
     );
   });
 
-  it('nothing when the start already says it, or on an X11 desktop', () => {
-    assert.equal(displaySwitchToAdd(facts({ hasSwitch: true })), null);
-    assert.equal(displaySwitchToAdd(facts({ env: { XDG_SESSION_TYPE: 'x11' } })), null);
+  it('nothing when it already is on X11, or on an X11 desktop', () => {
+    assert.equal(displaySwitchToAdd(facts({ current: 'x11' })), null);
+    assert.equal(
+      displaySwitchToAdd(facts({ current: '', env: { XDG_SESSION_TYPE: 'x11' } })),
+      null,
+    );
   });
 
   it('nothing on Windows, and nothing while a test drives the process', () => {
@@ -39,9 +43,18 @@ describe('which display backend a Linux start asks for', () => {
     assert.equal(displaySwitchToAdd(facts({ isE2E: true })), null);
   });
 
+  it('never a second time: the start it asked for stays as it came up', () => {
+    const env = { XDG_SESSION_TYPE: 'wayland', AFTERPLAY_DISPLAY_RESTARTED: '1' };
+    assert.equal(displaySwitchToAdd(facts({ env })), null);
+  });
+
   it('what the person asked for: native Wayland, or the desktop’s own', () => {
     const wayland = { XDG_SESSION_TYPE: 'wayland', AFTERPLAY_OZONE: 'wayland' };
-    assert.equal(displaySwitchToAdd(facts({ env: wayland })), '--ozone-platform=wayland');
+    assert.equal(displaySwitchToAdd(facts({ env: wayland })), null);
+    assert.equal(
+      displaySwitchToAdd(facts({ current: 'x11', env: wayland })),
+      '--ozone-platform=wayland',
+    );
     assert.equal(
       displaySwitchToAdd(facts({ env: { XDG_SESSION_TYPE: 'wayland', AFTERPLAY_OZONE: 'auto' } })),
       null,

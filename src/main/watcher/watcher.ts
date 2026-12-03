@@ -455,6 +455,8 @@ export class ProcessWatcher {
             isExecutableBusy: (path) => isExecutableBusy(diskPathOnLinux(path)),
             longPath: diskPathOnLinux,
             diskPath: diskPathOnLinux,
+            // What Play starts is a child of this process (processFollow.ts).
+            ownPid: process.pid,
           }
         : {
             readDetails: readProcessDetails,
