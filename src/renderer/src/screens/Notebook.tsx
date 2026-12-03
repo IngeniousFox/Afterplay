@@ -528,6 +528,7 @@ const WaterCall = ({
       >
         <Lantern
           gameId={call.gameId}
+          externalId={call.externalId}
           title={call.gameTitle}
           width={LANTERN_SIZE[zone]}
           light={out ? 'out' : 'lit'}

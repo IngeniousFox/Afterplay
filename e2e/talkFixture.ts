@@ -408,6 +408,7 @@ export const OUTSIDE_TURNS = [
       tool: 'record_call',
       input: {
         title: OUTSIDE_TITLE,
+        externalId: 'igdb:9001',
         stance: 'will_like',
         statement: 'You will finish the base game and stop before the last expansion.',
       },

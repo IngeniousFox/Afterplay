@@ -1,30 +1,34 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { useCoverSrc } from '../useCoverSrc';
+import { useCallCoverSrc } from '../useCoverSrc';
 
 // UN FAROLILLO: un pronóstico (Talk «la orilla» y el cielo). La
 // caja del juego con una luz dentro: su carátula hace de papel, con las
 // varillas del armazón, la tapa, la base y el asa. Encendido, brilla; apagado
-// (al posarse, o un fallo), gris y oscuro. Sin carátula (o mientras llega), un
+// (al posarse, o un fallo), gris y oscuro. Un juego de fuera lleva la portada
+// del catálogo si se conoce su clave. Sin carátula (o mientras llega), un
 // farolillo de papel con el título escrito: nunca un marco vacío.
 
 export type LanternLight = 'lit' | 'unlit' | 'out';
 
 export const Lantern = ({
   gameId,
+  externalId = null,
   title,
   width,
   light,
   className,
 }: {
   gameId: string | null;
+  /** La clave de catálogo de un juego de fuera (`igdb:<n>`), para su portada. */
+  externalId?: string | null;
   title: string;
   /** Ancho del papel (px); el alto sale de la proporción 3:4. */
   width: number;
   light: LanternLight;
   className?: string;
 }): React.JSX.Element => {
-  const src = useCoverSrc(gameId);
+  const src = useCallCoverSrc(gameId, externalId);
   const [loaded, setLoaded] = useState<string | null>(null);
   const k = width / 76;
   const tiny = width < 30;

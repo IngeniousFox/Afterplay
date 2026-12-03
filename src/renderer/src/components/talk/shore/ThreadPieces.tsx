@@ -66,6 +66,7 @@ export const LanternCard = ({
         />
         <Lantern
           gameId={call.gameId}
+          externalId={call.externalId}
           title={call.gameTitle}
           width={76}
           light={dark ? 'unlit' : state === 'out' ? 'out' : 'lit'}
