@@ -7,7 +7,9 @@ import {
   isLinuxScreenLocked,
   makeScreenLockParser,
   monitorCommands,
+  monitorScript,
   resetLinuxScreenLockForTests,
+  shellQuote,
   startLinuxScreenLockMonitor,
   stopLinuxScreenLockMonitor,
 } from '../linuxScreenLock';
@@ -68,21 +70,49 @@ describe('makeScreenLockParser', () => {
   });
 });
 
-describe('monitorCommands', () => {
-  it('dbus-monitor for both interfaces first, then gdbus for the desktop in use', () => {
+describe('monitorCommands: each tool under a wrapper that dies with Afterplay', () => {
+  it('quotes words for sh', () => {
+    assert.equal(shellQuote("type='signal'"), `'type='\\''signal'\\'''`);
+  });
+
+  it('the exact script for dbus-monitor, then gdbus for the desktop in use', () => {
     const gnome = monitorCommands('ubuntu:GNOME');
-    assert.equal(gnome[0]?.command, 'dbus-monitor');
-    assert.deepEqual(gnome[1]?.args.slice(-1), ['org.gnome.ScreenSaver']);
-    assert.deepEqual(monitorCommands('KDE')[1]?.args.slice(-1), ['org.freedesktop.ScreenSaver']);
+    assert.deepEqual(gnome[0], {
+      command: 'sh',
+      args: [
+        '-c',
+        [
+          `command -v 'dbus-monitor' >/dev/null 2>&1 || exit 127`,
+          'exec 3>&1 1>/dev/null',
+          `'dbus-monitor' '--session' 'type='\\''signal'\\'',interface='\\''org.gnome.ScreenSaver'\\'',member='\\''ActiveChanged'\\''' 'type='\\''signal'\\'',interface='\\''org.freedesktop.ScreenSaver'\\'',member='\\''ActiveChanged'\\''' >&3 2>/dev/null </dev/null &`,
+          'M=$!',
+          'exec 3>&-',
+          'cat >/dev/null',
+          'kill "$M" 2>/dev/null',
+          'wait "$M"',
+        ].join('\n'),
+      ],
+    });
+    assert.equal(
+      gnome[1]?.args[1],
+      monitorScript('gdbus', ['monitor', '--session', '--dest', 'org.gnome.ScreenSaver']),
+    );
+    assert.match(
+      gnome[1]?.args[1] ?? '',
+      /^'gdbus' 'monitor' '--session' '--dest' 'org\.gnome\.ScreenSaver' >&3/m,
+    );
+    assert.match(monitorCommands('KDE')[1]?.args[1] ?? '', /'org\.freedesktop\.ScreenSaver' >&3/);
   });
 });
 
 // A child process that the test drives by hand.
-type FakeChild = ChildProcess & { out: PassThrough; killed: boolean };
+type FakeChild = ChildProcess & { out: PassThrough; in: PassThrough; killed: boolean };
 const fakeChild = (): FakeChild => {
   const child = new EventEmitter() as FakeChild;
   child.out = new PassThrough();
+  child.in = new PassThrough();
   Object.assign(child, {
+    stdin: child.in,
     stdout: child.out,
     exitCode: null,
     signalCode: null,
@@ -99,22 +129,21 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 
 describe('startLinuxScreenLockMonitor', () => {
   it('falls back to gdbus when dbus-monitor is missing, reports changes and is killed on stop', async () => {
-    const spawned: { command: string; child: FakeChild }[] = [];
+    const spawned: { script: string; child: FakeChild }[] = [];
     const changes: boolean[] = [];
     startLinuxScreenLockMonitor((locked) => changes.push(locked), {
       currentDesktop: 'GNOME',
-      spawn: (command) => {
+      spawn: (_command, args) => {
         const child = fakeChild();
-        spawned.push({ command, child });
+        spawned.push({ script: args[1] ?? '', child });
         return child;
       },
     });
-    assert.equal(spawned[0]?.command, 'dbus-monitor');
-    spawned[0]?.child.emit(
-      'error',
-      Object.assign(new Error('spawn dbus-monitor ENOENT'), { code: 'ENOENT' }),
-    );
-    assert.equal(spawned[1]?.command, 'gdbus');
+    assert.match(spawned[0]?.script ?? '', /dbus-monitor/);
+    // The wrapper finds no dbus-monitor: exit 127 without a word.
+    spawned[0]?.child.emit('exit', 127);
+    assert.equal(spawned[0]?.child.in.writableEnded, true, 'its stdin is ended');
+    assert.match(spawned[1]?.script ?? '', /gdbus/);
 
     const gdbus = spawned[1]!.child;
     gdbus.out.write('/org/gnome/ScreenSaver: org.gnome.ScreenSaver.ActiveChanged (true,)\n');
@@ -129,8 +158,48 @@ describe('startLinuxScreenLockMonitor', () => {
     assert.deepEqual(changes, [true, false]);
     assert.equal(isLinuxScreenLocked(), false);
 
+    // Stopping on purpose: end of stdin (the wrapper kills its tool) and a kill.
     stopLinuxScreenLockMonitor();
+    assert.equal(gdbus.in.writableEnded, true);
     assert.equal(gdbus.killed, true);
+  });
+
+  it('if sh itself cannot start, each tool is tried once and nothing throws', async () => {
+    let calls = 0;
+    startLinuxScreenLockMonitor(() => {}, {
+      spawn: () => {
+        calls += 1;
+        const child = fakeChild();
+        setImmediate(() => child.emit('error', new Error('spawn sh ENOENT')));
+        return child;
+      },
+    });
+    await settle();
+    await settle();
+    await settle();
+    assert.equal(calls, 2);
+    assert.equal(isLinuxScreenLocked(), false);
+  });
+
+  it('never stays locked when the tool dies (its output closes)', async () => {
+    const changes: boolean[] = [];
+    let child: FakeChild | null = null;
+    startLinuxScreenLockMonitor((locked) => changes.push(locked), {
+      spawn: () => {
+        child = fakeChild();
+        return child;
+      },
+    });
+    const running = child as unknown as FakeChild;
+    running.out.write('/org/gnome/ScreenSaver: org.gnome.ScreenSaver.ActiveChanged (true,)\n');
+    await settle();
+    running.out.end();
+    running.out.resume();
+    await settle();
+    assert.deepEqual(changes, [true, false]);
+    assert.equal(isLinuxScreenLocked(), false);
+    // And the wrapper is told to finish.
+    assert.equal(running.in.writableEnded, true);
   });
 
   it('never stays locked when the monitor dies', async () => {

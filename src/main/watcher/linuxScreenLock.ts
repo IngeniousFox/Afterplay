@@ -26,8 +26,16 @@ import { describeError } from '../lib/safeLog';
 // One `dbus-monitor` (package dbus-bin, installed with every desktop) listens
 // to both interfaces. Without it, `gdbus monitor` (libglib2.0-bin, part of
 // GNOME) listens to the one this desktop uses. Without either, nothing: the
-// screen is never seen as locked, as before. The child is killed on quit
-// (stopLinuxScreenLockMonitor).
+// screen is never seen as locked, as before.
+//
+// THE MONITOR MUST NOT OUTLIVE AFTERPLAY, however Afterplay ends (a crash, a
+// kill, the session ending) — not only on a Quit that reaches 'will-quit'. A
+// killed parent does not take its children along on Linux, so the tool runs
+// under a small `sh` wrapper (monitorScript) whose stdin is a pipe from
+// Afterplay: when Afterplay ends for any reason the pipe reaches end of file,
+// and the wrapper kills the tool and waits for it (no zombie). The wrapper
+// also leaves the output pipe to the tool alone, so the tool's own death is
+// seen here as the end of its output.
 //
 // GNOME's shield also comes up when the screen blanks for being idle, a few
 // seconds before it locks (or instead, if locking is turned off). A game in
@@ -75,32 +83,83 @@ export const makeScreenLockParser = (): ((line: string) => boolean | null) => {
   };
 };
 
-export type SpawnMonitor = (command: string, args: readonly string[]) => ChildProcess;
+/** A word for `sh`, quoted so that nothing in it is interpreted. */
+export const shellQuote = (word: string): string => `'${word.replace(/'/g, `'\\''`)}'`;
 
-const spawnMonitor: SpawnMonitor = (command, args) =>
-  spawnChild(command, [...args], { stdio: ['ignore', 'pipe', 'ignore'] });
+/**
+ * The `sh -c` script that runs one tool and ties its life to Afterplay's:
+ * - a missing tool ends it at once with 127 (the next tool is tried);
+ * - fd 1 (the pipe to Afterplay) is moved to fd 3 and given only to the tool,
+ *   so when the tool dies the pipe closes and Afterplay sees it;
+ * - `cat` waits for the end of stdin: Afterplay's death or a stop on purpose;
+ *   then the tool is killed and waited for, so no zombie stays behind.
+ */
+export const monitorScript = (tool: string, args: readonly string[]): string =>
+  [
+    `command -v ${shellQuote(tool)} >/dev/null 2>&1 || exit 127`,
+    'exec 3>&1 1>/dev/null',
+    `${[tool, ...args].map(shellQuote).join(' ')} >&3 2>/dev/null </dev/null &`,
+    'M=$!',
+    'exec 3>&-',
+    'cat >/dev/null',
+    'kill "$M" 2>/dev/null',
+    'wait "$M"',
+  ].join('\n');
+
+export type MonitorCommand = { readonly command: string; readonly args: readonly string[] };
 
 /** The tools to try, in order: both interfaces at once, then the desktop's own. */
-export const monitorCommands = (
-  currentDesktop: string | undefined,
-): { command: string; args: string[] }[] => {
+export const monitorCommands = (currentDesktop: string | undefined): MonitorCommand[] => {
   const gnome = /gnome|unity|ubuntu|budgie|cinnamon|pantheon/i.test(currentDesktop ?? '');
-  return [
-    {
-      command: 'dbus-monitor',
-      args: [
+  const tools: [string, string[]][] = [
+    [
+      'dbus-monitor',
+      [
         '--session',
         "type='signal',interface='org.gnome.ScreenSaver',member='ActiveChanged'",
         "type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'",
       ],
-    },
-    {
-      command: 'gdbus',
-      args: gnome
-        ? ['monitor', '--session', '--dest', 'org.gnome.ScreenSaver']
-        : ['monitor', '--session', '--dest', 'org.freedesktop.ScreenSaver'],
-    },
+    ],
+    [
+      'gdbus',
+      [
+        'monitor',
+        '--session',
+        '--dest',
+        gnome ? 'org.gnome.ScreenSaver' : 'org.freedesktop.ScreenSaver',
+      ],
+    ],
   ];
+  return tools.map(([tool, args]) => ({ command: 'sh', args: ['-c', monitorScript(tool, args)] }));
+};
+
+export type SpawnMonitor = (command: string, args: readonly string[]) => ChildProcess;
+
+// stdin: the pipe whose end tells the wrapper to stop. `detached` puts the
+// wrapper and its tool in a process group of their own, so a stop on purpose
+// can signal both at once (stopLinuxScreenLockMonitor).
+const spawnMonitor: SpawnMonitor = (command, args) =>
+  spawnChild(command, [...args], { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+
+// Ends a wrapper on purpose: end of stdin (the wrapper kills its tool), and a
+// SIGTERM to the whole group in case the wrapper does not get to it.
+const halt = (child: ChildProcess): void => {
+  try {
+    child.stdin?.end();
+  } catch {
+    // Already closed.
+  }
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    if (child.pid !== undefined) process.kill(-child.pid, 'SIGTERM');
+    else child.kill();
+  } catch {
+    try {
+      child.kill();
+    } catch {
+      // Already gone.
+    }
+  }
 };
 
 let current: ChildProcess | null = null;
@@ -108,7 +167,8 @@ let stopped = false;
 
 /**
  * Starts listening (once). `onChange` is called with the new state each time
- * it changes. Never throws; a missing tool only leaves the feature off.
+ * it changes. Never throws; a missing tool (or `sh`) only leaves the feature
+ * off.
  */
 export const startLinuxScreenLockMonitor = (
   onChange: (locked: boolean) => void,
@@ -142,9 +202,37 @@ export const startLinuxScreenLockMonitor = (
       return;
     }
     current = child;
+    // Writing nothing ever: a closed pipe must not become an unhandled error.
+    child.stdin?.on('error', () => {});
     const parse = makeScreenLockParser();
     let buffered = '';
     let spoke = false;
+    let ended = false;
+
+    // The tool is gone: its output closed, the wrapper exited, or it could
+    // not start at all. Handled once, whichever comes first.
+    const end = (failedToStart: boolean): void => {
+      if (ended) return;
+      ended = true;
+      halt(child);
+      if (current !== child) return;
+      current = null;
+      if (stopped) return;
+      // One that never said a word (missing tool, no session bus, no such
+      // name) leaves room for the next tool; one that ran and stopped is
+      // just reported.
+      if (failedToStart || (!spoke && index + 1 < commands.length)) {
+        tryNext(index + 1);
+        return;
+      }
+      console.log('[watcher] [lock] the D-Bus monitor stopped');
+      // Never stay paused because the messenger died.
+      if (lockedNow) {
+        lockedNow = false;
+        report(false);
+      }
+    };
+
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: string) => {
       spoke = true;
@@ -159,45 +247,20 @@ export const startLinuxScreenLockMonitor = (
         report(locked);
       }
     });
-    // A missing tool fails here (ENOENT), asynchronously: the next one is tried.
-    child.on('error', () => {
-      if (current !== child) return;
-      current = null;
-      tryNext(index + 1);
-    });
-    child.on('exit', (code) => {
-      if (current !== child) return;
-      current = null;
-      if (stopped) return;
-      // One that started and died at once (no session bus, no such name) leaves
-      // room for the next tool; one that ran and stopped is just reported.
-      if (!spoke && index + 1 < commands.length) {
-        tryNext(index + 1);
-        return;
-      }
-      console.log(`[watcher] [lock] the D-Bus monitor stopped (code ${String(code)})`);
-      // Never stay paused because the messenger died.
-      if (lockedNow) {
-        lockedNow = false;
-        report(false);
-      }
-    });
+    child.stdout?.on('close', () => end(false));
+    // `sh` itself missing fails here (ENOENT), asynchronously.
+    child.on('error', () => end(true));
+    child.on('exit', () => end(false));
   };
   tryNext(0);
 };
 
-/** Kills the monitor (on quit). Safe to call more than once or without a start. */
+/** Ends the monitor (on quit). Safe to call more than once or without a start. */
 export const stopLinuxScreenLockMonitor = (): void => {
   stopped = true;
   const child = current;
   current = null;
-  if (child && child.exitCode === null && child.signalCode === null) {
-    try {
-      child.kill();
-    } catch {
-      // Already gone.
-    }
-  }
+  if (child) halt(child);
 };
 
 /** For the tests: back to the state of a fresh start. */
