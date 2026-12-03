@@ -57,6 +57,34 @@ export const wineTemplate = (tokenized: string): string | null => {
   return /^<(win[A-Za-z]+|home)>/.test(tokenized) ? slashes(tokenized) : null;
 };
 
+/** A path of a Windows PC ("C:/Users/ana", "D:"). */
+export const isWindowsPath = (path: string): boolean => /^[a-z]:(\/|$)/i.test(slashes(path));
+
+/**
+ * Where a copy made on Windows lands inside a prefix: the user folder of the
+ * PC that made it becomes the prefix's, and the rest of its C: drive becomes
+ * `drive_c`. In that order: the engine applies them one after the other, and
+ * the user folder is the more specific of the two.
+ */
+export const prefixRedirects = (
+  windowsHome: string,
+  prefix: string,
+  user: string,
+): { source: string; target: string }[] => {
+  const root = slashes(prefix);
+  return [
+    { source: slashes(windowsHome), target: `${root}/drive_c/users/${user}` },
+    { source: 'C:', target: `${root}/drive_c` },
+  ];
+};
+
+/**
+ * The files of a Windows-made copy that have no place in a prefix: the ones on
+ * a drive other than C:, which only that PC had.
+ */
+export const outsidePrefix = (files: readonly string[]): string[] =>
+  files.filter((file) => isWindowsPath(file) && !/^c:/i.test(slashes(file)));
+
 /** The Windows user of a prefix: Proton's is always "steamuser", Wine's is the Linux one. */
 export const prefixUser = (prefix: string): string | null => {
   try {

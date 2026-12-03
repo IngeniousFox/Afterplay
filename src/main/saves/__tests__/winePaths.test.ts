@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { expandInPrefix, tokenizeWinePath, wineTemplate } from '../winePaths';
+import {
+  expandInPrefix,
+  isWindowsPath,
+  outsidePrefix,
+  prefixRedirects,
+  tokenizeWinePath,
+  wineTemplate,
+} from '../winePaths';
 
 const PREFIX = '/home/me/.config/Afterplay/prefixes/game-1';
 const USER = `${PREFIX}/drive_c/users/steamuser`;
@@ -58,5 +65,27 @@ describe('a stored template shown to the person', () => {
       `${USER}/AppData/LocalLow/S/L`,
     );
     assert.equal(expandInPrefix('/mnt/games/saves', PREFIX, 'steamuser'), null);
+  });
+});
+
+describe('a copy made on Windows, restored into a prefix', () => {
+  it('sends the user folder to the prefix’s user, then the rest of C: to drive_c', () => {
+    assert.deepEqual(prefixRedirects('C:\\Users\\ana', PREFIX, 'steamuser'), [
+      { source: 'C:/Users/ana', target: USER },
+      { source: 'C:', target: `${PREFIX}/drive_c` },
+    ]);
+  });
+
+  it('has no place for files of another drive', () => {
+    assert.deepEqual(
+      outsidePrefix(['C:/Users/ana/AppData/Roaming/L/a.sav', 'D:/Saves/L/b.sav', '/home/me/c.sav']),
+      ['D:/Saves/L/b.sav'],
+    );
+  });
+
+  it('tells a Windows path from a Linux one', () => {
+    assert.equal(isWindowsPath('C:/Users/ana'), true);
+    assert.equal(isWindowsPath('d:'), true);
+    assert.equal(isWindowsPath('/home/me'), false);
   });
 });
