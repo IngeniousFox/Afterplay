@@ -50,3 +50,20 @@
   do not use it for development runs.
 - If `afterplay-dev` is missing or broken, say so instead of running the suites
   on the desktop.
+
+# Linux
+
+- The Linux port is tried in the `afterplay-linux` Hyper-V machine (Ubuntu 24.04
+  with the GNOME desktop, account `jugador`, signed in automatically). From the
+  PowerShell tool: `. .\scripts\playtest\vm\Linux.ps1`, then `Invoke-LinuxBuild`
+  (sends the working tree, `npm ci` where a lockfile changed, builds),
+  `Invoke-LinuxE2E -Spec e2e/<suite>.spec.ts` (windows open on the machine's
+  desktop), `Invoke-LinuxCommand '<bash>' [-Desktop]`, `Get-LinuxScreen` and
+  `Stop-LinuxVm`. Output lands in `D:\AfterplayPlaytest\salida\linux\`.
+- It is reached over SSH with a key kept outside git in
+  `D:\AfterplayPlaytest\linux`; watch the desktop with
+  `vmconnect localhost afterplay-linux`. Its checkpoint `10-entorno` is the clean
+  environment; never delete it. Leave the machine off when done, and never put
+  the owner's keys in it.
+- Windows remains the reference: a suite failing only on Linux is port work to
+  note, not a reason to change the Windows behaviour.

@@ -304,6 +304,19 @@ export function createWindow(): void {
     revealWhenReady();
   });
 
+  // In a Wayland session a window that has never been shown paints no frame,
+  // so 'ready-to-show' never comes and the splash would stay for ever. There the
+  // page having loaded stands in for the first frame; the third clock (real
+  // content painted) still holds the window back until there is something to see.
+  if (process.platform === 'linux') {
+    window.webContents.once('did-finish-load', () => {
+      if (rendererReady) return;
+      mark('renderer cargado (did-finish-load, Linux)');
+      rendererReady = true;
+      revealWhenReady();
+    });
+  }
+
   window.on('maximize', () => {
     emit(window.webContents, 'window:maximized-change', true);
   });

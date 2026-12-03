@@ -1,0 +1,28 @@
+#cloud-config
+# La semilla del primer arranque de `afterplay-linux` (Linux.ps1 rellena las dos
+# marcas y la mete en una ISO que nunca entra en git). Solo lo imprescindible
+# para que el anfitrión entre por SSH; el escritorio y las herramientas los
+# pone después `prepara.sh`, con su salida a la vista.
+hostname: afterplay-linux
+timezone: Europe/Madrid
+users:
+  - name: jugador
+    gecos: Jugador
+    shell: /bin/bash
+    groups: [sudo, adm, audio, video, input, plugdev]
+    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+    lock_passwd: false
+    ssh_authorized_keys:
+      - __CLAVE_PUBLICA__
+chpasswd:
+  expire: false
+  users:
+    - name: jugador
+      password: __CONTRASENA__
+      type: text
+ssh_pwauth: false
+package_update: true
+# Lo que Hyper-V necesita para saber la dirección de la máquina desde fuera.
+packages:
+  - linux-cloud-tools-virtual
+  - linux-tools-virtual
