@@ -85,6 +85,68 @@ export const prefixRedirects = (
 export const outsidePrefix = (files: readonly string[]): string[] =>
   files.filter((file) => isWindowsPath(file) && !/^c:/i.test(slashes(file)));
 
+export type BackupPrefix = { readonly prefix: string; readonly user: string | null };
+
+const IN_DRIVE_C = /^(.+)\/drive_c(?:\/|$)/i;
+
+/**
+ * The prefix a copy's files were in on the Linux PC that made it, and the
+ * Windows user they were under. null for a copy with no file inside a prefix
+ * (made on Windows, or of a native game).
+ */
+export const prefixOfBackup = (files: readonly string[]): BackupPrefix | null => {
+  const paths = files.map(slashes);
+  const inside = paths.map((path) => IN_DRIVE_C.exec(path)).find((match) => match !== null);
+  if (!inside) return null;
+  const users = paths.map((path) => INSIDE_PREFIX.exec(path)?.[1] ?? null);
+  const user = users.find((name) => name !== null && name.toLowerCase() !== 'public') ?? null;
+  return { prefix: inside[1], user };
+};
+
+/**
+ * Where a copy made inside a prefix lands on a Windows PC: the reverse of
+ * `prefixRedirects`. The prefix's user folder becomes this PC's, and the rest
+ * of its `drive_c` becomes C:.
+ */
+export const prefixToWindows = (
+  origin: BackupPrefix,
+  windowsHome: string,
+): { source: string; target: string }[] => [
+  ...(origin.user
+    ? [
+        {
+          source: `${origin.prefix}/drive_c/users/${origin.user}`,
+          target: slashes(windowsHome),
+        },
+      ]
+    : []),
+  { source: `${origin.prefix}/drive_c`, target: 'C:' },
+];
+
+/**
+ * Where a copy made inside a prefix lands on another Linux PC, whose prefix for
+ * the game is somewhere else or has another user. Nothing when it is the same.
+ */
+export const prefixToPrefix = (
+  origin: BackupPrefix,
+  prefix: string,
+  user: string,
+): { source: string; target: string }[] => {
+  const root = slashes(prefix);
+  if (origin.prefix === root && (origin.user === null || origin.user === user)) return [];
+  return [
+    ...(origin.user
+      ? [
+          {
+            source: `${origin.prefix}/drive_c/users/${origin.user}`,
+            target: `${root}/drive_c/users/${user}`,
+          },
+        ]
+      : []),
+    { source: `${origin.prefix}/drive_c`, target: `${root}/drive_c` },
+  ];
+};
+
 /** The Windows user of a prefix: Proton's is always "steamuser", Wine's is the Linux one. */
 export const prefixUser = (prefix: string): string | null => {
   try {

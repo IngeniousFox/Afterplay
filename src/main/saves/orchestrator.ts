@@ -38,7 +38,16 @@ import {
 import { getMachineHome, getPruneFloor } from './machine';
 import { deriveLocations, displayPath, toEnginePath, toSlashes } from './paths';
 import { winePrefixForGame } from '../lib/linuxPrefix';
-import { isWindowsPath, outsidePrefix, prefixRedirects, prefixUser } from './winePaths';
+import {
+  isWindowsPath,
+  outsidePrefix,
+  prefixOfBackup,
+  prefixRedirects,
+  prefixToPrefix,
+  prefixToWindows,
+  prefixUser,
+  type BackupPrefix,
+} from './winePaths';
 import * as r2 from './r2';
 import {
   backupGame,
@@ -735,6 +744,9 @@ export const buildRedirects = (
   // On Linux: the game's Wine or Proton prefix and its Windows user, when it
   // has one (lib/linuxPrefix.ts).
   wine: { prefix: string; user: string } | null = null,
+  // The prefix the copy's own files were in, when a Linux PC made it from a
+  // Windows game (winePaths.ts).
+  origin: BackupPrefix | null = null,
 ): LudusaviRedirect[] => {
   const redirects: LudusaviRedirect[] = [];
 
@@ -769,6 +781,20 @@ export const buildRedirects = (
     return redirects;
   }
   const currentHome = getMachineHome();
+  // The reverse: a copy a Linux PC made of a Windows game has its files under
+  // that PC's prefix ("/home/me/…/drive_c/users/steamuser/AppData/…"). On
+  // Windows they belong in this user's folder and on C:; on another Linux PC,
+  // in this PC's prefix for the game. Before the plain home redirect, which
+  // would otherwise carry the whole prefix path into this PC's home.
+  if (origin) {
+    const moves =
+      process.platform === 'win32'
+        ? prefixToWindows(origin, currentHome)
+        : wine
+          ? prefixToPrefix(origin, wine.prefix, wine.user)
+          : [];
+    for (const redirect of moves) redirects.push({ kind: 'restore', ...redirect });
+  }
   if (row.machineHome && toSlashes(row.machineHome).toLowerCase() !== currentHome.toLowerCase()) {
     redirects.push({ kind: 'restore', source: toSlashes(row.machineHome), target: currentHome });
   }
@@ -842,6 +868,13 @@ export const runRestore = async (
     // A Windows-made copy going back "where it belongs" on Linux needs the
     // game's prefix, and has no place for files of a drive other than C:.
     // Said before anything is written, not found out afterwards.
+    const origin = prefixOfBackup(version?.files ?? []);
+    // The same goes for a copy another Linux PC made of a Windows game.
+    if (process.platform !== 'win32' && request.mode === 'in-place' && origin && !wine) {
+      throw new SavesUserError(
+        'This backup is of a Windows game, and this game has no Windows folder on this PC yet. Start the game once from Afterplay and restore again, or restore into another folder on this PC.',
+      );
+    }
     if (
       process.platform !== 'win32' &&
       request.mode === 'in-place' &&
@@ -860,7 +893,14 @@ export const runRestore = async (
         );
       }
     }
-    const redirects = buildRedirects(row, request.mode, request.target ?? null, locations, wine);
+    const redirects = buildRedirects(
+      row,
+      request.mode,
+      request.target ?? null,
+      locations,
+      wine,
+      origin,
+    );
     // El registro no se puede redirigir a ninguna parte (§11.6): al exportar
     // se excluye —volcar una copia en una carpeta no es tocar HKCU— y en los
     // otros modos se escribe en su sitio real, que es lo correcto para que
