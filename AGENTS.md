@@ -63,7 +63,10 @@
 - It is reached over SSH with a key kept outside git in
   `D:\AfterplayPlaytest\linux`; watch the desktop with
   `vmconnect localhost afterplay-linux`. Its checkpoint `10-entorno` is the clean
-  environment; never delete it. Leave the machine off when done, and never put
-  the owner's keys in it.
+  environment; never delete it. Leave the machine off when done.
+- The dev profile `banco` in that machine holds the owner's test keys (imported
+  at his request through the app's own Export/Import; test bucket, no hub).
+  `10-entorno` has none. Never add other keys, never read or print the ones
+  there, and never copy `credentials.json` or a keys export out of the machine.
 - Windows remains the reference: a suite failing only on Linux is port work to
   note, not a reason to change the Windows behaviour.
