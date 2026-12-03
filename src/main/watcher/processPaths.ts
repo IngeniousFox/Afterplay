@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describeError } from '../lib/safeLog';
+import { readLinuxDetails } from './linuxProcesses';
 
 // LO QUE SE SABE DE CADA PROCESO CANDIDATO (Fase 2 del barrido, watcher.ts):
 // la ruta de su ejecutable, quién lo lanzó (pid del padre) y cuándo nació.
@@ -23,8 +23,8 @@ import { describeError } from '../lib/safeLog';
 // Sin dependencias: en Windows, un solo `Get-CimInstance Win32_Process`
 // filtrado por los pids, con la salida en UTF-8 para que una ruta con ñ o con
 // kanji llegue entera; en Linux (la puerta abierta de AFTERPLAY-2.0.md P-01),
-// el enlace /proc/<pid>/exe y el padre de /proc/<pid>/stat (sin hora de
-// nacimiento: no hace falta todavía). En el resto de sistemas no se sabe leer y
+// lo que cuenta /proc de cada pid (linuxProcesses.ts), con el .exe de verdad
+// cuando corre dentro de Wine o Proton. En el resto de sistemas no se sabe leer y
 // todo sale null, que el watcher trata como "ruta ilegible" (su Fase 2b).
 //
 // El mapa trae SIEMPRE una entrada por pid pedido: lo que se supo, o null si
@@ -133,34 +133,9 @@ export const parseCimOutput = (stdout: string, pids: readonly number[]): Process
 const readOnWindows = async (pids: readonly number[]): Promise<ProcessDetailsMap> =>
   parseCimOutput(await runPowershell(windowsScript(pids)), pids);
 
-// /proc/<pid>/stat: "pid (nombre) estado ppid ..."; el nombre puede llevar
-// espacios y paréntesis, así que se corta por el ÚLTIMO ")".
-const linuxParent = async (pid: number): Promise<number | null> => {
-  try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return positiveInt(Number(fields[1]));
-  } catch {
-    return null;
-  }
-};
-
-const readOnLinux = async (pids: readonly number[]): Promise<ProcessDetailsMap> =>
-  new Map(
-    await Promise.all(
-      pids.map(async (pid): Promise<[number, ProcessDetails | null]> => {
-        const parentPid = await linuxParent(pid);
-        let path: string | null = null;
-        try {
-          path = await readlink(`/proc/${pid}/exe`);
-        } catch {
-          // Ilegible (de otro usuario) o muerto: si tampoco hay padre, no está.
-          if (parentPid === null) return [pid, null];
-        }
-        return [pid, { path, parentPid, createdAtMs: null }];
-      }),
-    ),
-  );
+// Linux lee de /proc, y sabe qué .exe corre dentro de Wine o Proton
+// (linuxProcesses.ts).
+const readOnLinux = (pids: readonly number[]): Promise<ProcessDetailsMap> => readLinuxDetails(pids);
 
 // Un fallo de la consulta se anota UNA vez hasta que vuelva a funcionar: si
 // PowerShell está roto en este PC, fallaría cada 5 s durante toda la partida.

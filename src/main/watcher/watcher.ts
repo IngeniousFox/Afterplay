@@ -39,7 +39,8 @@ import {
   type RunningTarget,
 } from './processMatch';
 import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
-import { ProcessTracker, type VanishedSighting } from './processFollow';
+import { ProcessTracker, type ListedProcess, type VanishedSighting } from './processFollow';
+import { listLinuxProcesses } from './linuxProcesses';
 import { BackgroundFolderIndex, type FolderIndex } from './gameFolders';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // La regla de frescura del cronómetro (REMOTO.md §7.4) es la MISMA aquí y en
@@ -1742,8 +1743,11 @@ export class ProcessWatcher {
   private async scan(targets: WatchTarget[]): Promise<Map<string, RunningTarget>> {
     if (targets.length === 0) return new Map();
 
-    // ps-list es ESM puro y el main se empaqueta como CJS: import dinámico.
-    const { default: psList } = await import('ps-list');
+    // En Linux la lista es propia: la de ps-list llama a todo juego de Windows
+    // "wine64-preloader" (linuxProcesses.ts). En el resto, ps-list, que es ESM
+    // puro y el main se empaqueta como CJS: import dinámico.
+    const psList: () => Promise<ListedProcess[]> =
+      process.platform === 'linux' ? listLinuxProcesses : (await import('ps-list')).default;
     const listed = await psList();
     // La hora de la lista: la de la última vez que se vio cada proceso (V9-1).
     const running = await this.tracker.scan(targets, listed, Date.now());
