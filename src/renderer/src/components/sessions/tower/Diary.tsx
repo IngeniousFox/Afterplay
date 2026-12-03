@@ -28,13 +28,51 @@ import { blipsSentence, longDay, plural, shortDuration } from './towerWords';
 // (sessions:getJournal). Cada día: su fecha, lo que sumó, lo que pasó (logros,
 // un juego terminado, un récord) y sus sesiones como filas con sus acciones a
 // la vista. Va al paso del edificio en los dos sentidos: elegir un piso baja
-// el diario hasta ese día; el día de arriba del diario se marca en el
-// edificio; pulsar la fecha de un día lleva a su piso.
+// el diario hasta ese día; el día que se lee se marca en el edificio; pulsar
+// la fecha de un día lleva a su piso.
+//
+// UN SOLO DESPLAZAMIENTO (rediseño 2.0): el diario ya no tiene scroll propio.
+// Se mueve con la pantalla entera (`scroller`, el de Sessions) y el edificio,
+// pegado al lado, sigue al día que se lee.
 
 /** Sesiones por tramo: al menos estas y siempre el día entero. */
 const DIARY_CHUNK = 60;
-/** Cuánto antes del final se pide el tramo siguiente (px, dentro del diario). */
+/** Cuánto antes del final se pide el tramo siguiente (px, dentro de la pantalla). */
 const DIARY_END_MARGIN_PX = 600;
+/** La línea de lectura: el día que la cruza es el que se lee (parte del alto de la pantalla). */
+const READING_LINE = 0.2;
+/** Lo que se deja por encima de un día al bajar hasta él. */
+const DAY_GAP_PX = 12;
+
+/** Dónde empieza un elemento dentro del contenido de la pantalla que se desplaza. */
+const offsetIn = (scroller: HTMLElement, element: HTMLElement): number =>
+  element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+
+/**
+ * Deja la pantalla con un día a una distancia de su borde de arriba, y vuelve
+ * a apuntar unos fotogramas mientras los días de encima pasan de su alto
+ * estimado al real (`content-visibility`); el primer gesto de la persona lo para.
+ */
+const pinDay = (scroller: HTMLElement, find: () => HTMLElement | null, offset: number): void => {
+  let frames = 0;
+  let stop = false;
+  const gestures = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
+  const halt = (): void => {
+    stop = true;
+    for (const type of gestures) scroller.removeEventListener(type, halt);
+  };
+  for (const type of gestures) scroller.addEventListener(type, halt, { passive: true });
+  const apply = (): void => {
+    const day = find();
+    if (stop || !day || !scroller.isConnected) return halt();
+    const target = offsetIn(scroller, day) + offset;
+    if (Math.abs(scroller.scrollTop - target) > 1) scroller.scrollTop = target;
+    frames += 1;
+    if (frames < 30) requestAnimationFrame(apply);
+    else halt();
+  };
+  apply();
+};
 const NO_SESSIONS: SessionWithGame[] = [];
 const NO_HAND: ReadonlyMap<DayKey, { seconds: number; titles: string[] }> = new Map();
 
@@ -56,6 +94,9 @@ const chipClass =
   'flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-micro font-semibold';
 
 export const Diary = ({
+  scroller,
+  aside,
+  footer,
   filter,
   now,
   today,
@@ -75,6 +116,12 @@ export const Diary = ({
   onOpenAchievement,
   onDelete,
 }: {
+  /** La pantalla que se desplaza (la de Sessions): el diario no tiene scroll propio. */
+  scroller: HTMLElement | null;
+  /** Lo que va a la derecha del título (los saltos). */
+  aside?: React.ReactNode;
+  /** Lo que va al final, cuando ya no queda nada por cargar (la calle). */
+  footer?: React.ReactNode;
   filter: SessionsFilter;
   now: number;
   today: Date;
@@ -139,7 +186,8 @@ export const Diary = ({
   // dentro de lo ya cargado, para no pintar un día suelto lejos de su sitio.
   const days = useMemo(() => {
     const list = diaryDays(items);
-    if (handOn.size === 0) return list;
+    // Sin el primer tramo aún no se sabe dónde caen: nada de días sueltos.
+    if (handOn.size === 0 || !pages) return list;
     const known = new Set(list.map((entry) => entry.key));
     const oldest = list.filter((entry) => entry.kind === 'day').at(-1)?.key ?? null;
     const extra: DiaryDay<SessionWithGame>[] = [...handOn.keys()]
@@ -151,7 +199,7 @@ export const Diary = ({
       const kb = sortKeyOf(b);
       return ka < kb ? 1 : ka > kb ? -1 : 0;
     });
-  }, [items, handOn, hasNextPage]);
+  }, [items, pages, handOn, hasNextPage]);
   const total = pages?.[0]?.total ?? 0;
 
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -165,7 +213,7 @@ export const Diary = ({
     listRef.current = element;
   }, []);
   useEffect(() => {
-    if (restored.current || !restoreTo) return;
+    if (restored.current || !restoreTo || !scroller) return;
     const list = listRef.current;
     if (!list) return;
     const find = (): HTMLElement | null =>
@@ -181,104 +229,107 @@ export const Diary = ({
       return;
     }
     restored.current = true;
-    // Se vuelve a apuntar al día unos fotogramas mientras los de encima pasan
-    // de su alto estimado al real; el primer gesto de la persona lo para.
-    let frames = 0;
-    let stop = false;
-    const gestures = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
-    const halt = (): void => {
-      stop = true;
-      for (const type of gestures) list.removeEventListener(type, halt);
-    };
-    for (const type of gestures) list.addEventListener(type, halt, { passive: true });
-    const apply = (): void => {
-      const day = find();
-      if (stop || !day || !list.isConnected) return halt();
-      const target = day.offsetTop + restoreTo.offset;
-      if (Math.abs(list.scrollTop - target) > 1) list.scrollTop = target;
-      frames += 1;
-      if (frames < 30) requestAnimationFrame(apply);
-      else halt();
-    };
-    apply();
-  }, [restoreTo, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
-  // El final del diario, visto por un observador con el propio diario de raíz
-  // (el margen tiene que ensanchar SU caja, no la ventana). Arranca en «lejos»:
+    pinDay(scroller, find, restoreTo.offset);
+  }, [restoreTo, scroller, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // El final del diario, visto por un observador con la pantalla de raíz (el
+  // margen tiene que ensanchar SU caja, no la ventana). Arranca en «lejos»:
   // solo un aviso de verdad pide otro tramo (antes arrancaba en «cerca» y cada
   // visita pedía uno más, P2-H2).
   const [nearEnd, setNearEnd] = useState(false);
-  const observeEnd = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => setNearEnd(entries.at(-1)?.isIntersecting ?? false),
-      { root: node.parentElement, rootMargin: `${DIARY_END_MARGIN_PX}px 0px` },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+  const observeEnd = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !scroller) return undefined;
+      const observer = new IntersectionObserver(
+        (entries) => setNearEnd(entries.at(-1)?.isIntersecting ?? false),
+        { root: scroller, rootMargin: `${DIARY_END_MARGIN_PX}px 0px` },
+      );
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [scroller],
+  );
   useEffect(() => {
     if (shouldLoadMore({ endSeenNear: nearEnd, hasNextPage, fetching: isFetchingNextPage })) {
       void fetchNextPage();
     }
   }, [nearEnd, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  // Bajar hasta el día pedido: si aún no está cargado, se piden tramos hasta él.
+  // Bajar hasta el día pedido, o hasta el más cercano de antes si ese día no
+  // tiene sesiones (un piso a oscuras, el principio de un mes): si aún no está
+  // cargado, se piden tramos hasta él.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const handled = useRef<number | null>(null);
   useEffect(() => {
-    if (!request || handled.current === request.at) return;
+    if (!request || handled.current === request.at || !scroller) return;
     const list = listRef.current;
-    const day = list?.querySelector<HTMLElement>(`[data-diary-day="${request.key}"]`);
-    if (list && day) {
+    if (!list) return;
+    const target = days.find((entry) => sortKeyOf(entry) <= request.key);
+    if (target) {
       handled.current = request.at;
-      list.scrollTo({ top: day.offsetTop - 6 });
+      pinDay(
+        scroller,
+        () => list.querySelector<HTMLElement>(`[data-diary-day="${target.key}"]`),
+        -DAY_GAP_PX,
+      );
       return;
     }
-    const oldest = days.at(-1)?.key ?? '';
-    if (hasNextPage && !isFetchingNextPage && (oldest === '' || oldest > request.key)) {
-      void fetchNextPage();
+    if (!hasNextPage) {
+      handled.current = request.at;
+      return;
     }
-  }, [request, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (!isFetchingNextPage) void fetchNextPage();
+  }, [request, scroller, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  // El día de arriba del diario, para marcarlo en el edificio, y dónde se
-  // quedó (V19-M2-5). Una vez por fotograma como mucho (rAF), sin lecturas de
-  // posición en el propio aviso de scroll, y con una búsqueda binaria entre
-  // los días (V19-M2-B): `onCurrent` solo se llama cuando el día CAMBIA.
+  // El día que se lee (el que cruza la línea de lectura), para marcarlo en el
+  // edificio, y dónde se quedó (V19-M2-5). Una vez por fotograma como mucho
+  // (rAF), sin lecturas de posición en el propio aviso de scroll, y con una
+  // búsqueda binaria entre los días (V19-M2-B): `onCurrent` solo se llama
+  // cuando el día CAMBIA.
   const frame = useRef(0);
   const current = useRef<string | null>(null);
-  const onScroll = (): void => {
+  // Se mide sobre los días PINTADOS (no sobre la lista de datos): mientras el
+  // diario cargaba, la lista solo tenía los días con horas a mano y el
+  // primero (marzo de 2024 en la biblioteca P3) pasaba por el día que se lee.
+  const measure = useCallback((): void => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const list = listRef.current;
-      if (!list) return;
-      const top = list.scrollTop;
+      if (!list || !scroller) return;
+      const top = scroller.scrollTop;
+      const line = top + scroller.clientHeight * READING_LINE;
       const elements = list.querySelectorAll<HTMLElement>('[data-diary-day]');
       const index = topDayIndex(
         elements.length,
         (at) => {
           const element = elements[at] as HTMLElement;
-          return element.offsetTop + element.offsetHeight;
+          return offsetIn(scroller, element) + element.offsetHeight;
         },
-        top,
+        line,
       );
-      const element = index >= 0 ? elements[index] : undefined;
+      // Por encima de la línea de lectura no queda ninguno: el último.
+      const element = index >= 0 ? elements[index] : elements[elements.length - 1];
       const key = element?.dataset.diaryDay ?? null;
       rememberDiaryAnchor(
-        element && key ? { key, offset: Math.max(0, top - element.offsetTop) } : null,
+        element && key ? { key, offset: top - offsetIn(scroller, element) } : null,
       );
       if (key !== current.current) {
         current.current = key;
         onCurrent(key && /^\d{4}-\d\d-\d\d$/.test(key) ? key : null);
       }
     });
-  };
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  }, [scroller, onCurrent]);
   useEffect(() => {
-    if (current.current === null && days[0]) {
-      current.current = days[0].key;
-      onCurrent(days[0].kind === 'day' ? days[0].key : null);
-    }
-  }, [days, onCurrent]);
+    if (!scroller) return undefined;
+    scroller.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', measure);
+      cancelAnimationFrame(frame.current);
+    };
+  }, [scroller, measure]);
+  // Al llegar o cambiar los días (un tramo nuevo, otro filtro), se vuelve a medir.
+  useEffect(() => {
+    if (!journal.isLoading) measure();
+  }, [days, journal.isLoading, measure]);
 
   const row = (session: SessionWithGame): React.JSX.Element | null => {
     const light = lights.get(session.id);
@@ -309,30 +360,25 @@ export const Diary = ({
   };
 
   return (
-    <section aria-label="Diary" className="flex min-h-0 min-w-0 flex-col">
-      <h2 className="mb-2 font-display text-[24px] leading-none font-bold tracking-[0.3px] text-bone">
-        Diary
-        {total > 0 && (
-          <span className="ml-3 font-sans text-small font-normal tracking-normal text-dust">
-            {plural(total, 'session')}
-          </span>
-        )}
-      </h2>
-      <div
-        ref={attachList}
-        onScroll={onScroll}
-        data-diary
-        className={cn(
-          'relative -mr-1.5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1.5',
-          '[scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]',
-        )}
-      >
+    <section aria-label="Diary" className="flex min-w-0 flex-col">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <h2 className="font-display text-[24px] leading-none font-bold tracking-[0.3px] text-bone">
+          Diary
+          {total > 0 && (
+            <span className="ml-3 font-sans text-small font-normal tracking-normal text-dust">
+              {plural(total, 'session')}
+            </span>
+          )}
+        </h2>
+        {aside}
+      </div>
+      <div ref={attachList} data-diary className="relative min-w-0">
         {journal.isLoading ? (
           <p className="py-6 text-body text-dust">Loading your diary…</p>
         ) : days.length === 0 ? (
           <p className="py-6 text-body text-dust">No sessions in this view.</p>
         ) : (
-          <ol className="flex flex-col gap-5 pb-4">
+          <ol className="flex flex-col gap-3 pb-4">
             {days.map((day) => {
               const realSessions = day.sessions.filter((session) => {
                 const light = lights.get(session.id);
@@ -369,13 +415,15 @@ export const Diary = ({
                   data-diary-day={day.key}
                   data-picked={isPicked || undefined}
                   className={cn(
-                    'rounded-md border-l-2 pl-3',
+                    'scroll-mt-3 rounded-lg border bg-[rgb(12_18_28/0.72)] px-3 pb-2',
                     // P2-H17: un día fuera de la vista no se maqueta ni se pinta
                     // (se queda con el alto que tuvo la última vez, o 320 px);
                     // bajar por años de diario cuesta lo que cuestan los días
                     // que se ven.
                     '[contain-intrinsic-size:auto_320px] [content-visibility:auto]',
-                    isPicked ? 'border-l-phosphor bg-phosphor/4' : 'border-l-transparent',
+                    isPicked
+                      ? 'border-phosphor/80 shadow-[0_0_0_1px_rgb(255_179_71/0.25)]'
+                      : 'border-line',
                   )}
                 >
                   <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pt-1 pb-1.5">
@@ -516,6 +564,7 @@ export const Diary = ({
             )
           )}
         </div>
+        {!hasNextPage && !journal.isLoading && footer}
       </div>
     </section>
   );

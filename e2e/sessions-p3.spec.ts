@@ -128,7 +128,10 @@ test('Sessions on the edge-case library: the open session of another PC, hand ho
     // 7,486,319 s of sessions + 197h by hand + 45m pending = 2,277h 16m 59s.
     await expect(played.locator('[data-value]')).toHaveAttribute('data-value', '2,277h 17m');
     // P3-H3: the brightest day is a day of play, not a day with 150h typed on it.
+    // (Sessions 2.0: the days worth a look live in «Jump to a day».)
+    await window.locator('[data-jump-menu]').click();
     await expect(window.locator('[data-say="Brightest day"]').first()).toContainText('42h 13m');
+    await window.keyboard.press('Escape');
     // P3-H3: March 2024 counts its sessions, as Stats does, and says the rest.
     await expect(window.locator('[data-far-month="2024-03"]')).toContainText(
       '71h 53m across 31 days; plus 150h logged by hand',

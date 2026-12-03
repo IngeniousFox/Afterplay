@@ -29,6 +29,20 @@ const subscribe = (listener: Listener): (() => void) => {
   return () => listeners.delete(listener);
 };
 
+/** El día de arriba del diario ahora mismo (para seguirlo fuera de React). */
+export const diaryTop = (): string | null => topDay;
+
+/** Avisa cada vez que cambia el día de arriba del diario. Devuelve cómo dejar de oír. */
+export const subscribeDiaryTop = (listener: Listener): (() => void) => subscribe(listener);
+
+/** El mes («2026-11») del día de arriba del diario: repinta solo al cambiar de mes. */
+export const useDiaryTopMonth = (): string | null =>
+  useSyncExternalStore(
+    subscribe,
+    () => topDay?.slice(0, 7) ?? null,
+    () => null,
+  );
+
 /** ¿Es este piso el día de arriba del diario? Solo repinta cuando la respuesta cambia. */
 export const useIsDiaryTop = (key: string): boolean =>
   useSyncExternalStore(

@@ -197,10 +197,11 @@ test('Sessions starts every visit with the same diary, and lets go of what it lo
       expect(visit.nodes).toBeLessThan(first.nodes * 1.1);
     }
 
-    // Asking for more in THIS visit loads more…
-    const diary = window.locator('[data-diary]');
+    // Asking for more in THIS visit loads more… (Sessions 2.0: one scroll for
+    // the whole screen, the diary has none of its own).
+    const page = window.locator('[data-sessions-building]');
     for (let step = 0; step < 4; step++) {
-      await diary.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await page.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
       await window.waitForTimeout(700);
     }
     const scrolled = await diaryLoad(window);
@@ -233,17 +234,19 @@ test('the diary scrolls with few updates and «Back» returns to the same day (V
   try {
     await openSessions(window);
     const diary = window.locator('[data-diary]');
+    // Sessions 2.0: the screen scrolls once; the diary has no scroll of its own.
+    const page = window.locator('[data-sessions-building]');
     // Load a few stretches so there is a long diary to scroll.
     for (let step = 0; step < 3; step++) {
-      await diary.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await page.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
       await window.waitForTimeout(700);
     }
-    await diary.evaluate((element) => element.scrollTo({ top: 0 }));
+    await page.evaluate((element) => element.scrollTo({ top: 0 }));
     await window.waitForTimeout(300);
 
     // A scripted scroll: count the floor marks that move and the frames.
     const result = await window.evaluate(async () => {
-      const list = document.querySelector<HTMLElement>('[data-diary]')!;
+      const list = document.querySelector<HTMLElement>('[data-sessions-building]')!;
       let markChanges = 0;
       const observer = new MutationObserver((records) => {
         for (const record of records) if (record.attributeName === 'data-marked') markChanges += 1;
@@ -280,19 +283,21 @@ test('the diary scrolls with few updates and «Back» returns to the same day (V
     expect(result.markChanges).toBeLessThanOrEqual(result.distinctTops * 2 + 2);
     expect(result.markChanges).toBeLessThan(120);
 
-    // Where the diary is: its top day and how far into it.
+    // Where the diary is: the day at the top of the screen and how far into it.
+    const whereIs = (): Promise<{ key: string; offset: number }> =>
+      page.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const days = [...element.querySelectorAll<HTMLElement>('[data-diary] [data-diary-day]')];
+        const day = days.find((entry) => entry.getBoundingClientRect().bottom > box.top + 4)!;
+        return { key: day.dataset.diaryDay!, offset: box.top - day.getBoundingClientRect().top };
+      });
     await window.waitForTimeout(300);
-    const before = await diary.evaluate((element) => {
-      const days = [...element.querySelectorAll<HTMLElement>('[data-diary-day]')];
-      const top = element.scrollTop;
-      const day = days.find((entry) => entry.offsetTop + entry.offsetHeight > top + 4)!;
-      return { key: day.dataset.diaryDay!, offset: top - day.offsetTop };
-    });
+    const before = await whereIs();
 
     // Open a game from a row in view and come back with «Back».
-    const rowId = await diary.evaluate((element) => {
+    const rowId = await page.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      const rows = [...element.querySelectorAll<HTMLElement>('[data-session]')];
+      const rows = [...element.querySelectorAll<HTMLElement>('[data-diary] [data-session]')];
       const inView = rows.find((row) => {
         const rect = row.getBoundingClientRect();
         return rect.top >= box.top && rect.bottom <= box.bottom && row.querySelector('button');
@@ -307,12 +312,7 @@ test('the diary scrolls with few updates and «Back» returns to the same day (V
       timeout: 30_000,
     });
     await window.waitForTimeout(1_000);
-    const after = await diary.evaluate((element) => {
-      const days = [...element.querySelectorAll<HTMLElement>('[data-diary-day]')];
-      const top = element.scrollTop;
-      const day = days.find((entry) => entry.offsetTop + entry.offsetHeight > top + 4)!;
-      return { key: day.dataset.diaryDay!, offset: top - day.offsetTop };
-    });
+    const after = await whereIs();
     console.log(`[V19-M2-5] before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
     expect(after.key).toBe(before.key);
     expect(Math.abs(after.offset - before.offset)).toBeLessThan(40);

@@ -1,7 +1,7 @@
 import { formatDayMonth, formatDayMonthYear } from '../../../shared/format';
 import { Plus, RefreshCw } from 'lucide-react';
 import { prefersReducedMotion } from '../components/fx/motion';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { SessionId } from '../../../shared/entityIds';
@@ -15,17 +15,23 @@ import {
   useJournalParams,
   type DroppedFilter,
 } from '../components/sessions/journalFilters';
-import { MonthStoryCard } from '../components/sessions/MonthStoryCard';
 import { usePendingActions } from '../components/sessions/PendingActions';
 import { PendingTray } from '../components/sessions/PendingTray';
 import { pendingForDevice } from '../components/sessions/pendingTrayModel';
+import { calmLights } from '../components/sessions/tower/calmLight';
 import { Diary } from '../components/sessions/tower/Diary';
 import { DiaryTopFloor } from '../components/sessions/tower/DiaryTopFloor';
-import { setDiaryTop } from '../components/sessions/tower/diaryTop';
+import {
+  diaryAnchor,
+  diaryTop,
+  setDiaryTop,
+  subscribeDiaryTop,
+  useDiaryTopMonth,
+} from '../components/sessions/tower/diaryTop';
 import { PENDING_LIGHT } from '../components/sessions/tower/gameLight';
-import { HowLongYouSit, MostPlayed, WhenYouPlay } from '../components/sessions/tower/NumbersRail';
+import { JumpMenu, type Jump } from '../components/sessions/tower/JumpMenu';
+import { LegendRow, StatsLink } from '../components/sessions/tower/LegendRow';
 import { RunningNow, Scoreboard, type ScoreFigure } from '../components/sessions/tower/Scoreboard';
-import { LightsSay } from '../components/sessions/tower/SidePieces';
 import {
   Cornice,
   FarFloors,
@@ -33,7 +39,6 @@ import {
   HourScale,
   LightTipRoot,
   NightSky,
-  Roof,
   Street,
   type FarFloor,
   type FloorLook,
@@ -68,7 +73,7 @@ import {
   type TowerLight,
   type TowerMonth,
 } from '../components/sessions/tower/towerModel';
-import { saysRows, signLines } from '../components/sessions/tower/towerSays';
+import { saysRows, signLines, weekSentence } from '../components/sessions/tower/towerSays';
 import {
   addDaysTo,
   dateOfKey,
@@ -84,6 +89,7 @@ import {
   countFigure,
   daysFigure,
   fullDate,
+  hourOf,
   hoursFigure,
   houseDuration,
   floorLabel,
@@ -120,38 +126,50 @@ import { useStateEvents } from '../hooks/stateEvents';
 import { useSessionStats } from '../hooks/stats';
 import { playedIn } from '../../../shared/domain/statsTotals';
 import { useNow } from '../hooks/useNow';
-import { getStoredScroll, useScrollMemory } from '../hooks/useScrollMemory';
 import { requestAchievementFlash } from '../lib/achievementFlash';
 
-// LA PESTAÑA SESSIONS: TU EDIFICIO.
+// LA PESTAÑA SESSIONS: TU EDIFICIO DE NOCHE (rediseño 2.0, diciembre de 2026).
 //
 // Estás en la calle, de noche, mirando el edificio donde juegas. Un piso por
 // día (de 06:00 a 06:00), una ventana por hora; una franja encendida es una
-// sesión, del color de su juego. El edificio ES el dato: no hay gráficas al
-// lado. En el tejado, el cartel con lo jugado; abajo, la calle y lo que se
-// apuntó a mano antes de que la app midiera.
+// sesión, del color de su juego.
 //
+// Dos zonas y un solo desplazamiento: a la izquierda el edificio, a la
+// derecha el diario (los días con sus sesiones, notas y acciones a la vista).
+// La pantalla entera se desplaza una vez: el diario corre con ella y el
+// edificio, pegado arriba, sigue al día que se lee, que va recuadrado en su
+// piso. Ningún panel tiene scroll propio.
+//
+// · Arriba, una banda: qué periodo se mira, las cifras y los filtros; debajo,
+//   «Most played», que es la leyenda de colores y el filtro por juego (pulsar
+//   uno deja encendidas solo sus ventanas), y una frase de cuándo y cuánto
+//   juegas con el enlace a Stats (allí viven el mapa de calor, el histograma
+//   y la lista larga que antes ocupaban la tercera columna).
+// · Los colores salen de una paleta calmada (calmLight.ts): los cinco más
+//   jugados, uno cada uno; el resto, el más cercano al de su carátula.
 // · Los tres últimos meses se ven de cerca; los de antes, de lejos (pisos finos
-//   en un lienzo), y se acercan al pulsar su cornisa.
-// · Elegir un piso (clic, Intro, flechas) abre ese día al lado.
-// · Al lado: lo que dicen las luces (cada frase lleva a su piso), una semana de
-//   costumbre y qué juego es cada luz (elegir uno deja encendidas solo las suyas).
+//   en un lienzo), y se acercan al pulsar su cornisa o al llegar a ellos en el
+//   diario. El mes es una cornisa de una línea con «Read its story ›» si tiene
+//   historia; un juego terminado, un banderín al borde de su piso.
 // · Los filtros siguen en la URL (journalFilters.ts): el juego es la leyenda, el
-//   día es el piso elegido, el periodo recorta el cartel, las frases, la semana
-//   y la leyenda, y el dispositivo, solo con más de uno.
+//   día es el piso elegido, el periodo recorta el cartel, la frase y la
+//   leyenda, y el dispositivo, solo con más de uno.
 // · Se mantiene lo de antes: la sesión en marcha (también la de otro PC), las
 //   de emulador sin asignar con Assign y Delete, las notas, los logros, borrar,
-//   la tarjeta del mes y los juegos terminados.
+//   la historia del mes y los juegos terminados.
 
 const NO_UNLOCK_TIMES: { sessionId: string; at: Date }[] = [];
 
-const chipClass = cn(
-  'h-9 flex-none cursor-pointer rounded-full border border-line-strong bg-[rgb(12_16_18/0.6)] px-[13px] text-[13.5px] font-medium text-bone transition-[border-color] duration-150 hover:border-phosphor',
-  focusRing,
-);
-
-// La clave del scroll del edificio (hooks/useScrollMemory).
-const SESSIONS_SCROLL_KEY = 'sessions';
+/** Dónde queda, en lo que se ve del edificio, un piso pedido. */
+const BUILDING_FOCUS = 0.35;
+/** Entre qué partes de lo que se ve del edificio puede estar el día que se lee sin moverlo. */
+const FOLLOW_BAND = [0.15, 0.75] as const;
+/** La regla de horas, pegada arriba del edificio. */
+const HOUR_SCALE_PX = 30;
+/** Lo mínimo que mide el edificio aunque la banda de arriba ocupe casi toda la pantalla. */
+const MIN_BUILDING_PX = 160;
+/** Cuánto deja de seguir al diario el edificio tras tocarlo, señalarlo o enseñar algo en él. */
+const HOLD_MS = 1500;
 
 export const Sessions = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -194,16 +212,11 @@ export const Sessions = (): React.JSX.Element => {
   const hasLive =
     (data?.sessions.some((session) => session.endedAt === null) ?? false) ||
     pending.some((session) => session.endedAt === null);
-  // EL RELOJ DE LA PANTALLA (SES-H18). Antes solo corría con una sesión en
-  // marcha, así que sin ella la pantalla se quedaba en el día en que se abrió.
-  // Ahora corre siempre: cada 30 s con algo en marcha (la luz crece), cada
-  // minuto si no. Sin nada en marcha, lo que se calcula con la hora (`clock`)
-  // es el principio del piso de hoy, que solo cambia a las 06:00: el edificio
-  // no se recalcula cada minuto, pero el piso nuevo sale en cuanto toca.
-  //
-  // «Hoy» es el piso de ahora (la regla de las 06:00, towerTime.ts, SES-H16 y
-  // SES-H17): a las 00:30 del lunes sigue siendo el domingo, así que la semana
-  // (y la sesión que empezó el domingo a las 23:57) no cambian hasta las 06:00.
+  // EL RELOJ DE LA PANTALLA (SES-H18): corre siempre, cada 30 s con algo en
+  // marcha (la luz crece), cada minuto si no. Sin nada en marcha, lo que se
+  // calcula con la hora (`clock`) es el principio del piso de hoy, que solo
+  // cambia a las 06:00. «Hoy» es el piso de ahora (la regla de las 06:00,
+  // towerTime.ts, SES-H16 y SES-H17).
   const now = useNow(true, hasLive ? 30_000 : 60_000);
   const floorKey = floorKeyOf(now);
   const clock = hasLive ? now : floorStartOf(dateOfKey(floorKey)).getTime();
@@ -223,13 +236,12 @@ export const Sessions = (): React.JSX.Element => {
     () => [...gameInfo].map(([id, info]) => ({ id, coverUrl: info.coverUrl })),
     [gameInfo],
   );
-  const lightOf = useGameLights(lightSources);
+  const coverLightOf = useGameLights(lightSources);
   const pendingById = useMemo(
     () => new Map(pending.map((session) => [session.id, session])),
     [pending],
   );
   const titleOf = (id: string): string => gameInfo.get(id)?.title ?? 'A game';
-  const colorOf = (id: string): string => (id.startsWith('pending:') ? PENDING_LIGHT : lightOf(id));
 
   // Las horas apuntadas a mano en un playthrough (Edit), con la fecha que les
   // da el resto de la app (SES-H12): solo sin filtro de dispositivo, porque no
@@ -263,15 +275,12 @@ export const Sessions = (): React.JSX.Element => {
   // UN FILTRO QUE NO SE PUEDE APLICAR (SES-H6): un dispositivo o un juego que
   // no hay, un día imposible («2026-02-31») o, al llegar por un enlace, un día
   // sin ninguna sesión («2099-01-01»). Se quitan de la URL, la pantalla enseña
-  // la vista sin ellos y una línea dice por qué (antes se quitaban, o se
-  // aceptaban, en silencio). Se mira cuando ya ha llegado lo que hace falta
-  // para comprobarlo (sin ello, todo parecería inventado). El día solo se mira
-  // el que trae el enlace: un piso vacío elegido en el edificio vale.
+  // la vista sin ellos y una línea dice por qué. Se mira cuando ya ha llegado
+  // lo que hace falta para comprobarlo. El día solo se mira el que trae el
+  // enlace: un piso vacío elegido en el edificio vale.
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   // Los días elegidos aquí (`pick`) no se comprueban, y uno ya comprobado
-  // tampoco (si luego se borra su única sesión, no es culpa del enlace). Todos
-  // los elegidos, no solo el último: entre elegir uno y que la URL cambie, la
-  // pantalla aún pinta el de antes, y comprobarlo entonces quitaba el nuevo.
+  // tampoco (si luego se borra su única sesión, no es culpa del enlace).
   const [pickedHere, setPickedHere] = useState<ReadonlySet<DayKey>>(() => new Set());
   const [checkedDay, setCheckedDay] = useState<DayKey | null>(null);
   const dayKey = day ? dayKeyOf(day) : null;
@@ -358,83 +367,310 @@ export const Sessions = (): React.JSX.Element => {
     today,
   });
 
+  // LOS COLORES (calmLight.ts): los cinco más jugados del periodo, uno cada
+  // uno (la leyenda); los demás, el de la paleta más cercano a su carátula.
+  const calmOf = useMemo(
+    () =>
+      calmLights(
+        legend.map((game) => game.gameId),
+        coverLightOf,
+      ),
+    [legend, coverLightOf],
+  );
+  const colorOf = useCallback(
+    (id: string): string => (id.startsWith('pending:') ? PENDING_LIGHT : calmOf(id)),
+    [calmOf],
+  );
+
   // El piso elegido: el de la URL o, si no, el último con una sentada de verdad.
   const opening = useMemo(() => openingFloor(tower), [tower]);
   const picked: DayKey | null = day ? dayKeyOf(day) : opening;
 
-  // El mes de lejos que se ha acercado (uno a la vez).
-  // Un día enlazado de un mes lejano (desde Stats, por ejemplo) acerca su mes.
+  // LA PANTALLA QUE SE DESPLAZA (una sola) y el edificio que la sigue.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback((element: HTMLDivElement | null) => {
+    scrollRef.current = element;
+    setScroller(element);
+  }, []);
+  // EL EDIFICIO, PEGADO ARRIBA. Es una caja con scroll de verdad (sin barra y
+  // sin rueda: `overflow: hidden`, la rueda sigue a la pantalla), que solo
+  // mueve este código o el navegador al enseñar algo de dentro (el foco, un
+  // `scrollIntoView`). Dos reglas para que un piso que se enseña se quede
+  // donde se enseñó (3 de diciembre: el clic y el ratón de las pruebas caían
+  // en otro piso o bajo la regla):
+  //
+  // · Su alto es lo que se VE de él: al principio la banda de arriba lo empuja
+  //   y, si midiera la pantalla entera, sus pisos de abajo quedarían fuera y
+  //   enseñarlos movería la pantalla (y con ella el diario y el edificio).
+  //   Crece al bajar hasta medir la pantalla, ya pegado arriba.
+  // · Seguir al diario se para mientras la persona está en el edificio: el
+  //   ratón encima o pulsando, el foco dentro, o justo después de que el
+  //   navegador lo haya movido para enseñar algo. La rueda lo reanuda.
+  const buildingRef = useRef<HTMLDivElement | null>(null);
+  const [building, setBuilding] = useState<HTMLDivElement | null>(null);
+  const attachBuilding = useCallback((element: HTMLDivElement | null) => {
+    buildingRef.current = element;
+    setBuilding(element);
+  }, []);
+  const hold = useRef({ until: 0, focus: false, wheel: 0 });
+  const ownScrollUntil = useRef(0);
+  const ownTop = useRef(0);
+  // ¿Lo ha movido otro (el navegador, para enseñar un piso)? Se mira la
+  // posición y no solo el aviso de scroll, que puede llegar después que el
+  // del diario.
+  const movedByOthers = useCallback((building: HTMLElement): boolean => {
+    if (performance.now() <= ownScrollUntil.current) return false;
+    return Math.abs(building.scrollTop - ownTop.current) > 1;
+  }, []);
+  // Un piso pedido a mano (un salto, un enlace) manda sobre el día que se lee
+  // hasta que el diario llega a otro.
+  const pendingFocus = useRef<string | null>(null);
+  // Al acabar la pausa, el edificio alcanza al diario aunque este no se haya
+  // vuelto a mover (3 de diciembre: si el diario cambiaba de día durante la
+  // pausa, el edificio se quedaba en el de antes para siempre).
+  const catchUp = useRef<() => void>(() => {});
+  const resumeTimer = useRef(0);
+  const resumeLater = useCallback((wait: number): void => {
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => catchUp.current(), Math.max(0, wait));
+  }, []);
+  useEffect(() => () => window.clearTimeout(resumeTimer.current), []);
+  useEffect(() => {
+    if (!scroller || !building) return undefined;
+    let frame = 0;
+    const fit = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const view = scroller.getBoundingClientRect();
+        const top = Math.max(building.getBoundingClientRect().top, view.top);
+        const ours =
+          performance.now() > ownScrollUntil.current &&
+          Math.abs(building.scrollTop - ownTop.current) <= 1;
+        building.style.height = `${Math.max(MIN_BUILDING_PX, Math.round(view.bottom - top))}px`;
+        // Si al cambiar de alto el navegador recorta la posición, sigue siendo nuestra.
+        if (ours) ownTop.current = building.scrollTop;
+      });
+    };
+    const holdFor = (): void => {
+      hold.current.until = performance.now() + HOLD_MS;
+    };
+    const onPointer = (event: PointerEvent): void => {
+      // Tras la rueda, el navegador manda movimientos falsos al cambiar lo
+      // que queda bajo el puntero: esos no cuentan.
+      if (event.type === 'pointermove' && performance.now() - hold.current.wheel < 300) return;
+      holdFor();
+    };
+    const onFocusIn = (): void => {
+      hold.current.focus = true;
+    };
+    const onFocusOut = (event: FocusEvent): void => {
+      if (building.contains(event.relatedTarget as Node | null)) return;
+      hold.current.focus = false;
+      resumeLater(hold.current.until - performance.now() + 30);
+    };
+    // El puntero se va: la pausa acaba enseguida (no espera al plazo entero).
+    const onLeave = (): void => {
+      hold.current.until = Math.min(hold.current.until, performance.now() + 250);
+      resumeLater(280);
+    };
+    const onOwnScroll = (): void => {
+      if (movedByOthers(building)) {
+        ownTop.current = building.scrollTop;
+        holdFor();
+      }
+    };
+    const onWheel = (): void => {
+      hold.current = { until: 0, focus: false, wheel: performance.now() };
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroller);
+    scroller.addEventListener('scroll', fit, { passive: true });
+    scroller.addEventListener('wheel', onWheel, { passive: true });
+    building.addEventListener('pointermove', onPointer, { passive: true });
+    building.addEventListener('pointerdown', onPointer, { passive: true });
+    building.addEventListener('pointerleave', onLeave, { passive: true });
+    building.addEventListener('focusin', onFocusIn);
+    building.addEventListener('focusout', onFocusOut);
+    building.addEventListener('scroll', onOwnScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      scroller.removeEventListener('scroll', fit);
+      scroller.removeEventListener('wheel', onWheel);
+      building.removeEventListener('pointermove', onPointer);
+      building.removeEventListener('pointerdown', onPointer);
+      building.removeEventListener('pointerleave', onLeave);
+      building.removeEventListener('focusin', onFocusIn);
+      building.removeEventListener('focusout', onFocusOut);
+      building.removeEventListener('scroll', onOwnScroll);
+    };
+  }, [scroller, building, movedByOthers, resumeLater]);
+
+  /**
+   * Lleva el edificio hasta un piso o su mes, dentro de lo que se ve de él
+   * (bajo la regla de horas).
+   *
+   * · `centre`: un piso pedido (un salto, un enlace) queda a un tercio.
+   * · `follow`: el día que se lee. Nada mientras la persona está en el
+   *   edificio (arriba). Si su piso ya está a la vista (entre el 15 % y el
+   *   75 % de lo visible) el edificio no se mueve; si no, lo justo para meterlo.
+   */
+  const showFloor = useCallback(
+    (key: string | null, mode: 'centre' | 'follow', smooth = false): void => {
+      const building = buildingRef.current;
+      const view = scrollRef.current;
+      if (!building || !view || !key) return;
+      if (mode === 'follow') {
+        if (movedByOthers(building)) {
+          ownTop.current = building.scrollTop;
+          hold.current.until = performance.now() + HOLD_MS;
+        }
+        // El foco cuenta mientras siga dentro (un piso que desaparece al
+        // virtualizar no siempre avisa al irse).
+        const focused = hold.current.focus && building.contains(document.activeElement);
+        hold.current.focus = focused;
+        const wait = hold.current.until - performance.now();
+        if (focused) return; // Sigue al soltarlo (focusout) o con la rueda.
+        if (wait > 0) {
+          resumeLater(wait + 30);
+          return;
+        }
+      }
+      const target =
+        building.querySelector<HTMLElement>(`[data-floor="${key}"]`) ??
+        building.querySelector<HTMLElement>(`[id="month-${key.slice(0, 7)}"]`);
+      if (!target) return;
+      const box = building.getBoundingClientRect();
+      const viewBox = view.getBoundingClientRect();
+      const visibleTop = Math.max(box.top + HOUR_SCALE_PX, viewBox.top);
+      const visibleBottom = Math.min(box.bottom, viewBox.bottom);
+      const visible = Math.max(0, visibleBottom - visibleTop);
+      if (visible === 0) return;
+      const floor = target.getBoundingClientRect();
+      let wanted: number;
+      if (mode === 'centre') {
+        wanted = visibleTop + visible * BUILDING_FOCUS;
+      } else {
+        const upper = visibleTop + visible * FOLLOW_BAND[0];
+        const lower = visibleTop + visible * FOLLOW_BAND[1];
+        if (floor.top >= upper && floor.bottom <= lower) return;
+        wanted = floor.top < upper ? upper : lower - floor.height;
+      }
+      const animate = smooth && !prefersReducedMotion();
+      // Los avisos de scroll que provoca este movimiento son nuestros.
+      ownScrollUntil.current = performance.now() + (animate ? 900 : 120);
+      const top = Math.min(
+        Math.max(0, building.scrollTop + floor.top - wanted),
+        Math.max(0, building.scrollHeight - building.clientHeight),
+      );
+      ownTop.current = top;
+      building.scrollTo({ top, behavior: animate ? 'smooth' : 'auto' });
+    },
+    [movedByOthers, resumeLater],
+  );
+  useEffect(() => {
+    catchUp.current = () => {
+      if (pendingFocus.current === null) showFloor(diaryTop(), 'follow');
+    };
+  }, [showFloor]);
+  const focusBuilding = useCallback(
+    (key: string): void => {
+      pendingFocus.current = key;
+      showFloor(key, 'centre', true);
+    },
+    [showFloor],
+  );
+  // V19-M2-B: el día que se lee vive en su almacén (`diaryTop.ts`); el
+  // edificio lo sigue sin repintar la pantalla.
+  useEffect(
+    () =>
+      subscribeDiaryTop(() => {
+        pendingFocus.current = null;
+        showFloor(diaryTop(), 'follow');
+      }),
+    [showFloor],
+  );
+  useEffect(() => () => setDiaryTop(null), []);
+
+  // El mes de lejos que se ha acercado (uno a la vez): el que se pulsa, el
+  // del día que se lee en el diario o el de un día enlazado (desde Stats).
   const [pickedOpen, setOpened] = useState<string | null>(null);
   const pickedMonth = picked ? monthKeyOf(picked) : null;
   const opened =
     pickedOpen ??
     (day && pickedMonth && !isNearMonth(pickedMonth, tower.today, null) ? pickedMonth : null);
-  const [scrollTo, setScrollTo] = useState<{ key: DayKey; at: number } | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  // Volver a Sessions desde la ficha de un juego deja el edificio donde
-  // estaba (ARM-H16), como Library. Se lee antes de montar: si había scroll
-  // guardado y se vuelve con «atrás», no se salta al piso de la URL.
+  // Se ajusta al pintar (no en un efecto): al llegar el diario a un mes de
+  // lejos, ese mes se acerca.
+  const topMonth = useDiaryTopMonth();
+  const [seenTopMonth, setSeenTopMonth] = useState<string | null>(null);
+  if (topMonth !== seenTopMonth) {
+    setSeenTopMonth(topMonth);
+    if (topMonth && !isNearMonth(topMonth, tower.today, null)) setOpened(topMonth);
+  }
+  // Al acercarse o alejarse un mes, el edificio cambia de alto: se vuelve a
+  // poner en el piso que tocaba.
+  useLayoutEffect(() => {
+    if (pendingFocus.current) showFloor(pendingFocus.current, 'centre');
+    else showFloor(diaryTop(), 'follow');
+  }, [opened, showFloor]);
+
+  // Volver a Sessions desde la ficha de un juego deja el diario (y con él el
+  // edificio) donde estaba (ARM-H16, V19-M2-5): no se salta al piso de la URL.
   const navigationType = useNavigationType();
-  const [returning] = useState(
-    () => navigationType === 'POP' && getStoredScroll(SESSIONS_SCROLL_KEY) > 0,
-  );
-  const scrollMemory = useScrollMemory<HTMLDivElement>(SESSIONS_SCROLL_KEY);
-  const { attachRef: attachScrollMemory } = scrollMemory;
-  const attachScroller = useCallback(
-    (element: HTMLDivElement | null) => {
-      scrollRef.current = element;
-      attachScrollMemory(element);
-    },
-    [attachScrollMemory],
+  const [returning] = useState(() => navigationType === 'POP' && diaryAnchor() !== null);
+
+  const [diaryRequest, setDiaryRequest] = useState<{ key: DayKey; at: number } | null>(
+    day && !returning ? { key: dayKeyOf(day), at: 0 } : null,
   );
 
-  const scrollToFloor = (key: DayKey, smooth: boolean): void => {
-    const scroller = scrollRef.current;
-    const floor = scroller?.querySelector<HTMLElement>(`[data-floor="${key}"]`);
-    if (!scroller || !floor) return;
-    const top =
-      floor.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top +
-      scroller.scrollTop -
-      scroller.clientHeight * 0.4;
-    scroller.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' });
-  };
-
-  useEffect(() => {
-    if (scrollTo) scrollToFloor(scrollTo.key, true);
-  }, [scrollTo]);
-
-  // Al llegar con un día en la URL, el edificio se abre en ese piso.
+  // Al llegar con un día en la URL, el edificio se abre en ese piso (también
+  // si cae fuera del periodo y el diario no lo lista).
   const landed = useRef(false);
   const hasFloors = tower.months.length > 0;
   useEffect(() => {
     if (landed.current || !hasFloors) return;
     landed.current = true;
-    if (day && !returning) scrollToFloor(dayKeyOf(day), false);
-  }, [hasFloors, day, returning]);
+    if (day && !returning) {
+      pendingFocus.current = dayKeyOf(day);
+      showFloor(dayKeyOf(day), 'centre');
+    }
+  }, [hasFloors, day, returning, showFloor]);
 
   const pick = (key: DayKey): void => {
     setLinkNotice(null);
     setPickedHere((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
     update({ day: new Date(`${key}T00:00:00`) });
   };
-  const go = (key: DayKey): void => {
+  const openMonthOf = (key: DayKey): void => {
     const month = monthKeyOf(key);
     if (!isNearMonth(month, tower.today, opened)) setOpened(month);
-    pick(key);
-    setScrollTo({ key, at: Date.now() });
   };
-  const jumpTo = (id: string | null): void => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    const target = id ? scroller.querySelector<HTMLElement>(`#${id}`) : null;
-    const top = target
-      ? target.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top +
-        scroller.scrollTop -
-        34
-      : 0;
-    scroller.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  /** Elige un día y lleva el edificio hasta él (la fecha de un día del diario). */
+  const go = (key: DayKey): void => {
+    openMonthOf(key);
+    pick(key);
+    focusBuilding(key);
+  };
+  /** Elige un día y baja el diario hasta él (una frase, un aviso). */
+  const goAndShow = (key: DayKey): void => {
+    go(key);
+    setDiaryRequest({ key, at: Date.now() });
+  };
+  /** Un piso pulsado en el edificio: se elige y el diario baja hasta su día. */
+  const pickFloor = (key: DayKey): void => {
+    pick(key);
+    setDiaryRequest({ key, at: Date.now() });
+  };
+  /** Un salto sin elegir: el diario baja hasta el día (o el anterior con sesiones). */
+  const jumpTo = (key: DayKey): void => {
+    openMonthOf(key);
+    focusBuilding(key);
+    setDiaryRequest({ key, at: Date.now() });
+  };
+  const jumpToTop = (): void => {
+    scrollRef.current?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   };
 
   // Las luces de cada sesión (los trofeos con nombre, para el día elegido).
@@ -458,9 +694,7 @@ export const Sessions = (): React.JSX.Element => {
     [memories],
   );
 
-  // Lo apuntado a mano sin fecha (ni de fin ni de principio del playthrough,
-  // o de un juego sin final): la frase de la calle, «before it» (SES-H12). Lo
-  // que tiene fecha ya está en su piso o al pie de su mes.
+  // Lo apuntado a mano sin fecha: la frase de la calle, «before it» (SES-H12).
   const handWritten = deviceId === null ? manualHours.undated : null;
 
   const [pendingDelete, setPendingDelete] = useState<SessionWithGame | null>(null);
@@ -497,6 +731,12 @@ export const Sessions = (): React.JSX.Element => {
     const count = [...floor.lights, ...floor.hand].filter(
       (light) => !light.written && (gameId === null || light.gameId === gameId),
     ).length;
+    const done = floor.finished
+      .filter((mark) => gameId === null || mark.gameId === gameId)
+      .map((mark) => ({ title: titleOf(mark.gameId), color: colorOf(mark.gameId) }));
+    const played = own > 0 ? `${longDuration(own)} in ${plural(count, 'session')}` : 'no lights';
+    const finishedWords =
+      done.length > 0 ? `. Finished ${done.map((entry) => entry.title).join(', ')}` : '';
     return (
       <DiaryTopFloor
         key={floor.key}
@@ -512,23 +752,21 @@ export const Sessions = (): React.JSX.Element => {
               }
             : null
         }
-        finished={floor.finished
-          .filter((mark) => gameId === null || mark.gameId === gameId)
-          .map((mark) => ({ title: titleOf(mark.gameId), color: colorOf(mark.gameId) }))}
+        finished={done}
         selected={floor.key === picked}
         dim={!inPeriod(floor.key, scope)}
         dark={own === 0}
         size="tab"
-        ariaLabel={`${longDay(floor.key, today)}: ${own > 0 ? `${longDuration(own)} in ${plural(count, 'session')}` : 'no lights'}`}
+        look="quiet"
+        ariaLabel={`${longDay(floor.key, today)}: ${played}${finishedWords}`}
         onPick={pickFloor}
       />
     );
   };
 
   // Los pisos de lejos de cada mes, calculados una vez por edificio y alcance
-  // (P2-H17): antes se rehacían en cada pintado de la pantalla (el día de arriba
-  // del diario la repinta al bajarlo), y cada lienzo de lejos —uno por mes, más
-  // de cien con años de historia— se volvía a pintar entero en cada paso.
+  // (P2-H17): cada lienzo de lejos —uno por mes, más de cien con años de
+  // historia— solo se repinta cuando cambian sus pisos.
   const farByMonth = useMemo(() => {
     const map = new Map<string, FarFloor[]>();
     for (const month of tower.months) {
@@ -539,14 +777,14 @@ export const Sessions = (): React.JSX.Element => {
           lights: floor.lights.map((light) => ({
             start: light.start,
             end: light.end,
-            color: light.pending ? PENDING_LIGHT : lightOf(light.gameId),
+            color: colorOf(light.gameId),
             on: lightIsOn(light, floor.key, scope),
           })),
         })),
       );
     }
     return map;
-  }, [tower, scope, lightOf]);
+  }, [tower, scope, colorOf]);
   const farFloors = (month: TowerMonth): FarFloor[] => farByMonth.get(month.key) ?? [];
 
   const monthTitle = (month: TowerMonth): string =>
@@ -598,7 +836,7 @@ export const Sessions = (): React.JSX.Element => {
             type="button"
             id={`month-${month.key}`}
             data-far-month={month.key}
-            onClick={() => setOpened(month.key)}
+            onClick={() => jumpTo(`${month.key}-31`)}
             aria-label={`Look closer at ${monthTitle(month)}`}
             className={cn(
               'group/far block w-full scroll-mt-10 cursor-pointer text-left',
@@ -624,17 +862,27 @@ export const Sessions = (): React.JSX.Element => {
     }
     return (
       <section key={month.key} aria-label={monthTitle(month)}>
-        <Cornice id={`month-${month.key}`} title={monthTitle(month)} detail={monthDetail(month)} />
-        {recap && (
-          <div className={cn(towerGridClass, 'pt-1.5 pb-2')}>
-            <div className="col-start-2">
-              <MonthStoryCard
-                recap={recap}
-                onOpen={() => navigate(`/stats?view=journey&month=${month.key}`)}
-              />
-            </div>
-          </div>
-        )}
+        <Cornice
+          id={`month-${month.key}`}
+          title={monthTitle(month)}
+          detail={monthDetail(month)}
+          action={
+            recap ? (
+              <button
+                type="button"
+                data-month-story={month.key}
+                onClick={() => navigate(`/stats?view=journey&month=${month.key}`)}
+                aria-label={`Read the story of ${monthTitle(month)}`}
+                className={cn(
+                  'min-h-6 cursor-pointer rounded-xs text-[12.5px] font-semibold whitespace-nowrap text-tube hover:underline hover:underline-offset-3',
+                  focusRing,
+                )}
+              >
+                Read its story ›
+              </button>
+            ) : undefined
+          }
+        />
         {month.floors.map(floorRow)}
         {coarse}
       </section>
@@ -643,18 +891,19 @@ export const Sessions = (): React.JSX.Element => {
 
   // Los saltos: hoy, los meses de cerca y, con varios años, uno por año.
   const years = [...new Set(tower.months.map((month) => month.year))];
-  const jumps: { label: string; target: string | null }[] = [{ label: 'Today', target: null }];
+  // Cada salto lleva al último día de su mes (o al anterior con sesiones).
+  const jumps: Jump[] = [{ label: 'Today', key: null }];
   for (const month of tower.months) {
     const near = isNearMonth(month.key, tower.today, null);
     if (near || years.length === 1)
-      jumps.push({ label: monthTitle(month), target: `month-${month.key}` });
+      jumps.push({ label: monthTitle(month), key: `${month.key}-31` });
   }
   if (years.length > 1) {
     for (const year of years) {
       const newest = tower.months.find(
         (month) => month.year === year && !isNearMonth(month.key, tower.today, null),
       );
-      if (newest) jumps.push({ label: String(year), target: `month-${newest.key}` });
+      if (newest) jumps.push({ label: String(year), key: `${newest.key}-31` });
     }
   }
 
@@ -662,23 +911,6 @@ export const Sessions = (): React.JSX.Element => {
   const loading = lightsQuery.isLoading;
   const empty = !loading && !lightsQuery.isError && tower.months.length === 0;
 
-  // El diario va al paso del edificio: elegir un piso lo baja hasta ese día;
-  // el día de arriba del diario se marca en el edificio.
-  // V19-M2-B: the day at the top of the diary lives in a store of its own
-  // (`diaryTop.ts`): only the two floors whose mark changes repaint, not the
-  // whole screen, as the diary scrolls.
-  useEffect(() => () => setDiaryTop(null), []);
-  const [diaryRequest, setDiaryRequest] = useState<{ key: DayKey; at: number } | null>(
-    day ? { key: dayKeyOf(day), at: 0 } : null,
-  );
-  const pickFloor = (key: DayKey): void => {
-    pick(key);
-    setDiaryRequest({ key, at: Date.now() });
-  };
-  const goAndShow = (key: DayKey): void => {
-    go(key);
-    setDiaryRequest({ key, at: Date.now() });
-  };
   // El diario cuenta con la misma regla que el marcador y el edificio
   // (SES-H16): los pisos de 06:00 a 06:00 del periodo (towerTime, floorsFilter).
   const diaryFilter = useMemo(
@@ -715,10 +947,9 @@ export const Sessions = (): React.JSX.Element => {
   }, [tower, scope, gameId, gameInfo]);
 
   // LO QUE QUEDA FUERA DEL PERIODO, DICHO (SES-H17, SES-H20). Una sesión es
-  // del piso en que empezó, también la que sigue en marcha: una que empezó el
-  // domingo y sigue el lunes pasadas las 06:00 es de la semana anterior. En
-  // vez de desaparecer sin más, se dice dónde está y se ofrece ir. Igual con
-  // un piso elegido fuera del periodo: el diario no puede bajar hasta él.
+  // del piso en que empezó, también la que sigue en marcha. En vez de
+  // desaparecer sin más, se dice dónde está y se ofrece ir. Igual con un piso
+  // elegido fuera del periodo: el diario no puede bajar hasta él.
   const periodName =
     period === 'week' ? 'this week' : period === 'month' ? 'this month' : 'this year';
   const liveOutside = lights.filter(
@@ -767,8 +998,7 @@ export const Sessions = (): React.JSX.Element => {
       format: hoursFigure,
       lead: true,
       // Lo apuntado a mano y lo de emulador aún sin juego van dentro de
-      // «Played»: se dicen, con las cifras del mismo edificio (P3-H3, P3-H4),
-      // y así se explica la distancia con lo medido de Stats.
+      // «Played»: se dicen, con las cifras del mismo edificio (P3-H3, P3-H4).
       detail: playedDetail(facts),
       explains: true,
     },
@@ -791,59 +1021,65 @@ export const Sessions = (): React.JSX.Element => {
     { label: 'Days lit', value: facts.litDays, format: countFigure },
   ];
 
-  const bandCard =
-    'max-[1699px]:rounded-md max-[1699px]:border max-[1699px]:border-line max-[1699px]:bg-[rgb(12_16_18/0.55)] max-[1699px]:p-4';
-  const numbers = (
-    <aside
-      aria-label="Your numbers"
-      data-numbers
-      className={cn(
-        'grid min-w-0 items-start gap-[26px]',
-        'min-[700px]:grid-cols-2 min-[1400px]:grid-cols-4',
-        'min-[1700px]:sticky min-[1700px]:top-3.5 min-[1700px]:max-h-[calc(100dvh-7.5rem)] min-[1700px]:grid-cols-1 min-[1700px]:overflow-y-auto min-[1700px]:pr-1.5 min-[1700px]:pb-5',
-        '[scrollbar-color:rgb(233_228_216/0.14)_transparent] [scrollbar-width:thin]',
-      )}
-    >
-      <div className={bandCard}>
-        <MostPlayed
-          games={legend}
-          total={periodFacts.seconds}
-          only={gameId}
-          titleOf={titleOf}
-          colorOf={colorOf}
-          onOnly={(id) => update({ game: id })}
-          onOpen={(id) => navigate(`/games/${id}`)}
-        />
-      </div>
-      {facts.sessions > 0 && (
-        <div className={bandCard}>
-          <WhenYouPlay week={week} peakHour={facts.hour} timeFormat={timeFormat} />
-        </div>
-      )}
-      {facts.sittings > 0 && (
-        <div className={bandCard}>
-          <HowLongYouSit facts={facts} />
-        </div>
-      )}
-      <div className={bandCard}>
-        <LightsSay
-          title="What the lights say"
-          rows={saysRows(facts, {
-            today,
-            timeFormat,
-            titleOf,
-            withGame: gameId === null,
-          }).filter((row) => row.go !== null)}
-          onGo={goAndShow}
-        />
-      </div>
-    </aside>
+  // Lo que decía la tercera columna, en una frase: cuándo hay más luz, el día
+  // de la semana más brillante y lo que dura una sentada; el resto, en Stats.
+  const summaryParts: string[] = [];
+  if (facts.sessions > 0) {
+    if (facts.hour !== null)
+      summaryParts.push(`Most light around ${hourOf(facts.hour, timeFormat)}.`);
+    if (week.brightest !== null) summaryParts.push(weekSentence(week));
+    if (facts.usual > 0) {
+      summaryParts.push(
+        Math.abs(facts.average - facts.usual) >= 300
+          ? `A usual sitting runs ${longDuration(facts.usual)}, ${longDuration(facts.average)} on average.`
+          : `A usual sitting runs ${longDuration(facts.usual)}.`,
+      );
+    }
+  }
+  const statsHref = '/stats?chapter=when-you-played';
+  const summary = (
+    <>
+      {summaryParts.length > 0 && <>{summaryParts.join(' ')} </>}
+      <StatsLink to={statsHref}>When you play and for how long, in Stats ›</StatsLink>
+    </>
   );
+
+  // Los días que merecen una visita (lo que dicen las luces y lleva a un piso).
+  const says = saysRows(facts, {
+    today,
+    timeFormat,
+    titleOf,
+    withGame: gameId === null,
+  }).filter((row) => row.go !== null);
+
+  // La calle: dónde empezó todo y dónde se apuntan las horas de fuera. Al
+  // final del diario (con un solo desplazamiento, el edificio no llega solo).
+  const street = (
+    <>
+      {tower.firstTimed ? (
+        <>
+          <b>{fullDate(tower.firstTimed)}: the first timed session.</b>{' '}
+          {handWritten && handWritten.seconds > 0
+            ? `Besides, ${roundHours(handWritten.seconds)} across ${plural(handWritten.games, 'game')} were written down by hand with no date.`
+            : 'Nothing was written down by hand without a date.'}
+        </>
+      ) : (
+        'The street is quiet. Nothing has been timed yet.'
+      )}{' '}
+      {/* Dónde se apuntan esas horas (SES-126): en la ficha de cada juego,
+          Edit. Con la fecha del playthrough, salen en su piso o al pie de su
+          mes; sin fecha, aquí. */}
+      Hours played outside Afterplay go on each game&apos;s page, under Edit: with a finish date
+      they show on that day&apos;s floor, hatched.
+    </>
+  );
+
+  const signBig = loading ? '' : empty ? 'No lights yet' : sign.big;
+  const signSmall = loading ? 'Turning the lights on' : empty ? '' : sign.small;
 
   return (
     <div
       ref={attachScroller}
-      onScroll={scrollMemory.onScroll}
       data-sessions-building
       className="relative h-full overflow-x-hidden overflow-y-auto bg-cabinet [scrollbar-color:rgb(233_228_216/0.18)_transparent] [scrollbar-width:thin]"
       style={towerVars}
@@ -851,15 +1087,15 @@ export const Sessions = (): React.JSX.Element => {
       <div className="relative isolate min-h-full">
         <NightSky />
         <LightTipRoot />
-        <div className="relative mx-auto max-w-[2200px] px-7 pt-[22px] pb-10">
+        <div className="relative mx-auto max-w-[1800px] px-7 pt-[22px] pb-10">
           <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <h1 className="font-display text-[clamp(40px,4vw,60px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone">
+            <h1 className="font-display text-[clamp(40px,4vw,56px)] leading-[0.95] font-extrabold tracking-[0.3px] text-bone">
               Sessions
             </h1>
             <div
               role="toolbar"
               aria-label="Session filters"
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-2 min-[1300px]:ml-auto"
             >
               <SegmentedControl
                 aria-label="Period"
@@ -901,25 +1137,41 @@ export const Sessions = (): React.JSX.Element => {
               {linkNotice}
             </p>
           )}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            <p className="max-w-[60ch] text-[15px] leading-6 text-[rgb(217_228_255/0.82)]">
-              Your building, one floor per day. A light is on when you were playing.
+
+          {/* LA BANDA: qué se mira y sus cifras. */}
+          <div
+            data-sessions-band
+            className="mt-4 flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-line pb-4"
+          >
+            <p data-tower-sign className="flex max-w-[34ch] min-w-0 flex-col gap-1.5">
+              {signBig && (
+                <b
+                  className={cn(
+                    'font-display text-[clamp(32px,2.6vw,42px)] leading-[0.9] font-extrabold tracking-[0.5px] wrap-break-word',
+                    empty ? 'text-bone/30' : 'text-phosphor-hi',
+                  )}
+                >
+                  {signBig}
+                </b>
+              )}
+              {signSmall && <span className="text-[13.5px] text-dust">{signSmall}</span>}
             </p>
-            {!empty && !loading && (
-              <nav aria-label="Jump to" className="flex flex-wrap gap-1.5">
-                {jumps.map((jump) => (
-                  <button
-                    key={jump.label}
-                    type="button"
-                    onClick={() => jumpTo(jump.target)}
-                    className={chipClass}
-                  >
-                    {jump.label}
-                  </button>
-                ))}
-              </nav>
+            {!empty && !loading && !lightsQuery.isError && (
+              <Scoreboard figures={figures} label="This period" className="gap-x-9" />
             )}
           </div>
+
+          {!empty && !loading && !lightsQuery.isError && (
+            <LegendRow
+              games={legend}
+              only={gameId}
+              titleOf={titleOf}
+              colorOf={colorOf}
+              onOnly={(id) => update({ game: id })}
+              onOpen={(id) => navigate(`/games/${id}`)}
+              summary={summary}
+            />
+          )}
 
           {onlyTitle && (
             <p className="mt-2 flex flex-wrap items-center gap-x-2.5 text-[14px] text-phosphor-hi">
@@ -943,14 +1195,6 @@ export const Sessions = (): React.JSX.Element => {
             </div>
           )}
 
-          {!empty && !loading && !lightsQuery.isError && (
-            <Scoreboard
-              figures={figures}
-              label="This period"
-              className="mt-5 border-b border-line pb-4"
-            />
-          )}
-
           {lightsQuery.isError ? (
             <div className="mt-10 flex flex-col items-start gap-3">
               <p className="text-body text-live">
@@ -966,141 +1210,131 @@ export const Sessions = (): React.JSX.Element => {
               </button>
             </div>
           ) : (
-            // EL REPARTO (SES-H1). El edificio y el diario van en su propia
-            // rejilla, y los números en otra fila (o, desde 1700 px, en otra
-            // columna) de la de fuera. El diario va pegado arriba mientras se
-            // baja por el edificio, y un elemento pegado no sale de su bloque
-            // contenedor: antes ese bloque era la rejilla entera, así que por
-            // debajo de 1700 px el diario seguía pegado encima de la banda de
-            // números y la tapaba. Ahora su bloque acaba donde acaba el edificio.
+            // DOS ZONAS, UN DESPLAZAMIENTO. El edificio va pegado arriba con el
+            // alto de la pantalla y sin scroll propio (lo mueve el día que se
+            // lee); el diario corre con la pantalla.
             <div
+              data-building-and-diary
               className={cn(
-                'mt-3 grid items-start gap-x-8 gap-y-7',
-                'min-[1700px]:grid-cols-[minmax(0,1fr)_minmax(340px,380px)]',
+                'mt-4 grid items-start gap-x-8',
+                'grid-cols-[minmax(0,44fr)_minmax(0,56fr)]',
+                'min-[1500px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
               )}
             >
               <div
-                data-building-and-diary
+                ref={attachBuilding}
+                data-tower
                 className={cn(
-                  'grid min-w-0 items-start gap-x-8',
-                  "grid-cols-[minmax(0,42fr)_minmax(0,58fr)] [grid-template-areas:'building_diary']",
-                  'min-[1300px]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)]',
-                  'min-[1700px]:grid-cols-[minmax(0,48fr)_minmax(0,52fr)]',
+                  // El alto lo pone `fit` (lo que se ve del edificio); la regla
+                  // de horas va pegada arriba, así que lo que el navegador
+                  // enseña dentro queda por debajo de ella (scroll-padding).
+                  'sticky top-0 h-[50dvh] min-w-0 self-start overflow-hidden scroll-pt-[34px] scroll-pb-2',
+                  'max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:70px]',
                 )}
               >
-                <div
-                  className="min-w-0 [grid-area:building] max-[1299px]:[--tower-lw:54px] max-[1299px]:[--tower-rw:70px]"
-                  data-tower
-                >
-                  <Roof
-                    big={loading ? '' : empty ? 'No lights yet' : sign.big}
-                    small={loading ? 'Turning the lights on' : empty ? '' : sign.small}
-                    unlit={loading || empty}
-                  />
-                  {/* La regla va pegada solo mientras haya pisos debajo: su caja acaba en el último. */}
-                  <div>
-                    <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
-                    {empty ? (
-                      <EmptyFloors today={today} />
-                    ) : (
-                      <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
-                    )}
-                  </div>
-                  {/* Mientras carga, la calle no dice nada: «The street is quiet»
-                    es lo que se dice cuando de verdad no hay nada (SES-H4). */}
-                  {!loading && (
-                    <Street>
-                      {tower.firstTimed ? (
-                        <>
-                          <b>{fullDate(tower.firstTimed)}: the first timed session.</b>{' '}
-                          {handWritten && handWritten.seconds > 0
-                            ? `Besides, ${roundHours(handWritten.seconds)} across ${plural(handWritten.games, 'game')} were written down by hand with no date.`
-                            : 'Nothing was written down by hand without a date.'}
-                        </>
-                      ) : (
-                        'The street is quiet. Nothing has been timed yet.'
-                      )}{' '}
-                      {/* Dónde se apuntan esas horas (SES-126): en la ficha de cada
-                        juego, Edit. Con la fecha del playthrough, salen en su
-                        piso o al pie de su mes; sin fecha, aquí. */}
-                      Hours played outside Afterplay go on each game&apos;s page, under Edit: with a
-                      finish date they show on that day&apos;s floor, hatched.
-                    </Street>
-                  )}
-                </div>
+                <Roofline />
+                <HourScale labelOf={(hour) => scaleLabel(hour, timeFormat)} />
                 {empty ? (
-                  <aside
-                    aria-label="How it lights up"
-                    className="flex max-w-[48ch] flex-col gap-3 text-[15px] leading-6 text-[rgb(217_228_255/0.82)] [grid-area:diary] pt-[150px]"
-                  >
-                    <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
-                      How it lights up
-                    </h2>
-                    <p>
-                      Every floor is a day, from six in the morning to six the next morning, and
-                      every window is an hour.
-                    </p>
-                    <p>
-                      When you play, the hours you played light up in the colour of the game. A gold
-                      light is an achievement, a small white flag a note you left.
-                    </p>
-                    {/* Lo que hay de verdad: las luces son sesiones cronometradas. Las
-                      horas de antes de Afterplay se apuntan en la página de cada
-                      juego (Edit, o su Overview mientras no tiene sesiones) y
-                      quedan como base escrita a mano, sin ventanas. */}
-                    <p className="text-dust">
-                      Play a game with Afterplay running and the first light goes on. Hours you
-                      played before Afterplay go on the game&apos;s own page, under Edit: they are
-                      kept as written down by hand, without windows.
-                    </p>
-                    {/* VAC-H5: el primer paso, en su sitio. */}
-                    <div className="flex flex-wrap items-center gap-4">
-                      <button
-                        type="button"
-                        data-sessions-add-game
-                        onClick={() => openAddGame()}
-                        className={cn(primaryButtonClass, buttonSize.md)}
-                      >
-                        <Plus aria-hidden size={15} />
-                        Add game
-                      </button>
-                      <Link to="/games" className={cn(textLinkClass, 'text-[15px]')}>
-                        Open your library
-                      </Link>
-                    </div>
-                  </aside>
+                  <EmptyFloors today={today} />
                 ) : (
-                  <>
-                    <div className="sticky top-3.5 flex h-[calc(100dvh-7.5rem)] min-w-0 flex-col gap-2 [grid-area:diary]">
-                      {outsideNotes}
-                      <Diary
-                        filter={diaryFilter}
-                        now={clock}
-                        today={today}
-                        timeFormat={timeFormat}
-                        thisDeviceId={thisDeviceId}
-                        unlockTimes={data?.unlocks ?? NO_UNLOCK_TIMES}
-                        unlocks={unlocksBySession}
-                        finishedOn={finishedOn}
-                        handOn={handOn}
-                        picked={picked}
-                        request={diaryRequest}
-                        coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
-                        colorOf={colorOf}
-                        onCurrent={setDiaryTop}
-                        onHeading={(key) => go(key)}
-                        onOpenGame={(id) => navigate(`/games/${id}`)}
-                        onOpenAchievement={(id, achievementId) => {
-                          requestAchievementFlash(achievementId);
-                          navigate(`/games/${id}`);
-                        }}
-                        onDelete={setPendingDelete}
-                      />
+                  <div onKeyDown={onTowerKeyDown}>{tower.months.map(monthBlock)}</div>
+                )}
+                {/* Mientras carga, la calle no dice nada: «The street is quiet»
+                    es lo que se dice cuando de verdad no hay nada (SES-H4). */}
+                {empty ? (
+                  <Street>{street}</Street>
+                ) : (
+                  !loading && (
+                    <div aria-hidden className={cn(towerGridClass, 'pb-[40vh]')}>
+                      <span className="col-start-2 -mx-[7px] block border-t-12 border-t-(--ledge)" />
                     </div>
-                  </>
+                  )
                 )}
               </div>
-              {!empty && numbers}
+              {empty ? (
+                <aside
+                  aria-label="How it lights up"
+                  className="flex max-w-[48ch] flex-col gap-3 pt-10 text-[15px] leading-6 text-[rgb(217_228_255/0.82)]"
+                >
+                  <h2 className="font-display text-[27px] leading-[1.05] font-bold tracking-[0.3px] text-bone">
+                    How it lights up
+                  </h2>
+                  <p>
+                    Every floor is a day, from six in the morning to six the next morning, and every
+                    window is an hour.
+                  </p>
+                  <p>
+                    When you play, the hours you played light up in the colour of the game. A gold
+                    light is an achievement, a small white flag a note you left.
+                  </p>
+                  <p className="text-dust">
+                    Play a game with Afterplay running and the first light goes on. Hours you played
+                    before Afterplay go on the game&apos;s own page, under Edit: they are kept as
+                    written down by hand, without windows.
+                  </p>
+                  {/* VAC-H5: el primer paso, en su sitio. */}
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      data-sessions-add-game
+                      onClick={() => openAddGame()}
+                      className={cn(primaryButtonClass, buttonSize.md)}
+                    >
+                      <Plus aria-hidden size={15} />
+                      Add game
+                    </button>
+                    <Link to="/games" className={cn(textLinkClass, 'text-[15px]')}>
+                      Open your library
+                    </Link>
+                  </div>
+                </aside>
+              ) : (
+                <div className="flex min-w-0 flex-col gap-2" data-diary-zone>
+                  {outsideNotes}
+                  <Diary
+                    scroller={scroller}
+                    aside={
+                      !loading && (
+                        <JumpMenu
+                          jumps={jumps}
+                          onJump={(key) => (key ? jumpTo(key) : jumpToTop())}
+                          says={says}
+                          onSay={(row) => row.go && goAndShow(row.go)}
+                        />
+                      )
+                    }
+                    footer={
+                      <p
+                        data-sessions-street
+                        className="mt-2 border-t border-line pt-3 text-[13.5px] leading-5 text-dust [&_b]:font-semibold [&_b]:text-bone"
+                      >
+                        {street}
+                      </p>
+                    }
+                    filter={diaryFilter}
+                    now={clock}
+                    today={today}
+                    timeFormat={timeFormat}
+                    thisDeviceId={thisDeviceId}
+                    unlockTimes={data?.unlocks ?? NO_UNLOCK_TIMES}
+                    unlocks={unlocksBySession}
+                    finishedOn={finishedOn}
+                    handOn={handOn}
+                    picked={picked}
+                    request={diaryRequest}
+                    coverOf={(id) => gameInfo.get(id)?.coverUrl ?? null}
+                    colorOf={colorOf}
+                    onCurrent={setDiaryTop}
+                    onHeading={(key) => go(key)}
+                    onOpenGame={(id) => navigate(`/games/${id}`)}
+                    onOpenAchievement={(id, achievementId) => {
+                      requestAchievementFlash(achievementId);
+                      navigate(`/games/${id}`);
+                    }}
+                    onDelete={setPendingDelete}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1122,6 +1356,22 @@ export const Sessions = (): React.JSX.Element => {
   );
 };
 
+/** El tejado, bajo y quieto: la caseta de la escalera y la antena con su luz. */
+const Roofline = (): React.JSX.Element => (
+  <div aria-hidden className={cn(towerGridClass, 'h-8 items-end')}>
+    <div className="relative col-start-2 -mx-[7px] h-full border-b-[6px] border-b-(--ledge)">
+      <i className="absolute bottom-0 left-[12%] h-5 w-10 border-t-[3px] border-t-(--ledge) bg-[linear-gradient(90deg,var(--wall-hi),var(--wall-lo))]" />
+      <i
+        className={cn(
+          'absolute right-[12%] bottom-0 h-7 w-0.5 bg-(--mast)',
+          'before:absolute before:-top-1 before:-left-0.5 before:size-1.5 before:rounded-full before:bg-live before:shadow-[0_0_9px_2px_rgb(255_94_87/0.7)]',
+          'before:motion-safe:animate-[afterplay-tower-beacon_2.4s_steps(1)_infinite]',
+        )}
+      />
+    </div>
+  </div>
+);
+
 /** Sin una sola sesión: unos pisos a oscuras hasta hoy, esperando la primera luz. */
 const EmptyFloors = ({ today }: { today: Date }): React.JSX.Element => (
   <div data-empty-building>
@@ -1141,6 +1391,7 @@ const EmptyFloors = ({ today }: { today: Date }): React.JSX.Element => (
           dim={false}
           dark
           size="tab"
+          look="quiet"
           ariaLabel={`${longDay(key, today)}: no lights`}
           onPick={() => {}}
         />

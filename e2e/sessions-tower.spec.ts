@@ -100,7 +100,8 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     await window.getByRole('button', { name: 'Show every game' }).click();
     await expect.poll(() => hash(window)).not.toContain('game=');
 
-    // Una frase lleva a su piso: lo elige.
+    // Una frase lleva a su piso: lo elige. Vive en «Jump to a day», sobre el diario.
+    await window.locator('[data-jump-menu]').click();
     await window.locator('[data-say="Brightest day"]').click();
     await expect.poll(() => hash(window)).toMatch(/day=\d{4}-\d\d-\d\d/);
     const picked = (await hash(window)).match(/day=(\d{4}-\d\d-\d\d)/)?.[1];
@@ -171,8 +172,10 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     );
     await window.getByRole('button', { name: 'Show every game' }).click();
 
-    // Bajar el diario marca en el edificio el día que queda arriba.
-    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 3000 }));
+    // Bajar la pantalla (un solo desplazamiento) marca en el edificio el día que se lee.
+    await window
+      .locator('[data-sessions-building]')
+      .evaluate((element) => element.scrollTo({ top: 3000 }));
     await expect(window.locator('[data-floor][data-marked]')).toHaveCount(1);
 
     // Borrar una sesión desde el diario, sin elegir antes su piso.
@@ -191,7 +194,9 @@ test('the Sessions tab is a building: floors, lights, picks, facts and filters',
     );
     expect(live).toBeTruthy();
     await expect(window.locator('[data-light][data-live]')).toHaveCount(1);
-    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 0 }));
+    await window
+      .locator('[data-sessions-building]')
+      .evaluate((element) => element.scrollTo({ top: 0 }));
     await expect(window.locator('[data-diary] [data-session][data-live]')).toContainText(
       'Playing now, since',
     );
@@ -213,7 +218,7 @@ test("a game's Sessions tab shows its spells, near and far", async () => {
   try {
     await window.emulateMedia({ reducedMotion: 'reduce' });
     await goTo(window, `/games/${gameIdOf(sandbox, YEARS_GAME)}` as Route);
-    await window.getByRole('tab', { name: /Sessions/ }).click();
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
     const lights = window.locator('[data-game-lights]');
     await expect(lights.getByRole('heading', { name: 'Its lights', exact: true })).toBeVisible();
     await expect(lights.locator('[data-spell="near"]')).toHaveCount(1);
@@ -258,7 +263,7 @@ test("a game's Sessions count lands on the list's count even without animation f
     await window.evaluate(() => {
       globalThis.requestAnimationFrame = (): number => 0;
     });
-    await window.getByRole('tab', { name: /Sessions/ }).click();
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
     const list = window.locator('[data-game-lights] [data-game-side]');
     await expect(list.locator('[data-session]')).toHaveCount(11);
     const shown = window.locator('[data-figure="Sessions"] dd [aria-hidden]');
@@ -277,7 +282,7 @@ test("a game's Sessions tab lists every session of a playthrough, with delete in
   try {
     await window.emulateMedia({ reducedMotion: 'reduce' });
     await goTo(window, `/games/${gameIdOf(sandbox, TWICE_GAME)}` as Route);
-    await window.getByRole('tab', { name: /Sessions/ }).click();
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
     const list = window.locator('[data-game-lights] [data-game-side]');
     // Todas: once sesiones en dos playthroughs, cada una con su papelera a la vista.
     await expect(list.locator('[data-session]')).toHaveCount(11);
@@ -419,54 +424,115 @@ test('one rule for the marker and the diary, hours written by hand, and what lie
   }
 });
 
-test('the numbers band never covers the diary, from the smallest window up (SES-H1, SES-H2)', async () => {
+// Sessions 2.0 (3 de diciembre): dos zonas, el edificio y el diario, con un
+// solo desplazamiento; la tercera columna se fue a Stats y «Most played» es la
+// leyenda de colores. Sustituye a la prueba de la banda de números (SES-H1,
+// SES-H2), que medía una columna que ya no existe.
+test('two zones and one scroll: the building follows the diary, and Most played is the legend', async () => {
   test.setTimeout(240_000);
   const { sandbox } = await seedTowerLibrary();
   const { app, window } = await launchTower(sandbox);
   try {
     await window.emulateMedia({ reducedMotion: 'reduce' });
     await goTo(window, '/sessions');
-    await expect(window.locator('[data-numbers]')).toBeVisible();
-    for (const width of [1000, 1280, 1500, 1920]) {
+    await expect(window.locator('[data-diary] [data-diary-day]').first()).toBeVisible();
+
+    // La tercera columna no está: su frase y el enlace a Stats, sí.
+    await expect(window.locator('[data-numbers]')).toHaveCount(0);
+    await expect(
+      window.locator('[data-sessions-summary] [data-sessions-stats-link]'),
+    ).toHaveAttribute('href', /stats\?chapter=when-you-played/);
+
+    // La leyenda: como mucho cinco juegos con nombre, cada uno con su color.
+    const chips = window.locator('[data-legend-row] [data-legend]');
+    const named = await chips.count();
+    expect(named).toBeGreaterThan(0);
+    expect(named).toBeLessThanOrEqual(5);
+    const swatches = await window
+      .locator('[data-legend-row] [data-legend-swatch]')
+      .evaluateAll((elements) =>
+        elements.map((element) => getComputedStyle(element).backgroundColor),
+      );
+    expect(new Set(swatches).size).toBe(swatches.length);
+    // Las ventanas del primero son de su color (el primero de la paleta), si
+    // tiene alguna en los meses de cerca.
+    const firstId = (await chips.first().getAttribute('data-legend')) as string;
+    const firstLight = window.locator(`[data-light][data-game="${firstId}"]`);
+    if ((await firstLight.count()) > 0) {
+      expect(
+        await firstLight
+          .first()
+          .evaluate((element) => element.style.getPropertyValue('--c').trim()),
+      ).toBe('#e9a23b');
+    }
+    // Pulsar un juego apaga las ventanas de los demás; otra vez, vuelven todas.
+    await chips.first().click();
+    await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => hash(window)).toContain(`game=${firstId}`);
+    const othersOff = await window
+      .locator(`[data-light]:not([data-game="${firstId}"])`)
+      .evaluateAll((elements) => elements.every((element) => !element.hasAttribute('data-on')));
+    expect(othersOff).toBe(true);
+    await chips.first().click();
+    await expect.poll(() => hash(window)).not.toContain('game=');
+
+    for (const width of [1000, 1280, 1920]) {
       await resizeTower(app, window, width, 760);
-      // Al fondo de la página, donde la banda de números está a la vista.
-      await window
-        .locator('[data-sessions-building]')
-        .evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
       const layout = await window.evaluate(() => {
-        const rect = (selector: string): DOMRect | null =>
-          document.querySelector(selector)?.getBoundingClientRect() ?? null;
-        const scroller = document.querySelector<HTMLElement>('[data-sessions-building]');
-        const tower = rect('[data-tower]');
-        const posters = [...document.querySelectorAll('[data-floor-finished]')].map((element) =>
-          element.getBoundingClientRect(),
-        );
+        const scroller = document.querySelector<HTMLElement>('[data-sessions-building]')!;
+        const tower = document.querySelector<HTMLElement>('[data-tower]')!.getBoundingClientRect();
+        const diary = document
+          .querySelector<HTMLElement>('section[aria-label="Diary"]')!
+          .getBoundingClientRect();
+        // Nada dentro de la pantalla se desplaza por su cuenta.
+        const inner = [...scroller.querySelectorAll<HTMLElement>('*')].filter((element) => {
+          const overflow = getComputedStyle(element).overflowY;
+          return (
+            (overflow === 'auto' || overflow === 'scroll') &&
+            element.scrollHeight > element.clientHeight + 1
+          );
+        }).length;
         return {
-          numbers: rect('[data-numbers]'),
-          diary: rect('section[aria-label="Diary"]'),
-          overflow: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
-          postersInside:
-            tower !== null &&
-            posters.every(
-              (poster) => poster.left >= tower.left - 1 && poster.right <= tower.right + 1,
-            ),
+          inner,
+          overflow: scroller.scrollWidth - scroller.clientWidth,
+          sideBySide: tower.right <= diary.left + 1,
         };
       });
-      expect(layout.numbers, `numbers at ${width}`).not.toBeNull();
-      expect(layout.diary, `diary at ${width}`).not.toBeNull();
-      const numbers = layout.numbers as DOMRect;
-      const diary = layout.diary as DOMRect;
-      const overlap =
-        numbers.left < diary.right - 1 &&
-        diary.left < numbers.right - 1 &&
-        numbers.top < diary.bottom - 1 &&
-        diary.top < numbers.bottom - 1;
-      expect(overlap, `numbers over the diary at ${width}px`).toBe(false);
+      expect(layout.inner, `a pane with its own scroll at ${width}px`).toBe(0);
       expect(layout.overflow, `horizontal scroll at ${width}px`).toBeLessThanOrEqual(0);
-      expect(layout.postersInside, `a Finished poster outside the building at ${width}px`).toBe(
-        true,
-      );
+      expect(layout.sideBySide, `building left of the diary at ${width}px`).toBe(true);
     }
+
+    // Bajar la pantalla: el edificio se queda a la vista, pegado arriba, y el
+    // piso recuadrado es el día que se lee en el diario. El edificio no sigue
+    // al diario mientras el puntero está encima, así que se aparta antes.
+    await window.mouse.move(2, 2);
+    await window
+      .locator('[data-sessions-building]')
+      .evaluate((element) => element.scrollTo({ top: 2500 }));
+    await expect
+      .poll(() =>
+        window.evaluate(() => {
+          const scroller = document.querySelector<HTMLElement>('[data-sessions-building]')!;
+          const view = scroller.getBoundingClientRect();
+          const tower = document
+            .querySelector<HTMLElement>('[data-tower]')!
+            .getBoundingClientRect();
+          const marked = document.querySelector<HTMLElement>('[data-floor][data-marked]');
+          if (!marked) return 'no marked floor';
+          const floor = marked.getBoundingClientRect();
+          const line = view.top + scroller.clientHeight * 0.2;
+          const reading = [
+            ...document.querySelectorAll<HTMLElement>('[data-diary] [data-diary-day]'),
+          ].find((element) => element.getBoundingClientRect().bottom > line + 4);
+          if (Math.abs(tower.top - view.top) > 1) return 'building not pinned';
+          if (floor.top < tower.top || floor.bottom > tower.bottom) return 'floor out of sight';
+          return reading?.dataset.diaryDay === marked.dataset.floor
+            ? 'same'
+            : `${marked.dataset.floor} vs ${reading?.dataset.diaryDay}`;
+        }),
+      )
+      .toBe('same');
   } finally {
     await app.close().catch(() => {});
     sandbox.cleanup();

@@ -157,21 +157,32 @@ export const Cornice = ({
   title,
   detail,
   aside,
+  action,
 }: {
   id?: string;
   title: string;
   detail: string;
   aside?: React.ReactNode;
+  /** Un enlace dentro de la piedra, al final del renglón («Read its story ›»). */
+  action?: React.ReactNode;
 }): React.JSX.Element => (
   // La cifra del mes puede llevar lo apuntado a mano y lo de emulador sin juego
   // (P3-H3, P3-H4): la cornisa crece y la frase pasa al renglón siguiente en
   // vez de salirse de su piedra.
   <div id={id} className={cn(towerGridClass, 'min-h-11 scroll-mt-10 items-end')}>
-    <div className="col-start-2 -mx-[7px] flex min-h-[34px] flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-[2px] bg-[linear-gradient(180deg,var(--ledge),var(--wall)_26%,var(--wall-lo))] px-[18px] py-[7px] shadow-[0_7px_10px_-6px_rgb(0_0_0/0.8)]">
+    <div className="col-start-2 -mx-[7px] flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-[2px] bg-[linear-gradient(180deg,var(--ledge),var(--wall)_26%,var(--wall-lo))] px-[18px] py-[7px] shadow-[0_7px_10px_-6px_rgb(0_0_0/0.8)]">
       <h2 className="font-display text-[20px] leading-none font-bold tracking-[0.3px] text-[#f1ecdf]">
         {title}
       </h2>
-      <span className="text-[13px] leading-[1.25] text-dust tabular-nums">{detail}</span>
+      <span
+        className={cn(
+          'text-[13px] leading-[1.25] text-dust tabular-nums',
+          action ? 'mr-auto' : 'ml-auto',
+        )}
+      >
+        {detail}
+      </span>
+      {action}
     </div>
     {aside && <div className="flex h-[34px] items-center pl-3">{aside}</div>}
   </div>
@@ -234,6 +245,13 @@ export type FloorRowProps = {
   dim: boolean;
   dark: boolean;
   size: 'tab' | 'game';
+  /**
+   * `quiet` (Sessions 2.0): el día que se lee va recuadrado, como el elegido,
+   * y un juego terminado es un banderín al borde del piso (su nombre va en el
+   * diario y en la etiqueta del piso). `classic` (la ficha de un juego): la
+   * marca al lado de la fecha y el cartel bajo el piso.
+   */
+  look?: 'classic' | 'quiet';
   ariaLabel: string;
   onPick: (key: DayKey) => void;
 };
@@ -259,11 +277,13 @@ export const FloorRow = ({
   dim,
   dark,
   size,
+  look = 'classic',
   ariaLabel,
   onPick,
 }: FloorRowProps): React.JSX.Element => {
   const weekday = dateOfKey(dayKey).getDay();
   const weekend = weekday === 0 || weekday === 6;
+  const quiet = look === 'quiet';
   return (
     <>
       <div
@@ -275,7 +295,21 @@ export const FloorRow = ({
           'group/floor relative w-full',
           size === 'tab' ? 'h-[19px] min-[1700px]:h-[22px]' : 'h-[27px]',
           dim && 'opacity-45',
+          quiet &&
+            'cursor-pointer rounded-[2px] has-[[data-floor-button]:focus-visible]:outline-2 has-[[data-floor-button]:focus-visible]:-outline-offset-1 has-[[data-floor-button]:focus-visible]:outline-phosphor has-[[data-floor-button]:focus-visible]:outline-solid',
         )}
+        // `quiet`: el botón es la fecha y no queda debajo de las luces (que
+        // tapaban su centro); el resto del piso se elige con el ratón aquí. Las
+        // luces eligen su piso ellas mismas; el teclado va por el botón.
+        onClick={
+          quiet
+            ? (event) => {
+                const target = event.target as Element;
+                if (target.closest('[data-floor-button],[data-light],[data-hand]')) return;
+                onPick(dayKey);
+              }
+            : undefined
+        }
       >
         <button
           type="button"
@@ -283,18 +317,24 @@ export const FloorRow = ({
           aria-label={ariaLabel}
           aria-pressed={selected}
           onClick={() => onPick(dayKey)}
-          className="absolute inset-0 z-1 cursor-pointer rounded-[2px] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor"
+          className={cn(
+            'absolute z-1 cursor-pointer rounded-[2px] outline-hidden',
+            quiet
+              ? 'inset-y-0 left-0 w-(--lw)'
+              : 'inset-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-phosphor',
+          )}
         />
         <span
           className={cn(
             'pointer-events-none relative flex items-center justify-end pr-2.5 text-micro whitespace-nowrap tabular-nums',
             'group-hover/floor:text-bone',
             marked &&
+              !quiet &&
               'after:absolute after:top-1/2 after:right-0.5 after:h-[calc(100%-6px)] after:w-[3px] after:-translate-y-1/2 after:rounded-full after:bg-phosphor after:shadow-[0_0_6px_rgb(255_179_71/0.8)]',
             selected
               ? 'font-semibold text-bone'
               : marked
-                ? 'text-phosphor-hi'
+                ? cn('text-phosphor-hi', quiet && 'font-semibold')
                 : dark
                   ? 'text-dust/45'
                   : weekend
@@ -314,6 +354,10 @@ export const FloorRow = ({
             'after:bg-[size:25%_100%,calc(100%/24)_100%] after:bg-[position:-3px_0,-1px_0]',
             'group-hover/floor:brightness-[1.22]',
             selected && 'z-4 outline-[1.5px] outline-offset-1 outline-phosphor outline-solid',
+            quiet &&
+              marked &&
+              !selected &&
+              'z-4 outline-2 -outline-offset-1 outline-phosphor-hi outline-solid',
           )}
         >
           {hand && (
@@ -387,6 +431,13 @@ export const FloorRow = ({
               />
             )),
           )}
+          {quiet && finished.length > 0 && (
+            <i
+              aria-hidden
+              data-floor-flag={dayKey}
+              className="pointer-events-none absolute top-1/2 -right-[9px] z-3 size-0 -translate-y-1/2 border-y-[5px] border-l-[8px] border-y-transparent border-l-st-beaten drop-shadow-[0_0_3px_rgb(0_0_0/0.8)]"
+            />
+          )}
         </span>
         <span className="pointer-events-none flex min-w-0 items-center pl-3 text-micro whitespace-nowrap text-dust tabular-nums group-hover/floor:text-bone">
           {total}
@@ -395,7 +446,7 @@ export const FloorRow = ({
       {/* El cartel de un juego terminado ese día cuelga DEBAJO del piso, dentro
         de los muros, y baja de línea si no cabe (SES-H2): encima del cristal
         tapaba las luces y un título largo se salía del edificio. */}
-      {finished.length > 0 && (
+      {!quiet && finished.length > 0 && (
         <div data-floor-finished={dayKey} className={cn(towerGridClass, dim && 'opacity-45')}>
           <p
             className={cn(

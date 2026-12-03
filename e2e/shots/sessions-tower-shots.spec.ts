@@ -81,8 +81,10 @@ test('capturas del edificio de Sesiones', async () => {
     await window.keyboard.press('Tab');
     await shot('tab-row-focus-2000');
 
-    // El diario bajado: el día de arriba se marca en el edificio.
-    await window.locator('[data-diary]').evaluate((element) => element.scrollTo({ top: 2600 }));
+    // La pantalla bajada (un solo desplazamiento): el día que se lee se marca en el edificio.
+    await window
+      .locator('[data-sessions-building]')
+      .evaluate((element) => element.scrollTo({ top: 2600 }));
     await shot('tab-diary-scrolled-2000');
 
     // De lejos: los meses viejos, y uno que se acerca.
@@ -108,6 +110,7 @@ test('capturas del edificio de Sesiones', async () => {
 
     // Una frase que lleva a su piso.
     await goTo(window, '/sessions');
+    await window.locator('[data-jump-menu]').click();
     await window.locator('[data-say="Brightest day"]').click();
     await window.mouse.move(2, 2);
     await shot('tab-fact-to-floor-2000');
@@ -163,7 +166,7 @@ test('capturas del edificio de Sesiones', async () => {
     ] as [number, number][]) {
       await resizeTower(app, window, width, height);
       await goTo(window, `/games/${gameIdOf(sandbox, YEARS_GAME)}` as Route);
-      await window.getByRole('tab', { name: /Sessions/ }).click();
+      await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
       await window.locator('[data-game-lights] [data-floor]').first().waitFor();
       await window.mouse.move(2, 2);
       await shot(`game-years-top-${width}`);
@@ -184,7 +187,7 @@ test('capturas del edificio de Sesiones', async () => {
     ] as [number, number][]) {
       await resizeTower(app, window, width, height);
       await goTo(window, `/games/${gameIdOf(sandbox, ONE_SPELL_GAME)}` as Route);
-      await window.getByRole('tab', { name: /Sessions/ }).click();
+      await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
       await window.locator('[data-game-lights] [data-floor]').first().waitFor();
       await window.mouse.move(2, 2);
       await shot(`game-one-spell-${width}`);
@@ -198,7 +201,7 @@ test('capturas del edificio de Sesiones', async () => {
     ] as [number, number][]) {
       await resizeTower(app, window, width, height);
       await goTo(window, `/games/${gameIdOf(sandbox, TWICE_GAME)}` as Route);
-      await window.getByRole('tab', { name: /Sessions/ }).click();
+      await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
       await window.locator('[data-game-lights] [data-floor]').first().waitFor();
       await window.mouse.move(2, 2);
       await shot(`game-two-playthroughs-${width}`);
@@ -207,7 +210,8 @@ test('capturas del edificio de Sesiones', async () => {
     // Un juego sin sesiones.
     await resizeTower(app, window, 1440, 900);
     await goTo(window, `/games/${gameIdOf(sandbox, UNTOUCHED_GAME)}` as Route);
-    await window.getByRole('tab', { name: /Sessions/ }).click();
+    // Sin sesiones no hay parte «Sessions»: lo dice la tarjeta de arriba.
+    await window.locator('[data-overview-empty]').waitFor();
     await shot('game-no-sessions-1440');
   } finally {
     await app.close().catch(() => {});

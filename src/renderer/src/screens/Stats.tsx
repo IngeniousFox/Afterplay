@@ -136,6 +136,28 @@ export const Stats = (): React.JSX.Element => {
     { restore: returning },
   );
 
+  // UN CAPÍTULO PEDIDO POR ENLACE (`?chapter=when-you-played`, desde la frase
+  // de Sessions): Overview se abre en él en cuanto el capítulo está pintado.
+  // Se busca unos fotogramas (los datos llegan después del primer pintado).
+  const chapterParam = searchParams.get('chapter');
+  useEffect(() => {
+    if (!chapterParam || returning || !/^[a-z-]+$/.test(chapterParam)) return undefined;
+    if (tab !== 'overview') return undefined;
+    let frame = 0;
+    let tries = 0;
+    const seek = (): void => {
+      const target = document.getElementById(`stats-${chapterParam}`);
+      if (target) {
+        target.scrollIntoView({ block: 'start' });
+        return;
+      }
+      tries += 1;
+      if (tries < 180) frame = requestAnimationFrame(seek);
+    };
+    frame = requestAnimationFrame(seek);
+    return () => cancelAnimationFrame(frame);
+  }, [chapterParam, returning, tab]);
+
   // Hueco de la cabecera fija donde el Journey pinta sus tres cifras.
   const [journeySlot, setJourneySlot] = useState<HTMLDivElement | null>(null);
 
