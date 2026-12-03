@@ -360,10 +360,15 @@
   }
 }
 
-/* Home, el mueble entero: los lomos cogen la luz en orden y los pisos de las torres caen. */
+/* Home, el mueble entero: los lomos cogen la luz en orden y los pisos de las torres caen.
+   Los dos empiezan invisibles: la carátula se carga mientras espera su turno. */
 @keyframes afterplay-bookcase-catch {
   from {
+    opacity: 0;
     filter: saturate(0.15) brightness(0.16);
+  }
+  35% {
+    opacity: 1;
   }
 }
 

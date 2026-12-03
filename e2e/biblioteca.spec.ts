@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, goTo, offlineCatalog, test } from './fixtures';
 import type { GameId } from '../src/shared/entityIds';
 
@@ -314,6 +314,50 @@ test.describe('biblioteca', () => {
     await page.getByRole('link', { name: 'Library', exact: true }).click();
     await expect(grid.getByText('Terraria', { exact: true })).toHaveCount(0);
     await expect(grid.getByRole('button', { name: /^Alan Wake\./ })).toBeFocused();
+  });
+
+  // La Library «con más vida»: lo que dice cada portada, el reparto por estado
+  // del panel y la fila de torres, que lleva a su portada con el teclado.
+  test('las portadas dicen estado y camino, y la fila de torres salta a su juego', async ({
+    afterplay,
+  }) => {
+    const { window: page } = afterplay;
+    await goTo(page, '/games');
+    const grid = page.getByTestId('library-grid');
+    const card = (title: string): Locator =>
+      grid.locator('[data-game-card]', { has: page.getByText(title, { exact: true }) });
+
+    // Alan Wake (seed): Dropped con 1,5 h de unas 11 → va «NN% of the way».
+    await expect(card('Alan Wake').locator('[data-card-status]')).toHaveText(
+      /^Dropped · \d+% of the way$/,
+    );
+    await expect(card('Alan Wake').locator('[data-card-progress]')).toHaveCount(1);
+    // Assassin's Creed II, terminado: la insignia ✓ y la barra llena, sin porcentaje.
+    const beaten = card("Assassin's Creed II");
+    await expect(beaten.locator('[data-beaten-badge]')).toHaveCount(1);
+    await expect(beaten.locator('[data-card-status]')).toHaveText('Beaten');
+
+    // El panel: el reparto de toda la biblioteca por estado, dicho en palabras.
+    const filters = page.getByRole('complementary', { name: 'Filters' });
+    await expect(filters.getByRole('img', { name: /^By status: / })).toBeVisible();
+
+    // Una torre por juego, y una sola parada de tabulación.
+    const skyline = page.getByRole('group', { name: 'Skyline, one tower per game' });
+    const towers = skyline.locator('[data-skyline-tower]');
+    await expect(towers).toHaveCount(8);
+    await expect(skyline.locator('[tabindex="0"]')).toHaveCount(1);
+    await expect(page.locator('[data-library-skyline]')).toContainText(
+      'Your whole library, one tower per game.',
+    );
+
+    await skyline.locator('[tabindex="0"]').focus();
+    await page.keyboard.press('ArrowRight');
+    const target = await page.evaluate(() =>
+      document.activeElement?.getAttribute('data-skyline-tower'),
+    );
+    expect(target).toBeTruthy();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`[data-game-card="${target}"]`)).toBeFocused();
   });
 
   test('Ctrl K abre la paleta y salta a la ficha de un juego', async ({ afterplay }) => {

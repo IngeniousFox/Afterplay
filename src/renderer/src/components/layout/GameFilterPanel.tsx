@@ -15,6 +15,7 @@ import {
   type SortKey,
 } from '../../lib/gameFilters';
 import { STATUS_META, type StatusKey } from '../../lib/gameStatus';
+import { STATUS_ORDER, STATUS_TONE } from '../library/libraryLook';
 import { StatusLed } from '../library/statusLed';
 import { focusRingInset, textLinkClass } from '../shell/controls';
 
@@ -27,14 +28,6 @@ import { focusRingInset, textLinkClass } from '../shell/controls';
 // las filas son botones con aria-pressed: se recorren con Tab y se activan
 // con Enter o Espacio.
 
-const STATUS_ORDER: StatusKey[] = [
-  'playing',
-  'on_hold',
-  'resting',
-  'beaten',
-  'dropped',
-  'unplayed',
-];
 const PLAYTIME_ORDER: PlaytimeBucket[] = ['none', 'short', 'medium', 'long'];
 const ERA_ORDER: EraBucket[] = ['now', 'tens', 'aughts', 'retro'];
 // Los géneros que se ven sin desplegar: una biblioteca variada pasa de veinte.
@@ -55,9 +48,48 @@ const ActiveEdge = (): React.JSX.Element => (
   <span aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-phosphor" />
 );
 
+// El recuento de un estado, en la letra grande, y debajo una raya de lo que
+// pesa en lo que se ve (con la búsqueda y los demás grupos aplicados).
 const Count = ({ value }: { value: number }): React.JSX.Element => (
-  <span className="ml-auto flex-none text-small text-dust tabular-nums">{value}</span>
+  <span className="ml-auto flex-none font-display text-[19px] leading-none font-bold text-bone tabular-nums">
+    {value}
+  </span>
 );
+
+const Share = ({ share, tone }: { share: number; tone: string }): React.JSX.Element => (
+  <span
+    aria-hidden
+    data-status-share
+    className="absolute right-2 bottom-px left-7 h-0.5 rounded-[1px] bg-bone/7"
+  >
+    <span
+      className="absolute inset-y-0 left-0 rounded-[1px] bg-(--c)"
+      style={{ width: `${(share * 100).toFixed(1)}%`, '--c': tone } as React.CSSProperties}
+    />
+  </span>
+);
+
+// La biblioteca repartida por estado, de un vistazo, sobre la lista.
+const StatusMix = ({ counts }: { counts: Record<StatusKey, number> }): React.JSX.Element | null => {
+  const parts = STATUS_ORDER.filter((status) => counts[status] > 0);
+  if (parts.length === 0) return null;
+  return (
+    <div
+      role="img"
+      data-status-mix
+      aria-label={`By status: ${parts.map((status) => `${counts[status]} ${STATUS_META[status].label}`).join(', ')}`}
+      className="mx-2.5 mb-2 flex h-2 gap-px overflow-hidden rounded-full"
+    >
+      {parts.map((status) => (
+        <i
+          key={status}
+          className="block min-w-0.5 bg-(--c)"
+          style={{ flex: counts[status], '--c': STATUS_TONE[status] } as React.CSSProperties}
+        />
+      ))}
+    </div>
+  );
+};
 
 const Group = ({
   label,
@@ -166,10 +198,11 @@ export const GameFilterPanel = ({
   return (
     <aside
       aria-label="Filters"
-      className="flex w-58 flex-none flex-col overflow-y-auto border-r border-line bg-cabinet px-3.5 pt-5 pb-6"
+      className="flex w-58 flex-none flex-col overflow-y-auto border-r border-line bg-[rgb(9_15_26/0.55)] px-3.5 pt-5 pb-6"
     >
       {has('status') && (
         <Group label="Status">
+          <StatusMix counts={statusCounts} />
           <button
             type="button"
             aria-pressed={filters.statuses.length === 0}
@@ -181,6 +214,7 @@ export const GameFilterPanel = ({
             <LayoutGrid aria-hidden size={15} className="flex-none" />
             All games
             <Count value={statusTotal} />
+            <Share share={statusTotal > 0 ? 1 : 0} tone="var(--color-bone)" />
           </button>
           {STATUS_ORDER.map((status) => {
             const active = filters.statuses.includes(status);
@@ -197,6 +231,10 @@ export const GameFilterPanel = ({
                 <StatusLed status={status} className={cn(!active && 'opacity-80')} />
                 {STATUS_META[status].label}
                 <Count value={statusCounts[status]} />
+                <Share
+                  share={statusTotal > 0 ? statusCounts[status] / statusTotal : 0}
+                  tone={STATUS_TONE[status]}
+                />
               </button>
             );
           })}

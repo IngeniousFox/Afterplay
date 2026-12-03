@@ -4,6 +4,7 @@ import type { GameListItem } from '../../../../shared/types';
 import type { GameId } from '../../../../shared/entityIds';
 import { useStagger } from '../fx/useStagger';
 import { GameCard } from './GameCard';
+import { useCoverGlows } from './useLibraryLook';
 
 // La rejilla de portadas de Library.
 //
@@ -33,6 +34,8 @@ type GameGridProps = {
   dealKey?: string;
   // Ancho mínimo de cada portada (px), del slider de la cabecera de Library.
   coverSize?: number;
+  // Las doce semanas de cada juego (useWeeklyPlay): una consulta para todos.
+  weeks?: Map<string, number[]>;
 };
 
 const columnsOf = (grid: HTMLElement): number =>
@@ -44,7 +47,10 @@ export const GameGrid = ({
   selectedId = null,
   dealKey = '',
   coverSize = LIBRARY_COVER_SIZE_DEFAULT,
+  weeks,
 }: GameGridProps): React.JSX.Element => {
+  // La luz de cada carátula, leída una vez y guardada (la misma de Sesiones).
+  const glowOf = useCoverGlows(games);
   const gridRef = useStagger<HTMLUListElement>({
     variant: 'pop',
     step: INTRO_STEP_MS,
@@ -105,7 +111,9 @@ export const GameGrid = ({
           <GameCard
             game={game}
             selected={game.id === selectedId}
-            onSelect={() => onSelectGame(game.id)}
+            onOpen={onSelectGame}
+            glow={glowOf(game.id)}
+            weeks={weeks?.get(game.id)}
           />
         </li>
       ))}

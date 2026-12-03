@@ -2,9 +2,16 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameId } from '../../../shared/entityIds';
+import { isLiveElsewhere } from '../../../shared/liveSession';
+import type { GameListItem } from '../../../shared/types';
 import { CoverSizeSlider } from '../components/library/CoverSizeSlider';
 import { useCoverSize } from '../components/library/useCoverSize';
 import { GameGrid } from '../components/library/GameGrid';
+import { LibrarySkyline } from '../components/library/LibrarySkyline';
+import { useCoverGlow, useWeeklyPlay } from '../components/library/useLibraryLook';
+import { prefersReducedMotion } from '../components/fx/motion';
+import { useDeviceContext } from '../hooks/devices';
+import { formatInteger } from '../lib/format';
 import { LazyLibraryOnboarding } from '../components/library/LazyLibraryOnboarding';
 import { GameFilterPanel } from '../components/layout/GameFilterPanel';
 import { ScanBeam } from '../components/fx/Backdrop';
@@ -45,6 +52,11 @@ import { Tip } from '../components/ui/tip';
 // la anterior al filtrar), la rejilla entra escalonada al cargar y al cambiar
 // de filtro, las portadas se inclinan con el ratón y la biblioteca vacía está
 // en modo «attract», como una recreativa esperando moneda.
+//
+// «Con más vida» (maqueta elegida): fondo de noche con luz, la cabecera
+// teñida con la carátula del juego en marcha (o del último jugado), y bajo
+// ella la fila de torres, una por juego, que lleva a su portada. Las doce
+// semanas de cada portada salen de UNA consulta de sesiones (useWeeklyPlay).
 
 const GROUPS: FilterGroup[] = ['status', 'flags', 'playtime', 'era', 'genre'];
 const FLAGS: FlagKey[] = ['endless', 'emulated'];
@@ -93,10 +105,27 @@ export const Library = (): React.JSX.Element => {
   }
   const empty = !isLoading && !isError && games.length === 0;
   const narrowed = search.trim() !== '' || countActiveFilters(filters) > 0;
+  const showSkyline = !isLoading && !isError && visible.length > 0;
+
+  const weeks = useWeeklyPlay();
+  const playedHours = visible.reduce((sum, game) => sum + game.totalHours, 0);
+  const beaten = visible.filter((game) => statusKeyOf(game) === 'beaten').length;
 
   const openGame = (id: GameId): void => {
     updateLibrary({ lastOpenedId: id });
     navigate(`/games/${id}`);
+  };
+  // Desde la fila de torres: a su portada, centrada y con el foco (y una marca
+  // un momento, que el foco puesto con el ratón no se ve).
+  const jumpTo = (id: GameId): void => {
+    const card = document.querySelector<HTMLElement>(
+      `[data-testid="library-grid"] [data-game-card="${id}"]`,
+    );
+    if (!card) return;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    card.setAttribute('data-jumped', '');
+    window.setTimeout(() => card.removeAttribute('data-jumped'), 1_600);
   };
   const clearAll = (): void =>
     updateLibrary({
@@ -105,7 +134,8 @@ export const Library = (): React.JSX.Element => {
     });
 
   return (
-    <div className="flex h-full">
+    // De noche y con luz: un resplandor cálido arriba y azul de noche a la derecha.
+    <div className="flex h-full bg-[radial-gradient(800px_420px_at_62%_0,rgb(246_168_33/0.08),transparent_70%),radial-gradient(700px_500px_at_100%_30%,#14264a,transparent_70%),#0a111e]">
       <GameFilterPanel
         filters={filters}
         onChange={(next) => updateLibrary({ filters: next })}
@@ -120,59 +150,86 @@ export const Library = (): React.JSX.Element => {
       />
 
       <div ref={attachRef} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto">
-        <div className="px-7 pt-5 pb-12">
+        <div className="relative isolate px-7 pt-5 pb-12">
+          {!empty && <HeaderGlow games={games} />}
           <h1 className="sr-only">Library</h1>
-          <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <p className="flex items-baseline gap-3" aria-live="polite">
-              {isLoading ? (
-                <span className="font-display text-stat font-bold text-bone tabular-nums">–</span>
-              ) : (
-                <Ticker
-                  value={visible.length}
-                  from="previous"
-                  duration={520}
-                  className={cn(
-                    'font-display text-stat font-bold tabular-nums',
-                    empty ? 'text-phosphor' : 'text-bone',
-                  )}
-                />
-              )}
-              <span className="font-display text-title font-semibold text-dust">
-                {narrowed && !empty
-                  ? `of ${games.length} ${games.length === 1 ? 'game' : 'games'}`
-                  : visible.length === 1
-                    ? 'game'
-                    : 'games'}
-              </span>
-              {/* El filtro de título se recuerda mientras la app está abierta,
+          <header
+            className={cn(
+              'flex flex-wrap items-end justify-between gap-x-6 gap-y-3',
+              showSkyline ? 'mb-3.5' : 'mb-5',
+            )}
+          >
+            <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+              <p className="flex items-baseline gap-3" aria-live="polite">
+                {isLoading ? (
+                  <span className="font-display text-stat font-bold text-bone tabular-nums">–</span>
+                ) : (
+                  <Ticker
+                    value={visible.length}
+                    from="previous"
+                    duration={520}
+                    className={cn(
+                      'font-display text-stat font-bold tabular-nums',
+                      empty ? 'text-phosphor' : 'text-bone',
+                    )}
+                  />
+                )}
+                <span className="font-display text-title font-semibold text-dust">
+                  {narrowed && !empty
+                    ? `of ${games.length} ${games.length === 1 ? 'game' : 'games'}`
+                    : visible.length === 1
+                      ? 'game'
+                      : 'games'}
+                </span>
+                {/* El filtro de título se recuerda mientras la app está abierta,
                   como el resto del estado de Library y la lente del Plan
                   (useShell). Al volver, se dice a la vista por qué la lista es
                   corta y se quita de un clic (AJU-H4). */}
-              {search.trim() !== '' && !empty && (
-                <span
-                  data-library-title-filter
-                  className="flex flex-wrap items-baseline gap-x-2 text-body text-dust"
-                >
-                  {near ? (
-                    <span data-library-near>
-                      Did you mean these? Nothing matches{' '}
-                      <b className="font-semibold text-phosphor">“{search.trim()}”</b> exactly.
-                    </span>
-                  ) : (
-                    <>
-                      matching <b className="font-semibold text-phosphor">“{search.trim()}”</b>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => updateLibrary({ search: '' })}
-                    className={textLinkClass}
+                {search.trim() !== '' && !empty && (
+                  <span
+                    data-library-title-filter
+                    className="flex flex-wrap items-baseline gap-x-2 text-body text-dust"
                   >
-                    Show all
-                  </button>
-                </span>
+                    {near ? (
+                      <span data-library-near>
+                        Did you mean these? Nothing matches{' '}
+                        <b className="font-semibold text-phosphor">“{search.trim()}”</b> exactly.
+                      </span>
+                    ) : (
+                      <>
+                        matching <b className="font-semibold text-phosphor">“{search.trim()}”</b>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => updateLibrary({ search: '' })}
+                      className={textLinkClass}
+                    >
+                      Show all
+                    </button>
+                  </span>
+                )}
+              </p>
+              {showSkyline && (
+                <p data-library-summary className="pb-1.5 text-small text-dust">
+                  <b className="font-semibold text-bone">{formatInteger(playedHours)}h</b> played ·{' '}
+                  <b className="font-semibold text-bone">{beaten}</b> beaten
+                  <span
+                    aria-hidden
+                    className="mr-1 ml-3 inline-flex h-3 items-end gap-0.5 align-[-1px]"
+                  >
+                    {[4, 9, 12, 6].map((height, index) => (
+                      <i
+                        key={index}
+                        className="block w-0.75 rounded-[1px] bg-phosphor"
+                        style={{ height }}
+                      />
+                    ))}
+                  </span>
+                  on a cover: your last 12 weeks with it
+                </p>
               )}
-            </p>
+            </div>
 
             {!empty && (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -217,6 +274,8 @@ export const Library = (): React.JSX.Element => {
             )}
           </header>
 
+          {showSkyline && <LibrarySkyline games={visible} whole={!narrowed} onJump={jumpTo} />}
+
           {isLoading ? (
             <p className="text-body text-dust">Loading your library…</p>
           ) : isError ? (
@@ -259,11 +318,42 @@ export const Library = (): React.JSX.Element => {
               // en el buscador, no.
               dealKey={JSON.stringify(filters)}
               coverSize={coverSize}
+              weeks={weeks}
             />
           )}
         </div>
       </div>
     </div>
+  );
+};
+
+// La luz de la cabecera: el color del juego que se está jugando (en este PC
+// antes que en otro); si no hay ninguno, el del último jugado; sin color
+// conocido, un brillo neutro.
+const NEUTRAL_TINT = 'rgb(233 228 216 / 0.5)';
+
+const HeaderGlow = ({ games }: { games: GameListItem[] }): React.JSX.Element => {
+  const { thisDeviceId } = useDeviceContext();
+  const lead =
+    games.find((game) => game.isLive && !isLiveElsewhere(game, thisDeviceId)) ??
+    games.find((game) => game.isLive) ??
+    games.reduce<GameListItem | null>(
+      (latest, game) =>
+        game.lastPlayedAt !== null &&
+        (latest?.lastPlayedAt == null ||
+          new Date(game.lastPlayedAt).getTime() > new Date(latest.lastPlayedAt).getTime())
+          ? game
+          : latest,
+      null,
+    );
+  const tint = useCoverGlow(lead?.id ?? '', lead?.coverUrl ?? null) ?? NEUTRAL_TINT;
+  return (
+    <div
+      aria-hidden
+      data-library-glow
+      style={{ '--tint': tint } as React.CSSProperties}
+      className="pointer-events-none absolute inset-x-0 top-0 -z-1 h-[230px] bg-[radial-gradient(520px_200px_at_22%_20%,color-mix(in_srgb,var(--tint)_30%,transparent),transparent_70%),radial-gradient(520px_220px_at_60%_0,color-mix(in_srgb,var(--tint)_20%,transparent),transparent_70%),radial-gradient(420px_200px_at_92%_10%,rgb(74_58_108/0.45),transparent_70%)]"
+    />
   );
 };
 
