@@ -27,7 +27,7 @@ import type { GameId } from '../../../shared/entityIds';
 import { formatHours, formatTime } from '../../../shared/format';
 import type { GameListItem, PlannedGameListItem } from '../../../shared/types';
 import { Answer, TurnErrorLine, UserBubble } from '../components/talk/Answer';
-import { ShownGames, type ShownPlace } from '../components/talk/ShownGames';
+import { ShownGames, type ShownFigure, type ShownPlace } from '../components/talk/ShownGames';
 import { TalkActions } from '../components/talk/TalkActions';
 import { actionsOf, type ActionEntry } from '../components/talk/actions';
 import { CatalogSheet } from '../components/talk/shore/CatalogSheet';
@@ -66,7 +66,9 @@ import { Camp } from '../components/talk/shore/Camp';
 import { openingWords } from '../components/talk/shore/opening';
 import { Panorama, WATER_PX } from '../components/talk/shore/Panorama';
 import { SandRail, type SandGameRow, type SandKeptRow } from '../components/talk/shore/SandRail';
+import { ShoreGround } from '../components/talk/shore/ShoreGround';
 import { createShoreFx, ShoreFxContext } from '../components/talk/shore/shoreFx';
+import { sinceLastLines, type SinceLine } from '../components/talk/sinceLast';
 import { Star } from '../components/talk/shore/Star';
 import { notesCount } from '../components/talk/shore/stars';
 import { lanternStateOf } from '../components/talk/shore/water';
@@ -82,10 +84,17 @@ import {
 import { ImageViewer } from '../components/talk/TalkImages';
 import { isTalkImageFile, NOT_A_PICTURE, prepareImage } from '../components/talk/prepareImage';
 import { prefersReducedMotion, useReducedMotion } from '../components/fx/motion';
-import { focusRing, textLinkClass } from '../components/shell/controls';
+import {
+  buttonSize,
+  focusRing,
+  secondaryButtonClass,
+  textLinkClass,
+} from '../components/shell/controls';
 import { getGameStatusMeta } from '../lib/gameStatus';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteGame, useGame, useGames, usePlannedGames } from '../hooks/games';
+import { useSessionsInRange } from '../hooks/sessions';
+import { useStateEvents } from '../hooks/stateEvents';
 import { useDayNow } from '../hooks/useDayNow';
 import { useTalkSettings, useTimeFormat } from '../hooks/settings';
 import {
@@ -156,6 +165,26 @@ const planLine = (game: PlannedGameListItem): string => {
     : first;
 };
 
+/** Lo que deja a la derecha «Since last time» en la apertura (px; su ancho y su margen: `pr-[334px]`). */
+const SINCE_ROOM = 334;
+
+/** Las cifras de un juego de la biblioteca en su ficha dentro de una respuesta. */
+const libraryFigures = (game: GameListItem, now: Date): ShownFigure[] => [
+  { label: 'State', value: getGameStatusMeta(game.currentState).label },
+  { label: 'Played', value: game.totalHours > 0 ? formatHours(game.totalHours) : 'Not yet' },
+  ...(game.lastPlayedAt
+    ? [{ label: 'Last played', value: lastPlayedShort(game.lastPlayedAt, now) }]
+    : []),
+];
+
+/** Las de un juego del Plan: si va en Up next y lo que dura la historia principal. */
+const planFigures = (game: PlannedGameListItem): ShownFigure[] => [
+  { label: 'Plan', value: game.planPinnedAt ? 'In Up next' : 'Waiting in the Plan' },
+  ...(game.hltbMain && game.hltbMain > 0
+    ? [{ label: 'Main story', value: `About ${formatHours(game.hltbMain)}` }]
+    : []),
+];
+
 /** El primer envío: la caja de escribir viaja al pie (ms). */
 const TRAVEL_MS = 680;
 const TRAVEL_EASE = 'cubic-bezier(.3,.7,.2,1)';
@@ -165,7 +194,8 @@ const clamp = (min: number, value: number, max: number): number =>
 
 /** El alto del panorama con una charla abierta y en la apertura (px), por el alto de la pantalla. */
 const panoramaHeights = (height: number): { talk: number; opening: number } => ({
-  talk: Math.round(clamp(190, height * 0.25, 320)),
+  // En una charla, una franja más baja: la arena (y la charla) se lleva casi toda la escena.
+  talk: Math.round(clamp(160, height * 0.2, 260)),
   opening: Math.round(clamp(200, height * 0.3, 380)),
 });
 
@@ -190,10 +220,74 @@ const usedOf = (refs: readonly LiveRef[], fallback: readonly string[] | null): s
 const DayMark = ({ date, now }: { date: Date; now: Date }): React.JSX.Element => (
   <p
     data-day-mark
-    className="m-0 flex items-center gap-4 py-1 text-small font-medium text-dust before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+    className="m-0 flex items-center gap-4 py-1 text-small font-medium text-soft before:h-px before:flex-1 before:bg-[rgb(217_199_160/0.25)] after:h-px after:flex-1 after:bg-[rgb(217_199_160/0.25)]"
   >
-    {dayMark(date, now)}
+    <span className="rounded-full bg-[rgb(9_15_26/0.7)] px-3 py-0.5">{dayMark(date, now)}</span>
   </p>
+);
+
+/** Las sugerencias de la siguiente pregunta bajo la última respuesta: con los juegos que puso delante. */
+const followUpsOf = (shown: readonly TalkShownGame[]): string[] => {
+  const titles = [...new Set(shown.map((game) => game.title))].slice(0, 2);
+  const out = titles.map((title) => `Tell me more about ${title}`);
+  if (titles.length === 2) out.push(`Compare ${titles[0]} and ${titles[1]}`);
+  return out;
+};
+
+/** Lo que cae en la caja de escribir con «Talk about it» de «Since last time». */
+const sinceQuestion = (lines: readonly SinceLine[]): string =>
+  `Since we last talked: ${lines
+    .map((line) => line.parts.map((part) => part.text).join(''))
+    .join('; ')}. What do you make of it?`;
+
+/** «Since last time»: lo que ha pasado desde la última charla, y «Talk about it». */
+const SinceLastCard = ({
+  lines,
+  onTalk,
+  className,
+}: {
+  lines: readonly SinceLine[];
+  onTalk: () => void;
+  className?: string;
+}): React.JSX.Element => (
+  <section
+    data-since-last
+    aria-labelledby="talk-since-title"
+    className={cn(
+      'rounded-[10px] border border-[rgb(255_207_138/0.35)] bg-[rgb(9_15_26/0.82)] px-4 py-3.5 text-left shadow-[0_0_30px_rgb(255_180_90/0.12)] backdrop-blur-[3px]',
+      className,
+    )}
+  >
+    <h2
+      id="talk-since-title"
+      className="m-0 mb-1.5 font-display text-[20px] leading-[22px] font-bold text-[#ffcf8a]"
+    >
+      Since last time
+    </h2>
+    <ul className="m-0 mb-3 flex list-disc flex-col gap-1 pl-4 text-body text-bone marker:text-[#ffcf8a]/70">
+      {lines.map((line) => (
+        <li key={line.key} data-since-line={line.key} className="[overflow-wrap:anywhere]">
+          {line.parts.map((part, index) =>
+            part.strong ? (
+              <b key={index} className="font-semibold text-white">
+                {part.text}
+              </b>
+            ) : (
+              <Fragment key={index}>{part.text}</Fragment>
+            ),
+          )}
+        </li>
+      ))}
+    </ul>
+    <button
+      type="button"
+      data-since-talk
+      onClick={onTalk}
+      className={cn(secondaryButtonClass, buttonSize.sm)}
+    >
+      Talk about it
+    </button>
+  </section>
 );
 
 /** Lo de la apertura que se va con el primer envío: una copia quieta que se funde. */
@@ -201,8 +295,10 @@ type Ghost = { top: number; left: number; width: number; heading: string; line: 
 
 /** La pastilla de las notas (y, en estrecho, las preguntas del corro). */
 const chipClass = cn(
-  'flex min-h-[38px] items-center gap-2.5 rounded-full border border-[rgb(200_215_255/0.18)] bg-[rgb(120_150_220/0.06)] px-3.5 py-1.5 text-body text-moon transition-colors duration-150',
-  'hover:border-[rgb(200_215_255/0.5)] hover:text-white aria-pressed:border-[rgb(200_215_255/0.5)] aria-pressed:text-white',
+  // De cristal de noche sobre la arena: se leen sobre el paisaje.
+  // (Peso medio: en negrita, las preguntas de la apertura pasaban a dos filas y quitaban el sitio del arco.)
+  'flex min-h-[38px] items-center gap-2.5 rounded-full border border-[#2e3f5e] bg-[rgb(9_15_26/0.82)] px-3.5 py-1.5 text-body font-medium text-bone transition-colors duration-150',
+  'hover:border-[rgb(200_215_255/0.5)] hover:text-white aria-pressed:border-phosphor/70 aria-pressed:text-white',
   focusRing,
 );
 
@@ -210,16 +306,15 @@ const chipClass = cn(
 const compactChip = 'min-h-[34px] gap-2 px-3 py-1 text-small';
 
 const nightsButtonClass = cn(
-  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1100px]:hidden',
+  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-[#2e3f5e] bg-[rgb(9_15_26/0.82)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1100px]:hidden',
   focusRing,
 );
 
 // «On the sand», en un cajón (botón junto al título) por debajo de SAND_WIDE.
 const sandButtonClass = cn(
-  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-line-strong bg-[rgb(12_16_18/0.6)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1360px]:hidden',
+  'inline-flex h-9 flex-none items-center gap-2 rounded-[8px] border border-[#2e3f5e] bg-[rgb(9_15_26/0.82)] px-3 text-small font-medium text-bone hover:border-line-hover min-[1360px]:hidden',
   focusRing,
 );
-
 const samePlace = (a: CampPlace, b: CampPlace): boolean =>
   a.x === b.x && a.y === b.y && a.scale === b.scale && a.hidden === b.hidden;
 
@@ -326,7 +421,7 @@ export const Talk = ({
   const sandHeadingRef = useRef<HTMLHeadingElement | null>(null);
   // Lo que mide la escena.
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [shore, setShore] = useState({ width: 0, height: 0, top: 0 });
+  const [shore, setShore] = useState({ width: 0, height: 0, top: 0, water: 0 });
   // La ciudad del panorama llega cuando el renderer está ocioso.
   const [cityOn, setCityOn] = useState(false);
   const stopOnStart = useRef(false);
@@ -352,6 +447,52 @@ export const Talk = ({
         .filter((talk) => !gone.has(talk.id) || leaving.has(talk.id)),
     [listData, leaving, gone, listLimit],
   );
+  // «Since last time» (la apertura): lo que ha pasado en tus juegos desde la
+  // última charla, con lo que la app ya tiene (sin llamar al modelo).
+  const lastTalkMs = useMemo(
+    () =>
+      conversations.reduce<number | null>(
+        (latest, talk) =>
+          talk.running ? latest : Math.max(latest ?? 0, talk.lastActivityAt.getTime()),
+        null,
+      ),
+    [conversations],
+  );
+  const sinceWanted = conversationId === null && !gameParam && lastTalkMs !== null;
+  // Al minuto: la consulta no cambia de clave por segundos.
+  const sinceFrom = lastTalkMs === null ? 0 : Math.floor(lastTalkMs / 60_000) * 60_000;
+  const { data: sinceSessions } = useSessionsInRange(
+    sinceWanted
+      ? {
+          from: new Date(sinceFrom),
+          to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 6),
+        }
+      : null,
+  );
+  const { data: stateEvents } = useStateEvents();
+  const sinceLines = useMemo(() => {
+    if (!sinceWanted) return [];
+    const titles = new Map((libraryGames ?? []).map((item) => [item.id as string, item.title]));
+    return sinceLastLines({
+      since: new Date(sinceFrom),
+      sessions: (sinceSessions ?? []).map((session) => ({
+        gameId: session.gameId as string,
+        gameTitle: session.gameTitle,
+        startedAt: session.startedAt,
+        durationSec: session.endedAt === null ? null : session.durationSec,
+      })),
+      finished: (stateEvents ?? []).flatMap((event) => {
+        const title = event.type === 'completed' ? titles.get(event.gameId as string) : undefined;
+        return title ? [{ gameId: event.gameId as string, title, at: event.occurredAt }] : [];
+      }),
+      planned: (plannedGames ?? []).map((item) => ({
+        id: item.id as string,
+        title: item.title,
+        addedAt: item.addedAt,
+      })),
+    });
+  }, [sinceWanted, sinceFrom, sinceSessions, stateEvents, libraryGames, plannedGames]);
+
   // Entrar en Talk (`/talk` a secas, desde fuera) con una respuesta en marcha
   // abre esa charla, con lo que va llegando y su «Stop», no la apertura vacía
   // (V13-2). Solo al entrar: «New talk» dentro de Talk sigue abriendo una nueva.
@@ -532,10 +673,19 @@ export const Talk = ({
       );
       // Lo de arriba de la apertura acaba ahí (desde arriba de la orilla).
       const top = end ? Math.max(0, end.bottom - b.top) : 0;
+      // En la apertura, el agua sigue bajo el titular y la caja de escribir:
+      // la orilla va justo debajo de la caja (y de su línea).
+      const dock = dockRef.current?.getBoundingClientRect();
+      // (Las preguntas empiezan 24 px por debajo, ya en la arena: `mt-6`; la
+      // orilla, de 22 px, pasa entre las dos sin pisarlas.)
+      const water = opening && dock ? Math.max(0, Math.round(dock.bottom - b.top + 11)) : 0;
       setShore((current) =>
-        current.width === b.width && current.height === b.height && current.top === top
+        current.width === b.width &&
+        current.height === b.height &&
+        current.top === top &&
+        current.water === water
           ? current
-          : { width: b.width, height: b.height, top },
+          : { width: b.width, height: b.height, top, water },
       );
     };
     measure();
@@ -570,8 +720,13 @@ export const Talk = ({
 
   const heights = panoramaHeights(size.height);
   const wide = shore.width >= SHORE_WIDE;
+  // «Since last time», a la derecha en la arena desde SAND_WIDE: lo de la
+  // apertura se centra en el sitio que le deja (`SINCE_ROOM`); más estrecho,
+  // va bajo las preguntas.
+  const sinceShown = opening && sinceLines.length > 0;
+  const sinceAside = sinceShown && shore.width >= SAND_WIDE;
   const openingPlace = layoutCamp({
-    width: shore.width,
+    width: shore.width - (sinceAside ? SINCE_ROOM : 0),
     height: shore.height,
     nights: wide ? 272 : 0,
     top: shore.top,
@@ -787,9 +942,23 @@ export const Talk = ({
         : game.gameId;
     if (id) {
       const owned = libraryById.get(id);
-      if (owned) return { where: 'library', href: `/games/${id}`, coverUrl: owned.coverUrl };
+      if (owned) {
+        return {
+          where: 'library',
+          href: `/games/${id}`,
+          coverUrl: owned.coverUrl,
+          figures: libraryFigures(owned, now),
+        };
+      }
       const planned = planById.get(id);
-      if (planned) return { where: 'plan', href: `/plan/${id}`, coverUrl: planned.coverUrl };
+      if (planned) {
+        return {
+          where: 'plan',
+          href: `/plan/${id}`,
+          coverUrl: planned.coverUrl,
+          figures: planFigures(planned),
+        };
+      }
       if (game.where !== 'outside') {
         // Las listas aún no han llegado: lo que se vio al ponerlo.
         return {
@@ -1159,6 +1328,23 @@ export const Talk = ({
     });
   };
 
+  /** Una pregunta que cae en la caja de escribir (no manda), con el foco al final. */
+  const ask = (question: string): void => {
+    setDraft(question);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
+  /** «Talk about it» de «Since last time»: lo que pasó, en la caja de escribir. */
+  const talkAboutSince = (): void => {
+    setPicked(null);
+    ask(sinceQuestion(sinceLines));
+  };
+
   const newTalk = (): void => {
     setStartError(null);
     setPicked(null);
@@ -1362,7 +1548,7 @@ export const Talk = ({
             <p
               key={`unanswered-${users}`}
               data-unanswered
-              className="m-0 self-end text-small text-dust"
+              className="m-0 self-end rounded-full bg-[rgb(9_15_26/0.7)] px-3 py-0.5 text-small text-soft"
             >
               No answer to this one.
             </p>,
@@ -1400,6 +1586,35 @@ export const Talk = ({
         />,
         message.id,
       );
+      // Bajo la última respuesta, ya quieta: la siguiente pregunta, con los
+      // juegos que puso delante. Pulsar una la deja en la caja (no manda).
+      const followUps =
+        index === messages.length - 1 && !liveShown && !running && pending === null
+          ? followUpsOf((message.toolsUsed ?? []).flatMap((tool) => tool.shown ?? []))
+          : [];
+      if (followUps.length > 0) {
+        items.push(
+          <div
+            key={`follow-${key}`}
+            data-follow-ups
+            role="group"
+            aria-label="Ask next"
+            className="-mt-2 flex flex-wrap gap-2"
+          >
+            {followUps.map((question) => (
+              <button
+                key={question}
+                type="button"
+                data-follow-up-chip
+                onClick={() => ask(question)}
+                className={cn(chipClass, compactChip)}
+              >
+                {question}
+              </button>
+            ))}
+          </div>,
+        );
+      }
     });
     if (pending && !pending.retry) {
       items.push(
@@ -1481,7 +1696,7 @@ export const Talk = ({
         ref={rootRef}
         data-testid="talk-page"
         data-mode={opening ? 'opening' : 'talk'}
-        className="relative isolate flex h-full min-h-0 flex-col overflow-hidden bg-[#0d0f10]"
+        className="relative isolate flex h-full min-h-0 flex-col overflow-hidden bg-[#090f1a]"
       >
         <Panorama
           view={view}
@@ -1502,15 +1717,9 @@ export const Talk = ({
           data-shore
           className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(210px,272px)_minmax(0,1fr)]"
         >
-          {/* La arena: grano fino y, arriba, el frío que baja del cielo. */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgb(110_140_215/0.11),rgb(110_140_215/0.04)_34px,transparent_30%)]"
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-(image:--grain) bg-size-[180px] opacity-[0.07] mix-blend-screen"
-          />
+          {/* El suelo de la escena: en la apertura, el agua hasta bajo la caja de
+              escribir; luego la arena, con sus ondas y su grano. */}
+          <ShoreGround water={shore.water} />
 
           {/* Otras noches: las charlas de antes. */}
           {nightsOpen && (
@@ -1526,9 +1735,12 @@ export const Talk = ({
             id="talk-earlier"
             aria-label="Other nights"
             className={cn(
-              'relative z-2 flex min-h-0 flex-col overflow-y-auto pt-5.5 pr-3 pb-4 pl-4',
+              'relative z-2 flex min-h-0 flex-col overflow-y-auto pt-4 pr-3 pb-4 pl-3.5',
+              // Un panel de cristal sobre la escena (el paisaje se ve detrás).
+              'min-[1100px]:my-3 min-[1100px]:ml-3 min-[1100px]:rounded-[12px] min-[1100px]:border min-[1100px]:border-[#223049] min-[1100px]:bg-[rgb(9_15_26/0.66)] min-[1100px]:backdrop-blur-[4px]',
               '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
-              'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-[1099px]:w-[min(300px,86%)] max-[1099px]:border-r max-[1099px]:border-line max-[1099px]:bg-[#0b0d0e]',
+              // En una columna, un cajón de cristal de noche, casi opaco.
+              'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-40 max-[1099px]:w-[min(300px,86%)] max-[1099px]:border-r max-[1099px]:border-[#223049] max-[1099px]:bg-[rgb(10_16_28/0.97)] max-[1099px]:shadow-[0_0_40px_rgb(0_0_0/0.6)]',
               !nightsOpen && 'max-[1099px]:hidden',
             )}
           >
@@ -1552,7 +1764,13 @@ export const Talk = ({
           </aside>
 
           {/* La charla y, a su lado, la arena: un solo grupo, centrado. */}
-          <main className="relative z-2 flex min-h-0 min-w-0 justify-center gap-[clamp(20px,2.4vw,44px)] px-[clamp(14px,2.4vw,36px)]">
+          <main
+            className={cn(
+              'relative z-2 flex min-h-0 min-w-0 justify-center gap-[clamp(20px,2.4vw,44px)] px-[clamp(14px,2.4vw,36px)]',
+              // «Since last time» a la derecha: lo de la apertura se centra en lo que queda.
+              sinceAside && 'pr-[334px]',
+            )}
+          >
             <div
               data-talk-column
               data-dropping={dropping || undefined}
@@ -1582,7 +1800,9 @@ export const Talk = ({
               className={cn(
                 'relative flex min-h-0 min-w-0 flex-1 flex-col pb-3.5',
                 opening
-                  ? 'items-center pt-[clamp(12px,4%,40px)]'
+                  ? // Lo de arriba de la apertura, justo: el arco de cajas tiene que
+                    // caber debajo también en ventanas bajas (1280×768).
+                    'items-center pt-[clamp(12px,2.5%,32px)]'
                   : // La columna del hilo (880) y los 14 px de cada lado del hueco de su barra.
                     'max-w-[908px] min-[2000px]:max-w-[988px]',
                 // Sin cajas debajo, lo de la apertura va en medio de la arena.
@@ -1608,11 +1828,12 @@ export const Talk = ({
                     data-opening-head
                     className="mb-4.5 w-full max-w-[760px] text-center"
                   >
-                    <h1 className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
+                    {/* El titular, grande sobre el agua. */}
+                    <h1 className="m-0 font-display text-[clamp(36px,3.9vw,68px)] leading-[0.95] font-extrabold tracking-[0.3px] text-balance text-bone [text-shadow:0_2px_24px_rgb(9_15_26/0.9)]">
                       {words.heading}
                     </h1>
                     {words.line && (
-                      <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
+                      <p className="m-0 mx-auto mt-3 max-w-[620px] text-[15px] leading-[22px] text-soft [text-shadow:0_1px_8px_#000,0_0_14px_#000]">
                         {words.line}
                       </p>
                     )}
@@ -1742,7 +1963,8 @@ export const Talk = ({
               {opening && (
                 <div
                   ref={openingEndRef}
-                  className="mt-3 flex max-w-[880px] flex-wrap justify-center gap-1.5"
+                  // Ya en la arena: la orilla pasa por encima (ShoreGround, `water`).
+                  className="mt-6 flex max-w-[880px] flex-wrap justify-center gap-1.5"
                 >
                   {askBoxes.map((box) => (
                     <button
@@ -1753,7 +1975,7 @@ export const Talk = ({
                       onClick={() => pick(box)}
                       className={cn(chipClass, compactChip)}
                     >
-                      <span data-starter-tag className="text-micro text-moon/60">
+                      <span data-starter-tag className="text-micro font-normal text-dust">
                         {box.tag}
                       </span>
                       {box.question}
@@ -1770,11 +1992,21 @@ export const Talk = ({
                       <Star origin="talk" brightness="bright" size={10} />
                       {notebookBox.question}
                       {notebookBox.kind === 'notebook' && notebookBox.noteCount > 0 && (
-                        <span className="text-small text-moon/65">
+                        <span className="text-small font-normal text-moon/80">
                           {notesCount(notebookBox.noteCount)} in the sky
                         </span>
                       )}
                     </button>
+                  )}
+                  {/* Sin sitio a la derecha, «Since last time» va bajo las preguntas. */}
+                  {sinceShown && !sinceAside && (
+                    <div className="mt-2.5 flex basis-full justify-center">
+                      <SinceLastCard
+                        lines={sinceLines}
+                        onTalk={talkAboutSince}
+                        className="w-full max-w-[460px]"
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -1792,7 +2024,7 @@ export const Talk = ({
                       onClick={() => pick(box)}
                       className={chipClass}
                     >
-                      <span className="text-small text-moon/60">{box.tag}</span>
+                      <span className="text-small font-normal text-dust">{box.tag}</span>
                       {box.wrongCall ? box.fact : box.question}
                     </button>
                   ))}
@@ -1831,12 +2063,21 @@ export const Talk = ({
                 className={cn(
                   'relative flex-none transition-opacity duration-300 ease-out starting:opacity-0 motion-reduce:transition-none',
                   sandWidth,
-                  'max-[1359px]:absolute max-[1359px]:inset-y-0 max-[1359px]:right-0 max-[1359px]:z-40 max-[1359px]:w-[min(380px,88%)] max-[1359px]:border-l max-[1359px]:border-line max-[1359px]:bg-[#0b0d0e] max-[1359px]:pr-4 max-[1359px]:pl-5',
+                  'max-[1359px]:absolute max-[1359px]:inset-y-0 max-[1359px]:right-0 max-[1359px]:z-40 max-[1359px]:my-0 max-[1359px]:w-[min(380px,88%)] max-[1359px]:rounded-none max-[1359px]:border-l max-[1359px]:border-[#223049] max-[1359px]:bg-[rgb(10_16_28/0.97)] max-[1359px]:bg-none max-[1359px]:pr-4 max-[1359px]:pl-5 max-[1359px]:shadow-[0_0_40px_rgb(0_0_0/0.6)]',
                   !sandOpen && 'max-[1359px]:hidden',
                 )}
               />
             )}
           </main>
+
+          {/* «Since last time», en la arena a la derecha de la apertura. */}
+          {sinceAside && (
+            <SinceLastCard
+              lines={sinceLines}
+              onTalk={talkAboutSince}
+              className="absolute right-6 bottom-6 z-3 w-[290px]"
+            />
+          )}
 
           <Camp
             place={place}
@@ -1855,11 +2096,11 @@ export const Talk = ({
             className="pointer-events-none absolute z-50 text-center animate-out fill-mode-forwards fade-out-0 duration-200 ease-out"
             style={{ top: ghost.top, left: ghost.left, width: ghost.width }}
           >
-            <p className="m-0 font-display text-[clamp(34px,3.9vw,56px)] leading-none font-extrabold tracking-[0.3px] text-balance text-bone">
+            <p className="m-0 font-display text-[clamp(36px,3.9vw,68px)] leading-[0.95] font-extrabold tracking-[0.3px] text-balance text-bone [text-shadow:0_2px_24px_rgb(9_15_26/0.9)]">
               {ghost.heading}
             </p>
             {ghost.line && (
-              <p className="m-0 mx-auto mt-2.5 max-w-[620px] text-[15px] leading-[22px] text-dust">
+              <p className="m-0 mx-auto mt-3 max-w-[620px] text-[15px] leading-[22px] text-soft">
                 {ghost.line}
               </p>
             )}

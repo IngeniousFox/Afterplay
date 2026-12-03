@@ -1881,14 +1881,46 @@ test.describe('el escritorio: lo pequeño', () => {
     await say(window, 'Say something to copy');
     await answered(window);
     const answer = window.locator('[data-answer]').last();
-    await answer.hover();
     const copy = answer.locator('[data-copy-answer]');
+    // A la vista sin pasar el ratón (nada solo al pasar por encima).
+    await window.mouse.move(0, 0);
+    await expect(copy).toBeVisible();
+    await expect(copy).toHaveCSS('opacity', '1');
+    await answer.hover();
     await copy.click();
     await expect(copy).toHaveText('Copied');
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
       'Copy me, word for word.',
     );
     await expect(copy).toHaveText('Copy', { timeout: 3_000 });
+  });
+
+  test('una respuesta con titular lo lleva en la letra de los titulares; sin él, no se inventa', async ({
+    talkApp,
+  }) => {
+    const { window } = await talkApp(
+      talkOptions({
+        script: {
+          turns: [
+            [{ text: '# Go with Invented Kiln.\n\nIt fits the evenings you have had this month.' }],
+            [{ text: 'Just a plain answer.' }],
+          ],
+        },
+      }),
+    );
+    await nav(window).getByRole('link', { name: 'Talk', exact: true }).click();
+    await say(window, 'Which one next?');
+    await answered(window);
+    const first = window.locator('[data-answer]').last();
+    await expect(first.locator('[data-answer-headline]')).toHaveText('Go with Invented Kiln.');
+    await expect(first.locator('[data-answer-text]')).toContainText('It fits the evenings');
+    // Lo tuyo, azul de luna, a la derecha; lo suyo, a todo lo ancho de la columna.
+    await expect(window.locator('[data-user-bubble]').first()).toBeVisible();
+    await say(window, 'And without a headline?');
+    await answered(window);
+    await expect(
+      window.locator('[data-answer]').last().locator('[data-answer-headline]'),
+    ).toHaveCount(0);
   });
 
   test('saltar al final cuando hay algo nuevo debajo', async ({ talkApp }) => {

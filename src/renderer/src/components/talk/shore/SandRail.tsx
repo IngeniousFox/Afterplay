@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { NoteOrigin } from '../../../../../shared/companion';
 import { focusRing, primaryButtonClass, secondaryButtonClass } from '../../shell/controls';
@@ -81,6 +82,10 @@ const ShowAll = ({
 
 const smallButton = 'h-[30px] px-3 text-small';
 
+/** Las carátulas de la arena, más grandes y con su sombra de luna. */
+const moonCover =
+  'w-16 shadow-[12px_10px_16px_rgb(0_0_0/0.55),inset_0_0_0_1px_rgb(233_228_216/0.14)]';
+
 export const SandRail = ({
   outside,
   games,
@@ -140,7 +145,8 @@ export const SandRail = ({
       aria-label="On the sand"
       data-sand
       className={cn(
-        'flex min-h-0 flex-col gap-[18px] overflow-y-auto pt-5 pr-2 pb-4',
+        // Tendido en la arena, con una sombra de noche detrás para que se lea.
+        'my-3 flex min-h-0 flex-col gap-[18px] overflow-y-auto rounded-[12px] bg-[linear-gradient(180deg,rgb(9_15_26/0.6),rgb(9_15_26/0.32))] px-4 pt-4 pb-4',
         '[&::-webkit-scrollbar-thumb]:bg-bone/5 hover:[&::-webkit-scrollbar-thumb]:bg-bone/16 [&::-webkit-scrollbar-thumb:hover]:bg-bone/26',
         className,
       )}
@@ -149,7 +155,7 @@ export const SandRail = ({
         <h2
           ref={headingRef}
           tabIndex={-1}
-          className="m-0 font-display text-[22px] leading-[24px] font-bold tracking-[0.3px] text-bone outline-hidden"
+          className="m-0 font-display text-[26px] leading-[26px] font-extrabold tracking-[0.3px] text-bone outline-hidden [text-shadow:0_2px_12px_#000]"
         >
           On the sand
         </h2>
@@ -164,9 +170,14 @@ export const SandRail = ({
               <li
                 key={game.key}
                 data-sand-outside={game.igdbId === null ? game.title : `igdb:${game.igdbId}`}
-                className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5"
+                className="grid grid-cols-[64px_minmax(0,1fr)] items-end gap-3.5"
               >
-                <SandCover coverUrl={game.coverUrl} title={game.title} outside />
+                <SandCover
+                  coverUrl={game.coverUrl}
+                  title={game.title}
+                  outside
+                  className={moonCover}
+                />
                 <div className="flex min-w-0 flex-col">
                   {game.igdbId !== null ? (
                     <button
@@ -174,14 +185,14 @@ export const SandRail = ({
                       data-sand-outside-open
                       onClick={() => onOpenOutside(game)}
                       className={cn(
-                        'self-start rounded-xs text-left text-[16px] leading-[20px] font-semibold text-bone underline decoration-bone/25 underline-offset-[3px] [overflow-wrap:anywhere] hover:decoration-bone/70',
+                        'self-start rounded-xs text-left font-display text-[19px] leading-[20px] font-bold text-bone underline decoration-bone/25 underline-offset-[3px] [overflow-wrap:anywhere] hover:decoration-bone/70',
                         focusRing,
                       )}
                     >
                       {game.title}
                     </button>
                   ) : (
-                    <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
+                    <p className="m-0 font-display text-[19px] leading-[20px] font-bold text-bone [overflow-wrap:anywhere]">
                       {game.title}
                     </p>
                   )}
@@ -218,15 +229,15 @@ export const SandRail = ({
                 key={game.id}
                 data-sand-game={game.id}
                 className={cn(
-                  'grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3.5',
+                  'grid grid-cols-[64px_minmax(0,1fr)] items-end gap-3.5',
                   enterGames &&
                     !known.has(game.id) &&
                     'transition-[opacity,translate] duration-300 ease-out starting:translate-x-2 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:translate-x-0',
                 )}
               >
-                <SandCover coverUrl={game.coverUrl} title={game.title} />
+                <SandCover coverUrl={game.coverUrl} title={game.title} className={moonCover} />
                 <div className="flex min-w-0 flex-col">
-                  <p className="m-0 text-[16px] leading-[20px] font-semibold text-bone [overflow-wrap:anywhere]">
+                  <p className="m-0 font-display text-[19px] leading-[20px] font-bold text-bone [overflow-wrap:anywhere]">
                     {game.title}
                   </p>
                   {game.subject && (
@@ -280,6 +291,11 @@ export const SandRail = ({
                   >
                     {/* El sitio baja de línea por sus puntos, no a mitad de palabra (TLK-H17). */}
                     <span data-sand-site className="text-tube break-words">
+                      <ArrowUpRight
+                        aria-hidden
+                        size={12}
+                        className="mr-1 inline-block align-[-1px] text-tube"
+                      />
                       {page.site.split('.').map((part, index) => (
                         <Fragment key={index}>
                           {index > 0 && (

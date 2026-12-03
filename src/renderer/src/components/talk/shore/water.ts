@@ -103,6 +103,38 @@ const since = (date: Date, now: Date): string => {
   return longDay(date, now);
 };
 
+/**
+ * El rótulo a la vista de un farolillo en el agua (la apertura): su frase y,
+ * en corto, dónde está. «“Tunic done by 20 Dec” · on the water since yesterday».
+ */
+export function lanternTagLine(call: NotebookCall, now: Date): string {
+  const where =
+    call.resolution === 'right'
+      ? 'reached the city'
+      : call.resolution === 'wrong'
+        ? 'went out'
+        : `on the water since ${since(call.madeAt, now)}`;
+  return `“${call.statement}” · ${where}`;
+}
+
+/**
+ * Qué farolillos llevan rótulo: los de más cerca de esta orilla primero, sin
+ * que dos rótulos se pisen (`gap`, en % del ancho) y como mucho `max`.
+ */
+export function taggedLanterns(
+  lanterns: readonly PlacedLantern[],
+  gap: number,
+  max: number,
+): Set<string> {
+  const picked: PlacedLantern[] = [];
+  for (const lantern of [...lanterns].sort((a, b) => b.y - a.y)) {
+    if (picked.length >= max) break;
+    if (picked.some((other) => Math.abs(other.x - lantern.x) < gap)) continue;
+    picked.push(lantern);
+  }
+  return new Set(picked.map((lantern) => lantern.call.id));
+}
+
 /** La línea de estado de un farolillo (la tarjeta en el hilo y el tooltip del agua). */
 export function lanternStateLine(call: NotebookCall, now: Date): string {
   const why = call.resolutionText ? ` ${call.resolutionText}` : '';

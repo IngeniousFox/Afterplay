@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { layoutCity, type CityLayout } from '../../../../../shared/domain/home/city';
+import {
+  layoutCity,
+  type CityBuilding,
+  type CityLayout,
+} from '../../../../../shared/domain/home/city';
+import { formatHours } from '../../../../../shared/format';
 import { drawCitySliced } from '../../home/shelf/cityCanvas';
 import {
   coverThumb,
@@ -70,6 +75,7 @@ const CityBand = ({
   room,
   seen,
   onPlaces,
+  labelled = false,
 }: {
   /** El ancho del panorama (px). */
   width: number;
@@ -80,6 +86,8 @@ const CityBand = ({
   /** Los juegos que mira la respuesta en vivo, en orden: sus edificios se encienden un rato. */
   seen: readonly string[];
   onPlaces: (places: ReadonlyMap<string, CityPlace>) => void;
+  /** Con su rótulo a la vista (la apertura): cuántos terminaste y el más alto. */
+  labelled?: boolean;
 }): React.JSX.Element | null => {
   // La ciudad de la orilla, con el día de juego: cambia a las 06:00 con Talk abierta.
   const now = useDayNow('play');
@@ -215,6 +223,11 @@ const CityBand = ({
   const height = designRoom * k;
   const canvasStyle = { width, height };
   const lead = layout.sites.find((placed) => placed.site.lead) ?? null;
+  // El rótulo de la ciudad: cuántos terminaste y el edificio más alto (el de más horas).
+  const tallest = (city?.buildings ?? []).reduce<CityBuilding | null>(
+    (best, building) => (best === null || building.hours > best.hours ? building : best),
+    null,
+  );
   return (
     <div
       aria-hidden
@@ -224,6 +237,14 @@ const CityBand = ({
         drawn ? 'opacity-100' : 'opacity-0',
       )}
     >
+      {labelled && tallest && (
+        <span
+          data-city-tag
+          className="absolute top-3 right-4 z-4 max-w-[min(360px,40%)] rounded-[4px] bg-[rgb(9_15_26/0.72)] px-1.5 py-px text-right text-[12px] leading-[16px] text-moon"
+        >
+          {`Your finished games, ${city?.buildings.length ?? 0}. The tallest: ${tallest.title}, ${formatHours(tallest.hours)}`}
+        </span>
+      )}
       {/* El resplandor de las ventanas en el aire de la noche. */}
       <div className="absolute inset-x-0 bottom-(--water) overflow-hidden" style={{ height }}>
         <canvas

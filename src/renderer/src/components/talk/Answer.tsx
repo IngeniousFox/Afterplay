@@ -98,8 +98,8 @@ export const UserBubble = ({
     data-message-id={messageId}
     data-lit={lit || undefined}
     className={cn(
-      // Lo tuyo es luz de luna: texto frío sobre una losa fría, apenas visible.
-      'max-w-[min(80%,560px)] self-end rounded-[16px_16px_4px_16px] border border-[rgb(190_210_255/0.12)] bg-[rgb(170_195_255/0.075)] px-4 py-2.5 text-[16px] leading-[24px] whitespace-pre-wrap text-moon [overflow-wrap:anywhere]',
+      // Lo tuyo es luz de luna: una losa azul de luna sobre la arena, con su halo frío.
+      'max-w-[min(80%,560px)] self-end rounded-[14px_14px_3px_14px] border border-[#4b6294] bg-[rgb(40_58_96/0.88)] px-4 py-2.5 text-[16px] leading-[24px] whitespace-pre-wrap text-moon shadow-[0_0_22px_rgb(160_190_255/0.14),0_10px_24px_-12px_rgb(0_0_0/0.8)] [overflow-wrap:anywhere]',
       enter && enterClass,
       className,
     )}
@@ -128,8 +128,8 @@ export const LookedAt = ({
   const line = lookedAtLine(summaries);
   if (!line) return null;
   return (
-    <p data-looked-at className="m-0 flex items-start gap-2 text-small text-dust">
-      <Search aria-hidden size={14} className="mt-0.5 flex-none" />
+    <p data-looked-at className="m-0 flex items-start gap-2 text-small text-[#d8c7a8]">
+      <Search aria-hidden size={14} className="mt-0.5 flex-none text-[#ffcf8a]" />
       <span>{line}</span>
     </p>
   );
@@ -225,7 +225,7 @@ const Activity = ({ phrase, fading }: { phrase: string; fading: boolean }): Reac
   );
 };
 
-/** «Copy» bajo una respuesta, al pasar por encima o con el foco: «Copied» un momento. */
+/** «Copy» bajo una respuesta, siempre a la vista (callado): «Copied» un momento. */
 const CopyAnswer = ({ text }: { text: string }): React.JSX.Element => {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -241,9 +241,8 @@ const CopyAnswer = ({ text }: { text: string }): React.JSX.Element => {
         void navigator.clipboard.writeText(text).then(() => setCopied(true));
       }}
       className={cn(
-        '-ml-2 inline-flex h-9 items-center gap-1.5 self-start rounded-sm px-2 text-small font-semibold text-dust transition-[opacity,color] duration-150 ease-out hover:text-bone',
-        'opacity-0 group-hover/answer:opacity-100 group-focus-within/answer:opacity-100 focus-visible:opacity-100',
-        copied && 'opacity-100 text-phosphor',
+        '-my-1 -ml-2 inline-flex h-9 items-center gap-1.5 self-start rounded-sm px-2 text-small font-semibold text-dust transition-colors duration-150 ease-out hover:text-bone',
+        copied && 'text-phosphor',
         focusRing,
       )}
     >
@@ -468,7 +467,11 @@ export const Answer = ({
       data-phase={liveMode ? phase : undefined}
       data-landed={allLanded || undefined}
       aria-label="Answer"
-      className={cn('group/answer flex w-full flex-col gap-4', fresh && enterClass)}
+      className={cn(
+        // Lo suyo es luz de farol: una losa cálida sobre la arena, con su resplandor.
+        'group/answer flex w-full flex-col gap-4 rounded-[3px_14px_14px_14px] border border-[rgb(255_207_138/0.26)] bg-[rgb(24_18_10/0.84)] px-5 pt-4 pb-3 shadow-[0_0_34px_rgb(255_180_90/0.1),0_14px_30px_-16px_rgb(0_0_0/0.9)]',
+        fresh && enterClass,
+      )}
     >
       {liveMode ? (
         // Arriba, a todo el ancho, la frase de lo que hace (y luego, en su
@@ -526,7 +529,7 @@ export const Answer = ({
           anuncia la respuesta entera una vez, cuando acaba de escribirse. */}
       {shown.trim() !== '' && (
         <div data-answer-text aria-busy={!settled || undefined} aria-hidden={!settled || undefined}>
-          <AssistantText text={display} />
+          <AssistantText text={display} headline />
         </div>
       )}
       {settled && shownGames && <Grow animate={liveMode}>{shownGames}</Grow>}
@@ -577,7 +580,7 @@ export const TurnErrorLine = ({
       role="alert"
       data-talk-error={reason}
       className={cn(
-        'flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-live/40 bg-live/8 px-4 py-3',
+        'flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-live/45 bg-[rgb(40_16_14/0.92)] px-4 py-3 shadow-[0_14px_30px_-16px_rgb(0_0_0/0.9)]',
         enterClass,
       )}
     >

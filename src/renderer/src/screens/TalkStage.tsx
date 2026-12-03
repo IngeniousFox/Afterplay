@@ -42,7 +42,7 @@ export const TalkStage = (): React.JSX.Element => {
   return (
     <div
       data-talk-stage={sky ? 'sky' : 'shore'}
-      className="relative isolate h-full overflow-hidden bg-[#04070d]"
+      className="relative isolate h-full overflow-hidden bg-[#090f1a]"
     >
       <div
         inert={sky || undefined}

@@ -12,7 +12,13 @@ import { Lantern } from './Lantern';
 import { useShoreFx } from './shoreFx';
 import { Star } from './Star';
 import { notesCount, placeStars, starBrightness, starStaleLine } from './stars';
-import { callsLine, lanternStateLine, placeLanterns } from './water';
+import {
+  callsLine,
+  lanternStateLine,
+  lanternTagLine,
+  placeLanterns,
+  taggedLanterns,
+} from './water';
 
 // LA VISTA AL OTRO LADO DEL AGUA (Talk «la orilla»): la franja
 // de arriba de la escena. El cielo medido desde el horizonte, estrellas fijas
@@ -96,6 +102,7 @@ export const Panorama = ({
       }),
     [view.calls, places, width],
   );
+  const tagged = useMemo(() => taggedLanterns(lanterns, 28, 2), [lanterns]);
   const heldOpen = view.calls.filter(
     (call) => held.has(call.id) && !born.has(call.id) && call.resolution === 'open',
   ).length;
@@ -106,7 +113,8 @@ export const Panorama = ({
       data-panorama
       className={cn(
         'relative z-2 flex-none overflow-hidden transition-[height] duration-700 ease-[cubic-bezier(.3,.7,.2,1)] motion-reduce:transition-none',
-        'bg-[linear-gradient(0deg,#060a13_0,#0b1424_88px,#4a344b_88px,#2c2a49_110px,#15213a_162px,#0a1322_238px,#04070d_338px)]',
+        // El agua (de la orilla al horizonte) y el cielo, con el rubor de la ciudad en el horizonte.
+        'bg-[linear-gradient(0deg,#0c1530_0,#101a38_50px,#2a2550_88px,#a0565c_88px,#5a3566_104px,#2a2656_140px,#141b40_200px,#0a1128_270px,#070d1e_360px)]',
       )}
       style={
         {
@@ -142,7 +150,14 @@ export const Panorama = ({
       />
       {cityOn && width > 0 && (
         <Suspense fallback={null}>
-          <CityBand width={width} sky={sky} room={room} seen={seen} onPlaces={onPlaces} />
+          <CityBand
+            width={width}
+            sky={sky}
+            room={room}
+            seen={seen}
+            onPlaces={onPlaces}
+            labelled={opening && width >= 1000}
+          />
         </Suspense>
       )}
 
@@ -254,6 +269,29 @@ export const Panorama = ({
 
       {/* Sus pronósticos: farolillos en el agua. */}
       <div data-water className="absolute inset-x-0 bottom-0 z-20 h-(--water)">
+        {/* En la apertura, los más cercanos llevan su rótulo a la vista (lo
+            mismo que dice el farolillo con el foco, en corto). */}
+        {opening &&
+          width >= 1000 &&
+          lanterns
+            .filter(({ call }) => tagged.has(call.id) && !(held.has(call.id) && !born.has(call.id)))
+            .map(({ call, x, y }) => (
+              <span
+                key={`tag:${call.id}`}
+                aria-hidden
+                data-lantern-tag={call.id}
+                className={cn(
+                  'pointer-events-none absolute z-1 w-max max-w-[min(300px,26vw)] -translate-y-1/2 rounded-[4px] bg-[rgb(9_15_26/0.78)] px-1.5 py-px text-[12px] leading-[16px] text-[#ffcf8a]',
+                  x > 70 && '-translate-x-full',
+                )}
+                style={{
+                  top: `${y}%`,
+                  left: x > 70 ? `calc(${x}% - 22px)` : `calc(${x}% + 22px)`,
+                }}
+              >
+                {lanternTagLine(call, now)}
+              </span>
+            ))}
         {lanterns.map(({ call, state, x, y, delay }) => {
           const waiting = held.has(call.id) && !born.has(call.id);
           return (
@@ -324,21 +362,25 @@ export const Panorama = ({
         </Link>
       )}
 
-      {/* La orilla: un borde blando y una línea clara donde el agua toca la arena. */}
+      {/* La orilla: un borde blando y una línea clara donde el agua toca la
+          arena. En la apertura el agua sigue por debajo (la orilla va más abajo). */}
       <svg
         aria-hidden
         viewBox="0 0 1200 24"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute -bottom-px left-0 z-25 block h-[22px] w-full"
+        className={cn(
+          'pointer-events-none absolute -bottom-px left-0 z-25 block h-[22px] w-full transition-opacity duration-500 ease-out motion-reduce:transition-none',
+          opening && 'opacity-0',
+        )}
       >
         <path
           d="M0 14C80 4 160 20 260 11S420 2 540 12s220 10 340-2 220-6 320 3v11H0z"
-          fill="#0d0f10"
+          fill="#3a2d1e"
         />
         <path
           d="M0 14C80 4 160 20 260 11S420 2 540 12s220 10 340-2 220-6 320 3"
           fill="none"
-          stroke="rgb(200 220 255 / 0.3)"
+          stroke="rgb(217 199 160 / 0.4)"
           strokeWidth="1"
           vectorEffect="non-scaling-stroke"
         />

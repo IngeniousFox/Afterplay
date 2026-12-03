@@ -38,8 +38,9 @@ const Contact = (): React.JSX.Element => (
   />
 );
 
+// La sombra de luna: la luna está arriba a la izquierda, la sombra cae a la derecha.
 const boxShadow =
-  'rounded-[2px_4px_4px_2px] shadow-[0_14px_26px_-10px_rgb(0_0_0/0.75),0_0_0_1px_rgb(0_0_0/0.5)]';
+  'rounded-[2px_4px_4px_2px] shadow-[18px_14px_22px_rgb(0_0_0/0.55),0_0_0_1px_rgb(0_0_0/0.5),inset_0_0_0_1px_rgb(255_255_255/0.12)]';
 
 type RingBox = Extract<OpeningBox, { kind: 'game' }>;
 
@@ -179,10 +180,10 @@ export const Camp = ({
                 )}
                 style={{ left: (width - caption) / 2, width: caption, paddingTop: height + 14 }}
               >
-                <span data-starter-tag className="mb-0.5 text-small text-moon/60">
+                <span data-starter-tag className="mb-0.5 text-small text-[#ffcf8a]">
                   {item.box.tag}
                 </span>
-                <span className="text-[15px] leading-[19px] font-semibold text-balance text-bone [overflow-wrap:anywhere]">
+                <span className="font-display text-[18px] leading-[20px] font-bold text-balance text-bone [overflow-wrap:anywhere] [text-shadow:0_1px_8px_#000]">
                   {item.box.wrongCall ? item.box.fact : item.box.question}
                 </span>
                 <span

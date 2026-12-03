@@ -80,13 +80,13 @@ const DoneLine = ({
       <span
         className={cn(
           'flex min-w-0 flex-[1_1_260px] items-start gap-2.5 text-body',
-          undone ? 'text-dust line-through decoration-dust/60' : 'text-bone',
+          undone ? 'text-dust line-through decoration-dust/60' : 'font-semibold text-[#ffcf8a]',
         )}
       >
         <Icon
           aria-hidden
           size={15}
-          className={cn('mt-[3px] flex-none', undone ? 'text-dust' : 'text-phosphor')}
+          className={cn('mt-[3px] flex-none', undone ? 'text-dust' : 'text-[#ffcf8a]')}
         />
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {action.kind === 'order' ? (
@@ -99,7 +99,7 @@ const DoneLine = ({
             </>
           )}
           {action.kind === 'note' && action.detail && (
-            <span className="mt-0.5 block text-small text-soft no-underline">
+            <span className="mt-0.5 block text-small font-normal text-soft no-underline">
               “{action.detail}”
             </span>
           )}
@@ -110,7 +110,7 @@ const DoneLine = ({
           Undone
         </span>
       ) : (
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
           {blocked && (
             <span data-undo-blocked className="text-small text-dust">
               {blocked}
@@ -160,7 +160,7 @@ const ProposalCard = ({
       className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3"
     >
       <span className="flex min-w-0 flex-[1_1_260px] items-start gap-2.5 text-body text-bone">
-        <Flag aria-hidden size={15} className="mt-[3px] flex-none text-phosphor" />
+        <Flag aria-hidden size={15} className="mt-[3px] flex-none text-[#ffcf8a]" />
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {action.state === 'proposed' && (
             <>
@@ -184,7 +184,7 @@ const ProposalCard = ({
         </span>
       </span>
       {action.state === 'proposed' && (
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
             data-accept-proposal
@@ -310,7 +310,8 @@ export const TalkActions = ({
     <div data-talk-actions className="flex flex-col gap-1">
       <ul
         aria-label="What it did in Afterplay"
-        className="m-0 flex list-none flex-col divide-y divide-line border-y border-line p-0"
+        // Recibos de lo hecho: filetes cálidos, Undo a la derecha de cada uno.
+        className="m-0 flex list-none flex-col divide-y divide-[rgb(255_207_138/0.16)] border-t border-[rgb(255_207_138/0.26)] p-0"
       >
         {entries.map(({ index, action }) =>
           action.kind === 'status' ? (

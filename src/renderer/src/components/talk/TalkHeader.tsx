@@ -40,7 +40,7 @@ export const TalkHeader = ({
     <header data-talk-header className="flex min-h-[50px] flex-col justify-center gap-3 pt-2">
       <div className="flex items-center gap-3">
         {nightsButton}
-        <div className="group/title flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="group/title flex min-w-0 flex-1 items-center gap-3">
           {mode === 'rename' && onRename ? (
             <RenameField
               initial={title ?? ''}
@@ -57,9 +57,8 @@ export const TalkHeader = ({
             <>
               <h1
                 className={cn(
-                  // Callado: suele repetir el primer mensaje, que va justo debajo. Se
-                  // aclara al pasar o con el foco en el lápiz (se puede renombrar).
-                  'm-0 min-w-0 font-display text-[23px] leading-[28px] font-bold text-balance text-bone/80 [overflow-wrap:anywhere] transition-colors duration-150 ease-out group-focus-within/title:text-bone group-hover/title:text-bone',
+                  // El titular de la charla, grande sobre la arena; se renombra en su sitio.
+                  'm-0 min-w-0 font-display text-[clamp(24px,2.1vw,30px)] leading-[1.1] font-extrabold text-balance text-bone [overflow-wrap:anywhere] [text-shadow:0_2px_14px_#000]',
                   onRename && 'cursor-text',
                 )}
                 onClick={onRename ? () => setMode('rename') : undefined}
@@ -72,12 +71,13 @@ export const TalkHeader = ({
                   aria-label="Rename this talk"
                   onClick={() => setMode('rename')}
                   className={cn(
-                    // Siempre a la vista: callado en reposo, claro al señalarlo.
-                    'inline-flex size-9 flex-none items-center justify-center rounded-sm text-dust/55 transition-colors duration-150 ease-out group-hover/title:text-dust hover:text-bone focus-visible:text-bone motion-reduce:transition-none',
+                    // Siempre a la vista, con su palabra.
+                    'inline-flex h-8 flex-none items-center gap-1.5 rounded-[6px] border border-line-strong bg-[rgb(19_31_51/0.9)] px-2.5 text-small font-semibold text-bone transition-colors duration-150 ease-out hover:border-line-hover motion-reduce:transition-none',
                     focusRing,
                   )}
                 >
-                  <Pencil size={16} aria-hidden />
+                  <Pencil size={13} aria-hidden className="text-soft" />
+                  Rename
                 </button>
               )}
             </>

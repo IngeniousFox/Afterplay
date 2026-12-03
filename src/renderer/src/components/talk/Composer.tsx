@@ -90,9 +90,10 @@ export const Composer = forwardRef<
         </label>
         <div
           className={cn(
-            'flex flex-col rounded-[14px] border border-line-strong bg-[rgb(12_16_18/0.84)] py-2 pr-2 pl-3 shadow-[0_18px_40px_-18px_rgb(0_0_0/0.9)]',
+            // Encendida en ámbar sobre el agua o la arena; con el foco, más luz.
+            'flex flex-col rounded-[12px] border-[1.5px] border-phosphor/70 bg-[rgb(9_15_26/0.9)] py-2 pr-2 pl-3 shadow-[0_0_34px_rgb(246_168_33/0.22),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
             'transition-[border-color,box-shadow] duration-220 ease-out motion-reduce:transition-none',
-            'focus-within:border-phosphor/60 focus-within:shadow-[0_0_0_4px_rgb(255_179_71/0.09),0_0_44px_rgb(255_150_60/0.14),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
+            'focus-within:border-phosphor focus-within:shadow-[0_0_0_4px_rgb(255_179_71/0.16),0_0_48px_rgb(246_168_33/0.36),0_18px_40px_-18px_rgb(0_0_0/0.9)]',
           )}
         >
           <PendingImages
@@ -168,11 +169,12 @@ export const Composer = forwardRef<
                     aria-label="Attach a picture"
                     onClick={() => picker.current?.click()}
                     className={cn(
-                      'grid size-11 flex-none place-items-center rounded-[9px] text-soft transition-colors duration-150 ease-out hover:bg-bone/6 hover:text-bone',
+                      'inline-flex h-11 flex-none items-center gap-2 rounded-[9px] border border-line-strong bg-[rgb(19_31_51/0.9)] px-3 text-small font-semibold text-bone transition-colors duration-150 ease-out hover:border-line-hover hover:bg-[rgb(28_44_70/0.95)]',
                       focusRing,
                     )}
                   >
-                    <ImagePlus size={19} aria-hidden />
+                    <ImagePlus size={17} aria-hidden className="text-soft" />
+                    Picture
                   </button>
                 </Tip>
               </>
@@ -198,11 +200,15 @@ export const Composer = forwardRef<
           </div>
         </div>
         {imageNote && (
-          <p data-image-note role="status" className="m-0 px-0.5 text-small text-phosphor">
+          <p
+            data-image-note
+            role="status"
+            className="m-0 px-0.5 text-small text-phosphor [text-shadow:0_1px_6px_#000]"
+          >
             {imageNote}
           </p>
         )}
-        <p className="m-0 flex flex-wrap justify-between gap-x-4 px-0.5 text-micro text-dust">
+        <p className="m-0 flex flex-wrap justify-between gap-x-4 px-0.5 text-micro text-dust [text-shadow:0_1px_6px_#000,0_0_10px_#000]">
           <span>{engineNote}</span>
           {left && (
             <span data-chars-left aria-live="polite" className="text-soft">

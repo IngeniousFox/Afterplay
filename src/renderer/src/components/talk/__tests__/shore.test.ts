@@ -18,7 +18,9 @@ import {
   callsLine,
   lanternStateLine,
   lanternStateOf,
+  lanternTagLine,
   placeLanterns,
+  taggedLanterns,
   type PlacedLantern,
 } from '../shore/water';
 
@@ -385,5 +387,38 @@ describe('el texto caliente', () => {
 
   it('un tramo sin letras aún no se marca', () => {
     assert.equal(markHot('one ', [{ id: 1, from: 4, born: 0 }]), 'one ');
+  });
+});
+
+describe('los rótulos de los farolillos', () => {
+  it('su frase y, en corto, dónde está', () => {
+    assert.equal(
+      lanternTagLine(call({ madeAt: daysAgo(1) }), NOW),
+      '“You will finish it.” · on the water since yesterday',
+    );
+    assert.equal(
+      lanternTagLine(call({ resolution: 'right', resolvedAt: daysAgo(0) }), NOW),
+      '“You will finish it.” · reached the city',
+    );
+    assert.equal(
+      lanternTagLine(call({ resolution: 'wrong', resolvedAt: daysAgo(0) }), NOW),
+      '“You will finish it.” · went out',
+    );
+  });
+
+  it('los más cercanos primero, sin pisarse y como mucho los pedidos', () => {
+    const at = (id: string, x: number, y: number): PlacedLantern => ({
+      call: call({ id }),
+      state: 'open',
+      x,
+      y,
+      delay: 0,
+    });
+    const picked = taggedLanterns(
+      [at('far', 40, 20), at('near', 60, 78), at('close-to-near', 66, 70), at('left', 30, 60)],
+      20,
+      2,
+    );
+    assert.deepEqual([...picked].sort(), ['left', 'near']);
   });
 });

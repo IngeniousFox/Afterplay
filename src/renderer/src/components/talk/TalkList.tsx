@@ -14,6 +14,7 @@ import {
   focusRing,
   focusRingInset,
   liveButtonClass,
+  primaryButtonClass,
   secondaryButtonClass,
 } from '../shell/controls';
 import { isRefusal, useTalkSearch } from '../../hooks/talk';
@@ -40,6 +41,15 @@ const LIGHT_CLASS: Record<RowLight, string> = {
   grey: 'bg-[#4a4f50]',
 };
 
+/** La misma luz, como resplandor de la carátula de la fila (más cerca, más luz). */
+const COVER_GLOW: Record<RowLight, string> = {
+  pulse: 'shadow-[0_0_12px_rgb(255_190_100/0.85)]',
+  bright: 'shadow-[0_0_11px_rgb(255_190_100/0.7)]',
+  orange: 'shadow-[0_0_9px_rgb(255_170_90/0.42)]',
+  dull: 'shadow-[0_0_7px_rgb(220_120_70/0.24)]',
+  grey: 'shadow-[0_1px_3px_rgb(0_0_0/0.6)] opacity-75',
+};
+
 /** La luz de una charla: lo cerca que está. */
 const RowLightDot = ({
   light,
@@ -54,7 +64,7 @@ const RowLightDot = ({
     data-row-light={light}
     data-talk-answering={answering || undefined}
     data-talk-unread={(!answering && unread) || undefined}
-    className={cn('mt-[6px] block size-[9px] flex-none rounded-full', LIGHT_CLASS[light])}
+    className={cn('block size-[9px] flex-none rounded-full', LIGHT_CLASS[light])}
   >
     {answering && <span className="sr-only">Answering</span>}
     {!answering && unread && <span className="sr-only">New answer</span>}
@@ -171,6 +181,7 @@ const Row = ({
   useEffect(() => {
     if (mode === 'ask') keepRef.current?.focus();
   }, [mode]);
+  const light = rowLightOf({ lastActivityAt: talk.lastActivityAt, now, answering, unread });
   return (
     <li
       data-talk-row={talk.id}
@@ -228,27 +239,28 @@ const Row = ({
             <NavLink
               to={`/talk/${talk.id}`}
               className={cn(
-                'flex items-start gap-2.5 rounded-[10px] py-2.5 pr-11 pl-2.5 text-[14.5px] leading-[20px] text-bone/88 transition-colors duration-150 ease-out hover:bg-bone/5 hover:text-bone',
-                'aria-[current=page]:bg-phosphor/9 aria-[current=page]:text-bone',
+                'flex items-center gap-2.5 rounded-[8px] py-2 pr-11 pl-2 text-[14.5px] leading-[20px] font-medium text-bone/90 transition-colors duration-150 ease-out hover:bg-bone/6 hover:text-bone',
+                'aria-[current=page]:bg-[rgb(246_168_33/0.14)] aria-[current=page]:text-bone aria-[current=page]:outline-1 aria-[current=page]:outline-[rgb(246_168_33/0.4)]',
                 focusRingInset,
               )}
             >
-              <RowLightDot
-                light={rowLightOf({
-                  lastActivityAt: talk.lastActivityAt,
-                  now,
-                  answering,
-                  unread,
-                })}
-                answering={answering}
-                unread={unread}
-              />
-              {talk.gameId && (
+              <RowLightDot light={light} answering={answering} unread={unread} />
+              {/* Su carátula (la del juego de la charla; si no tiene, una losa de noche), con la luz de la fila. */}
+              {talk.gameId ? (
                 <GameBox
                   gameId={talk.gameId}
                   title={talk.title}
                   print="xs"
-                  className="-mt-0.5 w-5 rounded-[2px] shadow-[0_1px_3px_rgb(0_0_0/0.6)]"
+                  className={cn('w-[26px] rounded-[3px]', COVER_GLOW[light])}
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  data-talk-cover="none"
+                  className={cn(
+                    'block aspect-[3/4] w-[26px] flex-none rounded-[3px] border border-[rgb(200_215_255/0.16)] bg-[linear-gradient(160deg,#2a3558,#0d1430)]',
+                    COVER_GLOW[light],
+                  )}
                 />
               )}
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -266,7 +278,7 @@ const Row = ({
               onRename={() => setMode('rename')}
               onDelete={() => setMode('ask')}
               // Siempre a la vista: callado en reposo, claro al señalarlo.
-              className="absolute top-1 right-1 text-dust/55 group-hover/row:text-dust hover:text-bone focus-visible:text-bone data-open:text-bone"
+              className="absolute top-1/2 right-1 -translate-y-1/2 text-dust/70 group-hover/row:text-dust hover:text-bone focus-visible:text-bone data-open:text-bone"
             />
           </div>
         )}
@@ -315,17 +327,13 @@ export const TalkList = ({
   const { data: timeFormat = '24h' } = useTimeFormat();
   const repeated = repeatedTitles(talks);
   return (
-    <nav aria-label="Talks on this PC" className="flex flex-col gap-5">
+    <nav aria-label="Talks on this PC" className="flex flex-col gap-4">
       <button
         type="button"
         onClick={onNew}
-        className={cn(
-          secondaryButtonClass,
-          buttonSize.md,
-          'h-11 w-full justify-start gap-2.5 border-line bg-bone/4 px-4 hover:bg-bone/8',
-        )}
+        className={cn(primaryButtonClass, buttonSize.md, 'h-11 w-full gap-2 px-4')}
       >
-        <Plus size={17} aria-hidden className="text-phosphor" />
+        <Plus size={17} aria-hidden />
         New talk
       </button>
 
@@ -374,7 +382,7 @@ export const TalkList = ({
             }
           }}
           className={cn(
-            'h-10.5 w-full rounded-md border border-line bg-inset/70 pr-9 pl-10 text-body text-bone placeholder:text-dust [&::-webkit-search-cancel-button]:hidden',
+            'h-10.5 w-full rounded-md border border-[#2e3f5e] bg-[rgb(19_31_51/0.72)] pr-9 pl-10 text-body text-bone placeholder:text-dust [&::-webkit-search-cancel-button]:hidden',
             'transition-[border-color,box-shadow] duration-150 ease-out focus-visible:border-phosphor/45 focus-visible:shadow-focus-field',
             'outline-hidden',
           )}

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
-import { heatInline, type HotCursor, type HotInline, type HotPart } from './hotText';
-import { parseBlocks, parseInline, type Inline } from './markdown';
+import { heatInline, withoutMarks, type HotCursor, type HotInline, type HotPart } from './hotText';
+import { parseBlocks, parseInline, type Block, type Inline } from './markdown';
 
 // EL TEXTO DEL COMPAÑERO, PINTADO A MANO (fase 3). Solo párrafos, énfasis en
 // línea (**negrita**, *cursiva*, `código`) y listas. Nada de HTML del modelo
@@ -10,6 +10,28 @@ import { parseBlocks, parseInline, type Inline } from './markdown';
 //
 // Mientras se escribe, el texto puede llevar las marcas de los tramos
 // calientes (hotText.ts): cada tramo sale con luz de farol y se templa.
+//
+// Con `headline` (una respuesta de la charla), lo que abre la respuesta como
+// un titular (un título markdown, o una primera línea entera en negrita con
+// algo debajo, «**Go with Tunic.**») se pinta en la letra de los titulares,
+// cálida, como el titular de la respuesta. Si no lo hay, no se inventa.
+
+/** Si el primer bloque es el titular de la respuesta. */
+const isHeadline = (blocks: readonly Block[]): boolean => {
+  const first = blocks[0];
+  if (!first) return false;
+  if (first.kind === 'heading') return true;
+  if (first.kind !== 'p' || first.lines.length !== 1 || blocks.length < 2) return false;
+  const line = first.lines[0] ?? [];
+  return (
+    line.some((piece) => piece.kind === 'strong') &&
+    line.every(
+      (piece) =>
+        piece.kind === 'strong' ||
+        (piece.kind === 'text' && withoutMarks(piece.text).trim() === ''),
+    )
+  );
+};
 
 /** Un tramo aún caliente: nace con luz de farol y se templa solo (CSS). */
 const hotClass =
@@ -71,13 +93,39 @@ export const PlainInline = ({ text }: { text: string }): React.JSX.Element => (
   <InlineText pieces={parseInline(text)} />
 );
 
-export const AssistantText = ({ text }: { text: string }): React.JSX.Element => {
+export const AssistantText = ({
+  text,
+  headline = false,
+}: {
+  text: string;
+  /** Lo que abre la respuesta como titular, en la letra de los titulares. */
+  headline?: boolean;
+}): React.JSX.Element => {
   // El tramo en curso, de un trozo al siguiente en el orden del documento.
   const cursor: HotCursor = { hot: null };
   const heat = (pieces: readonly Inline[]): HotInline[] => heatInline(pieces, cursor);
+  const blocks = parseBlocks(text);
+  const lead = headline && isHeadline(blocks);
   return (
     <div className="flex flex-col gap-3.5 text-[17px] leading-[27px] text-pretty text-bone">
-      {parseBlocks(text).map((block, index) => {
+      {blocks.map((block, index) => {
+        if (lead && index === 0) {
+          const pieces =
+            block.kind === 'heading'
+              ? block.inline
+              : block.kind === 'p'
+                ? (block.lines[0] ?? [])
+                : [];
+          return (
+            <p
+              key={index}
+              data-answer-headline
+              className="m-0 font-display text-[clamp(26px,2.3vw,34px)] leading-[1.05] font-extrabold tracking-[0.2px] text-balance text-[#ffcf8a] *:font-extrabold *:text-inherit"
+            >
+              <HotPieces pieces={heat(pieces)} />
+            </p>
+          );
+        }
         switch (block.kind) {
           case 'heading':
             return (
