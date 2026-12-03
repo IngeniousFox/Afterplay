@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { findProtons, isWindowsProgram, planWindowsLaunch, prefixHolding } from '../linuxLaunch';
+
+const OWN = '/home/me/.config/Afterplay/prefixes/game-1';
+const STEAM = '/home/me/.local/share/Steam';
+const LOOSE = '/home/me/Games/Lantern Hollow/Lantern.exe';
+const INSIDE = `${STEAM}/steamapps/compatdata/900001/pfx/drive_c/Program Files/Lantern/Lantern.exe`;
+
+describe('what counts as a Windows game', () => {
+  it('goes by the extension, in any case', () => {
+    assert.equal(isWindowsProgram('/games/Game.EXE'), true);
+    assert.equal(isWindowsProgram('/games/setup.msi'), true);
+    assert.equal(isWindowsProgram('/games/game.x86_64'), false);
+    assert.equal(isWindowsProgram('/games/exe/game'), false);
+  });
+});
+
+describe('the prefix a game already lives in', () => {
+  it('is the folder that holds its drive_c', () => {
+    assert.equal(prefixHolding(INSIDE), `${STEAM}/steamapps/compatdata/900001/pfx`);
+    assert.equal(prefixHolding('/home/me/.wine/drive_c/Games/a.exe'), '/home/me/.wine');
+  });
+
+  it('is nothing for a game kept in an ordinary folder', () => {
+    assert.equal(prefixHolding(LOOSE), null);
+  });
+});
+
+describe('how a Windows game is started', () => {
+  it('with umu: the game’s own prefix, the Proton found and the neutral id', () => {
+    const plan = planWindowsLaunch(
+      LOOSE,
+      { kind: 'umu', command: '/usr/bin/umu-run', proton: '/protons/GE-Proton11-16' },
+      OWN,
+      STEAM,
+    );
+    assert.deepEqual(plan, {
+      command: '/usr/bin/umu-run',
+      args: [LOOSE],
+      cwd: '/home/me/Games/Lantern Hollow',
+      env: { WINEPREFIX: OWN, GAMEID: 'umu-default', PROTONPATH: '/protons/GE-Proton11-16' },
+    });
+  });
+
+  it('with umu and no Proton on disk, lets umu bring its own', () => {
+    const plan = planWindowsLaunch(
+      LOOSE,
+      { kind: 'umu', command: 'umu-run', proton: null },
+      OWN,
+      STEAM,
+    );
+    assert.equal('PROTONPATH' in plan.env, false);
+  });
+
+  it('with Proton alone: its script through python, and the data folder it expects', () => {
+    const plan = planWindowsLaunch(
+      LOOSE,
+      { kind: 'proton', proton: '/protons/Proton 10.0' },
+      OWN,
+      STEAM,
+    );
+    assert.deepEqual(plan, {
+      command: 'python3',
+      args: ['/protons/Proton 10.0/proton', 'run', LOOSE],
+      cwd: '/home/me/Games/Lantern Hollow',
+      env: { STEAM_COMPAT_DATA_PATH: OWN, STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM },
+    });
+  });
+
+  it('a game installed inside a Proton prefix runs in that prefix', () => {
+    const plan = planWindowsLaunch(INSIDE, { kind: 'proton', proton: '/protons/p' }, OWN, STEAM);
+    assert.equal(plan.env.STEAM_COMPAT_DATA_PATH, `${STEAM}/steamapps/compatdata/900001`);
+  });
+
+  it('with Wine: the prefix the game lives in, or its own', () => {
+    const wine = { kind: 'wine', command: '/usr/bin/wine' } as const;
+    assert.equal(planWindowsLaunch(LOOSE, wine, OWN, STEAM).env.WINEPREFIX, OWN);
+    assert.equal(
+      planWindowsLaunch('/home/me/.wine/drive_c/Games/a.exe', wine, OWN, STEAM).env.WINEPREFIX,
+      '/home/me/.wine',
+    );
+  });
+});
+
+describe('the Protons of a PC', () => {
+  it('lists the ones that really are a Proton, newest first, added ones before Steam’s', () => {
+    const home = mkdtempSync(join(tmpdir(), 'afterplay-test-protons-'));
+    try {
+      const steam = join(home, '.local', 'share', 'Steam');
+      const make = (folder: string, withScript = true): void => {
+        mkdirSync(folder, { recursive: true });
+        if (withScript) writeFileSync(join(folder, 'proton'), '');
+      };
+      make(join(steam, 'compatibilitytools.d', 'GE-Proton9-27'));
+      make(join(steam, 'compatibilitytools.d', 'GE-Proton11-16'));
+      make(join(steam, 'compatibilitytools.d', 'not-a-proton'), false);
+      make(join(steam, 'steamapps', 'common', 'Proton 10.0'));
+      make(join(steam, 'steamapps', 'common', 'Some Game'));
+      const names = findProtons(home.replace(/\\/g, '/')).map((path) => path.split('/').pop());
+      assert.deepEqual(names, ['GE-Proton11-16', 'GE-Proton9-27', 'Proton 10.0']);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

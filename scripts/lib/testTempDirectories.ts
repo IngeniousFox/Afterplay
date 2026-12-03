@@ -27,6 +27,7 @@ const TEST_TEMP_PREFIXES = [
   'afterplay-talk-images-test-', // companion/__tests__/talkImages.test.ts, engine/__tests__/apiEngine.test.ts
   'afterplay-watcher-test-', // watcher/__tests__/watcher.test.ts
   'afterplay-launch-', // lib/__tests__/openPath.test.ts
+  'afterplay-test-protons-', // lib/__tests__/linuxLaunch.test.ts
   'afterplay-playtest-consulta-', // scripts/playtest/helper/consulta.mjs
 ] as const;
 

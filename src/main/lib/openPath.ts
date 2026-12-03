@@ -2,6 +2,7 @@ import { existsSync } from 'fs';
 import { open } from 'fs/promises';
 import { shell } from 'electron';
 import type { LaunchExecutableResult } from '../../shared/types';
+import { launchOnLinux } from './linuxLaunch';
 
 // Compartido por "Play" (games:launchExecutable) y "abrir carpeta"
 // (games:openInstallDirectory) — el mismo comprobar-existir + shell.openPath
@@ -40,7 +41,9 @@ export const LAUNCH_TIMEOUT_MS = 15_000;
 
 /** Lo que dice el botón cuando el fichero no es un programa (tras «Couldn’t launch the game: »). */
 export const NOT_A_PROGRAM =
-  'Windows can’t run this file. It isn’t a working program; check the path in Edit.';
+  process.platform === 'win32'
+    ? 'Windows can’t run this file. It isn’t a working program; check the path in Edit.'
+    : 'This file isn’t a working Windows program; check the path in Edit.';
 /** Lo que dice cuando Windows no responde a tiempo. */
 export const LAUNCH_TOO_SLOW =
   'Windows hadn’t started it after 15 seconds. If it opens later, Afterplay will notice it running.';
@@ -73,11 +76,29 @@ export const launchProgram = async (
   {
     openPath = (target: string) => shell.openPath(target),
     timeoutMs = LAUNCH_TIMEOUT_MS,
-  }: { openPath?: (target: string) => Promise<string>; timeoutMs?: number } = {},
+    linuxPrefix,
+  }: {
+    openPath?: (target: string) => Promise<string>;
+    timeoutMs?: number;
+    /** En Linux: dónde guarda Afterplay el prefijo de este juego si no tiene uno propio. */
+    linuxPrefix?: string;
+  } = {},
 ): Promise<LaunchExecutableResult> => {
   if (!existsSync(path)) return { ok: false, reason: 'missing' };
   if (!(await isRunnableProgram(path))) {
     return { ok: false, reason: 'error', message: NOT_A_PROGRAM };
+  }
+  // En Linux un juego de Windows no se «abre»: lo arranca Afterplay con Proton
+  // o Wine, y uno nativo se ejecuta tal cual (lib/linuxLaunch.ts). Lo que no
+  // sea ninguna de las dos cosas sigue por el camino de siempre, de abajo.
+  if (process.platform === 'linux' && linuxPrefix !== undefined) {
+    return launchOnLinux(path, {
+      ownPrefix: linuxPrefix,
+      openWithSystem: async (target) => {
+        const error = await openPath(target);
+        return error ? { ok: false, reason: 'error', message: error } : { ok: true };
+      },
+    });
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => {

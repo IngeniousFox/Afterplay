@@ -1,4 +1,6 @@
 import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { app } from 'electron';
 import { handle } from './contractHandlers';
 import { pickUpdateGamePatch } from './gamePatch';
 import type {
@@ -338,7 +340,14 @@ export const registerGamesHandlers = (): void => {
       if (path === null) return { ok: false, reason: 'not_installed' };
       // Un fichero que no es un programa, o Windows que no responde, no deja
       // el botón en «Launching…» para siempre (HOM-H6, lib/openPath.ts).
-      const result = await launchProgram(path);
+      // En Linux, Afterplay arranca el juego y le da un prefijo propio si no
+      // vive ya en uno (lib/linuxLaunch.ts).
+      const result = await launchProgram(
+        path,
+        process.platform === 'linux'
+          ? { linuxPrefix: join(app.getPath('userData'), 'prefixes', gameId) }
+          : {},
+      );
       if (result.ok) recentLaunches.remember(gameId);
       return result;
     },
