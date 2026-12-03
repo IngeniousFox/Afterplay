@@ -343,7 +343,13 @@ export const registerGamesHandlers = (): void => {
       // vive ya en uno (lib/linuxLaunch.ts).
       const result = await launchProgram(
         path,
-        process.platform === 'linux' ? { linuxPrefix: ownPrefixFor(gameId) } : {},
+        process.platform === 'linux'
+          ? {
+              linuxPrefix: ownPrefixFor(gameId),
+              // A game in a Steam library is started through Steam.
+              steamAppId: getGameById(appCtx(), gameId)?.steamAppId ?? null,
+            }
+          : {},
       );
       if (result.ok) recentLaunches.remember(gameId);
       return result;

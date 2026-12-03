@@ -5,10 +5,14 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   findProtons,
+  findSteamAppId,
   isWindowsProgram,
   planWindowsLaunch,
   prefixHolding,
+  readAppManifest,
   savePrefixOf,
+  steamLibraryOf,
+  steamRunUrl,
 } from '../linuxLaunch';
 
 const OWN = '/home/me/.config/Afterplay/prefixes/game-1';
@@ -57,6 +61,69 @@ describe('the prefix a game’s saves are in', () => {
   it('is nothing before the first Play, or for a native game', () => {
     assert.equal(savePrefixOf(LOOSE, OWN, onDisk()), null);
     assert.equal(savePrefixOf('/games/native.x86_64', OWN, onDisk(`${OWN}/drive_c`)), null);
+  });
+});
+
+describe('a game Steam installed', () => {
+  const LIBRARY = `${STEAM}/steamapps`;
+  const GAME = `${LIBRARY}/common/Lantern Hollow/bin/Lantern.exe`;
+  const MANIFEST = [
+    '"AppState"',
+    '{',
+    '\t"appid"\t\t"900001"',
+    '\t"name"\t\t"Lantern Hollow"',
+    '\t"installdir"\t\t"Lantern Hollow"',
+    '}',
+  ].join('\n');
+  const records = {
+    list: (): string[] => [
+      'appmanifest_900001.acf',
+      'appmanifest_900002.acf',
+      'libraryfolders.vdf',
+    ],
+    read: (file: string): string =>
+      file.endsWith('900001.acf') ? MANIFEST : MANIFEST.replace(/Lantern Hollow"$/m, 'Other"'),
+  };
+
+  it('is told by where it lives', () => {
+    assert.deepEqual(steamLibraryOf(GAME), { steamapps: LIBRARY, installDir: 'Lantern Hollow' });
+    assert.equal(steamLibraryOf(LOOSE), null);
+    assert.equal(steamLibraryOf(INSIDE), null);
+  });
+
+  it('gets its app id from Steam’s own record of that folder', () => {
+    assert.deepEqual(readAppManifest(MANIFEST), { appId: '900001', installDir: 'Lantern Hollow' });
+    assert.equal(readAppManifest('"AppState" { }'), null);
+    const game = { steamapps: LIBRARY, installDir: 'Lantern Hollow' };
+    assert.equal(findSteamAppId(game, records.list, records.read), '900001');
+    assert.equal(
+      findSteamAppId({ ...game, installDir: 'Unknown' }, records.list, records.read),
+      null,
+    );
+    assert.equal(
+      findSteamAppId(game, () => {
+        throw new Error('no such folder');
+      }),
+      null,
+    );
+  });
+
+  it('is started by asking Steam', () => {
+    assert.equal(steamRunUrl('900001'), 'steam://rungameid/900001');
+  });
+
+  it('keeps its saves in the prefix Steam gave it, once Steam has made it', () => {
+    const prefix = `${LIBRARY}/compatdata/900001/pfx`;
+    const idOf = (): string => '900001';
+    assert.equal(
+      savePrefixOf(GAME, OWN, (path) => path === `${prefix}/drive_c`, idOf),
+      prefix,
+    );
+    // Never played through Steam yet: no prefix, and never Afterplay's own.
+    assert.equal(
+      savePrefixOf(GAME, OWN, (path) => path === `${OWN}/drive_c`, idOf),
+      null,
+    );
   });
 });
 

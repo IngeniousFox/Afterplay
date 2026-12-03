@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 import type { LaunchExecutableResult } from '../../shared/types';
@@ -57,6 +65,64 @@ export const prefixHolding = (exePath: string): string | null => {
   return marker <= 0 ? null : exePath.slice(0, marker);
 };
 
+// ── Steam's own games ──────────────────────────────────────────────────────
+//
+// A game installed by Steam (`…/steamapps/common/<folder>/…`) is Steam's to
+// start. Started from here with our own Proton it would get a prefix of ours,
+// apart from the one Steam keeps for it (`steamapps/compatdata/<appid>/pfx`):
+// the game would not see the saves made through Steam, nor Steam the ones made
+// through Afterplay. And many refuse to run unless Steam started them. So Play
+// asks Steam (`steam://rungameid/<appid>`), native games included, and the
+// saves are looked for in Steam's prefix.
+//
+// Which game a folder is comes from Steam's own records, the
+// `appmanifest_<appid>.acf` next to `common/`, not from what the person typed.
+
+export type SteamLibraryGame = { readonly steamapps: string; readonly installDir: string };
+
+/** The Steam library and folder an executable is installed in, or null. */
+export const steamLibraryOf = (exePath: string): SteamLibraryGame | null => {
+  const match = /^(.+\/steamapps)\/common\/([^/]+)\//i.exec(exePath.replace(/\\/g, '/'));
+  return match ? { steamapps: match[1], installDir: match[2] } : null;
+};
+
+/** The app id and folder an `appmanifest_*.acf` is about, or null when it says neither. */
+export const readAppManifest = (text: string): { appId: string; installDir: string } | null => {
+  const value = (key: string): string | null =>
+    new RegExp(`"${key}"\\s+"([^"]*)"`, 'i').exec(text)?.[1] ?? null;
+  const appId = value('appid');
+  const installDir = value('installdir');
+  return appId && /^\d+$/.test(appId) && installDir ? { appId, installDir } : null;
+};
+
+/** The Steam app id of the game installed in that folder of that library, or null. */
+export const findSteamAppId = (
+  game: SteamLibraryGame,
+  list: (folder: string) => string[] = (folder) => readdirSync(folder),
+  read: (file: string) => string = (file) => readFileSync(file, 'utf-8'),
+): string | null => {
+  let names: string[];
+  try {
+    names = list(game.steamapps);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    if (!/^appmanifest_\d+\.acf$/i.test(name)) continue;
+    try {
+      const manifest = readAppManifest(read(join(game.steamapps, name)));
+      // Linux folders tell case apart; Steam writes the folder as it made it.
+      if (manifest && manifest.installDir === game.installDir) return manifest.appId;
+    } catch {
+      // A manifest that cannot be read says nothing.
+    }
+  }
+  return null;
+};
+
+/** The address that asks Steam to start a game. */
+export const steamRunUrl = (appId: string): string => `steam://rungameid/${appId}`;
+
 /**
  * The prefix a Windows game's saves are in: the one its .exe lives in, or the
  * one Afterplay gave it. Proton alone keeps its own a level down, in `pfx`;
@@ -67,8 +133,16 @@ export const savePrefixOf = (
   exePath: string,
   ownPrefix: string,
   exists: (path: string) => boolean = existsSync,
+  steamAppIdOf: (game: SteamLibraryGame) => string | null = findSteamAppId,
 ): string | null => {
   if (!isWindowsProgram(exePath)) return null;
+  // A game Steam installed keeps its saves in the prefix Steam gave it.
+  const inSteam = steamLibraryOf(exePath);
+  const steamAppId = inSteam ? steamAppIdOf(inSteam) : null;
+  if (inSteam && steamAppId) {
+    const prefix = join(inSteam.steamapps, 'compatdata', steamAppId, 'pfx');
+    return exists(join(prefix, 'drive_c')) ? prefix : null;
+  }
   const own = ownPrefix.replace(/\\/g, '/');
   const held = prefixHolding(exePath);
   const candidates = held === null ? [own, join(own, 'pfx')] : [held];
@@ -214,13 +288,29 @@ export type LinuxLaunchOptions = {
   readonly ownPrefix: string;
   /** Anything that is neither a Windows game nor a program: the system opens it. */
   readonly openWithSystem: (path: string) => Promise<LaunchExecutableResult>;
+  /** Hands an address (`steam://…`) to whatever the system has for it. */
+  readonly openUrl: (url: string) => Promise<LaunchExecutableResult>;
+  /** The Steam app id Afterplay has for the game, for when Steam's records don't say. */
+  readonly steamAppId?: number | null;
 };
 
 /** Play, on Linux. The file is known to exist. */
 export const launchOnLinux = async (
   path: string,
-  { ownPrefix, openWithSystem }: LinuxLaunchOptions,
+  { ownPrefix, openWithSystem, openUrl, steamAppId }: LinuxLaunchOptions,
 ): Promise<LaunchExecutableResult> => {
+  // A game in a Steam library is Steam's to start, whatever kind of file it is.
+  const inSteam = steamLibraryOf(path);
+  if (inSteam) {
+    const appId = findSteamAppId(inSteam) ?? (steamAppId ? String(steamAppId) : null);
+    if (appId) {
+      const steam = onPath('steam', process.env.PATH ?? '');
+      // Without `steam` on the PATH (the Flatpak one) its address still works.
+      return steam
+        ? start({ command: steam, args: [steamRunUrl(appId)], cwd: homedir(), env: {} })
+        : openUrl(steamRunUrl(appId));
+    }
+  }
   if (isWindowsProgram(path)) {
     const runner = findRunner();
     if (!runner) return { ok: false, reason: 'error', message: NO_WINDOWS_RUNNER };

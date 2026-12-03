@@ -79,11 +79,14 @@ export const launchProgram = async (
     openPath = (target: string) => shell.openPath(target),
     timeoutMs = LAUNCH_TIMEOUT_MS,
     linuxPrefix,
+    steamAppId,
   }: {
     openPath?: (target: string) => Promise<string>;
     timeoutMs?: number;
     /** En Linux: dónde guarda Afterplay el prefijo de este juego si no tiene uno propio. */
     linuxPrefix?: string;
+    /** On Linux: the game's Steam app id, for a game in a Steam library. */
+    steamAppId?: number | null;
   } = {},
 ): Promise<LaunchExecutableResult> => {
   if (!existsSync(path)) return { ok: false, reason: 'missing' };
@@ -96,9 +99,22 @@ export const launchProgram = async (
   if (process.platform === 'linux' && linuxPrefix !== undefined) {
     return launchOnLinux(path, {
       ownPrefix: linuxPrefix,
+      steamAppId,
       openWithSystem: async (target) => {
         const error = await openPath(target);
         return error ? { ok: false, reason: 'error', message: error } : { ok: true };
+      },
+      openUrl: async (url) => {
+        try {
+          await shell.openExternal(url);
+          return { ok: true };
+        } catch (error) {
+          return {
+            ok: false,
+            reason: 'error',
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
       },
     });
   }
