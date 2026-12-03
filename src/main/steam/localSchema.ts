@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, posix } from 'node:path';
 import { promisify } from 'node:util';
 import { isVdfObject, parseBinaryVdf } from './binaryVdf';
 import type { VdfObject, VdfValue } from './binaryVdf';
@@ -32,6 +33,29 @@ const execFileAsync = promisify(execFile);
 
 let steamPathCache: string | null | undefined;
 
+/**
+ * Where Steam can be on Linux, most likely first: the native client
+ * (`~/.local/share/Steam`, which `~/.steam/root` and `~/.steam/steam` point
+ * to — they are tried as well for the installs that only have the links,
+ * such as Debian's old package), then the Flatpak one. Only absolute paths:
+ * without a home there is nothing to try.
+ */
+export const linuxSteamRoots = (home: string, dataHome?: string): string[] => {
+  if (!posix.isAbsolute(home)) return [];
+  const data =
+    dataHome && posix.isAbsolute(dataHome) ? dataHome : posix.join(home, '.local', 'share');
+  return Array.from(
+    new Set([
+      posix.join(data, 'Steam'),
+      posix.join(home, '.local', 'share', 'Steam'),
+      posix.join(home, '.steam', 'root'),
+      posix.join(home, '.steam', 'steam'),
+      posix.join(home, '.var', 'app', 'com.valvesoftware.Steam', 'data', 'Steam'),
+      posix.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+    ]),
+  );
+};
+
 // Dónde está instalado Steam. El registro es la fuente fiable (la gente lo
 // instala en otro disco constantemente); las rutas típicas quedan de
 // respaldo por si la consulta falla.
@@ -56,6 +80,8 @@ const resolveSteamPath = async (): Promise<string | null> => {
       join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Steam'),
       join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Steam'),
     );
+  } else if (process.platform === 'linux') {
+    candidates.push(...linuxSteamRoots(homedir(), process.env.XDG_DATA_HOME));
   }
 
   steamPathCache = candidates.find((path) => existsSync(join(path, 'appcache', 'stats'))) ?? null;

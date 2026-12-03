@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   baseNameOf,
+  isScriptInterpreter,
   isWineLoader,
   listLinuxProcesses,
   parseBootTime,
@@ -9,7 +10,9 @@ import {
   parseEnviron,
   parseStat,
   readLinuxDetails,
+  reportedParent,
   resolveWineProgram,
+  scriptArgument,
   winePrefixOf,
   type ProcSource,
 } from '../linuxProcesses';
@@ -169,9 +172,10 @@ describe('the list of processes', () => {
   it('names a Windows game by its .exe and a native one by its file', async () => {
     const listed = await listLinuxProcesses(machine);
     const byPid = new Map(listed.map((entry) => [entry.pid, entry]));
-    assert.deepEqual(byPid.get(11116), { pid: 11116, name: 'FalsoProton.exe', ppid: 11058 });
-    assert.deepEqual(byPid.get(11058), { pid: 11058, name: 'steam.exe', ppid: 11050 });
-    assert.deepEqual(byPid.get(400), { pid: 400, name: 'nativo.x86_64', ppid: 1 });
+    // Wine programs and orphans (parent pid 1) are reported without a parent.
+    assert.deepEqual(byPid.get(11116), { pid: 11116, name: 'FalsoProton.exe', ppid: 0 });
+    assert.deepEqual(byPid.get(11058), { pid: 11058, name: 'steam.exe', ppid: 0 });
+    assert.deepEqual(byPid.get(400), { pid: 400, name: 'nativo.x86_64', ppid: 0 });
     assert.deepEqual(byPid.get(2), { pid: 2, name: 'kthreadd', ppid: 0 });
   });
 });
@@ -181,7 +185,8 @@ describe('the details of the candidates', () => {
     const details = await readLinuxDetails([11116, 11058, 400, 999], machine);
     assert.deepEqual(details.get(11116), {
       path: '/home/jugador/Juegos/FalsoProton/FalsoProton.exe',
-      parentPid: 11058,
+      // Wine starts every program with a double fork: no parent to believe.
+      parentPid: null,
       createdAtMs: 1796288000000 + 1234560,
     });
     assert.equal(details.get(11058)?.path, `${COMPAT}/pfx/drive_c/windows/system32/steam.exe`);
@@ -189,5 +194,95 @@ describe('the details of the candidates', () => {
     // A pid that is gone is in the map, as null.
     assert.equal(details.has(999), true);
     assert.equal(details.get(999), null);
+  });
+});
+
+describe('scripts and parents', () => {
+  const GAME = '/home/jugador/Juegos/Nativo Falso';
+  // A desktop: the user's service manager (systemd --user), a terminal's
+  // shell, a launch script that changed folder, its game, a Python script, an
+  // interactive shell and `sh -c`.
+  const desktop = fakeProc(
+    {
+      '/proc/stat': 'btime 1796288000\n',
+      '/proc/900/stat': statLine(900, 'systemd', 1, 100),
+      '/proc/901/stat': statLine(901, 'bash', 900, 200),
+      '/proc/901/cmdline': nul('bash'),
+      '/proc/910/stat': statLine(910, 'start.sh', 901, 300),
+      '/proc/910/cmdline': nul('/bin/bash', './Juegos/Nativo Falso/start.sh', '--fullscreen'),
+      '/proc/911/stat': statLine(911, 'Game.x86_64', 910, 310),
+      '/proc/912/stat': statLine(912, 'Game.x86_64', 900, 320),
+      '/proc/920/stat': statLine(920, 'python3', 901, 400),
+      '/proc/920/cmdline': nul('python3', '-u', 'run_game.py'),
+      '/proc/930/stat': statLine(930, 'sh', 901, 500),
+      '/proc/930/cmdline': nul('sh', '-c', 'echo hi'),
+    },
+    {
+      '/proc/900/exe': '/usr/lib/systemd/systemd',
+      '/proc/901/exe': '/usr/bin/bash',
+      '/proc/910/exe': '/usr/bin/bash',
+      // The script did `cd "$(dirname "$0")"`: its folder no longer explains
+      // the relative path it was started with, but bash keeps it open.
+      '/proc/910/cwd': GAME,
+      '/proc/910/fd/0': '/dev/null',
+      '/proc/910/fd/255': `${GAME}/start.sh`,
+      '/proc/911/exe': `${GAME}/Game.x86_64`,
+      '/proc/912/exe': `${GAME}/Game.x86_64`,
+      '/proc/920/exe': '/usr/bin/python3.12',
+      '/proc/920/cwd': '/home/jugador/Juegos/Py',
+      '/proc/930/exe': '/usr/bin/dash',
+    },
+  );
+  const withFds: ProcSource = {
+    ...desktop,
+    entries: (path) => Promise.resolve(path === '/proc/910/fd' ? ['0', '255'] : null),
+  };
+
+  it('knows the interpreters and the script they run', () => {
+    assert.equal(isScriptInterpreter('/usr/bin/bash'), true);
+    assert.equal(isScriptInterpreter('/usr/bin/dash'), true);
+    assert.equal(isScriptInterpreter('/usr/bin/python3.12'), true);
+    assert.equal(isScriptInterpreter('/home/me/Games/bashful'), false);
+    assert.equal(scriptArgument(['bash', './start.sh', '-x']), './start.sh');
+    assert.equal(scriptArgument(['/bin/sh', '-e', 'run.sh']), 'run.sh');
+    assert.equal(scriptArgument(['bash', '--norc', '--', '-weird.sh']), '-weird.sh');
+    assert.equal(scriptArgument(['bash']), null);
+    assert.equal(scriptArgument(['sh', '-c', 'echo hi']), null);
+    assert.equal(scriptArgument(['bash', '-lc', 'game']), null);
+    assert.equal(scriptArgument(['python3', '-m', 'http.server']), null);
+    assert.equal(scriptArgument(['bash', '-']), null);
+  });
+
+  it('reports no parent for Wine programs and for orphans adopted by a reaper', () => {
+    assert.equal(reportedParent(910, false, 'bash'), 910);
+    assert.equal(reportedParent(910, true, 'bash'), 0);
+    assert.equal(reportedParent(1, false, 'systemd'), 0);
+    assert.equal(reportedParent(900, false, 'systemd'), 0);
+  });
+
+  it('names a running script after itself, and keeps the parents that are real', async () => {
+    const listed = new Map((await listLinuxProcesses(withFds)).map((entry) => [entry.pid, entry]));
+    assert.deepEqual(listed.get(910), { pid: 910, name: 'start.sh', ppid: 901 });
+    assert.deepEqual(listed.get(911), { pid: 911, name: 'Game.x86_64', ppid: 910 });
+    // Its launcher left and systemd --user adopted it: an orphan, as on Windows.
+    assert.deepEqual(listed.get(912), { pid: 912, name: 'Game.x86_64', ppid: 0 });
+    assert.equal(listed.get(920)?.name, 'run_game.py');
+    assert.equal(listed.get(901)?.name, 'bash');
+    assert.equal(listed.get(930)?.name, 'dash');
+  });
+
+  it("finds the script's file through the interpreter's open files, else its folder", async () => {
+    const details = await readLinuxDetails([910, 911, 912, 920], withFds);
+    assert.deepEqual(details.get(910), {
+      path: `${GAME}/start.sh`,
+      parentPid: 901,
+      createdAtMs: 1796288000000 + 3000,
+    });
+    assert.equal(details.get(911)?.parentPid, 910);
+    assert.equal(details.get(912)?.parentPid, null);
+    assert.equal(details.get(920)?.path, '/home/jugador/Juegos/Py/run_game.py');
+    // Without the open files, the folder it runs in is all there is.
+    const blind = await readLinuxDetails([910], desktop);
+    assert.equal(blind.get(910)?.path, `${GAME}/Juegos/Nativo Falso/start.sh`);
   });
 });

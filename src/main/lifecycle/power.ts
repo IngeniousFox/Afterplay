@@ -2,6 +2,10 @@ import { app, net, powerMonitor } from 'electron';
 import { appState } from '../bootstrap/appState';
 import { isE2E } from '../lib/e2e';
 import { watchNetworkBack } from '../sync/networkWatch';
+import {
+  startLinuxScreenLockMonitor,
+  stopLinuxScreenLockMonitor,
+} from '../watcher/linuxScreenLock';
 
 // Bloque 3G / SPEC-2.md §7.2 — bloquear o suspender el PC no es tiempo
 // jugado, siga el proceso vivo detrás o no. 'lock-screen'/'unlock-screen'
@@ -24,6 +28,21 @@ export const registerPowerEvents = (): void => {
   powerMonitor.on('lock-screen', () => appState.watcher?.pause());
   powerMonitor.on('resume', () => appState.watcher?.resume());
   powerMonitor.on('unlock-screen', () => appState.watcher?.resume());
+  // Linux has no 'lock-screen'/'unlock-screen': the desktop's screen saver
+  // says it on D-Bus instead (watcher/linuxScreenLock.ts), and the watcher's
+  // own question "is it still locked?" asks the same source. The listener is
+  // a child process: killed on quit. Not in an E2E, like the sync below.
+  if (process.platform === 'linux' && !isE2E()) {
+    startLinuxScreenLockMonitor((locked) => {
+      if (locked) {
+        appState.watcher?.pause();
+        return;
+      }
+      appState.watcher?.resume();
+      appState.syncRuntime?.wake();
+    });
+    app.on('will-quit', stopLinuxScreenLockMonitor);
+  }
   // Y el sync (§8.5): volver de la suspensión o desbloquear es el momento de
   // ponerse al día con lo que hicieron los otros PCs, y la red de vuelta tras
   // un corte, el de subir lo pendiente. En un E2E no existe nada de esto.

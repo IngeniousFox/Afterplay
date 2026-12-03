@@ -41,6 +41,8 @@ import {
 import { readProcessDetails, readSystemResumeTimes, type SystemResumeTimes } from './processPaths';
 import { ProcessTracker, type ListedProcess, type VanishedSighting } from './processFollow';
 import { listLinuxProcesses } from './linuxProcesses';
+import { diskPathOnLinux, readFileIdentityOnLinux } from './linuxPaths';
+import { isLinuxScreenLocked } from './linuxScreenLock';
 import { BackgroundFolderIndex, type FolderIndex } from './gameFolders';
 import { CREATE_SYNC_LIMIT_MS } from '../sync/scheduler';
 // La regla de frescura del cronómetro (REMOTO.md §7.4) es la MISMA aquí y en
@@ -161,7 +163,12 @@ export const freshWallFromBirth = (createdMs: number | null, nodeNowMs: number):
 // ('active'/'idle'/'unknown') —o un fallo— cuenta como DESBLOQUEADA a
 // propósito: quedarse pausado para siempre sería peor que despausar de más,
 // porque mataría en silencio toda la detección hasta reiniciar la app.
+//
+// Linux: Electron has no lock events there and its idle state rarely says
+// 'locked'; what the desktop's screen saver last announced does
+// (linuxScreenLock.ts). Either of the two is enough.
 const isScreenLocked = (): boolean => {
+  if (process.platform === 'linux' && isLinuxScreenLocked()) return true;
   try {
     return powerMonitor.getSystemIdleState(1) === 'locked';
   } catch {
@@ -436,13 +443,27 @@ export class ProcessWatcher {
     this.monotonicNow = deps.monotonicNow ?? defaultMonotonicNow;
     this.handoff = deps.handoff ?? memoryHandoffStore();
     this.uptimeMs = deps.uptimeMs ?? ((): number => uptime() * 1000);
-    this.tracker = new ProcessTracker({
-      readDetails: readProcessDetails,
-      folderIndex: deps.folderIndex ?? new BackgroundFolderIndex(),
-      fileIdentity: () => makeFileIdentity(),
-      isExecutableBusy,
-      longPath: expandShortPath,
-    });
+    const folderIndex = deps.folderIndex ?? new BackgroundFolderIndex();
+    // Linux compares paths as they are on disk, with their case (linuxPaths.ts);
+    // the rest of systems, as they always did.
+    this.tracker = new ProcessTracker(
+      process.platform === 'linux'
+        ? {
+            readDetails: readProcessDetails,
+            folderIndex,
+            fileIdentity: () => makeFileIdentity(readFileIdentityOnLinux),
+            isExecutableBusy: (path) => isExecutableBusy(diskPathOnLinux(path)),
+            longPath: diskPathOnLinux,
+            diskPath: diskPathOnLinux,
+          }
+        : {
+            readDetails: readProcessDetails,
+            folderIndex,
+            fileIdentity: () => makeFileIdentity(),
+            isExecutableBusy,
+            longPath: expandShortPath,
+          },
+    );
   }
 
   // Sacar una clave de `active`, apuntando cuándo (ver `releasedAt`).

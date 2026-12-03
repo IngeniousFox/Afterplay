@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
   BackgroundFolderIndex,
+  DEFAULT_SCAN_LIMITS,
   gameFolderOf,
   isHelperExeName,
+  mayBeNativeProgram,
   scanFolderExes,
   type FolderExes,
 } from '../gameFolders';
-import { normalizeExePath } from '../processMatch';
+import { normalizeExePath, normalizeExePathFor } from '../processMatch';
 
 // La carpeta de un juego y el índice de sus .exe (H-003). La decisión de qué
 // procesos cuentan está en watcher.test.ts; aquí, de dónde salen los nombres.
@@ -54,6 +56,53 @@ describe('gameFolderOf: que carpeta es la del juego', () => {
 
   it('un .exe en la raiz de una unidad no sigue a nadie', () => {
     assert.equal(gameFolderOf('C:\\Launcher.exe', null), null);
+  });
+});
+
+describe('gameFolderOf on Linux: with its case and forward slashes', () => {
+  it('the folder of the program, or the install folder above it', () => {
+    assert.equal(
+      gameFolderOf('/home/jugador/Juegos/Nativo Falso/start.sh', null, [], 'posix'),
+      '/home/jugador/Juegos/Nativo Falso',
+    );
+    assert.equal(
+      gameFolderOf(
+        '/home/jugador/Juegos/Nativo Falso/bin/x64/Game.x86_64',
+        '/home/jugador/Juegos/Nativo Falso/',
+        [],
+        'posix',
+      ),
+      '/home/jugador/Juegos/Nativo Falso',
+    );
+    // Another case is another folder on Linux: not the install folder.
+    assert.equal(
+      gameFolderOf(
+        '/home/jugador/Juegos/Nativo Falso/bin/Game.x86_64',
+        '/home/jugador/juegos/nativo falso',
+        [],
+        'posix',
+      ),
+      '/home/jugador/Juegos/Nativo Falso/bin',
+    );
+    assert.equal(gameFolderOf('/Game.x86_64', null, [], 'posix'), null);
+    assert.equal(
+      gameFolderOf(
+        '/home/jugador/Juegos/A/a.sh',
+        '/home/jugador/Juegos',
+        ['/home/jugador/Juegos/B/b'],
+        'posix',
+      ),
+      '/home/jugador/Juegos/A',
+    );
+  });
+
+  it('a native program is a name without extension or with one Linux games use', () => {
+    for (const name of ['Game.x86_64', 'game', 'start.sh', 'Game.AppImage', 'run.bin']) {
+      assert.equal(mayBeNativeProgram(name), true, name);
+    }
+    for (const name of ['UnityPlayer.so', 'level1.pak', 'readme.txt', 'data.unity3d']) {
+      assert.equal(mayBeNativeProgram(name), false, name);
+    }
   });
 });
 
@@ -130,7 +179,35 @@ describe('scanFolderExes: los .exe de la carpeta, con topes', () => {
   it('una carpeta que no existe da un indice vacio, sin lanzar', async () => {
     assert.equal((await scanFolderExes(join(root, 'no-existe'))).size, 0);
   });
+
+  it('on Linux, also the native programs (asked only for names that can be one)', async () => {
+    writeFileSync(join(root, 'bin', 'Game.x86_64'), '');
+    writeFileSync(join(root, 'start.sh'), '');
+    writeFileSync(join(root, 'notes'), '');
+    writeFileSync(join(root, 'bin', 'UnityPlayer.so'), '');
+    const asked: string[] = [];
+    const exes = await scanFolderExes(root, DEFAULT_SCAN_LIMITS, {
+      style: 'posix',
+      isNativeProgram: async (path) => {
+        asked.push(path.slice(path.lastIndexOf('/') + 1));
+        return !path.endsWith('notes');
+      },
+    });
+    assert.deepEqual([...exes.keys()].sort(), [
+      'game-win64.exe',
+      'game.x86_64',
+      'launcher.exe',
+      'start.sh',
+    ]);
+    // Paths keep their case and use forward slashes below the folder.
+    assert.deepEqual(exes.get('game.x86_64'), [`${normalizePosix(root)}/bin/Game.x86_64`]);
+    assert.deepEqual(asked.sort(), ['Game.x86_64', 'notes', 'start.sh']);
+  });
 });
+
+// The temp folder of this host as the posix style writes it (on Windows its
+// backslashes stay: to posix they are just characters of a name).
+const normalizePosix = (path: string): string => normalizeExePathFor(path, 'posix');
 
 describe('BackgroundFolderIndex', () => {
   it('no espera a leer: la primera vez da null y lee en segundo plano, una carpeta cada vez', async () => {

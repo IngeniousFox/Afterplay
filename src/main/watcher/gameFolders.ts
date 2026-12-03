@@ -1,6 +1,6 @@
-import { readdir } from 'node:fs/promises';
-import { win32 } from 'node:path';
-import { normalizeExePath } from './processMatch';
+import { readdir, stat } from 'node:fs/promises';
+import { posix, win32 } from 'node:path';
+import { HOST_PATH_STYLE, normalizeExePathFor, type PathStyle } from './processMatch';
 
 // LA CARPETA DE UN JUEGO y los .exe que hay dentro (H-003). Cuando el .exe
 // vinculado es un lanzador que arranca el juego de verdad desde una subcarpeta
@@ -17,16 +17,22 @@ import { normalizeExePath } from './processMatch';
 // es la carpeta de UN juego, es una biblioteca.
 const MAX_INSTALL_LEVELS_ABOVE_EXE = 2;
 
-const segmentsBelowRoot = (folder: string): number => {
-  const root = win32.parse(folder).root;
+// The path functions and separator of each style (processMatch.ts, PathStyle).
+const pathsOf = (style: PathStyle): typeof win32 => (style === 'posix' ? posix : win32);
+
+const segmentsBelowRoot = (folder: string, style: PathStyle): number => {
+  const { parse, sep } = pathsOf(style);
+  const root = parse(folder).root;
   return folder
     .slice(root.length)
-    .split('\\')
+    .split(sep)
     .filter((part) => part !== '').length;
 };
 
-const isInside = (path: string, folder: string): boolean =>
-  path.startsWith(folder.endsWith('\\') ? folder : `${folder}\\`);
+const isInside = (path: string, folder: string, style: PathStyle): boolean => {
+  const { sep } = pathsOf(style);
+  return path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+};
 
 /**
  * La carpeta cuyos procesos pueden contar como el juego, normalizada
@@ -44,19 +50,25 @@ export const gameFolderOf = (
   exePath: string,
   installDirectory: string | null | undefined,
   otherExePaths: readonly string[] = [],
+  style: PathStyle = HOST_PATH_STYLE,
 ): string | null => {
-  const exeDir = win32.dirname(normalizeExePath(exePath));
-  if (segmentsBelowRoot(exeDir) === 0) return null;
-  const others = otherExePaths.map(normalizeExePath).filter((other) => !isInside(other, exeDir));
+  const normalize = (path: string): string => normalizeExePathFor(path, style);
+  const exeDir = pathsOf(style).dirname(normalize(exePath));
+  if (segmentsBelowRoot(exeDir, style) === 0) return null;
+  const others = otherExePaths.map(normalize).filter((other) => !isInside(other, exeDir, style));
 
   if (installDirectory && installDirectory.trim() !== '') {
-    const install = normalizeExePath(installDirectory).replace(/\\+$/, '');
-    const installDepth = segmentsBelowRoot(install);
+    // (The posix form already comes without a trailing slash.)
+    const install =
+      style === 'posix'
+        ? normalize(installDirectory)
+        : normalize(installDirectory).replace(/\\+$/, '');
+    const installDepth = segmentsBelowRoot(install, style);
     if (
       installDepth > 0 &&
-      (install === exeDir || isInside(exeDir, install)) &&
-      segmentsBelowRoot(exeDir) - installDepth <= MAX_INSTALL_LEVELS_ABOVE_EXE &&
-      !others.some((other) => isInside(other, install))
+      (install === exeDir || isInside(exeDir, install, style)) &&
+      segmentsBelowRoot(exeDir, style) - installDepth <= MAX_INSTALL_LEVELS_ABOVE_EXE &&
+      !others.some((other) => isInside(other, install, style))
     ) {
       return install;
     }
@@ -64,8 +76,11 @@ export const gameFolderOf = (
   return exeDir;
 };
 
-export const isInsideFolder = (path: string, folder: string): boolean =>
-  isInside(normalizeExePath(path), folder);
+export const isInsideFolder = (
+  path: string,
+  folder: string,
+  style: PathStyle = HOST_PATH_STYLE,
+): boolean => isInside(normalizeExePathFor(path, style), folder, style);
 
 // ── Nombres que nunca se siguen ───────────────────────────────────────────
 
@@ -117,15 +132,67 @@ export const DEFAULT_SCAN_LIMITS: ScanLimits = {
   maxExecutables: 300,
 };
 
+// ON LINUX a game folder holds two kinds of programs that can run as the game:
+// Windows ones (*.exe, run by Wine or Proton; linuxProcesses.ts names those
+// processes after their .exe) and native ones, which carry no extension that
+// says so ("Game.x86_64", "game", "start.sh", "Game.AppImage"). A native one
+// is a file with an execute bit. Asking the disk for that bit costs one stat
+// per file, so it is only asked of names that can be a program: no extension
+// at all, or one of the extensions Linux games use. Data files ("level1.pak",
+// "UnityPlayer.so") are never stat'ed.
+const NATIVE_PROGRAM_EXTENSIONS = new Set([
+  'x86_64',
+  'x86',
+  'x64',
+  'amd64',
+  'arm64',
+  'aarch64',
+  'sh',
+  'bin',
+  'run',
+  'elf',
+  'appimage',
+  'py',
+]);
+
+export const mayBeNativeProgram = (name: string): boolean => {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return true; // no extension (a leading dot is a hidden file's name)
+  return NATIVE_PROGRAM_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+};
+
+const hasExecuteBit = async (path: string): Promise<boolean> => {
+  try {
+    const stats = await stat(path);
+    return stats.isFile() && (stats.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+};
+
+export type ScanOptions = {
+  /** How paths are written and compared (default: this PC's). */
+  readonly style?: PathStyle;
+  /** 'posix' only: is this file a native program? (default: its execute bit). */
+  readonly isNativeProgram?: (path: string) => Promise<boolean>;
+};
+
 /**
  * Los .exe de una carpeta, en anchura y con topes. No sigue enlaces
  * simbólicos ni uniones (un bucle, o salir de la carpeta), ignora lo que no
  * puede leer y nunca lanza: una carpeta que no existe da un índice vacío.
+ * On Linux ('posix'), the native programs too (see above). The keys are
+ * always lower-case names: they only pick candidates by name, and the path
+ * (with its case, on Linux) decides.
  */
 export const scanFolderExes = async (
   folder: string,
   limits: ScanLimits = DEFAULT_SCAN_LIMITS,
+  options: ScanOptions = {},
 ): Promise<FolderExes> => {
+  const style = options.style ?? HOST_PATH_STYLE;
+  const isNativeProgram = options.isNativeProgram ?? hasExecuteBit;
+  const join = pathsOf(style).join;
   const found = new Map<string, string[]>();
   let executables = 0;
   let directories = 0;
@@ -145,16 +212,20 @@ export const scanFolderExes = async (
       }
       for (const entry of entries) {
         if (entry.isSymbolicLink()) continue;
-        const full = win32.join(dir, entry.name);
+        const full = join(dir, entry.name);
         if (entry.isDirectory()) {
           next.push(full);
           continue;
         }
         if (!entry.isFile()) continue;
         const name = entry.name.toLowerCase();
-        if (!name.endsWith('.exe') || isHelperExeName(name)) continue;
+        if (isHelperExeName(name)) continue;
+        const isProgram =
+          name.endsWith('.exe') ||
+          (style === 'posix' && mayBeNativeProgram(entry.name) && (await isNativeProgram(full)));
+        if (!isProgram) continue;
         const list = found.get(name) ?? [];
-        list.push(normalizeExePath(full));
+        list.push(normalizeExePathFor(full, style));
         found.set(name, list);
         executables += 1;
         if (executables >= limits.maxExecutables) return found;

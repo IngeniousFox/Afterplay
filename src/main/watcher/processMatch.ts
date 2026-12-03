@@ -1,5 +1,5 @@
 import { closeSync, openSync, realpathSync, statSync } from 'node:fs';
-import { win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 import type { WatchTarget } from '../db/v2/queries/sessions';
 import type { ExecutablePaths } from './processPaths';
 
@@ -52,16 +52,33 @@ export const onePerProcess = (
 
 export type Candidate = { pid: number; target: WatchTarget };
 
+// HOW PATHS ARE COMPARED ON THIS PC. 'windows' (Windows, and every system but
+// Linux, as it always was): no case, either slash. 'posix' (Linux): exactly as
+// written, because a Linux disk tells "Game" from "game", with forward
+// slashes. Every rule below that compares or splits paths takes the style, so
+// the Linux one is tested on any machine.
+export type PathStyle = 'windows' | 'posix';
+export const HOST_PATH_STYLE: PathStyle = process.platform === 'linux' ? 'posix' : 'windows';
+
 // La ruta de un ejecutable en la forma en que se comparan: sin el prefijo de
 // ruta larga (\\?\), con barras invertidas, sin "." ni ".." ni separadores
 // repetidos, y en minúsculas — el sistema de archivos de Windows no distingue
 // mayúsculas, y WatchTarget.exePath ya viene en minúsculas.
-export const normalizeExePath = (path: string): string => {
+// Linux ('posix'): without "." or ".." or repeated or trailing slashes, and
+// with its case untouched.
+export const normalizeExePathFor = (path: string, style: PathStyle): string => {
+  if (style === 'posix') {
+    const text = posix.normalize(path.trim());
+    return text.length > 1 ? text.replace(/\/+$/, '') : text;
+  }
   let text = path.trim().replace(/\//g, '\\');
   if (/^\\\\\?\\unc\\/i.test(text)) text = `\\\\${text.slice('\\\\?\\UNC\\'.length)}`;
   else if (/^\\(\\\?|\?\?)\\/.test(text)) text = text.slice(4);
   return win32.normalize(text).toLowerCase();
 };
+
+export const normalizeExePath = (path: string): string =>
+  normalizeExePathFor(path, HOST_PATH_STYLE);
 
 // ¿Parece un nombre corto 8.3 ("LANTER~1.EXE")? Un programa lanzado por su
 // ruta corta sale en la lista del sistema con ese nombre, no con el largo
@@ -90,7 +107,7 @@ export const expandShortPath = (path: string): string => {
 // saber (no existe, sin permiso) o si el sistema no da índice (ino 0).
 export type FileIdentity = (path: string) => string | null;
 
-const readFileIdentity: FileIdentity = (path) => {
+export const readFileIdentity: FileIdentity = (path) => {
   try {
     const stats = statSync(path, { bigint: true });
     if (stats.ino === 0n) return null;
@@ -103,10 +120,13 @@ const readFileIdentity: FileIdentity = (path) => {
 // Con memoria, para UN barrido: el mismo fichero (la ruta configurada de un
 // objetivo, la de un proceso) no se consulta dos veces en el mismo ciclo. Un
 // barrido nuevo trae memoria nueva: un .exe reinstalado cambia de índice.
-export const makeFileIdentity = (read: FileIdentity = readFileIdentity): FileIdentity => {
+export const makeFileIdentity = (
+  read: FileIdentity = readFileIdentity,
+  style: PathStyle = HOST_PATH_STYLE,
+): FileIdentity => {
   const seen = new Map<string, string | null>();
   return (path) => {
-    const key = normalizeExePath(path);
+    const key = normalizeExePathFor(path, style);
     if (!seen.has(key)) seen.set(key, read(path));
     return seen.get(key) ?? null;
   };
@@ -118,18 +138,26 @@ export const makeFileIdentity = (read: FileIdentity = readFileIdentity): FileIde
 // muere. Solo EBUSY cuenta como "corriendo": un EACCES/EPERM es un problema
 // de permisos de la carpeta (ej. Program Files sin elevar), no una señal de
 // ejecución, y tratarlo como tal daría falsos positivos permanentes.
+//
+// Linux says the same of a native program with ETXTBSY ("text file busy"):
+// some process of any user is running that very file. Windows never answers
+// ETXTBSY, so nothing changes there. (A Windows game under Wine is read, not
+// executed, by the kernel: it never looks busy.)
 export const isExecutableBusy = (exePath: string): boolean => {
   try {
     closeSync(openSync(exePath, 'r+'));
     return false;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EBUSY';
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'EBUSY' || code === 'ETXTBSY';
   }
 };
 
 export type MatchDeps = {
   fileIdentity: FileIdentity;
   isExecutableBusy: (exePath: string) => boolean;
+  /** How paths compare (default: this PC's). */
+  style?: PathStyle;
 };
 
 // ¿Es `processPath` (la ruta del ejecutable de un proceso) el fichero que el
@@ -140,8 +168,11 @@ export const isSameExecutable = (
   processPath: string,
   targetPath: string,
   fileIdentity: FileIdentity,
+  style: PathStyle = HOST_PATH_STYLE,
 ): boolean => {
-  if (normalizeExePath(processPath) === normalizeExePath(targetPath)) return true;
+  if (normalizeExePathFor(processPath, style) === normalizeExePathFor(targetPath, style)) {
+    return true;
+  }
   const targetId = fileIdentity(targetPath);
   return targetId !== null && fileIdentity(processPath) === targetId;
 };
@@ -164,7 +195,7 @@ export const matchCandidates = (
     // el fichero configurado, es otro programa con el mismo nombre de exe y se
     // descarta; la Fase 2b de abajo ni se consulta en este caso.
     if (processPath !== null) {
-      if (isSameExecutable(processPath, target.exePath, deps.fileIdentity)) {
+      if (isSameExecutable(processPath, target.exePath, deps.fileIdentity, deps.style)) {
         running.set(target.key, { pid, target });
       }
       continue;

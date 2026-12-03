@@ -11,10 +11,11 @@ import {
   makeFileIdentity,
   matchCandidates,
   normalizeExePath,
+  normalizeExePathFor,
   onePerProcess,
   type FileIdentity,
 } from '../processMatch';
-import { parseCimOutput, parseResumeTimes } from '../processPaths';
+import { parseCimOutput, parseJournalTime, parseResumeTimes } from '../processPaths';
 
 // La Fase 2 del barrido (processMatch.ts) sin procesos ni disco: la identidad
 // de fichero y el candado de la Fase 2b son de mentira, así que aquí se prueba
@@ -88,6 +89,52 @@ describe('normalizeExePath', () => {
 
   it('conserva acentos y kanji, en minusculas', () => {
     assert.equal(normalizeExePath('E:\\ÑANDÚ ゲーム\\Juego.exe'), 'e:\\ñandú ゲーム\\juego.exe');
+  });
+});
+
+describe('Linux paths (posix style)', () => {
+  it('normalizes "." and ".." and repeated or trailing slashes, keeping the case', () => {
+    assert.equal(
+      normalizeExePathFor('/home/Me//Juegos/./Nativo/../Nativo/Game.x86_64/', 'posix'),
+      '/home/Me/Juegos/Nativo/Game.x86_64',
+    );
+    assert.equal(normalizeExePathFor('/', 'posix'), '/');
+  });
+
+  it('another case is another file; the same file through a link matches by identity', () => {
+    const disk: FileIdentity = (path) =>
+      ({
+        '/opt/Game/Game.x86_64': 'dev:1',
+        '/home/me/Game': 'dev:1',
+        '/opt/Game/game.x86_64': 'dev:2',
+      })[path] ?? null;
+    assert.equal(
+      isSameExecutable('/opt/Game/./Game.x86_64', '/opt/Game/Game.x86_64', disk, 'posix'),
+      true,
+    );
+    assert.equal(
+      isSameExecutable('/opt/Game/game.x86_64', '/opt/Game/Game.x86_64', disk, 'posix'),
+      false,
+    );
+    assert.equal(isSameExecutable('/home/me/Game', '/opt/Game/Game.x86_64', disk, 'posix'), true);
+    // The Windows style, as always, ignores the case.
+    assert.equal(
+      isSameExecutable('/opt/Game/game.x86_64', '/opt/Game/Game.x86_64', () => null, 'windows'),
+      true,
+    );
+  });
+});
+
+describe('the last wake in the Linux journal', () => {
+  it('takes the time of the last line', () => {
+    assert.equal(
+      parseJournalTime(
+        "1764800000.123456 pc systemd-sleep[1234]: System returned from sleep operation 'suspend'.\n",
+      ),
+      1764800000123,
+    );
+    assert.equal(parseJournalTime(''), null);
+    assert.equal(parseJournalTime('-- No entries --\n'), null);
   });
 });
 

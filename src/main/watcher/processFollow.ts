@@ -1,12 +1,14 @@
 import type { WatchTarget } from '../db/v2/queries/sessions';
 import { gameFolderOf, isInsideFolder, type FolderExes, type FolderIndex } from './gameFolders';
 import {
+  HOST_PATH_STYLE,
   isSameExecutable,
   isShortExeName,
   matchCandidates,
-  normalizeExePath,
+  normalizeExePathFor,
   type Candidate,
   type FileIdentity,
+  type PathStyle,
   type RunningTarget,
 } from './processMatch';
 import type { ExecutablePaths, ProcessDetails, ProcessDetailsMap } from './processPaths';
@@ -110,6 +112,15 @@ export type TrackerDeps = {
   readonly isExecutableBusy: (exePath: string) => boolean;
   /** La ruta larga de una con tramos 8.3 (ver expandShortPath); el resto, tal cual. */
   readonly longPath: (path: string) => string;
+  /** How paths compare (processMatch.ts, PathStyle). Default: this PC's. */
+  readonly pathStyle?: PathStyle;
+  /**
+   * 'posix' only: the path of a target as it is on disk. The library may keep
+   * it in another case (it used to lower-case every path), and on Linux the
+   * folder of a game can only be read, and compared with the path of a
+   * process, written exactly as it is. Default: as given.
+   */
+  readonly diskPath?: (path: string) => string;
 };
 
 // La clave del veredicto "este pid de nombre corto ES el .exe vinculado de
@@ -160,7 +171,27 @@ export class ProcessTracker {
   >();
   private vanished: VanishedSighting[] = [];
 
-  constructor(private readonly deps: TrackerDeps) {}
+  private readonly style: PathStyle;
+
+  constructor(private readonly deps: TrackerDeps) {
+    this.style = deps.pathStyle ?? HOST_PATH_STYLE;
+  }
+
+  // On Linux the targets are compared as they are on disk (TrackerDeps
+  // .diskPath): their program and install folder, normalized. On Windows they
+  // are used exactly as they come, as always.
+  private onDisk(targets: readonly WatchTarget[]): readonly WatchTarget[] {
+    if (this.style !== 'posix') return targets;
+    const onDisk = (path: string): string =>
+      normalizeExePathFor(this.deps.diskPath?.(path) ?? path, 'posix');
+    return targets.map((target) => ({
+      ...target,
+      exePath: onDisk(target.exePath),
+      installDirectory: target.installDirectory
+        ? onDisk(target.installDirectory)
+        : target.installDirectory,
+    }));
+  }
 
   // Cuándo nació ESE pid (null = no se sabe). Con el pid, es lo que dice que
   // un proceso que sigue vivo al volver a abrir Afterplay es la misma partida
@@ -192,10 +223,11 @@ export class ProcessTracker {
   }
 
   async scan(
-    targets: readonly WatchTarget[],
+    watched: readonly WatchTarget[],
     processes: readonly ListedProcess[],
     listedAtMs: number = Date.now(),
   ): Promise<Map<string, RunningTarget>> {
+    const targets = this.onDisk(watched);
     this.relistWanted = false;
     const listed = new Map(processes.map((proc) => [proc.pid, proc]));
     this.forgetGone(listed);
@@ -289,7 +321,7 @@ export class ProcessTracker {
         if (verdict === undefined) {
           const { path } = known.details;
           verdict =
-            path !== null && isSameExecutable(path, target.exePath, fileIdentity)
+            path !== null && isSameExecutable(path, target.exePath, fileIdentity, this.style)
               ? 'accepted'
               : 'rejected';
           known.verdicts.set(key, verdict);
@@ -302,6 +334,7 @@ export class ProcessTracker {
     const running = matchCandidates(linkedCandidates, pathsOf(linkedDetails), {
       fileIdentity,
       isExecutableBusy: this.deps.isExecutableBusy,
+      style: this.style,
     });
     const linkedNow = this.linkedPids(linkedCandidates, linkedDetails, running, fileIdentity);
     for (const [key, pids] of linkedNow) {
@@ -410,7 +443,10 @@ export class ProcessTracker {
       for (const target of targets) {
         if (target.kind !== 'game') continue;
         const others = gameExePaths.filter((path) => path !== target.exePath);
-        folders.set(target.key, gameFolderOf(target.exePath, target.installDirectory, others));
+        folders.set(
+          target.key,
+          gameFolderOf(target.exePath, target.installDirectory, others, this.style),
+        );
       }
       this.folderCache = { signature, folders };
     }
@@ -453,7 +489,7 @@ export class ProcessTracker {
     };
     for (const { pid, target } of candidates) {
       const path = details.get(pid)?.path ?? null;
-      if (path !== null && isSameExecutable(path, target.exePath, fileIdentity)) {
+      if (path !== null && isSameExecutable(path, target.exePath, fileIdentity, this.style)) {
         add(target.key, pid);
       }
     }
@@ -539,11 +575,11 @@ export class ProcessTracker {
     if (path !== null) {
       // El .exe vinculado con la ruta escrita de otra forma: no es un
       // seguidor, lo cuenta la Fase 2. El de OTRO juego tampoco: es suyo.
-      if (isSameExecutable(path, target.exePath, fileIdentity)) return undefined;
+      if (isSameExecutable(path, target.exePath, fileIdentity, this.style)) return undefined;
       // Con la ruta larga: la carpeta se compara por texto (H-012).
-      const normalized = normalizeExePath(this.deps.longPath(path));
+      const normalized = normalizeExePathFor(this.deps.longPath(path), this.style);
       if (otherExePaths.has(normalized)) return 'rejected';
-      if (!isInsideFolder(normalized, folder)) return 'rejected';
+      if (!isInsideFolder(normalized, folder, this.style)) return 'rejected';
     } else {
       // Ruta ilegible (anti-cheat, elevado): la misma prueba que la Fase 2b,
       // con los ficheros de ese nombre que hay en la carpeta.
@@ -552,6 +588,14 @@ export class ProcessTracker {
     }
 
     // (b) ¿Lo lanzó el .exe vinculado?
+    // It IS the linked program, after replacing itself with another one: the
+    // same pid, born at the same instant, that was seen as the linked program
+    // and now has another name (Linux: "start.sh" ending in `exec ./Game`). A
+    // Windows process never changes its program, so there this never holds.
+    const linkedBirth = this.linkedSeen.get(target.key)?.get(proc.pid) ?? null;
+    if (linkedBirth !== null && createdAtMs !== null && linkedBirth === createdAtMs) {
+      return 'accepted';
+    }
     const parentPid = known.details.parentPid ?? (proc.ppid > 0 ? proc.ppid : null);
     if (parentPid === null || parentPid === proc.pid) return 'accepted';
     const parentListed = listed.get(parentPid);

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describeError } from '../lib/safeLog';
-import { readLinuxDetails } from './linuxProcesses';
+import { parseBootTime, readLinuxDetails } from './linuxProcesses';
 
 // LO QUE SE SABE DE CADA PROCESO CANDIDATO (Fase 2 del barrido, watcher.ts):
 // la ruta de su ejecutable, quién lo lanzó (pid del padre) y cuándo nació.
@@ -201,7 +202,59 @@ export const parseResumeTimes = (stdout: string): SystemResumeTimes => {
   return { bootMs: positiveInt(parsed?.boot), wakeMs: positiveInt(parsed?.wake) };
 };
 
+// LINUX. The boot is the "btime" of /proc/stat. The last wake is in the
+// system journal: systemd-sleep logs SD_MESSAGE_SLEEP_STOP ("System returned
+// from sleep operation…") when the PC comes back from suspend or hibernation,
+// stamped when it is written, so — as on Windows — a little after the real
+// wake. Reading the system journal needs the user to be in the `adm` or
+// `systemd-journal` group (the first user of Ubuntu is in `adm`); without it
+// journalctl shows nothing and the wake stays unknown (null), as before.
+const SLEEP_STOP_MESSAGE_ID = '8811e6df2a8e40f58a94cea26f8ebf14';
+
+/** The time of the last line of `journalctl -o short-unix` (seconds.micro first). */
+export const parseJournalTime = (stdout: string): number | null => {
+  const lines = stdout.split('\n').filter((line) => line.trim() !== '');
+  const seconds = Number(/^(\d+(?:\.\d+)?)\s/.exec(lines.at(-1)?.trim() ?? '')?.[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null;
+};
+
+const runJournalctl = (args: readonly string[]): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile(
+      'journalctl',
+      [...args],
+      { timeout: QUERY_TIMEOUT_MS, maxBuffer: 1024 * 1024, encoding: 'utf8' },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+  });
+
+const readResumeTimesOnLinux = async (): Promise<SystemResumeTimes> => {
+  let bootMs: number | null = null;
+  try {
+    bootMs = parseBootTime(await readFile('/proc/stat', 'utf8'));
+  } catch {
+    // Unknown, as on any other failure.
+  }
+  let wakeMs: number | null = null;
+  try {
+    wakeMs = parseJournalTime(
+      await runJournalctl([
+        '--no-pager',
+        '--quiet',
+        '--boot=0',
+        '--lines=1',
+        '--output=short-unix',
+        `MESSAGE_ID=${SLEEP_STOP_MESSAGE_ID}`,
+      ]),
+    );
+  } catch {
+    // No journalctl, or no right to read it: unknown.
+  }
+  return { bootMs, wakeMs };
+};
+
 export const readSystemResumeTimes = async (): Promise<SystemResumeTimes> => {
+  if (process.platform === 'linux') return readResumeTimesOnLinux();
   if (process.platform !== 'win32') return { bootMs: null, wakeMs: null };
   try {
     return parseResumeTimes(await runPowershell(RESUME_TIMES_SCRIPT));

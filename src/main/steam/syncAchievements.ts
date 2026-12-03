@@ -22,6 +22,7 @@ import { enqueueAchievementToasts } from './notifications/overlay';
 import type { AchievementToast } from './notifications/overlay';
 import type { PendingAchievementsGame } from './queue';
 import type { GameId } from '../../shared/entityIds';
+import { winePrefixForGame } from '../lib/linuxPrefix';
 
 // Sincronizar los logros de UN juego (LOGROS.md §3-4): el catálogo (qué
 // logros existen), tus desbloqueos por la API de Steam si hay SteamID, y los
@@ -87,7 +88,13 @@ export const applyEmuUnlocksForGame = async (
   game: { id: GameId; steamAppId: number; executablePath: string | null },
   fallbackDate: Date,
 ): Promise<EmuUnlocksApplied> => {
-  const emu = readEmuUnlocksForGame(game.steamAppId, game.executablePath);
+  // On Linux a Windows game's emulator writes inside the game's prefix
+  // (undefined everywhere else).
+  const emu = readEmuUnlocksForGame(
+    game.steamAppId,
+    game.executablePath,
+    winePrefixForGame(game.id),
+  );
   if (emu.unlocks.length === 0) return { unlockedCount: 0, fresh: [] };
   const fresh = await storeUnlocks(game.id, 'emu', emu.unlocks, fallbackDate, game.steamAppId);
   return { unlockedCount: emu.unlocks.length, fresh };

@@ -7,11 +7,14 @@ import { describeError } from '../../lib/safeLog';
 // reinstaló con otro repack). Regla de fusión: si el mismo logro aparece en
 // varios, gana la fecha más TEMPRANA con fecha real — la misma regla que usa
 // la lectura de la ficha entre fuentes steam/emu (getGameAchievements).
+// `winePrefix`: on Linux, the Wine/Proton prefix the game runs in, where its
+// emulator writes (locations.ts).
 export const readEmuUnlocksForGame = (
   appId: number,
   executablePath: string | null,
+  winePrefix?: string | null,
 ): { unlocks: EmuUnlock[]; emus: string[] } => {
-  const files = findEmuFilesForGame(appId, executablePath);
+  const files = findEmuFilesForGame(appId, executablePath, winePrefix);
   const merged = new Map<string, EmuUnlock>();
   const emus = new Set<string>();
 

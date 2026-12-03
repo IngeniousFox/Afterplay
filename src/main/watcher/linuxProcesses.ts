@@ -21,6 +21,23 @@ import type { ProcessDetails, ProcessDetailsMap } from './processPaths';
 //
 // A native game is simply its own file: /proc/<pid>/exe is the game.
 //
+// A SCRIPT is not: /proc/<pid>/exe of "start.sh" is /usr/bin/bash. Games on
+// Linux are very often started by one ("start.sh" runs or `exec`s the real
+// binary), and the library may hold that script as the game's program. So a
+// shell or Python running a script is named after the script, with the
+// script's path, the way Windows names a program after its own file.
+//
+// THE PARENT. The watcher follows what a game's launcher starts from the
+// game's folder, and on Windows a child whose launcher has gone keeps that
+// launcher's pid as its parent (now dead): an orphan, which counts. Linux
+// moves an orphan to a "reaper" instead (pid 1, or the user's `systemd
+// --user`), which is alive and would look like a stranger that launched it.
+// A process whose parent is a reaper is reported with no parent (0 / null),
+// which is what Windows says of an orphan. Wine goes further: it starts every
+// Windows program with a double fork, so the Linux parent of a Windows
+// program is never the Windows program that started it. A Wine program is
+// reported with no parent either: only its folder decides.
+//
 // Nothing here throws: a process can die between two reads, and one that
 // belongs to another user cannot be read at all.
 
@@ -33,6 +50,8 @@ export type ProcSource = {
   readonly link: (path: string) => Promise<string | null>;
   /** The real path of a folder on disk. null when it does not exist. */
   readonly realFolder: (path: string) => Promise<string | null>;
+  /** The names in a folder under /proc (its open files). null when unreadable. */
+  readonly entries?: (path: string) => Promise<string[] | null>;
 };
 
 const quiet = async <T>(read: () => Promise<T>): Promise<T | null> => {
@@ -51,6 +70,7 @@ export const systemProc: ProcSource = {
   file: (path) => quiet(() => readFile(path)),
   link: (path) => quiet(() => readlink(path)),
   realFolder: (path) => quiet(() => realpath(path)),
+  entries: (path) => quiet(() => readdir(path)),
 };
 
 /** The last part of a path written with either kind of slash. */
@@ -151,20 +171,104 @@ export const resolveWineProgram = async (
   return where.cwd ? posix.join(where.cwd, unix) : null;
 };
 
+/** Is this executable a shell or Python, which may be running a script? */
+export const isScriptInterpreter = (exePath: string): boolean =>
+  /^(sh|bash|dash|zsh|ksh|mksh|python[0-9.]*)$/.test(
+    baseNameOf(exePath.replace(/ \(deleted\)$/, '')),
+  );
+
+/**
+ * The script an interpreter is running, from its arguments (the first one is
+ * the interpreter itself); null when there is none: an interactive shell,
+ * code given with -c, a Python module (-m), or a script read from stdin.
+ */
+export const scriptArgument = (args: readonly string[]): string | null => {
+  for (let index = 1; index < args.length; index += 1) {
+    const arg = args[index] ?? '';
+    if (arg === '--') {
+      const next = args[index + 1];
+      return next ? next : null;
+    }
+    if (arg === '-') return null;
+    if (arg.startsWith('--')) continue;
+    if (arg.startsWith('-')) {
+      if (/^-[a-zA-Z]*[cm][a-zA-Z]*$/.test(arg)) return null;
+      continue;
+    }
+    return arg === '' ? null : arg;
+  }
+  return null;
+};
+
+/**
+ * Where a script is on disk. The interpreter usually keeps it open (bash on
+ * fd 255, dash on fd 10): that file is exact even after the script changed
+ * folder (`cd "$(dirname "$0")"`, the first line of many). Otherwise, an
+ * absolute path as written, or a relative one from the folder it runs in.
+ */
+const scriptPathOf = async (
+  pid: number,
+  script: string,
+  proc: ProcSource,
+): Promise<string | null> => {
+  if (script.startsWith('/')) return posix.normalize(script);
+  const tail = posix.normalize(script);
+  if (!tail.startsWith('../')) {
+    for (const fd of (await proc.entries?.(`/proc/${pid}/fd`)) ?? []) {
+      const open = await proc.link(`/proc/${pid}/fd/${fd}`);
+      if (open?.endsWith(`/${tail}`)) return open;
+    }
+  }
+  const cwd = await proc.link(`/proc/${pid}/cwd`);
+  return cwd ? posix.join(cwd, tail) : null;
+};
+
 // What is known of one process after looking at its executable: the name the
-// watcher compares (the game's .exe under Wine, the file otherwise) and, for a
-// Wine program, how it was started.
+// watcher compares (the game's .exe under Wine, the script a shell runs, the
+// file otherwise) and how it was started.
 type Identity = {
   readonly exe: string | null;
   readonly wineProgram: string | null;
+  readonly script: string | null;
 };
 
 const identityOf = async (pid: number, proc: ProcSource): Promise<Identity> => {
   const exe = await proc.link(`/proc/${pid}/exe`);
-  if (exe === null || !isWineLoader(exe)) return { exe, wineProgram: null };
+  const wine = exe !== null && isWineLoader(exe);
+  const interpreter = exe !== null && !wine && isScriptInterpreter(exe);
+  if (!wine && !interpreter) return { exe, wineProgram: null, script: null };
   const raw = await proc.file(`/proc/${pid}/cmdline`);
-  const program = raw ? (parseCmdline(raw)[0] ?? '') : '';
-  return { exe, wineProgram: program.trim() === '' ? null : program };
+  const args = raw ? parseCmdline(raw) : [];
+  if (interpreter) return { exe, wineProgram: null, script: scriptArgument(args) };
+  const program = args[0] ?? '';
+  return { exe, wineProgram: program.trim() === '' ? null : program, script: null };
+};
+
+// A kernel thread or another user's process has no readable executable: the
+// kernel's own short name (15 characters at most) is all there is.
+const nameOf = (identity: Identity, stat: ProcStat): string => {
+  const { exe, wineProgram, script } = identity;
+  if (wineProgram) return baseNameOf(wineProgram);
+  if (script) return baseNameOf(script);
+  return exe ? baseNameOf(exe) : stat.name;
+};
+
+// The processes that adopt orphans, by their kernel name (besides pid 1): the
+// user's service manager, `systemd --user`, a subreaper on every systemd
+// desktop.
+const REAPER_NAMES: ReadonlySet<string> = new Set(['systemd']);
+
+/**
+ * The parent the watcher is told about; 0 = none (see the header): a Wine
+ * program, or a process whose parent is pid 1 or a reaper.
+ */
+export const reportedParent = (
+  ppid: number,
+  isWineProgram: boolean,
+  parentName: string | null,
+): number => {
+  if (isWineProgram || ppid <= 1) return 0;
+  return parentName !== null && REAPER_NAMES.has(parentName) ? 0 : ppid;
 };
 
 export type LinuxProcess = { readonly pid: number; readonly name: string; readonly ppid: number };
@@ -174,19 +278,25 @@ export const listLinuxProcesses = async (
   proc: ProcSource = systemProc,
 ): Promise<LinuxProcess[]> => {
   const pids = await proc.pids();
-  const listed = await Promise.all(
-    pids.map(async (pid): Promise<LinuxProcess | null> => {
+  const read = await Promise.all(
+    pids.map(async (pid) => {
       const rawStat = await proc.file(`/proc/${pid}/stat`);
       const stat = rawStat ? parseStat(rawStat.toString('utf8')) : null;
       if (!stat) return null;
-      const { exe, wineProgram } = await identityOf(pid, proc);
-      // A kernel thread or another user's process has no readable executable:
-      // the kernel's own short name (15 characters at most) is all there is.
-      const name = wineProgram ? baseNameOf(wineProgram) : exe ? baseNameOf(exe) : stat.name;
-      return { pid, name, ppid: stat.ppid };
+      return { pid, stat, identity: await identityOf(pid, proc) };
     }),
   );
-  return listed.filter((entry): entry is LinuxProcess => entry !== null);
+  const found = read.filter((entry) => entry !== null);
+  const kernelNames = new Map(found.map(({ pid, stat }) => [pid, stat.name]));
+  return found.map(({ pid, stat, identity }) => ({
+    pid,
+    name: nameOf(identity, stat),
+    ppid: reportedParent(
+      stat.ppid,
+      identity.wineProgram !== null,
+      kernelNames.get(stat.ppid) ?? null,
+    ),
+  }));
 };
 
 /** Phase 2 for Linux: executable, parent and birth of the candidates asked for. */
@@ -204,8 +314,9 @@ export const readLinuxDetails = async (
         // No stat: the process died between the list and this question.
         if (!stat) return [pid, null];
 
-        const { exe, wineProgram } = await identityOf(pid, proc);
+        const { exe, wineProgram, script } = await identityOf(pid, proc);
         let path = exe;
+        if (script !== null) path = await scriptPathOf(pid, script, proc);
         if (wineProgram !== null) {
           const rawEnviron = await proc.file(`/proc/${pid}/environ`);
           path = await resolveWineProgram(
@@ -221,7 +332,10 @@ export const readLinuxDetails = async (
           bootMs !== null && Number.isFinite(stat.startTicks)
             ? Math.round(bootMs + (stat.startTicks * 1000) / TICKS_PER_SECOND)
             : null;
-        return [pid, { path, parentPid: stat.ppid > 0 ? stat.ppid : null, createdAtMs }];
+        const rawParent = stat.ppid > 1 ? await proc.file(`/proc/${stat.ppid}/stat`) : null;
+        const parentName = rawParent ? (parseStat(rawParent.toString('utf8'))?.name ?? null) : null;
+        const parentPid = reportedParent(stat.ppid, wineProgram !== null, parentName);
+        return [pid, { path, parentPid: parentPid > 0 ? parentPid : null, createdAtMs }];
       }),
     ),
   );

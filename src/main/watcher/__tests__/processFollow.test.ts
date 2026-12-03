@@ -161,6 +161,157 @@ describe('nombres cortos 8.3 (H-012)', () => {
   });
 });
 
+describe('Linux: paths with their case, scripts, exec and Wine children', () => {
+  const DIR = '/home/jugador/Juegos/Nativo Falso';
+  const SCRIPT = `${DIR}/start.sh`;
+  const GAME = `${DIR}/bin/Game.x86_64`;
+  // The library keeps the path in lower case; the disk does not.
+  const onDisk = new Map([[SCRIPT.toLowerCase(), SCRIPT]]);
+  const linuxFiles = new Map([
+    [SCRIPT, 'script'],
+    [GAME, 'game'],
+    [`${DIR}/bin/game.x86_64`, 'another file'],
+  ]);
+
+  const makeLinuxTracker = (folderExes: Map<string, Map<string, string[]>>): ProcessTracker =>
+    new ProcessTracker({
+      readDetails: async (pids): Promise<ProcessDetailsMap> => {
+        queries.push([...pids]);
+        return new Map(
+          pids.map((pid): [number, ProcessDetails | null] => {
+            const proc = processes.find((candidate) => candidate.pid === pid);
+            return [
+              pid,
+              proc
+                ? { path: proc.path, parentPid: proc.ppid || null, createdAtMs: proc.createdAtMs }
+                : null,
+            ];
+          }),
+        );
+      },
+      folderIndex: { get: (folder) => folderExes.get(folder) ?? null, touch: () => {} },
+      fileIdentity: () => (path) => linuxFiles.get(path) ?? null,
+      isExecutableBusy: () => false,
+      longPath: (path) => path,
+      pathStyle: 'posix',
+      diskPath: (path) => onDisk.get(path) ?? path,
+    });
+
+  const linuxTarget: WatchTarget = {
+    key: 'game:1',
+    kind: 'game',
+    refId: '1',
+    title: 'Nativo Falso',
+    exeName: 'start.sh',
+    exePath: SCRIPT.toLowerCase(),
+    installDirectory: null,
+  };
+  const folder = new Map([
+    [
+      DIR,
+      new Map([
+        ['start.sh', [SCRIPT]],
+        ['game.x86_64', [GAME, `${DIR}/bin/game.x86_64`]],
+        ['launcher.exe', [`${DIR}/Launcher.exe`]],
+        ['game.exe', [`${DIR}/bin/Game.exe`]],
+      ]),
+    ],
+  ]);
+
+  it('the folder is the real one, read with its case', async () => {
+    const asked: string[] = [];
+    const tracker = makeLinuxTracker(new Map());
+    const spy = new ProcessTracker({
+      readDetails: async () => new Map(),
+      folderIndex: {
+        get: (dir) => {
+          asked.push(dir);
+          return null;
+        },
+        touch: () => {},
+      },
+      fileIdentity: () => () => null,
+      isExecutableBusy: () => false,
+      longPath: (path) => path,
+      pathStyle: 'posix',
+      diskPath: (path) => onDisk.get(path) ?? path,
+    });
+    await spy.scan([linuxTarget], []);
+    assert.deepEqual(asked, [DIR]);
+    // And the linked script, given in lower case, is matched with its real path.
+    processes.push({ pid: 100, name: 'start.sh', ppid: 50, path: SCRIPT, createdAtMs: 1000 });
+    assert.equal((await tracker.scan([linuxTarget], listed())).get('game:1')?.pid, 100);
+  });
+
+  it('two files that differ only in case are two files', async () => {
+    const target = { ...linuxTarget, exeName: 'game.x86_64', exePath: GAME };
+    const tracker = makeLinuxTracker(new Map());
+    processes.push({
+      pid: 110,
+      name: 'game.x86_64',
+      ppid: 50,
+      path: `${DIR}/bin/game.x86_64`,
+      createdAtMs: 1000,
+    });
+    assert.equal((await tracker.scan([target], listed())).size, 0);
+  });
+
+  it('a script that runs the game: the game, child of the script, counts', async () => {
+    const tracker = makeLinuxTracker(folder);
+    processes.push({ pid: 50, name: 'bash', ppid: 0, path: '/usr/bin/bash', createdAtMs: 1 });
+    processes.push({ pid: 100, name: 'start.sh', ppid: 50, path: SCRIPT, createdAtMs: 1000 });
+    await tracker.scan([linuxTarget], listed());
+    processes.push({ pid: 101, name: 'Game.x86_64', ppid: 100, path: GAME, createdAtMs: 1010 });
+    const running = await tracker.scan([linuxTarget], listed());
+    assert.equal(running.get('game:1')?.pid, 100);
+    // The script ends first and the game is adopted by systemd --user (0).
+    processes = processes.filter((proc) => proc.pid !== 100);
+    processes[processes.length - 1] = { ...processes[processes.length - 1]!, ppid: 0 };
+    assert.equal((await tracker.scan([linuxTarget], listed())).get('game:1')?.pid, 101);
+  });
+
+  it('a script that ends with `exec ./Game`: the same process, under its new name, counts', async () => {
+    const tracker = makeLinuxTracker(folder);
+    processes.push({ pid: 50, name: 'bash', ppid: 0, path: '/usr/bin/bash', createdAtMs: 1 });
+    processes.push({ pid: 100, name: 'start.sh', ppid: 50, path: SCRIPT, createdAtMs: 1000 });
+    assert.equal((await tracker.scan([linuxTarget], listed())).get('game:1')?.pid, 100);
+    // exec: same pid, same birth, the terminal's shell still alive as parent.
+    processes[1] = { pid: 100, name: 'Game.x86_64', ppid: 50, path: GAME, createdAtMs: 1000 };
+    const running = await tracker.scan([linuxTarget], listed());
+    assert.equal(running.get('game:1')?.pid, 100);
+    assert.equal(running.get('game:1')?.processCreatedAtMs, 1000);
+  });
+
+  it('something else from the folder started by a living stranger does not count', async () => {
+    const tracker = makeLinuxTracker(folder);
+    processes.push({ pid: 50, name: 'bash', ppid: 0, path: '/usr/bin/bash', createdAtMs: 1 });
+    processes.push({ pid: 120, name: 'Game.x86_64', ppid: 50, path: GAME, createdAtMs: 1000 });
+    assert.equal((await tracker.scan([linuxTarget], listed())).size, 0);
+  });
+
+  it('under Wine, the game a launcher started (reported without a parent) counts', async () => {
+    const launcher: WatchTarget = {
+      ...linuxTarget,
+      exeName: 'launcher.exe',
+      exePath: `${DIR}/Launcher.exe`,
+    };
+    linuxFiles.set(`${DIR}/Launcher.exe`, 'launcher');
+    const tracker = makeLinuxTracker(folder);
+    processes.push({
+      pid: 130,
+      name: 'Launcher.exe',
+      ppid: 0,
+      path: `${DIR}/Launcher.exe`,
+      createdAtMs: 1000,
+    });
+    assert.equal((await tracker.scan([launcher], listed())).get('game:1')?.pid, 130);
+    processes = [
+      { pid: 131, name: 'Game.exe', ppid: 0, path: `${DIR}/bin/Game.exe`, createdAtMs: 1100 },
+    ];
+    assert.equal((await tracker.scan([launcher], listed())).get('game:1')?.pid, 131);
+  });
+});
+
 describe('visto en la lista y desaparecido sin leer su ruta (V9-1, V10-1)', () => {
   const EXE = 'C:\\Juegos\\Cinder\\CinderOak.exe';
 
