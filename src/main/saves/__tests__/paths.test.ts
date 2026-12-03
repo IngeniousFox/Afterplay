@@ -79,3 +79,18 @@ describe('forbiddenTargetReason', () => {
     }
   });
 });
+
+describe('deriveLocations', () => {
+  it('keeps a Windows location as it always was', () => {
+    assert.deepEqual(
+      paths.deriveLocations(['D:/Juegos/Lantern/saves/a.sav', 'D:/Juegos/Lantern/saves/b.sav']),
+      ['D:/Juegos/Lantern/saves'],
+    );
+  });
+
+  it('keeps the leading slash of a Linux one', () => {
+    const folder =
+      '/home/me/.config/Afterplay/prefixes/g/drive_c/users/steamuser/AppData/Roaming/L';
+    assert.deepEqual(paths.deriveLocations([`${folder}/a.sav`, `${folder}/b.sav`]), [folder]);
+  });
+});

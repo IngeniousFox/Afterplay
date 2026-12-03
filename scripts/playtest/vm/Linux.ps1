@@ -239,7 +239,7 @@ function Send-LinuxCode {
   git -C $Repo archive --format=tar -o $tar $tree
   if ($LASTEXITCODE -ne 0) { throw 'git archive falló' }
   $sshArgs = (Get-LinuxSshArgs | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
-  $remote = "mkdir -p $script:LinuxDir && cd $script:LinuxDir && find . -mindepth 1 \( -name node_modules -o -path ./out -o -path ./test-results \) -prune -o \( -type f -o -type l \) -exec rm -f {} + && tar -x -f - && echo $tree > .arbol-enviado"
+  $remote = "mkdir -p $script:LinuxDir && cd $script:LinuxDir && find . -mindepth 1 \( -name node_modules -o -path ./out -o -path ./ludusavi -o -path ./test-results \) -prune -o \( -type f -o -type l \) -exec rm -f {} + && tar -x -f - && echo $tree > .arbol-enviado"
   $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', "ssh.exe $sshArgs `"$remote`" < `"$tar`"" -NoNewWindow -PassThru -Wait
   if ($p.ExitCode -ne 0) { throw 'no se pudo desempaquetar dentro' }
   [pscustomobject]@{ tree = $tree; MB = [math]::Round((Get-Item $tar).Length / 1MB, 1) }
@@ -262,6 +262,10 @@ function Invoke-LinuxBuild {
   # el Electron de node_modules aborta al arrancar si su ayudante del sandbox
   # no es de root con setuid (un paquete instalado ya lo trae así).
   Invoke-LinuxCommand 's=node_modules/electron/dist/chrome-sandbox; [ "$(stat -c %U:%a $s)" = root:4755 ] || { sudo chown root:root $s && sudo chmod 4755 $s; }' | Out-Null
+  # El motor de partidas guardadas (ludusavi) no viaja con el código: lo baja
+  # el script del repo, a la versión y con el hash fijados en ludusavi.lock.json.
+  $saves = Invoke-LinuxCommand 'npm run ludusavi:fetch' -TimeoutSec 600
+  if ($saves.code -ne 0) { $saves.tail; throw 'no se pudo traer ludusavi dentro' }
   if ($NoBuild) { return }
   $build = Invoke-LinuxCommand 'npm run build' -TimeoutSec 1200 -LogTo (Join-Path $run 'build.log')
   "build: código $($build.code) en $($build.seconds) s · salida en $run"

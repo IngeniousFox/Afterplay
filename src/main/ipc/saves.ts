@@ -18,6 +18,7 @@ import {
   type SaveGame,
 } from '../db/v2/queries/saves';
 import { getLudusaviLegalFiles, isLudusaviAvailable } from '../saves/binary';
+import { winePrefixForGame } from '../lib/linuxPrefix';
 import type {
   CloudInventory,
   DuplicateResolution,
@@ -353,7 +354,11 @@ export const registerSavesHandlers = (): void => {
     removeSaveFolder(
       appCtx(),
       gameId,
-      (stored) => expandPath(stored).toLowerCase() === toSlashes(folder).toLowerCase(),
+      // On Linux the folder shown may be the one inside the game's prefix,
+      // whose stored form is its Windows template: that is matched too.
+      (stored) =>
+        expandPath(stored).toLowerCase() === toSlashes(folder).toLowerCase() ||
+        stored === tokenizePath(folder),
     ),
   );
 
@@ -510,7 +515,11 @@ export const registerSavesHandlers = (): void => {
       const previewGames = games.map((candidate) =>
         candidate.id === game.id ? previewSource : candidate,
       );
-      const scanned = await previewGame(name, buildCustomGames(previewGames));
+      const scanned = await previewGame(
+        name,
+        buildCustomGames(previewGames),
+        winePrefixForGame(game.id),
+      );
       currentFiles = scanned.game?.files.map((file) => file.path) ?? [];
     }
 

@@ -57,6 +57,24 @@ export const prefixHolding = (exePath: string): string | null => {
   return marker <= 0 ? null : exePath.slice(0, marker);
 };
 
+/**
+ * The prefix a Windows game's saves are in: the one its .exe lives in, or the
+ * one Afterplay gave it. Proton alone keeps its own a level down, in `pfx`;
+ * umu leaves a `pfx` link pointing back at the folder, so the folder itself is
+ * tried first. null for a native game, or while no such prefix exists on disk.
+ */
+export const savePrefixOf = (
+  exePath: string,
+  ownPrefix: string,
+  exists: (path: string) => boolean = existsSync,
+): string | null => {
+  if (!isWindowsProgram(exePath)) return null;
+  const own = ownPrefix.replace(/\\/g, '/');
+  const held = prefixHolding(exePath);
+  const candidates = held === null ? [own, join(own, 'pfx')] : [held];
+  return candidates.find((prefix) => exists(join(prefix, 'drive_c'))) ?? null;
+};
+
 /** What to start, and how, for a Windows game with the runner the PC has. */
 export const planWindowsLaunch = (
   exePath: string,

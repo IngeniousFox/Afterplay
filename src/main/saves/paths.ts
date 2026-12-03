@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { expandInPrefix, prefixUser, tokenizeWinePath, wineTemplate } from './winePaths';
 
 // Rutas: tokenización, ubicaciones y guardas de destino
 // (PARTIDAS-GUARDADAS.md §8.1 y §10bis.5).
@@ -45,6 +46,12 @@ const safeGetPath = (name: 'documents'): string | null => {
 
 export const tokenizePath = (absolutePath: string): string => {
   const path = toSlashes(absolutePath);
+  // On Linux a Windows game saves inside its Wine or Proton prefix: what is
+  // stored is the Windows template that folder stands for (winePaths.ts).
+  if (process.platform !== 'win32') {
+    const template = tokenizeWinePath(path);
+    if (template) return template;
+  }
   for (const marker of MARKERS) {
     const base = marker.resolve();
     if (!base) continue;
@@ -68,6 +75,29 @@ export const expandPath = (tokenized: string): string => {
     return toSlashes(`${toSlashes(base)}${tokenized.slice(marker.token.length)}`);
   }
   return toSlashes(tokenized);
+};
+
+/**
+ * A stored path as the save engine takes it. On Windows, expanded. On Linux
+ * the engine resolves the placeholders itself, inside the game's prefix too,
+ * so a template goes as it is.
+ */
+export const toEnginePath = (tokenized: string): string =>
+  process.platform === 'win32'
+    ? expandPath(tokenized)
+    : (wineTemplate(tokenized) ?? expandPath(tokenized));
+
+/**
+ * A stored path as the person sees it. On Linux, a Windows template is shown
+ * as the real folder inside the game's prefix when it has one.
+ */
+export const displayPath = (tokenized: string, winePrefix?: string): string => {
+  if (winePrefix) {
+    const user = prefixUser(winePrefix);
+    const inside = user ? expandInPrefix(tokenized, winePrefix, user) : null;
+    if (inside) return inside;
+  }
+  return expandPath(tokenized);
 };
 
 // The long, real name of a path that exists: Windows can hand out 8.3 short
@@ -112,7 +142,10 @@ const longestCommonDirectory = (paths: string[]): string => {
     if (!rest.every((list) => list[index]?.toLowerCase() === part.toLowerCase())) break;
     common.push(part);
   }
-  return common.join('/');
+  // A Linux path starts at "/", which splitting into segments drops: without
+  // it back, the location would read "home/me/…" and point nowhere.
+  const rooted = paths.every((path) => /^\/[^/]/.test(toSlashes(path)));
+  return `${rooted ? '/' : ''}${common.join('/')}`;
 };
 
 // Contenedores demasiado genéricos para ser "la ubicación de un juego": si

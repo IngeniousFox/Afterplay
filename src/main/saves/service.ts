@@ -133,17 +133,32 @@ export const findLudusaviName = async (title: string): Promise<string | null> =>
   return null;
 };
 
+// On Linux a Windows game saves inside its Wine or Proton prefix, and the
+// engine only looks there when told which one (lib/linuxPrefix.ts). Measured
+// with the fake game: without it, 0 games found; with it, the save.
+const winePrefixArgs = (winePrefix?: string): string[] =>
+  winePrefix ? ['--wine-prefix', winePrefix] : [];
+
 // Estado local de un juego concreto sin escribir nada: qué archivos tiene
 // ahora mismo y si difieren del último backup. Es lo que alimenta el
 // indicador de la ficha (§10.4) — barato y sin red.
 export const previewGame = async (
   ludusaviName: string,
   customGames: LudusaviCustomGame[] = [],
+  winePrefix?: string,
 ): Promise<{ game: ScannedGame | null; change: 'new' | 'different' | 'same' | 'none' }> => {
   await ensureLudusaviReady();
 
   const output = await runLudusavi<LudusaviOperationOutput>(
-    ['backup', '--preview', '--api', '--force', '--no-cloud-sync', ludusaviName],
+    [
+      'backup',
+      '--preview',
+      '--api',
+      '--force',
+      '--no-cloud-sync',
+      ...winePrefixArgs(winePrefix),
+      ludusaviName,
+    ],
     { configure: () => applyLudusaviConfig({ customGames }), label: `checking ${ludusaviName}` },
   );
 
@@ -167,11 +182,12 @@ export const previewGame = async (
 export const backupGame = async (
   ludusaviName: string,
   customGames: LudusaviCustomGame[] = [],
+  winePrefix?: string,
 ): Promise<ScannedGame | null> => {
   await ensureLudusaviReady();
 
   const output = await runLudusavi<LudusaviOperationOutput>(
-    ['backup', '--api', '--force', '--no-cloud-sync', ludusaviName],
+    ['backup', '--api', '--force', '--no-cloud-sync', ...winePrefixArgs(winePrefix), ludusaviName],
     { configure: () => applyLudusaviConfig({ customGames }), label: `backing up ${ludusaviName}` },
   );
 

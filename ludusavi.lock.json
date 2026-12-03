@@ -8,6 +8,11 @@
       "size": 13802820,
       "sha256": "f47a8ad8c708f01d2eb124704973beffab205e292f5287a10fc4a101f8d68706"
     },
+    "binaryLinux": {
+      "name": "ludusavi-v0.31.0-linux.tar.gz",
+      "size": 14389479,
+      "sha256": "7322ff45d41eae7ae064a80d8c9ecccc5b8fb6fc090a603a66369cd4b054068d"
+    },
     "legal": {
       "name": "ludusavi-v0.31.0-legal.zip",
       "size": 135179,

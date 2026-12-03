@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { findProtons, isWindowsProgram, planWindowsLaunch, prefixHolding } from '../linuxLaunch';
+import {
+  findProtons,
+  isWindowsProgram,
+  planWindowsLaunch,
+  prefixHolding,
+  savePrefixOf,
+} from '../linuxLaunch';
 
 const OWN = '/home/me/.config/Afterplay/prefixes/game-1';
 const STEAM = '/home/me/.local/share/Steam';
@@ -27,6 +33,30 @@ describe('the prefix a game already lives in', () => {
 
   it('is nothing for a game kept in an ordinary folder', () => {
     assert.equal(prefixHolding(LOOSE), null);
+  });
+});
+
+describe('the prefix a game’s saves are in', () => {
+  const onDisk =
+    (...folders: string[]) =>
+    (path: string): boolean =>
+      folders.includes(path);
+
+  it('is the one its .exe lives in', () => {
+    const held = `${STEAM}/steamapps/compatdata/900001/pfx`;
+    assert.equal(savePrefixOf(INSIDE, OWN, onDisk(`${held}/drive_c`)), held);
+  });
+
+  it('is the one Afterplay gave it, a level down when Proton made it', () => {
+    assert.equal(savePrefixOf(LOOSE, OWN, onDisk(`${OWN}/drive_c`)), OWN);
+    assert.equal(savePrefixOf(LOOSE, OWN, onDisk(`${OWN}/pfx/drive_c`)), `${OWN}/pfx`);
+    // umu leaves a `pfx` link back to the folder: the folder itself wins.
+    assert.equal(savePrefixOf(LOOSE, OWN, onDisk(`${OWN}/pfx/drive_c`, `${OWN}/drive_c`)), OWN);
+  });
+
+  it('is nothing before the first Play, or for a native game', () => {
+    assert.equal(savePrefixOf(LOOSE, OWN, onDisk()), null);
+    assert.equal(savePrefixOf('/games/native.x86_64', OWN, onDisk(`${OWN}/drive_c`)), null);
   });
 });
 

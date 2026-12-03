@@ -18,7 +18,8 @@ const getLudusaviDir = (): string =>
     ? join(process.resourcesPath, 'ludusavi')
     : join(__dirname, '..', '..', 'ludusavi');
 
-export const getLudusaviPath = (): string => join(getLudusaviDir(), 'ludusavi.exe');
+export const getLudusaviPath = (): string =>
+  join(getLudusaviDir(), process.platform === 'win32' ? 'ludusavi.exe' : 'ludusavi');
 
 // Se queda fijo con la versión del lock. Si algún día no cuadra, la única
 // consecuencia es que la pantalla de licencias enseña un fichero menos —

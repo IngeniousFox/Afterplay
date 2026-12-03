@@ -1,6 +1,4 @@
 import { access } from 'node:fs/promises';
-import { join } from 'node:path';
-import { app } from 'electron';
 import { handle } from './contractHandlers';
 import { pickUpdateGamePatch } from './gamePatch';
 import type {
@@ -38,6 +36,7 @@ import {
   getPlannedGameExtras,
   getPlannedGames,
 } from '../db/v2/queries/library';
+import { ownPrefixFor } from '../lib/linuxPrefix';
 import { launchProgram, openPathResult } from '../lib/openPath';
 import { createRecentLaunches } from '../lib/recentLaunches';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
@@ -344,9 +343,7 @@ export const registerGamesHandlers = (): void => {
       // vive ya en uno (lib/linuxLaunch.ts).
       const result = await launchProgram(
         path,
-        process.platform === 'linux'
-          ? { linuxPrefix: join(app.getPath('userData'), 'prefixes', gameId) }
-          : {},
+        process.platform === 'linux' ? { linuxPrefix: ownPrefixFor(gameId) } : {},
       );
       if (result.ok) recentLaunches.remember(gameId);
       return result;

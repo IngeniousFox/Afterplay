@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,12 +49,19 @@ import { parse } from 'yaml';
 type LockFile = {
   version: string;
   repo: string;
-  assets: Record<'binary' | 'legal', { name: string; size: number; sha256: string }>;
+  assets: Record<
+    'binary' | 'binaryLinux' | 'legal',
+    { name: string; size: number; sha256: string }
+  >;
 };
 
 const projectRoot = resolve(fileURLToPath(import.meta.url), '../..');
 const targetDir = join(projectRoot, 'ludusavi');
-const exePath = join(targetDir, 'ludusavi.exe');
+// Each system fetches its own build: the Windows zip, or the Linux tarball
+// (same release, same pinned-hash rule).
+const binaryKind = process.platform === 'win32' ? 'binary' : 'binaryLinux';
+const exeName = process.platform === 'win32' ? 'ludusavi.exe' : 'ludusavi';
+const exePath = join(targetDir, exeName);
 // Marcador de lo que hay instalado AHORA en targetDir. Es lo que permite
 // comprobar por versión y no por existencia (punto 2 de arriba).
 const markerPath = join(targetDir, '.fetched.json');
@@ -83,21 +90,29 @@ const download = async (assetName: string): Promise<Buffer> => {
 // (la función de partidas es Windows-only: rutas, registro y el propio
 // .exe). Expand-Archive viene de serie con PowerShell, así que sale gratis
 // y evita meter una dependencia más solo para la build.
-const expandZip = (zipPath: string, destination: string): void => {
-  const result = spawnSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${destination}' -Force`,
-    ],
-    { stdio: 'inherit' },
-  );
+//
+// Off Windows the same holds with what a Linux desktop already has: tar for
+// the tarball, and python's zipfile for the legal zip (unzip is not installed
+// by default on Ubuntu).
+const expandArchive = (zipPath: string, destination: string): void => {
+  const [command, args]: [string, string[]] = zipPath.endsWith('.tar.gz')
+    ? ['tar', ['-xzf', zipPath, '-C', destination]]
+    : process.platform === 'win32'
+      ? [
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${destination}' -Force`,
+          ],
+        ]
+      : ['python3', ['-m', 'zipfile', '-e', zipPath, destination]];
+  const result = spawnSync(command, args, { stdio: 'inherit' });
   if (result.status !== 0) fail(`no se pudo descomprimir ${zipPath}`);
 };
 
-const fetchAsset = async (kind: 'binary' | 'legal', destination: string): Promise<void> => {
+const fetchAsset = async (kind: keyof LockFile['assets'], destination: string): Promise<void> => {
   const asset = lock.assets[kind];
   const buffer = await download(asset.name);
 
@@ -113,7 +128,7 @@ const fetchAsset = async (kind: 'binary' | 'legal', destination: string): Promis
   const zipPath = join(targetDir, asset.name);
   mkdirSync(destination, { recursive: true });
   writeFileSync(zipPath, buffer);
-  expandZip(zipPath, destination);
+  expandArchive(zipPath, destination);
   rmSync(zipPath, { force: true });
 };
 
@@ -126,7 +141,7 @@ const isUpToDate = (): boolean => {
     };
     // El hash del marcador es el del ZIP descargado, no el del .exe: es el
     // que está fijado en el lock y el que de verdad identifica la release.
-    return marker.version === lock.version && marker.sha256 === lock.assets.binary.sha256;
+    return marker.version === lock.version && marker.sha256 === lock.assets[binaryKind].sha256;
   } catch {
     return false;
   }
@@ -375,7 +390,11 @@ const bump = async (nextVersion: string): Promise<void> => {
   const next: LockFile & { _comment?: string } = {
     ...lock,
     version: nextVersion,
-    assets: { binary: pick('-win64.zip'), legal: pick('-legal.zip') },
+    assets: {
+      binary: pick('-win64.zip'),
+      binaryLinux: pick('-linux.tar.gz'),
+      legal: pick('-legal.zip'),
+    },
   };
   writeFileSync(join(projectRoot, 'ludusavi.lock.json'), `${JSON.stringify(next, null, 2)}\n`);
   console.log(`[ludusavi] lock actualizado a v${nextVersion}:`);
@@ -410,8 +429,9 @@ const main = async (): Promise<void> => {
     rmSync(targetDir, { recursive: true, force: true });
     mkdirSync(targetDir, { recursive: true });
 
-    await fetchAsset('binary', targetDir);
-    if (!existsSync(exePath)) fail('el zip no contenía ludusavi.exe');
+    await fetchAsset(binaryKind, targetDir);
+    if (!existsSync(exePath)) fail(`el archivo no contenía ${exeName}`);
+    if (process.platform !== 'win32') chmodSync(exePath, 0o755);
 
     // Obligación legal al redistribuir (§6.4): la MIT de ludusavi y el
     // legal.txt con las licencias de sus dependencias de Rust viajan
@@ -429,7 +449,7 @@ const main = async (): Promise<void> => {
 
     writeFileSync(
       markerPath,
-      `${JSON.stringify({ version: lock.version, sha256: lock.assets.binary.sha256 }, null, 2)}\n`,
+      `${JSON.stringify({ version: lock.version, sha256: lock.assets[binaryKind].sha256 }, null, 2)}\n`,
     );
     console.log(`[ludusavi] v${lock.version} listo en ./ludusavi`);
   }

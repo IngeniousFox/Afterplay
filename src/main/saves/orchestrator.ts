@@ -36,7 +36,8 @@ import {
   type BackupVersion,
 } from './mapping';
 import { getMachineHome, getPruneFloor } from './machine';
-import { deriveLocations, expandPath, toSlashes } from './paths';
+import { deriveLocations, displayPath, toEnginePath, toSlashes } from './paths';
+import { winePrefixForGame } from '../lib/linuxPrefix';
 import * as r2 from './r2';
 import {
   backupGame,
@@ -82,7 +83,7 @@ export const buildCustomGames = (games: SaveGame[]): LudusaviCustomGame[] =>
     .filter((game) => game.saveLudusaviName && (game.saveCustomPaths?.length ?? 0) > 0)
     .map((game) => ({
       name: game.saveLudusaviName as string,
-      files: dedupePaths((game.saveCustomPaths ?? []).map(expandPath)),
+      files: dedupePaths((game.saveCustomPaths ?? []).map(toEnginePath)),
       // Aquí está la diferencia entre añadir y pisar. Un juego que SÍ está en
       // el manifest (detección automática) se EXTIENDE: nuestra carpeta se
       // suma a las rutas y a las claves de registro que ludusavi ya conoce.
@@ -553,7 +554,11 @@ export const backupGameToCloudDetailed = async (
       readLocalMappingStrict(findGameBackupDir(ludusaviName), ludusaviName),
     );
 
-    const scanned = await backupGame(ludusaviName, buildCustomGames(allGames));
+    const scanned = await backupGame(
+      ludusaviName,
+      buildCustomGames(allGames),
+      winePrefixForGame(game.id),
+    );
     // PAR-H2: a save file the engine could not read means there is no
     // complete backup of this save. Nothing is uploaded, and any partial
     // version the engine wrote locally is dropped so a later run doesn't
@@ -624,7 +629,11 @@ export const getGameSavesState = async (
   let localSave: LocalSave = { kind: 'unknown' };
   if (game.saveLudusaviName && isLudusaviAvailable()) {
     try {
-      const preview = await previewGame(game.saveLudusaviName, buildCustomGames(allGames));
+      const preview = await previewGame(
+        game.saveLudusaviName,
+        buildCustomGames(allGames),
+        winePrefixForGame(game.id),
+      );
       if (preview.game) {
         local = {
           files: preview.game.files.length,
@@ -657,7 +666,9 @@ export const getGameSavesState = async (
     ludusaviName: game.saveLudusaviName,
     detectionSource: game.saveDetectionSource,
     enabled: game.saveBackupEnabled,
-    customPaths: (game.saveCustomPaths ?? []).map(expandPath),
+    customPaths: (game.saveCustomPaths ?? []).map((path) =>
+      displayPath(path, winePrefixForGame(game.id)),
+    ),
     local,
     cloud,
     restoreTarget: override?.target ?? null,

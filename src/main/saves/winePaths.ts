@@ -1,0 +1,84 @@
+import { readdirSync } from 'node:fs';
+
+// SAVES OF A WINDOWS GAME ON LINUX. Under Wine or Proton a game writes its
+// saves inside its prefix: `<prefix>/drive_c/users/<user>/AppData/Roaming/…`.
+// Two things follow:
+//
+//   · What is stored and synced must still be the Windows template
+//     (`<winAppData>/Game`), not a Linux path with a prefix in it: the same row
+//     has to work on a Windows PC and on another Linux one.
+//   · The save engine (ludusavi) understands those templates by itself when it
+//     is told which prefix to look in (`--wine-prefix`), so on Linux they are
+//     handed over as they are instead of being expanded here.
+//
+// Everything here is pure (paths in, paths out) except `prefixUser`, which
+// reads one folder.
+
+const slashes = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '');
+
+// Most specific first: LocalLow before Local.
+const WINDOWS_FOLDERS: readonly (readonly [token: string, folder: string])[] = [
+  ['<winLocalAppDataLow>', 'AppData/LocalLow'],
+  ['<winLocalAppData>', 'AppData/Local'],
+  ['<winAppData>', 'AppData/Roaming'],
+  ['<winDocuments>', 'Documents'],
+  ['<winSavedGames>', 'Saved Games'],
+];
+
+const INSIDE_PREFIX = /^.+\/drive_c\/users\/([^/]+)(?:\/(.*))?$/i;
+
+/**
+ * The Windows template of a folder that is inside a prefix
+ * (`…/drive_c/users/steamuser/AppData/Roaming/Game` → `<winAppData>/Game`).
+ * null for a folder that is not in a user's folder of a prefix.
+ */
+export const tokenizeWinePath = (absolutePath: string): string | null => {
+  const match = INSIDE_PREFIX.exec(slashes(absolutePath));
+  if (!match || match[1].toLowerCase() === 'public') return null;
+  const rest = match[2] ?? '';
+  for (const [token, folder] of WINDOWS_FOLDERS) {
+    if (rest.toLowerCase() === folder.toLowerCase()) return token;
+    if (rest.toLowerCase().startsWith(`${folder.toLowerCase()}/`)) {
+      return `${token}${rest.slice(folder.length)}`;
+    }
+  }
+  return rest ? `<home>/${rest}` : '<home>';
+};
+
+/**
+ * A stored template as the save engine wants it on Linux: its own
+ * placeholders untouched (it resolves them, in the prefix too), ours rewritten
+ * to one it knows. null when the path has no placeholder and is used as is.
+ */
+export const wineTemplate = (tokenized: string): string | null => {
+  if (tokenized.startsWith('<winSavedGames>')) {
+    return slashes(`<home>/Saved Games${tokenized.slice('<winSavedGames>'.length)}`);
+  }
+  return /^<(win[A-Za-z]+|home)>/.test(tokenized) ? slashes(tokenized) : null;
+};
+
+/** The Windows user of a prefix: Proton's is always "steamuser", Wine's is the Linux one. */
+export const prefixUser = (prefix: string): string | null => {
+  try {
+    const users = readdirSync(`${slashes(prefix)}/drive_c/users`).filter(
+      (name) => name.toLowerCase() !== 'public',
+    );
+    return users.includes('steamuser') ? 'steamuser' : (users[0] ?? null);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where a stored template really is inside a prefix, to show it to the person.
+ * null when it is not a Windows template.
+ */
+export const expandInPrefix = (tokenized: string, prefix: string, user: string): string | null => {
+  const home = `${slashes(prefix)}/drive_c/users/${user}`;
+  for (const [token, folder] of WINDOWS_FOLDERS) {
+    if (tokenized.startsWith(token)) {
+      return slashes(`${home}/${folder}${tokenized.slice(token.length)}`);
+    }
+  }
+  return null;
+};
