@@ -323,7 +323,17 @@ export const RichNotesEditor = ({
   onChange,
   minHeightClass = 'min-h-64',
 }: NotesEditorProps): React.JSX.Element => {
-  const editor = useEditor({
+  // Las opciones se crean UNA vez, al montar (el editor solo lee `value` al
+  // montarse; luego él es la fuente de verdad). useEditor compara las opciones
+  // en cada render y, si cambian, llama a `setOptions`, que vuelve a escribir
+  // en el DOM la selección que ProseMirror tiene guardada. Con opciones nuevas
+  // en cada render (otro `content`, extensiones recién configuradas), un
+  // render del diálogo justo después de mover el cursor con el ratón o con
+  // Ctrl+End, antes de que ProseMirror lo hubiera leído, devolvía el cursor a
+  // donde estaba (al principio): lo siguiente que se escribía acababa dentro
+  // del primer título. La página del juego re-renderiza el diálogo al llegar
+  // sus datos (logros, guardados), así que pasaba de verdad.
+  const [options] = useState(() => ({
     extensions: [
       StarterKit.configure({
         // autolink false a propósito: convertía en enlace cualquier URL según
@@ -354,6 +364,11 @@ export const RichNotesEditor = ({
         class: `${notesProseClass} ${minHeightClass} px-4.5 py-4 outline-hidden [&_p]:my-1.5 [&_ul]:my-1.5 [&_ol]:my-1.5`,
       },
     },
+  }));
+  const editor = useEditor({
+    ...options,
+    // Los callbacks quedan fuera de la comparación de useEditor, que llama
+    // siempre al último: este puede cambiar sin tocar el editor.
     onUpdate: ({ editor: instance }) => {
       onChange(instance.storage.markdown.getMarkdown());
     },

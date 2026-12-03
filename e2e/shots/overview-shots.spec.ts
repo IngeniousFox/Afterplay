@@ -70,7 +70,7 @@ const shot = async (page: Page, name: string, settle = 900): Promise<void> => {
 /** Baja el scroller de la ficha hasta `y` px. */
 const scrollTo = async (page: Page, y: number): Promise<void> => {
   await page.evaluate((top) => {
-    const scroller = document.querySelector('[role="tabpanel"]')?.parentElement;
+    const scroller = document.querySelector('[data-detail-scroller]');
     scroller?.scrollTo({ top });
   }, y);
   await page.waitForTimeout(500);

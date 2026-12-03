@@ -56,7 +56,7 @@ const shot = async (page: Page, name: string, settle = 900): Promise<void> => {
 
 const scrollPage = (page: Page, y: number): Promise<void> =>
   page.evaluate((top) => {
-    document.querySelector('[role="tabpanel"]')?.parentElement?.scrollTo({ top });
+    document.querySelector('[data-detail-scroller]')?.scrollTo({ top });
   }, y);
 
 test('polish shots', async () => {

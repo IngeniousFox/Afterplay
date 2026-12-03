@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { sectionId } from '../sections';
+import { useAfterFirstPaint } from './usePlaceData';
 
-// LAS PIEZAS COMUNES DE LOS DOS OVERVIEWS DE ESCRITORIO (el de un juego de la
-// biblioteca y el de uno del Plan): la rejilla de tres zonas, la columna de la
-// calle que se queda a la vista, el panel de trabajo con sus secciones y el
-// título de cada una.
+// LAS PIEZAS DE LA FICHA EN UNA SOLA PÁGINA (maqueta C, «everything on one
+// page»), comunes al juego de la biblioteca y al del Plan: la rejilla del
+// carril y la página, el carril que se queda a la vista si cabe, sus
+// tarjetas, las secciones a las que salta la franja de arriba y lo que se
+// monta después del primer pintado.
 //
-// Cortes: desde 1400 px, calle | centro | panel; de 1000 a 1399, calle y
-// centro con el panel debajo en dos columnas; desde 2200, todo un poco mayor.
+// Cortes: desde 1180 px, el carril a la izquierda y la página a su derecha;
+// por debajo, el carril arriba (el edificio y sus tarjetas lado a lado desde
+// 760 px) y la página debajo. Desde 2200 px, todo un poco mayor.
 
-/** La rejilla de las tres zonas. */
+/** La rejilla del carril y la página. */
 export const OverviewGrid = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
   <div
     data-overview-grid
     className={cn(
-      'grid grid-cols-[minmax(340px,400px)_minmax(0,1fr)] items-start gap-x-8 gap-y-8',
-      'min-[1400px]:grid-cols-[minmax(380px,440px)_minmax(0,1fr)_minmax(330px,370px)]',
-      'min-[2200px]:grid-cols-[minmax(460px,520px)_minmax(0,1fr)_minmax(390px,440px)] min-[2200px]:gap-x-12',
+      'grid grid-cols-1 items-start gap-x-8 gap-y-8',
+      'min-[1180px]:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]',
+      'min-[2200px]:grid-cols-[minmax(400px,460px)_minmax(0,1fr)] min-[2200px]:gap-x-12',
     )}
   >
     {children}
@@ -24,15 +28,15 @@ export const OverviewGrid = ({ children }: { children: React.ReactNode }): React
 );
 
 /**
- * ¿Cabe la columna de la calle entera bajo la cabecera pegada? Entonces se
- * queda a la vista mientras las otras dos bajan; si no, baja con ellas.
+ * ¿Cabe el carril entero bajo la cabecera pegada? Entonces se queda a la vista
+ * mientras la página baja; si no, baja con ella.
  */
 const useStickyFits = (): [React.RefObject<HTMLDivElement | null>, boolean] => {
   const ref = useRef<HTMLDivElement>(null);
   const [fits, setFits] = useState(false);
   useEffect(() => {
     const node = ref.current;
-    const scroller = node?.closest('[role="tabpanel"]')?.parentElement;
+    const scroller = node?.closest<HTMLElement>('[data-detail-scroller]');
     if (!node || !scroller) return;
     const check = (): void => {
       const top = parseFloat(getComputedStyle(scroller).getPropertyValue('--detail-sticky')) || 0;
@@ -47,59 +51,74 @@ const useStickyFits = (): [React.RefObject<HTMLDivElement | null>, boolean] => {
   return [ref, fits];
 };
 
-/** La columna de la izquierda: la calle, sus botones y su leyenda. */
+/**
+ * EL CARRIL: lo que no es lista. Arriba el edificio (o el solar) con sus
+ * duraciones; debajo, sus tarjetas. Con el carril encima de la página (ventana
+ * estrecha), el edificio y las tarjetas van lado a lado.
+ */
 export const StreetColumn = ({
   label,
+  street,
   children,
 }: {
   /** Su título para lectores de pantalla («How far you are»). */
   label: string;
-  children: React.ReactNode;
+  /** El edificio, sus duraciones y su leyenda. */
+  street: React.ReactNode;
+  /** Las tarjetas del carril. */
+  children?: React.ReactNode;
 }): React.JSX.Element => {
   const [ref, fits] = useStickyFits();
   return (
-    <div
+    <aside
       ref={ref}
-      data-overview-street
+      aria-label={label}
+      data-overview-rail
       className={cn(
-        'flex min-w-0 flex-col gap-2.5',
-        // Solo con las tres zonas: con el panel debajo, la calle lo pisaría.
-        fits && 'min-[1400px]:sticky min-[1400px]:top-[calc(var(--detail-sticky,0px)+16px)]',
+        'grid min-w-0 grid-cols-1 items-start gap-x-6 gap-y-4',
+        'min-[760px]:max-[1179px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
+        fits && 'min-[1180px]:sticky min-[1180px]:top-[calc(var(--detail-sticky,0px)+16px)]',
       )}
     >
-      <h2 className="sr-only">{label}</h2>
-      {children}
-    </div>
+      <div data-overview-street className="flex min-w-0 flex-col gap-2.5">
+        {street}
+      </div>
+      {children && <div className="flex min-w-0 flex-col gap-3">{children}</div>}
+    </aside>
   );
 };
 
-/**
- * El panel de trabajo: un recuadro con sus secciones separadas por una línea.
- * Bajo 1400 px va debajo, a lo ancho, en dos columnas.
- */
-export const WorkingPanel = ({
-  label,
+/** Una tarjeta del carril (o de la cabeza de la página): título pequeño y su enlace. */
+export const RailCard = ({
+  id,
+  title,
+  link,
   children,
+  className,
+  ...rest
 }: {
-  label: string;
+  id: string;
+  title: string;
+  link?: React.ReactNode;
   children: React.ReactNode;
-}): React.JSX.Element => (
-  <aside
-    data-working-panel
-    aria-label={label}
+  className?: string;
+} & Record<`data-${string}`, string | boolean | undefined>): React.JSX.Element => (
+  <section
+    aria-labelledby={id}
     className={cn(
-      'col-span-2 grid min-w-0 grid-cols-2 rounded-md border border-line bg-[rgb(11_15_20/0.82)]',
-      'min-[1400px]:col-span-1 min-[1400px]:grid-cols-1',
-      '[&>section]:border-line [&>section]:px-4 [&>section]:pt-3.5 [&>section]:pb-4',
-      'max-[1399px]:[&>section:nth-child(n+3)]:border-t max-[1399px]:[&>section:nth-child(even)]:border-l',
-      'min-[1400px]:[&>section+section]:border-t',
+      'min-w-0 rounded-md border border-line bg-[rgb(11_15_20/0.82)] px-4 pt-3 pb-4',
+      className,
     )}
+    {...rest}
   >
+    <PanelHeading id={id} link={link}>
+      {title}
+    </PanelHeading>
     {children}
-  </aside>
+  </section>
 );
 
-/** El título de una sección del panel, con su enlace a la derecha. */
+/** El título de una tarjeta, con su enlace a la derecha. */
 export const PanelHeading = ({
   id,
   children,
@@ -109,10 +128,112 @@ export const PanelHeading = ({
   children: React.ReactNode;
   link?: React.ReactNode;
 }): React.JSX.Element => (
-  <div className="mb-2.5 flex min-h-6 items-center justify-between gap-3">
+  <div className="mb-2.5 flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-1">
     <h3 id={id} className="text-[13.5px] font-semibold text-bone">
       {children}
     </h3>
     {link}
   </div>
 );
+
+/**
+ * UNA PARTE DE LA PÁGINA, a la que salta la franja de arriba: su título se
+ * puede enfocar (el foco llega a él al saltar) y la sección deja sitio a la
+ * cabecera pegada al llegar.
+ */
+export const PageSection = ({
+  anchor,
+  title,
+  count,
+  link,
+  children,
+  className,
+  headingClassName,
+  ...rest
+}: {
+  anchor: string;
+  title: string;
+  /** Una cifra pequeña tras el título («23 of 63»). */
+  count?: string | null;
+  link?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  headingClassName?: string;
+} & Record<`data-${string}`, string | boolean | undefined>): React.JSX.Element => {
+  const headingId = `${sectionId(anchor)}-title`;
+  return (
+    <section
+      id={sectionId(anchor)}
+      aria-labelledby={headingId}
+      data-detail-section={anchor}
+      className={cn('min-w-0 scroll-mt-[calc(var(--detail-sticky,0px)+16px)]', className)}
+      {...rest}
+    >
+      <div
+        className={cn(
+          'mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1',
+          headingClassName,
+        )}
+      >
+        <h2
+          id={headingId}
+          tabIndex={-1}
+          data-section-heading
+          className={cn(
+            'rounded-xs font-display text-title leading-[1.05] font-bold tracking-[0.3px] text-bone',
+            'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-phosphor',
+          )}
+        >
+          {title}
+          {count && (
+            <span className="ml-2.5 font-sans text-body font-normal tracking-normal text-dust tabular-nums">
+              {count}
+            </span>
+          )}
+        </h2>
+        {link}
+      </div>
+      {children}
+    </section>
+  );
+};
+
+/**
+ * Lo que antes vivía en su pestaña (los logros, todas las sesiones, los
+ * guardados) no frena el primer pintado: se monta cuando el navegador queda
+ * libre ('idle') o cuando se acerca a la vista ('near'), y en seguida si se
+ * pide (`force`: un aterrizaje en un logro o en una sesión). Mientras, su
+ * hueco guarda el alto que le dé quien llama, para que la página no salte.
+ */
+export const Deferred = ({
+  mode,
+  force = false,
+  placeholderClassName,
+  children,
+}: {
+  mode: 'idle' | 'near';
+  force?: boolean;
+  /** El alto que guarda el hueco (clases literales: `min-h-[…]`). */
+  placeholderClassName: string;
+  children: React.ReactNode;
+}): React.JSX.Element => {
+  const idle = useAfterFirstPaint();
+  const [near, setNear] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = force || near || (mode === 'idle' && idle);
+  useEffect(() => {
+    if (shown) return undefined;
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: '900px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shown]);
+  if (shown) return <>{children}</>;
+  return <div ref={ref} aria-hidden data-deferred className={placeholderClassName} />;
+};

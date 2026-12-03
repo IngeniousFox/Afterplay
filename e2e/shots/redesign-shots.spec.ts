@@ -279,8 +279,9 @@ test('capturas de la ficha y sus modales', async () => {
       await window.waitForTimeout(1200);
       await window.screenshot({ path: join(OUT, `${name}.png`) });
     };
+    // La ficha es una sola página: la franja de arriba salta a cada parte.
     const tab = async (name: string): Promise<void> => {
-      await window.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+      await window.locator(`[data-detail-anchors] [data-anchor="${name.toLowerCase()}"]`).click();
     };
     // El contenedor que desplaza la ficha es el antepasado del h1 con scroll.
     const scrollDetail = async (top: number): Promise<void> => {
@@ -1732,9 +1733,9 @@ test('capturas de movimiento de la ficha', async () => {
     });
     await window.waitForTimeout(1500);
 
-    // 2. El cambio de pestaña: la raya se desliza y el panel se enciende.
+    // 2. El salto a una parte de la página (ya no hay pestañas).
     await holdNew();
-    await window.getByRole('tab', { name: /^Sessions/ }).click();
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
     await frames('ficha-pestana', [30, 90, 160, 260, 420], {
       x: 0,
       y: 56,
@@ -1743,10 +1744,12 @@ test('capturas de movimiento de la ficha', async () => {
     });
     await window.waitForTimeout(800);
 
-    // 3. HowLongToBeat: al volver a Overview el medidor se rellena tramo a
+    // 3. HowLongToBeat: al volver arriba el medidor se rellena tramo a
     // tramo y el marcador cae con rebote.
     await holdNew();
-    await window.getByRole('tab', { name: /^Overview/ }).click();
+    await window.evaluate(() =>
+      document.querySelector('[data-detail-scroller]')?.scrollTo({ top: 0 }),
+    );
     const hltb = window.getByText('How long to beat', { exact: true });
     await hltb.waitFor();
     await window.waitForTimeout(150);

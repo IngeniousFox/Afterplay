@@ -8,7 +8,7 @@ import { AddSpendPopover } from '../AddSpendPopover';
 // LAS CIFRAS DEL PANEL: grandes, en la letra de las cifras, contando al
 // entrar como la fila de antes, cada una con su etiqueta pequeña. Las que
 // llevan a algún sitio son botones (con su tooltip): sesiones y logros a su
-// pestaña, gastado abre «Add spend», la última vez a su piso.
+// parte de la página, gastado abre «Add spend», la última vez a su piso.
 
 export type FigureItem = {
   key: string;

@@ -58,7 +58,7 @@ const shot = async (page: Page, name: string, settle = 900): Promise<void> => {
 
 const scrollPage = (page: Page, y: number): Promise<void> =>
   page.evaluate((top) => {
-    document.querySelector('[role="tabpanel"]')?.parentElement?.scrollTo({ top });
+    document.querySelector('[data-detail-scroller]')?.scrollTo({ top });
   }, y);
 
 test('working panel shots', async () => {
@@ -90,7 +90,7 @@ test('working panel shots', async () => {
         document.querySelector('[data-overview-slot]')?.scrollIntoView({ block: 'start' }),
       );
       await window.evaluate(() =>
-        document.querySelector('[role="tabpanel"]')?.parentElement?.scrollBy({ top: -150 }),
+        document.querySelector('[data-detail-scroller]')?.scrollBy({ top: -150 }),
       );
       await shot(window, `b2-playing-lights-${size.name}`);
       await open(PLANNED, true);
@@ -109,7 +109,7 @@ test('working panel shots', async () => {
       const row = window.locator('[data-recent-session]').first();
       await row.scrollIntoViewIfNeeded();
       await window.evaluate(() =>
-        document.querySelector('[role="tabpanel"]')?.parentElement?.scrollBy({ top: 200 }),
+        document.querySelector('[data-detail-scroller]')?.scrollBy({ top: 200 }),
       );
       await row.getByRole('button', { name: 'Delete session' }).hover();
       await window.waitForTimeout(600);

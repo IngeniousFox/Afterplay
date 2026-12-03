@@ -5,8 +5,6 @@ import { withoutHeldSessions } from '../lib/heldSessionView';
 import { CatalogLinkNotice } from '../components/library/detail/CatalogLinkNotice';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { AchievementsSection } from '../components/library/detail/AchievementsSection';
-import { NoAchievements } from '../components/library/detail/NoAchievements';
 import {
   GameActionErrors,
   GameHeaderActions,
@@ -25,20 +23,19 @@ import {
 } from '../components/library/detail/useGameActions';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
-import { DetailLayout, MetaSeparator } from '../components/library/detail/DetailHeader';
+import {
+  DetailLayout,
+  MetaSeparator,
+  type AnchorItem,
+} from '../components/library/detail/DetailHeader';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
 import { GameOverview } from '../components/library/detail/elevation/GameOverview';
 import { aboutLine } from '../components/library/detail/elevation/head';
 import { usePace } from '../components/library/detail/elevation/usePlaceData';
-import { HistoryList } from '../components/library/detail/HistoryList';
 import { ExecutableMissingNotice } from '../components/library/detail/InstallNotice';
-import { NotesSection, SessionNotesList } from '../components/library/detail/NotesSection';
-import { SavesSection } from '../components/library/detail/SavesSection';
-import { SessionsTab } from '../components/library/detail/SessionHistoryList';
 import type { DayKey } from '../components/sessions/tower/towerTime';
 import { EditGameModal } from '../components/library/EditGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
-import type { TabItem } from '../components/ui/tabs';
 import { useGameAchievements } from '../hooks/achievements';
 import { useDeviceContext } from '../hooks/devices';
 import { useGame, useMoveToPlan } from '../hooks/games';
@@ -47,7 +44,6 @@ import { getPendingSessionFlash, subscribeSessionFlash } from '../hooks/useSessi
 import { getPendingAchievementFlash, subscribeAchievementFlash } from '../lib/achievementFlash';
 import { lastIteration } from '../lib/iterations';
 import { isOwnLiveSession } from '../../../shared/liveSession';
-import { measuredSessionStarts } from '../../../shared/eventDay';
 import type { GameDetail as GameDetailData, SaveSyncState } from '../../../shared/types';
 import type { GameId, IterationId } from '../../../shared/entityIds';
 
@@ -60,9 +56,7 @@ type GameDetailProps = {
   inPlan: React.ReactNode;
 };
 
-type DetailTab = 'overview' | 'sessions' | 'achievements' | 'saves' | 'notes';
-
-// El punto de atención de la pestaña Saves (README-ficha.md): ámbar con cambios
+// El punto de atención de «Saves» en la franja de arriba (README-ficha.md): ámbar con cambios
 // sin copiar, Tube si hay una versión más nueva o disponible, Live si
 // divergieron. El resto de estados no piden nada.
 const SAVES_ATTENTION: Partial<
@@ -134,9 +128,10 @@ const GameDetailView = ({
   const [editNotesOpen, setEditNotesOpen] = useState(false);
 
   // Los aterrizajes (lib/achievementFlash, useSessionClosedToast): un trofeo
-  // pulsado lleva a la pestaña Achievements y el aviso de cierre de sesión a
-  // Sessions. Se lee como valor externo y la pestaña se ajusta durante el
-  // render cuando llega una petición nueva.
+  // pulsado lleva a su fila en «Achievements» y el aviso de cierre de sesión a
+  // la suya en «Sessions». Ya no hay pestañas que cambiar: basta con montar ya
+  // esa parte de la página (se monta sola después), y la propia fila se pone
+  // a la vista y destella.
   const pendingAchievement = useSyncExternalStore(
     subscribeAchievementFlash,
     getPendingAchievementFlash,
@@ -145,22 +140,14 @@ const GameDetailView = ({
   const sessionIsMine =
     pendingSession !== null &&
     game.iterations.some((iteration) => iteration.sessions.some((s) => s.id === pendingSession));
-  const [tab, setTab] = useState<DetailTab>(
-    pendingAchievement !== null ? 'achievements' : sessionIsMine ? 'sessions' : 'overview',
-  );
-  // El día al que lleva una frase o un piso del Overview: la pestaña Sessions
-  // lo elige y lo pone a la vista (acercando su temporada si estaba lejos).
+  // Una vez montadas por un aterrizaje, se quedan montadas.
+  const [forceAchievements, setForceAchievements] = useState(pendingAchievement !== null);
+  if (pendingAchievement !== null && !forceAchievements) setForceAchievements(true);
+  const [forceSessions, setForceSessions] = useState(sessionIsMine);
+  if (sessionIsMine && !forceSessions) setForceSessions(true);
+  // El día al que lleva una cifra, una franja o un piso: «Its lights» lo elige
+  // y lo pone a la vista (acercando su temporada si estaba lejos).
   const [landOn, setLandOn] = useState<{ key: DayKey; at: number } | null>(null);
-  const [seenAchievement, setSeenAchievement] = useState(pendingAchievement);
-  if (pendingAchievement !== seenAchievement) {
-    setSeenAchievement(pendingAchievement);
-    if (pendingAchievement !== null) setTab('achievements');
-  }
-  const [seenSession, setSeenSession] = useState(sessionIsMine ? pendingSession : null);
-  if (sessionIsMine && pendingSession !== seenSession) {
-    setSeenSession(pendingSession);
-    setTab('sessions');
-  }
 
   // Qué playthrough está eligiendo el dropdown de PlaythroughPanel — vive
   // aquí porque HowLongToBeatCard también lo necesita, para mover su marcador
@@ -195,34 +182,39 @@ const GameDetailView = ({
   const notInstalledHere = useNotInstalledHere(game);
   const remoteStop = useRemoteStop(remoteLiveSession, actions);
 
-  // Las cifras de las pestañas. Las dos consultas son las mismas que piden sus
-  // secciones: react-query las comparte.
+  // Las cifras de la franja de arriba. Las dos consultas son las mismas que
+  // piden sus partes de la página: react-query las comparte.
   const { data: achievements } = useGameAchievements(gameId);
   const { data: savesStatus } = useSavesStatus();
   const { data: saves } = useGameSaves(gameId, Boolean(savesStatus));
   const unlocked = achievements?.entries.filter((entry) => entry.unlockedAt !== null).length ?? 0;
   const savesAttention = saves ? SAVES_ATTENTION[saves.sync.status] : undefined;
 
-  const tabs: TabItem<DetailTab>[] = [
-    { key: 'overview', label: 'Overview' },
-    {
-      key: 'sessions',
-      label: 'Sessions',
-      count: allSessions.length ? String(allSessions.length) : null,
-    },
+  // En el orden de la página. Sin sesiones no hay «Sessions» (la tarjeta de
+  // arriba dice cómo empieza); sin saber de los guardados, no hay «Saves».
+  const anchors: AnchorItem[] = [
     {
       key: 'achievements',
       label: 'Achievements',
       count: achievements?.entries.length ? `${unlocked}/${achievements.entries.length}` : null,
     },
-    {
-      key: 'saves',
-      label: 'Saves',
-      count: saves?.cloud.length ? String(saves.cloud.length) : null,
-      attentionClass: savesAttention?.className,
-      attentionLabel: savesAttention?.label,
-    },
     { key: 'notes', label: 'Notes' },
+    ...(allSessions.length
+      ? [{ key: 'sessions', label: 'Sessions', count: String(allSessions.length) }]
+      : []),
+    ...(savesStatus
+      ? [
+          {
+            key: 'saves',
+            label: 'Saves',
+            count: saves?.cloud.length ? String(saves.cloud.length) : null,
+            attentionClass: savesAttention?.className,
+            attentionLabel: savesAttention?.label,
+          },
+        ]
+      : []),
+    { key: 'about', label: 'About' },
+    { key: 'history', label: 'History' },
   ];
 
   const handleMoveToPlan = (): void => {
@@ -235,15 +227,6 @@ const GameDetailView = ({
       .catch(() => toast.error("Couldn't move this game to your Plan."));
   };
 
-  const history = (
-    <HistoryList
-      stateHistory={game.stateHistory}
-      spendHistory={game.spendHistory}
-      addedAt={game.addedAt}
-      planHistory={game.planHistory}
-      sessionStarts={measuredSessionStarts(game.iterations.flatMap((it) => it.sessions))}
-    />
-  );
   const writeHours = (
     <button
       type="button"
@@ -262,10 +245,7 @@ const GameDetailView = ({
     <DetailLayout
       game={game}
       section="library"
-      tabs={tabs}
-      tab={tab}
-      onTabChange={setTab}
-      nightTab="overview"
+      anchors={anchors}
       meta={
         <>
           {about && <span className="[overflow-wrap:anywhere]">{about}</span>}
@@ -357,68 +337,30 @@ const GameDetailView = ({
       )}
 
       {/* No catalog link (added by hand…): said once, with the way to fill it in. */}
-      {tab === 'overview' && <CatalogLinkNotice game={game} />}
-      {tab === 'overview' && (
-        <GameOverview
-          game={game}
-          sessions={allSessions}
-          achievements={achievements?.entries}
-          pace={pace}
-          // «Sitting down now» y su cronómetro son de una sentada AQUÍ: la de
-          // otro PC tiene su aviso «Playing on…» y no corre con este reloj (P3-H2).
-          liveSince={ownLiveSession?.startedAt ?? null}
-          selectedIteration={selectedIteration ?? undefined}
-          onSelectIteration={setSelectedIterationId}
-          onEditNotes={() => setEditNotesOpen(true)}
-          onOpenNotes={() => setTab('notes')}
-          emptyActions={
-            <>
-              <PlayButton game={game} state={actions} compact />
-              {writeHours}
-            </>
-          }
-          writeHoursAction={writeHours}
-          onGoToDay={(key) => {
-            setLandOn({ key, at: Date.now() });
-            setTab('sessions');
-          }}
-          onSeeAllSessions={() => {
-            setLandOn(null);
-            setTab('sessions');
-          }}
-          onOpenAchievements={() => setTab('achievements')}
-        />
-      )}
-
-      {tab === 'sessions' && (
-        <SessionsTab gameId={gameId} iterations={game.iterations} aside={history} landOn={landOn} />
-      )}
-
-      {tab === 'achievements' &&
-        (achievements && achievements.entries.length === 0 ? (
-          <NoAchievements steamAppId={game.steamAppId} />
-        ) : (
-          <AchievementsSection gameId={gameId} />
-        ))}
-
-      {/* PARTIDAS-GUARDADAS.md §10.4 — el único sitio de la app desde el que
-          se restaura una partida. No hay restauración automática. */}
-      {tab === 'saves' && (
-        <SavesSection
-          gameId={gameId}
-          gameTitle={game.title}
-          runningHere={ownLiveSession !== null}
-        />
-      )}
-
-      {tab === 'notes' && (
-        <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_400px]">
-          <NotesSection notes={game.notes} onEdit={() => setEditNotesOpen(true)} variant="full" />
-          <aside>
-            <SessionNotesList sessions={allSessions} />
-          </aside>
-        </div>
-      )}
+      <CatalogLinkNotice game={game} />
+      <GameOverview
+        game={game}
+        sessions={allSessions}
+        achievements={achievements?.entries}
+        pace={pace}
+        // «Sitting down now» y su cronómetro son de una sentada AQUÍ: la de
+        // otro PC tiene su aviso «Playing on…» y no corre con este reloj (P3-H2).
+        liveSince={ownLiveSession?.startedAt ?? null}
+        selectedIteration={selectedIteration ?? undefined}
+        onSelectIteration={setSelectedIterationId}
+        onEditNotes={() => setEditNotesOpen(true)}
+        emptyActions={
+          <>
+            <PlayButton game={game} state={actions} compact />
+            {writeHours}
+          </>
+        }
+        writeHoursAction={writeHours}
+        landOn={landOn}
+        onGoToDay={(key) => setLandOn({ key, at: Date.now() })}
+        forceAchievements={forceAchievements}
+        forceSessions={forceSessions}
+      />
     </DetailLayout>
   );
 };

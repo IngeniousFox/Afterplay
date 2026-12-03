@@ -1,30 +1,28 @@
 import { ArrowRight, ImagePlus, ListX, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
 import { planRemoveBlocked } from '../../../shared/planUndo';
 import { RemoveFromPlanDialog } from '../components/plan/RemoveFromPlanDialog';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { AchievementsSection } from '../components/library/detail/AchievementsSection';
-import { NoAchievements } from '../components/library/detail/NoAchievements';
 import { ChangeCoverModal } from '../components/library/detail/ChangeCoverModal';
 import { DeleteGameDialog } from '../components/library/detail/DeleteGameDialog';
 import {
   DetailLayout,
   DetailMeta,
   HeaderUtilityButton,
+  type AnchorItem,
 } from '../components/library/detail/DetailHeader';
 import { EditNotesModal } from '../components/library/detail/EditNotesModal';
 import { planStanding } from '../components/library/detail/elevation/head';
 import { PlanOverview } from '../components/library/detail/elevation/PlanOverview';
 import { usePace } from '../components/library/detail/elevation/usePlaceData';
-import { NotesSection } from '../components/library/detail/NotesSection';
+import { getPendingAchievementFlash, subscribeAchievementFlash } from '../lib/achievementFlash';
 import { StatusLed } from '../components/library/statusLed';
 import { AddGameModal } from '../components/library/AddGameModal';
 import { QueryStatePlaceholder } from '../components/layout/QueryStatePlaceholder';
 import { PressButton } from '../components/fx/PressButton';
 import { pressClass } from '../components/fx/press';
 import { primaryButtonClass, secondaryButtonClass } from '../components/shell/controls';
-import type { TabItem } from '../components/ui/tabs';
 import { Tip } from '../components/ui/tip';
 import { useGameAchievements } from '../hooks/achievements';
 import { useGame, useSetPlanPinned } from '../hooks/games';
@@ -44,8 +42,6 @@ type PlanGameDetailProps = {
   // una redirección a su página de la biblioteca).
   inLibrary: React.ReactNode;
 };
-
-type PlanTab = 'overview' | 'achievements' | 'notes';
 
 // Ficha de un juego de Plan to Play: la misma cabecera de una línea que la de
 // un juego de la biblioteca, quitando lo que un planeado no tiene por
@@ -87,7 +83,13 @@ const PlanGameDetailView = ({
   const setPinned = useSetPlanPinned();
   const refreshGame = useRefreshGame(game.id, game.title);
   const { data: achievements } = useGameAchievements(game.id);
-  const [tab, setTab] = useState<PlanTab>('overview');
+  // Un trofeo pulsado en otra pantalla aterriza en su fila: los logros se montan ya.
+  const pendingAchievement = useSyncExternalStore(
+    subscribeAchievementFlash,
+    getPendingAchievementFlash,
+  );
+  const [forceAchievements, setForceAchievements] = useState(pendingAchievement !== null);
+  if (pendingAchievement !== null && !forceAchievements) setForceAchievements(true);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [changeCoverOpen, setChangeCoverOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -100,14 +102,16 @@ const PlanGameDetailView = ({
   const openedAt = useDayNow('calendar');
 
   const unlocked = achievements?.entries.filter((entry) => entry.unlockedAt !== null).length ?? 0;
-  const tabs: TabItem<PlanTab>[] = [
-    { key: 'overview', label: 'Overview' },
+  // Las partes de la página, en su orden (un planeado no tiene sesiones ni guardados).
+  const anchors: AnchorItem[] = [
     {
       key: 'achievements',
       label: 'Achievements',
       count: achievements?.entries.length ? `${unlocked}/${achievements.entries.length}` : null,
     },
     { key: 'notes', label: 'Notes' },
+    { key: 'about', label: 'About' },
+    { key: 'history', label: 'History' },
   ];
 
   const togglePinned = (): void => {
@@ -132,10 +136,7 @@ const PlanGameDetailView = ({
     <DetailLayout
       game={game}
       section="plan"
-      tabs={tabs}
-      tab={tab}
-      onTabChange={setTab}
-      nightTab="overview"
+      anchors={anchors}
       meta={<DetailMeta game={game} />}
       actions={
         <>
@@ -250,32 +251,14 @@ const PlanGameDetailView = ({
         </>
       }
     >
-      {tab === 'overview' && <CatalogLinkNotice game={game} />}
-      {tab === 'overview' && (
-        <PlanOverview
-          game={game}
-          achievements={achievements?.entries}
-          pace={pace}
-          onEditNotes={() => setEditNotesOpen(true)}
-          onOpenNotes={() => setTab('notes')}
-          onOpenAchievements={() => setTab('achievements')}
-        />
-      )}
-
-      {/* Sí, también en un planeado: el catálogo de Steam responde tengas el
-          juego o no. */}
-      {tab === 'achievements' &&
-        (achievements && achievements.entries.length === 0 ? (
-          <NoAchievements steamAppId={game.steamAppId} />
-        ) : (
-          <AchievementsSection gameId={game.id} />
-        ))}
-
-      {tab === 'notes' && (
-        <div className="max-w-240">
-          <NotesSection notes={game.notes} onEdit={() => setEditNotesOpen(true)} variant="full" />
-        </div>
-      )}
+      <CatalogLinkNotice game={game} />
+      <PlanOverview
+        game={game}
+        achievements={achievements?.entries}
+        pace={pace}
+        onEditNotes={() => setEditNotesOpen(true)}
+        forceAchievements={forceAchievements}
+      />
     </DetailLayout>
   );
 };

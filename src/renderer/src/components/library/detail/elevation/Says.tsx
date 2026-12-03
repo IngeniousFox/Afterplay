@@ -11,7 +11,7 @@ export type SaysRow = {
   value: React.ReactNode;
   /** Clase extra para el valor (contratos de e2e como `afterplay-detail-controller`). */
   valueClassName?: string;
-  /** La frase nombra un día: pulsarla lleva a su piso en la pestaña Sessions. */
+  /** La frase nombra un día: pulsarla lleva a su piso en la parte Sessions. */
   onGo?: () => void;
 };
 

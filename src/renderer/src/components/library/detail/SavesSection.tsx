@@ -70,7 +70,8 @@ type SavesSectionProps = {
   runningHere?: boolean;
 };
 
-// La pestaña Saves de la ficha (PARTIDAS-GUARDADAS.md §10.4, ficha-saves.png):
+// La parte Saves de la ficha (PARTIDAS-GUARDADAS.md §10.4, ficha-saves.png;
+// antes una pestaña, ahora una sección de la página con su tarjeta en el carril):
 // arriba el bloque de estado, debajo las versiones y a la derecha la copia en
 // la nube y dónde guarda en este PC. Es el ÚNICO sitio de la app
 // desde el que se restaura una partida: no hay restauración automática en
@@ -459,6 +460,22 @@ const syncStatusMeta = (sync: SaveSyncState): SyncMeta | null => {
     case 'none':
       return null;
   }
+};
+
+/**
+ * El estado de los guardados en una frase, en su tono, para la tarjeta del
+ * carril de la página (la misma frase que el bloque de estado de esta
+ * sección). Sin nada que decir (sin detectar y sin copias), «No save files
+ * here».
+ */
+export const SavesSummaryLine = ({ state }: { state: SavesGameState }): React.JSX.Element => {
+  const meta =
+    syncStatusMeta(state.sync) ?? (state.local ? (CHANGE_META[state.local.change] ?? null) : null);
+  return (
+    <p className={cn('text-body font-semibold', meta ? TONE_CLASS[meta.tone].text : 'text-bone')}>
+      {meta?.label ?? 'No save files here'}
+    </p>
+  );
 };
 
 // Acciones del estado. En 'behind' y 'diverged' la acción destacada es

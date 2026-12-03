@@ -1,8 +1,5 @@
 import { NotebookPen, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Session } from '../../../../../shared/types';
-import { useTimeFormat } from '../../../hooks/settings';
-import { formatSessionStart } from '../../../lib/format';
 import { notesProseClass } from '../../../lib/styles';
 import { secondaryButtonClass, textLinkClass } from '../../shell/controls';
 import { NotesMarkdown } from './NotesMarkdown';
@@ -12,10 +9,10 @@ type NotesSectionProps = {
   // Abre el editor de notas. Opcional: sin él la sección es de solo lectura
   // (y no se pinta si no hay nada que mostrar).
   onEdit?: () => void;
-  // 'preview' (altura limitada, "Edit" como enlace); 'full' en la pestaña
-  // Notes (todo el texto y un botón de verdad); 'margin' en «Your notes» del
-  // Overview: la nota al margen con su filete de fósforo, sin caja ni título
-  // propio (lo pone la sección).
+  // 'preview' (altura limitada, "Edit" como enlace); 'full' (todo el texto y
+  // un botón de verdad); 'margin' en «Your notes» de la página: la nota al
+  // margen con su filete de fósforo, sin caja ni título propio (lo pone la
+  // sección).
   variant?: 'preview' | 'full' | 'margin';
 };
 
@@ -120,33 +117,6 @@ export const NotesSection = ({
             Add notes about this game — markdown supported.
           </span>
         </button>
-      )}
-    </section>
-  );
-};
-
-// Las notas de sesión ("dónde lo dejé") de todas las sesiones, la más nueva
-// arriba: la otra mitad de la pestaña Notes.
-export const SessionNotesList = ({ sessions }: { sessions: Session[] }): React.JSX.Element => {
-  const { data: timeFormat = '24h' } = useTimeFormat();
-  const withNotes = sessions.filter((session) => session.note);
-  return (
-    <section>
-      <h2 className="mb-3 text-lead font-semibold text-bone">Session notes</h2>
-      {withNotes.length === 0 ? (
-        <p className="text-body text-dust">Notes you leave when a session ends show up here.</p>
-      ) : (
-        <ul className="flex flex-col">
-          {withNotes.map((session) => (
-            <li key={session.id} className="border-b border-line py-3 first:pt-0 last:border-b-0">
-              <div className="text-small text-dust">{formatSessionStart(session, timeFormat)}</div>
-              <p className="mt-1 flex items-start gap-2 text-body text-bone">
-                <NotebookPen size={14} className="mt-0.75 flex-none text-phosphor" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{session.note}</span>
-              </p>
-            </li>
-          ))}
-        </ul>
       )}
     </section>
   );

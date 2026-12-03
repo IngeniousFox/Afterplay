@@ -37,12 +37,21 @@ const idOf = async (page: Page, title: string): Promise<GameId> => {
 const flashingRows = (page: Page): ReturnType<Page['locator']> =>
   page.locator('[data-ach].afterplay-flash-gold');
 
-// Desde la ficha por pestañas (rediseño Fósforo) las sesiones y los logros
-// viven en pestañas distintas: los trofeos se pulsan en Sessions y la ficha
-// salta sola a Achievements para aterrizar.
+// La ficha es una sola página (maqueta C): las sesiones y los logros son
+// partes de ella. La franja de arriba salta a cada una (y la monta si aún no
+// lo estaba); el trofeo se pulsa en Sessions y la página baja sola a su fila
+// de Achievements para aterrizar.
 const openTab = async (page: Page, name: 'Sessions' | 'Achievements'): Promise<void> => {
-  await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+  await page.locator(`[data-detail-anchors] [data-anchor="${name.toLowerCase()}"]`).click();
 };
+
+// El trofeo de la lista entera de sesiones (no el de «Last time» ni el de
+// las últimas filas de arriba, que llevan al mismo sitio).
+const sessionTrophy = (page: Page): ReturnType<Page['locator']> =>
+  page
+    .locator('#game-section-sessions')
+    .getByRole('button', { name: /^Open achievement:/ })
+    .first();
 
 test.describe('aterrizaje en un logro', () => {
   test('pulsar el mismo trofeo dos veces seguidas parpadea LAS DOS VECES', async ({
@@ -62,7 +71,7 @@ test.describe('aterrizaje en un logro', () => {
     // nombre del logro ("Open achievement: Logro 1"), que es como lo ve quien
     // navega con lector de pantalla.
     await openTab(page, 'Sessions');
-    const trophy = page.getByRole('button', { name: /^Open achievement:/ }).first();
+    const trophy = sessionTrophy(page);
     await expect(trophy).toBeVisible();
 
     // ── Primera vez ────────────────────────────────────────────────────────
@@ -78,7 +87,7 @@ test.describe('aterrizaje en un logro', () => {
     await expect(flashingRows(page)).toHaveCount(0, { timeout: 6000 });
 
     // ── Segunda vez, el MISMO trofeo y sin pasar por otro ──────────────────
-    // (De vuelta a Sessions: el aterrizaje cambió a la pestaña de logros.)
+    // (De vuelta a Sessions: el aterrizaje bajó la página a los logros.)
     await openTab(page, 'Sessions');
     await trophy.click();
     await expect(flashingRows(page)).toHaveCount(1, { timeout: 4000 });
@@ -94,7 +103,7 @@ test.describe('aterrizaje en un logro', () => {
     await goTo(page, `/games/${gameId}`);
 
     await openTab(page, 'Sessions');
-    const trophy = page.getByRole('button', { name: /^Open achievement:/ }).first();
+    const trophy = sessionTrophy(page);
     await expect(trophy).toBeVisible();
 
     await trophy.click();

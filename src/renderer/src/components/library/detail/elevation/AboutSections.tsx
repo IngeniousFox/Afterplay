@@ -8,7 +8,7 @@ import { useRefreshGameRatings } from '../../../../hooks/external';
 import { formatBytes, formatCount } from '../../../../lib/format';
 import { resolveRatings } from '../../../../lib/ratings';
 import { formatRelease } from '../../../../lib/releaseDate';
-import { focusRing } from '../../../shell/controls';
+import { focusRing, textLinkClass } from '../../../shell/controls';
 import { Tip } from '../../../ui/tip';
 import { SagaSection } from '../SagaSection';
 import { ScreenshotsCarousel } from '../ScreenshotsCarousel';
@@ -20,8 +20,10 @@ import { mostPeopleTake } from './sentences';
 // tienes y la de uno del Plan. Lo de catálogo en frases de etiqueta y valor
 // (hecho por, salió, géneros, cómo lo etiqueta la gente, la serie), el Steam
 // App ID que se puede corregir, dónde está instalado, cuánto tarda la gente
-// con su botón discreto de volver a preguntar, las capturas y la saga; y lo
-// que opina el mundo en tres cifras grandes, con sus curiosidades.
+// con su botón discreto de volver a preguntar, las capturas y la saga (en
+// «About», abajo de la página); lo que opina el mundo en UNA línea compacta
+// arriba, junto al botón pequeño de Talk (maqueta C); y sus curiosidades en
+// «Things about it».
 
 export const SectionTitle = ({
   children,
@@ -41,11 +43,6 @@ export const SectionTitle = ({
   >
     {children}
   </h2>
-);
-
-const quietIconButton = cn(
-  'inline-flex size-9 flex-none items-center justify-center rounded-sm text-dust transition-colors duration-150 hover:bg-bone/[0.07] hover:text-bone disabled:cursor-default disabled:hover:bg-transparent',
-  focusRing,
 );
 
 const Row = ({
@@ -70,6 +67,7 @@ export const WhatItIs = ({
   hideRelease = false,
   withSaga = true,
   wide = false,
+  titled = true,
 }: {
   game: GameDetail;
   owned: boolean;
@@ -85,6 +83,11 @@ export const WhatItIs = ({
    * las capturas debajo, a todo lo ancho.
    */
   wide?: boolean;
+  /**
+   * Con su propio título «What it is». Sin él (la sección «About» de la
+   * página, que pone el suyo), solo el contenido.
+   */
+  titled?: boolean;
 }): React.JSX.Element => {
   const [editingSteamId, setEditingSteamId] = useState(false);
   const series = game.igdbCollections?.map((c) => c.name) ?? [];
@@ -94,8 +97,12 @@ export const WhatItIs = ({
     full: game.hltbCompletionist,
   });
   return (
-    <section aria-labelledby="what-it-is" className={cn('min-w-0', wide && '@container/what')}>
-      <SectionTitle id="what-it-is">What it is</SectionTitle>
+    <section
+      aria-labelledby={titled ? 'what-it-is' : undefined}
+      aria-label={titled ? undefined : 'What it is'}
+      className={cn('min-w-0', wide && '@container/what')}
+    >
+      {titled && <SectionTitle id="what-it-is">What it is</SectionTitle>}
       <div
         data-what-it-is-body
         className={cn(
@@ -177,46 +184,45 @@ export const WhatItIs = ({
   );
 };
 
-const Figure = ({
-  value,
-  label,
-  small,
-}: {
-  value: string;
-  label: string;
-  small: boolean;
-}): React.JSX.Element => (
-  <li
-    data-rating-figure
-    className={cn(
-      'flex min-w-0 flex-col text-dust',
-      small ? 'text-micro leading-4' : 'max-w-[180px] text-[13.5px] leading-[18px]',
-    )}
-  >
-    <b
-      className={cn(
-        'font-display leading-none font-extrabold text-bone tabular-nums',
-        small ? 'mb-1 text-[30px]' : 'text-[48px]',
-      )}
-    >
-      {value}
-    </b>
-    {label}
-  </li>
-);
+/** «Things about it»: las curiosidades de este juego, en la parte «About» de la página. */
+export const ThingsAboutIt = ({ gameId }: { gameId: string }): React.JSX.Element | null => {
+  const { data: curiosities } = useCuriosities();
+  const own = (curiosities ?? []).filter((c) => c.gameId === gameId);
+  if (own.length === 0) return null;
+  return (
+    <section aria-labelledby="things-about-it" data-things-about-it className="min-w-0">
+      <h3 id="things-about-it" className="mb-2 text-small font-semibold text-dust">
+        Things about it
+      </h3>
+      <ul className="flex max-w-[64ch] flex-col gap-3">
+        {own.map((curiosity) => (
+          <li
+            key={curiosity.text}
+            className="border-l border-line-strong pl-3.5 text-[15px] leading-[22px] text-bone/90"
+          >
+            {curiosity.text}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
 
+/**
+ * «WHAT PEOPLE SAY», EN UNA LÍNEA bajo el titular de la página: las tres
+ * cifras (crítica, jugadores, Steam) con lo que las respalda y «Refresh».
+ * Las curiosidades van con «About» (`ThingsAboutIt`).
+ */
 export const WhatPeopleSay = ({
   game,
-  inPanel = false,
+  children,
 }: {
   game: GameDetail;
-  /** En el panel de trabajo del Overview: compacta, las cifras lado a lado. */
-  inPanel?: boolean;
+  /** Lo que va al final de la línea (la entrada a Talk). */
+  children?: React.ReactNode;
 }): React.JSX.Element => {
   const refresh = useRefreshGameRatings();
   const ratings = resolveRatings(game);
-  const { data: curiosities } = useCuriosities();
-  const own = (curiosities ?? []).filter((c) => c.gameId === game.id);
   const figures: { key: string; value: string; label: string }[] = [];
   if (ratings.critics !== null)
     figures.push({
@@ -238,79 +244,56 @@ export const WhatPeopleSay = ({
     });
 
   return (
-    <section aria-labelledby="what-people-say" className="min-w-0">
-      <div className={cn('flex items-center gap-1', inPanel && 'mb-2 justify-between')}>
-        {inPanel ? (
-          <h3 id="what-people-say" className="text-[13.5px] font-semibold text-bone">
-            What people say
-          </h3>
-        ) : (
-          <SectionTitle id="what-people-say" className="mb-0">
-            What people say
-          </SectionTitle>
-        )}
-        <Tip label="Re-fetch ratings from IGDB and Steam">
-          <button
-            type="button"
-            aria-label="Refresh ratings"
-            disabled={refresh.isPending}
-            onClick={() =>
-              refresh.mutate(game.id, {
-                onSuccess: (refreshed) => {
-                  const notice = ratingsRefreshNotice(refreshed);
-                  toast[notice.tone](notice.text);
-                },
-                onError: () => toast.error("Couldn't refresh — ratings kept as they were."),
-              })
-            }
-            className={quietIconButton}
-          >
-            <RefreshCw
-              size={13}
-              className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
-            />
-          </button>
-        </Tip>
-      </div>
+    <section
+      aria-labelledby="what-people-say"
+      data-panel-ratings
+      className="flex min-w-0 flex-wrap items-center gap-x-4.5 gap-y-1.5 text-small text-dust"
+    >
+      <h3 id="what-people-say" className="font-semibold text-dust">
+        What people say
+      </h3>
       {figures.length > 0 ? (
-        <ul
-          className={cn(
-            inPanel
-              ? 'grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-4 gap-y-3'
-              : 'mt-2 flex flex-wrap gap-x-10 gap-y-4',
-          )}
-        >
+        <ul className="contents">
           {figures.map((figure) => (
-            <Figure key={figure.key} value={figure.value} label={figure.label} small={inPanel} />
+            <li key={figure.key} data-rating-figure className="min-w-0">
+              <b className="mr-1.5 font-display text-[20px] leading-none font-extrabold text-bone tabular-nums">
+                {figure.value}
+              </b>
+              {figure.label}
+            </li>
           ))}
         </ul>
       ) : (
-        <p className={cn('mt-1 text-dust', inPanel ? 'text-small' : 'text-body')}>
-          Nobody has rated it yet.
-        </p>
+        <p>Nobody has rated it yet.</p>
       )}
-      {own.length > 0 && (
-        <>
-          {inPanel ? (
-            <h4 className="mt-4 mb-2 text-small font-semibold text-dust">Things about it</h4>
-          ) : (
-            <SectionTitle className="mt-8">Things about it</SectionTitle>
+      <Tip label="Re-fetch ratings from IGDB and Steam">
+        <button
+          type="button"
+          aria-label="Refresh ratings"
+          disabled={refresh.isPending}
+          onClick={() =>
+            refresh.mutate(game.id, {
+              onSuccess: (refreshed) => {
+                const notice = ratingsRefreshNotice(refreshed);
+                toast[notice.tone](notice.text);
+              },
+              onError: () => toast.error("Couldn't refresh — ratings kept as they were."),
+            })
+          }
+          className={cn(
+            textLinkClass,
+            'inline-flex min-h-8 items-center gap-1.5 disabled:opacity-60',
           )}
-          <ul className="flex max-w-[64ch] flex-col gap-3">
-            {own.map((curiosity) => (
-              <li
-                key={curiosity.text}
-                className={cn(
-                  'border-l border-line-strong pl-3.5 text-bone/90',
-                  inPanel ? 'text-[14px] leading-5' : 'text-[15px] leading-[22px]',
-                )}
-              >
-                {curiosity.text}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+        >
+          <RefreshCw
+            aria-hidden
+            size={13}
+            className={refresh.isPending ? 'animate-spin motion-reduce:animate-none' : undefined}
+          />
+          Refresh
+        </button>
+      </Tip>
+      {children}
     </section>
   );
 };

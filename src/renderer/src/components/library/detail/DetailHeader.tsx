@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { GameDetail } from '../../../../../shared/types';
@@ -11,17 +11,29 @@ import { backTargetFor, type GameSection } from '../../../lib/backLink';
 import { useCrtReveal } from '../../fx/crt';
 import { focusRing } from '../../shell/controls';
 import { useShell } from '../../shell/shellContext';
-import { Tabs, tabId, tabPanelId, type TabItem } from '../../ui/tabs';
 import { Tip } from '../../ui/tip';
 import { GameBoxArt } from './elevation/GameBoxArt';
 import { GAME_TITLE_MAX } from '../../../../../shared/gameTitle';
 import { NightStars, nightSkyClass } from './elevation/NightSky';
+import { goToSection, sectionId } from './sections';
 
 // LA CABECERA DE LA FICHA (de un juego de la biblioteca y de uno del Plan): una
-// línea en todas las pestañas, pegada arriba al bajar. Caja pequeña, título,
-// una línea callada de qué es y, a la derecha, las acciones de cada ficha, un
-// separador y las utilidades de icono. Debajo, las pestañas, pegadas también.
-// La pestaña `nightTab` (Overview) va sobre la noche.
+// línea, pegada arriba al bajar. Caja pequeña, título, una línea callada de qué
+// es y, a la derecha, las acciones de cada ficha, un separador y las utilidades
+// de icono. Debajo, pegada también, la franja de la página: ya no son
+// pestañas, la ficha es una sola página y la franja salta a cada parte
+// (maqueta C, «everything on one page»). Toda la página va sobre la noche.
+
+/** Una parte de la página en la franja de arriba. */
+export type AnchorItem = {
+  key: string;
+  label: string;
+  // Cifra pequeña junto a la etiqueta ("14", "38/52"). Sin ella no hay placa.
+  count?: string | null;
+  // Punto de atención: el color lo pone quien llama (clases literales).
+  attentionClass?: string | null;
+  attentionLabel?: string;
+};
 
 type HeaderSlots = {
   // Lo de la derecha antes del separador (estado, Play, Add to library…).
@@ -34,17 +46,14 @@ type HeaderSlots = {
   live?: React.ReactNode;
 };
 
-type DetailLayoutProps<K extends string> = HeaderSlots & {
+type DetailLayoutProps = HeaderSlots & {
   game: GameDetail;
   // La sección del juego: a dónde vuelve el enlace de volver cuando no se
   // sabe de dónde se vino (Library o Plan).
   section: GameSection;
-  tabs: TabItem<K>[];
-  tab: K;
-  onTabChange: (key: K) => void;
-  // La pestaña que va sobre la noche (Overview).
-  nightTab: K;
-  // Avisos a todo el ancho entre la cabecera y la pestaña.
+  // Las partes de la página, en su orden, para la franja de arriba.
+  anchors: AnchorItem[];
+  // Avisos a todo el ancho entre la cabecera y la página.
   notices?: React.ReactNode;
   children: React.ReactNode;
   // Diálogos y modales: fuera del scroller para no heredar su contexto.
@@ -54,21 +63,115 @@ type DetailLayoutProps<K extends string> = HeaderSlots & {
 /** La página, a lo ancho: hasta 2400 px. */
 const WIDTH_CLASS = 'max-w-[2400px]';
 
-export const DetailLayout = <K extends string>({
+/**
+ * Qué parte de la página se está leyendo: la última cuyo título ya pasó bajo
+ * la cabecera pegada (con un margen). Al fondo de todo, la última.
+ */
+const useReadingSection = (
+  scrollerRef: React.RefObject<HTMLDivElement | null>,
+  anchors: readonly AnchorItem[],
+  stickyHeight: number,
+): string | null => {
+  const [reading, setReading] = useState<string | null>(null);
+  const keys = anchors.map((anchor) => anchor.key).join('|');
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return undefined;
+    const list = keys ? keys.split('|') : [];
+    let frame = 0;
+    const measure = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const top = scroller.getBoundingClientRect().top + stickyHeight + 96;
+        let current: string | null = null;
+        for (const key of list) {
+          const node = document.getElementById(sectionId(key));
+          if (node && node.getBoundingClientRect().top <= top) current = key;
+        }
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4 && list.length)
+          current = list.at(-1) ?? current;
+        if (scroller.scrollTop < 8) current = null;
+        setReading(current);
+      });
+    };
+    measure();
+    scroller.addEventListener('scroll', measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', measure);
+      observer.disconnect();
+    };
+  }, [scrollerRef, keys, stickyHeight]);
+  return reading;
+};
+
+/**
+ * LA FRANJA DE LA PÁGINA: donde estaban las pestañas, cada parte con su cifra
+ * (y el punto de atención de los guardados). Pulsar una lleva a ella; la que se
+ * está leyendo lleva la raya de fósforo. Botones de verdad, en el orden de la
+ * página: Tab va de uno a otro, sin trucos de flechas.
+ */
+const AnchorStrip = ({
+  anchors,
+  reading,
+}: {
+  anchors: readonly AnchorItem[];
+  reading: string | null;
+}): React.JSX.Element => (
+  <nav aria-label="On this page" data-detail-anchors>
+    <ul className="-mx-4.5 flex min-w-0 flex-wrap items-stretch gap-x-2">
+      {anchors.map((item) => {
+        const active = item.key === reading;
+        return (
+          <li key={item.key} className="flex">
+            <button
+              type="button"
+              data-anchor={item.key}
+              aria-current={active ? 'location' : undefined}
+              onClick={() => goToSection(item.key)}
+              className={cn(
+                'relative flex h-11 items-center gap-2 px-4.5 text-lead whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none',
+                'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-phosphor',
+                'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:transition-colors after:duration-150 motion-reduce:after:transition-none',
+                active
+                  ? 'font-semibold text-bone after:bg-phosphor'
+                  : 'text-dust after:bg-transparent hover:text-bone',
+              )}
+            >
+              {item.label}
+              {item.count && (
+                <span className="rounded-xs bg-inset px-1.5 py-px text-micro font-medium text-dust tabular-nums">
+                  {item.count}
+                </span>
+              )}
+              {item.attentionClass && (
+                <span
+                  role="img"
+                  aria-label={item.attentionLabel ?? 'Needs attention'}
+                  className={cn('size-2 flex-none rounded-full', item.attentionClass)}
+                />
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  </nav>
+);
+
+export const DetailLayout = ({
   game,
   section,
-  tabs,
-  tab,
-  onTabChange,
-  nightTab,
+  anchors,
   notices,
   children,
   overlays,
   ...slots
-}: DetailLayoutProps<K>): React.JSX.Element => {
+}: DetailLayoutProps): React.JSX.Element => {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const night = tab === nightTab;
-  // Lo que mide la cabecera pegada (banda y pestañas): las columnas que se
+  // Lo que mide la cabecera pegada (banda y franja): las columnas que se
   // quedan a la vista bajo ella lo leen en `--detail-sticky`.
   const [stickyHeight, setStickyHeight] = useState(0);
   const stickyObserver = useRef<ResizeObserver | null>(null);
@@ -83,54 +186,41 @@ export const DetailLayout = <K extends string>({
     stickyObserver.current = observer;
   };
   const heroSrc = useImageSrc(game.heroUrl, 'heroes');
+  const reading = useReadingSection(scrollerRef, anchors, stickyHeight);
 
-  // Cambiar de pestaña vuelve arriba: cada una es su propia página.
-  const handleTabChange = (key: K): void => {
-    onTabChange(key);
-    scrollerRef.current?.scrollTo({ top: 0 });
-  };
-
-  // El panel de la pestaña "se enciende" al cambiar: solo brillo y opacidad
-  // (variante screen, sin geometría), para que nada mida cajas a medio
-  // escalar. Remonta por key, así que el hook arranca solo.
-  const panelRef = useCrtReveal<HTMLDivElement>('screen', tab);
+  // La página "se enciende" al abrirse: solo brillo y opacidad (variante
+  // screen, sin geometría), para que nada mida cajas a medio escalar.
+  const pageRef = useCrtReveal<HTMLDivElement>('screen', game.id);
 
   return (
     <div
       ref={scrollerRef}
+      data-detail-scroller
       className={cn(
         // Sin anclar el scroll: las cifras que cuentan y las carátulas que
         // llegan no deben mover la página.
-        'h-full overflow-y-auto [overflow-anchor:none]',
-        night && cn('relative isolate', nightSkyClass),
+        'relative isolate h-full overflow-y-auto [overflow-anchor:none]',
+        nightSkyClass,
       )}
       style={{ '--detail-sticky': `${stickyHeight}px` } as React.CSSProperties}
     >
-      {night && <NightStars className="-z-10" />}
+      <NightStars className="-z-10" />
       <div ref={stickyRef} className="sticky top-0 z-30">
         <LineBand game={game} section={section} heroSrc={heroSrc} {...slots} />
-        <div className="border-b border-line bg-cabinet/95 backdrop-blur-sm">
-          <div className={cn('mx-auto px-6', WIDTH_CLASS)}>
-            <Tabs
-              items={tabs}
-              value={tab}
-              onChange={handleTabChange}
-              label="Game sections"
-              idPrefix="game-detail"
-              className="-mx-4.5"
-              sliding
-            />
+        {anchors.length > 0 && (
+          <div className="border-b border-line bg-cabinet/95 backdrop-blur-sm">
+            <div className={cn('mx-auto px-6', WIDTH_CLASS)}>
+              <AnchorStrip anchors={anchors} reading={reading} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
       {notices}
 
       <div
-        key={`${game.id}-${tab}`}
-        ref={panelRef}
-        role="tabpanel"
-        id={tabPanelId('game-detail', tab)}
-        aria-labelledby={tabId('game-detail', tab)}
+        key={game.id}
+        ref={pageRef}
+        data-detail-page
         className={cn('relative mx-auto px-6 pt-4 pb-28', WIDTH_CLASS)}
       >
         {children}

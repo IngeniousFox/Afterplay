@@ -54,7 +54,7 @@ const shot = async (page: Page, name: string, settle = 900): Promise<void> => {
 
 const scroller = (page: Page, y: number): Promise<void> =>
   page.evaluate((top) => {
-    document.querySelector('[role="tabpanel"]')?.parentElement?.scrollTo({ top });
+    document.querySelector('[data-detail-scroller]')?.scrollTo({ top });
   }, y);
 
 test('stitch shots', async () => {
@@ -86,15 +86,15 @@ test('stitch shots', async () => {
           ?.scrollIntoView({ block: 'start', behavior: 'instant' }),
       );
       await window.evaluate(() => {
-        const panel = document.querySelector('[role="tabpanel"]')?.parentElement;
+        const panel = document.querySelector('[data-detail-scroller]');
         if (panel) panel.scrollBy({ top: -140 });
       });
       await shot(window, `c-playing-lights-${size.name}`);
       if (size.name === '1440') continue;
 
-      // La pestaña Sessions del juego bajo la cabecera nueva: arriba y bajando.
+      // La parte Sessions del juego bajo la cabecera nueva: arriba y bajando.
       await open(PLAYING);
-      await window.getByRole('tab', { name: /^Sessions/ }).click();
+      await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
       await window.locator('[data-game-lights]').waitFor();
       await shot(window, `c-sessions-tab-top-${size.name}`);
       await scroller(window, 520);

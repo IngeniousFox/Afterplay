@@ -105,7 +105,7 @@ test('Usability: captures', async () => {
         await window.getByRole('button', { name: 'Open Usability Lantern' }).click();
         await window.getByRole('button', { name: 'Back to Sessions' }).waitFor();
         await shot('a-game-back-sessions', 1_200);
-        await window.getByRole('tab', { name: 'Sessions' }).click();
+        await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
         await shot('a-game-sessions-tab', 1_000);
         await go(window, `/plan/${gameIdOf(launched.sandbox, 'Usability Harbour')}`);
         await window.getByRole('button', { name: 'Back to Plan' }).waitFor();

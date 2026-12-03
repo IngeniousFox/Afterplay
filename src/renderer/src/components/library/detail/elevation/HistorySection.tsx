@@ -9,11 +9,11 @@ import { SeeInJourneyLink } from '../../../stats/journey/GameFollow';
 import { focusRingInset } from '../../../shell/controls';
 import { Tip, TipBody } from '../../../ui/tip';
 import { HistoryList } from '../HistoryList';
-import { SectionTitle } from './AboutSections';
+import { PageSection } from './OverviewParts';
 import { buildRibbon, stretchDays, type RibbonStretch } from './ribbon';
 import { useWidth } from './useWidth';
 
-// «HISTORY», LA SECCIÓN DE LA SEGUNDA PANTALLA DEL OVERVIEW: primero una cinta
+// «HISTORY», LA ÚLTIMA PARTE DE LA PÁGINA (la franja de arriba salta a ella): primero una cinta
 // con los estados por los que pasó el juego, del primer día con fecha a hoy
 // (los gastos, marcas encima), y debajo cada entrada como una fila holgada
 // con sus acciones a la vista (HistoryList, variante 'rows').
@@ -161,13 +161,13 @@ export const HistorySection = ({
    */
   owned?: boolean;
 }): React.JSX.Element => (
-  <section aria-labelledby="every-change" data-history-section className="min-w-0">
-    <div className="mb-4 flex items-baseline justify-between gap-4">
-      <SectionTitle id="every-change" className="mb-0">
-        History
-      </SectionTitle>
-      {owned && <SeeInJourneyLink gameId={game.id} />}
-    </div>
+  <PageSection
+    anchor="history"
+    title="History"
+    data-history-section
+    headingClassName="mb-4"
+    link={owned ? <SeeInJourneyLink gameId={game.id} /> : undefined}
+  >
     <StatusRibbon game={game} now={now} />
     <HistoryList
       stateHistory={game.stateHistory}
@@ -178,5 +178,5 @@ export const HistorySection = ({
       label={false}
       variant="rows"
     />
-  </section>
+  </PageSection>
 );

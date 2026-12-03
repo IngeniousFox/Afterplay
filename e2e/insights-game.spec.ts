@@ -41,7 +41,7 @@ test.describe('Ficha › For you', () => {
       const { window, sandbox } = launched;
       const id = gameIdOf(sandbox, 'Lonely Start') as GameId;
       await goTo(window, `/games/${id}`);
-      await expect(window.getByRole('tab', { name: 'Overview' })).toBeVisible();
+      await expect(window.locator('[data-detail-anchors]')).toBeVisible();
       // Los hechos de Stats llegan después que la ficha: dales tiempo.
       await window.waitForTimeout(2500);
       await expect(window.locator('[data-for-you]')).toHaveCount(0);

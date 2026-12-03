@@ -69,11 +69,12 @@ test('con sesiones medidas para el mando, la pieza, la fila, la línea y el icon
       'Mostly on keyboard and mouse: 66%',
     );
 
-    // Sus luces (la pestaña Sessions de la ficha): la marca en las tres sesiones
+    // Sus luces (la parte Sessions de la página): la marca en las tres sesiones
     // de la temporada de cerca con más de la mitad con mando.
-    await window.getByRole('tab', { name: /Sessions/ }).click();
-    await expect(window.locator('[data-game-lights]')).toBeVisible();
-    await expect(window.locator('.afterplay-session-controller')).toHaveCount(3);
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
+    const sessions = window.locator('#game-section-sessions');
+    await expect(sessions.locator('[data-game-lights]')).toBeVisible();
+    await expect(sessions.locator('.afterplay-session-controller')).toHaveCount(3);
   } finally {
     await launched.app.close().catch(() => {});
     launched.sandbox.cleanup();
@@ -99,11 +100,12 @@ test('sin el dato, la pieza es una línea y no hay línea en la ficha', async ()
 
     const id = gameIdOf(sandbox, 'Old Game') as GameId;
     await goTo(window, `/games/${id}`);
-    await expect(window.getByRole('tab', { name: 'Overview' })).toBeVisible();
+    await expect(window.locator('[data-detail-anchors]')).toBeVisible();
     await expect(window.locator('.afterplay-detail-controller')).toHaveCount(0);
-    await window.getByRole('tab', { name: /Sessions/ }).click();
-    await expect(window.locator('[data-game-lights] [data-session]').first()).toBeVisible();
-    await expect(window.locator('.afterplay-session-controller')).toHaveCount(0);
+    await window.locator('[data-detail-anchors] [data-anchor="sessions"]').click();
+    const sessions = window.locator('#game-section-sessions');
+    await expect(sessions.locator('[data-game-lights] [data-session]').first()).toBeVisible();
+    await expect(sessions.locator('.afterplay-session-controller')).toHaveCount(0);
   } finally {
     await launched.app.close().catch(() => {});
     launched.sandbox.cleanup();

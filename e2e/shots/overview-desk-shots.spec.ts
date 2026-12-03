@@ -89,7 +89,7 @@ test('overview desktop shots', async () => {
       await window.locator('[data-elevation-says]').waitFor();
       await window.waitForTimeout(1500);
       const top = await window.evaluate(
-        () => document.querySelector('[role="tabpanel"]')?.parentElement?.scrollTop ?? 0,
+        () => document.querySelector('[data-detail-scroller]')?.scrollTop ?? 0,
       );
       if (top !== 0) console.log(`note: ${title} opened scrolled to ${top}`);
     };
@@ -126,8 +126,9 @@ test('overview desktop shots', async () => {
 
     await open(PLAYING);
     await window.evaluate(() => {
-      const scroller = document.querySelector('[role="tabpanel"]')?.parentElement;
-      const second = document.querySelector('#what-it-is')?.getBoundingClientRect().top ?? 0;
+      const scroller = document.querySelector('[data-detail-scroller]');
+      const second =
+        document.querySelector('#game-section-sessions')?.getBoundingClientRect().top ?? 0;
       scroller?.scrollBy({ top: second - 200 });
     });
     await shot(window, 'playing-1920-second-screen');
@@ -171,7 +172,7 @@ test('overview desktop shots', async () => {
 
 // LA FICHA DE UN JUEGO DEL PLAN, con el mismo tratamiento: a 1920 × 1080 y a
 // 1366 × 768 (salido con tiempos y vecinos; fijado con notas, gasto y saga;
-// sin salir; sin tiempos; las pestañas Achievements y Notes), y una a
+// sin salir; sin tiempos; sus partes Achievements y About), y una a
 // 2560 × 1440. Mide dónde acaba cada zona a 1920. Prefijo `plan-`.
 //
 //   $env:OV_DESK_SHOTS_DIR='<carpeta>'; npx playwright test -c playwright.shots.config.ts overview-desk-shots -g "plan page"
@@ -214,14 +215,14 @@ test('plan page desktop shots', async () => {
       }
       await open(PLANNED);
       await window.evaluate(() => {
-        const scroller = document.querySelector('[role="tabpanel"]')?.parentElement;
+        const scroller = document.querySelector('[data-detail-scroller]');
         scroller?.scrollTo({ top: scroller.scrollHeight });
       });
       await shot(window, `plan-pinned-bottom-${width}x${height}`);
-      await window.getByRole('tab', { name: /^Achievements/ }).click();
-      await shot(window, `plan-achievements-tab-${width}x${height}`);
-      await window.getByRole('tab', { name: /^Notes/ }).click();
-      await shot(window, `plan-notes-tab-${width}x${height}`);
+      await window.locator('[data-detail-anchors] [data-anchor="achievements"]').click();
+      await shot(window, `plan-achievements-section-${width}x${height}`);
+      await window.locator('[data-detail-anchors] [data-anchor="about"]').click();
+      await shot(window, `plan-about-section-${width}x${height}`);
     }
 
     await resize(launched, 2560, 1440);
