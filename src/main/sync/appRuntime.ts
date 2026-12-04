@@ -80,7 +80,7 @@ function appCredentialsSource(): CredentialsSource {
         values[key] = entry.value;
         stamps[key] = entry.updatedAt;
       }
-      applySyncedCredentials(values, stamps);
+      void applySyncedCredentials(values, stamps);
       const provider = changes[STORAGE_PROVIDER_KEY];
       if (provider && (provider.value === 'cloudflare' || provider.value === 's3')) {
         setConfigValue(STORAGE_PROVIDER_KEY, provider.value);

@@ -66,21 +66,37 @@ type CredentialsFile = {
 
 const getFilePath = (): string => join(app.getPath('userData'), 'credentials.json');
 
-const encryptValue = (value: string): { stored: string; encrypted: boolean } =>
-  safeStorage.isEncryptionAvailable()
-    ? { stored: safeStorage.encryptString(value).toString('base64'), encrypted: true }
-    : { stored: value, encrypted: false };
+// safeStorage solo es asíncrono desde Electron 45 (las variantes síncronas están
+// obsoletas y se van a quitar). Para no volver asíncrono a todo el que lee una
+// clave, el fichero se descifra UNA vez en initCredentials y los valores en
+// claro viven en memoria (como ya vivían en process.env); cada escritura
+// actualiza la memoria al momento y cifra y guarda el fichero detrás, en cola.
 
-const decryptValue = (stored: string, encrypted: boolean): string | null => {
-  if (!encrypted) return stored;
+type DecryptedValue = { value: string | null; reEncrypt: boolean };
+
+const decryptValue = async (stored: string, encrypted: boolean): Promise<DecryptedValue> => {
+  if (!encrypted) return { value: stored, reEncrypt: false };
   try {
-    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+      Buffer.from(stored, 'base64'),
+    );
+    return { value: result, reEncrypt: shouldReEncrypt };
   } catch (error) {
     // Cifrado con otra cuenta de usuario/máquina (DPAPI es por usuario) o
     // fichero corrupto — se trata como "sin valor" y se re-teclea en Ajustes.
     console.warn('[credentials] no se pudo descifrar un valor guardado:', describeError(error));
-    return null;
+    return { value: null, reEncrypt: false };
   }
+};
+
+// Los valores en claro de credentials.json. null = initCredentials no ha
+// terminado: leer o escribir antes es un error de orden de arranque, y escribir
+// pisaría el fichero con solo lo nuevo.
+let plainValues: Partial<Record<StoredKey, string>> | null = null;
+
+const loadedValues = (): Partial<Record<StoredKey, string>> => {
+  if (!plainValues) throw new Error('[credentials] usadas antes de initCredentials()');
+  return plainValues;
 };
 
 const readFile = (): CredentialsFile | null => {
@@ -93,17 +109,18 @@ const readFile = (): CredentialsFile | null => {
 
 const STORED_KEYS: readonly StoredKey[] = [...CREDENTIAL_KEYS, ...SYNC_CREDENTIAL_KEYS];
 
-const writeAll = (values: Partial<Record<StoredKey, string>>): void => {
-  let anyPlaintext = false;
+const persist = async (values: Partial<Record<StoredKey, string>>): Promise<void> => {
+  // false solo si no hay cifrado (raro): entonces todo va en claro, como antes.
+  const canEncrypt = await safeStorage.isAsyncEncryptionAvailable();
   const stored: CredentialsFile['values'] = {};
   for (const key of STORED_KEYS) {
     const value = values[key];
     if (!value) continue;
-    const { stored: encoded, encrypted } = encryptValue(value);
-    stored[key] = encoded;
-    if (!encrypted) anyPlaintext = true;
+    stored[key] = canEncrypt
+      ? (await safeStorage.encryptStringAsync(value)).toString('base64')
+      : value;
   }
-  const file: CredentialsFile = { version: 1, encrypted: !anyPlaintext, values: stored };
+  const file: CredentialsFile = { version: 1, encrypted: canEncrypt, values: stored };
   // Atómico: un credentials.json truncado por un cierre a mitad de escritura
   // es justo lo que dispara la reimportación del .env legado en el arranque
   // (ver initCredentials) — y en desarrollo eso puede acabar apuntando a la
@@ -111,12 +128,39 @@ const writeAll = (values: Partial<Record<StoredKey, string>>): void => {
   writeFileAtomicSync(getFilePath(), JSON.stringify(file, null, 2));
 };
 
+// Las escrituras se guardan EN ORDEN: una más nueva nunca acaba pisada en el
+// fichero por una anterior que tardó más en cifrarse.
+let persistQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Deja `values` como el contenido entero de credentials.json: en memoria al
+ * momento, en el fichero cuando se resuelve la promesa (que falla si no se pudo
+ * guardar). Quien necesite saberlo guardado —antes de borrar un fichero en
+ * claro, antes de responder a Ajustes— la espera.
+ */
+const writeAll = (values: Partial<Record<StoredKey, string>>): Promise<void> => {
+  loadedValues();
+  const snapshot: Partial<Record<StoredKey, string>> = {};
+  for (const key of STORED_KEYS) {
+    const value = values[key];
+    if (value) snapshot[key] = value;
+  }
+  plainValues = snapshot;
+  const job = persistQueue.then(() => persist(snapshot));
+  persistQueue = job.catch((error: unknown) => {
+    console.error('[credentials] no se pudo guardar credentials.json:', describeError(error));
+  });
+  return job;
+};
+
+/** Se resuelve cuando todo lo escrito hasta ahora está en el fichero. */
+export const credentialsSaved = (): Promise<void> => persistQueue;
+
 // Las claves de servicios (IGDB, R2…). Las del sync se CONSERVAN tal como
 // estaban: ninguna ruta que reescribe estas (guardar desde Ajustes, importar un
 // fichero de claves, el .env legado) debe poder borrar el emparejado del hub.
-const writeValues = (values: Partial<Record<keyof CredentialsValues, string>>): void => {
+const writeValues = (values: Partial<Record<keyof CredentialsValues, string>>): Promise<void> =>
   writeAll({ ...values, ...getSyncCredentials() });
-};
 
 // ── SELLOS PARA EL SYNC DE CREDENCIALES ─────────────────────────────────────
 //
@@ -145,23 +189,23 @@ export const stampCredentialKeys = (keys: readonly SyncedCredentialKey[]): void 
 };
 
 // Escribe las claves de servicios y sella las SINCRONIZADAS cuyo valor cambió.
-const writeStampedValues = (values: Partial<Record<keyof CredentialsValues, string>>): void => {
+const writeStampedValues = (
+  values: Partial<Record<keyof CredentialsValues, string>>,
+): Promise<void> => {
   const before = getCredentials();
-  writeValues(values);
+  const saved = writeValues(values);
   const changed = CREDENTIAL_KEYS.filter(
     (key) => isSyncedCredentialKey(key) && normalize(before[key]) !== normalize(values[key]),
   ) as SyncedCredentialKey[];
   stampCredentialKeys(changed);
+  return saved;
 };
 
 // Los valores en claro actuales (descifrados). null = sin configurar.
 export const getCredentials = (): CredentialsValues => {
-  const file = readFile();
+  const values = loadedValues();
   const result = {} as CredentialsValues;
-  for (const key of CREDENTIAL_KEYS) {
-    const stored = file?.values[key];
-    result[key] = stored ? decryptValue(stored, file?.encrypted ?? false) : null;
-  }
+  for (const key of CREDENTIAL_KEYS) result[key] = values[key] ?? null;
   return result;
 };
 
@@ -170,11 +214,10 @@ export const getCredentials = (): CredentialsValues => {
 export type SyncCredentials = { hubUrl: string; token: string };
 
 const getSyncCredentials = (): Partial<Record<SyncCredentialKey, string>> => {
-  const file = readFile();
+  const values = loadedValues();
   const out: Partial<Record<SyncCredentialKey, string>> = {};
   for (const key of SYNC_CREDENTIAL_KEYS) {
-    const stored = file?.values[key];
-    const value = stored ? decryptValue(stored, file?.encrypted ?? false) : null;
+    const value = values[key];
     if (value) out[key] = value;
   }
   return out;
@@ -196,13 +239,10 @@ const serviceValues = (): Partial<Record<keyof CredentialsValues, string>> => {
   return out;
 };
 
-export const writeSyncCredentials = (credentials: SyncCredentials): void => {
+export const writeSyncCredentials = (credentials: SyncCredentials): Promise<void> =>
   writeAll({ ...serviceValues(), syncHubUrl: credentials.hubUrl, syncHubToken: credentials.token });
-};
 
-export const clearSyncCredentials = (): void => {
-  writeAll(serviceValues());
-};
+export const clearSyncCredentials = (): Promise<void> => writeAll(serviceValues());
 
 const applyToEnv = (values: CredentialsValues): void => {
   for (const key of CREDENTIAL_KEYS) {
@@ -216,7 +256,7 @@ const applyToEnv = (values: CredentialsValues): void => {
 // Guardado desde Ajustes: persiste y actualiza process.env EN CALIENTE — el
 // que llama (ipc/settings) se encarga además de invalidar los clientes
 // cacheados que capturaron la clave vieja (token de Twitch, cliente SGDB).
-export const setCredentials = (input: CredentialsValues): void => {
+export const setCredentials = (input: CredentialsValues): Promise<void> => {
   const normalized = {} as CredentialsValues;
   for (const key of CREDENTIAL_KEYS) {
     const trimmed = input[key]?.trim() ?? '';
@@ -227,8 +267,9 @@ export const setCredentials = (input: CredentialsValues): void => {
     const value = normalized[key];
     if (value) toStore[key] = value;
   }
-  writeStampedValues(toStore);
+  const saved = writeStampedValues(toStore);
   applyToEnv(normalized);
+  return saved;
 };
 
 // Aplica lo que llegó del hub (main/sync/appRuntime.ts): escribe los valores
@@ -239,7 +280,7 @@ export const setCredentials = (input: CredentialsValues): void => {
 export const applySyncedCredentials = (
   values: Partial<Record<keyof CredentialsValues, string | null>>,
   stamps: Partial<Record<string, number>>,
-): void => {
+): Promise<void> => {
   const current = getCredentials();
   const next = { ...current };
   for (const key of CREDENTIAL_KEYS) {
@@ -251,13 +292,14 @@ export const applySyncedCredentials = (
     const value = next[key];
     if (value) toStore[key] = value;
   }
-  writeValues(toStore);
+  const saved = writeValues(toStore);
   const merged = getCredentialStamps();
   for (const [key, stamp] of Object.entries(stamps)) {
     if (typeof stamp === 'number') merged[key] = stamp;
   }
   setConfigValue('credentialStamps', merged);
   applyToEnv(next);
+  return saved;
 };
 
 // El HOST de una base remota, para el log. Los dos caminos que IMPORTAN
@@ -437,21 +479,25 @@ const prepareImport = (raw: Record<string, string>, current: CredentialsValues):
 };
 
 /** Applies a prepared import: merged with what was there, stamped, in process.env. */
-const applyImport = ({ incoming, provider }: PreparedImport, current: CredentialsValues): void => {
+const applyImport = (
+  { incoming, provider }: PreparedImport,
+  current: CredentialsValues,
+): Promise<void> => {
   const merged: Partial<Record<keyof CredentialsValues, string>> = {};
   for (const key of CREDENTIAL_KEYS) {
     const value = incoming[key] ?? current[key];
     if (value) merged[key] = value;
   }
-  writeStampedValues(merged);
+  const saved = writeStampedValues(merged);
   if (provider !== null) {
     setConfigValue('saveStorageProvider', provider);
     stampCredentialKeys(['saveStorageProvider']);
   }
   applyToEnv(getCredentials());
+  return saved;
 };
 
-const importKeys = (raw: Record<string, string>): CredentialsImportResult => {
+const importKeys = async (raw: Record<string, string>): Promise<CredentialsImportResult> => {
   const current = getCredentials();
   const prepared = prepareImport(raw, current);
   const imported = Object.keys(prepared.incoming).length;
@@ -464,14 +510,14 @@ const importKeys = (raw: Record<string, string>): CredentialsImportResult => {
     throw new Error("That file doesn't have any Afterplay keys in it.");
   }
 
-  applyImport(prepared, current);
+  await applyImport(prepared, current);
   for (const { part, reason } of prepared.skipped) {
     console.warn(`[credentials] no importado: ${part}: ${reason}`);
   }
   return { imported, values: getCredentials(), skipped: prepared.skipped };
 };
 
-export const importCredentialsFromFile = (path: string): CredentialsImportResult => {
+export const importCredentialsFromFile = async (path: string): Promise<CredentialsImportResult> => {
   let text: string;
   try {
     text = readFileSync(path, 'utf-8');
@@ -486,7 +532,7 @@ export const importCredentialsFromFile = (path: string): CredentialsImportResult
     throw new Error("That file isn't a keys file — expected the JSON that Export writes.");
   }
 
-  const result = importKeys(raw);
+  const result = await importKeys(raw);
   console.log(
     `[credentials] importadas ${result.imported} claves de ${path} -> DB [${remoteLabel(result.values.databaseUrl)}]`,
   );
@@ -528,12 +574,14 @@ const removeImportedFile = (path: string): boolean => {
 // como el .env legado de abajo— porque soltar el fichero es una orden
 // explícita de "usa estas", y el caso normal es una app que ya tenía las
 // suyas: las viejas, o las de otra cuenta.
-const importDroppedKeysFile = (): void => {
+const importDroppedKeysFile = async (): Promise<void> => {
   const path = join(app.getPath('userData'), KEYS_FILE_NAME);
   if (!existsSync(path)) return;
 
   try {
-    const { imported, skipped } = importCredentialsFromFile(path);
+    // Esperado hasta que las claves están GUARDADAS (cifradas): solo entonces
+    // se puede borrar el fichero en claro.
+    const { imported, skipped } = await importCredentialsFromFile(path);
     // BORRADO en cuanto se aplica, no renombrado (también con una parte
     // saltada: el aviso dice cuál y por qué, y se teclea en Integrations).
     //
@@ -563,7 +611,7 @@ const importDroppedKeysFile = (): void => {
 // el del proyecto en desarrollo), se importan con la misma validación que el
 // fichero de claves y el de userData se BORRA (CLV-H7) — a partir de ahí el
 // .env deja de leerse para siempre, y el aviso lo cuenta.
-const importLegacyEnv = (): void => {
+const importLegacyEnv = async (): Promise<void> => {
   // En un test de extremo a extremo, JAMÁS. Su carpeta de datos es virgen, o
   // sea que sin esta salida caería aquí y adoptaría el .env del proyecto —
   // que lleva la base que el dueño tenga activa ese día. Es el escenario
@@ -587,7 +635,7 @@ const importLegacyEnv = (): void => {
       const imported = Object.keys(prepared.incoming).length;
       if (imported === 0 && prepared.skipped.length === 0) continue;
 
-      applyImport(prepared, current);
+      await applyImport(prepared, current);
       // Se dice QUÉ base remota traen, no solo de dónde vienen: este es el
       // punto exacto donde un .env decide con qué base habla la app (ver
       // remoteLabel para el susto que lo trajo).
@@ -620,10 +668,27 @@ const importLegacyEnv = (): void => {
   }
 };
 
-// Llamar UNA vez en el arranque, tras app.whenReady() (safeStorage lo exige)
-// y ANTES de runMigrations() — la conexión con Turso y el push de
+// Llamar UNA vez en el arranque, tras app.whenReady() (safeStorage lo exige),
+// ESPERARLA, y ANTES de runMigrations() — la conexión con Turso y el push de
 // migraciones leen process.env en ese momento.
-export const initCredentials = (): void => {
+export const initCredentials = async (): Promise<void> => {
+  // Todo se descifra aquí, una vez (ver plainValues). Un valor que no
+  // descifra se queda sin valor, como antes.
+  const file = readFile();
+  const values: Partial<Record<StoredKey, string>> = {};
+  let reEncrypt = false;
+  for (const key of STORED_KEYS) {
+    const stored = file?.values[key];
+    if (!stored) continue;
+    const { value, reEncrypt: again } = await decryptValue(stored, file?.encrypted ?? false);
+    if (value) values[key] = value;
+    if (again) reEncrypt = true;
+  }
+  plainValues = values;
+  // La clave del sistema cambió (safeStorage lo dice al descifrar): se guarda
+  // otra vez con la nueva.
+  if (reEncrypt) void writeAll(values);
+
   // Gatear por PRESENCIA del fichero, no por readFile(): readFile() devuelve
   // null tanto si falta como si está corrupto, y un credentials.json truncado
   // (un cierre a mitad de escritura) disparaba importLegacyEnv() — que en
@@ -632,18 +697,18 @@ export const initCredentials = (): void => {
   // avisa fuerte y NO se importa: mejor arrancar sin credenciales (se
   // re-teclean en Ajustes) que hablar con la base equivocada.
   if (existsSync(getFilePath())) {
-    if (!readFile()) {
+    if (!file) {
       console.error(
         '[credentials] credentials.json existe pero no se pudo leer/parsear — NO se importa el .env legado. Re-introduce las claves en Ajustes.',
       );
     }
   } else {
-    importLegacyEnv();
+    await importLegacyEnv();
   }
   // Y el traslado desde otro PC, que va aparte del bloque de arriba a
   // propósito: no se condiciona a que falten credenciales (ver
   // importDroppedKeysFile). Nunca lanza — un fichero mal escrito no puede
   // impedir que la app arranque con lo que ya tenía.
-  importDroppedKeysFile();
+  await importDroppedKeysFile();
   applyToEnv(getCredentials());
 };

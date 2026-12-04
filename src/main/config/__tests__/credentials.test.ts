@@ -43,12 +43,15 @@ mock.module('electron', {
       isPackaged: true,
     },
     safeStorage: {
-      isEncryptionAvailable: (): boolean => cifradoDisponible,
-      encryptString: (value: string): Buffer => Buffer.from(`${CIFRA}${value}`, 'utf-8'),
-      decryptString: (buffer: Buffer): string => {
+      isAsyncEncryptionAvailable: (): Promise<boolean> => Promise.resolve(cifradoDisponible),
+      encryptStringAsync: (value: string): Promise<Buffer> =>
+        Promise.resolve(Buffer.from(`${CIFRA}${value}`, 'utf-8')),
+      decryptStringAsync: (
+        buffer: Buffer,
+      ): Promise<{ result: string; shouldReEncrypt: boolean }> => {
         const text = buffer.toString('utf-8');
-        if (!text.startsWith(CIFRA)) throw new Error('cifrado con otra cuenta');
-        return text.slice(CIFRA.length);
+        if (!text.startsWith(CIFRA)) return Promise.reject(new Error('cifrado con otra cuenta'));
+        return Promise.resolve({ result: text.slice(CIFRA.length), shouldReEncrypt: false });
       },
     },
   },
@@ -103,11 +106,13 @@ before(async () => {
   ajustes = await import('../store');
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   userDataDir = carpetaNueva();
   cifradoDisponible = true;
   // config.json vive en la carpeta de datos: cada test, el suyo.
   ajustes.resetConfigStoreForTests();
+  // Las claves se cargan en memoria al arrancar: cada test arranca la suya.
+  await credenciales.initCredentials();
 });
 
 after(() => {
@@ -117,8 +122,8 @@ after(() => {
 });
 
 describe('exportar claves', () => {
-  it('escribe un fichero con los nombres de entorno, no con los campos internos', () => {
-    credenciales.setCredentials(
+  it('escribe un fichero con los nombres de entorno, no con los campos internos', async () => {
+    await credenciales.setCredentials(
       conClaves({ twitchClientId: 'cliente-1', steamApiKey: 'steam-abc' }),
     );
 
@@ -137,7 +142,7 @@ describe('exportar claves', () => {
     });
   });
 
-  it('se niega a exportar cuando no hay ninguna clave configurada', () => {
+  it('se niega a exportar cuando no hay ninguna clave configurada', async () => {
     // Un fichero de aspecto correcto y vacío por dentro no falla hasta el
     // otro PC, donde ya no hay forma de saber de quien fue la culpa.
     assert.throws(() => credenciales.exportCredentialsTo(carpetaNueva()), /no keys to export/i);
@@ -145,8 +150,8 @@ describe('exportar claves', () => {
 });
 
 describe('importar claves', () => {
-  it('lo exportado en un PC entra igual en otro', () => {
-    credenciales.setCredentials(
+  it('lo exportado en un PC entra igual en otro', async () => {
+    await credenciales.setCredentials(
       conClaves({
         twitchClientId: 'cliente-1',
         twitchClientSecret: 'secreto-1',
@@ -158,7 +163,8 @@ describe('importar claves', () => {
 
     // El PC de destino: carpeta de datos virgen, sin credentials.json.
     userDataDir = carpetaNueva();
-    const resultado = credenciales.importCredentialsFromFile(traslado);
+    await credenciales.initCredentials();
+    const resultado = await credenciales.importCredentialsFromFile(traslado);
 
     assert.equal(resultado.imported, 4);
     assert.equal(resultado.values.twitchClientId, 'cliente-1');
@@ -166,14 +172,14 @@ describe('importar claves', () => {
     assert.deepEqual(credenciales.getCredentials(), resultado.values);
   });
 
-  it('fusiona en vez de reemplazar: lo que no trae el fichero se queda', () => {
-    credenciales.setCredentials(
+  it('fusiona en vez de reemplazar: lo que no trae el fichero se queda', async () => {
+    await credenciales.setCredentials(
       conClaves({ twitchClientId: 'cliente-1', twitchClientSecret: 'secreto-1' }),
     );
 
     const soloSteam = join(carpetaNueva(), 'claves.json');
     writeFileSync(soloSteam, JSON.stringify({ keys: { STEAM_API_KEY: 'steam-abc' } }));
-    const resultado = credenciales.importCredentialsFromFile(soloSteam);
+    const resultado = await credenciales.importCredentialsFromFile(soloSteam);
 
     assert.equal(resultado.imported, 1);
     assert.equal(resultado.values.steamApiKey, 'steam-abc');
@@ -182,32 +188,32 @@ describe('importar claves', () => {
     assert.equal(resultado.values.twitchClientSecret, 'secreto-1');
   });
 
-  it('pisa el valor viejo cuando el fichero SI trae esa clave', () => {
-    credenciales.setCredentials(conClaves({ twitchClientId: 'el-viejo' }));
+  it('pisa el valor viejo cuando el fichero SI trae esa clave', async () => {
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'el-viejo' }));
 
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { TWITCH_CLIENT_ID: 'el-nuevo' } }));
-    credenciales.importCredentialsFromFile(fichero);
+    await credenciales.importCredentialsFromFile(fichero);
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'el-nuevo');
   });
 
-  it('acepta un .env escrito a mano y un JSON plano', () => {
+  it('acepta un .env escrito a mano y un JSON plano', async () => {
     const env = join(carpetaNueva(), '.env');
     writeFileSync(env, 'TWITCH_CLIENT_ID=desde-env\nSTEAMGRIDDB_API_KEY=sgdb-1\n');
-    assert.equal(credenciales.importCredentialsFromFile(env).imported, 2);
+    assert.equal((await credenciales.importCredentialsFromFile(env)).imported, 2);
     assert.equal(credenciales.getCredentials().twitchClientId, 'desde-env');
 
     const plano = join(carpetaNueva(), 'plano.json');
     writeFileSync(plano, JSON.stringify({ STEAM_API_KEY: 'steam-plano' }));
-    assert.equal(credenciales.importCredentialsFromFile(plano).imported, 1);
+    assert.equal((await credenciales.importCredentialsFromFile(plano)).imported, 1);
     assert.equal(credenciales.getCredentials().steamApiKey, 'steam-plano');
   });
 
-  it('guarda cifrado lo que llega en claro', () => {
+  it('guarda cifrado lo que llega en claro', async () => {
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { DATABASE_AUTH_TOKEN: 'token-secreto' } }));
-    credenciales.importCredentialsFromFile(fichero);
+    await credenciales.importCredentialsFromFile(fichero);
 
     // El traslado va en claro por narices (DPAPI es por máquina), pero el
     // reposo no: en credentials.json no puede quedar el valor legible.
@@ -216,16 +222,16 @@ describe('importar claves', () => {
     assert.equal(credenciales.getCredentials().databaseAuthToken, 'token-secreto');
   });
 
-  it('un fichero que no es de esto falla y deja lo que habia intacto', () => {
-    credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
+  it('un fichero que no es de esto falla y deja lo que habia intacto', async () => {
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
 
     const ajeno = join(carpetaNueva(), 'otra-cosa.json');
     writeFileSync(ajeno, JSON.stringify({ nombre: 'una lista de la compra' }));
-    assert.throws(() => credenciales.importCredentialsFromFile(ajeno), /Afterplay keys/i);
+    await assert.rejects(() => credenciales.importCredentialsFromFile(ajeno), /Afterplay keys/i);
 
     const roto = join(carpetaNueva(), 'roto.json');
     writeFileSync(roto, '{ esto no es json');
-    assert.throws(() => credenciales.importCredentialsFromFile(roto), /keys file/i);
+    await assert.rejects(() => credenciales.importCredentialsFromFile(roto), /keys file/i);
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'cliente-1');
   });
@@ -238,14 +244,14 @@ describe('el fichero soltado en la carpeta de datos', () => {
     return ruta;
   };
 
-  it('se aplica en el arranque, se BORRA y se cuenta una sola vez', () => {
+  it('se aplica en el arranque, se BORRA y se cuenta una sola vez', async () => {
     const ruta = soltar(
       JSON.stringify({
         keys: { TWITCH_CLIENT_ID: 'del-fichero', DATABASE_AUTH_TOKEN: 'token-secreto' },
       }),
     );
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'del-fichero');
     assert.equal(process.env.TWITCH_CLIENT_ID, 'del-fichero');
@@ -278,8 +284,8 @@ describe('el fichero soltado en la carpeta de datos', () => {
     assert.deepEqual(credenciales.takeStartupKeysImport(), []);
   });
 
-  it('un destino de partidas mal escrito no entra; el resto sí, y el aviso dice por qué (CLV-H1)', () => {
-    credenciales.setCredentials(conClaves(S3_BUENO));
+  it('un destino de partidas mal escrito no entra; el resto sí, y el aviso dice por qué (CLV-H1)', async () => {
+    await credenciales.setCredentials(conClaves(S3_BUENO));
     soltar(
       JSON.stringify({
         afterplayKeys: 1,
@@ -287,7 +293,7 @@ describe('el fichero soltado en la carpeta de datos', () => {
       }),
     );
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.equal(credenciales.getCredentials().s3Endpoint, S3_BUENO.s3Endpoint);
     assert.equal(credenciales.getCredentials().steamApiKey, 'steam-1');
@@ -301,23 +307,23 @@ describe('el fichero soltado en la carpeta de datos', () => {
     }
   });
 
-  it('manda sobre las credenciales que ya hubiera', () => {
+  it('manda sobre las credenciales que ya hubiera', async () => {
     // No esta condicionado a que falten, como si lo esta el .env legado:
     // soltar el fichero es una orden explicita de "usa estas".
-    credenciales.setCredentials(conClaves({ twitchClientId: 'las-de-siempre' }));
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'las-de-siempre' }));
     soltar(JSON.stringify({ keys: { TWITCH_CLIENT_ID: 'las-nuevas' } }));
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'las-nuevas');
     credenciales.takeStartupKeysImport();
   });
 
-  it('si esta roto se queda donde esta y el fallo viaja', () => {
-    credenciales.setCredentials(conClaves({ twitchClientId: 'las-de-siempre' }));
+  it('si esta roto se queda donde esta y el fallo viaja', async () => {
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'las-de-siempre' }));
     const ruta = soltar('{ esto tampoco es json');
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     // Se deja para poder corregirlo y volver a arrancar.
     assert.ok(existsSync(ruta));
@@ -328,8 +334,8 @@ describe('el fichero soltado en la carpeta de datos', () => {
     assert.equal(aviso?.ok, false);
   });
 
-  it('sin fichero soltado no hay nada que contar', () => {
-    credenciales.initCredentials();
+  it('sin fichero soltado no hay nada que contar', async () => {
+    await credenciales.initCredentials();
     assert.deepEqual(credenciales.takeStartupKeysImport(), []);
   });
 });
@@ -343,31 +349,31 @@ const S3_BUENO = {
 } satisfies Partial<CredentialsValues>;
 
 describe('el destino de las partidas en un fichero de claves (CLV-H1, CLV-H8)', () => {
-  it('un direccionamiento con mayúscula se guarda en minúscula (PAR-15)', () => {
-    credenciales.setCredentials(conClaves(S3_BUENO));
+  it('un direccionamiento con mayúscula se guarda en minúscula (PAR-15)', async () => {
+    await credenciales.setCredentials(conClaves(S3_BUENO));
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { S3_ADDRESSING_MODE: 'Path' } }));
 
-    const resultado = credenciales.importCredentialsFromFile(fichero);
+    const resultado = await credenciales.importCredentialsFromFile(fichero);
 
     assert.deepEqual(resultado.skipped, []);
     assert.equal(credenciales.getCredentials().s3AddressingMode, 'path');
   });
 
-  it('un endpoint con ruta no entra, lo de antes se queda y se dice por qué (PAR-16)', () => {
-    credenciales.setCredentials(conClaves(S3_BUENO));
+  it('un endpoint con ruta no entra, lo de antes se queda y se dice por qué (PAR-16)', async () => {
+    await credenciales.setCredentials(conClaves(S3_BUENO));
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { S3_ENDPOINT: 'https://h/x' } }));
 
-    const resultado = credenciales.importCredentialsFromFile(fichero);
+    const resultado = await credenciales.importCredentialsFromFile(fichero);
 
     assert.equal(resultado.imported, 0);
     assert.equal(resultado.skipped.length, 1);
     assert.equal(credenciales.getCredentials().s3Endpoint, S3_BUENO.s3Endpoint);
   });
 
-  it('exportar lleva el direccionamiento en uso y el destino elegido', () => {
-    credenciales.setCredentials(conClaves(S3_BUENO));
+  it('exportar lleva el direccionamiento en uso y el destino elegido', async () => {
+    await credenciales.setCredentials(conClaves(S3_BUENO));
     ajustes.setConfigValue('saveStorageProvider', 's3');
 
     const ruta = credenciales.exportCredentialsTo(carpetaNueva());
@@ -377,23 +383,24 @@ describe('el destino de las partidas en un fichero de claves (CLV-H1, CLV-H8)', 
     assert.equal(keys[credenciales.STORAGE_PROVIDER_ENV], 's3');
   });
 
-  it('en un PC sin destino, el fichero deja el mismo montaje que el de origen', () => {
-    credenciales.setCredentials(conClaves(S3_BUENO));
+  it('en un PC sin destino, el fichero deja el mismo montaje que el de origen', async () => {
+    await credenciales.setCredentials(conClaves(S3_BUENO));
     ajustes.setConfigValue('saveStorageProvider', 's3');
     const traslado = credenciales.exportCredentialsTo(carpetaNueva());
 
     userDataDir = carpetaNueva();
     ajustes.resetConfigStoreForTests();
+    await credenciales.initCredentials();
     assert.equal(ajustes.getConfigValue('saveStorageProvider'), 'cloudflare');
-    const resultado = credenciales.importCredentialsFromFile(traslado);
+    const resultado = await credenciales.importCredentialsFromFile(traslado);
 
     assert.deepEqual(resultado.skipped, []);
     assert.equal(ajustes.getConfigValue('saveStorageProvider'), 's3');
     assert.equal(credenciales.getCredentials().s3AddressingMode, 'path');
   });
 
-  it('en un PC que ya guarda en otro sitio, el destino no se cambia solo', () => {
-    credenciales.setCredentials(
+  it('en un PC que ya guarda en otro sitio, el destino no se cambia solo', async () => {
+    await credenciales.setCredentials(
       conClaves({
         r2AccountId: 'cuenta1',
         r2Bucket: 'b',
@@ -416,7 +423,7 @@ describe('el destino de las partidas en un fichero de claves (CLV-H1, CLV-H8)', 
       }),
     );
 
-    const resultado = credenciales.importCredentialsFromFile(fichero);
+    const resultado = await credenciales.importCredentialsFromFile(fichero);
 
     assert.equal(resultado.imported, 5);
     assert.equal(ajustes.getConfigValue('saveStorageProvider'), 'cloudflare');
@@ -427,8 +434,8 @@ describe('el destino de las partidas en un fichero de claves (CLV-H1, CLV-H8)', 
 describe('emparejado con el hub del sync 2.0', () => {
   const emparejado = { hubUrl: 'https://hub.ejemplo.test', token: 'ap1.inquilino.secreto-largo' };
 
-  it('guarda el token CIFRADO y lo devuelve descifrado', () => {
-    credenciales.writeSyncCredentials(emparejado);
+  it('guarda el token CIFRADO y lo devuelve descifrado', async () => {
+    await credenciales.writeSyncCredentials(emparejado);
 
     const guardado = readFileSync(join(userDataDir, 'credentials.json'), 'utf-8');
     assert.ok(!guardado.includes('secreto-largo'), 'el token no queda legible en reposo');
@@ -436,9 +443,9 @@ describe('emparejado con el hub del sync 2.0', () => {
     assert.deepEqual(credenciales.readSyncCredentials(), emparejado);
   });
 
-  it('no viaja al renderer, ni a process.env, ni al fichero de claves exportado', () => {
-    credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
-    credenciales.writeSyncCredentials(emparejado);
+  it('no viaja al renderer, ni a process.env, ni al fichero de claves exportado', async () => {
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
+    await credenciales.writeSyncCredentials(emparejado);
 
     // getCredentials es lo que recibe la pestaña Connections.
     assert.ok(!JSON.stringify(credenciales.getCredentials()).includes('secreto-largo'));
@@ -448,50 +455,51 @@ describe('emparejado con el hub del sync 2.0', () => {
     assert.ok(!Object.values(process.env).some((value) => value?.includes('secreto-largo')));
   });
 
-  it('un fichero de claves no puede traerlo (el emparejado va por su propia vía)', () => {
-    credenciales.writeSyncCredentials(emparejado);
+  it('un fichero de claves no puede traerlo (el emparejado va por su propia vía)', async () => {
+    await credenciales.writeSyncCredentials(emparejado);
 
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(
       fichero,
       JSON.stringify({ keys: { TWITCH_CLIENT_ID: 'x', SYNC_HUB_TOKEN: 'ap1.otro.token' } }),
     );
-    credenciales.importCredentialsFromFile(fichero);
+    await credenciales.importCredentialsFromFile(fichero);
 
     assert.deepEqual(credenciales.readSyncCredentials(), emparejado);
   });
 
-  it('guardar claves de servicios desde Ajustes NO borra el emparejado', () => {
-    credenciales.writeSyncCredentials(emparejado);
+  it('guardar claves de servicios desde Ajustes NO borra el emparejado', async () => {
+    await credenciales.writeSyncCredentials(emparejado);
 
     // El borrador de Connections no conoce las claves del sync: nunca las manda.
-    credenciales.setCredentials(conClaves({ steamApiKey: 'steam-abc' }));
+    await credenciales.setCredentials(conClaves({ steamApiKey: 'steam-abc' }));
     assert.deepEqual(credenciales.readSyncCredentials(), emparejado);
 
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { STEAM_API_KEY: 'otra' } }));
-    credenciales.importCredentialsFromFile(fichero);
+    await credenciales.importCredentialsFromFile(fichero);
     assert.deepEqual(credenciales.readSyncCredentials(), emparejado);
     assert.equal(credenciales.getCredentials().steamApiKey, 'otra');
   });
 
-  it('desemparejar borra solo el emparejado y deja las claves de servicios', () => {
-    credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
-    credenciales.writeSyncCredentials(emparejado);
+  it('desemparejar borra solo el emparejado y deja las claves de servicios', async () => {
+    await credenciales.setCredentials(conClaves({ twitchClientId: 'cliente-1' }));
+    await credenciales.writeSyncCredentials(emparejado);
 
-    credenciales.clearSyncCredentials();
+    await credenciales.clearSyncCredentials();
 
     assert.equal(credenciales.readSyncCredentials(), null);
     assert.equal(credenciales.getCredentials().twitchClientId, 'cliente-1');
     assert.ok(!readFileSync(join(userDataDir, 'credentials.json'), 'utf-8').includes('syncHub'));
   });
 
-  it('sin emparejar (o con solo una de las dos) no hay emparejado', () => {
+  it('sin emparejar (o con solo una de las dos) no hay emparejado', async () => {
     assert.equal(credenciales.readSyncCredentials(), null);
     writeFileSync(
       join(userDataDir, 'credentials.json'),
       JSON.stringify({ version: 1, encrypted: false, values: { syncHubUrl: 'https://x.test' } }),
     );
+    await credenciales.initCredentials();
     assert.equal(credenciales.readSyncCredentials(), null);
   });
 });
@@ -499,7 +507,7 @@ describe('emparejado con el hub del sync 2.0', () => {
 describe('sellos para el sync de credenciales', () => {
   it('guardar sella solo las claves sincronizadas que cambian de verdad', async () => {
     const antes = Date.now();
-    credenciales.setCredentials(
+    await credenciales.setCredentials(
       conClaves({ twitchClientId: 'cliente-1', databaseUrl: 'libsql://mi-base.turso.io' }),
     );
     const primero = credenciales.getCredentialStamps();
@@ -508,7 +516,7 @@ describe('sellos para el sync de credenciales', () => {
 
     // Guardar otra vez lo mismo no cambia el sello (aunque pase el tiempo).
     await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    credenciales.setCredentials(
+    await credenciales.setCredentials(
       conClaves({ twitchClientId: ' cliente-1 ', steamApiKey: 'steam-abc' }),
     );
     const segundo = credenciales.getCredentialStamps();
@@ -517,37 +525,37 @@ describe('sellos para el sync de credenciales', () => {
   });
 
   it('borrar una clave también la sella (el borrado debe viajar)', async () => {
-    credenciales.setCredentials(conClaves({ raApiKey: 'ra-1' }));
+    await credenciales.setCredentials(conClaves({ raApiKey: 'ra-1' }));
     const antes = credenciales.getCredentialStamps().raApiKey;
     await new Promise<void>((resolve) => setTimeout(resolve, 5));
 
-    credenciales.setCredentials(conClaves({}));
+    await credenciales.setCredentials(conClaves({}));
 
     assert.ok(credenciales.getCredentialStamps().raApiKey > antes);
   });
 
-  it('importar un fichero sella lo que trae', () => {
+  it('importar un fichero sella lo que trae', async () => {
     const fichero = join(carpetaNueva(), 'claves.json');
     writeFileSync(fichero, JSON.stringify({ keys: { RA_USERNAME: 'usuario-importado' } }));
     const antes = Date.now();
 
-    credenciales.importCredentialsFromFile(fichero);
+    await credenciales.importCredentialsFromFile(fichero);
 
     assert.ok(credenciales.getCredentialStamps().raUsername >= antes);
   });
 
-  it('applySyncedCredentials escribe sin sello nuevo y respeta Turso y el emparejado', () => {
+  it('applySyncedCredentials escribe sin sello nuevo y respeta Turso y el emparejado', async () => {
     const emparejado = { hubUrl: 'https://hub.example.test', token: 'ap1.inquilino.secreto' };
-    credenciales.setCredentials(
+    await credenciales.setCredentials(
       conClaves({
         steamApiKey: 'steam-local',
         databaseUrl: 'libsql://mi-base.turso.io',
         databaseAuthToken: 'token-turso',
       }),
     );
-    credenciales.writeSyncCredentials(emparejado);
+    await credenciales.writeSyncCredentials(emparejado);
 
-    credenciales.applySyncedCredentials(
+    await credenciales.applySyncedCredentials(
       {
         steamApiKey: null,
         raApiKey: 'ra-del-hub',

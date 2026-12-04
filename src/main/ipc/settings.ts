@@ -227,7 +227,7 @@ export const registerSettingsHandlers = (): void => {
       const storageChanged = plan.changed;
       let storageProblem = plan.problem;
       // Everything but the cloud-save keys first, which keep their saved values.
-      setCredentials(storageChanged ? plan.withoutStorage : input);
+      await setCredentials(storageChanged ? plan.withoutStorage : input);
       if (storageChanged && storageProblem === null) {
         try {
           await saveStorageKeys(event, input, provider, currentProvider, currentCredentials);
@@ -274,8 +274,8 @@ export const registerSettingsHandlers = (): void => {
     exportCredentialsTo(directory),
   );
 
-  handle('settings:importCredentials', (_event, filePath: string) => {
-    const result = importCredentialsFromFile(filePath);
+  handle('settings:importCredentials', async (_event, filePath: string) => {
+    const result = await importCredentialsFromFile(filePath);
     applyCredentialsChange();
     return result;
   });
@@ -369,7 +369,7 @@ const saveStorageKeys = async (
       release();
     }
   }
-  setCredentials(input);
+  await setCredentials(input);
   if (provider !== currentProvider) {
     setConfigValue('saveStorageProvider', provider);
     // El destino también viaja al resto de PCs (y con él, qué claves usar).

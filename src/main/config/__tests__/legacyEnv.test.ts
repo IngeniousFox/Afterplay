@@ -43,9 +43,14 @@ mock.module('electron', {
       isPackaged: true,
     },
     safeStorage: {
-      isEncryptionAvailable: (): boolean => true,
-      encryptString: (value: string): Buffer => Buffer.from(`${CIFRA}${value}`, 'utf-8'),
-      decryptString: (buffer: Buffer): string => buffer.toString('utf-8').slice(CIFRA.length),
+      isAsyncEncryptionAvailable: (): Promise<boolean> => Promise.resolve(true),
+      encryptStringAsync: (value: string): Promise<Buffer> =>
+        Promise.resolve(Buffer.from(`${CIFRA}${value}`, 'utf-8')),
+      decryptStringAsync: (buffer: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }> =>
+        Promise.resolve({
+          result: buffer.toString('utf-8').slice(CIFRA.length),
+          shouldReEncrypt: false,
+        }),
     },
   },
 });
@@ -83,10 +88,10 @@ const rutaEnv = (): string => join(userDataDir, '.env');
 const rutaCredenciales = (): string => join(userDataDir, 'credentials.json');
 
 describe('importar el .env legado de userData', () => {
-  it('lo importa, lo BORRA (llevaba las claves en claro) y lo cuenta como el fichero de claves', () => {
+  it('lo importa, lo BORRA (llevaba las claves en claro) y lo cuenta como el fichero de claves', async () => {
     writeFileSync(rutaEnv(), 'TWITCH_CLIENT_ID=legado-1\nDATABASE_URL=libsql://legado.turso.io\n');
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'legado-1');
     assert.equal(credenciales.getCredentials().databaseUrl, 'libsql://legado.turso.io');
@@ -105,16 +110,16 @@ describe('importar el .env legado de userData', () => {
     ]);
   });
 
-  it('no vuelve a importar en un segundo arranque: credentials.json ya existe', () => {
+  it('no vuelve a importar en un segundo arranque: credentials.json ya existe', async () => {
     writeFileSync(rutaEnv(), 'TWITCH_CLIENT_ID=legado-1\n');
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
     assert.equal(credenciales.getCredentials().twitchClientId, 'legado-1');
 
     // Un .env NUEVO reaparece en userData (por lo que sea: una copia vieja,
     // un instalador que lo vuelve a dejar caer) con OTRO valor.
     writeFileSync(rutaEnv(), 'TWITCH_CLIENT_ID=deberia-ignorarse\n');
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     // La guarda de initCredentials mira PRESENCIA de credentials.json, no si
     // hay un .env nuevo: con el fichero ya ahí, importLegacyEnv() ni se llama.
@@ -123,22 +128,22 @@ describe('importar el .env legado de userData', () => {
     assert.equal(readFileSync(rutaEnv(), 'utf-8'), 'TWITCH_CLIENT_ID=deberia-ignorarse\n');
   });
 
-  it('con credentials.json ya existente desde el arranque, un .env presente no se toca', () => {
+  it('con credentials.json ya existente desde el arranque, un .env presente no se toca', async () => {
     // Mismo desenlace que el test anterior pero sin pasar por una importación
     // previa — el caso normal de cualquier arranque no-primero de la app.
-    credenciales.setCredentials({
+    await credenciales.setCredentials({
       ...credenciales.getCredentials(),
       twitchClientId: 'de-ajustes',
     });
     writeFileSync(rutaEnv(), 'TWITCH_CLIENT_ID=del-env\n');
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.equal(credenciales.getCredentials().twitchClientId, 'de-ajustes');
     assert.ok(existsSync(rutaEnv()), 'el .env no se retira: nunca se llegó a mirar');
   });
 
-  it('en modo E2E nunca se importa, aunque no exista credentials.json todavía', () => {
+  it('en modo E2E nunca se importa, aunque no exista credentials.json todavía', async () => {
     // La guarda que existe PORQUE pasó el incidente: una carpeta de datos
     // virgen (el escenario exacto del 3-ago-2026) con un .env delante no
     // puede adoptarlo mientras el modo E2E esté encendido.
@@ -148,7 +153,7 @@ describe('importar el .env legado de userData', () => {
       'TWITCH_CLIENT_ID=legado-1\nDATABASE_URL=libsql://produccion.turso.io\n',
     );
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.deepEqual(credenciales.getCredentials().twitchClientId, null);
     assert.deepEqual(credenciales.getCredentials().databaseUrl, null);
@@ -156,10 +161,10 @@ describe('importar el .env legado de userData', () => {
     assert.ok(!existsSync(rutaCredenciales()), 'no se escribe nada');
   });
 
-  it('un .env sin ninguna clave conocida no importa nada y se deja donde está', () => {
+  it('un .env sin ninguna clave conocida no importa nada y se deja donde está', async () => {
     writeFileSync(rutaEnv(), 'ALGO_QUE_NO_ES_NUESTRO=x\n');
 
-    credenciales.initCredentials();
+    await credenciales.initCredentials();
 
     assert.ok(!existsSync(rutaCredenciales()), 'sin claves reconocidas, no hay nada que guardar');
     assert.ok(existsSync(rutaEnv()), 'y por tanto tampoco nada que retirar');

@@ -91,14 +91,14 @@ function startElectronShell(): void {
 
 // configuración y credenciales. Depende de: app.whenReady()
 // (safeStorage lo exige).
-function loadConfigAndCredentials(): void {
+async function loadConfigAndCredentials(): Promise<void> {
   // Credenciales (Twitch/IGDB, SteamGridDB, almacenamiento) del almacén
   // cifrado de userData a process.env — TIENE que ir tras whenReady
   // (safeStorage lo exige).
   // Sin ninguna configurada la app arranca igual, en modo local: las claves
   // se meten desde Ajustes y se aplican en caliente, sin reiniciar.
   try {
-    initCredentials();
+    await initCredentials();
   } catch (error) {
     console.warn(
       '[credentials] fallo cargando credenciales (sigo sin ellas):',
@@ -382,7 +382,7 @@ export const runStartup = async (isPrimaryInstance: boolean): Promise<void> => {
   if (!isPrimaryInstance) return;
 
   startElectronShell();
-  loadConfigAndCredentials();
+  await loadConfigAndCredentials();
   registerIpcAndCreateWindow();
   // La base se mira ANTES de que nada escriba en ella, y antes de decidir el
   // corte (RES-H2, H4, H5, H10): si no está bien, pregunta y hace solo lo
