@@ -1,5 +1,7 @@
 import { app } from 'electron';
 import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isE2E } from '../lib/e2e';
 
 // LINUX: THROUGH X11 (XWayland on a Wayland desktop), NOT NATIVE WAYLAND.
@@ -88,6 +90,13 @@ export const restartOnRightDisplay = (): boolean => {
   // the app is ready, relaunch() left no app running (measured). The new
   // process keeps this one's console.
   if (restartWaitsForSecondStart(process.env)) {
+    // This process paints nothing while it waits. Without this it started a
+    // GPU process of its own on Wayland, which logged the Wayland-Vulkan error.
+    app.disableHardwareAcceleration();
+    // And its Chromium data (caches, cookies) goes elsewhere: sharing the
+    // second start's folder, that one could not open its GPU cache
+    // ("Persistent cache error: 1").
+    app.setPath('sessionData', join(tmpdir(), 'afterplay-dev-display-restart'));
     // Same process group, so Ctrl+C in the dev terminal reaches both; this
     // one ends with the second start's exit code, and electron-vite with it.
     spawn(process.execPath, [...args, extra], {
