@@ -15,6 +15,7 @@ import {
   getCall,
   listCalls,
   listNotes,
+  removeCall,
   removeNote,
   resolveCall,
   rewriteNote,
@@ -106,6 +107,13 @@ export function userResolveCall(
     ? { ...result.call, notPlayedSince: notPlayedSince(ctx, result.call, ctx.now()) }
     : result.call;
 }
+
+/**
+ * La persona borra un pronóstico que no quiere ver más (cualquiera, abierto o
+ * resuelto). Solo ella: el modelo no tiene herramienta para borrar los suyos,
+ * que si no podría quitar de en medio los que falla.
+ */
+export const userRemoveCall = (ctx: QueryContext, id: string): boolean => removeCall(ctx, id);
 
 /** El pronóstico más reciente sobre un juego de la biblioteca, si hay alguno. */
 export function latestCallForGame(ctx: QueryContext, gameId: string): NotebookCall | null {

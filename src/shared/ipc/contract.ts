@@ -629,6 +629,11 @@ export const contract = {
     z.tuple([z.string().min(1).max(64), z.enum(['open', 'right', 'wrong'])]),
     type<NotebookCall | null | TalkRefusal>(),
   ),
+  // La persona borra un pronóstico (el modelo no puede).
+  'notebook:removeCall': invoke(
+    z.tuple([z.string().min(1).max(64)]),
+    type<boolean | TalkRefusal>(),
+  ),
   'notebook:latestCallForGame': invoke(
     z.tuple([z.string().min(1).max(64)]),
     type<NotebookCall | null | TalkRefusal>(),

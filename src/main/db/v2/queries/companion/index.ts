@@ -20,6 +20,7 @@ export {
   getCall,
   listCalls,
   recordCall,
+  removeCall,
   resolveCall,
   type CallsPage,
   type ListCallsOptions,

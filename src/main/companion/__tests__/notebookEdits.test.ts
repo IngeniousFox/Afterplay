@@ -14,6 +14,7 @@ import {
   notebookView,
   userAddNote,
   userConfirmNote,
+  userRemoveCall,
   userRemoveNote,
   userResolveCall,
   userRewriteNote,
@@ -216,5 +217,51 @@ describe('el cuaderno a mano', () => {
     });
     // Ya abierto: no hay nada que retirar.
     assert.equal(userResolveCall(fx.ctx, made.call.id, 'open'), null);
+  });
+  it('la persona borra un pronóstico: sale de la vista, de las cuentas y de la ficha', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const right = recordCall(fx.ctx, {
+      gameId,
+      stance: 'will_like',
+      statement: 'You will like it.',
+    });
+    assert.ok(right.ok);
+    resolveCall(fx.ctx, right.call.id, { resolution: 'right' });
+    fx.wall.advance(60_000);
+    const open = recordCall(fx.ctx, { gameId, stance: 'unsure', statement: 'Not sure about it.' });
+    assert.ok(open.ok);
+
+    assert.equal(userRemoveCall(fx.ctx, open.call.id), true);
+    assert.equal(getCall(fx.ctx, open.call.id), null);
+    // El de antes vuelve a ser el último del juego.
+    assert.equal(latestCallForGame(fx.ctx, gameId)?.id, right.call.id);
+
+    assert.equal(userRemoveCall(fx.ctx, right.call.id), true);
+    const view = notebookView(fx.ctx);
+    assert.equal(view.calls.length, 0);
+    assert.deepEqual(view.counts, { right: 0, wrong: 0, open: 0, notPlayedSince: 0 });
+    assert.equal(latestCallForGame(fx.ctx, gameId), null);
+
+    // Ya borrado, o que no existe: false.
+    assert.equal(userRemoveCall(fx.ctx, right.call.id), false);
+    assert.equal(userRemoveCall(fx.ctx, 'missing'), false);
+    // Ni se resuelve ya.
+    assert.equal(userResolveCall(fx.ctx, open.call.id, 'right'), null);
+  });
+
+  it('borrado el abierto de un juego, un pronóstico nuevo sobre él nace aparte', () => {
+    const gameId = seedGame(fx.ctx, { title: 'Invented Kiln' });
+    const first = recordCall(fx.ctx, {
+      gameId,
+      stance: 'will_like',
+      statement: 'You will like it.',
+    });
+    assert.ok(first.ok);
+    userRemoveCall(fx.ctx, first.call.id);
+    const again = recordCall(fx.ctx, { gameId, stance: 'will_like', statement: 'Said again.' });
+    assert.ok(again.ok);
+    assert.notEqual(again.call.id, first.call.id);
+    assert.equal(getCall(fx.ctx, first.call.id), null);
+    assert.equal(notebookView(fx.ctx).calls.length, 1);
   });
 });

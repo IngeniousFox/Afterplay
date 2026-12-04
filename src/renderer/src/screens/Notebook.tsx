@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, ChevronDown, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Trash2, Undo2 } from 'lucide-react';
 import { Tip } from '@/components/ui/tip';
 import { cn } from '@/lib/utils';
 import {
@@ -54,6 +54,7 @@ import {
   useCallChecks,
   useConfirmNote,
   useNotebook,
+  useRemoveCall,
   useRemoveNote,
   useResolveCall,
   useRewriteNote,
@@ -511,11 +512,29 @@ const WaterCall = ({
 }): React.JSX.Element => {
   const navigate = useNavigate();
   const resolve = useResolveCall();
+  const remove = useRemoveCall();
+  const [asking, setAsking] = useState(false);
   const last = lanternLastLine(call, now);
   const out = zone === 'out';
   const failed =
     resolve.isError ||
-    (resolve.data !== undefined && (resolve.data === null || isRefusal(resolve.data)));
+    (resolve.data !== undefined && (resolve.data === null || isRefusal(resolve.data))) ||
+    remove.isError ||
+    (remove.data !== undefined && remove.data !== true);
+  const removeButton = (
+    <Tip side="bottom" label="Remove this prediction: it stops counting as right or wrong">
+      <button
+        type="button"
+        data-call-remove
+        className={quietButton}
+        disabled={remove.isPending}
+        onClick={() => setAsking(true)}
+      >
+        <Trash2 size={13} aria-hidden />
+        Remove
+      </button>
+    </Tip>
+  );
   return (
     <li
       data-sky-call={call.id}
@@ -591,6 +610,7 @@ const WaterCall = ({
             >
               It was wrong
             </button>
+            {removeButton}
           </div>
         )}
         {(zone === 'city' || out) && (
@@ -646,6 +666,28 @@ const WaterCall = ({
                 </button>
               </Tip>
             )}
+            {removeButton}
+          </div>
+        )}
+        {asking && (
+          <div
+            role="group"
+            aria-label="Remove this prediction?"
+            className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-small text-phosphor-hi"
+          >
+            <span>Remove this prediction? It won&apos;t count as right or wrong anymore.</span>
+            <button
+              type="button"
+              data-call-remove-confirm
+              className={miniButton}
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(call.id, { onSuccess: () => setAsking(false) })}
+            >
+              Remove
+            </button>
+            <button type="button" className={miniButton} onClick={() => setAsking(false)}>
+              Keep
+            </button>
           </div>
         )}
         <SaveError shown={failed} />

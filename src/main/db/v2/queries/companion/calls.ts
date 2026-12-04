@@ -194,6 +194,19 @@ export function resolveCall(
   });
 }
 
+/**
+ * Borra un pronóstico (borrado blando: sincroniza como cualquier borrado). Deja
+ * de verse en el cuaderno, en la ficha y en las cuentas de aciertos y fallos.
+ * false si no existe o ya estaba borrado.
+ */
+export function removeCall(ctx: QueryContext, id: string): boolean {
+  return ctx.store.transaction(() => {
+    if (!getCall(ctx, id)) return false;
+    ctx.store.remove('notebook_calls', id);
+    return true;
+  });
+}
+
 // ── Lo que hace la app con lo jugado (§15.10.4) ─────────────────────────────
 
 /** Engancha un pronóstico de título libre a un juego de la biblioteca. */

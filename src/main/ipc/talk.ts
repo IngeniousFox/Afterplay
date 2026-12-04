@@ -6,6 +6,7 @@ import {
   notebookView,
   userAddNote,
   userConfirmNote,
+  userRemoveCall,
   userRemoveNote,
   userResolveCall,
   userRewriteNote,
@@ -79,6 +80,7 @@ export const registerTalkHandlers = (): void => {
   handle('notebook:resolveCall', (_event, id, resolution) =>
     whenOn(() => userResolveCall(appCtx(), id, resolution)),
   );
+  handle('notebook:removeCall', (_event, id) => whenOn(() => userRemoveCall(appCtx(), id)));
   handle('notebook:latestCallForGame', (_event, gameId) =>
     whenOn(() => latestCallForGame(appCtx(), gameId)),
   );

@@ -310,6 +310,10 @@ export const useResolveCall = (): UseMutationResult<
     window.api.notebook.resolveCall(id, resolution),
   );
 
+/** La persona borra un pronóstico: sale del cuaderno, de la ficha y de las cuentas. */
+export const useRemoveCall = (): UseMutationResult<boolean | TalkRefusal, Error, string, unknown> =>
+  useNotebookMutation((id: string) => window.api.notebook.removeCall(id));
+
 /** El pronóstico más reciente sobre un juego (la caja y la ficha). */
 export const useLatestCallForGame = (
   gameId: string,

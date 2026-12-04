@@ -84,6 +84,7 @@ export const notebookApi = {
     id: string,
     resolution: CallResolution,
   ): Promise<NotebookCall | null | TalkRefusal> => invoke('notebook:resolveCall', id, resolution),
+  removeCall: (id: string): Promise<boolean | TalkRefusal> => invoke('notebook:removeCall', id),
   latestCallForGame: (gameId: string): Promise<NotebookCall | null | TalkRefusal> =>
     invoke('notebook:latestCallForGame', gameId),
 };
