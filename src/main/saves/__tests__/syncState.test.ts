@@ -423,9 +423,27 @@ describe('ciclos', () => {
       row('C', { parent: 'A', device: PC_B }),
       row('D', { parent: 'B', device: PC_A }),
     ];
-    const state = compute(rows, at('A'), 'A');
+    // Seen from PC-B, which is at its own C. (From PC-A with S = A, A was
+    // restored after D was made, so D is a state PC-A left: see below.)
+    const state = compute(rows, at('C'), 'C', PC_B);
     assert.equal(state.status, 'diverged');
     assert.equal(state.tips.length, 2);
+  });
+
+  it('the same cycle seen from a PC that restored A after its own D: D is set aside', () => {
+    const rows = [
+      row('A'),
+      row('B', { parent: 'A' }),
+      row('A', { parent: 'B' }),
+      row('C', { parent: 'A', device: PC_B }),
+      row('D', { parent: 'B', device: PC_A }),
+    ];
+    const state = compute(rows, at('A'), 'A', PC_A);
+    assert.equal(state.status, 'behind');
+    assert.deepEqual(
+      state.tips.map((tip) => tip.contentHash),
+      ['C'],
+    );
   });
 
   it('una fila que dice ser su propio padre se ignora', () => {
@@ -617,6 +635,62 @@ describe('divergencia que se cierra (§12.4, versiones superadas)', () => {
     compute(rows, at('h3'), 'h3', PC_B);
     assert.equal(JSON.stringify(rows), snapshot);
     assert.ok(rows.some((r) => r.id === 'old-h2' && r.alive));
+  });
+
+  // Restoring in place first uploads a safety copy of what is on disk, which
+  // descends from S. The restore then moves S back to the restored state, and
+  // no row records that move until the next backup. From this PC the safety
+  // copy is a state it has left, not a newer save to restore.
+  it('restoring an older own version in place: the safety copy is not a newer save (up to date)', () => {
+    const rows = [
+      row('A', { device: PC_A, id: 'version-a' }),
+      row('S', { parent: 'A', device: PC_A, id: 'safety-copy' }),
+    ];
+    const state = compute(rows, at('A'), 'A', PC_A);
+    assert.equal(state.status, 'synced');
+    assert.equal(state.head?.backupId, 'version-a');
+    assert.deepEqual(
+      state.tips.map((tip) => tip.contentHash),
+      ['A'],
+    );
+    assert.equal(state.localChanges, false);
+  });
+
+  it('after that restore, playing on without a backup is a local change, not divergence', () => {
+    const rows = [row('A', { device: PC_A }), row('S', { parent: 'A', device: PC_A })];
+    assert.equal(compute(rows, at('X'), 'A', PC_A).status, 'local-changes');
+  });
+
+  it('after that restore, an unreadable disk trusts S: up to date', () => {
+    const rows = [row('A', { device: PC_A }), row('S', { parent: 'A', device: PC_A })];
+    assert.equal(compute(rows, UNKNOWN, 'A', PC_A).status, 'synced');
+  });
+
+  it('another PC still sees the safety copy as the newest save until this PC backs up again', () => {
+    const rows = [row('A', { device: PC_A }), row('S', { parent: 'A', device: PC_A })];
+    const fromB = compute(rows, at('A'), 'A', PC_B);
+    assert.equal(fromB.status, 'behind');
+    assert.equal(fromB.head?.contentHash, 'S');
+  });
+
+  it('restoring the tip of another PC over an own version closes the divergence here', () => {
+    const rows = [
+      row('h0', { device: PC_A }),
+      row('h1', { parent: 'h0', device: PC_A }),
+      row('h2', { parent: 'h0', device: PC_B }),
+    ];
+    const fromA = compute(rows, at('h2'), 'h2', PC_A);
+    assert.equal(fromA.status, 'synced');
+    assert.deepEqual(
+      fromA.tips.map((tip) => tip.contentHash),
+      ['h2'],
+    );
+  });
+
+  it('an own version that S descends from is not set aside (normal backups)', () => {
+    const rows = [row('h1', { device: PC_A }), row('h2', { parent: 'h1', device: PC_B })];
+    // This PC is at h1 and B moved on from it: still behind.
+    assert.equal(compute(rows, at('h1'), 'h1', PC_A).status, 'behind');
   });
 
   it('un S que apunta a una versión superada ya no enlaza con la cabeza: unlinked', () => {

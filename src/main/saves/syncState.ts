@@ -196,7 +196,18 @@ export function computeSaveSyncState(input: SaveSyncInput): SaveSyncState {
   // Una huella está superada solo si TODAS sus filas vivas lo están: si otro
   // PC la tiene como su última, sigue siendo su línea.
   const hashedRows = rows.filter((row) => row.contentHash !== null);
+  // This PC's own S is its latest state, newer than any of its rows: a restore
+  // moves S without writing a row until the next backup. So an own row that S
+  // does not descend from was left behind here. Without this, the safety copy
+  // taken before restoring an older version stays the head right after the
+  // restore, and the card offers to "restore" the state just replaced.
+  const leftByThisPc = (row: LineageRow): boolean =>
+    row.deviceId === selfDeviceId &&
+    lastSynced !== null &&
+    row.contentHash !== lastSynced &&
+    !reach(row.contentHash as string).has(lastSynced);
   const rowSuperseded = (row: LineageRow): boolean =>
+    leftByThisPc(row) ||
     hashedRows.some(
       (later) =>
         later.deviceId === row.deviceId &&
