@@ -58,8 +58,21 @@ export const displaySwitchToAdd = (facts: DisplayFacts): string | null => {
 };
 
 /**
+ * Whether the first start has to stay until the second one ends, instead of
+ * leaving at once. Under `electron-vite dev` (it sets ELECTRON_RENDERER_URL)
+ * the dev server lives as long as the Electron process it started: when that
+ * first process left, electron-vite stopped Vite and the second start loaded a
+ * dead localhost:5173 into a white window (measured on Ubuntu 26.04 under
+ * Wayland: ERR_CONNECTION_RESET).
+ */
+export const restartWaitsForSecondStart = (
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => Boolean(env.ELECTRON_RENDERER_URL?.trim());
+
+/**
  * Starts the app again with the right display backend when this start has the
- * wrong one. true = this process must do nothing else and leave.
+ * wrong one. true = this process must do nothing else: it leaves by itself,
+ * at once or, under `electron-vite dev`, when the second start ends.
  */
 export const restartOnRightDisplay = (): boolean => {
   const extra = displaySwitchToAdd({
@@ -73,12 +86,24 @@ export const restartOnRightDisplay = (): boolean => {
   const args = process.argv.slice(1).filter((arg) => !arg.startsWith(`--${SWITCH}=`));
   // Started by hand and not with app.relaunch(): asked for this early, before
   // the app is ready, relaunch() left no app running (measured). The new
-  // process keeps this one's console and outlives it.
+  // process keeps this one's console.
+  if (restartWaitsForSecondStart(process.env)) {
+    // Same process group, so Ctrl+C in the dev terminal reaches both; this
+    // one ends with the second start's exit code, and electron-vite with it.
+    spawn(process.execPath, [...args, extra], {
+      cwd: process.cwd(),
+      env: process.env,
+      stdio: 'inherit',
+    }).on('exit', (code, signal) => app.exit(code ?? (signal ? 1 : 0)));
+    return true;
+  }
+  // Anywhere else the new process outlives this one.
   spawn(process.execPath, [...args, extra], {
     cwd: process.cwd(),
     env: process.env,
     detached: true,
     stdio: 'inherit',
   }).unref();
+  app.exit(0);
   return true;
 };

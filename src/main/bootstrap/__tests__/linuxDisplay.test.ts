@@ -5,9 +5,10 @@ mock.module('electron', { namedExports: { app: {} } });
 
 type Module = typeof import('../linuxDisplay');
 let displaySwitchToAdd: Module['displaySwitchToAdd'];
+let restartWaitsForSecondStart: Module['restartWaitsForSecondStart'];
 
 before(async () => {
-  ({ displaySwitchToAdd } = await import('../linuxDisplay'));
+  ({ displaySwitchToAdd, restartWaitsForSecondStart } = await import('../linuxDisplay'));
 });
 
 const facts = (
@@ -59,5 +60,19 @@ describe('which display backend a Linux start asks for', () => {
       displaySwitchToAdd(facts({ env: { XDG_SESSION_TYPE: 'wayland', AFTERPLAY_OZONE: 'auto' } })),
       null,
     );
+  });
+});
+
+describe('how the first start leaves when it asks for a second one', () => {
+  it('waits for the second start under electron-vite dev, so Vite stays up', () => {
+    assert.equal(
+      restartWaitsForSecondStart({ ELECTRON_RENDERER_URL: 'http://localhost:5173/' }),
+      true,
+    );
+  });
+
+  it('leaves at once anywhere else', () => {
+    assert.equal(restartWaitsForSecondStart({}), false);
+    assert.equal(restartWaitsForSecondStart({ ELECTRON_RENDERER_URL: '  ' }), false);
   });
 });

@@ -41,8 +41,8 @@ registerStartupContentIpc();
 if (restartOnRightDisplay()) {
   // Linux on a Wayland desktop, started without the X11 switch: the app has
   // just asked to be started again with it (bootstrap/linuxDisplay.ts). This
-  // process takes no lock, opens nothing and leaves.
-  app.exit(0);
+  // process takes no lock, opens nothing and leaves by itself: at once, or
+  // under `electron-vite dev` when the second start ends.
 } else {
   // BIG-PICTURE.md §1 — instancia única, ANTES de tocar nada más.
   const isPrimaryInstance = acquireSingleInstance();
