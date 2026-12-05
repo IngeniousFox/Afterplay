@@ -1,0 +1,70 @@
+# Publica una release de Windows (scripts/release.ts) en una máquina Windows de
+# GitHub, para no depender de tener a mano un PC con Windows. Tiene que ser
+# Windows: el instalador lleva el ludusavi.exe y los módulos nativos (el motor
+# de la base, SDL) compilados para Windows, y desde otro sistema saldrían los
+# de ese sistema.
+#
+# Dos formas de lanzarla:
+# - Subir el tag `v<versión de package.json>`: publica la release de verdad, y
+#   el actualizador de cada instalación la ve.
+# - A mano (Actions → Release → Run workflow): por defecto la deja en
+#   BORRADOR, que el actualizador no ve. Sirve para probar el instalador antes
+#   de publicarlo; luego se publica desde GitHub o se vuelve a lanzar sin
+#   borrador.
+#
+# Los E2E de Electron no corren aquí (necesitan pantalla): siguen siendo un
+# paso manual antes de publicar, en la VM afterplay-dev.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: 'Dejar la release como borrador (el actualizador no la ve)'
+        type: boolean
+        default: true
+
+# Una sola a la vez: dos publicadores sobre la misma release perdieron la
+# subida del instalador de la 1.8.0.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # El changelog sale de los commits desde el tag anterior.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck:node && npm run typecheck:web
+      - name: Unit tests
+        run: npm test
+
+      - name: Build and publish
+        run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Subir el tag publica; a mano, lo que diga la casilla.
+          AFTERPLAY_RELEASE_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && '1' || '' }}
+          # Con un tag, tiene que ser el de la versión de package.json.
+          AFTERPLAY_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

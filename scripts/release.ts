@@ -13,7 +13,13 @@ import { fileURLToPath } from 'node:url';
 // GH_TOKEN, sin depender de tener el CLI de `gh` instalado.
 //
 // Uso: npm run release:win  (con GH_TOKEN en el entorno — el mismo que ya
-// usa electron-builder para publicar).
+// usa electron-builder para publicar). También lo lanza el workflow
+// .github/workflows/release.yml, en una máquina Windows de GitHub.
+//
+// AFTERPLAY_RELEASE_DRAFT=1 la deja en borrador (con sus notas), que el
+// actualizador no ve: para probar el instalador antes de publicarlo.
+// AFTERPLAY_RELEASE_TAG, si viene, tiene que ser el tag de la versión de
+// package.json (el workflow lo pasa al publicar desde un tag).
 
 const OWNER = 'IngeniousFox';
 const REPO = 'Afterplay';
@@ -32,12 +38,24 @@ const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf-8'))
 // vPrefixedTagName es true por defecto en electron-builder — mismo formato
 // de tag que la release que va a crear, para poder encontrarla después.
 const tag = `v${pkg.version}`;
+const keepDraft = process.env.AFTERPLAY_RELEASE_DRAFT === '1';
+
+const expectedTag = process.env.AFTERPLAY_RELEASE_TAG?.trim();
+if (expectedTag && expectedTag !== tag) {
+  console.error(
+    `[release] el tag ${expectedTag} no es el de package.json (${tag}). Sube la versión o corrige el tag.`,
+  );
+  process.exit(1);
+}
 
 // Changelog = mensajes de commit desde el último tag (sin merges). Primera
-// release (sin tags todavía) — se listan todos.
+// release (sin tags todavía) — se listan todos. Sin contar el de esta
+// release: publicando desde su tag, ese tag ya está en HEAD.
 const previousTag = (() => {
   try {
-    return execSync('git describe --tags --abbrev=0', { cwd: projectRoot }).toString().trim();
+    return execSync(`git describe --tags --abbrev=0 --exclude ${tag}`, { cwd: projectRoot })
+      .toString()
+      .trim();
   } catch {
     return null;
   }
@@ -50,12 +68,23 @@ const commitLog = execSync(`git log ${range} --pretty=format:%s --no-merges`, {
   .toString()
   .trim();
 
-const changelog = commitLog
-  ? commitLog
-      .split('\n')
-      .map((line) => `- ${line}`)
-      .join('\n')
-  : '_No changes recorded since the last release._';
+// GitHub no admite notas de más de 125.000 caracteres, y una versión mayor
+// trae cientos de commits: si no caben, las últimas se resumen en una línea.
+const NOTES_MAX = 120_000;
+const changelog = (() => {
+  if (!commitLog) return '_No changes recorded since the last release._';
+  const lines = commitLog.split('\n').map((line) => `- ${line}`);
+  const kept: string[] = [];
+  let length = 0;
+  for (const line of lines) {
+    if (length + line.length + 1 > NOTES_MAX - 200) break;
+    kept.push(line);
+    length += line.length + 1;
+  }
+  const left = lines.length - kept.length;
+  if (left > 0) kept.push(`- …and ${left} more commits since ${previousTag ?? 'the start'}.`);
+  return kept.join('\n');
+})();
 
 const run = (command: string, args: string[]): void => {
   const result = spawnSync(command, args, { cwd: projectRoot, stdio: 'inherit', shell: true });
@@ -98,13 +127,35 @@ const main = async (): Promise<void> => {
     process.exit(1);
   }
 
+  // Lo que el actualizador necesita tiene que estar subido antes de publicar
+  // (la 1.8.0 salió sin instalador): el instalador, latest.yml y el blockmap.
+  const { data: assets } = await axios.get<{ name: string; size: number }[]>(
+    `https://api.github.com/repos/${OWNER}/${REPO}/releases/${release.id}/assets`,
+    { headers, params: { per_page: 100 } },
+  );
+  const setup = `Afterplay-${pkg.version}-setup.exe`;
+  const missing = [setup, `${setup}.blockmap`, 'latest.yml'].filter(
+    (name) => !assets.some((asset) => asset.name === name && asset.size > 0),
+  );
+  if (missing.length > 0) {
+    console.error(
+      `[release] a la release ${tag} le faltan ${missing.join(', ')}: se queda en borrador.`,
+    );
+    process.exit(1);
+  }
+
   await axios.patch(
     `https://api.github.com/repos/${OWNER}/${REPO}/releases/${release.id}`,
-    { body: changelog, draft: false },
+    { body: changelog, draft: keepDraft },
     { headers },
   );
 
-  console.log(`[release] ${tag} publicada:\n${changelog}`);
+  console.log(
+    keepDraft
+      ? `[release] ${tag} subida como BORRADOR (el actualizador no la ve). Publícala desde GitHub cuando la hayas probado.`
+      : `[release] ${tag} publicada.`,
+  );
+  console.log(changelog);
 };
 
 main();
