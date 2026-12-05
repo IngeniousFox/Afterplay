@@ -95,6 +95,9 @@ const run = (command: string, args: string[]): void => {
 // que no admite await a nivel superior — de ahí la función envolvente, igual
 // que scripts/push-migrations-to-turso.ts.
 const main = async (): Promise<void> => {
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
+  const api = `https://api.github.com/repos/${OWNER}/${REPO}/releases`;
+
   console.log(`[release] compilando y publicando ${tag}...`);
   // Antes que nada: el binario de ludusavi verificado por hash y pasando su
   // prueba de humo (PARTIDAS-GUARDADAS.md §6.2). Está en 0.x y ha roto la
@@ -102,35 +105,51 @@ const main = async (): Promise<void> => {
   // mismo JSON es cómo se cuela una release con las partidas rotas.
   run('npm', ['run', 'ludusavi:fetch', '--', '--smoke']);
   run('npm', ['run', 'build']);
-  // --publish always: crea (o actualiza) la release en GitHub como BORRADOR
-  // con el instalador + latest.yml + blockmap — falta rellenar las notas y
-  // quitarle el borrador, que es justo lo que viene abajo.
-  run('npx', ['electron-builder', '--win', '--publish', 'always']);
 
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
-
-  console.log(`[release] rellenando changelog de ${tag}...`);
-  // NO se puede usar GET /releases/tags/{tag} — ese endpoint solo devuelve
-  // releases YA PUBLICADAS (confirmado en la doc de GitHub: "Get a
-  // PUBLISHED release..."), y electron-builder la deja como borrador por
-  // defecto. El listado sí incluye borradores para quien tiene push access,
-  // así que se busca ahí por tag_name.
-  const { data: releases } = await axios.get<{ id: number; tag_name: string }[]>(
-    `https://api.github.com/repos/${OWNER}/${REPO}/releases`,
-    { headers, params: { per_page: 50 } },
+  // EL BORRADOR, ANTES DE COMPILAR. electron-builder sube el instalador y el
+  // blockmap con dos publicadores, y cada uno busca por su cuenta una release
+  // con este tag y la crea si no la encuentra: van a la vez, así que crean
+  // DOS, y el instalador queda en una y el blockmap en otra (pasó con la
+  // 1.8.0 y en GitHub Actions). Con la release ya creada, los dos la
+  // encuentran (gitHubPublisher toma el primer borrador con el tag) y suben
+  // a la misma.
+  //
+  // NO se puede usar GET /releases/tags/{tag}: solo devuelve releases YA
+  // PUBLICADAS. El listado incluye los borradores para quien puede escribir.
+  const { data: releases } = await axios.get<{ id: number; tag_name: string; draft: boolean }[]>(
+    api,
+    { headers, params: { per_page: 100 } },
   );
-  const release = releases.find((candidate) => candidate.tag_name === tag);
-  if (!release) {
-    console.error(
-      `[release] electron-builder dijo que publicó, pero no encuentro ninguna release (borrador o no) con el tag ${tag}.`,
-    );
+  const ofThisTag = releases.filter((candidate) => candidate.tag_name === tag);
+  if (ofThisTag.some((candidate) => !candidate.draft)) {
+    console.error(`[release] ${tag} ya está publicada: sube la versión de package.json.`);
     process.exit(1);
   }
+  // Los borradores de este tag son restos de intentos anteriores (una
+  // compilación que falló, o los dos de la carrera de arriba): se borran para
+  // empezar de cero. Nunca se toca una release publicada.
+  for (const stale of ofThisTag) {
+    console.log(`[release] borrando un borrador anterior de ${tag} (id ${stale.id})...`);
+    await axios.delete(`${api}/${stale.id}`, { headers });
+  }
+  // Apuntado al commit que se compila: al publicar el borrador, GitHub crea
+  // el tag ahí y no en lo que tenga main en ese momento.
+  const commit = execSync('git rev-parse HEAD', { cwd: projectRoot }).toString().trim();
+  const { data: release } = await axios.post<{ id: number }>(
+    api,
+    { tag_name: tag, name: pkg.version, target_commitish: commit, body: changelog, draft: true },
+    { headers },
+  );
+  console.log(`[release] borrador de ${tag} creado sobre ${commit.slice(0, 8)} (id ${release.id})`);
+
+  // --publish always: sube el instalador, latest.yml y el blockmap a ese
+  // borrador.
+  run('npx', ['electron-builder', '--win', '--publish', 'always']);
 
   // Lo que el actualizador necesita tiene que estar subido antes de publicar
   // (la 1.8.0 salió sin instalador): el instalador, latest.yml y el blockmap.
   const { data: assets } = await axios.get<{ name: string; size: number }[]>(
-    `https://api.github.com/repos/${OWNER}/${REPO}/releases/${release.id}/assets`,
+    `${api}/${release.id}/assets`,
     { headers, params: { per_page: 100 } },
   );
   const setup = `Afterplay-${pkg.version}-setup.exe`;
@@ -144,11 +163,20 @@ const main = async (): Promise<void> => {
     process.exit(1);
   }
 
-  await axios.patch(
-    `https://api.github.com/repos/${OWNER}/${REPO}/releases/${release.id}`,
-    { body: changelog, draft: keepDraft },
-    { headers },
-  );
+  // electron-builder no ha creado otra por su cuenta.
+  const { data: after } = await axios.get<{ id: number; tag_name: string }[]>(api, {
+    headers,
+    params: { per_page: 100 },
+  });
+  const extra = after.filter((other) => other.tag_name === tag && other.id !== release.id);
+  if (extra.length > 0) {
+    console.error(
+      `[release] electron-builder creó otra release de ${tag} (id ${extra.map((other) => other.id).join(', ')}): se queda en borrador.`,
+    );
+    process.exit(1);
+  }
+
+  await axios.patch(`${api}/${release.id}`, { body: changelog, draft: keepDraft }, { headers });
 
   console.log(
     keepDraft
