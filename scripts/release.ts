@@ -94,6 +94,13 @@ const run = (command: string, args: string[]): void => {
 // tsx compila este archivo como CJS (el proyecto no es "type": "module"),
 // que no admite await a nivel superior — de ahí la función envolvente, igual
 // que scripts/push-migrations-to-turso.ts.
+type GitHubRelease = { id: number; tag_name: string; name: string | null; draft: boolean };
+
+// Una release de esta versión: con su tag, o un borrador con su nombre (un
+// borrador editado sin reenviar el tag se queda como «untagged-…»).
+const isThisVersion = (release: GitHubRelease): boolean =>
+  release.tag_name === tag || (release.draft && release.name === pkg.version);
+
 const main = async (): Promise<void> => {
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
   const api = `https://api.github.com/repos/${OWNER}/${REPO}/releases`;
@@ -116,11 +123,11 @@ const main = async (): Promise<void> => {
   //
   // NO se puede usar GET /releases/tags/{tag}: solo devuelve releases YA
   // PUBLICADAS. El listado incluye los borradores para quien puede escribir.
-  const { data: releases } = await axios.get<{ id: number; tag_name: string; draft: boolean }[]>(
-    api,
-    { headers, params: { per_page: 100 } },
-  );
-  const ofThisTag = releases.filter((candidate) => candidate.tag_name === tag);
+  const { data: releases } = await axios.get<GitHubRelease[]>(api, {
+    headers,
+    params: { per_page: 100 },
+  });
+  const ofThisTag = releases.filter(isThisVersion);
   if (ofThisTag.some((candidate) => !candidate.draft)) {
     console.error(`[release] ${tag} ya está publicada: sube la versión de package.json.`);
     process.exit(1);
@@ -164,11 +171,11 @@ const main = async (): Promise<void> => {
   }
 
   // electron-builder no ha creado otra por su cuenta.
-  const { data: after } = await axios.get<{ id: number; tag_name: string }[]>(api, {
+  const { data: after } = await axios.get<GitHubRelease[]>(api, {
     headers,
     params: { per_page: 100 },
   });
-  const extra = after.filter((other) => other.tag_name === tag && other.id !== release.id);
+  const extra = after.filter((other) => isThisVersion(other) && other.id !== release.id);
   if (extra.length > 0) {
     console.error(
       `[release] electron-builder creó otra release de ${tag} (id ${extra.map((other) => other.id).join(', ')}): se queda en borrador.`,
@@ -176,7 +183,13 @@ const main = async (): Promise<void> => {
     process.exit(1);
   }
 
-  await axios.patch(`${api}/${release.id}`, { body: changelog, draft: keepDraft }, { headers });
+  // El tag y el commit van otra vez: GitHub le quita el tag a un borrador que
+  // se edita sin ellos (queda «untagged-…»), y publicado así no sería v2.x.
+  await axios.patch(
+    `${api}/${release.id}`,
+    { tag_name: tag, target_commitish: commit, body: changelog, draft: keepDraft },
+    { headers },
+  );
 
   console.log(
     keepDraft
