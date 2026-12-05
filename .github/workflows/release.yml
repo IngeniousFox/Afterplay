@@ -49,14 +49,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+            hub/worker/package-lock.json
 
-      - name: Install
+      # Las tres instalaciones del CI: `npm run build` (dentro de release:win)
+      # empieza por `npm run typecheck`, que compila también la PWA y el Worker
+      # del hub, y cada uno tiene su package.json.
+      - name: Install (root)
         run: npm ci
+      - name: Install (web)
+        run: npm ci
+        working-directory: web
+      - name: Install (hub worker)
+        run: npm ci
+        working-directory: hub/worker
 
+      # Los tipos los comprueba el build.
       - name: Lint
         run: npm run lint
-      - name: Typecheck
-        run: npm run typecheck:node && npm run typecheck:web
       - name: Unit tests
         run: npm test
 

@@ -1,7 +1,15 @@
 import axios from 'axios';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -182,7 +190,10 @@ const smokeTest = (): void => {
     fail(`--version no devolvió ${lock.version} (salida: ${version.stdout.trim()})`);
   }
 
-  const root = join(tmpdir(), `afterplay-ludusavi-smoke-${process.pid}`);
+  // La ruta real y larga de la carpeta temporal: ludusavi guarda las rutas
+  // largas, y un redirect con un tramo corto (en GitHub, C:\Users\RUNNER~1)
+  // no casaría con ellas.
+  const root = join(realpathSync.native(tmpdir()), `afterplay-ludusavi-smoke-${process.pid}`);
   const configDir = join(root, 'cfg');
   const live = join(root, 'live', 'Saves');
   const backups = join(root, 'backups');
