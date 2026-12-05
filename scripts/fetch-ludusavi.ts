@@ -86,28 +86,26 @@ const download = async (assetName: string): Promise<Buffer> => {
   return Buffer.from(response.data);
 };
 
-// Node no trae descompresor y el binario solo se empaqueta desde Windows
-// (la función de partidas es Windows-only: rutas, registro y el propio
-// .exe). Expand-Archive viene de serie con PowerShell, así que sale gratis
-// y evita meter una dependencia más solo para la build.
+// Node no trae descompresor. En Windows, el tar.exe (bsdtar) que trae
+// Windows 10 y posteriores en System32 abre zip y tar.gz: antes era
+// Expand-Archive de powershell.exe, que en los runners de GitHub cargaba el
+// módulo de PowerShell 7 heredado y fallaba («Cannot find an overload for
+// ExtractToDirectory»). Con la ruta completa, y no el `tar` del PATH: el de
+// Git para Windows es GNU tar y no abre zip.
 //
 // Off Windows the same holds with what a Linux desktop already has: tar for
 // the tarball, and python's zipfile for the legal zip (unzip is not installed
 // by default on Ubuntu).
 const expandArchive = (zipPath: string, destination: string): void => {
-  const [command, args]: [string, string[]] = zipPath.endsWith('.tar.gz')
-    ? ['tar', ['-xzf', zipPath, '-C', destination]]
-    : process.platform === 'win32'
+  const [command, args]: [string, string[]] =
+    process.platform === 'win32'
       ? [
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${destination}' -Force`,
-          ],
+          join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'),
+          ['-xf', zipPath, '-C', destination],
         ]
-      : ['python3', ['-m', 'zipfile', '-e', zipPath, destination]];
+      : zipPath.endsWith('.tar.gz')
+        ? ['tar', ['-xzf', zipPath, '-C', destination]]
+        : ['python3', ['-m', 'zipfile', '-e', zipPath, destination]];
   const result = spawnSync(command, args, { stdio: 'inherit' });
   if (result.status !== 0) fail(`no se pudo descomprimir ${zipPath}`);
 };
