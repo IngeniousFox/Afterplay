@@ -11,6 +11,7 @@ import {
   type EnrollOutcome,
   type PairOutcome,
   type ProgressStore,
+  describeCause,
 } from '../cutover';
 import {
   LegacyCutoverError,
@@ -1144,5 +1145,27 @@ describe('cutover: estado y acciones', () => {
     await assert.rejects(controller.run(), /ya está en marcha/);
     await first;
     assert.equal(controller.state.kind, 'done');
+  });
+});
+
+describe('describeCause: el error de verdad para el registro del corte', () => {
+  it('cuenta la cadena de causas y tapa direcciones y claves', () => {
+    const inner = Object.assign(
+      new Error('fetch failed for libsql://afterplay-secreta.turso.io?authToken=abc'),
+      { code: 'ECONNRESET' },
+    );
+    const outer = new Error(
+      `snapshot falló con eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3MDB9.firma_larga_de_prueba`,
+      { cause: inner },
+    );
+    const text = describeCause(outer);
+    assert.match(text, /^Error: snapshot falló con <secret>/);
+    assert.match(text, /causado por <- Error \[ECONNRESET\]: fetch failed for <url>/);
+    assert.doesNotMatch(text, /turso\.io|eyJ|authToken=abc/);
+  });
+
+  it('acepta lo que no es un Error', () => {
+    assert.equal(describeCause('texto suelto'), 'texto suelto');
+    assert.equal(describeCause(undefined), 'sin detalle');
   });
 });

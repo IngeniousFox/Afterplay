@@ -57,7 +57,8 @@ describe('describeCutover', () => {
 
   it('el error enseña el mensaje de main', () => {
     const copy = describeCutover({ kind: 'error', code: 'unexpected', message: 'Boom.' });
-    assert.equal(copy.body, 'Boom.');
+    // Con el código y dónde mirar: la segunda persona solo veía «Something went wrong».
+    assert.equal(copy.body, 'Boom. (Error: unexpected. Details in logs/cutover.log.)');
     assert.equal(copy.busy, false);
   });
 });

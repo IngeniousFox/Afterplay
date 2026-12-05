@@ -38,6 +38,15 @@ const columnsOf = (db: DatabaseSync, table: string): string[] =>
 
 /** Cuenta los cambios de datos que siguen en la cola CDC (null si no se sabe). */
 export function pendingChangesIn(db: DatabaseSync): number | null {
+  const byTable = pendingChangesByTable(db);
+  return byTable === null ? null : Object.values(byTable).reduce((sum, n) => sum + n, 0);
+}
+
+/**
+ * Los mismos cambios, contados por tabla (null si no se sabe). Para el registro
+ * del corte: dice si son datos de verdad o contabilidad que se coló.
+ */
+export function pendingChangesByTable(db: DatabaseSync): Record<string, number> | null {
   const tables = new Set(
     (
       db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]
@@ -55,14 +64,14 @@ export function pendingChangesIn(db: DatabaseSync): number | null {
       ? db.prepare(`SELECT key FROM "${META_TABLE}" WHERE rowid = ?`)
       : null;
 
-  let pending = 0;
+  const pending: Record<string, number> = {};
   for (const row of rows) {
     if (row.t.startsWith(SYNC_TABLE_PREFIX)) continue;
     if (row.t === META_TABLE && metaKey && row.id !== null) {
       const meta = metaKey.get(row.id) as { key: string } | undefined;
       if (meta?.key.startsWith(STATUS_KEY_PREFIX)) continue;
     }
-    pending += 1;
+    pending[row.t] = (pending[row.t] ?? 0) + 1;
   }
   return pending;
 }
@@ -75,6 +84,8 @@ export function pendingChangesIn(db: DatabaseSync): number | null {
 export async function countLocalPendingChanges(
   legacyPath: string,
   scratchDir: string,
+  /** Recibe el recuento por tabla (solo nombres y números). */
+  onBreakdown?: (byTable: Record<string, number>) => void,
 ): Promise<number | null> {
   const copy = join(scratchDir, 'Afterplay-pending-check.tmp.db');
   try {
@@ -83,7 +94,10 @@ export async function countLocalPendingChanges(
     copySourceConsistently(legacyPath, `${copy}.raw`, copy);
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
-      return pendingChangesIn(db);
+      const byTable = pendingChangesByTable(db);
+      if (byTable === null) return null;
+      onBreakdown?.(byTable);
+      return Object.values(byTable).reduce((sum, n) => sum + n, 0);
     } finally {
       db.close();
     }

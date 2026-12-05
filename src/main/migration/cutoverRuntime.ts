@@ -6,7 +6,7 @@
 // `cutoverProgress.ts`; aquí solo está lo que toca Electron.
 
 import { app } from 'electron';
-import { mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CutoverAction, CutoverState } from '../../shared/cutover';
 import {
@@ -26,7 +26,7 @@ import { forwardToWindow } from '../windows/forward';
 import { CutoverController, type CutoverDeps, type CutoverSync } from './cutover';
 import { createFileProgressStore } from './cutoverProgress';
 import { readCutoverSyncProgress } from './cutoverSyncProgress';
-import { openLegacyCutover } from './legacyCutover';
+import { LegacyCutoverError, openLegacyCutover } from './legacyCutover';
 import { countLocalPendingChanges } from './legacyPending';
 
 // ── Estado compartido con el IPC ────────────────────────────────────────────
@@ -112,6 +112,36 @@ export interface RunCutoverOptions {
  */
 export async function runCutover(options: RunCutoverOptions): Promise<void> {
   const userDataDir = app.getPath('userData');
+  // El registro del corte también va a un fichero, logs/cutover.log: en el PC de
+  // la persona la consola no se ve, y sin él un fallo no se puede diagnosticar.
+  const logFile = join(userDataDir, 'logs', 'cutover.log');
+  const log = (message: string): void => {
+    console.log(message);
+    try {
+      mkdirSync(join(userDataDir, 'logs'), { recursive: true });
+      appendFileSync(logFile, `${new Date().toISOString()} ${message}\n`);
+    } catch {
+      // Sin fichero se sigue: el registro no puede parar el corte.
+    }
+  };
+  // AFTERPLAY_CUTOVER_LOCAL=1: importar de la base local de ESTE PC, sin Turso,
+  // como cuando no hay Turso configurado. La salida cuando la copia desde Turso
+  // falla y la base local está al día. No reclama el corte en Turso, así que
+  // los otros PCs de la 1.x no se enteran: van a la 2.0 sin su base 1.x y se
+  // emparejan con un código.
+  const localOnly = process.env.AFTERPLAY_CUTOVER_LOCAL === '1';
+  log(
+    `[cutover] Afterplay ${app.getVersion()}${localOnly ? ', solo desde la base local (AFTERPLAY_CUTOVER_LOCAL)' : ''}`,
+  );
+  const progress = createFileProgressStore(userDataDir);
+  // Un intento anterior con Turso deja su progreso (rol migrador o secundario),
+  // y con él el modo local se niega a seguir. Forzado a mano, se empieza de cero:
+  // la importación borra antes la base 2.0 que hubiera.
+  const previous = progress.read();
+  if (localOnly && previous && !previous.completed && previous.role !== 'local') {
+    log(`[cutover] se descarta el progreso de un intento con Turso: ${JSON.stringify(previous)}`);
+    progress.clear();
+  }
   const deps: CutoverDeps = {
     self: {
       deviceId: getMachineId(),
@@ -120,9 +150,12 @@ export async function runCutover(options: RunCutoverOptions): Promise<void> {
     },
     now: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    log: (message) => console.log(message),
-    progress: createFileProgressStore(userDataDir),
-    openBridge: () => openLegacyCutover(),
+    log,
+    progress,
+    openBridge: () =>
+      localOnly
+        ? Promise.reject(new LegacyCutoverError('not-configured', 'AFTERPLAY_CUTOVER_LOCAL=1'))
+        : openLegacyCutover(),
     removeLocalDatabase: () => removeLocalDatabase(userDataDir),
     snapshotPath: () => {
       const backups = join(userDataDir, 'backups');
@@ -131,7 +164,14 @@ export async function runCutover(options: RunCutoverOptions): Promise<void> {
     },
     removeSnapshot: (path) => removeDatabaseFiles(path),
     localPendingChanges: () =>
-      countLocalPendingChanges(legacyDatabasePath(userDataDir), join(userDataDir, 'backups')),
+      countLocalPendingChanges(
+        legacyDatabasePath(userDataDir),
+        join(userDataDir, 'backups'),
+        (byTable) =>
+          log(
+            `[cutover] cambios sin subir en la base local, por tabla: ${JSON.stringify(byTable)}`,
+          ),
+      ),
     importLegacy: async (sourcePath) => {
       // La importación es síncrona y bloquea el proceso: se deja un turno para
       // que el estado `importing` llegue a la ventana antes.

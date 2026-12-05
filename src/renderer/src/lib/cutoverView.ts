@@ -159,7 +159,11 @@ export const describeCutover = (state: CutoverState): CutoverCopy => {
         busy: true,
       };
     case 'error':
-      return { title: 'Something went wrong', body: state.message, busy: false };
+      return {
+        title: 'Something went wrong',
+        body: `${state.message} (Error: ${state.code}. Details in logs/cutover.log.)`,
+        busy: false,
+      };
   }
 };
 

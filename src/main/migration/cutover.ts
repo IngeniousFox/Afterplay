@@ -196,6 +196,38 @@ export class CutoverFailure extends Error {
   }
 }
 
+/**
+ * La cadena de causas de un error, para el registro: nombre, código, mensaje y
+ * las primeras líneas de la pila de cada eslabón. Sin direcciones ni claves:
+ * las URL y las cadenas largas tipo token salen tapadas.
+ */
+export const describeCause = (error: unknown): string => {
+  const redact = (text: string): string =>
+    text
+      .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"]+/gi, '<url>')
+      .replace(/[A-Za-z0-9_-]{32,}(\.[A-Za-z0-9_-]{8,}){0,2}/g, '<secret>');
+  const links: string[] = [];
+  let at: unknown = error;
+  for (let depth = 0; at !== undefined && at !== null && depth < 5; depth += 1) {
+    if (!(at instanceof Error)) {
+      links.push(redact(String(at)));
+      break;
+    }
+    const code = (at as { code?: unknown }).code;
+    const stack = (at.stack ?? '')
+      .split('\n')
+      .slice(1, 6)
+      .map((line) => line.trim())
+      .join(' | ');
+    links.push(
+      redact(`${at.name}${code !== undefined ? ` [${String(code)}]` : ''}: ${at.message}`) +
+        (stack ? ` @ ${redact(stack)}` : ''),
+    );
+    at = at.cause;
+  }
+  return links.join(' <- causado por <- ') || 'sin detalle';
+};
+
 const describeError = (error: unknown): { code: CutoverErrorCode; message: string } => {
   if (error instanceof CutoverFailure) return { code: error.code, message: error.message };
   if (error instanceof LegacyCutoverError) {
@@ -303,6 +335,9 @@ export class CutoverController {
           // Solo el código y la frase ya redactada: el mensaje de un error de
           // red puede llevar una dirección.
           this.deps.log(`[cutover] fallo (${info.code}): ${info.message}`);
+          // Y el error de verdad, que la frase de arriba no cuenta: sin él, un
+          // «unexpected» no se puede diagnosticar (le pasó a la segunda persona).
+          this.deps.log(`[cutover] causa: ${describeCause(error)}`);
           await this.ask({ kind: 'error', ...info }, ['retry']);
         }
       }

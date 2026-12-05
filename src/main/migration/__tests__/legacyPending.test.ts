@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { countLocalPendingChanges, pendingChangesIn } from '../legacyPending';
+import {
+  countLocalPendingChanges,
+  pendingChangesByTable,
+  pendingChangesIn,
+} from '../legacyPending';
 
 // La cola CDC de la réplica local, con datos inventados pero con la forma de una
 // réplica real de la 1.8: cada transacción deja sus filas y una marca de fin
@@ -49,6 +53,8 @@ describe('legacyPending: cambios de la 1.x sin subir', () => {
          (8, -1, 'notes', 3), (9, 2, NULL, NULL)`,
     ]);
     assert.equal(pendingChangesIn(db), 3);
+    // Por tabla, para el registro del corte: solo nombres y números.
+    assert.deepEqual(pendingChangesByTable(db), { sessions: 1, games: 1, notes: 1 });
     db.close();
   });
 
