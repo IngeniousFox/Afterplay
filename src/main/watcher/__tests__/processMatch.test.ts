@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -317,7 +317,9 @@ describe('nombres cortos 8.3', () => {
   });
 
   it('expande una ruta corta a la larga y deja las demas tal cual', (context) => {
-    const root = mkdtempSync(join(tmpdir(), 'afterplay-watcher-test-'));
+    // La carpeta temporal puede venir ya con un tramo corto (en GitHub,
+    // C:\Users\RUNNER~1): la ruta real la da larga, la que se espera de vuelta.
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'afterplay-watcher-test-')));
     try {
       const dir = join(root, 'Lantern Hollow');
       mkdirSync(dir);
