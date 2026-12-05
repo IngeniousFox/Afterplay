@@ -1,6 +1,6 @@
 {
   "name": "Afterplay",
-  "version": "1.7.3",
+  "version": "2.0.0",
   "description": "Afterplay keeps track of the games you play, while you play them.",
   "main": "./out/main/index.js",
   "author": "Afterplay",
