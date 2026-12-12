@@ -42,6 +42,7 @@ import { parse } from 'yaml';
 //   npm run ludusavi:fetch -- --smoke       la prueba de humo
 //   npm run ludusavi:fetch -- --bump 0.32.0 reescribe el lock con los datos
 //                                           reales de esa release de GitHub
+//   ... -- --platform win32 --into <dir>    el de Windows, desde otro sistema
 //
 // Subir de versión son cuatro órdenes:
 //   0) --check        (¿hay algo nuevo? si no, se acabó)
@@ -64,11 +65,17 @@ type LockFile = {
 };
 
 const projectRoot = resolve(fileURLToPath(import.meta.url), '../..');
-const targetDir = join(projectRoot, 'ludusavi');
+const option = (name: string): string | undefined => {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? undefined : process.argv[index + 1];
+};
+const targetDir = resolve(option('--into') ?? join(projectRoot, 'ludusavi'));
 // Each system fetches its own build: the Windows zip, or the Linux tarball
-// (same release, same pinned-hash rule).
-const binaryKind = process.platform === 'win32' ? 'binary' : 'binaryLinux';
-const exeName = process.platform === 'win32' ? 'ludusavi.exe' : 'ludusavi';
+// (same release, same pinned-hash rule). `--platform win32 --into <dir>` fetches
+// the Windows one from Linux, for the installer built there.
+const forWindows = (option('--platform') ?? process.platform) === 'win32';
+const binaryKind = forWindows ? 'binary' : 'binaryLinux';
+const exeName = forWindows ? 'ludusavi.exe' : 'ludusavi';
 const exePath = join(targetDir, exeName);
 // Marcador de lo que hay instalado AHORA en targetDir. Es lo que permite
 // comprobar por versión y no por existencia (punto 2 de arriba).
@@ -430,7 +437,7 @@ const main = async (): Promise<void> => {
   }
 
   if (isUpToDate()) {
-    console.log(`[ludusavi] v${lock.version} ya está en ./ludusavi, nada que descargar`);
+    console.log(`[ludusavi] v${lock.version} ya está en ${targetDir}, nada que descargar`);
   } else {
     // Se limpia entero: mezclar restos de una versión con otra es
     // exactamente el tipo de estado a medias que este script existe para
@@ -440,7 +447,7 @@ const main = async (): Promise<void> => {
 
     await fetchAsset(binaryKind, targetDir);
     if (!existsSync(exePath)) fail(`el archivo no contenía ${exeName}`);
-    if (process.platform !== 'win32') chmodSync(exePath, 0o755);
+    if (!forWindows) chmodSync(exePath, 0o755);
 
     // Obligación legal al redistribuir (§6.4): la MIT de ludusavi y el
     // legal.txt con las licencias de sus dependencias de Rust viajan
@@ -460,7 +467,7 @@ const main = async (): Promise<void> => {
       markerPath,
       `${JSON.stringify({ version: lock.version, sha256: lock.assets[binaryKind].sha256 }, null, 2)}\n`,
     );
-    console.log(`[ludusavi] v${lock.version} listo en ./ludusavi`);
+    console.log(`[ludusavi] v${lock.version} listo en ${targetDir}`);
   }
 
   if (process.argv.includes('--smoke')) smokeTest();

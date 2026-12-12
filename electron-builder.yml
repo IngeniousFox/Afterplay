@@ -26,6 +26,10 @@ asarUnpack:
   # depender de la extracción temporal automática de Electron; desempaquetado
   # queda como fichero real y execFile lo lanza directo.
   - node_modules/ps-list/vendor/**
+# El arranque estático de AppImage: el antiguo necesita libfuse2, que Ubuntu ya
+# no trae.
+toolsets:
+  appimage: 1.0.3
 win:
   executableName: Afterplay
   icon: build/icon.ico
@@ -56,7 +60,9 @@ linux:
   # not come through this launcher.
   executableArgs:
     - --ozone-platform=x11
-  icon: build/icon.png
+  # build/icon.png en los tamaños que buscan los escritorios: el de 1024 solo no
+  # sale en el menú ni en el dock (el tema hicolor llega a 512).
+  icon: build/icons
   # AppImage (runs anywhere, updates itself) and deb (Ubuntu, Debian, Mint).
   # No snap: its sandbox hides other programs' processes and the Steam and
   # Wine folders, which is all Afterplay looks at.
@@ -67,6 +73,7 @@ linux:
   category: Game
   synopsis: Keeps track of the games you play, while you play them
 deb:
+  artifactName: ${name}-${version}-${arch}.${ext}
   # The system keyring the keys are encrypted with, and the tray icon.
   depends:
     - libsecret-1-0
@@ -77,17 +84,16 @@ deb:
     - libatspi2.0-0
     - libgtk-3-0
 appImage:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${arch}.${ext}
 # SDL, libSQL y Turso usan binarios Node-API. Sus propios instaladores
 # descargan los precompilados; install-app-deps intentaba recompilar SDL
 # desde fuentes sin sus devDependencies. postinstall prepara Electron y
 # e2e/native-modules.spec.ts comprueba los binarios dentro de ese runtime.
 npmRebuild: false
-# Auto-actualización vía GitHub Releases (repo público — descargas sin
-# token). Publicar: subir version en package.json y `npm run release:win`
-# con GH_TOKEN en el entorno; electron-builder sube instalador + latest.yml
-# + blockmap a una Release nueva, y el updater de cada instalación (ver
-# src/main/updater.ts) la detecta solo.
+# Auto-actualización vía GitHub Releases (repo público — descargas sin token).
+# Publicar: subir version en package.json, commit, push y `npm run release`
+# (scripts/release.ts), que compila aquí los instaladores y los sube con sus
+# latest*.yml; el updater de cada instalación (src/main/updater.ts) la detecta.
 publish:
   provider: github
   owner: IngeniousFox

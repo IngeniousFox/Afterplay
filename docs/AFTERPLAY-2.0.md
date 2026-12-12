@@ -1074,6 +1074,12 @@ La 2.0 no se publica para Linux. Lo que sí hace es no cerrarle la puerta, para 
 
 Lo que faltará entonces: la implementación Linux de la detección de procesos, el empaquetado y la actualización automática, el inicio con el sistema, y probar las rutas de partidas en Proton.
 
+**Empaquetado y actualización (2026-12-12).** `npm run release` compila y publica los instaladores de Windows y de Linux desde un PC con Linux, sin GitHub Actions (el workflow `release.yml` se retiró):
+
+- **Windows desde Linux** (`scripts/lib/installers.ts`): una copia del proyecto en `dist/win-app` con las dependencias de Windows, y el desinstalador sacado del instalador sin Wine. Comparado con la 2.0.0 publicada, compilada en Windows: los mismos 179 ficheros, y solo difieren el código, el `.exe` que lleva su huella y el texto de versión de NSIS en el desinstalador.
+- **`.deb`:** se actualiza solo. Baja el paquete nuevo y lo instala con la contraseña del sistema, solo al elegir «Restart now», nunca al cerrar.
+- **AppImage:** se sustituye a sí mismo al cerrar, como el instalador de Windows.
+
 ---
 
 ## §12. Partidas guardadas
@@ -2636,7 +2642,7 @@ Sobre una **copia** completa de los datos reales: importar, validar, sembrar un 
 
 **Hecho (2026-11-18):**
 
-- **Paso 1.** La 1.8.0 está publicada en GitHub. Al crearla, dos publicadores abrieron la release a la vez y se perdió la subida del instalador; se subieron después a mano el instalador y `latest.yml` de la misma compilación. Conviene revisar los ficheros de cada release tras `npm run release:win`.
+- **Paso 1.** La 1.8.0 está publicada en GitHub. Al crearla, dos publicadores abrieron la release a la vez y se perdió la subida del instalador; se subieron después a mano el instalador y `latest.yml` de la misma compilación. Conviene revisar los ficheros de cada release tras `npm run release:win`. (Desde el 2026-12-12 lo comprueba `scripts/release.ts` antes de publicar.)
 - **Paso 2.** El hub de producción `afterplay-hub` está en `https://afterplay-hub.afterplay-worker.workers.dev`. Se despliega con `npx wrangler deploy` desde `hub/worker/`, sin `--env`.
   - **Access:** igual que en el de desarrollo, con dos aplicaciones. «Afterplay hub» cubre todo el host con «Accesos por email». «Afterplay hub - sync de los PCs» cubre `/sync/*` con «Bypass sync PCs». No tiene token de servicio ni `HUB_ADMIN_TOKEN`: los scripts de administración son solo del hub de desarrollo.
   - **Secretos:** `ADMIN_EMAIL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` y `HUB_SECRETS_KEY`. La clave es nueva y solo vive en Cloudflare; si se pierde, hay que volver a meter las claves de IGDB.

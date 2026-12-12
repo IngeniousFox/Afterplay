@@ -1,5 +1,7 @@
 import { app, dialog } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import { existsSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import { AppImageUpdater, autoUpdater as packageUpdater, type AppUpdater } from 'electron-updater';
 import { updateRestartDetail } from '../shared/quitPrompt';
 import { currentlyTimedTitles } from './lifecycle/requestQuit';
 import { describeError } from './lib/safeLog';
@@ -15,8 +17,28 @@ import { describeError } from './lib/safeLog';
 // En Windows funciona sin firmar: electron-updater verifica el sha512 del
 // manifiesto (latest.yml) de la release. SmartScreen solo molesta en la
 // primera instalación manual, nunca en las actualizaciones.
+//
+// LINUX: both packages update themselves.
+//   - AppImage: the file replaces itself, like the Windows installer.
+//   - .deb: it belongs to the system, so installing it asks for the password
+//     (polkit's own dialog). That may only follow a person's "Restart now":
+//     never on quit, where it would come up over a shutdown or a game.
+// electron-updater tells them apart by resources/package-type, but both packages
+// are built from the same folder and the AppImage can carry the .deb's file, so
+// a running AppImage is recognised by where it runs from.
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+type LinuxPackage = 'appimage' | 'deb' | null;
+
+const linuxPackage = (): LinuxPackage => {
+  // APPIMAGE alone is not enough: anything started from another AppImage (a
+  // terminal, a launcher) inherits it.
+  const { APPIMAGE, APPDIR } = process.env;
+  if (APPIMAGE && APPDIR && process.execPath.startsWith(APPDIR + sep)) return 'appimage';
+  return existsSync(join(process.resourcesPath, 'package-type')) ? 'deb' : null;
+};
+
+let autoUpdater: AppUpdater;
 let promptShown = false;
 
 // checkForUpdates() avisa de un fallo DOS veces: emite 'error' (lo anota el oyente
@@ -32,13 +54,12 @@ export const startAutoUpdater = (): void => {
   // En dev no existe app-update.yml (lo genera electron-builder al
   // empaquetar) y electron-updater lanzaría al comprobar — no aplica.
   if (!app.isPackaged) return;
-  // On Linux only an AppImage can replace itself. A .deb belongs to the
-  // system's package manager: updating it from here would ask for the
-  // administrator password in the middle of a game.
-  if (process.platform === 'linux' && !process.env.APPIMAGE) return;
+  const onLinux = process.platform === 'linux' ? linuxPackage() : null;
+  if (process.platform === 'linux' && onLinux === null) return;
 
+  autoUpdater = onLinux === 'appimage' ? new AppImageUpdater() : packageUpdater;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = onLinux !== 'deb';
 
   autoUpdater.on('update-downloaded', (info) => {
     // Solo un aviso por descarga — el diálogo puede salir con la ventana

@@ -270,8 +270,15 @@ The sidebar on the left is always there, carrying the search box, filters
 
 ### Install
 
-Grab the installer from [Releases](../../releases) and run it. It updates itself
-from there.
+Grab the installer for your system from [Releases](../../releases). It updates
+itself from there.
+
+- **Windows:** `Afterplay-<version>-setup.exe`. Run it.
+- **Ubuntu, Debian, Mint:** `Afterplay-<version>-amd64.deb`. Open it, or
+  `sudo apt install ./Afterplay-<version>-amd64.deb`. Updates download on their
+  own and ask for your password when you choose to restart.
+- **Any other Linux:** `Afterplay-<version>-x86_64.AppImage`. Make it executable
+  and run it.
 
 Running from source is [further down](#building-from-source).
 
@@ -377,7 +384,8 @@ than no path at all, since it points confidently at something that isn't there.
 
 ## Building from source
 
-Node 20 or newer, and Windows if you want the full build.
+Node 22 or newer. The Windows installer builds from Windows or Linux; the Linux
+packages, from Linux.
 
 ```bash
 git clone <your-repo-url>
@@ -392,9 +400,16 @@ npm run dev
 | `npm run typecheck`      | Type-check main and renderer           |
 | `npm run lint`           | ESLint, cached                         |
 | `npm run build`          | Type-check and build                   |
-| `npm run build:win`      | Full Windows installer                 |
+| `npm run build:win`      | Windows installer, in `dist/win`       |
+| `npm run build:linux`    | `.deb` and AppImage, in `dist/linux`   |
+| `npm run release`        | Build every installer and publish them |
 | `npm run build:unpack`   | Unpacked build, for checking packaging |
 | `npm run ludusavi:fetch` | Download the pinned ludusavi binary    |
+
+To publish a version: raise `version` in `package.json`, commit, push, and run
+`npm run release`. It uses your `gh` login (or `GH_TOKEN`), and nothing reaches
+GitHub until every installer is built. Set `AFTERPLAY_RELEASE_DRAFT=1` to leave
+it as a draft that nobody is updated to.
 
 The ludusavi binary isn't in the repo. It's 33 MB and Git would hang on to every
 version of it forever. `ludusavi.lock.json` pins the exact release and its
