@@ -58,6 +58,8 @@ export const queryKeys = {
     // con cada aviso de cambios (un sync que trae una instalación, una ruta
     // editada); y como comprueba el DISCO, también al volver a la ventana.
     installInfo: (id: GameId | null) => ['games', 'installInfo', id] as const,
+    linuxLaunchInfo: (executablePath: string) =>
+      ['games', 'linuxLaunchInfo', executablePath] as const,
   },
   sessions: {
     all: ['sessions'] as const,

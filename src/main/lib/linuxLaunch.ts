@@ -6,10 +6,20 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
+  symlinkSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
+import {
+  DEFAULT_LINUX_LAUNCH,
+  WINE_RUNNER,
+  parseLaunchOptions,
+  type LaunchOptions,
+  type LinuxLaunchInfo,
+  type LinuxLaunchSettings,
+} from '../../shared/linuxLaunch';
 import type { LaunchExecutableResult } from '../../shared/types';
 
 // PLAY ON LINUX. On Windows a game is a file the system knows how to open; on
@@ -30,11 +40,14 @@ import type { LaunchExecutableResult } from '../../shared/types';
 // own, kept by Afterplay under `prefixRoot/<gameId>`, so two games never share
 // registry or saves and the saves of each have a known place.
 //
-// The decision (`planLinuxLaunch`) is pure and tested; `launchOnLinux` only
+// The person can choose both for a game, and give it launch options as in Steam
+// (shared/linuxLaunch.ts).
+//
+// The decision (`planWindowsLaunch`) is pure and tested; `launchOnLinux` only
 // looks at the disk and starts what was decided.
 
 // Linux paths whatever system this file is read on (the tests run on Windows too).
-const { delimiter, dirname, join } = posix;
+const { basename, delimiter, dirname, join } = posix;
 
 export type LinuxRunner =
   | { readonly kind: 'umu'; readonly command: string; readonly proton: string | null }
@@ -134,6 +147,7 @@ export const savePrefixOf = (
   ownPrefix: string,
   exists: (path: string) => boolean = existsSync,
   steamAppIdOf: (game: SteamLibraryGame) => string | null = findSteamAppId,
+  chosen: string | null = null,
 ): string | null => {
   if (!isWindowsProgram(exePath)) return null;
   // A game Steam installed keeps its saves in the prefix Steam gave it.
@@ -145,8 +159,28 @@ export const savePrefixOf = (
   }
   const own = ownPrefix.replace(/\\/g, '/');
   const held = prefixHolding(exePath);
-  const candidates = held === null ? [own, join(own, 'pfx')] : [held];
+  const candidates =
+    chosen !== null
+      ? [chosen, join(chosen, 'pfx')]
+      : held === null
+        ? [own, join(own, 'pfx')]
+        : [held];
   return candidates.find((prefix) => exists(join(prefix, 'drive_c'))) ?? null;
+};
+
+/**
+ * The prefix meant by a folder the person points at: the one it is inside of,
+ * the `pfx` of a Proton data folder (`compatdata/<id>`), or the folder itself.
+ */
+export const prefixFromFolder = (
+  folder: string,
+  exists: (path: string) => boolean = existsSync,
+): string => {
+  const path = folder.trim().replace(/\/+$/, '');
+  const held = prefixHolding(`${path}/`);
+  if (held !== null) return held;
+  const inner = join(path, 'pfx');
+  return !exists(join(path, 'drive_c')) && exists(join(inner, 'drive_c')) ? inner : path;
 };
 
 /** What to start, and how, for a Windows game with the runner the PC has. */
@@ -155,9 +189,10 @@ export const planWindowsLaunch = (
   runner: LinuxRunner,
   ownPrefix: string,
   steamRoot: string,
+  chosen: string | null = null,
 ): LaunchPlan => {
   const cwd = dirname(exePath);
-  const held = prefixHolding(exePath);
+  const held = chosen ?? prefixHolding(exePath);
   if (runner.kind === 'wine') {
     return {
       command: runner.command,
@@ -188,6 +223,12 @@ export const planWindowsLaunch = (
       ...(runner.proton ? { PROTONPATH: runner.proton } : {}),
     },
   };
+};
+
+/** The same plan with the game's launch options: wrappers before, arguments after. */
+export const withLaunchOptions = (plan: LaunchPlan, options: LaunchOptions): LaunchPlan => {
+  const [command, ...args] = [...options.wrapper, plan.command, ...plan.args, ...options.args];
+  return { command, args, cwd: plan.cwd, env: { ...plan.env, ...options.env } };
 };
 
 // ── Looking at the PC ──────────────────────────────────────────────────────
@@ -241,7 +282,13 @@ export const findProtons = (home: string = homedir()): string[] => {
     paths
       .filter((path) => existsSync(join(path, 'proton')))
       .sort((a, b) => byVersion.compare(b, a));
-  return Array.from(new Set([...usable(added), ...usable(steams)]));
+  // Steam's folders are links to one another: the same Proton shows up by
+  // several paths and counts once.
+  const seen = new Set<string>();
+  return [...usable(added), ...usable(steams)].filter((path) => {
+    const real = realpathSync(path);
+    return seen.has(real) ? false : seen.add(real);
+  });
 };
 
 export const findRunner = (
@@ -254,6 +301,60 @@ export const findRunner = (
   if (proton && onPath('python3', pathVar)) return { kind: 'proton', proton };
   const wine = onPath('wine', pathVar);
   return wine ? { kind: 'wine', command: wine } : null;
+};
+
+export const CHOSEN_RUNNER_GONE =
+  'The Proton or Wine chosen for this game isn’t on this PC any more. Choose another in Edit game.';
+export const CHOSEN_PREFIX_GONE =
+  'The Windows folder chosen for this game isn’t there any more. Choose another in Edit game.';
+
+/** The runner chosen for a game, or null when it is no longer on this PC. */
+const chosenRunner = (choice: string, pathVar: string): LinuxRunner | null => {
+  if (choice === WINE_RUNNER) {
+    const wine = onPath('wine', pathVar);
+    return wine ? { kind: 'wine', command: wine } : null;
+  }
+  if (!existsSync(join(choice, 'proton'))) return null;
+  const umu = onPath('umu-run', pathVar);
+  if (umu) return { kind: 'umu', command: umu, proton: choice };
+  return onPath('python3', pathVar) ? { kind: 'proton', proton: choice } : null;
+};
+
+const runnerLabel = (runner: LinuxRunner | null): string | null => {
+  if (runner === null) return null;
+  if (runner.kind === 'wine') return 'Wine';
+  return runner.proton ? basename(runner.proton) : 'umu';
+};
+
+/** What the editor offers for a game's file on this PC. */
+export const linuxLaunchInfo = (
+  exePath: string,
+  home: string = homedir(),
+  pathVar: string = process.env.PATH ?? '',
+): LinuxLaunchInfo => {
+  const inSteam = steamLibraryOf(exePath);
+  return {
+    kind:
+      inSteam && findSteamAppId(inSteam)
+        ? 'steam'
+        : isWindowsProgram(exePath)
+          ? 'windows'
+          : 'native',
+    runners: [
+      ...findProtons(home).map((path) => ({ value: path, label: basename(path) })),
+      ...(onPath('wine', pathVar) ? [{ value: WINE_RUNNER, label: 'Wine' }] : []),
+    ],
+    automatic: runnerLabel(findRunner(home, pathVar)),
+  };
+};
+
+// Proton looks for the prefix in `<data>/pfx`. A prefix made by Wine or Bottles
+// has no such folder, and Proton would make an empty one inside it: a link back
+// to the prefix itself, as umu does, keeps it on the one that has the game.
+const linkBarePrefix = (data: string): void => {
+  if (existsSync(join(data, 'drive_c')) && !existsSync(join(data, 'pfx'))) {
+    symlinkSync('.', join(data, 'pfx'));
+  }
 };
 
 const isExecutableFile = (path: string): boolean => {
@@ -292,12 +393,20 @@ export type LinuxLaunchOptions = {
   readonly openUrl: (url: string) => Promise<LaunchExecutableResult>;
   /** The Steam app id Afterplay has for the game, for when Steam's records don't say. */
   readonly steamAppId?: number | null;
+  /** What the person chose for this game on this PC. */
+  readonly settings?: LinuxLaunchSettings;
 };
 
 /** Play, on Linux. The file is known to exist. */
 export const launchOnLinux = async (
   path: string,
-  { ownPrefix, openWithSystem, openUrl, steamAppId }: LinuxLaunchOptions,
+  {
+    ownPrefix,
+    openWithSystem,
+    openUrl,
+    steamAppId,
+    settings = DEFAULT_LINUX_LAUNCH,
+  }: LinuxLaunchOptions,
 ): Promise<LaunchExecutableResult> => {
   // A game in a Steam library is Steam's to start, whatever kind of file it is.
   const inSteam = steamLibraryOf(path);
@@ -311,20 +420,37 @@ export const launchOnLinux = async (
         : openUrl(steamRunUrl(appId));
     }
   }
+  const parsed = parseLaunchOptions(settings.options);
+  if (!parsed.ok) {
+    return { ok: false, reason: 'error', message: `Check its launch options: ${parsed.problem}` };
+  }
   if (isWindowsProgram(path)) {
-    const runner = findRunner();
-    if (!runner) return { ok: false, reason: 'error', message: NO_WINDOWS_RUNNER };
+    const runner =
+      settings.runner === null
+        ? findRunner()
+        : chosenRunner(settings.runner, process.env.PATH ?? '');
+    if (!runner) {
+      const message = settings.runner === null ? NO_WINDOWS_RUNNER : CHOSEN_RUNNER_GONE;
+      return { ok: false, reason: 'error', message };
+    }
+    // Made again it would be an empty Windows, without the game's saves.
+    if (settings.prefix !== null && !existsSync(settings.prefix)) {
+      return { ok: false, reason: 'error', message: CHOSEN_PREFIX_GONE };
+    }
     const home = homedir();
     const steamRoot =
       steamRoots(home).find((root) => existsSync(root)) ?? steamRoots(home)[0] ?? home;
-    const plan = planWindowsLaunch(path, runner, ownPrefix, steamRoot);
+    const plan = planWindowsLaunch(path, runner, ownPrefix, steamRoot, settings.prefix);
     // Proton and umu expect their data folder to be there already.
     const data = plan.env.STEAM_COMPAT_DATA_PATH ?? plan.env.WINEPREFIX;
     if (data) mkdirSync(data, { recursive: true });
-    return start(plan);
+    if (data && runner.kind === 'proton') linkBarePrefix(data);
+    return start(withLaunchOptions(plan, parsed.options));
   }
   if (isExecutableFile(path))
-    return start({ command: path, args: [], cwd: dirname(path), env: {} });
+    return start(
+      withLaunchOptions({ command: path, args: [], cwd: dirname(path), env: {} }, parsed.options),
+    );
   // A native game whose file lost its permission (copied from a zip, a disk
   // that does not keep them) would open in a text editor or do nothing.
   if (/\.(x86_64|x86|sh|appimage|bin)$/i.test(path)) {

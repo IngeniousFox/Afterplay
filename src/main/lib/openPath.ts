@@ -2,6 +2,7 @@ import { existsSync } from 'fs';
 import { open } from 'fs/promises';
 import { shell } from 'electron';
 import type { LaunchExecutableResult } from '../../shared/types';
+import type { LinuxLaunchSettings } from '../../shared/linuxLaunch';
 import { launchOnLinux } from './linuxLaunch';
 
 // Compartido por "Play" (games:launchExecutable) y "abrir carpeta"
@@ -80,6 +81,7 @@ export const launchProgram = async (
     timeoutMs = LAUNCH_TIMEOUT_MS,
     linuxPrefix,
     steamAppId,
+    linuxSettings,
   }: {
     openPath?: (target: string) => Promise<string>;
     timeoutMs?: number;
@@ -87,6 +89,8 @@ export const launchProgram = async (
     linuxPrefix?: string;
     /** On Linux: the game's Steam app id, for a game in a Steam library. */
     steamAppId?: number | null;
+    /** On Linux: the Proton, options and prefix chosen for the game. */
+    linuxSettings?: LinuxLaunchSettings;
   } = {},
 ): Promise<LaunchExecutableResult> => {
   if (!existsSync(path)) return { ok: false, reason: 'missing' };
@@ -100,6 +104,7 @@ export const launchProgram = async (
     return launchOnLinux(path, {
       ownPrefix: linuxPrefix,
       steamAppId,
+      settings: linuxSettings,
       openWithSystem: async (target) => {
         const error = await openPath(target);
         return error ? { ok: false, reason: 'error', message: error } : { ok: true };

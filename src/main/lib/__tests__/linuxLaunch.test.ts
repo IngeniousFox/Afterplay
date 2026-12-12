@@ -8,12 +8,15 @@ import {
   findSteamAppId,
   isWindowsProgram,
   planWindowsLaunch,
+  prefixFromFolder,
   prefixHolding,
   readAppManifest,
   savePrefixOf,
   steamLibraryOf,
   steamRunUrl,
+  withLaunchOptions,
 } from '../linuxLaunch';
+import { parseLaunchOptions } from '../../../shared/linuxLaunch';
 
 const OWN = '/home/me/.config/Afterplay/prefixes/game-1';
 const STEAM = '/home/me/.local/share/Steam';
@@ -202,5 +205,67 @@ describe('the Protons of a PC', () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe('what the person chose for a game', () => {
+  const GE = `${STEAM}/compatibilitytools.d/Proton-GE`;
+  const COMPAT = `${STEAM}/steamapps/compatdata/4250197903`;
+
+  it('the prefix chosen wins over the game’s own, for Play and for the saves', () => {
+    const plan = planWindowsLaunch(
+      LOOSE,
+      { kind: 'proton', proton: GE },
+      OWN,
+      STEAM,
+      `${COMPAT}/pfx`,
+    );
+    assert.equal(plan.env.STEAM_COMPAT_DATA_PATH, COMPAT);
+    const exists = (path: string): boolean =>
+      [`${COMPAT}/pfx/drive_c`, `${OWN}/pfx/drive_c`].includes(path);
+    assert.equal(
+      savePrefixOf(LOOSE, OWN, exists, () => null, `${COMPAT}/pfx`),
+      `${COMPAT}/pfx`,
+    );
+  });
+
+  it('a folder stands for the prefix it holds or is inside of', () => {
+    const exists = (path: string): boolean => path === `${COMPAT}/pfx/drive_c`;
+    assert.equal(prefixFromFolder(`${COMPAT}/`, exists), `${COMPAT}/pfx`);
+    assert.equal(prefixFromFolder(`${COMPAT}/pfx/drive_c/users/a/Saves`, exists), `${COMPAT}/pfx`);
+    assert.equal(prefixFromFolder(`${COMPAT}/pfx/drive_c`, exists), `${COMPAT}/pfx`);
+    assert.equal(prefixFromFolder('/home/me/new', exists), '/home/me/new');
+  });
+
+  it('launch options go around the command Afterplay starts', () => {
+    const parsed = parseLaunchOptions(
+      'PROTON_LOG=1 WINEDLLOVERRIDES="dxgi=n,b" gamemoderun %command% -name "Ana B"',
+    );
+    assert.ok(parsed.ok);
+    const plan = withLaunchOptions(
+      planWindowsLaunch(LOOSE, { kind: 'proton', proton: GE }, OWN, STEAM),
+      parsed.options,
+    );
+    assert.equal(plan.command, 'gamemoderun');
+    assert.deepEqual(plan.args, ['python3', `${GE}/proton`, 'run', LOOSE, '-name', 'Ana B']);
+    assert.equal(plan.env.PROTON_LOG, '1');
+    assert.equal(plan.env.WINEDLLOVERRIDES, 'dxgi=n,b');
+    assert.equal(plan.env.STEAM_COMPAT_DATA_PATH, OWN);
+  });
+
+  it('without %command% they are the game’s arguments, as in Steam', () => {
+    assert.deepEqual(parseLaunchOptions('DXVK_HUD=fps -windowed A=b'), {
+      ok: true,
+      options: { env: { DXVK_HUD: 'fps' }, wrapper: [], args: ['-windowed', 'A=b'] },
+    });
+    assert.deepEqual(parseLaunchOptions('  '), {
+      ok: true,
+      options: { env: {}, wrapper: [], args: [] },
+    });
+  });
+
+  it('an open quote or a repeated %command% is said, not guessed', () => {
+    assert.equal(parseLaunchOptions('-name "Ana').ok, false);
+    assert.equal(parseLaunchOptions('%command% %command%').ok, false);
   });
 });

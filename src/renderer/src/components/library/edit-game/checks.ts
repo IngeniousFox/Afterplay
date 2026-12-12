@@ -1,3 +1,4 @@
+import { parseLaunchOptions } from '../../../../../shared/linuxLaunch';
 import { closesOpenSession, latestRealStateEvent } from '../../../../../shared/playthroughState';
 import { STATE_TO_STATUS_KEY, STATUS_TO_STATE_TYPE } from '../../../../../shared/gameStatus';
 import type { GameDetail } from '../../../../../shared/types';
@@ -155,4 +156,10 @@ export const runningSessionNotice = (
   // no se afirma que sea de otro.
   if (thisDeviceId === null) return null;
   return { where: 'elsewhere', deviceId: String(open[0]?.deviceId) };
+};
+
+/** What is wrong with the launch options typed for a game on Linux, or null. */
+export const launchOptionsProblem = (text: string): string | null => {
+  const parsed = parseLaunchOptions(text);
+  return parsed.ok ? null : parsed.problem;
 };

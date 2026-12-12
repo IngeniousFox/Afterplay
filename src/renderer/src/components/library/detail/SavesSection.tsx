@@ -61,6 +61,7 @@ import { useOffscreenAnimation } from '../../../hooks/useOffscreenAnimation';
 import { Glitch } from '../../fx/Glitch';
 import { Stagger } from '../../fx/Stagger';
 import { Tip } from '../../ui/tip';
+import { toast } from 'sonner';
 
 type SavesSectionProps = {
   gameId: GameId;
@@ -112,12 +113,22 @@ export const SavesSection = ({
   const addFolder = useAddSaveFolder();
   const [restoring, setRestoring] = useState<SaveBackupRow | null>(null);
 
+  const add = async (folder: string): Promise<void> => {
+    const added = await addFolder.mutateAsync({ gameId, folder }).catch(() => undefined);
+    // Linux: that save belongs to another "Windows" and the game goes with it.
+    if (added?.movedToPrefix) {
+      toast('The game now runs where this save is', {
+        description: `Play uses the Windows folder ${added.movedToPrefix}. You can change it in Edit game.`,
+      });
+    }
+  };
+
   const handlePickFolder = async (): Promise<void> => {
     const folder = await window.api.dialog.pickFolder();
     // El catch evita el unhandled rejection; addFolder.isError no se pinta
     // aparte porque el fallo realista (BD inaccesible) ya tumba la query de
     // estado entera.
-    if (folder) await addFolder.mutateAsync({ gameId, folder }).catch(() => undefined);
+    if (folder) await add(folder);
   };
 
   // Misma vía que la carpeta: lo que se guarda es una ruta, y a ludusavi le
@@ -127,7 +138,7 @@ export const SavesSection = ({
   // el de carpetas no se puede señalar un archivo.
   const handlePickFile = async (): Promise<void> => {
     const file = await window.api.dialog.pickFile();
-    if (file) await addFolder.mutateAsync({ gameId, folder: file }).catch(() => undefined);
+    if (file) await add(file);
   };
 
   return (

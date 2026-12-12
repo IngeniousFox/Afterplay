@@ -78,6 +78,8 @@ export type EditGameFormValues = {
   notes: string;
   endless: boolean;
   isEmulated: boolean;
+  // Linux: cómo arranca el juego ESTE PC. '' es «lo que decida Afterplay».
+  linuxLaunch: { runner: string; options: string; prefix: string };
 
   // Solo dos modos: o se está editando un playthrough YA guardado, o el juego
   // no tiene ninguno todavía. El antiguo modo 'new' desapareció — los nuevos

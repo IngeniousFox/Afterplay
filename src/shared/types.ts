@@ -1,3 +1,4 @@
+import type { LinuxLaunchSettings } from './linuxLaunch';
 import type { DatePrecision, EventDatePrecision } from './dateTypes';
 import type {
   AchievementId,
@@ -1211,6 +1212,8 @@ export type IterationDetail<Id extends EntityIdLike = EntityId> = Iteration<Id> 
 };
 
 export type GameDetail<Id extends EntityIdLike = EntityId> = GameRow<Id> & {
+  /** Only on Linux: how this PC starts the game (it is not synced). */
+  linuxLaunch?: LinuxLaunchSettings;
   canMoveToPlan: boolean;
   totalHours: number;
   currentState: StateEvent['type'] | null;
@@ -1313,3 +1316,9 @@ export type SaveSettingsPatch = {
   /** Siempre tokenizadas (`<winAppData>/…`), nunca una ruta resuelta. */
   saveCustomPaths?: string[] | null;
 };
+
+/**
+ * Adding a save folder. `movedToPrefix`: on Linux, the folder was in another
+ * Wine or Proton prefix and the game now runs in that one; null otherwise.
+ */
+export type AddSaveFolderResult = { movedToPrefix: string | null };

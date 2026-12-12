@@ -9,6 +9,7 @@ import { writeFileAtomicSync } from '../lib/atomicWrite';
 import { TALK_SETTINGS_DEFAULTS, type TalkSettings } from '../../shared/companion';
 import { describeError } from '../lib/safeLog';
 import { isLinuxPlatform } from '../../shared/platformWords';
+import type { LinuxLaunchSettings } from '../../shared/linuxLaunch';
 
 // Preferencias de la app que NO son ajustes del sistema operativo (a
 // diferencia de "iniciar con Windows", que vive en el registro vía
@@ -93,6 +94,9 @@ type AppConfig = {
   // (ejecutable, carpeta de instalación…), para abrir ahí el selector la
   // próxima vez. Rutas de ESTE PC: por eso aquí y no en la DB.
   lastPickerFolders: Record<string, string>;
+  // Linux: Proton, opciones de lanzamiento y prefijo elegidos para cada juego,
+  // por gameId (shared/linuxLaunch.ts). Son programas y rutas de ESTE PC.
+  linuxLaunch: Record<string, LinuxLaunchSettings>;
 };
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -117,6 +121,7 @@ const DEFAULT_CONFIG: AppConfig = {
   talk: { ...TALK_SETTINGS_DEFAULTS },
   trayHintShown: false,
   lastPickerFolders: {},
+  linuxLaunch: {},
 };
 
 // Lazy por el mismo motivo que getDbPath() en db/index.ts: app.getPath

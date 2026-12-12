@@ -1,3 +1,4 @@
+import type { LinuxLaunchInfo, LinuxLaunchSettings } from '../../../shared/linuxLaunch';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -16,6 +17,7 @@ import type {
   UpdateGamePatch,
 } from '../../../shared/types';
 import { queryKeys } from './queryKeys';
+import { useInvalidatingMutation } from './useInvalidatingMutation';
 import type { GameId } from '../../../shared/entityIds';
 import { useHeldPlanRemovals } from '../lib/heldPlanRemovals';
 
@@ -352,3 +354,29 @@ export const useGameInstallInfo = (id: GameId | null): UseQueryResult<GameInstal
     enabled: id !== null,
     staleTime: 0,
   });
+
+// Linux: con qué puede arrancar ESTE PC ese fichero (los Proton que hay en el
+// disco). Se relee al abrir el editor: se puede haber instalado otro entretanto.
+export const useLinuxLaunchInfo = (
+  executablePath: string,
+): UseQueryResult<LinuxLaunchInfo, Error> =>
+  useQuery({
+    queryKey: queryKeys.games.linuxLaunchInfo(executablePath),
+    queryFn: () => window.api.games.getLinuxLaunchInfo(executablePath),
+    enabled: executablePath !== '',
+    staleTime: 0,
+  });
+
+// Vive en config.json y no en la base, así que no hay aviso 'data:changed' que
+// refresque la ficha. Las partidas también: su carpeta depende del prefijo.
+export const useSetLinuxLaunch = (): UseMutationResult<
+  void,
+  Error,
+  { id: GameId; settings: LinuxLaunchSettings },
+  unknown
+> =>
+  useInvalidatingMutation(
+    ({ id, settings }: { id: GameId; settings: LinuxLaunchSettings }) =>
+      window.api.games.setLinuxLaunch(id, settings),
+    [queryKeys.games.all, queryKeys.saves.all],
+  );

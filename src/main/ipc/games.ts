@@ -36,7 +36,8 @@ import {
   getPlannedGameExtras,
   getPlannedGames,
 } from '../db/v2/queries/library';
-import { ownPrefixFor } from '../lib/linuxPrefix';
+import { linuxLaunchInfo } from '../lib/linuxLaunch';
+import { linuxLaunchOf, ownPrefixFor, setLinuxLaunch } from '../lib/linuxPrefix';
 import { launchProgram, openPathResult } from '../lib/openPath';
 import { createRecentLaunches } from '../lib/recentLaunches';
 import { queueAchievementsRefreshForGame } from '../steam/backfill';
@@ -49,6 +50,7 @@ import { isGameRunning } from '../watcher/runningGames';
 import type { ExecutableStatus, GameInstallInfo } from '../../shared/devices';
 import type { GameRow } from '../../shared/dto';
 import type { GameId } from '../../shared/entityIds';
+import type { LinuxLaunchInfo, LinuxLaunchSettings } from '../../shared/linuxLaunch';
 import type { LaunchExecutableResult, SteamAppIdLookup } from '../../shared/types';
 import { lookUpSteamAppId } from '../steam/appIdLookup';
 
@@ -169,8 +171,20 @@ export const registerGamesHandlers = (): void => {
   });
 
   handle('games:getById', async (_event, id: GameId) => {
-    return getGameById(appCtx(), id);
+    const game = getGameById(appCtx(), id);
+    // Linux: cómo lo arranca ESTE PC, para el editor (vive en config.json).
+    return game && process.platform === 'linux'
+      ? { ...game, linuxLaunch: linuxLaunchOf(id) }
+      : game;
   });
+
+  handle('games:getLinuxLaunchInfo', (_event, executablePath: string): LinuxLaunchInfo =>
+    linuxLaunchInfo(executablePath),
+  );
+
+  handle('games:setLinuxLaunch', (_event, id: GameId, settings: LinuxLaunchSettings) =>
+    setLinuxLaunch(id, settings),
+  );
 
   handle('games:createWithDetails', async (_event, input: CreateGameWithDetailsInput) => {
     assertExecutableNotEmulator(input.executablePath);
@@ -346,6 +360,7 @@ export const registerGamesHandlers = (): void => {
         process.platform === 'linux'
           ? {
               linuxPrefix: ownPrefixFor(gameId),
+              linuxSettings: linuxLaunchOf(gameId),
               // A game in a Steam library is started through Steam.
               steamAppId: getGameById(appCtx(), gameId)?.steamAppId ?? null,
             }

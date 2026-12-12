@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DeviceInfo, GameInstallInfo } from '../devices';
+import type { LinuxLaunchInfo } from '../linuxLaunch';
 import type { JourneyEntrySummary } from '../domain/journeyEntries';
 import type { JourneyTimeline } from '../memory/journeyMonths';
 import type { RecapVoice } from '../memory/payload';
@@ -47,6 +48,7 @@ import type { SyncStatus } from '../sync/status';
 import type { DataChanged } from './dataChanged';
 import type {
   AchievementActivityEvent,
+  AddSaveFolderResult,
   AchievementsOverview,
   AchievementsStatus,
   CatalogLinkResult,
@@ -262,6 +264,14 @@ export const contract = {
   'games:resetEndlessState': invoke(z.tuple([id]), type<boolean>()),
   'games:launchExecutable': invoke(z.tuple([id]), type<LaunchExecutableResult>()),
   'games:openInstallDirectory': invoke(z.tuple([id]), type<LaunchExecutableResult>()),
+  'games:getLinuxLaunchInfo': invoke(z.tuple([text]), type<LinuxLaunchInfo>()),
+  'games:setLinuxLaunch': invoke(
+    z.tuple([
+      id,
+      z.object({ runner: text.nullable(), options: text, prefix: text.nullable() }).strict(),
+    ]),
+    type<void>(),
+  ),
   'games:getInstallInfo': invoke(z.tuple([id]), type<GameInstallInfo>()),
 
   // ── emulators ────────────────────────────────────────────────────────────
@@ -380,7 +390,7 @@ export const contract = {
   'saves:setEnabled': invoke(z.tuple([id, z.boolean(), text.optional()]), type<boolean>()),
   'saves:detect': invoke(z.tuple([id]), type<string | null>()),
   'saves:clearDetection': invoke(z.tuple([id]), type<boolean>()),
-  'saves:addFolder': invoke(z.tuple([id, text]), type<string | null>()),
+  'saves:addFolder': invoke(z.tuple([id, text]), type<AddSaveFolderResult>()),
   'saves:removeFolder': invoke(z.tuple([id, text]), type<boolean>()),
   'saves:backupNow': invoke(z.tuple([id]), type<SavesBackupResult | null>()),
   'saves:restore': invoke(z.tuple([restoreRequestInput]), type<RestoreResult>()),

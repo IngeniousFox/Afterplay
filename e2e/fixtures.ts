@@ -70,6 +70,10 @@ export const launchAfterplay = async (options: SandboxOptions = {}): Promise<Lau
   // pintable). Esperar a que el shell exista es lo que evita que un test
   // empiece a buscar botones sobre un documento vacío.
   await window.waitForLoadState('domcontentloaded');
+  // Sin pantalla (AFTERPLAY_E2E_OZONE=headless, ver DISPLAY_ARGS) nace diminuta.
+  if (process.env.AFTERPLAY_E2E_OZONE === 'headless') {
+    await window.setViewportSize({ width: 1440, height: 900 });
+  }
   // Desde Fósforo la app arranca en Home (#/home), bajo la barra superior. Sin
   // claves de IGDB (un sandbox que las vacía a propósito) la primera vez va
   // sola a Settings › Integrations, a veces antes de que esto mire: también vale.

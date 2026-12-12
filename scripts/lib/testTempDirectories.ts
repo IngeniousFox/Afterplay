@@ -10,6 +10,7 @@ const TEST_TEMP_PREFIXES = [
   'afterplay-test-goldberg-', // steam/__tests__/goldbergCatalog.test.ts
   'afterplay-e2e-', // e2e/sandbox.ts
   'afterplay-e2e-keys-', // e2e/plan-ajustes.spec.ts
+  'afterplay-linux-home-', // e2e/linux-launch.spec.ts
   'afterplay-ficha-test-', // gameDetailParity.test.ts
   'afterplay-legacyenv-', // legacyEnv.test.ts
   'afterplay-keys-', // credentials.test.ts

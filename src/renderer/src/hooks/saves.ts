@@ -2,6 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type {
+  AddSaveFolderResult,
   CloudInventory,
   DuplicateResolution,
   IdentityCheck,
@@ -311,7 +312,7 @@ export const useClearSaveDetection = (): UseMutationResult<boolean, Error, GameI
 // Añadir/quitar carpetas propias. En un juego ya detectado se SUMAN a lo que
 // ludusavi sabe (incluido su registro), no lo sustituyen.
 export const useAddSaveFolder = (): UseMutationResult<
-  string | null,
+  AddSaveFolderResult,
   Error,
   { gameId: GameId; folder: string },
   unknown

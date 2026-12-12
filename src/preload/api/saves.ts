@@ -1,3 +1,4 @@
+import type { AddSaveFolderResult } from '../../shared/types';
 import { invoke, subscribe } from '../ipc';
 import type {
   CloudInventory,
@@ -60,7 +61,7 @@ export const savesApi = {
   // equivocado, o con uno sin un solo archivo local) — devuelve a "sin
   // detectar" sin tocar las carpetas propias.
   clearDetection: (gameId: GameId): Promise<boolean> => invoke('saves:clearDetection', gameId),
-  addFolder: (gameId: GameId, folder: string): Promise<string | null> =>
+  addFolder: (gameId: GameId, folder: string): Promise<AddSaveFolderResult> =>
     invoke('saves:addFolder', gameId, folder),
   removeFolder: (gameId: GameId, folder: string): Promise<boolean> =>
     invoke('saves:removeFolder', gameId, folder),

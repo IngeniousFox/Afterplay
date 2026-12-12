@@ -410,10 +410,11 @@ export type SandboxOptions = {
 /**
  * Arguments every test launch adds after the app's entry. Linux: through X11,
  * as the app runs for a person (it restarts itself to get there, which a test
- * cannot follow: main/bootstrap/linuxDisplay.ts).
+ * cannot follow: main/bootstrap/linuxDisplay.ts). AFTERPLAY_E2E_OZONE=headless
+ * runs them with no screen at all, so no window opens on the desktop in use.
  */
 export const DISPLAY_ARGS: readonly string[] =
-  process.platform === 'linux' ? ['--ozone-platform=x11'] : [];
+  process.platform === 'linux' ? [`--ozone-platform=${process.env.AFTERPLAY_E2E_OZONE ?? 'x11'}`] : [];
 
 export const createSandbox = async ({
   games = DEFAULT_SEED,

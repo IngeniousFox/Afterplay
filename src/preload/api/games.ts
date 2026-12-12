@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import type { GameInstallInfo } from '../../shared/devices';
 import type { GameId } from '../../shared/entityIds';
+import type { LinuxLaunchInfo, LinuxLaunchSettings } from '../../shared/linuxLaunch';
 
 export const gamesApi = {
   getAll: (): Promise<GameListItem[]> => invoke('games:getAll'),
@@ -56,6 +57,11 @@ export const gamesApi = {
     invoke('games:launchExecutable', gameId),
   openInstallDirectory: (gameId: GameId): Promise<LaunchExecutableResult> =>
     invoke('games:openInstallDirectory', gameId),
+  // Linux: lo que este PC tiene para arrancar ese fichero, y lo elegido por juego.
+  getLinuxLaunchInfo: (executablePath: string): Promise<LinuxLaunchInfo> =>
+    invoke('games:getLinuxLaunchInfo', executablePath),
+  setLinuxLaunch: (gameId: GameId, settings: LinuxLaunchSettings): Promise<void> =>
+    invoke('games:setLinuxLaunch', gameId, settings),
   // En qué dispositivos está instalado (sin rutas) y si el exe de este PC existe.
   getInstallInfo: (gameId: GameId): Promise<GameInstallInfo> =>
     invoke('games:getInstallInfo', gameId),

@@ -3,7 +3,7 @@ import type { GameDetail } from '../../../../../shared/types';
 // Imports de valor (no `import type`): estos hooks solo se usan aquí dentro
 // de `ReturnType<typeof ...>`, y TypeScript no permite `typeof` sobre un
 // binding importado como type-only (TS1361).
-import { useResetEndlessState, useUpdateGame } from '../../../hooks/games';
+import { useResetEndlessState, useSetLinuxLaunch, useUpdateGame } from '../../../hooks/games';
 import { useCreateIteration, useUpdateIteration } from '../../../hooks/iterations';
 import {
   useAddStateEvent,
@@ -50,6 +50,23 @@ export const saveBaseGamePatch = async (
       isEmulated: values.isEmulated,
     },
   });
+};
+
+// Linux: solo si cambió, y nunca fuera de Linux (la ficha no lo trae).
+export const saveLinuxLaunch = async (
+  game: GameDetail,
+  values: EditGameFormValues,
+  setLinuxLaunch: ReturnType<typeof useSetLinuxLaunch>,
+): Promise<void> => {
+  if (!game.linuxLaunch) return;
+  const next = {
+    runner: values.linuxLaunch.runner || null,
+    options: values.linuxLaunch.options.trim(),
+    prefix: values.linuxLaunch.prefix.trim() || null,
+  };
+  const { runner, options, prefix } = game.linuxLaunch;
+  if (next.runner === runner && next.options === options && next.prefix === prefix) return;
+  await setLinuxLaunch.mutateAsync({ id: game.id, settings: next });
 };
 
 type EndlessMutations = {

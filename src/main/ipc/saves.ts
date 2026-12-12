@@ -18,7 +18,7 @@ import {
   type SaveGame,
 } from '../db/v2/queries/saves';
 import { getLudusaviLegalFiles, isLudusaviAvailable } from '../saves/binary';
-import { winePrefixForGame } from '../lib/linuxPrefix';
+import { adoptPrefixOfFolder, winePrefixForGame } from '../lib/linuxPrefix';
 import type {
   CloudInventory,
   DuplicateResolution,
@@ -347,13 +347,15 @@ export const registerSavesHandlers = (): void => {
   //
   // La ruta se guarda tokenizada (<winAppData>/...) para que la misma fila
   // valga en un PC donde el usuario de Windows se llame distinto.
-  handle('saves:addFolder', async (_event, gameId: GameId, folder: string) =>
+  handle('saves:addFolder', async (_event, gameId: GameId, folder: string) => {
     // Sin duplicados: elegir dos veces la misma carpeta la respaldaría dos
     // veces y solo serviría para inflar el zip. The real long name is kept,
     // never an 8.3 short alias (CARPET~1) that stops existing on a volume
     // without short names (PAR-H11).
-    addSaveFolder(appCtx(), gameId, tokenizePath(longPathName(folder))),
-  );
+    addSaveFolder(appCtx(), gameId, tokenizePath(longPathName(folder)));
+    // Linux: a folder inside another prefix takes the game to it.
+    return { movedToPrefix: adoptPrefixOfFolder(gameId, folder) };
+  });
 
   handle('saves:removeFolder', async (_event, gameId: GameId, folder: string) =>
     // Llega expandida (es la que se enseña), así que se compara expandiendo

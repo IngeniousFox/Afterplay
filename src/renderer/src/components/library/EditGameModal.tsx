@@ -14,7 +14,7 @@ import {
 import { useEffect, useId, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import type { GameDetail } from '../../../../shared/types';
-import { useResetEndlessState, useUpdateGame } from '../../hooks/games';
+import { useResetEndlessState, useSetLinuxLaunch, useUpdateGame } from '../../hooks/games';
 import { useCreateIteration, useUpdateIteration } from '../../hooks/iterations';
 import {
   useAddStateEvent,
@@ -47,7 +47,13 @@ import { FormSection } from './add-game/FormSection';
 import { InstallDirectoryField } from './add-game/InstallDirectoryField';
 import { ScanAutofillRow } from './add-game/ScanAutofillRow';
 import { fieldLabelClass, textInputClass, textInputFocusClass } from './add-game/styles';
-import { finishedProblem, runningSessionNotice, titleProblem } from './edit-game/checks';
+import {
+  finishedProblem,
+  launchOptionsProblem,
+  runningSessionNotice,
+  titleProblem,
+} from './edit-game/checks';
+import { LinuxLaunchFields } from './edit-game/LinuxLaunchFields';
 import { GAME_TITLE_MAX, titleLengthLine } from '../../../../shared/gameTitle';
 import { draftKeptDetail } from './edit-game/draftKept';
 import { EndlessSection } from './edit-game/EndlessSection';
@@ -55,6 +61,7 @@ import {
   saveBaseGamePatch,
   saveEndlessIteration,
   saveExistingIteration,
+  saveLinuxLaunch,
   saveNewPlaythroughs,
 } from './edit-game/handleSave';
 import { IterationSection } from './edit-game/IterationSection';
@@ -97,6 +104,11 @@ const buildDefaults = (game: GameDetail): EditGameFormValues => {
     notes: game.notes ?? '',
     endless: game.endless,
     isEmulated: game.isEmulated,
+    linuxLaunch: {
+      runner: game.linuxLaunch?.runner ?? '',
+      options: game.linuxLaunch?.options ?? '',
+      prefix: game.linuxLaunch?.prefix ?? '',
+    },
     iterationMode: iteration ? 'existing' : 'none',
     selectedIterationId: iteration?.id ?? null,
     // Los pendientes son de ESTA edición: cada apertura del modal arranca sin
@@ -152,7 +164,9 @@ export const EditGameModal = ({
     !endless &&
     iterationMode === 'existing' &&
     finishedProblem(game, { status, started, finished, selectedIterationId }) !== null;
-  const blocked = hoursInvalid || titleError !== null || datesInvalid;
+  const linuxOptions = useWatch({ control, name: 'linuxLaunch.options' });
+  const optionsInvalid = !isEmulated && launchOptionsProblem(linuxOptions) !== null;
+  const blocked = hoursInvalid || titleError !== null || datesInvalid || optionsInvalid;
   // Un estado que cierra sesión sobre un playthrough en marcha: se avisa antes
   // de guardar (el guardado cierra la sesión de este PC con su tiempo real).
   const { thisDeviceId, nameOf } = useDeviceContext();
@@ -246,6 +260,7 @@ export const EditGameModal = ({
     : null;
 
   const updateGame = useUpdateGame();
+  const setLinuxLaunch = useSetLinuxLaunch();
   const addIteration = useCreateIteration();
   const updateIteration = useUpdateIteration();
   const resetEndlessState = useResetEndlessState();
@@ -255,6 +270,7 @@ export const EditGameModal = ({
 
   const isSaving =
     updateGame.isPending ||
+    setLinuxLaunch.isPending ||
     addIteration.isPending ||
     updateIteration.isPending ||
     resetEndlessState.isPending ||
@@ -267,6 +283,7 @@ export const EditGameModal = ({
   // intento, no un fallo viejo.
   const saveError =
     updateGame.error ??
+    setLinuxLaunch.error ??
     addIteration.error ??
     updateIteration.error ??
     resetEndlessState.error ??
@@ -313,6 +330,7 @@ export const EditGameModal = ({
     // evita la promesa rechazada sin dueño del onClick del footer.
     try {
       await saveBaseGamePatch(game, values, updateGame);
+      await saveLinuxLaunch(game, values, setLinuxLaunch);
 
       if (values.endless) {
         await saveEndlessIteration(game, values, {
@@ -546,6 +564,7 @@ export const EditGameModal = ({
               {/* Un juego emulado no tiene .exe propio (EMULADORES.md §5) —
                     mismo ocultamiento que en Add Game. */}
               {!isEmulated && <ExecutablePathField />}
+              {!isEmulated && game.linuxLaunch && <LinuxLaunchFields />}
             </FormSection>
 
             <FormSection
