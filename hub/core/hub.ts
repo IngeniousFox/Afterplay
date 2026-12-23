@@ -591,18 +591,27 @@ export class TenantHub {
     // por debajo del de Node ("too many terms in compound SELECT", visto en el
     // hub de desarrollo el 2026-11-15), y con dos parámetros por tabla la
     // sentencia única además se acercaba al límite de 100 parámetros.
+    //
+    // `upTo` ahorra filas leídas (§9.7): en cuanto hay `pageSize + 1`
+    // candidatas, a las demás tablas solo se les piden las que aún pueden entrar.
+    // Sin él, cada página de una bajada completa leía 501 filas POR TABLA.
     const seqs: { syncSeq: number; tbl: string }[] = [];
+    let upTo = Number.MAX_SAFE_INTEGER;
     for (const table of this.tableList) {
-      for (const row of this.storage.exec(
-        `SELECT "syncSeq" AS syncSeq FROM "${table.name}" WHERE "syncSeq" > ? ORDER BY "syncSeq" LIMIT ?`,
+      const found = this.storage.exec(
+        `SELECT "syncSeq" AS syncSeq FROM "${table.name}" WHERE "syncSeq" > ? AND "syncSeq" <= ? ORDER BY "syncSeq" LIMIT ?`,
         since,
+        upTo,
         pageSize + 1,
-      )) {
-        seqs.push({ syncSeq: num(row.syncSeq), tbl: table.name });
+      );
+      if (found.length === 0) continue;
+      for (const row of found) seqs.push({ syncSeq: num(row.syncSeq), tbl: table.name });
+      seqs.sort((a, b) => a.syncSeq - b.syncSeq);
+      if (seqs.length > pageSize) {
+        seqs.length = pageSize + 1;
+        upTo = seqs[pageSize].syncSeq;
       }
     }
-    seqs.sort((a, b) => a.syncSeq - b.syncSeq);
-    seqs.length = Math.min(seqs.length, pageSize + 1);
     if (seqs.length === 0) {
       return { ...meta, rows: [], next: since, more: false };
     }

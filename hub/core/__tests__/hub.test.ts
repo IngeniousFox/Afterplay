@@ -509,6 +509,38 @@ describe('paginación del pull', () => {
     assert.equal(cursor, 6);
   });
 
+  it('con la página llena, a las demás tablas no les pide filas que no caben (§9.7)', () => {
+    // Cada fila que devuelve una sentencia cuenta para el cupo diario del plan
+    // gratuito. Primero 20 juegos (seq 1..20) y después 20 playthroughs.
+    const base = new NodeSqlStorage();
+    let returned = 0;
+    const { hub } = makeHub(
+      {},
+      {
+        exec: (sql, ...params) => {
+          const rows = base.exec(sql, ...params);
+          if (sql.startsWith('SELECT "syncSeq"')) returned += rows.length;
+          return rows;
+        },
+        execScript: (sql) => base.execScript(sql),
+        transactionSync: (fn) => base.transactionSync(fn),
+      },
+    );
+    for (let n = 1; n <= 20; n++) {
+      push(hub, wire({ id: `g${n}`, at: clockAt(n, A), fields: { title: `t${n}` } }));
+    }
+    for (let n = 1; n <= 20; n++) {
+      const fields = { gameId: `g${n}` };
+      push(hub, wire({ table: 'playthroughs', id: `p${n}`, at: clockAt(100 + n, A), fields }));
+    }
+    returned = 0;
+    const page = hub.pull(0, 5, VERSION);
+    assert.equal(page.rows.length, 5);
+    assert.equal(page.more, true);
+    assert.equal(returned, 6, 'la página y una más, no seis por tabla');
+    assert.equal(pullAll(hub, 0, 5).length, 40);
+  });
+
   it('corta la página por bytes, con al menos una fila, sin perder ninguna', () => {
     const fill = (target: TenantHub): void => {
       for (let n = 1; n <= 5; n++) {

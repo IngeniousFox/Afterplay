@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { GameRow } from '../../../../../shared/dto';
 import {
@@ -31,6 +31,13 @@ import type { QueryContext } from './context';
 // - Los sellos que el DTO aún conserva (`…CheckedAt`, `achievements…SyncedAt`)
 //   salen de `external_checks` mientras P9 no los quite (decisión "DTO" de
 //   §5.0). Ninguno lo lee el renderer.
+//
+// Las uniones van por el `id` de cada tabla, no por su `gameId`: en todas ellas
+// el id se calcula del juego (`gameId`, `gameId:fuente`, `gameId:dispositivo`) y
+// la puerta impide que difiera (store/ids.ts). Así usan la clave primaria, que
+// es lo único que hay en el hub: allí no están los índices del cliente, y por
+// `gameId` cada pantalla de la PWA recorría `external_checks` entera siete veces
+// (48.000 filas leídas por biblioteca, contra un cupo de 5 millones al día).
 //
 // Solo juegos vivos. Las tablas unidas también solo cuentan vivas: una caché,
 // una instalación o un plan con lápida es lo mismo que no tenerlos.
@@ -143,14 +150,14 @@ export type GameViewRow = ReturnType<typeof selectGameView>[number];
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function selectGameView(ctx: QueryContext, where: SQL | undefined) {
   const checkJoin = (source: Stamped): SQL | undefined =>
-    and(eq(ec[source].gameId, games.id), eq(ec[source].source, source), alive(ec[source]));
+    and(eq(ec[source].id, sql`${games.id} || ${`:${source}`}`), alive(ec[source]));
   return ctx.db
     .select(GAME_VIEW_FIELDS)
     .from(games)
-    .leftJoin(md, and(eq(md.gameId, games.id), alive(md)))
-    .leftJoin(inst, and(eq(inst.gameId, games.id), eq(inst.deviceId, ctx.deviceId), alive(inst)))
-    .leftJoin(plan, and(eq(plan.gameId, games.id), alive(plan)))
-    .leftJoin(cur, and(eq(cur.gameId, games.id), alive(cur)))
+    .leftJoin(md, and(eq(md.id, games.id), alive(md)))
+    .leftJoin(inst, and(eq(inst.id, sql`${games.id} || ${`:${ctx.deviceId}`}`), alive(inst)))
+    .leftJoin(plan, and(eq(plan.id, games.id), alive(plan)))
+    .leftJoin(cur, and(eq(cur.id, games.id), alive(cur)))
     .leftJoin(ec.steam_appid, checkJoin('steam_appid'))
     .leftJoin(ec.steam_achievements, checkJoin('steam_achievements'))
     .leftJoin(ec.ra_achievements, checkJoin('ra_achievements'))

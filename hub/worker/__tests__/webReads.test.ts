@@ -16,6 +16,7 @@ import {
   seedUnlock,
 } from '../../../src/main/db/v2/queries/common/__tests__/fixtures';
 import type { QueryContext } from '../../../src/main/db/v2/queries/common/context';
+import { readGameRows } from '../../../src/main/db/v2/queries/common/gameView';
 import type { LocalDb } from '../../../src/main/db/v2/store';
 import type {
   GameAchievements,
@@ -607,6 +608,39 @@ describe('la caché de las lecturas', () => {
     assert.equal((await value<StatsSummary>(service, '/stats/summary')).year, 2026);
     time.now = Date.UTC(2027, 0, 5);
     assert.equal((await value<StatsSummary>(service, '/stats/summary')).year, 2027);
+  });
+});
+
+// ---------- Cupo ----------
+
+describe('filas leídas (§9.7)', () => {
+  it('ninguna lectura busca los datos de un juego recorriendo una tabla entera', () => {
+    // El hub no tiene los índices del cliente: una unión por `gameId` recorre
+    // la tabla (o la indexa al vuelo, que cuesta lo mismo) en CADA petición.
+    // `external_checks` se une siete veces: eso agotó el cupo el 2026-12-23.
+    const storage = new NodeSqlStorage();
+    const queryDb = (): LocalDb => drizzle({ client: storage.db }) as unknown as LocalDb;
+    const service = new TenantService(storage, () => T0, { tenantId: 'abc123' }, queryDb);
+    seedWorld(service);
+
+    const statements: string[] = [];
+    const prepare = storage.db.prepare.bind(storage.db);
+    storage.db.prepare = (sql: string) => {
+      statements.push(sql);
+      return prepare(sql);
+    };
+    service.queries().read((ctx) => readGameRows(ctx));
+    storage.db.prepare = prepare;
+
+    const view = statements.filter((sql) => sql.includes('"external_checks"'));
+    assert.equal(view.length, 1);
+    const plan = prepare(`EXPLAIN QUERY PLAN ${view[0]}`)
+      .all()
+      .map((row) => String(row.detail));
+    const joined = plan.filter((detail) => detail.includes('gv_'));
+    assert.equal(joined.length, 11, plan.join('\n'));
+    for (const detail of joined)
+      assert.match(detail, /^SEARCH gv_\w+ USING INDEX sqlite_autoindex_/);
   });
 });
 
