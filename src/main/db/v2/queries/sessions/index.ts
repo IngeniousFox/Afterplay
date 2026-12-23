@@ -17,11 +17,13 @@ export { getOpenSessions, type OpenSession } from './open';
 export {
   countAllSessions,
   getAllSessions,
+  getLiveSignals,
   getPendingSessions,
   getSessionClosedInfo,
   getSessionDurationSummary,
   getSessionSpans,
   type GetAllSessionsOptions,
+  type LiveSignal,
 } from './read';
 export { reopenSessionClosedAtQuit, type ReopenAfterQuitInput } from './reopen';
 export { resolvePlaythroughForSession, type ResolvedPlaythrough } from './resolvePlaythrough';

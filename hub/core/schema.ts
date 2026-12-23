@@ -94,6 +94,24 @@ export interface HubTable {
 
 const quote = (name: string): string => `"${name}"`;
 
+/**
+ * Los pocos índices que el hub añade para las lecturas de la PWA y el barrido.
+ * Cada uno es una escritura más por fila, así que solo están los que evitan
+ * recorrer una tabla entera en peticiones que se repiten (§9.7: el cupo que se
+ * agota es el de filas leídas). Uno nuevo se crea solo al desplegar: cambia la
+ * huella del DDL.
+ */
+const READ_INDEXES: Readonly<Record<string, readonly string[]>> = {
+  // La ficha de un juego: sus playthroughs y lo que cuelga de ellos.
+  playthroughs: ['"playthroughs_game_idx" ON "playthroughs" ("gameId")'],
+  state_events: ['"state_events_playthrough_idx" ON "state_events" ("playthroughId")'],
+  sessions: [
+    '"sessions_playthrough_idx" ON "sessions" ("playthroughId")',
+    // Parcial: el cronómetro (cada minuto) y el barrido solo miran las abiertas.
+    '"sessions_open_idx" ON "sessions" ("startedAt") WHERE "endedAt" IS NULL',
+  ],
+};
+
 /** Ver la cabecera: sin significado en el hub, solo para la puerta del cliente. */
 const SYNC_DIRTY_DDL = `${quote('syncDirty')} INTEGER NOT NULL DEFAULT 0`;
 
@@ -157,7 +175,12 @@ function buildTable(entry: SyncedTableEntry): HubTable {
     dataColumns,
     createSql: `CREATE TABLE IF NOT EXISTS ${quote(entry.name)} (\n  ${columnSql.join(',\n  ')}\n);`,
     // Parcial: solo las filas con secuencia (todas las que ha tocado el hub).
-    indexSql: `CREATE INDEX IF NOT EXISTS ${quote(`${entry.name}_sync_seq_idx`)} ON ${quote(entry.name)} ("syncSeq") WHERE "syncSeq" IS NOT NULL;`,
+    indexSql: [
+      `${quote(`${entry.name}_sync_seq_idx`)} ON ${quote(entry.name)} ("syncSeq") WHERE "syncSeq" IS NOT NULL`,
+      ...(READ_INDEXES[entry.name] ?? []),
+    ]
+      .map((index) => `CREATE INDEX IF NOT EXISTS ${index};`)
+      .join('\n'),
     upsertSql:
       `INSERT INTO ${quote(entry.name)} (${insertColumns.map(quote).join(', ')}) ` +
       `VALUES (${insertColumns.map(() => '?').join(', ')}) ` +

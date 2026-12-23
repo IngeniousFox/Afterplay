@@ -7,6 +7,9 @@
 // de un PC o del móvil, la sube), así que el resultado sigue valiendo. Basta
 // UNA lectura de `tenant_meta` para saber si vale.
 //
+// La secuencia con la que se guarda es la del último cambio que no es un latido
+// (`TenantHub.contentSeq`): quien lee pone al día la última señal (reads.ts).
+//
 // Vive en la memoria del objeto: si el Durable Object se descarga, se recalcula
 // y ya. Con tope de entradas y de bytes (expulsa la menos reciente) para que
 // un inquilino con muchas fichas no crezca sin límite.

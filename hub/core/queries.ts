@@ -100,9 +100,17 @@ export class HubQueries {
    * Una escritura del móvil, entera o nada: la consulta, el alta del
    * dispositivo `web` si aún no existe, la secuencia de cada fila tocada y el
    * reloj del móvil guardado para el siguiente arranque del Durable Object.
+   *
+   * `beat`: la consulta solo escribe la señal de vida de una sesión, así que no
+   * invalida la caché de las lecturas (`TenantHub.contentSeq`).
    */
-  write<T>(query: (ctx: QueryContext) => T): WriteOutcome<T> {
-    return this.hub.transaction(() => {
+  write<T>(
+    query: (ctx: QueryContext) => T,
+    { beat = false }: { readonly beat?: boolean } = {},
+  ): WriteOutcome<T> {
+    const from = beat ? this.hub.currentSeq() : 0;
+    let onlySessions = false;
+    const outcome = this.hub.transaction(() => {
       this.changes = [];
       try {
         this.ensureWebDevice();
@@ -115,6 +123,7 @@ export class HubQueries {
             touched.set(table, set);
           }
         }
+        onlySessions = [...touched.keys()].every((table) => table === 'sessions');
         const seq = this.hub.stampWritten(
           [...touched].map(([table, ids]) => ({ table, ids: [...ids] })),
         );
@@ -124,6 +133,8 @@ export class HubQueries {
         this.changes = [];
       }
     });
+    if (beat && onlySessions) this.hub.noteBeats(from, outcome.seq);
+    return outcome;
   }
 
   /** La fila `devices` del móvil: la crea la primera escritura, una sola vez. */

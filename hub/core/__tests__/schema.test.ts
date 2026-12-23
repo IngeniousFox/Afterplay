@@ -73,9 +73,14 @@ describe('el esquema del hub no se desvía del cliente', () => {
     assert.equal(tables.get('achievement_unlocks')!.shape.defaults?.dateReliable, 1);
   });
 
-  it('el hub no declara claves foráneas, restricciones CHECK ni índices del cliente', () => {
+  it('el hub no declara claves foráneas, restricciones CHECK ni más índices que los suyos', () => {
     const storage = new NodeSqlStorage();
     makeHub({}, storage);
+    const extra: Record<string, string[]> = {
+      playthroughs: ['playthroughs_game_idx'],
+      state_events: ['state_events_playthrough_idx'],
+      sessions: ['sessions_open_idx', 'sessions_playthrough_idx'],
+    };
     for (const entry of syncedEntries) {
       assert.deepEqual(storage.exec(`PRAGMA foreign_key_list("${entry.name}")`), [], entry.name);
       const sql = String(
@@ -91,7 +96,8 @@ describe('el esquema del hub no se desvía del cliente', () => {
           entry.name,
         )
         .map((row) => String(row.name));
-      assert.deepEqual(indexes, [`${entry.name}_sync_seq_idx`], entry.name);
+      const expected = [`${entry.name}_sync_seq_idx`, ...(extra[entry.name] ?? [])];
+      assert.deepEqual(indexes.sort(), expected.sort(), entry.name);
     }
   });
 

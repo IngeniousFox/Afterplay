@@ -284,7 +284,7 @@ export const WRITES_ROUTES: readonly WebRoute[] = [
     handler: (service, request) => {
       const id = idField(request.body, 'sessionId');
       if (!id.ok) return id.error;
-      const { result } = service.queries().write((ctx) => beatTimer(ctx, id.value));
+      const { result } = service.queries().write((ctx) => beatTimer(ctx, id.value), { beat: true });
       return ok<TimerBeatResponse>({ alive: result });
     },
   },

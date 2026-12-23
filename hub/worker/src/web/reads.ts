@@ -26,8 +26,10 @@ import { getDevices } from '../../../../src/main/db/v2/queries/devices';
 import {
   countAllSessions,
   getAllSessions,
+  getLiveSignals,
   getSessionSpans,
   isGameAlive,
+  type LiveSignal,
 } from '../../../../src/main/db/v2/queries/sessions';
 import { deviceNameFor, hasSeveralDevices } from '../../../../src/shared/devices';
 import { groupPageByDate, totalsByGroup } from '../../../../src/shared/sessionGroups';
@@ -54,6 +56,7 @@ import type {
   SessionWithGame as DesktopSession,
 } from '../../../../src/shared/types';
 import { playDayMsOf, playYearIn, wallClockIn } from '../../../../src/shared/playDay';
+import type { QueryContext } from '../../../../src/main/db/v2/queries/common/context';
 import type { SyncErrorBody } from '../../../../src/shared/sync/protocol';
 import { ok, type Outcome } from '../outcome';
 import type { TenantService } from '../tenantService';
@@ -77,27 +80,121 @@ const notFound = (message: string): Outcome<never> => fail('not_found', message)
 // Una por `TenantService` (= por Durable Object), sin tocar su clase.
 const caches = new WeakMap<TenantService, ReadCache>();
 
+/** Lo guardado: el valor y la secuencia (latidos incluidos) hasta la que está al día. */
+interface Cached<T> {
+  readonly at: number;
+  readonly value: T;
+}
+
+/** La última señal (ms) de una sesión abierta, o `undefined` si ya no está. */
+type SignalOf = (
+  gameId: string,
+  deviceId: string | null,
+  since: number,
+) => number | null | undefined;
+
+/** Pone al día la última señal de un valor guardado. No lee nada si no hay nada en marcha. */
+type Refresh<T> = (value: T, signalOf: SignalOf) => T;
+
+/** Las señales se leen la primera vez que alguien pregunta por una. */
+function lazySignals(load: () => LiveSignal[]): SignalOf {
+  let signals: LiveSignal[] | null = null;
+  return (gameId, deviceId, since) => {
+    signals ??= load();
+    const found = signals.find(
+      (signal) =>
+        signal.gameId === gameId &&
+        signal.deviceId === deviceId &&
+        signal.startedAt.getTime() === since,
+    );
+    return found && msOrNull(found.lastSeenAt);
+  };
+}
+
 /**
- * La lectura `key` con la caché por secuencia: si la secuencia del inquilino no
- * ha cambiado desde que se calculó, se devuelve tal cual (cero filas leídas
- * salvo la de `tenant_meta`). `compute` devuelve `null` si no existe (no se
- * guarda).
+ * `key` con la caché: si desde que se calculó no ha cambiado nada, se devuelve
+ * tal cual (cero filas leídas salvo la de `tenant_meta`); si solo ha habido
+ * latidos, se le pone al día la última señal con `refresh`. `compute` devuelve
+ * `null` si no existe (no se guarda).
  */
+function cached<T>(
+  service: TenantService,
+  key: string,
+  compute: () => T | null,
+  signals: () => LiveSignal[],
+  refresh?: Refresh<T>,
+): T | null {
+  let cache = caches.get(service);
+  if (!cache) caches.set(service, (cache = new ReadCache()));
+  const seq = service.hub.currentSeq();
+  const content = service.hub.contentSeq(seq);
+  const hit = cache.get(content, key) as Cached<T> | undefined;
+  if (hit && (hit.at === seq || !refresh)) return hit.value;
+  const value = hit && refresh ? refresh(hit.value, lazySignals(signals)) : compute();
+  if (value !== null) cache.set(content, key, { at: seq, value } satisfies Cached<T>);
+  return value;
+}
+
 function cachedRead<T>(
   service: TenantService,
   key: string,
   compute: () => T | null,
   missing: string,
+  refresh?: Refresh<T>,
 ): Outcome<T> {
-  let cache = caches.get(service);
-  if (!cache) caches.set(service, (cache = new ReadCache()));
-  const seq = service.hub.currentSeq();
-  const hit = cache.get(seq, key);
-  if (hit !== undefined) return ok(hit as T);
-  const value = compute();
-  if (value === null) return notFound(missing);
-  cache.set(seq, key, value);
-  return ok(value);
+  const signals = (): LiveSignal[] => service.queries().read(getLiveSignals);
+  const value = cached(service, key, compute, signals, refresh);
+  return value === null ? notFound(missing) : ok(value);
+}
+
+/** `liveLastSeenAt` al día en algo que lleva los campos `live…` de la API. */
+function refreshLive<
+  T extends {
+    readonly id: string;
+    readonly liveSince: number | null;
+    readonly liveDeviceId?: string | null;
+    readonly liveLastSeenAt?: number | null;
+  },
+>(game: T, signalOf: SignalOf): T {
+  if (game.liveSince === null) return game;
+  const signal = signalOf(game.id, game.liveDeviceId ?? null, game.liveSince);
+  return signal === undefined ? game : { ...game, liveLastSeenAt: signal };
+}
+
+/**
+ * La biblioteca del escritorio, compartida por `/library`, `/sessions` y
+ * `/stats/summary`: es su parte más cara y la portada pide dos a la vez. Va
+ * dentro de un `read`, así que usa su `ctx`.
+ */
+function sharedGames(service: TenantService, ctx: QueryContext): GameListItem<string>[] {
+  const games = cached(
+    service,
+    'shared:games',
+    () => getGames(ctx),
+    () => getLiveSignals(ctx),
+    (list, signalOf) =>
+      list.map((game) => {
+        if (game.liveSince === null) return game;
+        const signal = signalOf(game.id, game.liveDeviceId ?? null, game.liveSince.getTime());
+        if (signal === undefined) return game;
+        return { ...game, liveLastSeenAt: signal === null ? null : new Date(signal) };
+      }),
+  );
+  return games ?? [];
+}
+
+/** Las horas apuntadas a mano con su día: iguales para todas las páginas de sesiones. */
+function sharedHandLogged(
+  service: TenantService,
+  ctx: QueryContext,
+): ReturnType<typeof handLoggedHoursOnDays> {
+  const placed = cached(
+    service,
+    'shared:hand-logged',
+    () => handLoggedHoursOnDays(sharedGames(service, ctx), getAllStateEvents(ctx)),
+    () => [],
+  );
+  return placed ?? [];
 }
 
 // ---------- Transformaciones (consulta del escritorio -> tipo de la API) ----------
@@ -417,7 +514,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
         'library',
         () =>
           service.queries().read((ctx) => {
-            const games = getGames(ctx);
+            const games = sharedGames(service, ctx);
             // Los nombres solo hacen falta con algo en marcha (SYN-H10).
             const devices = games.some((game) => game.isLive) ? getDevices(ctx) : [];
             return games.map((game) =>
@@ -425,6 +522,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             );
           }),
         "Your library couldn't be read.",
+        (games, signalOf) => games.map((game) => refreshLive(game, signalOf)),
       ),
   },
   {
@@ -461,6 +559,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
             return toGameDetail(game, installedOn, (deviceId) => deviceNameFor(devices, deviceId));
           }),
         GAME_MISSING,
+        refreshLive,
       ),
   },
   {
@@ -538,7 +637,7 @@ export const READS_ROUTES: readonly WebRoute[] = [
               groupTotals: groupTotalsFor(
                 page,
                 getSessionSpans(ctx, spanWindowAround(page)),
-                handLoggedHoursOnDays(getGames(ctx), getAllStateEvents(ctx)),
+                sharedHandLogged(service, ctx),
                 now,
                 timeZone,
               ),
@@ -566,7 +665,10 @@ export const READS_ROUTES: readonly WebRoute[] = [
         `stats:${timeZone ?? ''}:${year}`,
         () =>
           service.queries().read((ctx): StatsSummary => {
-            const summary = getStatsSummary(ctx, { timeZone });
+            const summary = getStatsSummary(ctx, {
+              timeZone,
+              library: sharedGames(service, ctx),
+            });
             if (summary.live === null) return summary;
             // SYN-H10 (additive): the device's name, to say it the desktop's way.
             const deviceId = summary.live.deviceId;
@@ -579,6 +681,13 @@ export const READS_ROUTES: readonly WebRoute[] = [
             };
           }),
         "Your stats couldn't be read.",
+        (summary, signalOf) => {
+          if (summary.live === null) return summary;
+          const { gameId, since } = summary.live;
+          const signal = signalOf(gameId, summary.live.deviceId ?? null, since);
+          if (signal === undefined) return summary;
+          return { ...summary, live: { ...summary.live, lastSeenAt: signal } };
+        },
       );
     },
   },

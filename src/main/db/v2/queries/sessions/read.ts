@@ -217,6 +217,33 @@ export function getAllSessions(
   }));
 }
 
+/** La última señal de una sesión abierta, con lo que la identifica en las listas. */
+export interface LiveSignal {
+  readonly gameId: string;
+  readonly deviceId: string;
+  readonly startedAt: Date;
+  readonly lastSeenAt: Date | null;
+}
+
+/**
+ * La última señal de vida de cada sesión abierta (las asignadas y vivas). Es lo
+ * único que mueve un latido: sirve para poner al día una lista ya calculada sin
+ * volver a leer la biblioteca (la caché del hub, §9.7).
+ */
+export function getLiveSignals(ctx: QueryContext): LiveSignal[] {
+  return ctx.db
+    .select({
+      gameId: playthroughs.gameId,
+      deviceId: sessions.deviceId,
+      startedAt: sessions.startedAt,
+      lastSeenAt: sessions.lastSeenAt,
+    })
+    .from(sessions)
+    .innerJoin(playthroughs, eq(playthroughs.id, sessions.playthroughId))
+    .where(and(isNull(sessions.endedAt), liveSession()))
+    .all();
+}
+
 /**
  * La bandeja "Pending": sesiones vivas de emulador sin asignar
  * (`playthroughId` null) con su emulador vivo. De todos los dispositivos:

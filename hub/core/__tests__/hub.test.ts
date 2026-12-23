@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BOTTOM, formatClock, MAX_AHEAD_MS } from '../../../src/shared/sync/clock';
 import { APP_SCHEMA_VERSION } from '../../../src/main/db/v2/schemaVersion';
+import type { WireRow } from '../../../src/shared/sync/merge';
 import { PROTOCOL_VERSION } from '../../../src/shared/sync/protocol';
 import { HubError, TenantHub } from '../hub';
 import {
@@ -441,6 +442,50 @@ describe('rechazos por fila', () => {
       codeOf(() => hub.push({ ...VERSION, rows: 'no' as never })),
       'invalid_request',
     );
+  });
+});
+
+describe('latidos (contentSeq)', () => {
+  const session = (
+    at: string,
+    fields: Record<string, string | number | null>,
+    seen: string,
+  ): WireRow =>
+    wire({
+      table: 'sessions',
+      id: 's1',
+      at: at as ReturnType<typeof clockAt>,
+      fields,
+      clocks: { lastSeenAt: seen as ReturnType<typeof clockAt> },
+    });
+  const base = { deviceId: 'pc-a', startedAt: T0, endedAt: null };
+
+  it('un push que solo trae la señal de vida no cuenta como contenido', () => {
+    const { hub } = makeHub();
+    const at = clockAt(1, A);
+    push(hub, session(at, { ...base, lastSeenAt: T0 }, at));
+    const content = hub.contentSeq(hub.currentSeq());
+    assert.equal(content, 1, 'una sesión nueva sí es contenido');
+    push(hub, session(at, { ...base, lastSeenAt: T0 + 60 }, clockAt(2, A)));
+    push(hub, session(at, { ...base, lastSeenAt: T0 + 120 }, clockAt(3, A)));
+    assert.equal(hub.currentSeq(), 3, 'los PCs lo bajan igual');
+    assert.equal(hub.contentSeq(3), content);
+  });
+
+  it('un latido junto a otro cambio, o cerrar la sesión, sí es contenido', () => {
+    const { hub } = makeHub();
+    const at = clockAt(1, A);
+    push(hub, session(at, { ...base, lastSeenAt: T0 }, at));
+    push(
+      hub,
+      session(at, { ...base, lastSeenAt: T0 + 60 }, clockAt(2, A)),
+      wire({ id: 'g1', at: clockAt(3, A), fields: { title: 'x' } }),
+    );
+    assert.equal(hub.contentSeq(hub.currentSeq()), hub.currentSeq());
+    const closed = session(at, { ...base, endedAt: T0 + 90, lastSeenAt: T0 + 90 }, clockAt(4, A));
+    closed.clocks.endedAt = clockAt(4, A);
+    push(hub, closed);
+    assert.equal(hub.contentSeq(hub.currentSeq()), hub.currentSeq());
   });
 });
 

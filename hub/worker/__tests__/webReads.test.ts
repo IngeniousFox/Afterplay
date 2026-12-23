@@ -26,6 +26,7 @@ import type {
   SessionPage,
   StatsSummary,
 } from '../../../src/shared/api/v2/reads';
+import { getAllSessions } from '../../../src/main/db/v2/queries/sessions';
 import { formatHours } from '../../../src/shared/format';
 import { NodeSqlStorage } from '../../core/node/nodeStorage';
 import { TenantService } from '../src/tenantService';
@@ -592,6 +593,63 @@ describe('la caché de las lecturas', () => {
     await value(service, '/plan');
     await value(service, `/games/${hades}`);
     assert.equal(counter.reads, 4);
+  });
+
+  it('un latido no invalida la caché: solo pone al día la última señal', async () => {
+    const { service, time } = makeService();
+    const { celeste, hades } = seedWorld(service);
+    const read = async (): Promise<unknown[]> => [
+      await value(service, '/library'),
+      await value(service, '/plan'),
+      await value(service, '/sessions', { limit: '5' }),
+      await value(service, '/stats/summary'),
+      await value(service, `/games/${celeste}`),
+      await value(service, `/games/${hades}`),
+    ];
+    const statements: string[] = [];
+    const before = await read();
+    const session = service
+      .queries()
+      .read((ctx) => getAllSessions(ctx, { gameId: hades, open: true }))[0].id;
+
+    // Dos latidos seguidos, como en una partida.
+    for (const minute of [1, 2]) {
+      time.now = T0 + minute * 60_000;
+      const lastSeenAt = new Date(time.now);
+      service.queries().write((ctx) => ctx.store.patch('sessions', session, { lastSeenAt }), {
+        beat: true,
+      });
+    }
+    const queries = service.queries();
+    const original = queries.read.bind(queries);
+    queries.read = ((fn: Parameters<typeof original>[0]) => {
+      statements.push(fn.name);
+      return original(fn);
+    }) as typeof queries.read;
+    const after = await read();
+    assert.deepEqual([...new Set(statements)], ['getLiveSignals'], 'solo se leen las señales');
+
+    const [library, , , stats, , detail] = after as [
+      LibraryGame[],
+      unknown,
+      unknown,
+      StatsSummary,
+      unknown,
+      GameDetail,
+    ];
+    assert.equal(library.find((game) => game.id === hades)?.liveLastSeenAt, T0 + 120_000);
+    assert.equal(stats.live?.lastSeenAt, T0 + 120_000);
+    assert.equal(detail.liveLastSeenAt, T0 + 120_000);
+    assert.deepEqual(after[1], before[1]);
+    assert.deepEqual(after[2], before[2]);
+    assert.deepEqual(after[4], before[4]);
+
+    // Un cambio de verdad después del latido sí lo invalida todo.
+    write(service, (ctx) => ctx.store.patch('sessions', session, { note: 'x' }));
+    write(service, (ctx) => seedGame(ctx, { title: 'Dead Cells' }));
+    const fresh = await value<LibraryGame[]>(service, '/library');
+    assert.equal(fresh.length, library.length + 1);
+    assert.equal(fresh.find((game) => game.id === hades)?.liveLastSeenAt, T0 + 120_000);
   });
 
   it('un error no se guarda: al aparecer el juego, deja de ser not_found', async () => {

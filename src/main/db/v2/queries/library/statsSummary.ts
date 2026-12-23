@@ -17,6 +17,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface StatsSummaryOptions {
   /** Zona IANA de quien mira (el año se lee en su reloj). Sin ella, la del proceso. */
   readonly timeZone?: string | null;
+  /** Lo que devuelve `getGames`, si quien llama ya lo tiene: ahorra leerlo otra vez. */
+  readonly library?: ReturnType<typeof getGames>;
 }
 
 export function getStatsSummary(
@@ -25,7 +27,7 @@ export function getStatsSummary(
 ): StatsSummary<string> {
   const now = ctx.now();
   const year = playYearIn(now, options.timeZone);
-  const library = getGames(ctx);
+  const library = options.library ?? getGames(ctx);
 
   const from = new Date(Date.UTC(year, 0, 1) - 2 * DAY_MS);
   const to = new Date(Date.UTC(year + 1, 0, 1) + 2 * DAY_MS);

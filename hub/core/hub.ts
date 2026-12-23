@@ -200,6 +200,17 @@ const SWEEP_IGNORED_COLUMNS: ReadonlySet<string> = new Set([
 
 const num = (value: SqlValue | undefined): number => Number(value);
 
+/** ¿`after` solo cambia la señal de vida de una sesión? */
+function isBeat(table: HubTable, before: RowState, after: RowState): boolean {
+  if (table.name !== 'sessions') return false;
+  const beaten: RowState = {
+    ...before,
+    fields: { ...before.fields, lastSeenAt: after.fields.lastSeenAt },
+    clocks: { ...before.clocks, lastSeenAt: after.clocks.lastSeenAt },
+  };
+  return canonical(beaten, table.shape) === canonical(after, table.shape);
+}
+
 /** Lo que se sabe de una fila rechazada o aceptada, a partir de un valor sin validar. */
 function refOf(raw: unknown): RowRef {
   const record = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -250,6 +261,8 @@ export class TenantHub {
   private readonly limits: SyncLimits;
   private readonly maxAheadMs: number;
   private readonly maxSchema: number;
+  /** El último tramo de secuencias con solo latidos. Ver `contentSeq`. */
+  private beats = { from: -1, to: -1 };
 
   constructor(
     private readonly storage: SqlStorage,
@@ -470,7 +483,10 @@ export class TenantHub {
   private applyRows(
     valid: readonly { table: HubTable; wire: WireRow; reserved: ReservedClock[] }[],
   ): {
+    startSeq: number;
     seq: number;
+    /** Todo lo que cambió fue la señal de vida de alguna sesión. */
+    onlyBeats: boolean;
     accepted: RowRef[];
     rejected: PushRejection[];
   } {
@@ -478,6 +494,7 @@ export class TenantHub {
     const rejected: PushRejection[] = [];
     const { seq: startSeq } = this.readMeta();
     let seq = startSeq;
+    let onlyBeats = true;
 
     const idsByTable = new Map<string, Set<string>>();
     for (const { table, wire } of valid) {
@@ -515,6 +532,7 @@ export class TenantHub {
       const merged = mergeRows(before, project(fromWire(wire), table.shape));
       if (before && canonical(before, table.shape) === canonical(merged, table.shape)) continue;
 
+      onlyBeats &&= before !== undefined && isBeat(table, before, merged);
       seq += 1;
       // Lo que se guarda es lo que se leería: así dos filas del mismo lote sobre
       // el mismo id se fusionan igual que si hubieran llegado en lotes distintos
@@ -525,7 +543,7 @@ export class TenantHub {
     if (seq !== startSeq) {
       this.storage.exec(`UPDATE tenant_meta SET v = ? WHERE k = 'seq'`, seq);
     }
-    return { seq, accepted, rejected };
+    return { startSeq, seq, onlyBeats, accepted, rejected };
   }
 
   /** Escribe una fila ya fusionada con su secuencia y devuelve lo que se leería de vuelta. */
@@ -560,6 +578,7 @@ export class TenantHub {
 
     // Todo el lote en una transacción: o entra entero o no entra nada.
     const applied = this.storage.transactionSync(() => this.applyRows(valid));
+    if (applied.onlyBeats) this.noteBeats(applied.startSeq, applied.seq);
     return {
       ...this.identity(),
       accepted: applied.accepted,
@@ -732,9 +751,27 @@ export class TenantHub {
     return this.storage.transactionSync(() => this.shortIdFor(deviceId));
   }
 
-  /** La secuencia actual del inquilino. */
+  /** La secuencia actual del inquilino. Una sola fila: se pregunta en cada lectura de la PWA. */
   currentSeq(): number {
-    return this.readMeta().seq;
+    return num(this.metaValue('seq'));
+  }
+
+  /**
+   * La secuencia del último cambio que NO es un latido, dada la actual. Una
+   * partida en marcha escribe `sessions.lastSeenAt` cada minuto: si eso
+   * invalidara la caché de la PWA, mirar el móvil jugando recalcularía todo cada
+   * vez. Vive en memoria, como la caché: tras un reinicio las dos empiezan vacías.
+   */
+  contentSeq(seq: number): number {
+    return seq === this.beats.to ? this.beats.from : seq;
+  }
+
+  /**
+   * De `from` a `to` solo ha habido latidos. Se llama con la transacción YA
+   * confirmada: si se deshiciera, otra escritura podría reutilizar `to`.
+   */
+  noteBeats(from: number, to: number): void {
+    if (to !== from) this.beats = { from: this.contentSeq(from), to };
   }
 
   /**
